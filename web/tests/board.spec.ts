@@ -190,6 +190,8 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('lead, Some Model');
   await expect(it).toContainText('GPT 5.5, 930 thousand tokens, begun Mon 28 Dec, 13:00');
   await expect(it).toContainText('building: 730 thousand, repairing: 200 thousand');
+  await expect(it).toContainText('Some Model, 61 thousand tokens, looked at it Mon 28 Dec, 19:30');
+  await expect(it).not.toContainText('at it now'); // it is in
   await expect(it.getByRole('link', { name: /Orders with a time/ })).toHaveAttribute('href', `${REPO}/pull/21`);
   await expect(it).toContainText('Merged into main, 7 files');
   await expect(it).toContainText('+210 −34');

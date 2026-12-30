@@ -66,7 +66,7 @@ func TestTheLogIsTheSameForEachProgram(t *testing.T) {
 				all[program] = oneTicketDone(t, kind, program)
 			}
 			want := []string{
-				"#0 proofs.began by ", "#1 proof.passed by lead: closed", "#1 proof.passed by lead: seen", "#1 ticket.created by lead", "#1 ticket.sized by lead: 5",
+				"#0 proofs.began by ", "#1 proof.passed by lead: closed", "#1 proof.passed by lead: seen", "#1 ticket.created by lead", "#1 ticket.ready by lead", "#1 ticket.sized by lead: 5",
 				"#1 tokens by hand: build 1 1000 400 50", "#1 tokens by hand: rework 1 1000 400 50",
 				"#1 work.built by ", "#1 work.laid_down by : uat", "#1 work.laid_down by : uat", "#1 work.laid_down by : work", "#1 work.laid_down by : work",
 				"#1 work.started by hand", "#1 work.started by hand",

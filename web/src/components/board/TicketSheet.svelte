@@ -41,6 +41,7 @@
     if (!mark) return '';
     return mark.how === 'closed' ? w.provenClosed(new Date(mark.at)) : w.provenBy(new Date(mark.at), by(mark.by) || w.somebody);
   });
+  const hands = $derived((sheet?.hands ?? []).filter((h) => !h.person || h.built)); // a person who only looked stands beside what they saw
   const at = (iso) => w.when(new Date(iso));
 
   // How often the team room names it. It is no part of the ticket, so it is missing when nobody says it.
@@ -137,8 +138,8 @@
     {:else}<details class="long"><summary>{sheet.text.slice(0, 160).replace(/\s\S*$/, '')} …</summary><Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} /></details>{/if}
 
     <h3>{w.work}</h3>
-    {#if sheet.hands.length}
-      <Rows>{#each sheet.hands as h, i (i)}<Row title={h.person ? w.you : h.agent} more={w.hand(h, model(h.model), card.agent === h.agent && i === sheet.hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
+    {#if hands.length}
+      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you : h.agent} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
     {:else}<p class="soft">{w.noHands}</p>{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}

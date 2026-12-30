@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -54,6 +55,7 @@ type proofs struct {
 	scribe           *board.Scribe
 	post             *letters
 	base, dir        string
+	server           *Server
 	lead, hand, eyes agent
 }
 
@@ -63,7 +65,7 @@ func proving(t *testing.T, kind string) *proofs {
 	connect(t, p.rt, p.h, p.h.Token)
 	s := NewWithDeliverer(p.rt, p.post)
 	p.scribe = board.NewScribe(p.rt.StateDir(), p.log, p.rt.TicketHolders)
-	s.Scribe = p.scribe
+	s.Scribe, p.server = p.scribe, s
 	p.rt.KeepLog(p.scribe.Log())
 	if err := p.scribe.Read(t.Context(), p.h.Repo()); err != nil { // so proofs have begun
 		t.Fatal(err)
@@ -277,6 +279,60 @@ func TestAProofShowsSomething(t *testing.T) {
 		t.Error("another project has the same picture")
 	}
 	try(map[string]any{"passed": true, "seen": saw, "output": "x"}, "is proven already")
+}
+
+// Who writes when a ticket is proven is in the log at once, and the way of the ticket has that step also
+// when the work begins right after it. No history of a server says it.
+func TestTheLogKnowsWhenATicketBecameReady(t *testing.T) {
+	p := proving(t, "gitea")
+	n := p.made(nil)
+	bare := p.made(map[string]any{"proven_when": "", "agent": ""})
+	ok(t, p.lead, "write_ticket", map[string]any{"number": bare, "proven_when": "it is warm"}, nil)
+	ok(t, p.lead, "write_ticket", map[string]any{"number": bare, "proven_when": "it is warm and dry"}, nil) // that is no new step
+	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "in-progress"}, nil)
+	for range 2 { // and the server says nothing more about it
+		if err := p.scribe.Read(t.Context(), p.h.Repo()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := p.log.Read(t.Context(), p.h.Repo(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[int]int{}
+	for _, e := range events {
+		if e.Kind == ledger.TicketReady {
+			if said[e.Ticket]++; e.By.Agent != "lead" || e.From != ledger.Own || e.Data.Back {
+				t.Errorf("the log has %+v", e)
+			}
+		}
+	}
+	if said[n] != 1 || said[bare] != 1 {
+		t.Errorf("tickets #%d and #%d became ready: %v", n, bare, said)
+	}
+}
+
+// What the person's own tools say is the word of the person, also when they send the name of an agent:
+// the log does not say that this one has looked.
+func TestThePersonsToolsHaveTheWordOfThePerson(t *testing.T) {
+	p := proving(t, "github")
+	n := p.made(nil)
+	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
+	args, err := json.Marshal(map[string]any{"number": n, "passed": true, "seen": "I walked through the door on the first page."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := p.server.toolCallDirect(nil, "prove", args, who{runtime.Caller{Name: "eyes"}, false}); resp.Error != nil {
+		t.Fatalf("the person cannot prove it: %+v", resp.Error)
+	}
+	events, err := p.log.Read(t.Context(), p.h.Repo(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(events, func(e ledger.Event) bool { return e.Kind == ledger.ProofPassed })
+	if at < 0 || !events[at].By.Person || events[at].By.Agent != "" || events[at].Data.How != ledger.Person {
+		t.Errorf("the log says that this one has looked: %+v", events[max(at, 0)])
+	}
 }
 
 // What breaks off half way can be done again, and does not stand there twice.

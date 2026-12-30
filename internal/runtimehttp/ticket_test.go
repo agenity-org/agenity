@@ -86,7 +86,7 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 			"/api/v1/teams/shop/tickets/1?agent=nobody": http.StatusNotFound, "/api/v1/teams/nobody/tickets/1?agent=ann": http.StatusNotFound,
 			"/api/v1/teams/nobody/tickets/1": http.StatusNotFound, "/api/v1/teams/" + url.PathEscape(other.Repo()) + "/tickets/1": http.StatusNotFound,
 			"/api/v1/teams/shop/tickets/" + page: http.StatusNotFound, "/api/v1/teams/shop/tickets/1/" + proof: http.StatusNotFound,
-			"/api/v1/teams/nobody/tickets/" + shown: http.StatusNotFound, "/api/v1/teams/shop/tickets/1/pictures/..%2Fchepherd.db": http.StatusNotFound,
+			"/api/v1/teams/nobody/tickets/" + shown: http.StatusNotFound, "/api/v1/teams/shop/tickets/1/pictures/..%2Fchepherd.db": http.StatusBadRequest, "/api/v1/teams/shop/tickets/1/pictures/chepherd.db": http.StatusNotFound,
 			"/api/v1/teams/shop/tickets/0": http.StatusBadRequest, "/api/v1/teams/shop/tickets/x": http.StatusBadRequest, "/api/v1/kanban/ticket?number=1&repo=" + named: http.StatusNotFound,
 		} {
 			if rec := gets(path); rec.Code != want {

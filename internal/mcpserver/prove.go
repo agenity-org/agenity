@@ -41,6 +41,15 @@ func (s *Server) ticketsOf(w who) (me runtime.Standing, repo string, no *rpcErr)
 	return me, repo, nil
 }
 
+// by is whose word a call is. What a person's own tools say is the word of the person, whatever name
+// they send: nobody gets the word of an agent that way, and no agent that of the person.
+func (s *Server) by(w who) ledger.By {
+	if !w.agent {
+		return ledger.By{Person: true}
+	}
+	return s.rt.By(w.Name)
+}
+
 func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 	var a struct {
 		Number                                      int
@@ -74,7 +83,7 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		return s.asksForProof(ctx, w, me, repo, a.Number, a.By, a.Why, holder, sign)
 	}
 
-	l := board.Looked{Number: a.Number, By: s.rt.By(w.Name), Holder: holder, Passed: *a.Passed, Seen: a.Seen, Link: a.Link, Output: a.Output, Check: a.Check, Sign: sign}
+	l := board.Looked{Number: a.Number, By: s.by(w), Holder: holder, Passed: *a.Passed, Seen: a.Seen, Link: a.Link, Output: a.Output, Check: a.Check, Sign: sign}
 	if a.Picture != "" {
 		var err error
 		if l.Picture, err = s.rt.PictureOf(w.Caller, a.Picture); err != nil {
@@ -123,7 +132,7 @@ func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, r
 		}
 		to = s.rt.By(by)
 	}
-	issue, err := s.Scribe.AsksForProof(ctx, repo, number, s.rt.By(w.Name), to, holder, why, sign)
+	issue, err := s.Scribe.AsksForProof(ctx, repo, number, s.by(w), to, holder, why, sign)
 	if err != nil {
 		return nil, s.whoCan(err, me, repo)
 	}

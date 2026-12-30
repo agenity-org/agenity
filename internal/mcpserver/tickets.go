@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -250,10 +251,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		wants = *a.Free
 	}
 	// The log gets to know who did it. Whoever has the ticket works at it, also when the lead moves it.
-	by := ledger.By{Person: !w.agent}
-	if w.agent {
-		by = s.rt.By(w.Name)
-	}
+	by := s.by(w)
 	works := by
 	if holder := s.rt.TicketHolders(repo)[ticket.Number]; holder != "" {
 		works = s.rt.By(holder)
@@ -309,13 +307,32 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		}
 		return s.Scribe.Says(ctx, repo, ledger.Event{Ticket: ticket.Number, By: by, Kind: ledger.TicketDropped})
 	}
+	// No server has in its history when a text began to say how it is proven. Whoever writes it here
+	// says it, so the way of the ticket has that step also when the work begins a moment later.
+	ready := func() error {
+		named := board.ProvenWhen(written) != ""
+		if s.Scribe == nil || named == (a.Number != 0 && issue.Proven != "") {
+			return nil
+		}
+		return s.Scribe.Says(ctx, repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketReady, By: by, Data: ledger.Data{Back: !named}})
+	}
 	type step struct {
 		what string
 		is   bool
 		do   func() error
 	}
+	if a.Number == 0 {
+		if err := ready(); err != nil { // the ticket is there, and the log finds out later
+			fmt.Fprintf(os.Stderr, "ledger: that ticket #%d of %s is ready could not be written: %v\n", ticket.Number, repo, err)
+		}
+	}
 	for _, step := range []step{
-		{"changed", change != board.Change{}, func() error { return b.Change(ctx, ticket.Number, change) }},
+		{"changed", change != board.Change{}, func() error {
+			if err := b.Change(ctx, ticket.Number, change); err != nil || change.Text == nil {
+				return err
+			}
+			return ready()
+		}},
 		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, move},
 		{"estimated", a.Points != nil && *a.Points != issue.Points, estimate},
 		{"now of the type " + a.Type, a.Type != "" && a.Type != issue.Type, func() error {

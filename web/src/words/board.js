@@ -128,7 +128,7 @@ export default {
 
   work: 'Work',
   noHands: 'Nobody has begun.',
-  hand: (h, model, now) => [model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', `begun ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
+  hand: (h, model, now) => [model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', `${h.built ? 'begun' : 'looked at it'} ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
   uses: (all) => all.map((u) => `${{ build: 'building', rework: 'repairing', review: 'reading', proof: 'looking whether it works', poker: 'saying how big it is', planning: 'planning' }[u.activity] ?? u.activity}: ${tokens(u.in + u.out)}`).join(', '),
 
   pulls: 'What it changes',
