@@ -272,6 +272,8 @@ func TestWhatComesTogetherIsOneNote(t *testing.T) {
 		{"and does not ring when the conversation is over", 310, list([]question{again}, question{"Agenity", "Hello", 300}), "", nil},
 		{"the clock of the phone went back: better a sound too much", 150, list([]question{again, {"bob", "b", 311}}), "", []string{"rings n4: bob · shop: What about b? [Yes, No, You decide] -> home"}},
 		{"all of it is answered, and something else comes within the minute: that rings", 160, list([]question{{"dan", "d", 320}}), "", []string{"read n3", "read n4", "rings n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
+		{"it is asked once more within the minute: its note stays, without a sound", 170, list([]question{{"dan", "d", 330}}), "", []string{"says n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
+		{"and later: it rings, and does not lie there twice", 300, list([]question{{"dan", "d", 400}}), "", []string{"read n5", "rings n6: dan · shop: What about d? [Yes, No, You decide] -> home"}},
 	} {
 		// Each step begins with what the one before has kept, as after a restart of the phone.
 		var is shown
