@@ -97,6 +97,7 @@ export async function standIn() {
     progress: {} as Record<string, any>, // its tickets and costs
     items: [] as any[], // what waits for the person and what was done for them, as the daemon keeps it (docs/adr/0031)
     home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them
+    homeThen: null as null | ((at: number) => any), // and what it says of a moment that is over
     visits: [] as any[], // the projects at whose first page somebody was
     forYouNo: '', // why an answer does not go out
     shown: {} as Record<string, Record<string, string | Buffer>>, // the files of what there is to look at, by its ID
@@ -386,11 +387,12 @@ export async function standIn() {
       const names = [...new Set(s.sessions.map((x) => x.team).filter(Boolean))].sort() as string[];
       const all = !query.has('project') && names.length !== 1, of = query.get('project') ?? names[0] ?? '', mine = all ? undefined : of;
       if (query.has('project') && !names.includes(of)) return json({ error: `There is no project "${of}" any more.` }, 404);
+      const then = query.has('at') ? { past: true, now: query.get('at'), for_you: 0, questions: [], look: [], kept: 0, decided: [], ...s.homeThen?.(Date.parse(query.get('at')!)) } : {};
       const line = (name: string) => ({ name, says: 'Nobody is at work now.', proven: 0, of: 0, ...s.home[name], for_you: s.openOnes('question', name).length, at_work: s.home[name]?.work?.length ?? 0, to_look_at: s.openOnes('look', name).length });
       const work = all ? names.flatMap((t) => s.home[t]?.work ?? []) : s.home[of]?.work ?? [];
       return json({
         all: all || undefined, names, waited: [], kept: s.kept.length, news: [], more_news: 0, since: new Date(Date.now() - 864e5).toISOString(), first: false, tickets: '', now: new Date().toISOString(), ...line(all ? '' : of),
-        work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}),
+        work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}), ...then,
       });
     }
     const [, shown, which] = path.match(/^\/api\/v1\/(?:for-you|kept)\/([^/]+)\/files\/(\d+)$/) ?? [];

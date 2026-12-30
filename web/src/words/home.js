@@ -22,9 +22,11 @@ export default {
   // The head.
   wasSo: (when) => `How it was: ${when}`,
   points: 'Points proven',
+  tickets: 'Tickets proven', // while nobody has sized one
   pointsOf: (proven, of) => `${proven} of ${of}`,
   guessed: (n) => (n === 1 ? 'One point is a guess: that ticket has no size yet.' : `${n} points are a guess: their tickets have no size yet.`),
   oldTickets: (when) => `The Git server does not answer. The tickets are as they were ${when}.`,
+  noServer: 'The Git server does not answer. The tickets are as Agenity knew them last.',
   notShown: 'Your project cannot be shown now',
   notNew: (when) => `This is how it was ${when}`,
   none: 'There is no project yet',

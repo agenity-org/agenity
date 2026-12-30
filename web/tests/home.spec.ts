@@ -560,3 +560,53 @@ test('a moment that is over shows what was then, and nothing can be answered the
   await expect(number(page)).toHaveCount(0); // the red number is that of now
   await looks(page, info.outputPath('past.png'));
 });
+
+// The moment is that of the whole page (lib/moment.svelte.js). Whoever drags through the past asks for hundreds of them.
+test('Home goes with the page through the past, and back to now', async ({ page }) => {
+  asks();
+  let asked = 0, slow = 0, most = 0, open4 = 0;
+  await page.route('**/api/v1/home?*', async (r) => { asked++; most = Math.max(most, ++open4); await new Promise((done) => setTimeout(done, slow)); await r.fallback(); open4--; });
+  api.homeThen = (at) => ({ says: `It was ${new Date(at).toISOString()}.` });
+  const then = Date.parse('2026-12-29T06:30:00Z');
+  await open(page, `/app/?at=${new Date(then).toISOString()}#home`);
+  await expect(page.getByTestId('home-says')).toHaveText('It was 2026-12-29T06:30:00.000Z.');
+  await expect(cards(page)).toHaveCount(0);
+  expect(api.visits, 'who looks at the past has not seen what is new').toEqual([]);
+  // What is new now does not come into the past.
+  const before = asked;
+  api.news();
+  api.courseNews();
+  await page.waitForTimeout(3500);
+  expect(asked).toBe(before);
+
+  slow = 60;
+  const stops = then + 199 * 60_000;
+  await page.evaluate(async (then) => {
+    for (let i = 0; i < 200; i++) {
+      history.replaceState(null, '', `?at=${new Date(then + i * 60_000).toISOString()}`);
+      dispatchEvent(new PopStateEvent('popstate'));
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+  }, then);
+  await expect(page.getByTestId('home-says'), 'the last moment counts, not the last answer').toHaveText(`It was ${new Date(stops).toISOString()}.`);
+  expect(most, 'one question after the other').toBe(1);
+  expect(asked - before, 'it does not ask for each picture').toBeLessThan(100);
+  expect(asked - before, 'but it moves with the finger').toBeGreaterThan(5);
+  slow = 0;
+  await page.getByRole('button', { name: 'Back to now' }).click();
+  await expect(page.getByTestId('home-says')).toHaveText('24 of 32 points are proven, and one agent is at work.');
+  await expect(cards(page)).toHaveCount(1);
+  await expect.poll(() => api.visits).toEqual(['shop']);
+});
+
+test('news of the tickets shows by itself', async ({ page }) => {
+  await open(page, '/app/#home');
+  await expect(page.getByTestId('home-says')).toHaveText('24 of 32 points are proven, and one agent is at work.');
+  Object.assign(api.home.shop, { says: '1 of 3 tickets are proven, and nobody is at work now.', proven: 1, of: 3, unit: 'tickets' });
+  api.courseNews();
+  await expect(page.getByTestId('home-says')).toHaveText('1 of 3 tickets are proven, and nobody is at work now.');
+  await expect(home(page).getByRole('meter', { name: 'Tickets proven' })).toHaveAttribute('aria-valuetext', '1 of 3');
+  Object.assign(api.home.shop, { tickets: 'old' });
+  api.courseNews();
+  await expect(page.getByTestId('home-old')).toHaveText('The Git server does not answer. The tickets are as Agenity knew them last.');
+});

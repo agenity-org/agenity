@@ -14,35 +14,48 @@ export function projectsOf(sessions) {
   return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }
 
+const watches = new Set();
+/** There is news of the tickets of some project. */
+export function ticketNews() { for (const soon of watches) soon(); }
+
 /** One project, or all of them (null), read again whenever something may be new. `tells` gets it, or
- *  null with the reason why there is none; third whether that project is gone. Returns { again, end }. */
-export function watchHome(project, tells) {
+ *  null with the reason why there is none; third whether that project is gone. `at` is the moment to
+ *  show, 0 for now: goTo shows another one. While somebody drags through the past one answer comes after
+ *  the other, and the last one is that of the moment at which they stop. Returns { again, goTo, end }. */
+export function watchHome(project, tells, at = 0) {
   let ended = false, asks = false, more = false, last = 0, timer, visited = 0;
-  const of = project === null ? "" : `?project=${encodeURIComponent(project)}`;
   async function load() {
     clearTimeout(timer);
     if (asks) { more = true; return; }
     asks = true; more = false; last = Date.now();
-    const r = await fetch(API + of).catch(() => null);
+    const then = at, of = new URLSearchParams({ ...(project === null ? {} : { project }), ...(then ? { at: new Date(then).toISOString() } : {}) });
+    const r = await fetch(of.size ? `${API}?${of}` : API).catch(() => null);
     const got = await r?.json().catch(() => null);
     asks = false;
     if (ended) return;
     if (r?.ok && got) tells(got, ""); else tells(null, got?.error || NO_ANSWER, r?.status === 404);
     // What was new stays so while the person is here. It is a visit only when they see the page.
-    if (!ended && r?.ok && document.visibilityState === "visible" && Date.now() - visited > 60_000) {
+    if (!ended && r?.ok && !then && document.visibilityState === "visible" && Date.now() - visited > 60_000) {
       visited = Date.now();
       fetch(`${API}/visit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: got.all ? null : got.name }) }).catch(() => {});
     }
-    if (more) soon();
+    if (at !== then) load();
+    else if (more) soon();
   }
   function soon() {
+    if (at) return; // what is over does not change
     clearTimeout(timer);
     timer = setTimeout(load, Math.max(0, last + REST - Date.now()));
   }
   const quiet = onNews(soon), seen = () => { if (document.visibilityState === "visible") soon(); };
   document.addEventListener("visibilitychange", seen);
+  watches.add(soon);
   load();
-  return { again: load, end() { ended = true; clearTimeout(timer); quiet(); document.removeEventListener("visibilitychange", seen); } };
+  return {
+    again: load,
+    goTo(moment) { if (moment !== at) { at = moment; load(); } },
+    end() { ended = true; clearTimeout(timer); quiet(); watches.delete(soon); document.removeEventListener("visibilitychange", seen); },
+  };
 }
 
 async function post(id, what, body) {

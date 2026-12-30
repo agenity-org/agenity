@@ -91,9 +91,9 @@
         {:else}
           {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
           {#if !home.all || home.projects.length}<p class="says" data-testid="home-says">{home.says}</p>{/if}
-          {#if home.of > 0 && !home.all}<div class="far"><Bar label={t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
+          {#if home.of > 0 && !home.all}<div class="far"><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
         {/if}
-        {#if home.tickets === 'old'}<p data-testid="home-old">{t.oldTickets(when(home.tickets_read))}</p>{/if}
+        {#if home.tickets === 'old'}<p data-testid="home-old">{home.tickets_read ? t.oldTickets(when(home.tickets_read)) : t.noServer}</p>{/if}
       {/if}
     </div>
   </header>
