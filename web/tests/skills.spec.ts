@@ -66,10 +66,10 @@ test('a person chooses, takes it back, and lets Agenity measure', async ({ page 
   await page.getByRole('checkbox', { name: /Measure a new model by itself/ }).uncheck();
   expect(api.skillFit.checks).toBe(false);
   await page.getByRole('button', { name: 'Measure now' }).click();
-  await expect(page.getByRole('status')).toContainText('deepseek-flash is measured now, part 1 of 3.');
+  await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('deepseek-flash is measured now, part 1 of 3.');
   await expect(page.getByRole('button', { name: 'Measuring…' })).toBeDisabled();
   api.skillFit.trial = { ...api.skillFit.trial, failed: 'the agent check-code-review-none ended before it had an answer' };
-  await expect(page.getByRole('status')).toContainText('was not measured: the agent', { timeout: 10_000 });
+  await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('was not measured: the agent', { timeout: 10_000 });
 });
 
 test('the skills fit on a phone', async ({ page }, info) => {
