@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-30
+
+**What to do:** nothing for the program. With containers, build the image of the agents again with `make agent-image`.
+
 ### Added
 
 - **You can let any agent go on with another model, at any moment.** "Continue with ..." stands in the menu of each agent, in its details and above its terminal, with what you have connected: the models of each subscription and those that cost per use. The agent finishes its step, writes down where it is, and the next one goes on under the same name, on the same branch, with the same tickets, in the same chat. A lead goes on leading until the next one knows the work. You see where it stands, and then one line in the chat says on what it runs now. If the new model does not start, the agent goes on as before and you read why. Your choice stays, until you take "As its role says".
