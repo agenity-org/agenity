@@ -62,6 +62,10 @@
   const middle = $derived(center || (question.trim() ? thing(found[0]?.[0].id || '') : has?.center) || '');
   function asks(words) { center = ''; question = words.trim(); }
 
+  // To the message in which something was shown. First the source closes: what lies over the page keeps the keyboard, and gives it back when it goes.
+  let wanted = null;
+  $effect(() => { if (!opened && wanted) { const { chat, id } = wanted; wanted = null; goToMessage(chat, id); } });
+
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
   const counts = (s) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => s.count[k]).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
@@ -140,10 +144,10 @@
   {/if}
 </div>
 
-{#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} onmessage={(chat, id) => { opened = ''; goToMessage(chat, id); }} />{/if}
+{#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} onmessage={(chat, id) => { wanted = { chat, id }; opened = ''; }} />{/if}
 
 <style>
-  .library { width: 100%; max-width: 45rem; margin-inline: auto; padding: var(--s4) var(--size-side) var(--s6); color: var(--ink); }
+  .library { width: 100%; max-width: 45rem; padding: var(--s4) var(--side, var(--size-side)) var(--s6); color: var(--ink); }
   section { margin-top: var(--s5); }
   .answer h2 { overflow-wrap: anywhere; }
   .answer h3 { margin-top: var(--s4); }

@@ -5,7 +5,8 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { addAgent } from './start';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
-import { bar, inPane, menu, openSettings } from './page';
+import { bar, inPane, more, newArrangement, openSettings, settings } from './page';
+import { defaultLayout } from '../src/components/ws/layoutWs.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -140,11 +141,14 @@ test.describe('terminals', () => {
 
   test('a pane keeps one connection when the theme changes', async ({ page }) => {
     api.sessions = [agent('one')];
+    await page.emulateMedia({ colorScheme: 'dark' });
     await open(page);
     await expect.poll(connections).toEqual({ one: 1 });
     const screen = page.locator('.xterm-viewport');
     await expect(screen).toHaveCSS('background-color', 'rgb(10, 10, 10)');
-    await menu(page, 'Light theme');
+    // The device goes over to its light look while the person watches: nobody has chosen one here.
+    await page.evaluate(() => localStorage.removeItem('chepherd-theme'));
+    await page.emulateMedia({ colorScheme: 'light' });
     await expect(screen).toHaveCSS('background-color', 'rgb(250, 250, 250)');
     await page.waitForTimeout(1500); // a dropped connection is opened again after half a second
     // What is typed into a second one could overtake what the first still has to give.
@@ -152,8 +156,10 @@ test.describe('terminals', () => {
   });
 
   test('a new pane takes the first agent that runs', async ({ page }) => {
+    // Without agents nobody makes an arrangement: it is one of before, whose terminal nobody was given.
+    await page.addInitScript((layout) => localStorage.setItem('ws-workspaces-v6', JSON.stringify([{ id: 'mine', name: 'Mine', layout }])), defaultLayout());
     await open(page);
-    await page.getByRole('button', { name: 'Add a view' }).click();
+    await page.goto(api.url + '/app/#/watch/mine');
     await expect(page.getByTestId('ws-start')).toBeVisible();
     api.sessions = [agent('one')];
     await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
@@ -191,7 +197,7 @@ test.describe('terminals', () => {
     const ownWorkspace = async (page: Page) => {
       api.sessions = [agent('one')];
       await open(page);
-      await page.getByRole('button', { name: 'Add a view' }).click();
+      await newArrangement(page);
       await expect(page.locator('.term-pane')).toHaveCount(1);
       await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
     };
@@ -301,7 +307,7 @@ test.describe('an agent that no pane is given', () => {
   test('in a workspace of the person too', async ({ page }) => {
     api.sessions = [supervisor];
     await open(page);
-    await page.getByRole('button', { name: 'Add a view' }).click();
+    await newArrangement(page);
     await expect(page.locator('.srow')).toHaveCount(1);
     await expect.poll(() => names(page)).toEqual(['Choose an agent']);
     await goesOn(page, supervisor);
@@ -317,7 +323,7 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
     await page.locator('.agent-pill').nth(pane).click();
     await page.locator('.agent-menu .menu-item', { hasText: name }).click();
   };
-  await page.getByRole('button', { name: 'Add a view' }).click();
+  await newArrangement(page);
   await expect.poll(names).toEqual(['first']);
   await inPane(page.locator('.leaf', { has: page.locator('.agent-pill') }), 'Split right');
   await expect(page.locator('.agent-pill')).toHaveCount(2);
@@ -335,7 +341,7 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await page.routeWebSocket(/\/attach/, () => {});
   api.sessions = [agent('first'), agent('second')];
   await open(page);
-  await page.getByRole('button', { name: 'Add a view' }).click();
+  await newArrangement(page);
   await expect(page.locator('.xterm')).toHaveCount(1);
   // Another agent makes the terminal anew. The observer runs before every timer, so the
   // new terminal is replaced before xterm.js has measured itself.
@@ -355,10 +361,10 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await expect(page.locator('.agent-pill .aname')).toHaveText('first');
 });
 
-test('the menu shows the version of the daemon', async ({ page }) => {
+test('More shows the version of the daemon', async ({ page }) => {
   await open(page);
-  await menu(page);
-  await expect(page.locator('.um-foot')).toHaveText('Agenity v1.2.3');
+  await more(page);
+  await expect(settings(page).locator('.version')).toHaveText('Agenity v1.2.3');
 });
 
 test('on a phone every pane has a tab and the whole screen', async ({ page }) => {
@@ -592,7 +598,7 @@ test.describe('a lead decides', () => {
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expect(line).toHaveCount(0);
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+      await expect(bar(page)).toBeVisible();
       await expect(line).toHaveCount(0);
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', agents: [], together: 0, usd: 0 } })]; // the next one
       await expect(line).toContainText('lead works by a plan, alone. If');

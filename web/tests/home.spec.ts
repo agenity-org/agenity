@@ -3,6 +3,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { bar, go, place, show } from './page';
+import { ticket } from './tickets';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -31,9 +33,12 @@ test.afterEach(async () => {
 const keeps = (page: Page, all: Record<string, string>) => page.addInitScript((all) => { if (window === top) for (const [k, v] of Object.entries(all)) { localStorage.setItem(k, v); if (k === 'ws-chat') sessionStorage.setItem(k, '1'); } }, all);
 const open = (page: Page, path = '/app/') => page.goto(api.url + path);
 const home = (page: Page) => page.getByTestId('home');
-const tab = (page: Page, name: string) => page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name });
+/** Something new to read: a dot at Talk, and where the conversation stands beside the page at the way to all of them. */
+const dot = (page: Page) => place(page, 'Talk').getByLabel('Something new').or(page.getByRole('button', { name: 'All conversations, something new' }));
+/** It has come. Beside the page the person reads it at once. */
+const comes = async (page: Page, words: string) => { if (page.viewportSize()!.width >= 1240) await expect(page.getByTestId('conversation')).toContainText(words); else await expect(dot(page)).toBeVisible(); };
 const cards = (page: Page) => home(page).getByTestId('question');
-const number = (page: Page) => tab(page, 'Home').getByLabel(/waits? for you/);
+const number = (page: Page) => place(page, 'Home').getByLabel(/waits? for you/);
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(page.viewportSize()!.width);
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
 const shows = () => {
@@ -74,7 +79,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
       { id: 'ticket 9 shop', kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(200), ticket: { number: 9, title: 'The list of cakes', url: 'https://git.example.org/ada/shop/issues/9' } },
     ] });
     await open(page);
-    await expect(tab(page, 'Home')).toHaveAttribute('aria-selected', 'true');
+    await expect(place(page, 'Home')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('home-says')).toHaveText('24 of 32 points are proven, and one agent is at work.');
     const far = home(page).getByRole('meter', { name: 'Points proven' });
     await expect(far).toHaveAttribute('aria-valuetext', '24 of 32');
@@ -93,15 +98,15 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     const works = part(page, /^At work/).getByRole('listitem');
     await expect(works).toContainText('bob');
     await expect(works).toContainText('Kimi K3.1 Pro');
-    await expect(works.getByRole('link', { name: '#12 The order page' })).toHaveAttribute('href', 'https://git.example.org/ada/shop/issues/12');
+    await expect(works.getByRole('link', { name: '#12 The order page' })).toHaveAttribute('href', '/app/?project=shop#/ticket/12');
     await expect(works).toContainText('The page is there, and I check it on a small phone. · 4 minutes ago');
     await expect(part(page, /^New since/).getByRole('listitem')).toHaveText([/^\s*Decided: Prices are shown with tax\..*Take back/s, /^\s*Finished: The menu is online\..*#11/s, /^\s*Done: The list of cakes.*#9/s]);
     await expect.poll(() => api.visits).toEqual(['shop']);
     // The number is on Home only, and it counts nothing else.
     await expect(number(page)).toHaveText('2');
-    await expect(tab(page, 'Chat').getByLabel('Something new')).toBeVisible();
-    await expect(page.getByRole('tablist', { name: 'Views' })).not.toContainText(/[13-9]/);
-    await expect(page).toHaveTitle(/^\(2\) Agenity/);
+    await comes(page, 'The menu is online.');
+    await expect(bar(page)).not.toContainText(/[13-9]/);
+    await expect(page).toHaveTitle('(2) Home · Agenity');
     await expect.poll(() => home(page).locator('iframe').contentFrame().locator('img').evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(2);
     await page.screenshot({ path: info.outputPath(`home-first-${width}-${theme}.png`) });
     await looks(page, info.outputPath(`home-${width}-${theme}.png`));
@@ -134,7 +139,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(number(page)).toHaveCount(0);
       await expect(number(other)).toHaveCount(0);
       await expect(other.getByTestId('home')).toContainText('Nothing waits for you.');
-      await expect(page).toHaveTitle(/^Agenity/);
+      await expect(page).toHaveTitle('Home · Agenity');
       expect(api.sent).toMatchObject([{ text: 'The one of the shop' }]);
       expect(typeof api.sent[0].zone).toBe('number');
       await other.close();
@@ -172,7 +177,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     test('question: it stands in the chat too, and an answer there says what it is about', async ({ page }, info) => {
       const q = asks();
       await keeps(page, { 'ws-chat': 'ann' });
-      await open(page, '/app/#chat');
+      await open(page, '/app/#/talk/ann');
       const talk = page.getByTestId('conversation'), box = page.getByTestId('chat-box'), says = page.getByTestId('chat-answers');
       await expect(talk).toContainText('A question for you');
       await expect(talk.getByTestId('question')).toContainText('The contract with the bank is yours.');
@@ -200,7 +205,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     test('question: nobody needs the answer any more, and it says why', async ({ page }) => {
       const q = asks();
       await keeps(page, { 'ws-chat': 'ann' });
-      await open(page, '/app/#chat');
+      await open(page, '/app/#/talk/ann');
       await expect(number(page)).toHaveText('1');
       const said = 'Ticket #12 is closed, so nobody needs the answer any more.';
       Object.assign(q, { ended: ago(0), how: 'closed', said });
@@ -208,7 +213,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       api.news();
       await expect(number(page)).toHaveCount(0);
       await expect(page.getByTestId('conversation')).toContainText(said);
-      await tab(page, 'Home').click();
+      await go(page, 'Home');
       await expect(part(page, /^New/)).toContainText('Needs no answer any more: Which bank account gets the payments?');
       await expect(part(page, /^New/)).toContainText(said);
     });
@@ -219,7 +224,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
         { id: 'q2', author: 'operator', body: 'And who pays?', created_at: ago(2), delivered: ['ann'] },
       ];
       await keeps(page, { 'ws-chat': 'ann' });
-      await open(page, '/app/#chat');
+      await open(page, '/app/#/talk/ann');
       const asked = page.getByTestId('message').filter({ hasText: 'How far is the order page?' }).first();
       await expect(asked).toBeVisible();
       await expect(page.getByTestId('at-once')).toHaveCount(0);
@@ -258,9 +263,9 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       Object.assign(api.tells('ann', 'answer', 'On Friday, when nothing comes between.'), { ended: ago(0) });
       api.messages.at(-1).answers = 'q1';
       api.news();
-      await expect(tab(page, 'Chat').getByLabel('Something new')).toBeVisible();
+      await comes(page, 'On Friday, when nothing comes between.');
       await expect(number(page)).toHaveCount(0);
-      await tab(page, 'Chat').click();
+      await show(page, 'Chat');
       const last = page.getByTestId('message').last();
       await expect(last).toContainText('On Friday, when nothing comes between.');
       await last.getByRole('button', { name: 'When is it ready?' }).click();
@@ -276,7 +281,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       const line = part(page, /^New/).getByRole('listitem');
       await expect(line).toContainText('Decided: Prices are shown with tax.');
       await expect(number(page)).toHaveCount(0);
-      await expect(tab(page, 'Chat').getByLabel('Something new')).toHaveCount(0); // nobody has to read it
+      await expect(dot(page)).toHaveCount(0); // nobody has to read it
       await line.getByRole('button', { name: 'Take back' }).click();
       await expect(line).toContainText('Taken back.');
       expect(d).toMatchObject({ how: 'taken back' });
@@ -340,13 +345,13 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     test('look: kept for the person it is theirs, and they can delete it', async ({ page }, info) => {
       shows();
       await keeps(page, { 'ws-chat': 'ann' });
-      await open(page, '/app/#chat');
+      await open(page, '/app/#/talk/ann');
       const there = page.getByTestId('message').filter({ hasText: 'The new drawing' });
       await expect(there.getByRole('button', { name: /See it large/ })).toBeVisible();
       await looks(page, info.outputPath(`look-chat-${screen}.png`), '[data-testid="look"]');
       await there.getByRole('button', { name: 'Keep for me' }).click();
       await expect(there.getByRole('status')).toHaveText('Kept for you in the folder /state/kept-for-me/1, on the computer where Agenity runs.');
-      await tab(page, 'Home').click();
+      await go(page, 'Home');
       await expect(home(page).getByTestId('look')).toHaveCount(0);
       await home(page).getByRole('button', { name: 'Kept for you: 1' }).click();
       const kept = page.getByRole('dialog', { name: 'Kept for you' });
@@ -391,7 +396,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await open(page);
       await expect(part(page, /^New/).getByRole('listitem')).toHaveText([/^\s*A problem: The check/, /^\s*Finished: The menu/]);
       await expect(number(page)).toHaveCount(0);
-      await expect(tab(page, 'Chat').getByLabel('Something new')).toHaveCount(0);
+      await expect(dot(page)).toHaveCount(0);
       await expect(part(page, 'For you')).toContainText('Nothing waits for you.');
     });
 
@@ -400,7 +405,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(home(page)).toBeVisible();
       api.messages.push({ id: 'k1', author: 'ann', body: 'Thanks, it goes on.', created_at: ago(0) });
       api.news();
-      await expect(tab(page, 'Chat').getByLabel('Something new')).toBeVisible();
+      await comes(page, 'Thanks, it goes on.');
       await expect(number(page)).toHaveCount(0);
     });
 
@@ -425,7 +430,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(number(page)).toHaveText('2'); // it is that of all projects
       await page.reload();
       await expect(home(page).getByRole('heading', { level: 1 })).toHaveText('blog');
-      await home(page).getByLabel('Project').selectOption('All projects');
+      await home(page).getByLabel('Project', { exact: true }).selectOption('All projects');
       await expect(cards(page)).toHaveCount(2);
       await looks(page, info.outputPath(`home-all-${screen}.png`));
     });
@@ -434,9 +439,8 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       api.sessions = [];
       api.itself = {};
       await open(page);
-      await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
-      if (screen === 'computer') await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
-      await tab(page, 'Home').click();
+      await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
+      await go(page, 'Home');
       await expect(home(page)).toContainText('There is no project yet');
       await expect(home(page).getByRole('heading', { level: 1 })).toHaveText('Home');
       await looks(page, info.outputPath(`home-none-${screen}.png`));
@@ -480,6 +484,31 @@ test('Home waits for a slow daemon, and says that', async ({ page }, info) => {
   await expect(home(page).getByRole('status')).toHaveCount(0);
 });
 
+test('a ticket on Home opens over it, also over that of all projects, and the way back leads there', async ({ page }) => {
+  api.sessions = [...api.sessions, agent('cem', { team: 'blog', plan: { goal: 'y' } }), agent('dee', { team: '' })].map((s: any) => ({ ...s, repo_url: 'https://git.example.org/ada/shop' }));
+  api.board = { server: 'Gitea', cards: [ticket(12, 'The order page', 'work'), ticket(9, 'The list of cakes', 'proven'), ticket(3, 'A note', 'work')] };
+  api.home.shop.news = [{ id: 'ticket 9 shop', kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(200), ticket: { number: 9, title: 'The list of cakes', url: 'https://git.example.org/ada/shop/issues/9' } }];
+  await open(page);
+  await expect(page.getByTestId('home-project')).toHaveCount(2);
+  const says = home(page).getByRole('combobox', { name: 'Project' }), sheet = (name: string) => page.getByRole('dialog', { name });
+  await expect(says).toHaveValue('/');
+  await home(page).getByRole('link', { name: '#12 The order page' }).click();
+  await expect(sheet('The order page')).toBeVisible();
+  await expect(sheet('The order page').getByRole('link', { name: 'Open it at Gitea' })).toHaveAttribute('href', 'https://git.example.org/ada/shop/issues/12');
+  await expect(page).toHaveURL(/\?project=shop#\/ticket\/12$/);
+  await page.keyboard.press('Escape');
+  await expect(sheet('The order page')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/#\/$/);
+  await expect(says, 'it is still the Home of all projects').toHaveValue('/');
+  // What is new without somebody who told it, too; and a project of its own stays as well.
+  await page.goto(api.url + '/app/?project=shop#/');
+  await part(page, /^New since/).getByRole('link', { name: /The list of cakes/ }).click();
+  await expect(sheet('The list of cakes')).toBeVisible();
+  await page.goBack();
+  await expect(sheet('The list of cakes')).toHaveCount(0);
+  await expect(says).toHaveValue('shop');
+});
+
 test('a Git server that is silent and a project without a ticket are said', async ({ page }, info) => {
   Object.assign(api.home.shop, { tickets: 'old', tickets_read: ago(12) });
   await open(page);
@@ -502,7 +531,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     const q = asks();
     api.messages.push({ id: 'q9', author: 'operator', body: 'How far is the order page?', created_at: ago(3), delivered: ['ann'], at_once: { text: 'The order page, #12, is in work, and its tests run.', by: 'Agenity', at: ago(3) } });
     api.tells('ann', 'decision', 'Prices are shown with tax.', { at: ago(2) });
-    await open(page, '/app/#chat');
+    await open(page, '/app/#/talk/ann');
     await expect(page.getByTestId('at-once')).toBeVisible();
     await expect(page.getByTestId('conversation').getByRole('button', { name: 'Take back' })).toBeVisible();
     await picture('chat', talk);
@@ -512,7 +541,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     await expect(page.getByTestId('look').getByRole('button', { name: /large/ })).toBeVisible();
     await picture('chat-answered-and-look', talk);
 
-    await tab(page, 'Home').click();
+    await go(page, 'Home');
     await cards(page).getByRole('button', { name: 'Something else …' }).click();
     await cards(page).getByLabel('Your answer').fill('That of my wife.');
     await picture('own-answer');

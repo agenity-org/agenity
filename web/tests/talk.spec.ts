@@ -3,12 +3,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
 import { paleTexts } from './contrast';
-import { menu } from './page';
+import { more, settings, show } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 test.afterEach(endAll);
 
-const talk = (page: Page) => page.getByRole('tab', { name: 'Team room' }).click();
+const talk = (page: Page) => show(page, 'Team room');
 const row = (page: Page, text: string) => page.getByTestId('transcript-row').filter({ hasText: text });
 async function writes(page: Page, text: string) {
   await page.getByTestId('transcript-compose').fill(text);
@@ -49,8 +49,10 @@ test('Talk shows a message once, and says when it has not arrived', async ({ pag
   for (const theme of ['first', 'other']) {
     await page.mouse.move(0, 0);
     expect(await paleTexts(page, '[data-testid="team-transcript"]'), theme).toEqual([]);
-    await menu(page);
-    await page.getByRole('menuitem', { name: /theme$/ }).click();
+    await more(page);
+    await settings(page).getByRole('button', { name: /theme$/ }).click();
+    await talk(page);
+    await expect(row(page, names)).toHaveCount(1);
     await page.waitForTimeout(200);
   }
 });

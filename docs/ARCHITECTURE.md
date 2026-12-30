@@ -53,7 +53,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Memory: what a project knows, for its agents and for the page Library | `internal/memory/`, `internal/board/librarian.go` (the tickets for it), `internal/runtime/mirror.go` (its copy of the repository), `internal/mcpserver/memory.go`, `internal/runtimehttp/memory.go`, `web/src/components/library/` | Built, tested with repositories and stand-ins for Git servers, on SQLite and PostgreSQL ([ADR 0036](adr/0036-what-a-project-knows.md)). It reads texts, code, and web pages in `docs`, with what a person kept for the project. It finds by words and by relations, not yet by meaning, and reads no Word, Excel, PDF or picture |
 | The commands of a project, its first ticket, and the check after each push | `internal/delivery/`, `internal/board/rounds.go`, `internal/runtime/pushed.go`, `cmd/project_line.go`, `cmd/rounds.go` | Built, tried with real tools for web, Go and Python and a stand-in for the Git server ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)) |
-| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
+| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The frame is `web/src/components/ws/Dashboardws.svelte`, each place of it a file in `web/src/frame/`, the addresses are `web/src/lib/address.js`. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs an address of its own (`--direct-address`) or a hub (`--hub-url`) |
 | Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
@@ -177,7 +177,8 @@ subscriptions and the tokens of each ticket come from `internal/runtime/ledger.g
 
 **One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
 project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
-waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. The page only looks up
+waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. `when.go` says when it is
+done, from what the project proved in its last days and from how good such dates were, or why nobody can say. The page only looks up
 (`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app does the
 same (`mobile/app/src/course.ts`, `moment.ts`). Only with an Agenity from before that it counts from the tickets (`web/src/lib/progress.js`).
 
@@ -335,6 +336,7 @@ More about messages:
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
   again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
   but not stored in the moment of the end is given a second time.
+  A repository that it made for a new project stands in `<state>/half-begun.json`, and the same project goes on in it within the hour when it has no lead yet (`internal/runtimehttp/begun.go`).
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -364,7 +366,7 @@ More about messages:
   arrives once.
 - `agenity.project_ticket` takes a ticket, hands the work in as a pull request, takes it over or sends it back. A ticket is lent for the time
   that it names. The person of a member decides once whether their agents may take tickets without asking.
-- The dashboard has this under "Projects" in the account menu, `/api/v1/projects` in the API.
+- The dashboard has this under "Projects", "Projects with others", `/api/v1/projects` in the API.
 
 **Other programs** with an A2A address can join a team through `/api/v1/peers/register`. They drop out after 90 seconds without a sign of
 life. Another Agenity cannot join this way, because its `/jsonrpc` answers 410.
@@ -421,14 +423,14 @@ it. Agenity tells an agent that came back to go on when its turn was cut off, wh
 unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
 branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
 open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
-An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing. One whose container is a new one and that has not heard why (`cut.Why`) is told all the same: it began anew there.
 
 | What could go wrong | What holds |
 |---|---|
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed. Such ends can lie so far apart that three never fall into one hour, so there six times within 12 hours are a limit too (`allNight`). Its lead hears once that it stands still, and nothing of later ends while nobody gives it something to do. Start and Restart are a word of the person too |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
