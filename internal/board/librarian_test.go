@@ -61,7 +61,8 @@ func TestTheMemoryHearsWhatIsSaidAtTheTickets(t *testing.T) {
 		}
 		door, err := b.Create(ctx, "The door squeaks", "In the evening.\n\nWritten by the agent `lea` in Agenity.")
 		do(err)
-		do(b.Comment(ctx, door.Number, "It is the hinge, says the locksmith."))
+		_, err = b.Comment(ctx, door.Number, "It is the hinge, says the locksmith.")
+		do(err)
 		h.Push("ada", "ticket-1-door")
 		pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: h.Repo(), owner: "ada", id: 1}, "ticket-1-door", "Oil", "A drop of linseed oil. Closes #1")
 		do(err)
@@ -92,7 +93,8 @@ func TestTheMemoryHearsWhatIsSaidAtTheTickets(t *testing.T) {
 		}
 
 		now = now.Add(3 * time.Hour)
-		do(b.Comment(ctx, door.Number, "The carpenter disagrees."))
+		_, err = b.Comment(ctx, door.Number, "The carpenter disagrees.")
+		do(err)
 		read()
 		if a := ask("carpenter"); len(a.Results) != 1 {
 			t.Errorf("a new comment at an old ticket is not found: %+v", a)
