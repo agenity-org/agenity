@@ -13,7 +13,7 @@ import (
 // parts. "Agency" stays, for a person can mean it; who gets the message knows that it was spoken.
 
 var (
-	soundsLikeItself = regexp.MustCompile(`(?i)\b(?:a[ -]|[a-z]{0,2})gen{1,2}it(?:y|ie|ee)\b`)
+	soundsLikeItself = regexp.MustCompile(`(?i)\b(?:(?:a[ -]|[a-z]{0,2})gen{1,2}it(?:y|ie|ee)|[aei]g[ei]?n{1,2}it(?:y|ie|ee)?)\b`)
 	word             = regexp.MustCompile(`[\p{L}\p{N}]+`)
 )
 

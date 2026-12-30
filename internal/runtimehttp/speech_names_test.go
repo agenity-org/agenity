@@ -7,6 +7,8 @@ func TestANameThatWasHeardNearlyRight(t *testing.T) {
 	for _, c := range []struct{ said, is string }{
 		{"Igenity is running properly again.", "Agenity is running properly again."},
 		{"Regenity, ask the lead.", "Agenity, ask the lead."},
+		{"IGNIT is running properly again.", "Agenity is running properly again."},
+		{"Ignite and reignite dignity.", "Ignite and reignite dignity."},
 		{"Tell a genity to stop.", "Tell Agenity to stop."},
 		{"What does agennity do?", "What does Agenity do?"},
 		{"There is an Agenity at home.", "There is an Agenity at home."},
