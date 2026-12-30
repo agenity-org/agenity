@@ -162,7 +162,7 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     if ((whole || quiet < seconds(pause)) && kept.length < seconds(LONGEST)) return;
     ends(soFar());
   };
-  take.finish = () => { if (speaks) ends(kept); };
+  take.finish = () => { if (speaks) ends(whole ? kept : soFar()); };
   return take;
 }
 
@@ -223,7 +223,8 @@ function serviceFor(language, signal) {
  * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
  * the microphone, and what it returns ends when everything that was said has been written down.
  * leave() is another: it lets go of the microphone too, and what somebody is still saying is dropped,
- * but what they had finished is still written down. Then only onSaid comes, with true, or onGone.
+ * with leave(true) it ends there instead, but what they had finished is still written down. Then only
+ * onSaid comes, with true, or onGone. What it returns ends as that of finish().
  * live: the answer has to come soon. The service writes down what there is after a short pause, and
  * who goes on speaking adds to the same sentence; another writer ends it after that short pause.
  * over is that of sentences(). writer is who writes it down, else the service; one that can (earFor)
@@ -305,7 +306,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   })();
   return Object.assign(() => end(), {
     finish: () => letsGo(() => take?.finish()),
-    leave: () => letsGo(() => { left = true; now?.drop(); now = null; speaks = false; }),
+    leave: (says) => letsGo(() => { left = true; if (says) take?.finish(); now?.drop(); now = null; speaks = false; }),
   });
 }
 
