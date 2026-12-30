@@ -60,7 +60,7 @@ rules:
   # A disk for the sign-in of each account of Claude. Not delete: only a person takes one away.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
-    verbs: ["create", "get", "list"]
+    verbs: ["create", "get"]
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

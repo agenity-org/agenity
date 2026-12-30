@@ -258,12 +258,19 @@ In the installation's own cluster nobody has to do that. When the container of a
 node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
 reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
 memory was used up (`OOMKilled`), the person and the agent read that with the size of the container, and the agent reads not to run that step
-again as it was. At a program that a signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered
-by itself; when a person starts the agent there again, it reads the same.
+again as it was. When a computer dies, only that computer could say that its Pods have ended, so the cluster keeps them as `Terminating`. The
+program that creates Pods counts one as gone 15 seconds after its time to end is over (`late` in `internal/pods/pods.go`). At a program that a
+signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
+agent there again, it reads the same.
 
 A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
 last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
-all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. When a container runs for two
+all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. It ends when Agenity has said
+three times in a row that it does not expect it, which takes some seconds: its agent was stopped, or has a new container because the cluster
+had given its computer up. What still runs in the old one reaches neither Git nor the tools nor a model, because all three go over the line.
+After a restart Agenity comes to one agent after the other. The container of one whose turn has not come hears nothing and asks again
+(`Later` in `internal/line/host.go`). So does each one while the agents, or one of them, cannot be read (`knowsAllLocked`): then nobody knows
+whose it is, and none is stopped either. When a container runs for two
 minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
 (`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
 
@@ -272,7 +279,7 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 **On Kubernetes** there are two ways.
 - **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
-  program creates the Pods, with five rights for Pods in one namespace, three for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
+  program creates the Pods, with five rights for Pods in one namespace, two for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
   With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.

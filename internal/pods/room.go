@@ -155,10 +155,16 @@ func noNode(message string) string {
 	if len(lacks) == 0 {
 		of = "room for it"
 	}
+	beside := strings.Contains(message, "didn't match pod affinity rules") // see form
+	disk := strings.Contains(message, "had volume node affinity conflict") || strings.Contains(message, "didn't match PersistentVolume's node affinity")
+	silent := strings.Contains(message, "node.kubernetes.io/unreachable") || strings.Contains(message, "node.kubernetes.io/not-ready")
 	switch {
-	case strings.Contains(message, "didn't match pod affinity rules"): // see form
+	case silent && len(lacks) == 0 && (beside || disk):
+		// Two computers must not write one sign-in, and only somebody who sees that one knows that it is off.
+		return "All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+	case beside:
 		return fmt.Sprintf("All agents of one Claude account share one computer of the cluster, and that one does not have %s now. It begins as soon as another one of them ends. One on OpenCode or on another account can run on another computer.", of)
-	case strings.Contains(message, "had volume node affinity conflict"):
+	case disk:
 		return fmt.Sprintf("The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has %s now. It begins as soon as one has. Whoever runs the cluster can add one there.", of)
 	case len(lacks) == 0:
 		return message

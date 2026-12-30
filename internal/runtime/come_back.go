@@ -93,6 +93,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 	defer r.mu.Unlock()
 	r.comeBack = comeBack
 	if r.desiredRepo == nil {
+		r.far.read = true // nothing is saved here
 		r.trustEarlierLocked()
 		return nil
 	}
@@ -105,7 +106,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		r.desiredRepo = nil
 		return err
 	}
-	r.loaded = time.Now()
+	r.loaded, r.far.read = time.Now(), true
 	var ended time.Time
 	if r.stateDir != "" {
 		ended, r.lastEnd = howItEndedLast(r.lastAlive())
@@ -115,7 +116,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 	for _, row := range rows {
 		d, err := desiredOf(row)
 		if err != nil {
-			d = &desired{id: row.AgentID, spec: SpawnSpec{Name: row.Name}, home: row.Name, created: row.CreatedAt,
+			d = &desired{id: row.AgentID, spec: SpawnSpec{Name: row.Name}, home: row.Name, created: row.CreatedAt, unread: true,
 				attempts: maxAttempts, lastError: "what was saved of it cannot be read: " + err.Error()}
 		}
 		switch {

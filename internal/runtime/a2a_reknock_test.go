@@ -11,6 +11,7 @@ package runtime
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,10 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
+
+// A second knock comes 30 seconds after the first, when most tests have long ended, and it writes on the
+// screen that a later test may be reading. So only the tests here have one, and each says how many.
+func init() { _ = os.Setenv("CHEPHERD_REKNOCK_MAX", "0") }
 
 // injectSink records every Inject call so the test can count re-knocks
 // and assert the marker bytes.

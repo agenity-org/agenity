@@ -1,0 +1,84 @@
+// A stand-in for a model behind OpenAI's chat interface, for scripts/real-cluster.sh: it costs
+// nothing and does the same each time. What it does stands in the message to the agent:
+//
+//   word: <word>        its answer begins with this
+//   run: <command>      it runs this, and answers with the lines that begin with "says "
+//   smaller: <command>  it runs this instead when Agenity says that the container has ended
+//
+// It gets the message as every model does: a line says that one is there, and the tool get_task
+// reads it. The key and the port come from the environment.
+import { createServer } from 'node:http';
+
+const { KEY, PORT } = process.env;
+let n = 0;
+
+/** All text in v, also in JSON inside of a text. */
+function text(v) {
+  if (typeof v === 'string') {
+    try {
+      const inside = JSON.parse(v);
+      return inside && typeof inside === 'object' ? text(inside) : v;
+    } catch {
+      return v;
+    }
+  }
+  return v && typeof v === 'object' ? Object.values(v).map(text).join('\n') : '';
+}
+
+/** What a message wants. The last order that Agenity repeats has "> " in front of each line. */
+function order(message) {
+  const line = (key) => message.match(new RegExp(`^(?:> )?${key}: (.*)$`, 'm'))?.[1];
+  const why = message.includes('Your container ended') ? message.match(/The reason: “([^”]*)”/)?.[1] ?? 'nobody says it' : '';
+  return { word: line('word'), why, run: why ? line('smaller') : line('run') };
+}
+
+/** What the model says next, from the whole conversation. */
+function next(r) {
+  const names = (r.tools ?? []).map((t) => t.function.name);
+  const tool = (end) => names.find((t) => t === end || t.endsWith(`_${end}`));
+  if (!tool('get_task')) return { text: 'A conversation' }; // it is asked for a title
+  const there = new Set(), read = new Set(), calls = new Map();
+  let orders = []; // since its last answer
+  for (const m of r.messages) {
+    if (m.role === 'user') for (const [, id] of text(m.content).matchAll(/agenity-knock taskID=([\w-]{8,})/g)) there.add(id);
+    if (m.role === 'assistant') {
+      if (!m.tool_calls?.length) orders = [];
+      for (const c of m.tool_calls ?? []) calls.set(c.id, c.function);
+    }
+    if (m.role === 'tool') {
+      const call = calls.get(m.tool_call_id);
+      if (call?.name === tool('get_task')) {
+        read.add(JSON.parse(call.arguments).taskID);
+        orders.push(order(text(m.content)));
+      } else if (orders.length) orders.at(-1).printed = text(m.content);
+    }
+  }
+  const now = orders.at(-1);
+  if (now?.run && now.printed === undefined) return { call: [tool('bash'), { command: now.run, description: 'does what the message says' }] };
+  const unread = [...there].find((id) => !read.has(id));
+  if (unread) return { call: [tool('get_task'), { taskID: unread }] };
+  const says = (o) => (o.printed.match(/^says .*$/gm) ?? ['it printed nothing for me']).map((l) => l.replace(/^says /, '')).join(', ');
+  return { text: orders.filter((o) => o.run).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
+}
+
+createServer((q, a) => {
+  const json = (status, v) => { a.writeHead(status, { 'content-type': 'application/json' }); a.end(JSON.stringify(v)); };
+  if (q.headers.authorization !== `Bearer ${KEY}`) return json(401, { error: { message: 'wrong key' } });
+  if (q.method === 'GET') return json(200, { object: 'list', data: [{ id: 'stand-in' }] });
+  let body = '';
+  q.setEncoding('utf8').on('data', (d) => { body += d; }).on('end', () => {
+    const r = JSON.parse(body), does = next(r), id = `answer-${++n}`;
+    console.log(JSON.stringify({ n, messages: r.messages.length, does }));
+    const calls = does.call && [{ index: 0, id: `call-${n}`, type: 'function', function: { name: does.call[0], arguments: JSON.stringify(does.call[1]) } }];
+    const reason = calls ? 'tool_calls' : 'stop';
+    const message = { role: 'assistant', content: does.text ?? '', ...(calls && { tool_calls: calls }) };
+    const asked = Math.ceil(body.length / 4), usage = { prompt_tokens: asked, completion_tokens: 20, total_tokens: asked + 20 };
+    if (!r.stream) return json(200, { id, object: 'chat.completion', created: 1, model: r.model, choices: [{ index: 0, message, finish_reason: reason }], usage });
+    a.writeHead(200, { 'content-type': 'text/event-stream' });
+    const send = (v) => a.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 1, model: r.model, ...v })}\n\n`);
+    send({ choices: [{ index: 0, delta: message, finish_reason: null }] });
+    send({ choices: [{ index: 0, delta: {}, finish_reason: reason }] });
+    if (r.stream_options?.include_usage) send({ choices: [], usage });
+    return a.end('data: [DONE]\n\n');
+  });
+}).listen(+PORT, function listens() { console.log(`listens on ${this.address().port}`); });

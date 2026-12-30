@@ -94,6 +94,8 @@ type elsewhere struct {
 	places map[string]FarPlace // by the ID in the register
 	runs   map[string]*farRun  // by its ID
 	offers map[string]*offer   // by place
+	ended  map[string]bool     // the runs that this Agenity has given up, by their ID
+	read   bool                // LoadAgents has read whose containers there are
 	pace   farPace
 }
 
@@ -147,7 +149,7 @@ func (r *Runtime) farName() string {
 // RunElsewhere lets agents run in other places too. It is called before LoadAgents.
 func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 	r.mu.Lock()
-	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
+	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, ended: map[string]bool{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
 	r.mu.Unlock()
 	host.OnKey = r.farKey
 	host.OnRefused = func(id, why string) {
@@ -158,6 +160,30 @@ func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 			run.turned = why
 		}
 	}
+	// The agents come back one after the other, and each takes some seconds. The containers of the
+	// last ones wait for that, and lose nothing.
+	host.Later = func(id string) bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, d := range r.desired {
+			if d.far != nil && d.far.ID == id {
+				return d.far.Key != "" && !d.stopped
+			}
+		}
+		return !r.far.ended[id] && !r.knowsAllLocked()
+	}
+}
+
+// knowsAllLocked says whether a container that belongs to no agent here belongs to nobody. It can be
+// that of an agent when the agents could not be read, or one of them. Whoever does not know that turns
+// no container away and stops none: it would end with all that was not pushed.
+func (r *Runtime) knowsAllLocked() bool {
+	for _, d := range r.desired {
+		if d.unread {
+			return false
+		}
+	}
+	return r.far.read
 }
 
 // TidyPlaces stops what an earlier Agenity has left in the places and nobody knows any more: it
@@ -199,9 +225,15 @@ func (r *Runtime) sweep(place string) {
 	for _, run := range r.far.runs { // also those that are being stopped
 		known[run.ID], known[run.At] = true, true
 	}
+	all := r.knowsAllLocked()
 	r.mu.Unlock()
 	for _, s := range there {
-		if strings.HasPrefix(s.Name, r.farName()) && !known[s.ID] && !s.State.Over() {
+		if !strings.HasPrefix(s.Name, r.farName()) || known[s.ID] || s.State.Over() {
+			continue
+		}
+		if !all {
+			fmt.Fprintf(os.Stderr, "[agenity-elsewhere] %s in the place %s goes on: nobody knows whose it is until all agents can be read\n", s.Name, place)
+		} else {
 			fmt.Fprintf(os.Stderr, "[agenity-elsewhere] stops %s in the place %s: no agent belongs to it\n", s.Name, place)
 			if err := at.Stop(ctx, s.ID); err != nil {
 				fmt.Fprintf(os.Stderr, "[agenity-elsewhere] %s in the place %s still runs: %v\n", s.Name, place, err)
@@ -1152,6 +1184,9 @@ func (r *Runtime) endFar(run *farRun) error {
 }
 
 func (r *Runtime) stopRun(run *farRun) error {
+	r.mu.Lock()
+	r.far.ended[run.ID] = true
+	r.mu.Unlock()
 	r.far.host.Drop(run.ID)
 	stop := func() error {
 		if run.At == "" {
