@@ -47,15 +47,20 @@ type Heard struct {
 	Lead bool   // of the project
 	Team string // the project of that agent
 	Told bool   // the agent told this to the person, who had asked it through Agenity
+	Of   string // the message that its answer belongs to: of the person, or the open question of an agent
 	Text string
 	At   time.Time // when, see PersonsClock. Only Agenity gets it, beside the text
+
+	first *first // the person asks From, who is at work, and Agenity answers first; see first_answer.go
 }
 
 // forPerson says whether the person waits for what Agenity says about it.
 func (h Heard) forPerson() bool { return h.From == "" || h.Told }
 
 // sameTurn says whether Agenity hears both at once.
-func (h Heard) sameTurn(o Heard) bool { return h.From == o.From && h.Told == o.Told }
+func (h Heard) sameTurn(o Heard) bool {
+	return h.From == o.From && h.Told == o.Told && h.first == nil && o.first == nil
+}
 
 // ItselfHooks is what Agenity itself needs of the rest of the program.
 type ItselfHooks struct {
@@ -388,7 +393,7 @@ func OnTheClock(at time.Time) string {
 
 // aroundText is what stands before and behind the words of a message, see turnText. A model can repeat
 // it, or put the like around its own words, and that is not for the person.
-var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *|(?m:^PROJECTS \{.*$)`)
+var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *|(?m:^(?:PROJECTS|FACTS) \{.*$)`)
 
 // HearsItself gives Agenity a message. What the person says comes before what agents say.
 func (r *Runtime) HearsItself(h Heard) {
@@ -397,7 +402,13 @@ func (r *Runtime) HearsItself(h Heard) {
 	}
 	t := &r.itself
 	t.mu.Lock()
-	if h.From == "" {
+	if h.first != nil { // the person waits
+		at := slices.IndexFunc(t.waits, func(o Heard) bool { return o.From != "" && o.first == nil })
+		if at < 0 {
+			at = len(t.waits)
+		}
+		t.waits = slices.Insert(t.waits, at, h)
+	} else if h.From == "" {
 		if t.used {
 			t.words, t.used = nil, false
 		}
@@ -439,7 +450,7 @@ func (r *Runtime) HasItself() bool {
 func (r *Runtime) ItselfWorks() bool {
 	r.itself.mu.Lock()
 	defer r.itself.mu.Unlock()
-	return len(r.itself.now) > 0
+	return len(r.itself.now) > 0 && r.itself.now[0].first == nil // that one stands in another chat
 }
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
@@ -470,7 +481,7 @@ func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task
 	task := d.workingTask(msg)
 	task.Status.State = a2a.TaskStateCompleted
 	d.persistTask(ctx, msg, task, "message/send")
-	h := Heard{Text: text, At: d.rt.PersonsClock()}
+	h := Heard{Text: text, At: d.rt.PersonsClock(), Of: msg.Talk}
 	if !IsPerson(msg.From) {
 		is, _ := d.rt.Standing(msg.From)
 		h.From, h.Team, h.Lead = msg.From, is.Team, is.Leads()
@@ -502,6 +513,7 @@ func (r *Runtime) ToldThroughItself(agent string) bool {
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
 	r.tellsWhatBrokeOff()
+	r.forgetsWhatIsOver()
 	if r.onInstead() {
 		r.answersInstead()
 		return
@@ -509,6 +521,20 @@ func (r *Runtime) typeToItself() {
 	if id, text := r.takesTurn(); id != "" {
 		r.typeTo(id, text)
 	}
+}
+
+// forgetsWhatIsOver leaves out the questions of agents that were answered while Agenity had something else
+// to say, and those of the person that somebody else has answered first.
+func (r *Runtime) forgetsWhatIsOver() {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	r.itself.waits = slices.DeleteFunc(r.itself.waits, func(h Heard) bool {
+		if h.first != nil {
+			return time.Now().After(h.first.until)
+		}
+		q, known := r.forYou.One(h.Of)
+		return h.Told && known && !q.Open()
+	})
 }
 
 // takesTurn takes what is typed next, and into which session. id is "" when that is nothing.
@@ -632,6 +658,9 @@ func (t *itself) nextTurnLocked(projects string) string {
 // is one line of JSON behind the words, or "". That it is there stands before the words, where nobody
 // but the daemon writes.
 func turnText(all []Heard, projects string) string {
+	if all[0].first != nil {
+		return firstText(all[0])
+	}
 	h := all[0]
 	who := "the person"
 	if h.From != "" {
@@ -662,6 +691,16 @@ func turnText(all []Heard, projects string) string {
 	}
 	said := namesNoFile.ReplaceAllString(strings.Join(text, "\n\n"), "$1@ $2")
 	return "[" + who + "] " + strings.Map(onlyText, strings.ReplaceAll(said, "\r\n", "\n"))
+}
+
+// firstText is the same for a question that Agenity answers in place of an agent.
+func firstText(h Heard) string {
+	who := "the agent " + h.From
+	if h.Lead {
+		who = h.From + ", the lead"
+	}
+	head := fmt.Sprintf("[the person asks %s of the project %s, who is in the middle of a step, %s, FACTS in the last line] ", who, h.Team, OnTheClock(h.At))
+	return head + strings.Map(onlyText, strings.ReplaceAll(namesNoFile.ReplaceAllString(h.Text+"\n\nFACTS "+h.first.facts, "$1@ $2"), "\r\n", "\n"))
 }
 
 // onlyText leaves out what a terminal takes for a key: an Enter in the middle would send the half.
@@ -716,11 +755,17 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 	t.typed += len(words)
 	t.mu.Unlock()
 	defer r.wakeItself()
+	if len(now) > 0 && now[0].first != nil {
+		now[0].first.said(words) // also when it has nothing to say: then nobody waits any longer
+		return false
+	}
 	if len(now) == 0 || words == "" || strings.Trim(words, "-–. ") == "" {
 		return false
 	}
 	if now[0].forPerson() {
-		r.HumanInbox(Itself, words)
+		id := newMessage(time.Now())
+		r.forYou.Belongs(id, now[len(now)-1].Of)
+		r.inbox(id, Itself, "", words, words)
 		return true
 	}
 	if !passed && answer != nil { // else that agent hears from whom it was passed on to
@@ -902,7 +947,7 @@ func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
 	t := &r.itself
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.now) == 0 {
+	if len(t.now) == 0 || t.now[0].first != nil { // what the person asks an agent has gone there already
 		return Heard{}, nil, false
 	}
 	by = t.now[0]

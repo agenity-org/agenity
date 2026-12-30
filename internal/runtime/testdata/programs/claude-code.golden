@@ -21,7 +21,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env CLAUDE_SECURESTORAGE_CONFIG_DIR=/run/claude-login
-text state/agents/a1/home/.claude/CLAUDE.md (2220 bytes, d357671035d166ca4780b02ea34)
+text state/agents/a1/home/.claude/CLAUDE.md (2477 bytes, fae943d67a9ee20ff7a38bba22b)
 file state/agents/a1/secrets/spawn-N/claude-onboarding
 {"bypassPermissionsModeAccepted":true,"hasCompletedOnboarding":true,"projects":{"ROOT/work":{"hasTrustDialogAccepted":true}}}
 also state/agents-folders.json
@@ -67,7 +67,7 @@ arg --dangerously-skip-permissions
 arg --session-id
 arg UUID
 arg --append-system-prompt
-arg (2225 bytes, d723c69360c2c630bd0c5cda3bc)
+arg (2482 bytes, 9c1edd47bacd719d778dda1c695)
 arg --model
 arg source/model-1
 arg --mcp-config

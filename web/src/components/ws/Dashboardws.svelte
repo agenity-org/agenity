@@ -36,7 +36,7 @@
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { choose, itself, loadChats, page, unread } from '../../lib/chats.svelte.js';
+  import { choose, forYou, itself, loadChats, page, unread } from '../../lib/chats.svelte.js';
   import { live, refresh, signIn, signOut, startLive } from '../../lib/live.svelte.js';
   import { appear, appearance, applyFont, applyTheme, toggleTheme } from '../../lib/appearance.svelte.js';
   import { flash, says } from '../../lib/says.svelte.js';
@@ -64,7 +64,17 @@
   let ctxMenu = $state(null);          // { x, y, items:[{label, danger?, onpick}] } | null
 
   // What was said aloud and did not go out waits in the Chat too.
-  const news = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length));
+  const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
+  const having = (pane) => desks.list.filter((w) => T.hasPane(w, pane)).map((w) => w.id);
+  // The number stands at Home, or at the Chat for a person who has taken Home away.
+  const news = $derived(forYou() ? Object.fromEntries((having('home').length ? having('home') : having('chat')).map((id) => [id, forYou()])) : {});
+  // The tab of the browser and the icon of an installed page say it too.
+  let plainTitle = '';
+  $effect(() => {
+    plainTitle ||= document.title;
+    document.title = forYou() ? `(${forYou()}) ${plainTitle}` : plainTitle;
+    (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {});
+  });
 
   function toggleMenu(e) {
     e.stopPropagation();
@@ -244,8 +254,8 @@
 
   // Without agents the panes for them are empty: then the page says how to begin.
   // Agenity itself is there to speak with also then.
-  let nobody = $derived(live.none && !!activeWs && !(seenItself() && desks.showsItself(activeWs.layout)) && !(itself() && T.leaves(activeWs.layout).every((l) => l.widget === 'chat'))
-    && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
+  let nobody = $derived(live.none && !!activeWs && !(seenItself() && desks.showsItself(activeWs.layout)) && !(itself() && T.leaves(activeWs.layout).every((l) => ['home', 'chat'].includes(l.widget)))
+    && T.leaves(activeWs.layout).some((l) => ['home', 'chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && !nobody && stepOfAddress()) showStart = true; });
   onMount(() => {
@@ -341,7 +351,7 @@
     {#snippet rail()}
       <WsRail
         workspaces={desks.list}
-        news={news ? Object.fromEntries(desks.list.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, news])) : {}}
+        {news} fresh={fresh ? Object.fromEntries(having('chat').map((id) => [id, true])) : {}}
         activeId={desks.activeId} renamingId={desks.renaming} bind:renameVal={desks.newName}
         phone={size.tight} small={!size.tight && (size.narrow || smallRail)} canGrow={!size.narrow}
         bare={nobody && setsUp && !itself()} {menuOpen} {menu}
@@ -558,7 +568,7 @@
   /* A phone: one pane fills the page, everything one taps is 40 px or more,
      and a menu comes up from below. */
   .ws-root.tight { flex-direction: column; }
-  .writing :global(.bar), .writing :global(.leaf-head) { display: none; }
+  .writing :global(nav.bar), .writing :global(.leaf-head) { display: none; }
   .tight .user-menu { left: 8px; right: 8px; width: auto; }
   .tight .um-item, .tight .view-save-input, .tight .view-save-go { min-height: 44px; }
   .tight .view-save-input { font-size: 16px; }

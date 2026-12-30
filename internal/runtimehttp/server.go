@@ -250,6 +250,7 @@ type Server struct {
 	points      points                 // see points.go
 	began       time.Time              // it has heard nothing that was said before, see cutOff
 	steps       func() map[string]bool // for a test: who is in the middle of a step
+	keeping     sync.Mutex             // one thing after the other is kept, see look.go
 }
 
 // New constructs a Server bound to the runtime.
@@ -323,6 +324,8 @@ func (s *Server) Handler() http.Handler {
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
+	s.forYouRoutes(mux)
+	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)

@@ -85,7 +85,7 @@ async function opens(page: Page) {
       return connect.call(this, to, ...more);
     };
   });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByRole("tab", { name: "Chat" }).first().click();
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);

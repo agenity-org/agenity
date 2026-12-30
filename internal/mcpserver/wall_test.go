@@ -147,6 +147,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"take_over":      "its own",
 		"look_back":      "its own",
 		"alert_human":    "to the person",
+		"close_question": "of the caller's own project",
 		"choices":        "of the installation",
 		"get_task":       "to the caller",
 		"said":           "to the person",

@@ -125,7 +125,7 @@ func (r *Runtime) helperText(n *desired) string {
 }
 
 // tellFirst is for an agent that a person chose: they want to see that it knows the work.
-const tellFirst = " Then tell the person with `agenity.send_to_session` and the name `operator`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
+const tellFirst = " Then tell the person with `agenity.send_to_session`, the name `operator` and the kind `finished`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
 
 // againText is what the briefing says of an agent that goes on with its own work, because the one
 // after it did not start.
