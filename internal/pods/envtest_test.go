@@ -658,7 +658,8 @@ func TestTheStateOfAPod(t *testing.T) {
 		"the name is wrong":      {`{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"True"}],"containerStatuses":[{"state":{"waiting":{"reason":"InvalidImageName"}}}]}}`, places.Failed, "The name of the image in the settings is wrong."},
 		"it runs, not ready":     {`{"status":{"phase":"Running","containerStatuses":[{"ready":false,"state":{"running":{}}}]}}`, places.Starting, ""},
 		"it ended":               {`{"status":{"phase":"Succeeded","containerStatuses":[{"state":{"terminated":{"exitCode":0}}}]}}`, places.Ended, ""},
-		"no memory":              {`{"status":{"phase":"Failed","containerStatuses":[{"state":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]}}`, places.Failed, "It needed more memory than it had."},
+		"no memory":              {`{"spec":{"containers":[{"resources":{"limits":{"cpu":"2","memory":"4Gi"}}}]},"status":{"phase":"Failed","containerStatuses":[{"state":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]}}`, places.Failed, "Its last step needed more memory than its container has (4 GB)."},
+		"no memory, no limit":    {`{"status":{"phase":"Failed","containerStatuses":[{"state":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]}}`, places.Failed, "Its last step needed more memory than its container has."},
 		"evicted":                {`{"status":{"phase":"Failed","reason":"Evicted"}}`, places.Gone, "The computer of the cluster went away with it."},
 		"its node went":          {`{"status":{"phase":"Failed","conditions":[{"type":"DisruptionTarget","status":"True"}],"containerStatuses":[{"state":{"terminated":{"exitCode":137}}}]}}`, places.Gone, "The computer of the cluster went away with it."},
 		"its time was up":        {`{"status":{"phase":"Failed","reason":"DeadlineExceeded"}}`, places.Stopped, "Its time was up."},
@@ -666,7 +667,7 @@ func TestTheStateOfAPod(t *testing.T) {
 	} {
 		var p pod
 		must(t, json.Unmarshal([]byte(c.pod), &p))
-		if s := p.status(); s.State != c.state || s.Reason != c.reason {
+		if s := p.status(); s.State != c.state || s.Reason != c.reason || s.Memory != strings.HasPrefix(name, "no memory") {
 			t.Errorf("%s: %s, %q, want %s, %q", name, s.State, s.Reason, c.state, c.reason)
 		}
 	}

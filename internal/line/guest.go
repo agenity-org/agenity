@@ -38,6 +38,9 @@ type Guest struct {
 	// Patience is how long it looks for its Agenity, 12 hours when it is 0. Then it ends, and
 	// with it what the computer costs.
 	Patience time.Duration
+	// Arrive is that before its first line, 90 seconds when it is 0. Nothing has begun by then, and
+	// its place tells why only of a container that has ended.
+	Arrive time.Duration
 	// Say writes a line into the log of the container.
 	Say func(format string, args ...any)
 
@@ -109,7 +112,8 @@ func (g *Guest) Run(ctx context.Context) error {
 			return netConn(c), nil
 		}
 	}
-	patience := first(g.Patience, 12*time.Hour)
+	long := first(g.Patience, 12*time.Hour)
+	patience, came := min(long, first(g.Arrive, 90*time.Second)), false
 	pause, no, seen := firstPause, 0, time.Now()
 	for {
 		held, err := g.hold(ctx, dial, signer)
@@ -118,9 +122,13 @@ func (g *Guest) Run(ctx context.Context) error {
 			return ctx.Err()
 		case held:
 			pause, no, seen = firstPause, 0, time.Now()
+			patience, came = long, true
 			g.say("The line has ended (%v). It is opened again.", err)
 		case errors.Is(err, ErrRefused), strings.Contains(err.Error(), "unable to authenticate"):
 			if no++; no >= refusals {
+				if errors.Is(err, ErrRefused) {
+					return err // with what Agenity said
+				}
 				return ErrRefused
 			}
 			g.say("%v", err)
@@ -128,16 +136,38 @@ func (g *Guest) Run(ctx context.Context) error {
 			no = 0
 			g.say("There is no line: %v", err)
 		}
-		if time.Since(seen) > patience {
+		left := patience - time.Since(seen)
+		if left <= 0 && !came {
+			return fmt.Errorf("It did not reach its Agenity in %.0f seconds: %s", patience.Seconds(), unreached(err, g.Door.To))
+		} else if left <= 0 {
 			return fmt.Errorf("Agenity was not there for %s: %w", patience, err)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(time.Duration(float64(pause) * (0.7 + 0.6*mathrand.Float64()))): // not all at once after a restart
+		case <-time.After(min(left, time.Duration(float64(pause)*(0.7+0.6*mathrand.Float64())))): // not all at once after a restart
 		}
 		pause = min(pause*2, mostPause)
 	}
+}
+
+// unreached says for people why no line came about. It is read outside of the container, and no
+// error here has the token in it.
+func unreached(err error, to string) string {
+	at := Address(to)
+	var name *net.DNSError
+	var slow net.Error
+	switch {
+	case errors.As(err, &name) && name.IsNotFound:
+		return fmt.Sprintf("nobody there knows the name %s", name.Name)
+	case errors.As(err, &name):
+		return fmt.Sprintf("the name %s could not be looked up (%v)", name.Name, name.Err)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return fmt.Sprintf("nobody listens at %s (connection refused)", at)
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &slow) && slow.Timeout():
+		return fmt.Sprintf("%s does not answer, as when a rule of the network is in the way", at)
+	}
+	return fmt.Sprintf("%s: %v", at, err)
 }
 
 func first[T comparable](a, b T) T {
@@ -152,8 +182,8 @@ func first[T comparable](a, b T) T {
 func (g *Guest) hold(ctx context.Context, dial func(context.Context) (net.Conn, error), key ssh.Signer) (held bool, err error) {
 	conn, chans, reqs, why, err := knock(ctx, dial, g.Door, key)
 	if err != nil {
-		if why != "" {
-			err = fmt.Errorf("%w (%s)", err, why)
+		if why != "" { // Agenity says it when it does not let somebody in, and at no other time
+			err = fmt.Errorf("%w: %s", ErrRefused, why)
 		}
 		return false, err
 	}

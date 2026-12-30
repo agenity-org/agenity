@@ -204,8 +204,10 @@ type SessionInfo struct {
 	Continues *Continues `json:"continues,omitempty"`
 	Chosen    bool       `json:"chosen,omitempty"`
 
-	container string // the name it was started with; a rename does not reach its container
-	goesOn    bool   // as in SpawnSpec
+	container string  // the name it was started with; a rename does not reach its container
+	goesOn    bool    // as in SpawnSpec
+	run       *farRun // of an agent elsewhere
+	lost      *lost   // its container ended, see elsewhere.go
 }
 
 // Scorecard is shepherd's latest 5-axis assessment of a session.
@@ -399,9 +401,9 @@ type Runtime struct {
 
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
-	loaded     time.Time  // when this Agenity read its agents
-	lastEnd    string     // what is known of the end of the one before, for the person
-	saidAlive  time.Time  // when it said last that it runs, and how
+	loaded     time.Time // when this Agenity read its agents
+	lastEnd    string    // what is known of the end of the one before, for the person
+	saidAlive  time.Time // when it said last that it runs, and how
 	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
@@ -1807,6 +1809,14 @@ func (r *Runtime) markExited(id string) {
 	// work, and nobody else has its conversation.
 	// Agenity itself always comes back: it is in no list where a person could start it.
 	again := d != nil && !r.stopping && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
+	if info.lost == nil {
+		info.lost = r.killedLocked(info, code)
+	}
+	left := info.lost
+	if left != nil && d != nil {
+		again = left.back && !r.stopping
+		left.cutsOffLocked(d)
+	}
 	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
@@ -1828,12 +1838,18 @@ func (r *Runtime) markExited(id string) {
 	})
 	// Inbox: only for failed exits (clean exits = routine, lives in events
 	// only per v0.6-F refinement)
-	if code != 0 {
+	switch {
+	case left != nil:
+		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q ended with its container. %s", name, left.why))
+	case code != 0:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
 	}
 
 	if d != nil && !d.spec.itself {
 		why := r.howItEnded(was, sess, lived)
+		if left != nil {
+			why = left.why
+		}
 		r.mu.Lock()
 		if r.desired[d.id] == d && !d.stopped && r.info[id] == info {
 			d.endedLocked(why, was.CreatedAt)
@@ -1871,7 +1887,11 @@ func (r *Runtime) markExited(id string) {
 					d.conversation, d.start = "", "" // the next try begins a new one, whatever this one noted
 					said = "claude-code cannot go on with its conversation; the next start begins a new one"
 				}
-				r.notStartedLocked(d, fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code), said)
+				how := fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code)
+				if left != nil {
+					how, said = errors.New(left.why), ""
+				}
+				r.notStartedLocked(d, how, said)
 			} else if stays && r.desired[d.id] == d && !r.stopping {
 				d.stopped, d.state, d.lastError, d.output = true, stateStopped, endedByItself, "" // as StopAndKeep leaves it
 			}
@@ -3172,7 +3192,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 	if err == nil {
 		err = r.settleFolder(&spec)
 	}
-	if err == nil {
+	if err == nil && spec.Where == "" { // elsewhere its place says what it signs in with, see signInThere
 		err = r.chooseAccount(&spec)
 	}
 	if err != nil {

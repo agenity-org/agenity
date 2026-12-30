@@ -248,6 +248,7 @@ type Server struct {
 	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
+	began       time.Time              // it has heard nothing that was said before, see cutOff
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 }
 
@@ -256,6 +257,7 @@ func New(rt *runtime.Runtime) *Server {
 	disc := discovery.NewService() // #174
 	s := &Server{
 		rt:          rt,
+		began:       time.Now(),
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
