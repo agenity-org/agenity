@@ -10,7 +10,7 @@ import { paleTexts } from "./contrast";
 import { agenity, dashboard, endAll, listening, notBuilt, soon } from "./program";
 import { MICROPHONE, voice, withVoice } from "./browser-voice";
 import { wav } from "../src/lib/speech.js";
-import { openSettings } from "./page";
+import { openSettings, show } from "./page";
 
 let api: StandIn;
 let pageErrors: string[];
@@ -86,7 +86,7 @@ test("a click is enough: no voice, and the one of the browser again", async ({ p
   await expect.poll(() => api.voices).toEqual([{ listen: NOBODY, speak: NOBODY }]);
   await expect(press(page, "Try it"), "there is nothing to try").toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   await expect(page.getByTestId("chat-box")).toBeVisible();
   await expect(page.getByTestId("talk-aloud")).toHaveCount(0);
 
@@ -96,7 +96,7 @@ test("a click is enough: no voice, and the one of the browser again", async ({ p
   await pick(page, BROWSERS);
   await expect.poll(() => api.voices.at(-1)).toEqual({ listen: BROWSER, speak: BROWSER });
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   await expect(page.getByTestId("talk-aloud")).toHaveAccessibleName("Speak with your lead");
 });
 
@@ -392,7 +392,7 @@ test("while the chosen voice starts the browser does it, and the page says so on
   const line = page.getByTestId("talk-state"), note = page.getByTestId("talk-line"), LISTENS = "Listening";
   const read = () => page.evaluate(() => (window as any).read), ends = () => page.evaluate(() => (window as any).speechSynthesis.ends());
   await opens(page);
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-aloud").click();
   await expect(note).toHaveText("Private voice is still starting, so your browser listens meanwhile.");
   await expect(line).toHaveText(LISTENS);
@@ -415,7 +415,7 @@ test("while the chosen voice starts the browser does it, and the page says so on
 
 test("it listens in the click already, and does not wait for the daemon", async ({ page }) => {
   await opens(page);
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   await expect(page.getByTestId("talk-aloud")).toBeVisible();
   await page.route("**/api/v1/speech", () => {}); // it never answers
   const began = await page.getByTestId("talk-aloud").evaluate((b: HTMLElement) => { b.click(); return (window as any).ears.filter((e: any) => e.on).length; });
@@ -424,7 +424,7 @@ test("it listens in the click already, and does not wait for the daemon", async 
 
 test("who switches it off in the middle of a conversation is not listened to any more", async ({ page }) => {
   await opens(page);
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-aloud").click();
   const ears = () => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length);
   await expect.poll(ears).toBe(1);

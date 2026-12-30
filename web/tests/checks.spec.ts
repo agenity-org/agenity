@@ -1,7 +1,7 @@
 // The settings of the checks after each push: where they run and why, how much each may use, what it reaches.
 import { expect, test, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { openSettings } from './page';
+import { openSettings, settings } from './page';
 import { paleTexts } from './contrast';
 
 let api: StandIn;
@@ -15,7 +15,7 @@ async function opened(page: Page, theme: string) {
   await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', theme); }, theme);
   await page.goto(api.url + '/app/');
   await openSettings(page, 'Checks');
-  return page.getByRole('dialog', { name: 'Settings' });
+  return settings(page);
 }
 
 const WIDTHS = { phone: 390, tablet: 720, desk: 1360 };

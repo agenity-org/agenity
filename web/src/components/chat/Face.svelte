@@ -1,19 +1,17 @@
 <!-- Face: the round sign of an agent, the same wherever it stands: the first letter of a project for its lead, that of the name for the others. Agenity itself has the sound wave: it is the one to speak with. -->
 <script>
-  import { agentIdentity } from '../../lib/agentIdentity.js';
   import Icon from '../Icon.svelte';
   let { chat, size = 40 } = $props();
-  const color = $derived(agentIdentity(chat.lead ? chat.team : chat.name).color);
 </script>
 
 {#if chat.itself}
   <span class="face itself" style:--size={`${size}px`} aria-hidden="true"><Icon name="wave" size={size * 0.55} /></span>
 {:else}
-  <span class="face" class:lead={chat.lead} style:--of={color} style:--size={`${size}px`} aria-hidden="true">{((chat.lead ? chat.team : chat.name) || '?')[0].toUpperCase()}</span>
+  <span class="face" class:lead={chat.lead} style:--size={`${size}px`} aria-hidden="true">{((chat.lead ? chat.team : chat.name) || '?')[0].toUpperCase()}</span>
 {/if}
 
 <style>
-  .face { flex: 0 0 auto; display: inline-grid; place-items: center; width: var(--size); height: var(--size); border-radius: 50%; font-size: calc(var(--size) * 0.42); line-height: 1; font-weight: 700; color: var(--calm-fg); background: color-mix(in srgb, var(--of) 26%, var(--calm-surface)); }
-  .itself { color: var(--on-sun); background: var(--sun); }
-  .lead { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--of) 75%, var(--calm-surface)); }
+  .face { flex: 0 0 auto; display: inline-grid; place-items: center; width: var(--size); height: var(--size); border-radius: 50%; font-size: calc(var(--size) * 0.42); line-height: 1; font-weight: var(--w-head); color: var(--ink); background: var(--tint); box-shadow: inset 0 0 0 1px var(--edge); }
+  .itself { color: var(--on-sun); background: var(--sun); box-shadow: none; }
+  .lead { box-shadow: inset 0 0 0 2px var(--ink); }
 </style>

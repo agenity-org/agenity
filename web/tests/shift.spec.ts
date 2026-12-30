@@ -7,6 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endAll, notBuilt, program, soon } from './program';
+import { show } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 let bin = ''; // not in this folder, whose package.json would make the script a module
@@ -71,6 +72,8 @@ console.log('ready');
 console.log('bypass permissions on');
 `;
 
+/** In the room; the conversation beside it says it too. */
+const shifts = (page: Page) => page.locator('#content').getByTestId('shift-line');
 const rows = (page: Page, text: string) => page.getByTestId('transcript-row').filter({ hasText: text });
 async function writes(page: Page, text: string) {
   await page.getByTestId('transcript-compose').fill('MESSAGE: ' + text);
@@ -97,7 +100,7 @@ test('a person writes before, while and after the lead changes, and each message
 
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
   await page.goto(`http://localhost:${a.port}/app/#agents`);
-  await page.getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   await expect(rows(page, 'claude-1 answers make a page for the shop')).toHaveCount(1, soon);
   await writes(page, 'before the switch');
   await expect(rows(page, 'claude-1 answers before the switch')).toHaveCount(1, soon);
@@ -107,11 +110,11 @@ test('a person writes before, while and after the lead changes, and each message
   await expect.poll(() => a.has('reads'), { message: 'the next lead reads', timeout: 60_000 }).toBe(true);
   await writes(page, 'during the switch');
   await expect(rows(page, 'during the switch').getByTestId('became')).toHaveText('delivered to lead', soon);
-  await expect(page.getByTestId('shift-line')).toHaveCount(0);
+  await expect(shifts(page)).toHaveCount(0);
 
   writeFileSync(join(a.work, 'go'), '');
   const at = new Date(fresh * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  await expect(page.getByTestId('shift-line')).toHaveText(new RegExp(`^A new lead goes on with this, on "Second"\\. "First" is fresh again .*at ${at}\\.$`), soon);
+  await expect(shifts(page)).toHaveText(new RegExp(`^A new lead goes on with this, on "Second"\\. "First" is fresh again .*at ${at}\\.$`), soon);
   await expect(rows(page, 'claude-2 answers during the switch')).toHaveCount(1, soon);
   await writes(page, 'after the switch');
   await expect(rows(page, 'claude-2 answers after the switch')).toHaveCount(1, soon);
@@ -122,7 +125,7 @@ test('a person writes before, while and after the lead changes, and each message
   expect(refused.map((l) => l.split(' ')[1])).toEqual(['send_to_session', 'alert_human', 'spawn']);
 
   await page.reload();
-  await page.getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   await expect(rows(page, 'after the switch')).toHaveCount(2, soon); // the question and its answer
   for (const [who, text] of [['claude-1', 'before the switch'], ['claude-2', 'during the switch'], ['claude-2', 'after the switch']]) {
     await expect(rows(page, text)).toHaveCount(2);
@@ -130,7 +133,7 @@ test('a person writes before, while and after the lead changes, and each message
     await expect(rows(page, `${who} answers ${text}`).locator('.chip.from')).not.toContainText('-'); // it is the lead, before and after
   }
   await expect(rows(page, 'goes on talking')).toHaveCount(0);
-  await expect(page.getByTestId('shift-line')).toHaveCount(1);
+  await expect(shifts(page)).toHaveCount(1);
   const sessions = (await (await api('/sessions')).json()).sessions;
   expect(sessions.map((s: any) => s.name)).not.toContain('more');
   expect(sessions.filter((s: any) => s.plan).map((s: any) => [s.name, s.claude_account])).toEqual([['lead', 'claude-2']]);
