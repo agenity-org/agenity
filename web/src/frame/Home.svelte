@@ -38,4 +38,4 @@
 {#snippet more()}<More />{/snippet}
 
 {#if nobody && !itself()}<Later is="begin" sessions={live.sessions} {onstarted} bind:asks />
-{:else}<HomeView project={here.project || undefined} onproject={(name) => choose(name || '')} {onwork} {sheetOf} {hero} state={bare ? null : onward} corner={bare ? null : more} />{/if}
+{:else}<HomeView {pane} project={here.project || undefined} onproject={(name) => choose(name || '')} {onwork} {sheetOf} {hero} state={bare ? null : onward} corner={bare ? null : more} />{/if}

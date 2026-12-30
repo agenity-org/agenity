@@ -124,6 +124,94 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
   });
 }
 
+test.describe('with the conversation beside Home', () => {
+  test.use({ viewport: { width: 1360, height: 620 } });
+  const talk = (page: Page) => page.getByTestId('conversation');
+  const its = (page: Page, text: string) => talk(page).getByTestId('message').filter({ hasText: text }).first();
+  /** Holds each call to this address until it is let go, so that what the page says before the answer can be read. */
+  async function holds(page: Page, address: string) { // once it goes, all of them go
+    let go = () => {};
+    const goes = new Promise<void>((is) => { go = is; });
+    await page.route(address, async (r) => { await goes; await r.continue(); });
+    return () => go();
+  }
+
+  test('a question and something to look at have one card, and the conversation leads to it', async ({ page }, info) => {
+    for (const n of [1, 2, 3]) api.tells('bob', 'question', `Another one, ${n}`, { why: 'It is yours.', choices: ['Yes', 'No'], at: ago(60) });
+    asks();
+    shows();
+    await keeps(page, { 'ws-chat': 'ann' });
+    await open(page);
+    const says = its(page, 'Which bank account'), card = cards(page).filter({ hasText: 'Which bank account' });
+    await expect(says).toContainText('A question for you');
+    await expect(says.getByRole('button')).toHaveText(['Answer it on Home']);
+    await expect(page.getByRole('button', { name: 'The one of the shop' })).toHaveCount(1);
+    await expect(card).not.toBeInViewport();
+    await says.getByRole('button').click();
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Tab');
+    await expect(card.getByRole('button', { name: 'The one of the shop' })).toBeFocused();
+    await expect(its(page, 'The new drawing').getByRole('button')).toHaveText(['Look at it on Home']);
+    await expect(page.getByRole('button', { name: 'Keep for me' })).toHaveCount(1);
+    await its(page, 'The new drawing').getByRole('button').click();
+    await expect(home(page).getByTestId('look')).toBeInViewport();
+    await looks(page, info.outputPath('beside-home.png'), '[data-testid="conversation"]');
+    await home(page).getByRole('button', { name: 'Keep for me' }).click();
+    await expect(its(page, 'The new drawing')).toContainText('Kept for you in the folder');
+  });
+
+  test('both say at once that it is answered, and both ask again when it did not go out', async ({ page }) => {
+    asks();
+    await keeps(page, { 'ws-chat': 'ann' });
+    await open(page);
+    const says = its(page, 'Which bank account');
+    api.forYouNo = 'The answer could not be kept. The log says why.';
+    let go = await holds(page, '**/for-you/*/answer');
+    await cards(page).getByRole('button', { name: 'A new one' }).click();
+    for (const at of [cards(page), says]) {
+      await expect(at.getByRole('status')).toHaveText('Your answer: A new one');
+      await expect(at.getByRole('button')).toHaveCount(0);
+    }
+    go();
+    await expect(cards(page).getByRole('alert')).toHaveText(api.forYouNo);
+    await expect(cards(page).getByRole('button', { name: 'A new one' })).toBeVisible();
+    await expect(says.getByRole('button', { name: 'Answer it on Home' })).toBeVisible();
+    // The same when they write the answer in the conversation.
+    api.forYouNo = '';
+    go = await holds(page, '**/chats/ann/messages');
+    await page.getByTestId('chat-box').fill('That of the shop, please.');
+    await page.getByTestId('chat-send').click();
+    for (const at of [cards(page), says]) await expect(at.getByRole('status')).toHaveText('Your answer: That of the shop, please.');
+    go();
+    await expect(home(page)).toContainText('Nothing waits for you.');
+    await expect(says.getByRole('button')).toHaveCount(0);
+    await expect(talk(page).getByTestId('question')).toHaveCount(0);
+  });
+
+  test('where Home does not show it, the conversation keeps the card with its buttons', async ({ page }) => {
+    api.sessions.push(agent('eva', { team: 'blog', plan: { goal: 'y' } }));
+    asks();
+    await keeps(page, { 'ws-chat': 'ann' });
+    const card = talk(page).getByTestId('question'), four = ['The one of the shop', 'A new one', 'Something else …', 'You decide'];
+    for (const path of ['/app/?project=blog#/', '/app/?project=shop#/board', '/app/?project=shop#/talk/ann', `/app/?project=shop&at=${ago(60)}#/`]) {
+      await open(page, path);
+      await expect(card.getByRole('button'), path).toHaveText(four);
+    }
+    await open(page, '/app/?project=shop#/');
+    await expect(cards(page).getByRole('button')).toHaveText(four);
+    await expect(card).toHaveCount(0);
+    await page.evaluate(() => { location.hash = '#/talk/ann'; });
+    await expect(card.getByRole('button')).toHaveText(four);
+    // Home cannot be read: then there is no other card.
+    await page.route('**/api/v1/home?*', (r) => r.abort());
+    await open(page, '/app/?project=shop#/');
+    await expect(home(page).getByRole('alert')).toBeVisible();
+    await card.getByRole('button', { name: 'A new one' }).click();
+    await expect.poll(() => api.sent).toMatchObject([{ text: 'A new one' }]);
+  });
+});
+
 for (const [screen, size] of Object.entries(SCREENS)) {
   test.describe(screen, () => {
     test.use({ viewport: size });
@@ -173,7 +261,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await cards(page).getByRole('button', { name: 'It does not work' }).click();
       const field = cards(page).getByLabel('What did you see?');
       await expect(field).toBeFocused();
-      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="home"] [data-testid="question"]'); // the conversation beside Home has it too
+      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="home"] [data-testid="question"]');
       api.forYouNo = 'The Git server does not answer now.';
       await field.fill('The hour is wrong.');
       await field.press('Enter');

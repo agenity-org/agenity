@@ -5,6 +5,8 @@ export default {
     failure: 'A problem', stuck: 'It is stuck',
   },
   goTo: 'Go to it',
+  onHome: 'Answer it on Home',
+  lookOnHome: 'Look at it on Home',
   over: 'It needs no answer any more.',
   tookBack: 'You have taken this back.',
   atOnce: 'Agenity, for now',
