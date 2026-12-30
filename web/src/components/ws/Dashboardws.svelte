@@ -15,6 +15,7 @@
   import WsRail from './WsRail.svelte';
   import Icon from '../Icon.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
+  import PastBar from '../state/PastBar.svelte';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsAloud from './WsAloud.svelte';
@@ -359,6 +360,7 @@
     {/snippet}
     {#if !size.tight}{@render rail()}{/if}
     <div class="page">
+    <PastBar />
     <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
     <WsPlan sessions={live.sessions} onchanged={refresh} />
     <WsProjects sessions={live.sessions} teams={live.teams} bind:open={showProjects} onstarted={onLeadStarted} />

@@ -116,7 +116,10 @@ func addsUp(s State) (found []string) {
 	var now Day
 	for _, t := range s.Tickets {
 		c := t.counts()
-		now.Scope, now.Proven, now.Built, now.Guessed = now.Scope+c.scope, now.Proven+c.proven, now.Built+c.built, now.Guessed+c.guessed
+		now.Scope, now.Proven, now.Guessed = now.Scope+c.scope, now.Proven+c.proven, now.Guessed+c.guessed
+		if c.place == Unproven {
+			now.Built += c.scope
+		}
 	}
 	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed {
 		found = append(found, fmt.Sprintf("the last day is %+v, and the tickets are %+v", before, now))

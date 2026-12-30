@@ -157,8 +157,7 @@ state folder for what was measured or chosen here), the exercises with planted f
 agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
 
 **Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
-of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
-draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
+of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`).
 
 **Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
 and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
@@ -169,9 +168,11 @@ is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
 subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
 
-**One place counts.** `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a project from its log, and has all rules for that.
-`GET /api/v1/teams/<name>/progress` gives them as `series`. An event counts on the day on which it was learned, so a day that is over does not change. The page still
-counts for itself from the tickets (`web/src/lib/progress.js`), until it draws these days.
+**One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
+project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
+waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. The page only looks up
+(`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app still
+counts from the tickets (`web/src/lib/progress.js`).
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a

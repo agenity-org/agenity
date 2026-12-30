@@ -1,0 +1,12 @@
+/* The names of the look (docs/adr/0034). They stand here only until layouts/Look.astro gives them to the
+   page; then this file goes, and nothing else changes. */
+:root {
+  --ground: #ffffff; --ink: #111111; --soft: #575757; --line: #dcdcdc; --edge: #767676; --tint: #f4f4f2;
+  --sun: #ffd500; --on-sun: #111111; --red: #d0122a; --sea: #1f6f9c;
+  --tiny: 0.8125rem; --small: 0.875rem; --title: 1.4375rem; --display: clamp(1.9375rem, 7.6vw, 2.875rem);
+  --w-strong: 600; --w-head: 800;
+}
+:root[data-theme='dark'] {
+  --ground: #131313; --ink: #f3f3f3; --soft: #b5b5b5; --line: #383838; --edge: #808080; --tint: #1e1e1e;
+  --sun: #f2c800; --red: #ff7079; --sea: #5fb2e0;
+}
