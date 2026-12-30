@@ -11,7 +11,7 @@ jobs:
       matrix:
         ref:
           - openova-0.35.0-0544bd09@sha256:8f9c40f4694930d1429389660c9db0ec9b1901c142dba994aff1ca9703d288e2
-          - openova-0.35.1-0ecb236c@sha256:22634901d91fd0ced89d34bcedcdae8d10140f3ae32b928eb620f4bd18ac5d75
+          - openova-0.35.2-f021fb31@sha256:d964ffb544eb61a1d563c5c2b529083a6e88d608559d0d3262fe54651a96419d
     permissions: {contents: read, packages: read}
     env:
       REF: "ghcr.io/agenity-org/agenity:${{ matrix.ref }}"
