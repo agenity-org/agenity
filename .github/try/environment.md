@@ -25,4 +25,9 @@ How something gets there:
 - No secret in Git, in an image or in a log.
 - Only open source whose licence lets others pass it on.
 
-When you have tools of the server `openova`, ask them what is installed and how it runs, before you suppose anything. They only read.
+When you have tools of the server `openova`, ask them what is installed and how it runs, before you suppose anything. `whoami` says what you may do there: an owner or an admin may install, a developer may propose, a viewer only reads. When you have the right you use it. You need no yes for what the task asks for.
+
+- `create_application` installs from the catalog, after `list_blueprints` has told you the name and the version. The name begins with the name of your project, such as `shop-database`. After it you look with `get_application` until it runs, and only then you say that it runs.
+- `propose_change` changes an Application that is there already. A person merges it: say in one sentence what waits for them and why.
+- You never change what belongs to another project or to the platform.
+- When a right is missing, say at once which one and for what, and go on with the rest.
