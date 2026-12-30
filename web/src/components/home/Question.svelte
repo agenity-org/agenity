@@ -19,6 +19,7 @@
   import SayBox from '../../parts/SayBox.svelte';
   import { w } from '../../words/index.js';
   import Words from '../chat/Words.svelte';
+  import { plain } from '../../lib/here.svelte.js';
   import { openTicket, to } from '../../lib/ticket.svelte.js';
 
   let { q, who = '', when = '', past = false, onsent = () => {} } = $props();
@@ -52,7 +53,7 @@
     <div class="answers">
       <Button full sun onclick={() => answer(choices[0])}>{choices[0]}</Button>
       <Button aria-expanded={writes} onclick={write}>{choices[1]}</Button>
-      <Button href={to(which)} onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openTicket(which); }}>{w.board.openIt}</Button>
+      <Button href={to(which)} onclick={(e) => { if (!plain(e)) return; e.preventDefault(); openTicket(which); }}>{w.board.openIt}</Button>
       <Button onclick={() => answer(YOURS)}>{YOURS}</Button>
     </div>
     {#if writes}<div class="own"><SayBox bind:value={own} bind:element={field} label={w.board.whatNot} placeholder={w.board.whatNot} onsend={saw} testid="own" /></div>{/if}

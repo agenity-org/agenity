@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 
@@ -22,6 +23,9 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	if err != nil || len(state.Days) != 1 || state.Days[0].Left != 3 {
 		t.Fatalf("the first answer: %+v, %v", state, err)
 	}
+	if end := s.End(h.Repo(), state, time.Now()); end.No != ledger.Early || end.Done != 0 {
+		t.Errorf("nothing is proven yet, and when it is done: %+v", end)
+	}
 	asked := h.Requests()
 	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); h.Requests() != asked || state.Days[0].Left != 3 || len(state.Issues) != 1 || state.Issues[0].Points != 3 {
 		t.Errorf("the server was asked again at once, or the answer is another one: %+v", state.Days)
@@ -39,6 +43,13 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	}
 	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); state.Days[0].Left != 3 || state.Days[0].Built != 3 || state.Days[0].Proven != 0 || state.FromBefore != 0 {
 		t.Errorf("after it was closed: %+v", state)
+	}
+	if err := s.Says(context.Background(), h.Repo(), ledger.Event{Ticket: 1, Kind: ledger.ProofPassed, By: ledger.By{Person: true}, Data: ledger.Data{How: ledger.Person}}); err != nil {
+		t.Fatal(err)
+	}
+	state, _ = s.Known(context.Background(), h.Repo(), false, time.Now())
+	if end := s.End(h.Repo(), state, time.Now()); state.Days[0].Left != 0 || !reflect.DeepEqual(end, ledger.When{}) {
+		t.Errorf("nothing is left, and when it is done: %+v", end)
 	}
 	if state, err := (*Scribe)(nil).Known(context.Background(), h.Repo(), true, time.Now()); err != nil || state.Days != nil {
 		t.Errorf("where nobody keeps a log: %+v, %v", state, err)
@@ -122,5 +133,20 @@ func TestTheLogOfTheOthersIsNews(t *testing.T) {
 	}
 	if err := s.Log().Append(context.Background(), ledger.Event{}); err == nil || len(news) != 1 {
 		t.Errorf("what the log refuses is no news: %v", news)
+	}
+}
+
+// A person reads of tickets while nobody has sized one, and of points from the first size on.
+func TestAProjectWithoutSizes(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	h.Add(boardtest.Issue{})
+	h.Add(boardtest.Issue{})
+	if is, err := scribe(t, h, nil).Known(context.Background(), h.Repo(), false, time.Now()); err != nil || is.Days[0].Scope != 2 || !is.Days[0].InTickets() {
+		t.Errorf("two tickets without a size: %+v, %v", is.Days, err)
+	}
+	h.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"points/5"} })
+	if is, err := scribe(t, h, nil).Known(context.Background(), h.Repo(), false, time.Now()); err != nil || is.Days[0].Scope != 7 || is.Days[0].InTickets() {
+		t.Errorf("one of them has a size: %+v, %v", is.Days, err)
 	}
 }

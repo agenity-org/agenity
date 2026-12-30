@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
-import { bar } from './page';
+import { bar, show } from './page';
 import { courseOf } from './courses';
 import { ticket as onBoard } from './tickets';
 import { ticketsAt, unpack } from '../src/lib/course.js';
@@ -54,10 +54,9 @@ async function open(page: Page, theme = 'light') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
   await page.goto(api.url + '/app/#agents');
   await expect(bar(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await show(page, 'State');
 }
 const project = (page: Page) => page.getByTestId('project-page');
-const part = (page: Page, name: string) => project(page).getByRole('tab', { name });
 
 test('a project whose lead has ended is still there', async ({ page }) => {
   team();
@@ -100,7 +99,6 @@ for (const theme of ['light', 'dark']) {
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
-    await part(page, 'Charts').click();
     await expect(project(page)).toContainText(`${now('proven')} points on 7 days.`);
     await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
     const daily = page.getByRole('group', { name: /What was proven on each day/ });
@@ -145,7 +143,7 @@ test('it says so when nothing is checked, and why', async ({ page }) => {
   await expect(project(page)).not.toContainText('Checks after each push');
   api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
   await page.reload();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await show(page, 'State');
   await expect(project(page)).toContainText('this computer cannot keep the code apart');
 });
 
@@ -165,15 +163,12 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   builder.idle_seconds = 60;
   await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');
 
-  await part(page, 'Board').click();
+  await show(page, 'Board');
   const column = (id: string) => page.locator(`[data-column="${id}"]`);
-  await expect(column('proven').getByRole('heading')).toHaveText('Proven 24');
+  await expect(column('proven')).toContainText('24 points');
   await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
   await expect(column('work').getByTestId('ticket-card')).toHaveText(/Piece 6/);
-  await expect(project(page).getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click();
-  await expect(page.getByTestId('board').getByRole('heading', { level: 2 })).toHaveText('shop');
-  await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
+  await expect(page.locator('#content').getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
 });
 
 test('what was left undone stands there in one line, and only then', async ({ page }) => {
@@ -200,25 +195,23 @@ test('the lead gives a role away, and the matrix follows', async ({ page }) => {
   await expect(page.getByTestId('raci').getByRole('columnheader', { name: /newcomer/ })).toBeVisible({ timeout: 15_000 });
 });
 
-test('each part of a project, on two of them', async ({ page }) => {
+test('the state, the costs and the board of a project, on two of them', async ({ page }) => {
   team();
   api.sessions.push(agent('writer', { team: 'blog' }));
   api.raci.blog = { team: 'blog', who: [{ name: 'person' }, { name: 'writer', program: 'claude-code' }], rows: [] };
   api.progress.blog = { tickets: [], agents: [] };
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
-  await part(page, 'Board').click();
-  await expect(project(page)).toContainText('The first issue');
-  await part(page, 'Costs').click();
+  await page.getByLabel('Project', { exact: true }).selectOption('shop');
   await expect(project(page).getByRole('row', { name: /^lead/ })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
-  await part(page, 'Costs').press('ArrowLeft');
-  await expect(part(page, 'Team room')).toHaveAttribute('aria-selected', 'true');
+  await show(page, 'Board');
+  await expect(page.getByTestId('board')).toContainText('The first issue');
+  await expect(page.getByLabel('Project', { exact: true })).toHaveValue('shop'); // the choice holds for every place
 
+  await show(page, 'State');
   await page.getByLabel('Project', { exact: true }).selectOption('blog');
-  await part(page, 'Overview').click();
   await expect(project(page)).toContainText('Nobody here has a role yet.');
-  await part(page, 'Charts').click();
   await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
   await page.reload(); // it stays where the person was
   await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
@@ -226,7 +219,7 @@ test('each part of a project, on two of them', async ({ page }) => {
 
 test('without an agent there is no project yet', async ({ page }) => {
   await open(page);
-  await expect(project(page)).toContainText('There is no project yet.');
+  await expect(page.locator('#content')).toContainText('There is no project yet');
 });
 
 test('a project fits on a phone', async ({ page }, info) => {
@@ -236,7 +229,6 @@ test('a project fits on a phone', async ({ page }, info) => {
   await expect(page.getByTestId('raci')).toBeVisible();
   await page.screenshot({ path: info.outputPath('project-phone.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await part(page, 'Charts').click();
   await expect(page.getByRole('group', { name: /What was proven/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('project-phone-charts.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

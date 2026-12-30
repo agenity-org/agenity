@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
-import { bar, menu, openSettings, view } from './page';
+import { arrangement, bar, go, more, openSettings, settings, show } from './page';
 
 type Answer = ServerResponse<IncomingMessage>;
 let api: StandIn;
@@ -57,9 +57,9 @@ async function remember(page: Page, what: Record<string, string>) {
 async function connections(page: Page) {
   const those = () => api.asked.filter((a) => /\/(attach|stream)\b/.test(a));
   await expect.poll(those).toHaveLength(2); // the terminal and the events
-  await page.getByRole('tablist').getByText('Team room').click();
+  await show(page, 'Team room');
   await expect.poll(() => new Set(those()).size).toBe(3); // the transcript of the team
-  await view(page, 'Agents').click();
+  await show(page, 'Agents');
   return [...new Set(those())].map((a) => a.replace(/run=[^&]*&from=&?/, '').replace(/\?$/, '')).sort();
 }
 const ADDRESSES = ['/api-v08/v1/sessions/one/attach', '/api/v1/events/stream', '/api/v1/teams/default/stream'];
@@ -78,7 +78,7 @@ test.describe('a daemon that takes no token', () => {
       await page.goto(api.url + address + '#agents');
       await expect(dashboard(page)).toBeVisible();
       await expect(question(page)).toHaveCount(0);
-      expect(page.url()).toBe(api.url + '/app/');
+      expect(page.url()).toBe(api.url + '/app/#/watch/agents');
       await expect.poll(() => api.calls).toContain('GET /api/v1/workspaces/Default'); // the first view, when the server has one
       expect(await connections(page)).toEqual(ADDRESSES);
       api.sessions = [agent('one'), agent('two')];
@@ -97,11 +97,11 @@ test.describe('a daemon that takes no token', () => {
       'ws-workspaces-v6': JSON.stringify([{ id: 'mine', name: 'Mine', layout: { kind: 'h', id: 'split', ratio: 0.5, a: pane('mesh'), b: pane('tasks') } }]),
     });
     api.instead = (res) => res.destroy();
-    await page.goto(api.url + '/app/#agents');
+    await page.goto(api.url + '/app/#mine');
     await expect(page.getByText('does not answer')).toBeVisible();
     expect(new Set(api.calls)).toEqual(new Set(['GET /healthz']));
     api.instead = null;
-    await expect.poll(() => api.calls, { timeout: 6000 }).toContain('GET /api/v1/tasks');
+    await expect.poll(() => api.calls, { timeout: 6000 }).toContain('GET /api/v1/teams/default/messages');
     expect(api.tokens).toEqual([]);
   });
 
@@ -109,15 +109,15 @@ test.describe('a daemon that takes no token', () => {
     api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'sessions', config: {} } }] };
     await remember(page, { 'ws-default-view-v4': 'mine' });
     await page.goto(api.url + '/app/#agents');
-    await expect(page.getByRole('tablist').getByText('My own')).toBeVisible();
+    await expect(arrangement(page)).toContainText('My own');
   });
 
   for (const [screen, width] of [['wide', 1400], ['narrow', 600]] as const) {
     test(`signs nobody out on a ${screen} screen`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(api.url + '/app/#agents');
-      await menu(page);
-      await expect(page.getByRole('menuitem', { name: 'Projects with others' })).toBeVisible();
+      await more(page);
+      await expect(settings(page).getByRole('button', { name: /^(Light|Dark) theme$/ })).toBeVisible();
       await expect(page.getByText(/sign out|signed in/i)).toHaveCount(0);
     });
   }
@@ -149,21 +149,21 @@ test.describe('a daemon that takes no token', () => {
       await expect.poll(() => asked('/attach')).toHaveLength(1);
       await expect.poll(() => asked('/events/stream')).toHaveLength(1);
       api.instead = answer;
-      const again = page.getByText(SIGN_IN_AGAIN);
+      const again = page.getByText(SIGN_IN_AGAIN, { exact: true }); // a terminal that has ended says it too, in a sentence of its own
       await expect(again).toBeVisible({ timeout: 6000 });
       api.cut(); // the streams end too, and are not asked for while the gate refuses
 
       // The words lie over what a person is doing, and all of that asks the gate as it should.
       const onTop = (l: Locator) => l.evaluate((el) => { const b = el.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el; });
       await openSettings(page);
-      await expect(page.locator('.settings-overlay')).toBeVisible();
+      await expect(settings(page)).toBeVisible();
       expect(await onTop(again)).toBe(true);
-      const parts = page.locator('.settings-overlay .nav-item');
+      const parts = settings(page).locator('a.nav-item');
       expect(await parts.count()).toBeGreaterThan(5);
       for (const part of await parts.all()) await part.click();
-      await page.keyboard.press('Escape');
+      await show(page, 'Agents');
       await addAgent(page);
-      await expect(page.locator('.wizard-overlay')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Add an agent' })).toBeVisible();
       expect(await onTop(again)).toBe(true);
 
       const polls = api.calls.length;
@@ -180,7 +180,7 @@ test.describe('a daemon that takes no token', () => {
       await expect(again).toHaveCount(0, { timeout: 6000 });
       await expect.poll(() => asked('/attach')).toHaveLength(2);
       await expect.poll(() => asked('/events/stream')).toHaveLength(2);
-      await expect(page.locator('.wizard-overlay')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Add an agent' })).toBeVisible();
     });
   }
 });
@@ -209,7 +209,7 @@ test.describe('a daemon that takes a token', () => {
     await page.goto(api.url + '/app/?token=x#agents');
     await expect(agents(page)).toHaveCount(1);
     await expect(question(page)).toHaveCount(0);
-    expect(page.url()).toBe(api.url + '/app/');
+    expect(page.url()).toBe(api.url + '/app/#/watch/agents');
     expect(await connections(page)).toEqual(WITH_TOKEN);
     await page.reload();
     await expect(agents(page)).toHaveCount(1);
@@ -219,14 +219,14 @@ test.describe('a daemon that takes a token', () => {
     test(`drops a wrong one of the address (${wrong})`, async ({ page }) => {
       await page.goto(api.url + '/app/?token=' + wrong + '#agents');
       await expect(question(page)).toContainText('token rejected');
-      expect(page.url()).toBe(api.url + '/app/');
+      expect(page.url()).toBe(api.url + '/app/#/watch/agents');
       expect(await token(page)).toBeNull();
 
       await remember(page, { 'chepherd-token': 'x' });
       await page.goto(api.url + '/app/?token=' + wrong + '#agents');
       await expect(agents(page)).toHaveCount(1);
       await expect(question(page)).toHaveCount(0);
-      expect(page.url()).toBe(api.url + '/app/');
+      expect(page.url()).toBe(api.url + '/app/#/watch/agents');
       expect(await token(page)).toBe('x');
     });
   }
@@ -234,7 +234,7 @@ test.describe('a daemon that takes a token', () => {
   test('asks again after "Sign out"', async ({ page }) => {
     await remember(page, { 'chepherd-token': 'x' });
     await page.goto(api.url + '/app/#agents');
-    await menu(page, 'Sign out');
+    await more(page, 'Sign out');
     await expect(question(page)).toBeVisible();
     expect(await token(page)).toBeNull();
     await page.reload();
@@ -414,5 +414,7 @@ for (const [what, instead] of [['answers', null], ['is gone', (res: Answer) => r
     if (instead) await expect(page.getByText(NO_ANSWER)).toBeVisible();
     api.instead = null;
     await expect(agents(page)).toHaveCount(1, { timeout: 6000 });
+    await go(page, 'Board');
+    await expect(page.getByTestId('conversation')).toBeVisible();
   });
 }

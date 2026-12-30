@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, openSettings } from './page';
+import { bar, openSettings, show } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -80,7 +80,7 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await details(page, 'one');
     await expect(inspector(page)).toContainText('Sign in again, then it starts by itself.');
     await expect(inspector(page)).toContainText('Sign-in ended');
-    await page.getByRole('tab', { name: 'Team room' }).click();
+    await show(page, 'Team room');
     await expect(page.getByText('No answer yet from one: the Claude sign-in has ended.')).toBeVisible();
     await line(page).getByRole('button', { name: 'Sign in again' }).click();
     await signsIn(page);
@@ -153,7 +153,7 @@ test('a number in Talk leads to the repository of the team, and only an address 
     ({ id, author: 'one', body: `${id} sees #12`, kind: 'post', mentions: [], recipients: [], team: 'default', created_at: at, team_github_url: repo });
   api.messages = [says('good', web), says('none'), says('quote', web + '" onmouseover="window.hit=1" x="'), says('tag', web + '"><img src=x onerror="window.hit=1">'), says('script', 'javascript:window.hit=1//')];
   await open(page);
-  await page.getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   const row = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `${id} sees #12` });
   await expect(row('good').locator('a.ticket')).toHaveAttribute('href', web + '/issues/12');
   for (const id of ['none', 'quote', 'tag', 'script']) {
@@ -187,7 +187,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   api.sessions = [agent('one', signIn), agent('two', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } }), agent('four', { halt: { kind: 'model' } })];
   api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'two', 'three', 'seven77', 'four'])];
   await open(page);
-  await page.getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   const became = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `message ${id}` }).getByTestId('became');
   await expect(became('early')).toHaveText(['delivered to one']);
   await expect(became('late')).toHaveText([

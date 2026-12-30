@@ -38,7 +38,7 @@ export default function Ticket() {
   const steps = (ticket.steps as Step[]).filter((x) => x.from <= place).toReversed();
   return (
     <Sheet title={ticket.title || kicker} kicker={kicker} actions={opens}>
-      <Text of="strong">{[column, now.place === 'built' && t.notProven].filter(Boolean).join(', ')}</Text>
+      <Text of="strong">{[column, now.place === 'review' && t.handedIn].filter(Boolean).join(', ')}</Text>
       <Text soft>{[t.size(now), [now.name, now.model].filter(Boolean).join(', '), now.back ? t.cameBack(now.back) : ''].filter(Boolean).join(' · ')}</Text>
       {told?.proven_when ? <Text><B>{w.places.provenWhen}</B> {told.proven_when}</Text> : null}
       {told?.text ? <Group within title={w.places.about}><Words text={told.text} repo={course?.repo} /></Group> : null}

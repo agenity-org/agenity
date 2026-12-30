@@ -511,3 +511,32 @@ func asCharted(sums []Sum) (all []int) {
 	}
 	return all
 }
+
+// While nobody has sized a ticket a project is counted in tickets, and nobody reads of points that nobody gave.
+func TestWhileNobodyHasSizedATicket(t *testing.T) {
+	events := []Event{
+		event("1", 1, TicketCreated, noon, Data{}), event("2", 2, TicketCreated, noon, Data{}), event("3", 3, TicketCreated, noon, Data{}),
+		event("4", 3, TicketSized, noon.Add(time.Hour), Data{Points: 5}), event("5", 3, TicketDropped, noon.Add(2*time.Hour), Data{}),
+		event("6", 1, ProofPassed, noon.Add(3*time.Hour), Data{}),
+	}
+	lines := func(at time.Time, count func([]Event, time.Time) State) Lines {
+		is := count(events, at)
+		if m := is.Course.Moments[len(is.Course.Moments)-1].Lines; m != is.Days[len(is.Days)-1].Lines {
+			t.Errorf("the day says %+v, and the moment %+v", is.Days[len(is.Days)-1].Lines, m)
+		}
+		return is.Days[len(is.Days)-1].Lines
+	}
+	end := noon.Add(4 * time.Hour)
+	if l := lines(end, Show); l.Scope != 2 || l.Proven != 1 || l.Left != 1 || l.Guessed != 2 || l.Done != 1 || l.Tickets != 2 {
+		t.Errorf("the one with a size is dropped, and it says %+v", l)
+	}
+	if l := lines(end, Fold); l.Scope != 4 || l.Proven != 2 {
+		t.Errorf("the log counts on: %+v", l)
+	}
+	if a, b := lines(noon.Add(90*time.Minute), Show), lines(noon.Add(90*time.Minute), Fold); a != b || a.Scope != 9 {
+		t.Errorf("one has a size, so it is points: %+v and %+v", a, b)
+	}
+	if is := Show(nil, end); len(is.Days) != 0 {
+		t.Errorf("without a ticket: %+v", is)
+	}
+}
