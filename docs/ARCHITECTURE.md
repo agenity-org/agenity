@@ -85,7 +85,8 @@ account, a place. It calculates that from the vault, the Git accounts and the re
 (`PUT`: the places, the account that is offered first, that the setup was finished). So an installation that has all three, by an update or
 from its own files, is done without a question. The page (`Begin.svelte`) shows the setup while something is missing, and else the page of
 the lead. Models at an address of a person's own become an entry of the register, in the state folder. Only sources of models are read from
-there: a program names a command, and an agent without a container could write one.
+there: a program names a command, and an agent without a container could write one. Whether the models of an installation answer is what
+`agenity try-models` says (`cmd/try_models.go`): it asks each through an agent in an Agenity of its own, beside the one that runs.
 
 **A Git account is a person on a server** (`internal/runtime/git_accounts.go`). The daemon asks the server who a token belongs to before it
 keeps it. The same person again gets the new token; another one is one more account beside the first. A project is a repository with the
@@ -112,6 +113,8 @@ in a live conversation it sends what there is after 0.8 seconds of silence, all 
 `POST /api/v1/speech/begin` notes that a conversation aloud begins on some device, and the pages where another one goes on end that.
 `POST /api/v1/speech/say` gives the sound of a text while it is made, and the page plays a WAV of one channel while it arrives
 (`web/src/lib/arriving.js`). An mp3, and each voice at another speed than its own, is heard when a piece of it is all there.
+The app asks the same over its line (`Sound` in `mobile/core`), and its phone speaks and listens where nothing comes (`mobile/app/src/voice/service.ts`).
+An iPhone shows the words that it finds itself while somebody speaks, and finds the end of the sentence. Then the recording goes to Agenity, whose text goes out. On Android the phone listens alone.
 The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.

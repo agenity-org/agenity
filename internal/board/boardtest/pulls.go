@@ -205,6 +205,10 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 	}
 	if m[1] == "" {
 		if !post {
+			if h.Bare && h.Kind == "gitea" { // the answer of 28.5.0
+				a.say(404, map[string]any{"message": "not found", "url": h.URL + "/api/swagger"})
+				return true
+			}
 			all := []any{}
 			for _, p := range slices.Backward(h.pulls) {
 				if p.Merged == "" && !p.Closed || r.URL.Query().Get("state") == "all" {

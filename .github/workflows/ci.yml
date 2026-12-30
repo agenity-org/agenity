@@ -54,7 +54,21 @@ jobs:
         # think-tag stripping, and the bounded-HISTORY amnesia fix. Pure-stdlib
         # python; RED->GREEN verified. Refs #743.
         run: python3 scripts/test_lean_coder.py
-      - run: go test ./... -race -count=1 -timeout 25m
+
+  tests:
+    # One after the other they took 20 minutes, and one package came close to its limit.
+    name: tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # each part says all that is red in it
+      matrix:
+        part: [rest, 1 5, 2 5, 3 5, 4 5, 5 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: scripts/test-part.sh ${{ matrix.part }}
       - name: The tests leave nothing in the source tree
         # goreleaser refuses such a tree, and finds it only after the tag.
         run: |
@@ -97,9 +111,41 @@ jobs:
       - run: go vet ./...
       - run: go test ./... -race -count=1 -timeout 25m
 
+  real-gitea:
+    # The other tests of the Board and of the log ask a stand-in. This one is a Gitea that runs.
+    name: Board and log at a real Gitea
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change the Board or the log?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/board internal/ledger scripts/board-real-gitea.sh; then
+            echo "Not run: this pull request changes neither the Board nor the log." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - run: scripts/board-real-gitea.sh
+        if: steps.changes.outputs.yes
+
   web:
     # The dashboard was built only by the images workflow, after a merge.
+    name: web (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # each part says all that is red in it
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
     defaults:
       run:
         working-directory: web
@@ -128,4 +174,4 @@ jobs:
       # The page and the wizard in a real browser, against a stand-in for the
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:page
+      - run: npm run test:page -- --shard=${{ matrix.part }}
