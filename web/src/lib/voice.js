@@ -2,6 +2,7 @@
 // itself can do. Then nothing of the sound passes through Agenity.
 import { spoken } from "./spoken.js";
 import { canHearChosen, chosen } from "./devices.js";
+import { earFor, lacks } from "./ear/ear.js";
 import { canRecord, listenHere, lookAt, mayPlay, notices, playHere } from "./speech.js";
 import { browserVoices, speed, style } from "./talk.js";
 
@@ -171,11 +172,12 @@ export function waysOf(now, anew = false) {
   const knows = (half, language) => !who[half].languages.length || who[half].languages.includes((language || "").split("-")[0].toLowerCase());
   const uses = (half, language) => !!who[half].name && who[half].state === "ready" && knows(half, language) && Date.now() >= (rests.get(who[half].name) ?? 0);
   const hears = (language) => uses("listen", language) && canRecord();
+  const silent = (half) => (who[half].files ? "cannot do it at the moment" : "does not answer");
   /** Tells why the browser takes over, unless that is the usual thing for this language. */
   function tell(half, language, onNote, more = "") {
     const { name, state } = who[half];
     if (!name || state === "off" || !knows(half, language)) return;
-    const why = state === "starting" ? "is still starting" : state === "failed" ? "does not work" : rests.has(name) ? "does not answer" : "";
+    const why = state === "starting" ? "is still starting" : state === "failed" ? "does not work" : rests.has(name) ? silent(half) : "";
     if (!why || told.has(name + why)) return;
     told.add(name + why);
     onNote(`${name} ${why}, so your browser ${DOES[half]} ${state === "starting" ? "meanwhile" : "now"}.${more}`);
@@ -200,7 +202,7 @@ export function waysOf(now, anew = false) {
      */
     listen(o) {
       const { name } = who.listen;
-      const gone = () => o.onTrouble(`${name || "The voice"} does not answer. Try again in a moment.`);
+      const gone = () => o.onTrouble(`${name || "The voice"} ${silent("listen")}. Try again in a moment.`);
       if (!hears(o.language)) {
         if (Listener()) { o.onListener(""); tell("listen", o.language, o.onNote); return listenBrowser(o); }
         queueMicrotask(gone);
@@ -208,14 +210,16 @@ export function waysOf(now, anew = false) {
       }
       o.onListener(name);
       let finished = false; // the person has let go: nobody listens any more, whatever happens
-      let stop = listenHere({ ...o, onGone: () => {
+      const { files } = who.listen; // of the ear in this page
+      if (files) lacks(files, o.language).then((mb) => { if (mb && !finished) o.onNote(`${name} fetches what it needs for this language, about ${mb} MB. That is only once.`); });
+      let stop = listenHere({ ...o, writer: files && earFor(files, o.language), onGone: () => {
         rests.set(name, Date.now() + REST);
         if (!Listener()) return gone();
         o.onListener("");
         tell("listen", o.language, o.onNote, " Please say that again.");
         if (!finished) stop = listenBrowser(o);
       } });
-      return Object.assign(() => stop(), { finish: () => { finished = true; return stop.finish(); } });
+      return Object.assign(() => { finished = true; stop(); }, { finish: () => { finished = true; return stop.finish(); } });
     },
     /** Calls onVoice once when somebody speaks while this page reads out. Not every browser can. */
     notices: (onVoice) => (canRecord() && canHearChosen() ? notices(onVoice) : () => {}),

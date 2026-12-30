@@ -111,6 +111,11 @@ agents, and they do not hear of it. The page finds where a sentence ends and sen
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.
 
+**The ear in the page** (`web/src/lib/ear/`, [ADR 0025](adr/0025-an-ear-in-the-page.md)) listens without any service, with the voice "This
+device" of the register. The program is part of the page and runs beside it in a worker. The files of its model come from the daemon,
+`GET /api/v1/speech/files/<sha256>`, which fetches each of them once from the address in the register, looks at its sum and keeps it
+(`internal/runtime/voice_files.go`). No sound leaves the browser then.
+
 **A voice that Agenity starts itself** (`internal/runtime/voice.go`) is a container beside the agents, `agenity-voice-<id>-<daemon>`, made
 by `StartProgram` in `internal/runtime/programs.go` with the image, the arguments and the limits that stand in the register. It has no
 rights and no log, it answers only with a key that is new at each start, and its port is open to this machine only. It counts as ready when
@@ -308,6 +313,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
+| What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
 | The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
@@ -532,6 +538,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
 | The address of an Agenity that has invited this one | The daemon | Once a person has opened the invitation |
 | `build.iogrid.org` | The daemon | When a person chose a voice at ioGrid: what they say, what is read out, and the orders for programs on a rented card. Somebody who opens the choice of voices asks it whether it is there |
+| `huggingface.co` and the store that it sends on to | The daemon | When a person chose that this device listens: the model of their language, once. No sound and no word |
 | The API server of the cluster | The program that creates Pods | With `elsewhere.kubernetes.enabled` |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |
 

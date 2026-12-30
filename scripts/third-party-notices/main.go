@@ -1,7 +1,7 @@
 // Command third-party-notices writes THIRD_PARTY_NOTICES: the licence of everything
 // that a release holds besides Agenity's own code. These are the Go modules that are
-// linked into the program, Go itself, and the npm packages in the built dashboard. It
-// fails when one of them comes without a licence text.
+// linked into the program, Go itself, the npm packages in the built dashboard, and the
+// program there that listens. It fails when one of them comes without a licence text.
 //
 // In the root of the repository, after `npm run build` in web:
 //
@@ -62,7 +62,9 @@ func write() error {
 	if err != nil {
 		return err
 	}
-	text, err := noticesOf(append(modules, packages...))
+	// The program that listens in the page came as it is, and no list knows it.
+	ear := part{"TinyASR", "as built by its makers", []string{"web/src/lib/ear"}}
+	text, err := noticesOf(append(append(modules, packages...), ear))
 	if err != nil {
 		return err
 	}

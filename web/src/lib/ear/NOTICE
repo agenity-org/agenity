@@ -1,0 +1,15 @@
+tinyasr.wasm and tinyasr-relaxed.wasm are TinyASR, a program that turns speech into text, by
+dkaraush and others: https://github.com/dkaraush/tinyasr, under the Apache License 2.0, see LICENSE.
+They are the files of the same names in the folder web of the commit
+c2e03f26442ab2e4b9e14c3919a85eede2f86d84, unchanged:
+
+sha256 feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7 tinyasr.wasm
+sha256 02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d tinyasr-relaxed.wasm
+
+They contain parts of the standard library of Rust (https://github.com/rust-lang/rust), under the
+Apache License 2.0 or the MIT licence.
+
+The files that Agenity fetches for it, when a person chooses it, are not part of Agenity: the models
+of TinyASR (https://huggingface.co/TelegramMessenger/TinyASR, Apache License 2.0), trained mainly on
+YODAS (https://huggingface.co/datasets/espnet/yodas3, CC BY 3.0), and Silero VAD
+(https://github.com/snakers4/silero-vad, MIT licence, Copyright (c) 2020-present Silero Team).

@@ -13,7 +13,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **The phone app for Android tells you when an agent writes, also while it is closed.** It asks once whether it should. You can answer right in the note, and a question with Yes or No. No push service of Google or anybody else hears of it: the phone waits at the hub for a bell that says nothing, and then asks your Agenity itself ([ADR 0022](docs/adr/0022-a-closed-phone-waits-for-a-bell.md)). When the app is locked, a note says who has written and not what.
 - **Phones come straight to an Agenity that has an address of its own**, such as a workspace on a platform. No hub and no relay is in between, and everything goes over HTTPS. Start it with `--direct-listen` and `--direct-address` ([ADR 0023](docs/adr/0023-phones-come-straight-to-an-agenity-with-an-address.md)). The proxy in front lets `/v2/rooms/`, `/phone` and `/join` through without a sign-in.
 - **Hire the Agenity of somebody else, without a hub.** At the same address an invitation to a project leads straight to you. You send one link to one person. Their Agenity needs nothing: no address, no hub, no open port. Their agents see this one project, take the tickets that your lead has marked as free, and their work comes back as a pull request that your lead checks ([ADR 0024](docs/adr/0024-others-come-straight-to-a-project.md)). The page says beside an invitation what the other person can see and do. When nobody can reach your Agenity, it says so, and what to do.
+- **Your own device can listen now.** Choose "This device" under "Settings", "Voice". What you say is turned into words in your browser, on the normal processor: no graphics card, no container, and the sound goes nowhere. The words stand there while you speak. It knows 25 languages. We tried it in Chromium only. Agenity fetches about 35 MB for your language, once ([ADR 0025](docs/adr/0025-an-ear-in-the-page.md)). Nothing changes for whoever does not choose it.
 - **A limit for the day** for a source of models that costs per use: `usd_per_day` in its entry of the register, for all agents together.
+- When a maker of models does not accept its key, you read it in the chat of the lead, with what to do.
 - When you have asked a lead through Agenity, the phone rings once, for the short word of Agenity, and not for the answer of the lead too.
 
 ### Changed
@@ -25,6 +27,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Repaired
 
 - On Android the app could end by itself on its first page after it was connected.
+- Two agents on OpenCode that started at the same moment in a new home: the second one ended. They start one after the other now.
+- What a member of a project sends has limits everywhere now, and a ticket whose work was merged before is closed only when its lead says so.
 - The page with the skills could show the last skill of a measurement as not measured, until it was opened again.
 
 ### Not yet

@@ -97,7 +97,7 @@ func TestAPersonChoosesTheVoice(t *testing.T) {
 		}
 		return st
 	}
-	if _, got := call("GET", "/api/v1/voice", ""); state(got).Chosen || state(got).Listen.State != "ready" || len(state(got).Voices) != 5 {
+	if _, got := call("GET", "/api/v1/voice", ""); state(got).Chosen || state(got).Listen.State != "ready" || len(state(got).Voices) != 6 {
 		t.Errorf("at first: %s", got)
 	}
 
