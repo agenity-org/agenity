@@ -453,7 +453,7 @@ func TestAnAgentHasItsOwnCredentialAndNotThePersonsToken(t *testing.T) {
 				t.Fatal(err)
 			}
 			for file, body := range map[string]string{
-				filepath.Join(stub, "claude"):                    saysWhoIsSignedIn + "{ printf '%s\\n' \"$CHEPHERD_TOKEN\" \"$@\"; env; } > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n",
+				filepath.Join(stub, "claude"):                    saysWhoIsSignedIn + "[ \"$CHEPHERD_AGENT_NAME\" = one ] || exec sleep 60 # Agenity itself starts beside it\n{ printf '%s\\n' \"$CHEPHERD_TOKEN\" \"$@\"; env; } > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n",
 				filepath.Join(home, ".claude/.credentials.json"): "made-up",
 				printed:                           old,
 				filepath.Join(dir, "auth.secret"): strings.Repeat("x", 32),
