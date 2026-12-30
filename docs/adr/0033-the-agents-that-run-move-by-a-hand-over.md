@@ -66,6 +66,7 @@ all that came for it, its screen is quiet, and no program runs that it has start
 | With the sign-in of the computer, or with arguments of its own | they go nowhere else |
 | Codex, a shell, the shepherd, Agenity itself | they run here only |
 | Whom a person or its lead wanted here, by name | their word counts |
+| Whose folder has a merge, a rebase or conflicts open | its state is in no commit and in no file, and only the agent can finish it. The person reads that once, and it counts as no try |
 
 While the share of the cluster is used up nobody goes, and that counts as no try. The chat of a project gets one line for all its agents before the first one goes, with what does not come along: a program that
 one of them has started, and files outside of its repository. Settings, "Where agents run", turns it off.

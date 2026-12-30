@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -206,5 +207,70 @@ func TestWhatGoesAlongAndWhatDoesNot(t *testing.T) {
 	id := m.git1(own, "rev-parse", "refs/heads/other")
 	if got := m.git1(next, "log", "-1", "--format=%s", "refs/heads/other") + ", " + m.git1(next, "log", "-1", "--format=%s", "kept/"+id[:8]) + ", " + m.git1(next, "log", "-1", "--format=%s", "refs/tags/other"); got != "first, beside, beside" {
 		t.Errorf("the branches there are %s", got)
+	}
+}
+
+// In the middle of a rebase the commits that are still to come stand nowhere but in the folder of git, and
+// what lies in the files is half of something. Such an agent stays until that is done.
+func TestAFolderInTheMiddleOfSomethingStays(t *testing.T) {
+	m := newMovers(t)
+	try := func(dir string, args ...string) { // it stops at the conflict
+		_ = exec.Command("git", append([]string{"-C", dir, "-c", "user.name=x", "-c", "user.email=x@example.org"}, args...)...).Run()
+	}
+	conflicts := func(name string) string {
+		own := m.clones(name)
+		m.git1(own, "switch", "-qc", "topic")
+		for _, one := range []string{"README.md", "two.go", "three.go"} {
+			write(t, filepath.Join(own, one), "of the agent\n")
+			m.git1(own, "add", one)
+			m.git1(own, "commit", "-qm", one+" of the agent")
+		}
+		m.git1(own, "switch", "-qc", "base", "HEAD~3")
+		write(t, filepath.Join(own, "README.md"), "of somebody\n")
+		m.git1(own, "commit", "-qam", "of somebody")
+		m.git1(own, "switch", "-q", "topic")
+		return own
+	}
+	own := conflicts("ada")
+	try(own, "rebase", "base")
+	m.works("ada", own)
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	for range 3 {
+		m.looks("it tried", func() bool { d := m.one("ada"); return d.spec.Where != "" || !d.moves.Later.IsZero() })
+		if d := m.one("ada"); d.spec.Where != "" || d.moves.Failed != 0 {
+			t.Fatalf("in the middle of a rebase it went to %q: %+v", d.spec.Where, d.moves)
+		}
+		m.later()
+	}
+	if n := m.chat("a merge or a rebase is open"); n != 1 || len(m.git1(m.bare, "branch", "--list", "agenity/*")) != 0 {
+		t.Errorf("the person has read %q", m.heard())
+	}
+	write(t, filepath.Join(own, "README.md"), "of both\n")
+	m.git1(own, "add", "README.md")
+	m.git1(own, "-c", "core.editor=true", "rebase", "--continue")
+	m.looks("it moves when that is done", m.settled("ada", "kubernetes"))
+	if got := m.container("ada", "cat README.md three.go"); got != "of both\nof the agent\n" || m.chat("a merge or a rebase is open") != 1 {
+		t.Errorf("there is %s, and the person has read %q", got, m.heard())
+	}
+
+	for what, does := range map[string][]string{"a merge": {"merge", "base"}, "a pick": {"cherry-pick", "base"}, "a revert": {"revert", "HEAD~2"}} {
+		one := conflicts(strings.ReplaceAll(what, " ", "-"))
+		if what == "a revert" {
+			write(t, filepath.Join(one, "README.md"), "newer\n")
+			m.git1(one, "commit", "-qam", "newer")
+			does = []string{"revert", "HEAD~3"}
+		}
+		try(one, does...)
+		_, err := m.r.packs(&SessionInfo{Name: "ada", Cwd: one, folder: folder{at: one, real: one}}, packOrder{alone: true, most: mostLuggage})
+		if stays := (staysError{}); !errors.As(err, &stays) {
+			t.Errorf("in the middle of %s it says %v", what, err)
+		}
+	}
+	busy := m.clones("busy")
+	write(t, filepath.Join(busy, ".git", "index.lock"), "")
+	_, err := m.r.packs(&SessionInfo{Name: "ada", Cwd: busy, folder: folder{at: busy, real: busy}}, packOrder{alone: true, most: mostLuggage})
+	if stays := (staysError{}); err == nil || errors.As(err, &stays) {
+		t.Errorf("while git works it says %v", err)
 	}
 }

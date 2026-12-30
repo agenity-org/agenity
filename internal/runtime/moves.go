@@ -758,9 +758,16 @@ func (r *Runtime) countsLocked(d *desired, where string, err error, now time.Tim
 			r.shifts.later = map[string]time.Time{}
 		}
 		r.shifts.later[d.id] = d.moves.Later
-		return ""
 	}
-	if later := (notNowError{}); errors.As(err, &later) {
+	if first := (staysError{}); errors.As(err, &first) { // it can go when that is done, so this is no try
+		why := strings.TrimSuffix(err.Error(), ".")
+		if d.moves.Said == why {
+			return ""
+		}
+		d.moves.Said = why
+		return fmt.Sprintf("%s stays where it is for now: %s. Agenity tries again by itself.", d.spec.Name, why)
+	}
+	if later := (notNowError{}); where == here || errors.As(err, &later) {
 		return ""
 	}
 	if d.moves.Failed++; d.moves.Failed < mostFailed {
@@ -1174,7 +1181,7 @@ func (n *desired) movesLocked(d *desired, c *carried) {
 	n.spec.Where, n.spec.Cwd, n.spec.folder = c.spec.Where, c.spec.Cwd, c.spec.folder
 	n.spec.RepoURL, n.spec.GitProvider, n.spec.noAccount = c.spec.RepoURL, c.spec.GitProvider, c.spec.noAccount
 	n.moves = d.moves
-	n.moves.Branch, n.moves.Kept = c.sent, c.kept
+	n.moves.Branch, n.moves.Kept, n.moves.Said = c.sent, c.kept, ""
 	if n.far = c.run; n.far != nil {
 		n.far.agent, n.far.Branch = n, c.sent
 	}
