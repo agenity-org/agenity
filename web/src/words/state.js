@@ -124,7 +124,7 @@ export default {
   past: 'Earlier moment',
   pastBar: (at) => DATE.format(at),
   pastReadOnly: 'You look at the past. Nothing changes in it.',
-  onlyNow: 'What the agents do, say and cost is shown as it is now.',
+  onlyNow: 'Team, Library and the conversations show now.',
   backToNow: 'Back to now',
 
   // In work, and the board as it was

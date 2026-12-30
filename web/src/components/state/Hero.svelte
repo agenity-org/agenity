@@ -85,7 +85,8 @@
         <b>{at ? w.here : w.last}</b><span title={what}>{what}</span><small>{w.when(event.happened)}</small>
       </button>
     {/if}
-    {#if known.failed}<p class="note" role="status">{w.notFresh(known.at)}</p>
+    {#if at && at <= (course.error ? +new Date(course.asOf) : known.at)}<!-- the log has all of that moment -->
+    {:else if known.failed}<p class="note" role="status">{w.notFresh(known.at)}</p>
     {:else if course.error}<p class="note" role="status">{w.noServer(course.server, course.asOf)}</p>{/if}
   {:else if course}
     <Empty title={none[0]}>{course.repo && course.error ? w.noServer(course.server, course.asOf) : none[1]}</Empty>

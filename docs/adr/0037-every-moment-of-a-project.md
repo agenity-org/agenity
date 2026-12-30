@@ -45,7 +45,10 @@ Titles are not in the log, by its own rule. They come from the last answer of th
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
 nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
-picture stays where the hand is. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
+picture stays where the hand is. On Home and State each part is of that moment, or it is not there: no limits of today, no button that changes something.
+An answer says of which moment it is, and what was said of another one goes as soon as the page is elsewhere (`HomeView.svelte`): from now to the past and back at once, and while
+somebody drags when the next answer takes longer than 300 ms. It keeps its place, so that nothing moves under the hand. `web/tests/past.spec.ts` goes over every part of both pages and
+has the words of each at an earlier moment: a new part that is not in its list is red. Team, Library and the conversations are of now, and the red bar says so.
 
 **6. "What happened here" names the last thing that happened before the point,** not the nearest one. The nearest one may lie just after it, and then the
 sentence would name something that the numbers beside it do not have yet.
