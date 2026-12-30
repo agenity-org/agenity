@@ -675,7 +675,7 @@
   }
 
   // What was said aloud and did not go out waits in the Chat too.
-  const news = $derived(unread() + (aloud.boxes ? 0 : aloud.lines.filter((l) => l.close).length));
+  const news = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length));
 
   let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 

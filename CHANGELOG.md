@@ -12,6 +12,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Changed
 
 - **The message box is the only place for a conversation aloud.** The blue bar at the bottom is gone. The sound wave begins and ends the live conversation, the microphone beside it turns off and on, and while Agenity speaks the button that sends is a stop button, as is Escape. The empty box says what happens: "Listening", "Agenity is thinking", "Agenity speaks". In the other views the two buttons stand alone at the lower right.
+- **You read what you say while you say it.** Your words appear in the chat as you speak, in a paler bubble that becomes your message when you have finished. If a sentence could not be sent, its bubble says why, and you can send it again there.
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
 
 ### Repaired
@@ -24,6 +25,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **"Project" and "Changes" speak plain words.** You read of saved versions that are sent, not of commits and repositories. The names of the method (RACI, burn-down, velocity) stay beside the plain words.
 - **On a phone, Agenity opens on Chat when the view you had open last has nothing to show,** such as a terminal after all agents have stopped.
 - **You hear the answer soon also when your room is not quiet.** People in the background, a street or a television kept your sentence open: Agenity listened on, sometimes for a quarter of a minute, and read its answer only then. Now it goes by how loud you speak yourself.
+- **What you say is sent also when it is never quiet around you.** Agenity waited for two seconds of silence, and in a loud room there are none, so your message did not go out. Now it also goes out when about two seconds have brought no new word. If you go on speaking after that, it is your next message.
 - **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.
 - **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.
@@ -32,7 +34,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **An answer that you read in an open chat of the phone app is no longer counted as new.** When the answer reached the phone before the list of chats did, the app did not tell Agenity that you had seen it, and at its next start the chat had a "1" again.
 - **Agenity itself knows what time it is.** Asked for the time, it said that it has no clock. Now it gets the time of each message with it, on the clock of your computer or phone, and can also say how long ago something was. You see and hear nothing of that unless you ask.
 - **A project or an agent that is called Eternity keeps its name when you speak.** Agenity took that word for its own name, which the model that listens often writes that way.
-- **What you say aloud is sent, or you read why not.** When you pressed Stop, what you had said last was lost without a word: within two seconds after your last word, or when it could not be written down or sent. Now all that you said before Stop goes out. When it cannot, a line above the message box tells you why, and you can send it again there. Two sentences keep their order when you turn your microphone off and on between them, and the first words of a lead who has just begun are read to you.
+- **What you say aloud is sent, or you read why not.** When you pressed Stop, what you had said last was lost without a word: within two seconds after your last word, or when it could not be written down or sent. Now all that you said before Stop goes out. When it cannot, the chat tells you why, and you can send it again there. Two sentences keep their order when you turn your microphone off and on between them, and the first words of a lead who has just begun are read to you.
 
 ## [0.35.2] — 2026-12-30
 

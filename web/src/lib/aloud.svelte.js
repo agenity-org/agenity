@@ -21,8 +21,11 @@ export const aloud = $state({
   level: 0, // how loud it is at the microphone, 0 to 1
   speaks: false, // an answer is read out, or will be in a moment
   says: "", // what happens, in few words: the empty message box shows it
-  lines: [], // what the person has to know: { text, said, again, close }
-  boxes: 0, // so many message boxes are on the page
+  lines: [], // what the person has to know: { text, close }
+  // What was said and the chat does not have yet, a bubble for each: { id, to, body, at, says, waits, unsent, untried }.
+  // It says while the person still speaks, it waits until it has arrived, and unsent is why it did not. untried: it was never sent.
+  said: [],
+  boxes: [], // the message boxes on the page: { name of the agent, ids of the messages there, load }
   listens: false, // what is possible here
   reads: false,
   /** Begins it, in a click. The messages are those the person knows already, null: all that are there. */
@@ -34,6 +37,9 @@ export const aloud = $state({
   stop: () => {},
   /** Turns the microphone off, or on again. */
   mute: () => {},
+  /** Sends one of them, or does without it. */
+  again: (_said) => {},
+  forget: (_said) => {},
   /** Nothing more of this answer is read out. */
   quiet: () => {},
   /** The person holds the button, and lets go. */
