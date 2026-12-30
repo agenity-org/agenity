@@ -26,10 +26,14 @@ def calls(name, given_, model):
 # With the word lead behind it the stand-in plays an agent that leads a helper: what the last message asks, one tool after another.
 MODEL = 'claude-sonnet-5-6'
 FILE = "echo done > made.txt && git add made.txt && git commit -qm \"The word done, #1\" && git push -q origin HEAD && git log -1 --format=%h:%s"
+PLAN = dict(how="One helper writes the file. I look at it.", agents=[dict(program="claude-code", model=MODEL, does="writes the file")], together=1, usd=1.5)
 WAYS = [
-    (r"(?i)word done into a new file", lambda _: [("choices", {}), ("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")),
-        ("propose_plan", dict(how="One helper writes the file. I look at it.", agents=[dict(program="claude-code", model=MODEL, does="writes the file")], together=1, usd=1.5)),
+    (r"Once more: ", lambda _: [("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")), ("propose_plan", PLAN),
         ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it. Do you agree?"))]),
+    (r"(?i)word done into a new file", lambda _: [("choices", {}), ("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")),
+        ("propose_plan", PLAN), ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it.")),
+        ("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
+        ("send_to_session", dict(name="helper-1", body="Write the word done into made.txt. It is ticket #1."))]),
     (r"I agree to the plan", lambda _: [("plan_answered", dict(yes=True, said="Yes, go. I agree to the plan.")), ("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
         ("send_to_session", dict(name="helper-1", body="Write the word done into made.txt. It is ticket #1."))]),
     (r"It is ticket #1", lambda who: [("ticket", dict(number=1)), ("Bash", dict(command="sleep 10; " + FILE, description="writes the file")), ("write_ticket", dict(number=1, comment="made.txt is written.", column="uat")),
