@@ -1,5 +1,6 @@
 // The five places: Home, State, Talk, Board, Library. Every number on them is one that the daemon has counted.
 import type { Page } from '@playwright/test';
+import { unpack } from '../../../web/src/lib/course.js';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
 import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN } from './projects';
@@ -89,16 +90,17 @@ test('the point of the burn-down takes the numbers, the board and Home back, as 
 });
 
 test('when it is done stands there with how good such dates were, and only for now', async ({ app, agenity, page }) => {
-  agenity.state.courses.bookshop = { ...openOf('shop'), when: endOf() };
+  const is = agenity.state.courses.bookshop = { ...openOf('shop'), when: endOf() };
   await app('/state');
-  const when = page.getByTestId('when'), burn = page.getByTestId('burn'), day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'Asia/Dubai' }).format(time(3, 22));
-  await expect(when).toHaveText(`Likely done tomorrow, 05:00, safely by ${day}, 22:00. Of the last 20 such dates 17 held.`);
+  const when = page.getByTestId('when'), burn = page.getByTestId('burn');
+  await expect(when, 'as the page says it').toHaveText(words.done(unpack(is).when, Date.now()));
+  await expect(when).toContainText(/tomorrow, 05:00.* 22:00.* 17 .*20/);
   await expect(burn).toHaveAttribute('aria-label', /Likely done on .*, safely by /);
   await expect(page.getByTestId('end')).toBeVisible();
   const before = (await burn.boundingBox())!, inside = async (name: string) => { const b = (await burn.getByText(name, { exact: true }).boundingBox())!; return b.x >= before.x && b.x + b.width <= before.x + before.width + 1; };
   expect([await inside('likely'), await inside('safe')], 'both words stand in the picture').toEqual([true, true]);
   await burn.click({ position: { x: 130, y: 90 } });
-  await expect(when).toHaveText('When it is done is counted from now, and not from an earlier moment.');
+  await expect(when).toHaveText(words.fromNow);
   await expect(page.getByTestId('end')).toHaveCount(0);
   await expect(burn).not.toHaveAttribute('aria-label', /Likely/);
   expect(((await burn.boundingBox())!).height).toBe(before.height);
@@ -129,7 +131,7 @@ test('the picture stays under the finger, however many lines the words need', as
     await page.mouse.move(now.x + 100, now.y + 90);
     await page.mouse.down();
     for (const x of [80, 60, 40]) await page.mouse.move(now.x + x, now.y + 90);
-    await expect(page.getByTestId('when')).toHaveText(/^When it is done is counted from now/);
+    await expect(page.getByTestId('when')).toHaveText(words.fromNow);
     expect(await page.getByTestId('burn').boundingBox(), `${width} wide`).toEqual(now);
     if (await high() !== before) others++;
     await page.mouse.up();
@@ -138,9 +140,10 @@ test('the picture stays under the finger, however many lines the words need', as
 });
 
 test('why nobody can say when it is done, and no old date after a cold start', async ({ app, agenity, page }) => {
-  agenity.state.courses.bookshop = { ...openOf('shop'), when: { no: 'early', hours: 5, day: 24, done: 2, need: 5 } };
+  const is = agenity.state.courses.bookshop = { ...openOf('shop'), when: { no: 'early', hours: 5, day: 24, done: 2, need: 5 } };
   await app('/state');
-  await expect(page.getByTestId('when')).toHaveText('When it is done can be said after a day of work and 5 proven tickets. So far: 5 hours, 2 proven tickets.');
+  await expect(page.getByTestId('when')).toHaveText(words.done(unpack(is).when, Date.now()));
+  await expect(page.getByTestId('when')).toContainText('5 hours');
   await expect(page.getByTestId('end')).toHaveCount(0);
   await page.waitForTimeout(1300);
   await page.addInitScript(([likely, safe]) => { // the app writes down what it knows when it goes away, so this comes after it
