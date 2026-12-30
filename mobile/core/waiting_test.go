@@ -139,8 +139,11 @@ func hearsTheBell(t *testing.T, h *home) {
 	h.lists(`{"chats":[{"name":"ann","team":"shop","unread":1,"last":{"text":"Done","at":"` + at(9) + `"}}]}`)
 	h.starts(t)
 	h.Ring() // as Agenity does when it starts: the phone may wait at the new hub already
-	// The note of the lead is a few seconds old, so this one comes in its place.
-	if one := b.next(t); one != "says n1: ann · shop: Done [] -> chat/ann" {
+	// The question of the lead is answered. Its note goes, also when it is only a few seconds old, and this one rings.
+	if one := b.next(t); one != "read n1" {
+		t.Errorf("it says %q", one)
+	}
+	if one := b.next(t); one != "rings n2: ann · shop: Done [] -> chat/ann" {
 		t.Errorf("it says %q", one)
 	}
 
@@ -268,6 +271,7 @@ func TestWhatComesTogetherIsOneNote(t *testing.T) {
 		{"what the partner of a conversation says is heard", 300, list([]question{again}, question{"Agenity", "Hello", 300}), "Agenity", nil},
 		{"and does not ring when the conversation is over", 310, list([]question{again}, question{"Agenity", "Hello", 300}), "", nil},
 		{"the clock of the phone went back: better a sound too much", 150, list([]question{again, {"bob", "b", 311}}), "", []string{"rings n4: bob · shop: What about b? [Yes, No, You decide] -> home"}},
+		{"all of it is answered, and something else comes within the minute: that rings", 160, list([]question{{"dan", "d", 320}}), "", []string{"read n3", "read n4", "rings n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
 	} {
 		// Each step begins with what the one before has kept, as after a restart of the phone.
 		var is shown

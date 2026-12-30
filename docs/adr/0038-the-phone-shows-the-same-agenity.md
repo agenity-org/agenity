@@ -69,8 +69,8 @@ at its place, because the Git server of a project is often not to be reached fro
 
 **11. What rings is what the daemon calls a call** ([0031](0031-each-kind-of-message-has-its-own-way.md)): an open question, and an answer that the person
 waits for. The first one rings at once. What comes within the minute after it goes into the same note without a sound, which then says "2 questions for you".
-When one of them is answered elsewhere, the note is about the other one again; when none is left, it goes. This is worked out in `mobile/core/waiting.go`, once
-for both phones, and the phone only draws it.
+When one of them is answered elsewhere, the note is about the other one again; when none is left, it goes, and what comes after that rings anew. This is
+worked out in `mobile/core/waiting.go`, once for both phones, and the phone only draws it.
 
 **12. An answer is given in the note.** The choices of the question are its buttons, the one that the agent names first is the first, "You decide" is always
 among them, and there is room for own words. It goes to `/for-you/{id}/answer` with the ID of the question, so it cannot end up at another one, and of two
