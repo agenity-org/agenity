@@ -23,6 +23,7 @@ export const line: Line = {
     if (!r.ok) throw new Error((await r.json()).error);
     return JSON.stringify({ connected: name });
   },
+  giveUp() { /* the answer comes all the same, and the app has to bear that */ },
   open(_connection, h) { heard = h; up = false; listen(); },
   async ask(method, path, body) {
     const r = await fetch(path, { method, ...(body ? { body, headers: { 'content-type': 'application/json' } } : {}) }).catch(() => null);

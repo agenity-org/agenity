@@ -90,11 +90,14 @@ const guides = new Set<(agent: string) => void>();
 /** Agenity connects the person with somebody. */
 export const onConnect = (go: (agent: string) => void) => { guides.add(go); return () => { guides.delete(go); }; };
 
-export async function connect(link: string, name: string) {
+/** Says whether this phone has come in. When it is not wanted any more nothing changes. */
+export async function connect(link: string, name: string, wanted: () => boolean) {
   const connection = await line.connect(link, name);
+  if (!wanted()) return false;
   await leave();
   safe.set(CONNECTION, connection);
   begin();
+  return true;
 }
 /** This phone forgets its Agenity. On the page it stands in the list until somebody removes it there. */
 export async function leave() {

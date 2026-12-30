@@ -28,6 +28,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - On a phone the empty message box could stand there as high as half the screen.
 - The sound of your microphone reaches the listening service cleaner: high tones, as in s, f and t, no longer come through as other tones, and nothing is added where a microphone works with 44.1 kHz.
 - With two or more subscriptions "New work" said "First connect your account" and waited for a choice. It takes the one with the most room now, and you can still change it.
+- **In the phone app every try to connect ends on a page from which you can go on.** You can cancel it. The same link tapped again is tried again, and the page says so. An address where no Agenity answers is named, where the app only asked about the internet. When the phone did not let the app read what you copied, it says that and what you can do, and not that nothing was copied.
 
 ### Added
 

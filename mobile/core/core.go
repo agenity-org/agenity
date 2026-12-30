@@ -59,7 +59,10 @@ type kept struct {
 	Seed []byte    `json:"seed"`
 }
 
-var errLink = errors.New("This is not a code of Agenity. Open Agenity on your computer, choose Settings, then Phones.")
+var (
+	errLink = errors.New("This is not a code of Agenity. Open Agenity on your computer, choose Settings, then Phones.")
+	errName = errors.New("Agenity did not take the name of this phone.")
+)
 
 func doorOf(link string) (line.Door, error) {
 	_, code, is := strings.Cut(strings.TrimSpace(link), "#")
@@ -81,6 +84,44 @@ func doorOf(link string) (line.Door, error) {
 // IsCode says whether this is a code with which a phone can be connected. It asks nobody.
 func IsCode(link string) bool { _, err := doorOf(link); return err == nil }
 
+// coming is the last try to connect. Agenity may know the key of one that was given up, or whose
+// line broke: the code works again with that key, and with no other. So the key stays until a try
+// has come in.
+var coming struct {
+	sync.Mutex
+	token string
+	seed  []byte
+	in    bool
+	stop  context.CancelFunc
+}
+
+// GiveUp ends the Connect that runs. The same code can be used again after it.
+func GiveUp() {
+	coming.Lock()
+	defer coming.Unlock()
+	if coming.in = false; coming.stop != nil {
+		coming.stop()
+	}
+}
+
+// begins is the key for a try with this code, which takes the place of the one before.
+func begins(token string, stop context.CancelFunc) ([]byte, error) {
+	coming.Lock()
+	defer coming.Unlock()
+	if coming.stop != nil {
+		coming.stop()
+	}
+	coming.stop = stop
+	if coming.token != token || coming.in {
+		_, key, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		coming.token, coming.seed, coming.in = token, key.Seed(), false
+	}
+	return coming.seed, nil
+}
+
 // Connect uses the code that Agenity shows. It returns what Open needs from then on. The app
 // keeps that where only it can read it: whoever has it is this phone.
 func Connect(link, name string) (string, error) {
@@ -88,25 +129,41 @@ func Connect(link, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, key, err := ed25519.GenerateKey(rand.Reader)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	seed, err := begins(d.Token, cancel)
 	if err != nil {
 		return "", err
 	}
-	k := kept{Door: d, Seed: key.Seed()}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+	connection, err := comeIn(ctx, kept{Door: d, Seed: seed}, name)
+	coming.Lock()
+	defer coming.Unlock()
+	var no *rooms.NoHub
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		return "", errors.New("The connecting was cancelled.")
+	case errors.As(err, &no) && !busy(no):
+		return "", errors.New(sentence(err) + " Let Agenity show a new code, and use that one.")
+	case err != nil:
+		return "", errors.New(sentence(err))
+	}
+	coming.in = true
+	return connection, nil
+}
+
+func comeIn(ctx context.Context, k kept, name string) (string, error) {
 	visit, err := call(ctx, k)
 	if err != nil {
-		return "", errors.New(sentence(err))
+		return "", err
 	}
 	defer visit.Close()
 	body, _ := json.Marshal(map[string]string{"name": name})
 	client := over(visit)
 	defer client.CloseIdleConnections()
 	if a, err := ask(ctx, client, http.MethodPut, "/api/v1/phone", string(body)); err != nil {
-		return "", errors.New(sentence(err))
+		return "", err
 	} else if a.Status/100 != 2 {
-		return "", errors.New("Agenity did not take the name of this phone.")
+		return "", errName
 	}
 	k.Door.Token = "" // it has worked, and never does again
 	b, err := json.Marshal(k)
@@ -134,6 +191,8 @@ func over(visit *line.Visit) *http.Client {
 
 // sentence is an error for the person with the phone.
 func sentence(err error) string {
+	var no *rooms.NoHub
+	var said *rooms.Refused
 	switch {
 	case errors.Is(err, line.ErrUsed):
 		return "This code has been used already. Let Agenity show a new one."
@@ -145,13 +204,22 @@ func sentence(err error) string {
 		return "Somebody else answers in the place of your Agenity. Nothing was sent to them."
 	case errors.Is(err, rooms.ErrNotThere):
 		return "Your Agenity does not answer. Is it running, and does its computer have the internet?"
-	case errors.Is(err, errLink):
+	case errors.As(err, &no) && busy(no):
+		return no.Host + " answers, but your Agenity cannot be reached there at the moment. Please try it again in a few minutes."
+	case errors.As(err, &no):
+		return "Something answers at " + no.Host + ", but it is no Agenity."
+	case errors.As(err, &said):
+		return "The hub on the way to your Agenity says: " + said.Words
+	case errors.Is(err, errLink), errors.Is(err, errName):
 		return err.Error()
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Your Agenity did not answer in time."
 	}
 	return "There is no way to your Agenity now. Does this phone have the internet?"
 }
+
+// busy: what answers says itself that it does not work now.
+func busy(no *rooms.NoHub) bool { return no.Status/100 == 5 && !no.Is(rooms.ErrOldHub) }
 
 // out: no new try helps.
 func out(err error) bool {

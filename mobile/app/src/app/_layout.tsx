@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { Cover, Locked } from '../parts/Locked';
+import { listen } from '../coming';
 import { liked } from '../liked';
 import { begin, state, toBack, toFront, useApp } from '../store';
 import { useLook } from '../theme';
@@ -32,7 +33,9 @@ export default function Root() {
     });
     return () => end.remove();
   }, []);
-  useEffect(() => { if (phase === 'new' && path !== '/phone') router.replace('/phone'); }, [phase]);
+  // A link can lead to any page, and before a phone is connected only this one is of use.
+  useEffect(() => { if (phase === 'new' && path !== '/phone') router.replace('/phone'); }, [phase, path]);
+  useEffect(listen, []);
 
   return (
     <KeyboardProvider>

@@ -7,6 +7,7 @@ const quiet = () => { for (const end of ends) end.remove(); ends = []; };
 export const line: Line = {
   isCode: (link) => core.isCode(link),
   connect: (link, name) => core.connect(link, name),
+  giveUp: () => core.giveUp(),
   open(connection, heard) {
     quiet();
     ends = [
