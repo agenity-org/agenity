@@ -100,7 +100,7 @@ costs: About 1 GRID for an hour of talking, from your credit at ioGrid.
 suggest: true
 listens: {model: cohere-transcribe-2.0, languages: [ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh]}
 speaks: {model: zonos3-mini, voices: [savannah, wyatt], languages: [en]}
-sound: mp3
+sound: wav
 at:
   - place: iogrid
     about: What you say goes to ioGrid. It says that it keeps nothing of it.
