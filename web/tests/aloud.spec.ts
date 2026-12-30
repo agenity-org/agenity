@@ -151,8 +151,8 @@ test("what did not arrive can be sent again", async ({ page }) => {
   let full = true;
   await page.route("**/api/v1/chats/lead/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
   await hears(page, "Make a page");
-  await expect(note(page)).toContainText("What you said to the lead of shop was not sent. The disk is full.");
-  await expect(note(page).locator("q")).toHaveText("Make a page");
+  await expect(page.getByTestId("message").last()).toContainText("Make a page");
+  await expect(page.getByTestId("message").last(), "its bubble says so").toContainText("Not sent. The disk is full.");
   expect(sent).toEqual([]);
   full = false;
   await page.getByRole("button", { name: "Send it again" }).click();
@@ -294,10 +294,9 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await page.screenshot({ path: info.outputPath("aloud.png") });
     expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     await expect.poll(() => sent).toEqual(["Make a page for my shop."]);
-    expect(heard.length).toBe(1);
-    expect(heard[0].language).toBe("en");
-    const seconds = (heard[0].sound.length - 44) / 32000;
-    expect(heard[0].sound.toString("latin1", 0, 4) + heard[0].sound.readUInt32LE(24)).toBe("RIFF16000");
+    const all = heard.at(-1)!, seconds = (all.sound.length - 44) / 32000;
+    expect(all.language).toBe("en");
+    expect(all.sound.toString("latin1", 0, 4) + all.sound.readUInt32LE(24)).toBe("RIFF16000");
     expect(seconds, "the sentence with a little silence around it").toBeGreaterThan(1.5);
     expect(seconds).toBeLessThan(2.8);
     await comes(page, from("lead", "What is its name? And which colour?"));
@@ -372,13 +371,20 @@ test("hold to record with the service: pressed again at once, and when it fails 
   const hold = page.getByRole("button", { name: "Hold to talk" });
   await hold.hover(); await page.mouse.down();
   await page.waitForTimeout(3500);
-  expect(heard.length, "a pause ends nothing").toBe(0);
+  await expect(page.getByTestId("saying").locator(".bubble"), "one reads it").toHaveText("Make a page for my shop.");
+  expect(sent, "a pause ends nothing").toEqual([]);
+  await page.mouse.up();
+  await expect.poll(() => sent.splice(0)).toEqual(["Make a page for my shop."]);
+  await expect(page.getByTestId("saying")).toHaveCount(0);
   fails.listen = true;
+  await page.mouse.down();
+  await page.waitForTimeout(3500);
+  const before = heard.length;
   await page.mouse.up();
   await expect(note(page)).toHaveText(LISTENS_NOW);
   await expect(state(page)).toHaveText(HOLD);
   expect(await listening(page), "nobody holds it").toBe(0);
-  expect([heard.length, sent]).toEqual([1, []]);
+  expect([heard.length, sent]).toEqual([before + 1, []]);
   await page.mouse.down();
   await hears(page, "One");
   await page.mouse.up(); await page.mouse.down();
@@ -393,7 +399,8 @@ test("the browser helps when the service does not answer", async ({ page }) => {
   await button(page).click();
   await expect(note(page)).toHaveText(LISTENS_NOW);
   await expect(state(page)).toHaveText(LISTENS);
-  expect(heard.length).toBe(1);
+  const asked = heard.length;
+  expect(asked, "it is not asked again and again").toBeLessThan(6);
   await hears(page, "Make a page");
   await expect.poll(() => sent).toEqual(["Make a page"]);
   await expect(note(page), "it is over").toHaveCount(0);
@@ -401,11 +408,11 @@ test("the browser helps when the service does not answer", async ({ page }) => {
   await comes(page, from("lead", "What is its name? And which colour?"));
   // Its ear is left alone for a minute, and its voice still reads, until that does not answer either.
   await expect.poll(() => read(page)).toEqual(["And which colour?"]);
-  expect([said, heard.length]).toEqual([["What is its name?"], 1]);
+  expect([said, heard.length]).toEqual([["What is its name?"], asked]);
   await ends(page);
   await comes(page, from("lead", "Tell me."));
   await expect.poll(() => read(page), "now the browser reads all of it").toEqual(["And which colour?", "Tell me."]);
-  expect([said, heard.length]).toEqual([["What is its name?"], 1]);
+  expect([said, heard.length]).toEqual([["What is its name?"], asked]);
 });
 
 test("the browser reads the rest when the service stops in the middle", async ({ page }) => {

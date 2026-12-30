@@ -2,7 +2,7 @@
 // browser with a voice (browser-voice.ts). Its microphone hears one sentence after a second.
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
-import { MICROPHONE, silence, voice, withVoice } from "./browser-voice";
+import { MICROPHONE, numbered, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
 import { openSettings } from "./page";
 import { louder } from "../src/lib/arriving.js";
@@ -22,8 +22,9 @@ test.beforeEach(async ({ page }) => {
     if (route.request().method() !== "POST") return route.fallback();
     const to = decodeURIComponent(route.request().url().split("/").at(-2)!), { body } = route.request().postDataJSON();
     sent.push(`${to}: ${body}`);
-    api.messages.push({ ...from("operator", body), delivered: [to] });
-    return route.fulfill({ status: 201, json: {} });
+    const m = { ...from("operator", body), delivered: [to] };
+    api.messages.push(m);
+    return route.fulfill({ status: 201, json: { id: m.id } });
   });
 });
 test.afterEach(() => api.close());
@@ -37,6 +38,9 @@ const box = (page: Page) => page.getByTestId("chat-box");
 const mute = (page: Page) => page.getByTestId("chat-mute");
 /** What the person has to know, above the message box. */
 const note = (page: Page) => page.getByTestId("talk-line");
+/** What the person says, while they still say it, and what of it was not sent. */
+const saying = (page: Page) => page.getByTestId("saying");
+const unsent = (page: Page) => page.getByTestId("message").filter({ hasText: "Not sent." });
 /** With whom the person speaks. */
 const speaksWith = (page: Page, agent: string) => expect(state(page)).toHaveAttribute("data-with", agent);
 const speaking = (page: Page) => expect(page.locator("[data-hears]"), "the person is heard").toHaveCount(1);
@@ -118,6 +122,67 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(state(page)).toHaveText("");
     await expect(box(page)).toHaveAttribute("placeholder", "Message Agenity");
     expect(await listening(page)).toBe(0);
+  });
+}
+
+test("who begins a conversation on another device ends this one, and it can come back", async ({ page }, info) => {
+  await nobodySpeaks(page);
+  await opens(page, undefined, "Agenity");
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect.poll(() => api.talks, "the others hear of it").toBe(1);
+  api.news();
+  await hears(page, "How far is my shop");
+  await expect.poll(() => sent).toEqual(["Agenity: How far is my shop"]);
+  comes(from("Agenity", "It is half done."));
+  await expect.poll(() => read(page), "its own number ends nothing").toEqual(["It is half done."]);
+
+  // In the middle of an answer the person goes on at their phone.
+  api.talks++;
+  api.news();
+  await expect(wave(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(note(page)).toContainText("You speak on another device now, so this one is quiet.");
+  await page.screenshot({ path: info.outputPath("elsewhere.png") });
+  expect(await listening(page), "nobody listens here").toBe(0);
+  comes(from("Agenity", "And this is for the phone."));
+  await page.waitForTimeout(600);
+  expect(await read(page)).toHaveLength(1);
+  expect(sent).toHaveLength(1);
+
+  await wave(page).click();
+  await expect(note(page)).toHaveCount(0);
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect.poll(() => api.talks).toBe(3);
+  await page.waitForTimeout(400);
+  await expect(wave(page), "it stays").toHaveAttribute("aria-pressed", "true");
+});
+
+for (const theme of ["light", "dark"]) {
+  test(`what a person says grows in the chat and becomes the message at the same place, ${theme}`, async ({ page }, info) => {
+    await nobodySpeaks(page);
+    await page.addInitScript((t) => { localStorage.setItem("chepherd-theme", t); localStorage.setItem("ws-theme", t); }, theme);
+    await opens(page, undefined, "Agenity");
+    await wave(page).click();
+    await expect(state(page)).toHaveText(LISTENS);
+    await expect(saying(page), "nobody has said anything").toHaveCount(0);
+    await hears(page, "How far");
+    await expect(saying(page).locator(".bubble")).toHaveText("How far");
+    await hears(page, "How far is my shop");
+    await expect(saying(page).locator(".bubble")).toHaveText("How far is my shop");
+    await expect(saying(page), "a reader of the screen says it when it is a message").toHaveAttribute("aria-hidden", "true");
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
+    await page.screenshot({ path: info.outputPath("saying.png") });
+    const place = await saying(page).locator(".bubble").boundingBox();
+    const said = page.getByTestId("message").filter({ hasText: "How far is my shop" });
+    await expect(said).toHaveCount(1);
+    await expect(said.locator("time")).toBeVisible();
+    expect(await said.locator(".bubble").boundingBox()).toEqual(place);
+    await expect(saying(page)).toHaveCount(0);
+    expect(sent).toEqual(["Agenity: How far is my shop"]);
+    await hears(page, "And");
+    await wave(page).click();
+    await expect.poll(() => sent, "the end of the conversation ends the sentence").toEqual(["Agenity: How far is my shop", "Agenity: And"]);
+    await expect(saying(page)).toHaveCount(0);
   });
 }
 
@@ -368,12 +433,13 @@ test("an answer that waits for the person is read also when nobody could write d
 
 // A sentence that somebody finished is sent to whom it was said, whatever happens to the microphone afterwards.
 const WRITES = "Writing it down";
-/** Our voice listens. What it hears stays unanswered until answers() is called, then it is "Sentence 1." and so on. */
+/** Our voice listens. What it hears stays unanswered until answers() is called, then it is "Sentence 1." and so on. The first call comes while the person speaks, the second in the pause. */
 async function ourEar(page: Page, status = 200) {
   api.voice.listen = { ...OURS };
-  const ear = { asked: 0, answers: () => {} }, told = new Promise<void>((done) => { ear.answers = done; });
+  const ear = { asked: 0, answers: () => {} }, told = new Promise<void>((done) => { ear.answers = done; }), textOf = numbered();
   await page.route("**/api/v1/speech/listen*", async (route) => {
-    const text = `Sentence ${++ear.asked}.`;
+    const text = textOf(route.request().postDataBuffer()!);
+    ear.asked++;
     await told;
     await route.fulfill(status === 200 ? { json: { text } } : { status, json: { error: "Our voice does not answer." } }).catch(() => {});
   });
@@ -432,7 +498,7 @@ for (const [what, does] of afterwards.slice(1, 3)) {
     const ear = await ourEar(page);
     await opens(page, { hears: false, speaks: false });
     await wave(page).click();
-    await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
+    await expect.poll(() => ear.asked, { intervals: [20] }).toBe(2);
     await speaking(page); // the thought could still go on
     await does(page);
     ear.answers();
@@ -440,7 +506,7 @@ for (const [what, does] of afterwards.slice(1, 3)) {
   });
 
   test(`who ${what} reads what was not sent, and can send it again`, async ({ page }, info) => {
-    const ear = await ourEar(page), lost = note(page).filter({ hasText: "What you said" });
+    const ear = await ourEar(page), lost = unsent(page).filter({ hasText: "Sentence 1." });
     let full = true;
     await page.route("**/api/v1/chats/Agenity/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
     await opens(page, { hears: false, speaks: false });
@@ -448,12 +514,17 @@ for (const [what, does] of afterwards.slice(1, 3)) {
     await expect(state(page)).toHaveText(WRITES);
     await does(page);
     ear.answers();
-    await expect(lost).toContainText("What you said to Agenity was not sent. The disk is full.");
-    await expect(lost.locator("q")).toHaveText("Sentence 1.");
+    if (what !== "ends the conversation") {
+      const line = note(page).filter({ hasText: "What you said" });
+      await expect(line, "in the chat with the lead").toContainText("What you said to Agenity was not sent.");
+      await page.screenshot({ path: info.outputPath("lost-elsewhere.png") });
+      await line.getByRole("button", { name: "Look at it" }).click();
+    }
+    await expect(lost).toContainText("Not sent. The disk is full.");
     await page.screenshot({ path: info.outputPath("lost.png") });
-    expect(await paleTexts(page, '[data-testid="talk-line"]')).toEqual([]);
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     await lost.getByRole("button", { name: "Send it again" }).click();
-    await expect(lost, "it still does not go").toContainText("What you said to Agenity was not sent. The disk is full.");
+    await expect(lost, "it still does not go").toContainText("Not sent. The disk is full.");
     full = false;
     await lost.getByRole("button", { name: "Send it again" }).click();
     await expect.poll(() => sent).toContain("Agenity: Sentence 1.");
@@ -481,7 +552,7 @@ test("who ends it in the middle of a sentence has said what came before", async 
   await wave(page).click();
   await speaking(page);
   await page.waitForTimeout(700);
-  expect(ear.asked).toBe(0);
+  expect(ear.asked, "there was no pause").toBeLessThan(2);
   await wave(page).click();
   ear.answers();
   await expect.poll(() => sent).toEqual(["Agenity: Sentence 1."]);
@@ -493,7 +564,7 @@ test("who presses Mute right after the last word has said it", async ({ page }) 
   const ear = await ourEar(page);
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
-  await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
+  await expect.poll(() => ear.asked, { intervals: [20] }).toBe(2);
   await speaking(page); // the thought could still go on
   await mute(page).click();
   ear.answers();
@@ -503,16 +574,16 @@ test("who presses Mute right after the last word has said it", async ({ page }) 
 });
 
 test("who presses Mute in the middle of a sentence reads it, and can send it", async ({ page }, info) => {
-  const ear = await ourEar(page), lost = note(page);
+  const ear = await ourEar(page), lost = unsent(page);
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
   await speaking(page);
   await page.waitForTimeout(700);
-  expect(ear.asked).toBe(0);
+  expect(ear.asked, "there was no pause").toBeLessThan(2);
   await mute(page).click();
   ear.answers();
-  await expect(lost).toContainText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
-  await expect(lost.locator("q")).toHaveText("Sentence 1.");
+  await expect(lost).toContainText("Sentence 1.");
+  await expect(lost).toContainText("Not sent. You turned the microphone off while you spoke.");
   await expect(state(page)).toHaveText(OFF);
   await page.screenshot({ path: info.outputPath("aside.png") });
   expect(sent).toEqual([]);
@@ -570,7 +641,7 @@ test("who chooses another way to speak right after the last word has said it", a
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
   await openSettings(page, "Voice");
-  await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
+  await expect.poll(() => ear.asked, { intervals: [20] }).toBe(2);
   await speaking(page);
   await page.getByTestId("voice-rows").getByText("Hold to record").click();
   ear.answers();
@@ -579,20 +650,20 @@ test("who chooses another way to speak right after the last word has said it", a
 
 test("two sentences go out in their order, also when the microphone was off between them", async ({ page }) => {
   api.voice.listen = { ...OURS };
-  let asked = 0, answers = () => {};
-  const told = new Promise<void>((done) => { answers = done; });
+  let second = false, answers = () => {};
+  const told = new Promise<void>((done) => { answers = done; }), textOf = numbered();
   await page.route("**/api/v1/speech/listen*", async (route) => {
-    const text = ["Delete the old page.", "Then make a new one."][asked++];
-    if (asked === 1) await told; // it takes longer than the second
-    await route.fulfill({ json: { text } });
+    const first = textOf(route.request().postDataBuffer()!) === "Sentence 1.";
+    if (first) await told; else second = true; // the first takes longer
+    await route.fulfill({ json: { text: first ? "Delete the old page." : "Then make a new one." } }).catch(() => {});
   });
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
   await expect(state(page)).toHaveText(WRITES);
   await mute(page).click();
   await mute(page).click();
-  await expect.poll(() => asked, { timeout: 10_000 }).toBe(2);
-  await page.waitForTimeout(2500); // the second thought has ended by now
+  await expect.poll(() => second, { timeout: 10_000 }).toBe(true);
+  await page.waitForTimeout(3500); // the second thought has ended by now
   const says = await state(page).textContent();
   answers();
   await expect.poll(() => sent.length).toBe(2);

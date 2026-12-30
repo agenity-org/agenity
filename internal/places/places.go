@@ -70,7 +70,13 @@ type Order struct {
 	// Arguments take the place of those of the image. Settings are its environment.
 	Arguments []string          `json:"arguments,omitempty"`
 	Settings  map[string]string `json:"settings,omitempty"`
+	// SignIn is the account whose folder with the sign-in the program gets, at SignInAt. Only a
+	// place that has these folders itself takes it. It is the name of a folder and no secret.
+	SignIn string `json:"sign_in,omitempty"`
 }
+
+// SignInAt is where a program finds the folder of Order.SignIn.
+const SignInAt = "/run/claude-login"
 
 // State is where a program is.
 type State string
@@ -100,6 +106,9 @@ type Status struct {
 	// Runs is how often it was begun. Where a computer goes away, the program begins anew on
 	// another one, and what was on the first one is gone.
 	Runs int `json:"runs,omitempty"`
+	// Keeps says for people what the place keeps for the program and what it gets at most. Only
+	// the answer to its order has it.
+	Keeps string `json:"keeps,omitempty"`
 	// Address is where the program takes requests, when it has a port and is ready.
 	Address string `json:"address,omitempty"`
 	// Header is what a request to Address needs so that the place lets it through.
@@ -155,7 +164,8 @@ const (
 	NotAllowed  = "image_not_allowed"    // the place starts only the images of its settings
 	NotPossible = "not_possible"         // the installation has not what this place needs
 	Conflict    = "idempotency_conflict" // another order had this ID
-	TooMany     = "too_many"             //
+	TooMany     = "too_many"             // programs, by the settings of this installation
+	NoRoom      = "no_room"              // the share of the cluster is used up
 	NoRegistry  = "registry_unavailable" // the image could not be looked up
 	NoBilling   = "billing_unavailable"  // the credit could not be held
 )
@@ -168,6 +178,9 @@ func CodeOf(err error) string {
 	}
 	return ""
 }
+
+// IsFull says whether a place takes nothing more until something there ends.
+func IsFull(err error) bool { return slices.Contains([]string{NoRoom, TooMany}, CodeOf(err)) }
 
 // ErrNotThere: the place does not know the program (any more).
 var ErrNotThere = &Refusal{Code: NotThere, Message: "There is no such program."}
@@ -184,6 +197,8 @@ func (o Order) check() error {
 		return bad("memory_mib", "A program needs at least 128 MB of memory.")
 	case o.Stays == (o.EndsAfter > 0):
 		return bad("stays", "A program stays, or it has a time after which it ends.")
+	case o.SignIn != "" && !IsSignIn(o.SignIn):
+		return bad("sign_in", "This is no account.")
 	case !slices.Contains(levels, o.Level.or()):
 		return bad("level", fmt.Sprintf("Nobody knows the level %q.", o.Level))
 	}
@@ -195,6 +210,9 @@ func (o Order) Check() error { return o.check() }
 
 // validID: a part of a host name, so that it can be the name of a Pod.
 var validID = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$`)
+
+// IsSignIn says whether an account can be named in an order: it becomes a part of a path.
+func IsSignIn(account string) bool { return validID.MatchString(account) }
 
 // lastOf reads the last bytes of a log.
 func lastOf(r io.Reader, most int) (string, error) {

@@ -19,6 +19,12 @@ writeFileSync(FILE, Buffer.from(wav(Float32Array.from([...silence(1), ...voice(1
 /** For test.use: the microphone of the page hears one sentence after a second, then silence. */
 export const MICROPHONE = { locale: "en-GB", launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${FILE}`] } };
 
+/** The text of a sentence for each sound that the service gets. A sentence only grows while somebody speaks it, so a shorter sound begins the next one. */
+export function numbered() {
+  let n = 0, before = 0;
+  return (sound: Buffer) => { if (!n || sound.length < before) n++; before = sound.length; return `Sentence ${n}.`; };
+}
+
 /** Gives the page a browser that can hear and speak, or only one of them, and signs it in. */
 export async function withVoice(page: Page, { hears = true, speaks = true } = {}) {
   await page.addInitScript(([hears, speaks]) => {

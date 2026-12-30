@@ -79,13 +79,7 @@ func (r *Runtime) IsStopped(name string) bool {
 
 // StartFresh starts an agent, or restarts it, with a new conversation. Its files stay.
 func (r *Runtime) StartFresh(name string) (*SessionInfo, error) {
-	r.mu.Lock()
-	_, err := r.agentLocked(name)
-	r.mu.Unlock()
-	if err == nil {
-		return r.restart(name, false)
-	}
-	return r.start(name, false)
+	return r.StartNow(name, false, false)
 }
 
 // WhyNot says why an agent has no session although there is one of this name or ID. It is

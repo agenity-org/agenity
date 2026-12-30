@@ -1,0 +1,53 @@
+package runtimehttp
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// "Continue with ...": another model or another kind of agent for one agent, see
+// internal/runtime/continue_with.go.
+//
+//	GET  /api/v1/sessions/{name}/continue  on what it runs, and what it can go on with here
+//	POST /api/v1/sessions/{name}/continue  {"program","model","account"} or {"as_role":true}
+//
+// The POST answers at once. Where it stands, the list of agents says ("continues").
+// It reports whether the call was one of them.
+func (s *Server) continueWith(w http.ResponseWriter, r *http.Request, name, sub string) bool {
+	if s.rt == nil || sub != "continue" || r.Method != http.MethodGet && r.Method != http.MethodPost {
+		return false
+	}
+	if r.Method == http.MethodGet {
+		all, err := s.rt.ContinueOptions(name)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": plain(err)})
+			return true
+		}
+		writeJSON(w, http.StatusOK, all)
+		return true
+	}
+	var to struct {
+		runtime.Onto
+		AsRole bool `json:"as_role"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&to); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The choice cannot be read."})
+		return true
+	}
+	err := s.rt.ContinueWith(name, to.Onto, to.AsRole)
+	no := runtime.SetupRefusal("")
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
+	case errors.As(err, &no):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": no.Error()})
+	case errors.Is(err, runtime.ErrNotSaved):
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The choice could not be kept: " + plain(err)})
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": plain(err)})
+	}
+	return true
+}

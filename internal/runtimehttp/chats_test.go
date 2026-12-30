@@ -139,7 +139,7 @@ func TestTheListOfTheChats(t *testing.T) {
 	// The page opens links to the built-in Git server itself, so it has to know its address, and nothing else of it.
 	writeFile(t, filepath.Join(h.state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
 	var whole map[string]any
-	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 2 {
+	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 3 { // and when the last conversation aloud began
 		t.Errorf("the address of the built-in Git server: %v", whole)
 	}
 	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
@@ -376,3 +376,31 @@ func (b bells) Read(string)     {}
 func (b bells) Works(bool)      {}
 func (b bells) Keep(string)     { b.heard <- "looked" }
 func (b bells) Over(why string) { b.heard <- "over " + why }
+
+// Each conversation aloud that begins has a higher number than the one before, a phone's too, and the pages hear of it.
+func TestAConversationAloudIsKnownToTheOtherDevices(t *testing.T) {
+	h := newTalkers(t)
+	tick, quiet := h.person.transcripts.subscribe(allTeams)
+	defer quiet()
+	last := func() int64 {
+		var got struct{ Talks int64 }
+		h.says(http.MethodGet, "", nil, 200, &got)
+		return got.Talks
+	}
+	if at := last(); at != 0 {
+		t.Errorf("before the first one: %d", at)
+	}
+	for before, door := int64(0), []http.HandlerFunc{h.person.speechBegins, h.person.ForPhones().ServeHTTP, h.person.speechBegins}; len(door) > 0; door = door[1:] {
+		rec := h.ask(door[0], http.MethodPost, "/api/v1/speech/begin", nil)
+		var got struct{ Since int64 }
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || got.Since <= before || last() != got.Since {
+			t.Fatalf("after %d: %d %s, and the list says %d", before, rec.Code, rec.Body, last())
+		}
+		before = got.Since
+		select {
+		case <-tick:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the pages do not hear of it")
+		}
+	}
+}

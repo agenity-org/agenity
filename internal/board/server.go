@@ -40,6 +40,8 @@ type server struct {
 	keys []key
 	// lacks says why an account that is connected could not be asked with, "" when all could.
 	lacks string
+	// trouble says why it does not answer, when Agenity runs it itself and knows that.
+	trouble func() string
 }
 
 const whereAccounts = "in the settings, under “Accounts”"
@@ -96,6 +98,7 @@ func Open(stateDir, address string) (*Board, error) {
 	}
 
 	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys, lacks: lacks}
+	s.trouble = func() string { return runtime.BuiltInGitTrouble(stateDir, home) }
 	if known[u.Host] != kind || u.Host == "codeberg.org" {
 		s.name += " at " + u.Host
 	}
@@ -226,7 +229,7 @@ func (s *server) words(err error, said int, change bool) Refusal {
 	}[s.kind]
 	switch {
 	case said == 0:
-		return Refusal{http.StatusBadGateway, s.name + " does not answer. Try again in a few minutes."}
+		return Refusal{http.StatusBadGateway, cmp.Or(s.trouble(), s.name+" does not answer. Try again in a few minutes.")}
 	case said == http.StatusGone:
 		return Refusal{http.StatusUnprocessableEntity, "The issues of this repository are switched off on " + s.name + ". Switch them on there, in the settings of the repository."}
 	case said >= 500:

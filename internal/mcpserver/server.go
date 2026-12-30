@@ -325,7 +325,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return append([]map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names, default this installation; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names. Without it an agent goes to the cluster of this installation where that takes it, see by_itself there, and else stays beside you, as with 'here'; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -365,7 +365,7 @@ func (s *Server) toolList() []map[string]any {
 		{"name": "agenity.economy", "description": "What the work costs and what is left for it. For each subscription: how full its limits of five hours and of the week are, when each is fresh again, for how many minutes it lasts at the speed of now (when that is before it is fresh again), and who works on it. For each agent of your project: its roles, program, model and subscription, what it has used in US dollars where a model is paid by use (usd_used, usd_most), and what its work on a subscription is worth in dollars (worth_usd: nobody pays it, it shows who uses how much). A source of models with a limit for the day says what all agents have used of it today.", "inputSchema": map[string]any{
 			"type": "object", "properties": map[string]any{},
 		}},
-		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you want to reach it. Tell the person the same in the conversation. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model, roles and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message; then call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
+		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you reach it, and tell the person the same in the conversation. The plan holds at once, as far as it stays inside what the person has set; the answer says whether something waits for their yes. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model, roles and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). When the person answers to it, call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"how"},
 			"properties": map[string]any{
@@ -385,7 +385,7 @@ func (s *Server) toolList() []map[string]any {
 				"usd":      map[string]any{"type": "number"},
 			},
 		}},
-		{"name": "agenity.plan_answered", "description": "For a lead whose plan waits: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan; more money needs another plan). After a yes you begin at once. It is refused while the person has written nothing since you proposed the plan.", "inputSchema": map[string]any{
+		{"name": "agenity.plan_answered", "description": "For a lead with a plan: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan, also when they want it smaller; more money needs another plan). A no or a smaller number counts at once, and the answer says which helpers to stop. A yes is refused while the person has written nothing since you proposed the plan, and a plan that holds needs none.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"yes", "said"},
 			"properties": map[string]any{
@@ -710,7 +710,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		s.changed(w, "agent_started", "started %q in the team %q as %s", info.Name, info.Team, info.Role)
-		resp.Result = map[string]any{"id": info.ID, "name": info.Name}
+		resp.Result = started(info)
 	case "assign":
 		var a struct{ Name, Team, Role string }
 		_ = json.Unmarshal(args, &a)
@@ -864,6 +864,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
+		} else if s.rt != nil {
+			s.rt.Heard(w.Caller, inputMsg.From)
+		}
+		if s.rt != nil {
+			s.rt.HasRead(w.Caller, a.TaskID)
 		}
 		// Return the canonical A2A task envelope. OutputBlob already
 		// carries it (runnerDeliverer marshals task there on Save).
@@ -1074,18 +1079,29 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.changed(w, "agent_unpaused", "ended the pause of %q", a.Name)
 		}
 		resp.Result = map[string]any{"ok": true}
-	case "said": // no agent calls it: Claude Code and Codex do, at the end of each turn, and Claude Code before an agent hears something
-		var a struct{ Text, Talk, Refused, Turn string }
+	case "said": // no agent calls it: Claude Code, Codex and OpenCode do, at the end of each turn, and Claude Code before an agent hears something
+		var a struct {
+			Text, Talk, Refused, Turn string
+			Worked                    *float64 // so many seconds ago, only of OpenCode
+		}
 		_ = json.Unmarshal(args, &a)
+		if a.Worked != nil {
+			s.rt.Worked(w.Caller, time.Duration(*a.Worked*float64(time.Second)))
+		}
 		s.rt.NotesTalk(w.Caller, a.Talk)
+		answer := map[string]any{}
 		switch {
-		case a.Turn == "begins": // it has only waited for this server, see hearsHook
+		case a.Turn == "begins":
+			s.rt.TurnBegins(w.Caller)
 		case a.Refused != "":
 			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
 		default:
 			s.rt.EndsTurn(w.Caller, a.Text)
+			if missing := s.rt.StepEnds(context.Background(), w.Caller); missing != "" { // then the turn goes on with that
+				answer["decision"], answer["reason"] = "block", missing
+			}
 		}
-		resp.Result = map[string]any{}
+		resp.Result = answer
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }
 		_ = json.Unmarshal(args, &a)
@@ -1190,12 +1206,13 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 			return resp
 		}
-		if err := s.rt.ProposePlan(w.Caller, p); err != nil {
+		p, err := s.rt.ProposePlan(w.Caller, p)
+		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "propose_plan: " + err.Error()}
 			return resp
 		}
 		s.changed(w, "plan_proposed", "proposed a plan: %s", p.How)
-		resp.Result = map[string]any{"state": runtime.PlanWaits, "next": "Tell the person about it now with agenity.send_to_session, in two or three sentences, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."}
+		resp.Result = map[string]any{"state": p.State, "next": p.Next()}
 	case "plan_answered":
 		var a struct {
 			Yes      bool
@@ -1217,7 +1234,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		} else {
 			s.changed(w, "plan_answered", "has no yes to its plan: %q", inShort(a.Said, 400))
 		}
-		resp.Result = map[string]any{"plan": p}
+		resp.Result = map[string]any{"plan": p, "next": s.rt.NextAfter(w.Caller, p)}
 	case "choices":
 		resp.Result = s.rt.Choices().ForAgents()
 	case "economy":
@@ -1425,4 +1442,18 @@ func splitLines(s string) []string {
 		out = append(out, s[start:])
 	}
 	return out
+}
+
+// started is what a lead reads of an agent that it has started.
+func started(info *runtime.SessionInfo) map[string]any {
+	result := map[string]any{"id": info.ID, "name": info.Name}
+	if info.Far == nil {
+		return result
+	}
+	says := strings.TrimSpace(fmt.Sprintf("It has a container of its own on %s. %s", info.Far.Place, info.Far.Keeps))
+	if info.Branch != "" {
+		says += fmt.Sprintf(" It has the repository from the git server, on the branch %s: push what it needs, and it pushes there what is to stay.", info.Branch)
+	}
+	result["place"], result["says"] = info.Where, says
+	return result
 }

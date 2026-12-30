@@ -217,6 +217,8 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 			if c.Shift = d.inShift(); d.led == "" {
 				c.Rests = d.rests
 			}
+			c.Continues, c.Chosen = r.continuesLocked(d), d.chosen != nil
+			c.ModelName = modelName(d.spec.AgentSlug, cmp.Or(d.spec.StatSheet.ModelTier, d.runsOn))
 		}
 	}
 	return c
@@ -238,14 +240,14 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 				spec.tookOver = d.took.Text
 				if lead := r.desired[d.took.From]; lead != nil && lead.plan != nil {
 					spec.Goal = lead.plan.Goal
-				} else if d.took.From == "" && r.leadsNowLocked(d) {
+				} else if d.took.From == "" && strings.HasPrefix(d.took.Text, leadHead) && r.leadsNowLocked(d) {
 					spec.tookOver += tookOverSince
 				}
 			}
 		}
 		r.mu.Unlock()
 	}
-	spec.roles = r.rolesOf(spec)
+	spec.roles, spec.asksFirst = r.rolesOf(spec), r.Setup().AskFirst
 	spec.skills, spec.asks = r.skillsOf(spec)
 	loaded := make([]string, len(spec.skills))
 	for i, one := range spec.skills {

@@ -62,15 +62,19 @@ const (
 	labelOwner = "agenity.org/pods-of" // whose Pods: the name of the installation
 	labelOrder = "agenity.org/order"   //
 	labelKind  = "agenity.org/runs"    // an agent or a program, for the network policies
-	labelPart  = "app.kubernetes.io/component"
-	partValue  = "agent-pod"        // by it a cluster tells what an agent uses from what Agenity itself does
-	noteName   = "agenity.org/name" // what people call it
-	notePort   = "agenity.org/port" //
-	prefix     = "agenity-"         // of the name of a Pod
-	workspace  = "/workspace"       //
-	homeFolder = "/home/agent"      // of the image of agents
-	claude     = homeFolder + "/.claude"
-	claudeMost = "512Mi" // its settings and conversations, besides the sign-in
+	// labelAccount is the Claude account whose sign-in the Pod works with. By it the Pods of one
+	// account find each other.
+	labelAccount = "agenity.org/account"
+	labelPart    = "app.kubernetes.io/component"
+	partValue    = "agent-pod"        // by it a cluster tells what an agent uses from what Agenity itself does
+	noteName     = "agenity.org/name" // what people call it
+	notePort     = "agenity.org/port" //
+	prefix       = "agenity-"         // of the name of a Pod
+	workspace    = "/workspace"       //
+	homeFolder   = "/home/agent"      // of the image of agents
+	claude       = homeFolder + "/.claude"
+	claudeMost   = "512Mi" // its settings and conversations, besides the sign-in
+	signIns      = "sign-in"
 )
 
 // form is the one form that a Pod of this program has. From an order come the image out of the
@@ -79,7 +83,7 @@ func (s *Settings) form(o places.Order) (object, error) {
 	no := func(code, field, message string) (object, error) {
 		return nil, &places.Refusal{Code: code, Field: field, Message: message}
 	}
-	if err := o.Check(); err != nil {
+	if err := cmp.Or(o.Check(), places.OnKubernetes(o)); err != nil {
 		return nil, err
 	}
 	image, kind := o.Image, "program"
@@ -93,19 +97,22 @@ func (s *Settings) form(o places.Order) (object, error) {
 		return no(places.BadOrder, "cpus", fmt.Sprintf("This installation gives a program at most %d processors.", s.CPUs))
 	case s.MemoryMiB > 0 && o.MemoryMiB > s.MemoryMiB:
 		return no(places.BadOrder, "memory_mib", fmt.Sprintf("This installation gives a program at most %d MB of memory.", s.MemoryMiB))
+	case o.SignIn != "" && (s.SignIns == "" && !s.Accounts || kind != "agent"):
+		return no(places.NotAllowed, "sign_in", "This installation has no sign-in for this program.")
 	case o.Port < 0 || o.Port > 65535 || o.Port > 0 && o.Port < 1024:
 		return no(places.BadOrder, "port", "A program without the rights of root takes requests at a port from 1024 on.")
 	case o.Ready != "" && (o.Port == 0 || !strings.HasPrefix(o.Ready, "/")):
 		return no(places.BadOrder, "ready", "The path for ready begins with / and needs a port.")
 	}
 
+	milliCPU, memoryMiB := s.size(o, kind)
 	disk := func(name, most string) object {
 		return object{"name": name, "emptyDir": object{"sizeLimit": most}}
 	}
 	container := object{
 		"name": "main", "image": image, "workingDir": workspace,
 		"resources": object{
-			"requests": object{"cpu": fmt.Sprintf("%dm", o.CPUs*250), "memory": fmt.Sprintf("%dMi", o.MemoryMiB)},
+			"requests": object{"cpu": fmt.Sprintf("%dm", milliCPU), "memory": fmt.Sprintf("%dMi", memoryMiB)},
 			"limits":   object{"cpu": strconv.Itoa(o.CPUs), "memory": fmt.Sprintf("%dMi", o.MemoryMiB), "ephemeral-storage": s.disk()},
 		},
 		"securityContext": object{
@@ -122,6 +129,16 @@ func (s *Settings) form(o places.Order) (object, error) {
 		// A person signs in to Claude there. That stays in memory, and on no disk of a node.
 		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": "claude", "mountPath": claude})
 		volumes = append(volumes, object{"name": "claude", "emptyDir": object{"medium": "Memory", "sizeLimit": claudeMost}})
+	}
+	if o.SignIn != "" {
+		// The folder of one account, in which Claude Code reads and renews its sign-in itself, as
+		// it does beside Agenity. Of the others the Pod sees nothing.
+		claim, folder := s.SignIns, o.SignIn+"/.claude"
+		if s.Accounts {
+			claim, folder = s.claimOf(o.SignIn), ".claude" // the root of a disk has a folder of its own, lost+found
+		}
+		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": signIns, "mountPath": places.SignInAt, "subPath": folder})
+		volumes = append(volumes, object{"name": signIns, "persistentVolumeClaim": object{"claimName": claim}})
 	}
 	if len(o.Arguments) > 0 {
 		container["args"] = o.Arguments
@@ -156,6 +173,28 @@ func (s *Settings) form(o places.Order) (object, error) {
 		"containers": []object{container},
 		"volumes":    volumes,
 	}
+	labels := object{
+		labelOwner: s.Owner, labelOrder: o.ID, labelKind: kind, labelPart: partValue,
+		"app.kubernetes.io/name": "agenity-" + kind, "app.kubernetes.io/managed-by": "agenity",
+	}
+	with := s.Beside
+	if o.SignIn != "" && s.Accounts {
+		// The labels are on the Pod itself too. So the first one of an account may go anywhere: the
+		// scheduler lets a Pod pass that nobody matches yet, when it matches itself.
+		with = s.ofAccount(o.SignIn)
+		labels[labelAccount] = o.SignIn
+	}
+	if o.SignIn != "" && len(with) > 0 {
+		// The claim alone does not do that: elsewhere the Pod would wait for its volume for ever.
+		spec["affinity"] = object{"podAffinity": object{"requiredDuringSchedulingIgnoredDuringExecution": []object{
+			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": with}},
+		}}}
+	}
+	if o.SignIn != "" {
+		// Else the cluster opens every file of the volume for the group again at each start, also the
+		// sign-in, while the other Pods work with it.
+		spec["securityContext"].(object)["fsGroupChangePolicy"] = "OnRootMismatch"
+	}
 	if o.Processor != "" {
 		spec["nodeSelector"] = object{"kubernetes.io/arch": o.Processor}
 	}
@@ -172,11 +211,8 @@ func (s *Settings) form(o places.Order) (object, error) {
 	return object{
 		"apiVersion": "v1", "kind": "Pod",
 		"metadata": object{
-			"name": prefix + o.ID,
-			"labels": object{
-				labelOwner: s.Owner, labelOrder: o.ID, labelKind: kind, labelPart: partValue,
-				"app.kubernetes.io/name": "agenity-" + kind, "app.kubernetes.io/managed-by": "agenity",
-			},
+			"name":        prefix + o.ID,
+			"labels":      labels,
 			"annotations": notes,
 		},
 		"spec": spec,
@@ -213,7 +249,7 @@ func (p *pod) status() places.Status {
 		if c.Type == "PodScheduled" {
 			scheduled = c.Status == "True"
 			if !scheduled {
-				s.Reason = c.Message
+				s.Reason = noNode(c.Message)
 			}
 		}
 	}

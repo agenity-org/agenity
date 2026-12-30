@@ -99,12 +99,40 @@ elsewhere:
       tag: ""          # default: image.tag, else that of the version of this chart
     # Other images that Agenity may start, for example of a program that listens and speaks.
     images: []
+    # What the cluster keeps for each agent (the request of its Pod). It can use more for a while,
+    # as a build does: up to 2 processors and 4096 MiB (its limit), as long as its node has them.
+    # A quota of the namespace counts both. Claude Code keeps about 80 MiB, OpenCode 570.
+    ask:
+      cpu: 500m
+      memoryMiB: 1024
     # The most for one Pod, and the most Pods at the same time.
     most:
       cpus: 4
       memoryMiB: 8192
       disk: 10Gi
       pods: 20
+    # A place for the sign-ins of Claude, so that nobody signs in in the terminal of each new Pod.
+    # A Pod sees the folder of its own account only, and Claude Code reads and renews the sign-in
+    # there itself. Whoever turns this on later signs in once more for each account.
+    signIns:
+      enabled: false
+      # account: each Claude account has a disk of its own, which the program that creates Pods
+      #   makes when it is needed. A disk of any cloud does (ReadWriteOnce). All agents of one account
+      #   run on one node, two accounts can be on two. Somebody signs in once for each account, in the
+      #   terminal of its first agent; an agent beside Agenity needs a sign-in of its own. Nothing
+      #   removes such a disk: kubectl delete pvc -l agenity.org/pods-of=<name of the installation>
+      # shared: one volume for all accounts, which Agenity has too. An agent in a Pod uses what is
+      #   signed in in Agenity.
+      volume: account
+      # Empty: the class of the cluster.
+      storageClass: ""
+      size: 1Gi
+      # Only for shared. With ReadWriteOnce all Pods with a sign-in run on the node of Agenity. For
+      # ReadWriteMany the class has to have volumes that several nodes can use at the same time.
+      accessMode: ReadWriteMany
+      # Only for shared: a claim that is there already, in this namespace. Then the class and the
+      # size do not count.
+      existingClaim: ""
     # A Pod always reaches Agenity and the DNS of the cluster.
     network:
       # The internet: a Claude agent talks with the servers of Anthropic itself, and most work

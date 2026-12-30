@@ -312,6 +312,12 @@ type shiftBook struct {
 	Told   map[string]time.Time `json:"told,omitempty"` // the reset that the person heard of already
 	Took   []time.Duration      `json:"took,omitempty"` // the last hand-overs
 	Meters map[string]*meter    `json:"meters,omitempty"`
+	// Bad is where an agent could not start or got no answer, until it is tried again.
+	Bad map[string]time.Time `json:"bad,omitempty"`
+	// Barred is what Claude does not let Agenity use, since when: the organisation does not want
+	// it, or it is on hold, or not paid. That does not end by itself, so Agenity itself goes there
+	// only when it has no other one, until it gets an answer there or somebody signs in again.
+	Barred map[string]time.Time `json:"barred,omitempty"`
 }
 
 func shiftBookPath(stateDir string) string { return filepath.Join(stateDir, "shifts.json") }
@@ -345,6 +351,7 @@ func (r *Runtime) changeShiftBook(change func(b *shiftBook)) error {
 	defer r.mu.Unlock()
 	was := r.shifts.shiftBook
 	was.Use, was.Told, was.Took = maps.Clone(was.Use), maps.Clone(was.Told), slices.Clone(was.Took)
+	was.Bad, was.Barred = maps.Clone(was.Bad), maps.Clone(was.Barred)
 	change(&r.shifts.shiftBook)
 	if err := r.shifts.write(r.stateDir); err != nil {
 		was.Meters = r.shifts.Meters

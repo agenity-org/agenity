@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +42,33 @@ func KeepAnswers(rt *runtime.Runtime, channels persistence.ChannelRepository) fu
 			fmt.Fprintf(os.Stderr, "[talk] old answers of agents could not be removed: %v\n", err)
 		}
 		return true
+	}
+}
+
+// ToldPerson returns what to call for the last messages of an agent to the person, the oldest
+// first. What Agenity itself says in the name of an agent is none of them.
+func ToldPerson(channels persistence.ChannelRepository) func(agentID, team string) []runtime.SentMessage {
+	return func(agentID, team string) (all []runtime.SentMessage) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		name := ofNoTeam
+		if team != "" {
+			name = "#" + team
+		}
+		ch, err := channels.GetByName(ctx, name)
+		if err != nil || ch == nil { // nobody has written there yet
+			return nil
+		}
+		rows, err := channels.Messages(ctx, ch.ID, howManyRows)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[talk] what %s told the person cannot be read: %v\n", agentID, err)
+		}
+		for _, m := range slices.Backward(rows) {
+			if m.AuthorID == agentID && !strings.HasPrefix(m.Body, "[shift] ") {
+				all = append(all, runtime.SentMessage{From: m.Author, To: "operator", Text: m.Body, At: m.CreatedAt})
+			}
+		}
+		return all
 	}
 }
 

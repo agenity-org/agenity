@@ -111,6 +111,37 @@ test('a folder whose settings start programs is asked about', async ({ page }) =
   expect(api.calls.filter((c) => c === 'POST /api/v1/folders/trusted')).toHaveLength(1);
 });
 
+const noMemory = 'This installation is too small for one more agent, because all its agents share one memory. Six agents run, and 210 MB of memory are left beside what they need. One more needs 370 MB.';
+
+test('without memory for one more the person reads what holds, and is not offered what would end the others', async ({ page }) => {
+  api.claude = [claude[0]];
+  api.noMemory = { error: `${noMemory} Until then, stop one that has finished and start this one.`, anyway: false };
+  await open(page);
+  await addAgent(page, 'shop');
+  await role(page, 'QA engineer').check();
+  await start(page).click();
+  await expect(sheet(page).getByRole('alert')).toContainText(noMemory);
+  await expect(sheet(page).getByRole('button', { name: 'Start it anyway' })).toHaveCount(0);
+  expect(api.sessions).toHaveLength(3);
+  api.noMemory = null;
+  await start(page).click();
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test('where nobody would be ended for it, it can be started all the same', async ({ page }) => {
+  api.claude = [claude[0]];
+  api.noMemory = { error: `${noMemory} Until then, stop one that has finished, or start this one all the same: then all of them get slower.`, anyway: true };
+  await open(page);
+  await addAgent(page, 'shop');
+  await role(page, 'QA engineer').check();
+  await start(page).click();
+  await expect(sheet(page).getByRole('alert')).toContainText('then all of them get slower');
+  expect(api.sessions).toHaveLength(3);
+  await sheet(page).getByRole('button', { name: 'Start it anyway' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  expect(api.sessions).toHaveLength(4);
+});
+
 test('it starts once, however often one presses', async ({ page }) => {
   api.claude = [claude[0]];
   api.launchTakes = 700;

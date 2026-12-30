@@ -77,7 +77,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	if s.keepsChats(w) {
 		// git: a link to the built-in Git server leads a person nowhere, so the page opens the same thing itself.
-		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit()})
+		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit(), "talks": s.talksSince.Load()})
 	}
 }
 
@@ -153,7 +153,11 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 
 // chatRows are the messages between the person and one agent.
 func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
-	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, s.readSent(ctx))
+	return s.chatRowsOf(ctx, name, team, s.readSent(ctx))
+}
+
+func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) []chatRow {
+	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks)
 	all := chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
 	if _, since := s.rt.Ended(name); !since.IsZero() {
 		for i := range all {
@@ -276,7 +280,7 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 				continue
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
-			m.Body = strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule)
+			m.Body = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule), answerRule)
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind

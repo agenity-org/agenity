@@ -3,6 +3,7 @@
 // because the key of the service stays there.
 import { arriving, headOf, louder, restOf, secondsOf, sized } from "./arriving.js";
 import { microphone, nameOf, throughSpeaker } from "./devices.js";
+import { LEAD, itself, readsNow } from "./own-words.js";
 
 const API = "/api/v1/speech";
 const RATE = 16000;
@@ -11,6 +12,12 @@ const PAUSE = 1.3; // so long nobody speaks, then a sentence is finished
 const SOON = 0.8; // in a live conversation the service then writes down what there is, in case that was all
 const THOUGHT = 2; // and after so long it was all: who thinks aloud pauses for a second and more
 const ENOUGH = 10; // a sound of so many seconds is understood by itself, and is not heard again when somebody goes on
+const AGAIN = 0.8; // so much new sound is worth another call while somebody speaks
+const STILL = 2; // and when so much of it has brought no new word, the person has said all
+const CLEAR = 0.3; // so long after a word a sound has all of it
+const HALF = 0.5; // a word that began so shortly before the end of a sound may not be in its text
+const EDGE = 0.2; // the soft beginning and end of a word are no longer than this
+const GAP = 1.5; // the quietest place in so many seconds lies between two words
 const JUST = 200; // so many letters of what was said before it go with the next sound
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
 const SHORTEST = 0.2; // less is a click or a cough
@@ -27,8 +34,21 @@ const GOES_ON = 1.7; // and who goes on: the end of a sentence is quieter than i
 const FADES = 0.2; // but what is so much quieter than the person has just been is not them: people in the next room, a street, a television
 const KNOWN = 0.15; // nor does it begin a sentence once they have said one
 const SURELY = 0.35; // and what is not at least so loud may be somebody else: it is written down, but no answer waits for its end
+const LASTS = 0.998; // in each piece: how loud the person was in this sentence counts for half a minute
+const OTHERS = 1; // somebody else was heard for so many seconds before the person began: then what is not surely theirs is left out
 const FORGETS = 0.999; // in each piece: after a minute they may be a third as loud, for they have gone away from the microphone
 const ECHO = 0.5; // so many seconds after the page has read something out its sound may still be in the room
+// Where the browser does not take that sound out of the microphone, see apart().
+const NOTHING = 0.0005; // what is played more quietly nobody hears back
+const CLEARLY = 1.3; // so many times louder than what has come back so far may be a person
+const FEW = 3; // what comes back is so many times quieter than what counts: then it is as if nothing did
+const MEASURED = 8; // so many seconds of what came back count: a person can turn the speaker down
+const FRESH = 1.5; // but not the last ones: a person may have begun in them
+// Who interrupts with "Stop. Stop." is never loud for long.
+const WORDS = 1.2; // so what they say in so many seconds adds up
+const PAUSED = 1.5; // the page made that pause where it was not so many times louder in it than in the word after it: a small speaker gives not all back
+const LOUDER = 4; // a word after a pause that is so many times louder than all that has come back so far is a person's in any case
+const FULLY = 0.5; // but only what is at least so loud as they usually are: people in the background say single words too
 
 /**
  * Who listens and who speaks now, or null when the daemon does not say: { name, languages, state,
@@ -45,6 +65,24 @@ export const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && global
 
 let sound; // one for the page: a browser lets it play only after a click
 const context = () => (sound ??= new AudioContext());
+/**
+ * Through it goes all that the page reads out, so its ear can hear how loud that is: { out, hush, back }, the last two for
+ * apart(). A silence ends by itself after two seconds, whatever becomes of who asked for it.
+ */
+function speaker(c) {
+  if (c.speaker) return c.speaker;
+  const out = c.createGain(), { gain } = out;
+  let until = 0;
+  out.connect(c.destination);
+  return (c.speaker = { out, back: [], hush(on) {
+    const now = c.currentTime;
+    if (on === now < until) return;
+    until = on ? now + 2 : 0;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(on ? 1 : 0, now); gain.linearRampToValueAtTime(on ? 0 : 1, now + 0.01);
+    if (on) { gain.setValueAtTime(0, until); gain.linearRampToValueAtTime(1, until + 0.01); }
+  } });
+}
 
 const loudness = (piece) => Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / piece.length);
 /** The same for what lasts: of eight parts of 8 ms the third quietest counts. A key or a click is over before that. */
@@ -114,6 +152,78 @@ export function wav(samples) {
   return b.buffer;
 }
 
+/**
+ * Tells a person from what the page itself plays, where its microphone hears that too. The page knows how loud it plays, and
+ * back is how much of it has come back so far. What is clearly more may be a person, or somebody has turned the speaker up. So
+ * hush(true) makes the page silent for a moment: a person speaks on. Who has just stopped does not, but when hush(false) lets
+ * the page be heard again, only its own sound comes back with it. It is tried twice before it is the page's. A word after a
+ * pause is a person's where the page made no such pause: its sound comes back late, but not in another order.
+ * For each piece it gets how loud it is, how loud the page was meanwhile, what is loud in this room, whether it is as loud as the
+ * person usually is (near, and fully when it is not much quieter), and whether something is being read out. It returns whether a person speaks, null as long as nobody
+ * knows, and undefined where nothing of the page can be heard: then it is as in a quiet room.
+ */
+function apart(hush, back) {
+  const seconds = (n) => Math.round(n / PIECE);
+  let owns = [], loud = 0, quiet = 0, doubt = null;
+  let lately = []; // which of the last pieces were surely as loud as the person
+  let pause = 0, since = 0; // how long it was quiet before the last word, and how long ago that began
+  const says = (person) => { doubt = null; loud = 0; hush(false); return person; };
+  /** Whether the page itself made such a pause before a word, no longer ago than its sound can take to come back. */
+  const paused = () => owns.length < seconds(2) || Array.from({ length: seconds(ECHO) + 2 }, (_, late) => owns.length - 1 - since - late).some((at) => {
+    const word = Math.max(owns[at], owns[at + 1] ?? 0);
+    return word > doubt.most / 10 && Math.max(...owns.slice(Math.max(0, at - pause + 2), at)) < word * PAUSED;
+  });
+  return (level, own, usual, near, reads, fully) => {
+    owns = [...owns, own].slice(-seconds(2));
+    const most = Math.max(...owns.slice(-seconds(ECHO))), least = usual * (reads ? 3 : 1); // most: the loudest that can come back now
+    const before = Math.max(seconds(1), back.length - seconds(FRESH)), known = back.length < seconds(1) ? null : Math.max(...back.slice(0, before));
+    const is = near && level > (doubt?.silent ? Math.max(usual, doubt.peak / 8) : Math.max(least, known * most * CLEARLY));
+    since++;
+    if (is && quiet > 3) { pause = quiet; since = 0; }
+    quiet = is ? 0 : quiet + 1;
+    if (!doubt) {
+      if (is) loud++; else if (quiet > 1) loud = 0;
+      if (most >= LOUD * 10 && !is) back.push(level / most);
+      if (back.length > seconds(MEASURED)) back.shift();
+      lately = [...lately, is && fully].slice(-seconds(WORDS));
+      const words = lately.filter(Boolean).length;
+      if (most < NOTHING || (known !== null && known * most * FEW < least)) { loud = 0; return (reads && words > 4) || undefined; }
+      if (loud < 3 && words < 4) return false;
+      lately = [];
+      doubt = { most, peak: 0, silent: true, on: 0, late: 0, still: 0, again: false };
+    }
+    else if (is && since === 1 && (!paused() || (known !== null && level > known * doubt.most * LOUDER))) return says(true);
+    const d = doubt;
+    // Nobody can try it with a voice that has ended. Then only what is far more than ever came back is a person.
+    const guess = () => says(known !== null && d.peak > known * d.most * CLEARLY * 2);
+    if (d.silent) {
+      if (own >= NOTHING) hush(true); else d.on++;
+      if (most >= NOTHING) { // what is heard now can still be the page
+        d.peak = Math.max(d.peak, level);
+        if (is) d.late = d.on;
+        return null;
+      }
+      if (is && ++d.still === 2) return says(true);
+      if (quiet < 5) return null;
+      if (d.again) { // so much comes back
+        const ratio = d.peak / d.most;
+        while (back.length < seconds(1)) back.push(ratio);
+        back.splice(before - 1, 0, ratio);
+        return says(false);
+      }
+      if (!reads) return guess();
+      hush(false);
+      Object.assign(d, { silent: false, on: 0, waits: 0, top: 0, came: 0 });
+      return null;
+    }
+    d.top = Math.max(d.top, own);
+    if (d.top < d.most / 2) return ++d.waits > seconds(1.5) ? guess() : null; // it goes on with a pause
+    d.came = Math.max(d.came, level);
+    if (d.came > Math.max(usual, (d.peak * d.top) / d.most / 4)) { hush(true); Object.assign(d, { silent: true, on: 0, late: 0, still: 0, again: true }); return null; }
+    return ++d.on > d.late + 4 ? says(true) : null;
+  };
+}
+
 const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of pieces) { all.set(p, at); at += p.length; } return all; };
 
 /**
@@ -125,46 +235,97 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
  * null when it was too short. whole: a pause ends nothing, only finish() does, a function of what is
  * returned. pause is how long that is. onSoFar gets all samples already after the shorter pause soon,
  * each time. While over() is true something is read out: only who speaks clearly louder and longer
- * than what is left of it counts.
+ * than what is left of it counts, and as loud as they usually are. With each piece comes how loud the
+ * page itself was meanwhile, for apart(); hush and back are those of it. In what is returned far() says how long
+ * the sentence is by now, up to where somebody was heard in it and up to where it was surely the person; sound(to)
+ * is its sound up to there and gap() the quietest place of the last seconds, all in samples. cut(to) ends it there
+ * without onSentence, and what came after that is looked at as if it came now.
+ * only: when somebody else is heard before the person begins, a television or people who talk, what is not surely the
+ * person becomes silence, and only somebody who is nearly as loud begins the next sentence, until that other voice has been
+ * silent for ROOM seconds. others() says whether it is so, and begins() then drops what came before the person. Without
+ * another voice nothing is left out: who becomes quieter is still heard.
  */
-export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false }) {
+export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false, hush = () => {}, back = [], only = false }) {
   let kept = [], speaks = false, loud = 0, quiet = 0;
+  let loudest = 0, away = 0; // of this sentence, and so many pieces since somebody was nearly so loud: that is surely the person
   let known = 0; // how loud the person was in the sentences before
   let last = [LOUD], levels = [], person = 0; // the last seconds, the pieces that are kept, and the loudest of who speaks
   let floor = LOUD, echo = 0; // for what is read out
+  let usual = LOUD, near = true, fully = true; // for apart()
   let newest = []; // whether somebody spoke in each of the last pieces
+  let sounds = []; // for each piece that is kept, and for some before them, see itself()
+  let isPerson = apart(hush, back);
+  let earlier = [], begun = 0, beside = false; // how loud it was until this sentence began, so many of its pieces are in that, and whether somebody else is heard
   const seconds = (n) => Math.round(n / PIECE);
   const above = (times, least) => Math.max(least, Math.min(...last) * times);
   // Against the room as it is by now: a fan that began was loud only against the silence before it.
   const enough = () => levels.filter((l) => l > above(GOES_ON, HEARD)).length >= seconds(SHORTEST);
   const soFar = () => kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE)));
-  function ends(said) {
-    const all = enough() ? joined(said) : null;
-    if (all) known = Math.max(known, person);
-    kept = []; levels = []; speaks = false; loud = quiet = person = 0;
-    onSentence(all);
+  const SAMPLES = Math.round(PIECE * RATE);
+  const voiced = (l) => l > above(GOES_ON, HEARD);
+  /** How loud a piece has to be that is surely the person. Half a second of the sentence was louder than what this goes by: a cough or a door is over before that. */
+  const theirs = () => Math.max([...levels].sort((a, b) => b - a)[seconds(ENDED)] ?? 0, beside ? known : 0) * SURELY;
+  /** For each piece whether the person is heard in it, or so shortly before or after it that it may be a part of their word. */
+  const around = (all, least) => all.map((_, i) => all.slice(Math.max(0, i - seconds(EDGE)), i + seconds(EDGE) + 1).some((l) => l >= least));
+  function others() {
+    if (!only || !speaks || beside) return only && beside;
+    const least = theirs(), first = levels.findIndex((l) => l >= least), before = [...earlier, ...levels.slice(begun, first + 1)];
+    if (!least || first < 0) return false;
+    const own = around(before, least);
+    return beside = before.filter((l, i) => !own[i] && voiced(l)).length >= seconds(OTHERS);
   }
-  /** Whether somebody speaks in this piece. */
-  function hears(piece) {
+  /** The sound of these first pieces of the sentence. */
+  function theirSound(pieces) {
+    if (!others()) return joined(pieces);
+    const own = around(levels, theirs());
+    return joined(pieces.map((p, i) => (own[i] ? p : new Float32Array(p.length))));
+  }
+  function anew(said) {
+    if (said) known = Math.max(known, person, beside ? theirs() / SURELY : 0);
+    kept = []; levels = []; speaks = false; loud = quiet = away = loudest = person = 0;
+    isPerson = apart(hush, back); // the words of this sentence do not interrupt what is read next
+  }
+  function ends(said) {
+    const all = enough() ? theirSound(said) : null, who = take.who();
+    anew(all);
+    onSentence(all, who);
+  }
+  /** Whether somebody speaks in this piece. again: it was here before, see cut(). */
+  function hears(piece, again) {
     const level = loudness(piece), voice = lasting(piece), reads = over();
     floor = Math.min(level, floor * 1.01 + 1e-6);
-    last = [...last, voice].slice(-seconds(ROOM));
+    if (!again) last = [...last, voice].slice(-seconds(ROOM));
     levels.push(voice);
+    if (!speaks) { earlier = last; begun = levels.length; beside &&= last.some(voiced); }
     person = Math.max(voice, speaks ? person * 0.99 : 0);
-    known *= FORGETS;
+    loudest = Math.max(voice, speaks ? loudest * LASTS : 0);
+    away = voice >= loudest * SURELY ? 0 : away + 1;
+    if (!beside) known *= FORGETS; // else that other voice would count as the person after a while
     echo = reads ? seconds(ECHO) : echo - 1;
-    if (echo > 0) return level > Math.max(LOUD, floor * 3) * (!speaks && reads ? 3 : 1);
-    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), person * FADES) : Math.max(above(BEGINS, HEARD), known * KNOWN));
+    usual = Math.max(LOUD, floor * 3);
+    near = voice >= known * (reads ? SURELY : KNOWN); fully = voice >= known * FULLY;
+    if (echo > 0) return speaks ? level > usual : near && level > usual * (reads ? 3 : 1);
+    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), person * FADES) : Math.max(above(BEGINS, HEARD), known * (beside ? SURELY : KNOWN)));
   }
-  const take = (piece) => {
+  const take = (piece, own = 0, played = null, again = false) => {
+    // What somebody farther away says ends where the page begins to read, or its own sound would go on with it.
+    if (speaks && own >= NOTHING && !take.surely()) ends(soFar());
     kept.push(piece);
-    if (hears(piece)) { loud++; quiet = 0; } else quiet++;
+    if (!again) sounds = [...sounds, { piece, level: loudness(piece), played: own >= NOTHING ? played : null }].slice(-kept.length - LEAD);
+    if (hears(piece, again)) { loud++; quiet = 0; } else quiet++;
     newest = [...newest, !quiet].slice(-seconds(ENDED));
     if (!speaks) {
-      if (quiet > 1) loud = 0;
-      if (loud >= (over() ? 4 : 2)) { speaks = true; return onStart(kept); }
-      // Who speaks at once is louder than the room only after their first short stop.
-      const before = last.length > seconds(1) ? seconds(BEFORE) : seconds(1);
+      const is = again ? undefined : isPerson(loudness(piece), own, usual, near, over(), fully); // it has been asked about that one
+      if (is === null) return; // all of it is kept until somebody knows
+      if (quiet > 1 || is === false) loud = 0;
+      if (is || loud >= (over() ? 4 : 2)) {
+        speaks = true;
+        if (is) { person = Math.max(person, known * SURELY); quiet = Math.min(quiet, seconds(soon) - 1); } // they may have stopped by now
+        else if (echo > 0) back.length = 0; // if that was the page after all, it is learned anew
+        return onStart(kept);
+      }
+      // Who speaks at once is louder than the room only after their first short stop, and who interrupts is known later.
+      const before = last.length > seconds(1) && !(over() && is === undefined) ? seconds(BEFORE) : seconds(over() ? 2 : 1);
       kept = kept.slice(-before); levels = levels.slice(-before);
       return;
     }
@@ -174,6 +335,21 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     ends(soFar());
   };
   take.finish = () => { if (speaks) ends(whole ? kept : soFar()); };
+  take.far = () => {
+    const to = kept.length * SAMPLES, sure = Math.max(0, kept.length - away) * SAMPLES;
+    return { to, sure, voice: others() ? sure : (kept.length - quiet) * SAMPLES };
+  };
+  take.sound = (to) => theirSound(kept.slice(0, to / SAMPLES));
+  take.others = others;
+  take.begins = () => { const n = Math.max(0, levels.findIndex((l) => l >= theirs()) - seconds(BEFORE)); kept = kept.slice(n); levels = levels.slice(n); };
+  take.gap = () => {
+    let at = Math.max(0, levels.length - seconds(GAP));
+    levels.forEach((l, i) => { if (i > at && l <= levels[at]) at = i; });
+    return (at + 1) * SAMPLES;
+  };
+  take.cut = (to, said = true) => { const rest = kept.slice(to / SAMPLES); anew(said); for (const piece of rest) take(piece, 0, null, true); };
+  /** Whether it was the page itself that was heard in this sentence, as far as the sound tells. */
+  take.who = (sofar) => itself(sounds, kept.length, sofar);
   /** Whether it is surely the person who speaks, and nobody farther away. */
   take.surely = () => speaks && person >= known * SURELY;
   /** Whether somebody is in the middle of a sentence. The click with which they turn the microphone off is none. */
@@ -197,41 +373,137 @@ async function ask(path, init, signal, most = 10) {
   }
 }
 
+const parts = globalThis.Intl?.Segmenter && new Intl.Segmenter(undefined, { granularity: "word" }); // also where nobody writes spaces
+const wordsIn = (text) => (parts ? [...parts.segment(text)].filter((p) => p.isWordLike) : text.split(/\s+/).filter(Boolean)).length;
+const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+
 /**
  * Who writes down what is said: the service behind the daemon, one call after the other. It understands a
  * word by those around it, so it gets all that was said since the sentence began, each time that there is
- * more (soFar), and the text of the last time counts. Only what is longer than ENOUGH stays as it was
+ * more, and the text of the last time counts. Only what is longer than ENOUGH stays as it was
  * written down, and the next sound goes on after it, with the last words of it in a header: no address
  * and no log has a word in it.
+ *
+ * sentence() begins one. With take, that of sentences(), it asks also while somebody speaks, as soon as the last
+ * answer is there and AGAIN seconds of sound have come: onWords gets the words so far. all(to, text) comes when the
+ * words tell that the person has said all: STILL seconds of sound have brought none that is new, however loud the
+ * room is. to is how much of the sound that text surely has in it.
  */
 function serviceFor(language, signal) {
   const l = language ? "?language=" + encodeURIComponent(language.split("-")[0].toLowerCase()) : "";
-  let line = Promise.resolve();
-  const write = async (samples, before) => (await (await ask("/listen" + l, {
+  let line = Promise.resolve(), open = 0; // so many calls have not ended
+  let took = RATE; // how much sound comes while the service writes
+  let nothing = 0; // so many answers one after the other had no word in them, or there was none
+  const write = async (samples, before, stop, most) => (await (await ask("/listen" + l, {
     headers: { "content-type": "audio/wav", ...(before && { "x-said-before": encodeURIComponent([...before].slice(-JUST).join("")) }) }, body: wav(samples),
-  }, signal)).json()).text;
-  return { sentence() {
+  }, stop, most)).json()).text;
+  return { sentence(onWords, take, all) {
     let settled = "", from = 0; // what is not heard again, and where the rest begins
-    let newest, text, heard = { to: 0, text: "" }; // the last sound, its text to come, and what is written down
+    let newest = null; // the last call: { to, meanwhile, part, voice, text, stop }
+    let had = 0; // the sound that it got
+    let stopped; // where the person was last heard at the last pause
+    let heard = { to: 0, text: "", rests: true }; // what is written down, and whether its sound ends between two words
+    let person = { to: Infinity, voice: Infinity, sure: Infinity }; // where somebody is heard in the sound, see far()
+    let most = 0, since = 0; // so many words there were, and where the last one of them had ended
+    let fresh = true; // the last answer had a new one
+    let shown = "", last = null, over = false; // last: the newest answer, { to, part, text }
+    let held = false; // the words are not shown yet: they may be those of the page
+    let alone = true; // nobody else is heard, see others()
     const both = () => [settled, heard.text].filter(Boolean).join(" ");
-    const end = (samples) => {
-      if (newest?.length === samples.length) return text; // nobody has said more
-      newest = samples;
-      text = line = line.catch(() => {}).then(async () => {
-        if (samples !== newest) return ""; // there is more by now, the next one hears this too
-        if (heard.to - from >= ENOUGH * RATE) { settled = both(); from = heard.to; heard.text = ""; }
-        heard = { to: samples.length, text: await write(samples.subarray(from), settled) };
-        return both();
+
+    /** meanwhile: the person may be in the middle of it. part: some of the sound that there is by now is left out. */
+    function call(samples, { meanwhile = false, part = false, rests = true } = {}) {
+      const it = newest = { to: samples.length, meanwhile, part, voice: Math.min(samples.length, person.voice), stop: new AbortController() }, { sure } = person;
+      if (signal.aborted) it.stop.abort(); else signal.addEventListener("abort", () => it.stop.abort(), { once: true });
+      had = it.to; open++;
+      it.text = line = line.catch(() => {}).then(async () => {
+        if (it !== newest) return ""; // there is more by now, the next one hears this too
+        if (heard.rests && heard.to - from >= ENOUGH * RATE && sure > heard.to) { settled = both(); from = heard.to; heard.text = ""; }
+        const began = performance.now();
+        heard = { to: it.to, text: await write(samples.subarray(from), settled, it.stop.signal, meanwhile ? 0 : undefined), rests };
+        took = ((performance.now() - began) / 1000) * RATE;
+        const text = both();
+        if (take && !over) knows(it, text);
+        return text;
       });
-      text.catch(() => { if (newest === samples) newest = null; }); // it failed too early: at the end of the thought it is tried once more
-      return text;
+      it.text.then(() => { open--; }, () => { open--; if (!it.stop.signal.aborted) nothing++; if (newest === it) newest = null; }); // it failed too early: at the end of the thought it is tried once more
+      return it.text;
+    }
+
+    function knows(it, text) {
+      const n = wordsIn(text);
+      nothing = n ? 0 : nothing + 1;
+      // What is the same stays as it stands, also when the last word is missing for once.
+      const other = !letters(shown).startsWith(letters(text));
+      if (other) shown = text;
+      if (other || held) held = onWords(shown) === false;
+      fresh = n > most || !since;
+      if (fresh) { most = n; since = it.voice; }
+      last = { to: it.to, part: it.part, text };
+      looks();
+    }
+    /**
+     * Whether the person has said all: for STILL seconds there was no new word, and none of the sound was surely theirs. The
+     * last answer has to know the first of these seconds. Where somebody else is as loud, it has to know all of them.
+     */
+    function looks() {
+      if (over || !all || !last || last.part) return;
+      const still = STILL * RATE * (most ? 1 : 2), { to, sure } = take.far(), from = Math.max(since, sure);
+      const silent = to - from >= still && last.to - from >= (alone ? AGAIN : CLEAR) * RATE;
+      if (!silent && last.to - since < still) return;
+      over = true;
+      if (newest?.meanwhile) newest.stop.abort();
+      all(Math.max(silent ? from + EDGE * RATE : 0, last.to - HALF * RATE), letters(last.text) === letters(shown) ? last.text : shown); // what the person has read
+    }
+
+    /** The last call has all that was said. */
+    const has = () => !!newest && !newest.part && newest.to >= person.voice + CLEAR * RATE;
+    /** The text of all these samples. Nobody waits for a call that does not have the last word in it. */
+    function end(samples) {
+      const it = newest;
+      if (it && (it.to === samples.length || has())) return it.meanwhile ? it.text.catch((e) => { if (it.stop.signal.aborted) throw e; return call(samples); }) : it.text; // who stopped it has a newer sound
+      if (newest?.meanwhile) newest.stop.abort();
+      return call(samples);
+    }
+
+    return {
+      add() {},
+      /** After each piece of the sound. */
+      goesOn() {
+        if (!take || over) return;
+        if (alone && take.others()) { // what is written down by now has words of that other voice
+          alone = false;
+          newest?.stop.abort();
+          take.begins();
+          settled = ""; from = had = nothing = most = since = 0; newest = last = null; fresh = true; stopped = undefined;
+          heard = { to: 0, text: "", rests: true };
+        }
+        queueMicrotask(looks); // a pause that ends it with this piece comes first
+        const { to, voice, sure } = person = take.far();
+        if (open || has() || to - had < AGAIN * RATE * (take.surely() ? 1 : 4) * 2 ** Math.min(nothing, 2)) return;
+        const left = sure > had && !fresh ? since + STILL * RATE - to : 0; // until a call can tell that this was all
+        if (left > 0 && left < took) return; // this one would still be on its way then
+        // Who speaks without a pause: the part that is not heard again has to end between two words.
+        const part = sure > had && to - from > (ENOUGH + GAP) * RATE && !(heard.rests && heard.to - from >= ENOUGH * RATE);
+        call(take.sound(part ? take.gap() : to), { meanwhile: true, part, rests: part || to >= voice + CLEAR * RATE });
+      },
+      soFar(samples) {
+        if (!take) return void end(samples).catch(() => {});
+        person = take.far();
+        // Once for each time that the person stops: where somebody else goes on, there are more pauses than calls.
+        if (open && person.sure === stopped) return;
+        stopped = person.sure;
+        end(take.sound(person.to)).catch(() => {});
+      },
+      end(samples) { over = true; return end(samples); },
+      drop() { over = true; if (newest?.meanwhile) newest.stop.abort(); },
     };
-    return { add() {}, drop() {}, soFar: (samples) => void end(samples).catch(() => {}), end };
   } };
 }
 
 /**
- * Listens until the returned function is called. onState says "listens", "hears" or "writes",
+ * Listens until the returned function is called. onState says "listens", "hears" or "writes", and whether somebody
+ * is in the middle of a sentence, surely the person or not,
  * onSaid gets each sentence, onQuiet comes when nobody has spoken for a minute, onTrouble says
  * why there is no sound, onGone comes when the service does not answer. After the last three it is over.
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
@@ -244,36 +516,50 @@ function serviceFor(language, signal) {
  * live: the answer has to come soon. The service writes down what there is after a short pause, and
  * who goes on speaking adds to the same sentence; another writer ends it after that short pause.
  * over is that of sentences(). writer is who writes it down, else the service; one that can (earFor)
- * tells onWords what it has understood so far.
+ * tells onWords what it has understood so far. shows: the service too does so while somebody speaks, and
+ * the words end a sentence as a pause does, because in some rooms it is never quiet.
  */
-export function listenHere({ language, whole = false, live = false, over: reads, writer, onWords = () => {}, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
-  const over = new AbortController(), early = live && !writer;
+export function listenHere({ language, whole = false, live = false, shows = false, over: reads, writer, onWords = () => {}, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
+  const over = new AbortController(), early = live && !writer, asks = (live || shows) && !writer;
   writer ??= serviceFor(language, over.signal);
-  let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, surely = false, quiet;
+  let stream, from, ear, own, take, line = Promise.resolve(), waiting = 0, speaks = false, surely = false, quiet;
   let now = null; // the sentence that somebody speaks
+  let began = 0; // and when its sound began
   let left = false, aside = ""; // see leave()
+  const seconds = () => performance.now() / 1000;
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting && !reads?.()) end(onQuiet); else still(); }, QUIET); };
-  const state = () => { if (!left && !over.signal.aborted) onState(surely ? "hears" : waiting ? "writes" : "listens"); };
+  const state = () => { if (!left && !over.signal.aborted) onState(surely ? "hears" : waiting ? "writes" : "listens", speaks); };
   function end(why, ...words) {
     if (over.signal.aborted) return;
     over.abort(); clearTimeout(quiet);
     now?.drop(); writer.rest?.();
     if (ear) ear.port.onmessage = null;
-    from?.disconnect(); ear?.disconnect();
+    from?.disconnect(); ear?.disconnect(); own?.out.disconnect(ear); own?.hush(false);
     stream?.getTracks().forEach((t) => t.stop());
     why?.(...words);
   }
-  async function writes(it, how) {
+  async function writes(it, how, when) {
     try {
       const text = await it;
       waiting--;
-      if (text && !over.signal.aborted) onSaid(text, left, how);
+      if (text && !over.signal.aborted) onSaid(text, left, how, when);
       state();
     } catch (e) { if (!over.signal.aborted) end(onGone, e); }
+  }
+  /** The words tell that all is said, although it may still be loud. What came later may be the next sentence. */
+  function allSaid(mine, to, text) {
+    if (mine !== now) return;
+    speaks = surely = false; now = null;
+    const when = { from: began, to: seconds(), sound: take.who() };
+    waiting++; line = line.then(() => writes(text, "", when));
+    state();
+    take.cut(to, !!text);
+    still(); state();
   }
   /** Lets go of the microphone. It is over when all that was finished has been written down. */
   async function letsGo(last) {
     if (ear) ear.port.onmessage = null;
+    own?.hush(false); // nobody listens any more whether it gets quiet
     const track = stream?.getAudioTracks()[0];
     if (track) track.onended = null;
     stream?.getTracks().forEach((t) => t.stop());
@@ -289,33 +575,36 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       await Promise.all([c.resume(), c.ears ??= c.audioWorklet.addModule("/ear.worklet.js")]);
       if (over.signal.aborted) return stream.getTracks().forEach((t) => t.stop());
       from = c.createMediaStreamSource(stream);
-      ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
+      ear = new AudioWorkletNode(c, "ear", { numberOfInputs: 2, numberOfOutputs: 0 });
+      own = speaker(c);
       take = sentences({
-        whole, over: reads, pause: early ? THOUGHT : live ? SOON : PAUSE,
+        whole, only: shows && !whole, over: reads, hush: own.hush, back: own.back, pause: early ? THOUGHT : live ? SOON : PAUSE,
         onStart: (pieces) => {
           speaks = true; surely = take.surely();
-          const mine = now = writer.sentence((words) => { if (mine === now) onWords(words); });
+          const from = began = seconds() - pieces.length * PIECE;
+          const mine = now = writer.sentence((words) => { if (mine === now) return onWords(words, { from, to: seconds(), sound: take.who(true) }); }, shows ? take : null, whole ? null : (to, text) => allSaid(mine, to, text));
           pieces.forEach(mine.add);
           still(); state();
         },
         onPiece: (piece) => {
           now.add(piece);
           if (!surely && take.surely()) { surely = true; state(); }
+          now.goesOn?.();
         },
-        onSoFar: early ? (samples) => now.soFar(samples) : undefined,
-        onSentence: (samples) => {
-          const mine = now, how = aside;
+        onSoFar: asks ? (samples) => now.soFar(samples) : undefined,
+        onSentence: (samples, sound) => {
+          const mine = now, how = aside, when = { from: began, to: seconds(), sound };
           speaks = surely = false; now = null;
           if (samples) {
             const it = mine.end(samples);
             it.catch(() => {}); // it is looked at in its turn
-            waiting++; line = line.then(() => writes(it, how));
+            waiting++; line = line.then(() => writes(it, how, when));
           } else mine.drop();
           still(); state();
         },
       });
-      ear.port.onmessage = (e) => { onLevel(loudness(e.data)); take(e.data); };
-      from.connect(ear);
+      ear.port.onmessage = ({ data }) => { onLevel(loudness(data.piece)); take(data.piece, data.own, data.played); };
+      from.connect(ear); own.out.connect(ear, 0, 1);
       stream.getAudioTracks()[0].onended = () => end(onTrouble, GONE);
       onMicrophone(nameOf(stream)); still(); state();
     } catch (e) {
@@ -342,7 +631,7 @@ async function playable(c, answer, speed, how) {
     bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
     head = headOf(bytes);
   }
-  if (head && speed === 1) return arriving(c, reader, bytes, head, how);
+  if (head && speed === 1) return arriving(c, reader, bytes, head, { ...how, out: speaker(c).out });
   while (!(more = await reader.read()).done) parts.push(more.value);
   bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
   if (head) sized(bytes, head);
@@ -351,7 +640,7 @@ async function playable(c, answer, speed, how) {
   from.buffer = await c.decodeAudioData(bytes.buffer);
   const out = c.createGain();
   out.gain.value = louder(from.buffer.getChannelData(0));
-  out.connect(c.destination);
+  out.connect(speaker(c).out);
   from.connect(out);
   const whole = Promise.resolve(), plain = { whole, begin: (ended) => { from.onended = () => ended(); from.start(); }, stop: () => from.stop() };
   if (!same) return plain;
@@ -415,7 +704,7 @@ export function breaths(pieces) {
 export function playHere(pieces, { voice = "", speed = 1, near = false, alone = false, onSound = () => {} } = {}) {
   const over = new AbortController(), c = context(), texts = breaths(pieces);
   const heard = { peak: 0, sum: 0, n: 0 }; // how loud this voice is
-  let now = null;
+  let now = null, left = texts; // what nobody has heard to its end
   /** Asks for a piece. What is returned waits until it can be heard, and hangs up when that takes too long: a service may do one thing at a time. */
   function make(text) {
     const call = new AbortController(), until = Date.now() + (alone ? ALONE : Math.max(SILENT, near ? text.length * LETTER : 0));
@@ -441,18 +730,20 @@ export function playHere(pieces, { voice = "", speed = 1, near = false, alone = 
       // A service that does one thing at a time is asked for the next one when it has done this one.
       const after = i + 1 < texts.length && piece.whole.then(() => make(texts[i + 1]), () => {});
       next = async () => (await after)();
-      now = piece;
+      now = piece; left = texts.slice(i);
+      const heardNow = readsNow(texts[i]);
       const until = await new Promise((resolve) => {
         over.signal.addEventListener("abort", () => resolve(), { once: true });
         now.begin(resolve, onSound);
         if (!i) sounds++;
         onSound(true);
       });
-      onSound(false);
+      onSound(false); heardNow(!over.signal.aborted && until === undefined);
       if (over.signal.aborted) return [];
+      left = texts.slice(i + 1);
       if (until !== undefined) return [restOf(texts[i], until), ...texts.slice(i + 1)].filter(Boolean);
     }
     return [];
   })();
-  return { done, stop: () => { over.abort(); try { now?.stop(); } catch {} } };
+  return { done, stop: () => { over.abort(); try { now?.stop(); } catch {} return left; } };
 }

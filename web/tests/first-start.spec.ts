@@ -228,7 +228,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await expect(rows).toContainText(/\[the person,[^\]]*\] Good evening/, soon);
   await page.screenshot({ path: info.outputPath('itself-real-screen.png') });
   await screen.getByRole('button', { name: 'Change the model' }).click();
-  await page.getByRole('radio', { name: 'claude-opus-5-6' }).check();
+  await page.getByRole('radio', { name: /claude-opus-5-6/ }).check();
   await page.getByRole('button', { name: 'Use this model' }).click();
   await expect(rows).toContainText('I run on claude-opus-5-6', soon);
   await expect(page.getByTestId('agent-itself')).toContainText('claude-opus-5-6');
@@ -237,4 +237,46 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await expect(rows).toContainText(/\[the person,[^\]]*\] Good night/, soon);
   await a.restart('SIGTERM');
   await expect(rows, 'the choice is kept').toContainText('I run on claude-opus-5-6', soon);
+});
+
+// The installation brings models that cost per use, one of them marked for Agenity itself, and the person has
+// connected nothing. Agenity is there at the first look, also while something is missing for a lead.
+test('an installation with models of its own has Agenity itself from the beginning', async ({ page }, info) => {
+  const asked: { model: string; messages: { content: string }[] }[] = [];
+  const models = createServer(async (req, res) => {
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(part as Buffer);
+    asked.push(JSON.parse(Buffer.concat(parts).toString()));
+    res.writeHead(req.headers.authorization === 'Bearer of-the-installation' ? 200 : 401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'I hear you.' } }], usage: { prompt_tokens: 900, completion_tokens: 5 } }));
+  });
+  const at = await listening(models), register = join(dir, 'register');
+  mkdirSync(register);
+  writeFileSync(join(dir, 'key'), 'of-the-installation\n');
+  writeFileSync(join(register, 'house.yaml'), `version: agenity.org/v1
+kind: provider
+id: house
+name: Our models
+account: house
+key_file: ${join(dir, 'key')}
+usd_per_day: 1
+offers: {openai-chat: "http://127.0.0.1:${at}/v1"}
+models:
+  - {id: big, name: Big, price: {in: 1, out: 4}}
+  - {id: quick, name: Quick, speaks: true, price: {in: 0.5, out: 1.2}}
+`);
+  const a = await program('none', { AGENITY_REGISTER_DIR: register });
+  const chats = async () => (await (await fetch(`http://127.0.0.1:${a.port}/api/v1/chats`)).json()).chats.map((c: { name: string }) => c.name);
+  await expect.poll(chats).toEqual(['Agenity']);
+  await page.goto(`http://127.0.0.1:${a.port}/app/`);
+  await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible(soon);
+  await expect(page.getByTestId('conversation')).toContainText('Quick · on Our models');
+  await page.getByTestId('chat-box').fill('Good morning');
+  await page.getByTestId('chat-box').press('Enter');
+  await expect(page.getByTestId('message').last()).toContainText('I hear you.', soon);
+  expect(asked.at(-1)).toMatchObject({ model: 'quick' });
+  expect(asked.at(-1)!.messages.at(-1)!.content).toContain('Good morning');
+  const now = (await (await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`)).json()).itself;
+  expect(now).toMatchObject({ model: 'Quick', account: 'Our models', paid: true, untried: true });
+  await page.screenshot({ path: info.outputPath('itself-of-the-installation.png') });
 });

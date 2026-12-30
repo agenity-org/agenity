@@ -237,6 +237,7 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
+	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
 	steps       func() map[string]bool // for a test: who is in the middle of a step
@@ -339,6 +340,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
+	mux.HandleFunc("POST /api/v1/speech/begin", s.speechBegins)
 	mux.HandleFunc("GET /api/v1/speech/files/{sum}", s.speechFile)
 	mux.HandleFunc("GET /api/v1/voice", s.voiceNow)
 	mux.HandleFunc("PUT /api/v1/voice", s.voiceChoose)
@@ -898,7 +900,7 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	resp := map[string]any{
 		"ok":       true,
 		"version":  Version,
-		"sessions": len(s.rt.List()),
+		"sessions": s.rt.Count(),
 		"ts":       time.Now().UTC(),
 	}
 	// #693 — surface hub-mesh connection state so Settings ▸ Mesh can
@@ -1151,7 +1153,7 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	}
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), repoName)
 	if err != nil {
-		return fallbackCwd, fmt.Errorf("embedded gitea: %w", err)
+		return fallbackCwd, err
 	}
 	dir := sandboxDir(s.rt.StateDir(), repoName)
 	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
@@ -1166,7 +1168,7 @@ func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, 
 	name := cmp.Or(repoNameFromCwd(cwd), "workspace")
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
 	if err != nil {
-		return "", fmt.Errorf("embedded gitea: %w", err)
+		return "", err
 	}
 	return info.CloneURLForRepo(name), nil
 }
@@ -1319,11 +1321,26 @@ type beginAgent struct {
 	Skills           []string               `json:"owned_skills"`
 	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
+	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 }
 
 // badAgent is what is wrong with such a wish.
 type badAgent struct{ error }
+
+// placeOf is where an agent of a person starts. When nobody named a place, what a container has
+// goes with it: without a repository nothing would be left of the work. And what the person began
+// here goes on here.
+func (s *Server) placeOf(req beginAgent) string {
+	if req.Place != "" {
+		return req.Place
+	}
+	bound := req.CloneURL == "" || req.Beside != "" || req.ResumeUUID != "" || len(req.AgentArgs) > 0
+	if bound && !s.rt.OnlyElsewhere(req.Agent) {
+		return ""
+	}
+	return s.rt.PlaceFor(req.Agent)
+}
 
 // beginAgent starts the agent that a person wants.
 func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.SessionInfo, error) {
@@ -1343,7 +1360,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 			return nil, badAgent{err}
 		}
 	}
-	if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
+	if req.Place = s.placeOf(req); req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
 	} else if cwd != "" {
@@ -1393,6 +1410,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		// from the cwd-encoded path).
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
+		Anyway:  req.Anyway,
 		Goal:    req.Goal,
 		Skills:  req.Skills,
 		Carries: req.Roles,
@@ -1415,6 +1433,11 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if is := s.seenItself(); is != nil {
 			all["itself"] = is
 		}
+		if s.rt != nil {
+			if low := s.rt.MemoryIsLow(); low != "" {
+				all["memory_is_low"] = low
+			}
+		}
 		writeJSON(w, http.StatusOK, all)
 	case http.MethodPost:
 		var req beginAgent
@@ -1436,7 +1459,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) {
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) {
 			refuse(w, err)
 			return
 		}
@@ -1497,7 +1520,7 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 // a person has to sign in to Claude first, 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)):
 		return http.StatusConflict
 	case errors.Is(err, runtime.ErrNotSaved):
 		return http.StatusInternalServerError
@@ -1604,7 +1627,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.stopOrStart(w, r, name, sub) {
+	if s.stopOrStart(w, r, name, sub) || s.continueWith(w, r, name, sub) {
 		return
 	}
 

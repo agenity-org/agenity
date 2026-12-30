@@ -38,7 +38,7 @@ func startsOne(t *testing.T, r *Runtime, by Caller, name, model string) (Caller,
 func TestHelpersWithoutTheirLead(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
-	if err := r.ProposePlan(lead, Plan{How: "x", Together: 2, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
+	if _, err := r.ProposePlan(lead, Plan{How: "x", Together: 2, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := answers(r, true, 1, 3); err != nil {
@@ -77,12 +77,13 @@ func TestHelpersWithoutTheirLead(t *testing.T) {
 // A yes to one plan is none to the next, which the lead proposed before it read the answer.
 func TestAYesIsNoneToThePlanAfterIt(t *testing.T) {
 	r := planHouse(t)
+	waitsForAYes(t, r)
 	lead := someLead(t, r)
-	if err := r.ProposePlan(lead, Plan{How: "One small helper.", Together: 1, USD: 1, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "reads"}}}); err != nil {
+	if _, err := r.ProposePlan(lead, Plan{How: "One small helper.", Together: 1, USD: 1, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "reads"}}}); err != nil {
 		t.Fatal(err)
 	}
 	r.PersonSaid("lead")
-	if err := r.ProposePlan(lead, Plan{How: "Other work.", Together: 5, USD: 100, Agents: []PlannedAgent{{Program: "coder", Model: "house/big", Does: "x"}}}); err != nil {
+	if _, err := r.ProposePlan(lead, Plan{How: "Other work.", Together: 5, USD: 100, Agents: []PlannedAgent{{Program: "coder", Model: "house/big", Does: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) {
@@ -175,7 +176,7 @@ func TestManyCallsAtOnce(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
 	plan := Plan{How: "x", Together: 2, USD: 1000, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}
-	if err := r.ProposePlan(lead, plan); err != nil {
+	if _, err := r.ProposePlan(lead, plan); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := answers(r, true, 2, 1000); err != nil {
@@ -211,7 +212,7 @@ func TestManyCallsAtOnce(t *testing.T) {
 	}
 	wg.Go(func() {
 		for range 10 {
-			_ = r.ProposePlan(lead, plan)
+			_, _ = r.ProposePlan(lead, plan)
 			_, _ = answers(r, true, 2, 1000)
 		}
 	})

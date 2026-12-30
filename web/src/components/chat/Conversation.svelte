@@ -19,9 +19,11 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, modelOf, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import { stepOf } from '../../lib/continue.svelte.js';
+  import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import Face from './Face.svelte';
   import Words from './Words.svelte';
@@ -33,6 +35,7 @@
 
   let rows = $state.raw(null); // null before the first answer
   let mine = $state([]); // written here and not in the rows yet
+  const said = $derived(aloud.said.filter((s) => s.to === name)); // the same of what the person says aloud
   let trouble = $state('');
   let text = $state(drafts.get(name) || '');
   let paper = $state(), box = $state();
@@ -46,7 +49,9 @@
     trouble = '';
     const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
     rows = got;
-    mine = mine.filter((m) => !got.some((g) => g.id === m.id));
+    const there = (m) => got.some((g) => g.id === m.id);
+    mine = mine.filter((m) => !there(m));
+    if (said.some(there)) aloud.said = aloud.said.filter((s) => s.to !== name || !there(s));
     if (newer && !below) fresh = true;
     read();
   }
@@ -55,9 +60,10 @@
     const seen = () => read();
     document.addEventListener('visibilitychange', seen);
     const quiet = onNews(load);
-    aloud.boxes++;
+    const here = { name, ids: () => new Set(rows?.map((r) => r.id)), load };
+    aloud.boxes = [...aloud.boxes, here];
     if (matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
-    return () => { aloud.boxes--; quiet(); document.removeEventListener('visibilitychange', seen); };
+    return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
   // What the person has in front of them is read, on every device of theirs.
@@ -100,9 +106,9 @@
     if (below) fresh = false;
   }
   // The news can bring a message before its own answer is here. Then it is in the rows already.
-  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before.has(r.id)));
-  const all = $derived([...(rows || []), ...mine.filter((m) => !arrived(m))]);
-  $effect(() => { all; works; helpers.length; if (untrack(() => below)) toEnd(); });
+  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before?.has(r.id)));
+  const all = $derived([...(rows || []), ...[...mine, ...said].filter((m) => !arrived(m)).sort((a, b) => (a.at < b.at ? -1 : 1))]);
+  $effect(() => { shown; works; helpers.length; if (untrack(() => below)) toEnd(); });
 
   // One heading for each day, and the time under the last of what one wrote at once.
   const AT_ONCE = 5 * 60 * 1000;
@@ -121,9 +127,14 @@
   const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
   const off = $derived(!!session && isStopped(session));
   let starts = $state('');
-  async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); loadChats(); }
+  let asking = $state(null); // a question that stands open, as AskFirst wants it
+  async function start(all = {}) {
+    starts = 'Starting it …';
+    starts = await callAgent(name, 'start', { anyway: !!all.anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; start({ anyway: true }); } }; } });
+    loadChats();
+  }
 
-  const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
+  const model = $derived(modelOf(session));
   const speaks = $derived(aloud.agent === name && !aloud.live);
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
   // Agenity is heard: then the button that sends makes it silent, unless something is written.
@@ -160,12 +171,13 @@
         {#if m.kind === 'shift'}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
-          <article class:person={m.by_person} class:first={m.first} class:waits={m.waits} data-testid="message">
+          <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
+          <article class:person={m.by_person} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
             <span class="unseen">{m.by_person ? 'You' : title}:</span>
             {#if KINDS[m.kind]}<p class="kind {m.kind}">{KINDS[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
             {#if m.unsent}
-              <p class="wrong">Not sent. {m.unsent} <button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button></p>
+              <p class="wrong">Not sent. {m.unsent} {#if m.to}<button type="button" onclick={() => aloud.again(said.find((x) => x.id === m.id))}>{m.untried ? 'Send it' : 'Send it again'}</button> <button type="button" onclick={() => aloud.forget(m)}>Delete</button>{:else}<button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button>{/if}</p>
             {:else if m.missed && m.later}<p class="later">It gets this message as soon as it runs again.</p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
@@ -186,17 +198,22 @@
   <footer>
     {#if chat.state === 'starts'}<p class="note" role="status">Agenity is starting. You can write already.</p>
     {:else if chat.state === 'off'}<p class="note" role="status">Agenity cannot answer now: {chat.why}</p>
+    {:else if session?.continues}<p class="note" role="status">{stepOf(session)}.</p>
     {:else if chat.why}
       <p class="note" role="status">{chat.why} <button type="button" onclick={start}>Start it again</button> {starts}</p>
     {:else if off}
       <p class="note">{title} is stopped and gets no messages. <button type="button" onclick={start}>Start it</button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
+    {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
     {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
     {#if aloud.agent && aloud.agent !== name}
       <p class="note" role="status">You are speaking with {fullTitle(chatOf(aloud.agent) ?? { name: aloud.agent })}. {#if aloud.live}<button type="button" onclick={() => aloud.start(name, rows, fullTitle(chat), { live: true, goesOn: true })}>Speak here instead</button>{:else}<button type="button" onclick={() => aloud.stop()}>Stop</button>{/if}</p>
     {/if}
     {#each aloud.lines as l (l.text)}
-      <p class="note" role="status" data-testid="talk-line">{l.text}{#if l.said}<q>{l.said}</q>{/if} {#if l.again}<button type="button" onclick={l.again.does}>{l.again.label}</button>{/if} {#if l.close}<button type="button" onclick={l.close}>Close</button>{/if}</p>
+      <p class="note" role="status" data-testid="talk-line">{l.text} {#if l.close}<button type="button" onclick={l.close}>Close</button>{/if}</p>
+    {/each}
+    {#each new Set(aloud.said.filter((s) => s.unsent && s.to !== name).map((s) => s.to)) as to (to)}
+      <p class="note" role="status" data-testid="talk-line">What you said to {fullTitle(chatOf(to) ?? { name: to })} was not sent. <button type="button" onclick={() => choose(to)}>Look at it</button></p>
     {/each}
     <div class="box">
       <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={(aloud.agent === name && aloud.says) || `Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
@@ -238,12 +255,13 @@
   article.first { margin-top: 1.35rem; }
   article.person { display: flex; flex-direction: column; align-items: flex-end; }
   .bubble { max-width: min(85%, 36rem); box-sizing: border-box; padding: 0.6rem 1rem; border-radius: 20px; background: color-mix(in srgb, var(--calm-accent) 17%, var(--calm-surface)); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .waits .bubble { opacity: 0.65; }
+  .waits .bubble { opacity: 0.75; }
   time { display: block; margin-top: 0.3rem; font-size: 0.74rem; color: var(--calm-fg-muted); }
   .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
   .kind.failure { color: var(--calm-danger-text); }
   .wrong { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-danger-text); }
   .later { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-fg-muted); }
+  .wrong button + button { margin-left: 0.8rem; }
   .wrong button, .note button { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
   .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -258,8 +276,6 @@
   .newer { position: absolute; left: 50%; bottom: 6.5rem; transform: translateX(-50%); min-height: 36px; padding: 0 1rem; font-size: 0.85rem; font-weight: 600; border: 1px solid var(--calm-border-strong); border-radius: 18px; background: var(--calm-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
   footer { flex: 0 0 auto; box-sizing: border-box; width: 100%; max-width: 47rem; margin: 0 auto; padding: 0 1.25rem 1.1rem; }
   .note { margin: 0 0 0.6rem; padding: 0.55rem 0.9rem; font-size: 0.87rem; border-radius: 12px; background: var(--calm-chip); }
-  .note q { display: block; margin: 0.25rem 0; max-height: 6em; overflow: auto; }
-  .note button + button { margin-left: 0.8rem; }
   .box { display: flex; align-items: flex-end; gap: 0.3rem; padding: 0.4rem 0.45rem 0.4rem 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 26px; background: var(--calm-input); }
   .box:focus-within { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
   textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }

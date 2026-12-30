@@ -20,6 +20,8 @@
   import WsAloud from './WsAloud.svelte';
   import WsItself from './WsItself.svelte';
   import WsItselfModel from './WsItselfModel.svelte';
+  import ContinueWith from './ContinueWith.svelte';
+  import { askOnto, asksOnto, canContinue } from '../../lib/continue.svelte.js';
   import { ITSELF, askModel, asksModel, isItself, seenItself, setItself } from '../../lib/itself.svelte.js';
   import Begin from '../setup/Begin.svelte';
   import { stepOfAddress } from '../../lib/setup.js';
@@ -66,6 +68,7 @@
 
   // ---- data state ----
   let sessions = $state([]);
+  let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
   let teams = $state([]);
   let memberships = $state([]);
   let events = $state([]);
@@ -206,6 +209,7 @@
       const first = noneSince === null;
       setItself(s.itself);
       sessions = s.sessions || [];
+      memoryLow = s.memory_is_low || '';
       if (opensOn) {
         // The Chat is where a person goes on when there is nothing in the view of last time.
         const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
@@ -675,7 +679,7 @@
   }
 
   // What was said aloud and did not go out waits in the Chat too.
-  const news = $derived(unread() + (aloud.boxes ? 0 : aloud.lines.filter((l) => l.close).length));
+  const news = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length));
 
   let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 
@@ -1028,10 +1032,11 @@
   // the same as in its Details (lib/lifecycle.js), and its settings.
   let asking = $state(null);    // { title, text, yes, danger?, onyes }: a question that stands open
 
-  async function agentLifecycle(name, kind) {
+  async function agentLifecycle(name, kind, anyway = false) {
     if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
     notice = doing(kind, name);
-    flash((await callAgent(name, kind)) || done(kind, name));
+    const ask = (q) => { asking = { ...q, onyes: () => { asking = null; agentLifecycle(name, kind, true); } }; };
+    flash((await callAgent(name, kind, { anyway, ask })) || done(kind, name));
     refresh();
   }
 
@@ -1059,6 +1064,7 @@
     ctxMenu = {
       x, y,
       items: [
+        { label: 'Continue with …', disabled: !canContinue(s), onpick: () => askOnto(name) },
         ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
         { label: 'Agent settings', onpick: () => openAgentSettings(name) },
         ...(s?.team ? [{ label: 'Team settings', onpick: () => openTeamSettings(s.team) }] : []),
@@ -1487,7 +1493,7 @@
     {/snippet}
     {#if !tight}{@render rail()}{/if}
     <div class="page">
-    <WsTopLine {silent} {sessions} onchanged={refresh} />
+    <WsTopLine {silent} {sessions} {memoryLow} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
     <WsProjects {sessions} {teams} bind:open={showProjects} onstarted={onLeadStarted} />
 
@@ -1563,6 +1569,9 @@
     {/if}
 
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
+    {#if asksOnto() && sessions.some((s) => s.name === asksOnto())}
+      <ContinueWith session={sessions.find((s) => s.name === asksOnto())} onclose={(words) => { askOnto(); if (words) { flash(words); refresh(); } }} />
+    {/if}
     {#if asksModel()}<WsItselfModel onclose={(words) => { askModel(false); if (words) { flash(words); refresh(); loadChats(); } }} />{/if}
 
     {#if refused || notice}

@@ -20,7 +20,8 @@ export async function there() {
   };
 }
 
-/** Starts it. An error can name a folder in `trust`, whose settings the person has to allow first. */
+/** Starts it. An error can name a folder in `trust`, whose settings the person has to allow first.
+    With `anyway` in it only memory is missing, and `anyway: true` starts it all the same. */
 export const startLead = ({ goal, project, ...agent }) => start(agent, {
   goal,
   cwd: `/home/chepherd/repos/${project.account === EMBEDDED ? project.name : project.full_name}`,
@@ -42,21 +43,21 @@ export function nameFault(name, taken) {
   return taken.includes(name) ? `The name "${name}" is taken. Choose another one.` : '';
 }
 
-async function start({ name, team, program, model, account }, more) {
+async function start({ name, team, program, model, account, anyway }, more) {
   const r = await fetch('/api/v1/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      name, team, agent: program, role: 'worker', ...more,
+      name, team, agent: program, role: 'worker', ...more, anyway: anyway || undefined,
       account_id: account || '', claude_token_id: account || '',
       stat_sheet: model ? { model_tier: model } : undefined,
     }),
   }).catch(() => { throw new Error(NO_ANSWER); });
   if (r.ok) return;
   const text = await r.text();
-  let trust = '';
-  try { trust = JSON.parse(text).trust || ''; } catch {}
-  throw Object.assign(new Error(reason(text) || `HTTP ${r.status}`), { trust });
+  let says = {};
+  try { says = JSON.parse(text); } catch {}
+  throw Object.assign(new Error(reason(text) || `HTTP ${r.status}`), { trust: says.trust || '', anyway: says.anyway === true });
 }
 
 /** Lets programs use the settings that a repository brings. */

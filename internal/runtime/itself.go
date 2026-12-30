@@ -63,6 +63,9 @@ type ItselfHooks struct {
 	Runs func() (program, model string, ok bool)
 	// Briefing is what it has to know at a start.
 	Briefing func() string
+	// Projects is what the tool projects shows at this moment, in short and in one line of JSON. It
+	// goes along with what the person says. nil where nobody knows it.
+	Projects func() string
 	// Answer gives an agent of a project the answer to what it wrote to Agenity.
 	Answer func(agent, text string)
 	// Instead lets a model that is paid by use answer what was heard, while no subscription does.
@@ -74,6 +77,7 @@ type ItselfHooks struct {
 // certain whom each answer is for, and on whose word it passes something on. Whoever needs the mu of
 // the Runtime too takes that one first.
 type itself struct {
+	takes  sync.Mutex // whoever takes the next message, from the look at the projects on. It comes before both mu
 	mu     sync.Mutex
 	hooks  ItselfHooks
 	waits  []Heard // not typed yet
@@ -90,8 +94,11 @@ type itself struct {
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 	instead instead         // it answers on another model for a while
 	anew    bool            // the person wants a new conversation, on what they have chosen
+	left    string          // for the person: why it leaves the subscription of its maker for that of another one
+	guest   bool            // it runs at another maker than the person has chosen, and they know it
 	steps   []ItselfStep    // what it did without a program
 	clock   *time.Location  // of the person, nil while nobody has said it
+	shown   string          // the projects, as this conversation has got them last
 }
 
 // did is what one turn has set going, each in words that go on after "I have". Every turn has its
@@ -108,7 +115,7 @@ const (
 	mostTalk = 120_000
 	// mostHeard is how much of one message it gets.
 	mostHeard = 24_000
-	// mostWords is how many of the last messages of the person go along when it passes something on.
+	// mostPersonWords is how many of the last messages of the person it can quote.
 	mostPersonWords = 6
 )
 
@@ -166,7 +173,8 @@ func (r *Runtime) keepItself() {
 		r.typeToItself()
 		return
 	}
-	on := r.onInstead()
+	r.codexGaveNoAnswer(d)
+	on, moves := r.onInstead(), r.itselfMoves(d)
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
@@ -182,7 +190,7 @@ func (r *Runtime) keepItself() {
 		}
 		lost, t.now = t.now, nil
 	}
-	anew = hangs || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
+	anew = hangs || idle && (leaves || moves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
@@ -205,7 +213,7 @@ func (r *Runtime) startItself() {
 	if !ok {
 		return
 	}
-	if !r.claudeCallsTools() {
+	if register.IsClaude(program) && !r.claudeCallsTools() {
 		t.says("The Claude Code of this computer is older than 2.1.118. Update it.")
 		return
 	}
@@ -229,6 +237,27 @@ func (r *Runtime) startItself() {
 	r.itselfOff = ""
 	r.mu.Unlock()
 	t.says("")
+	_, lacks, _ := r.itselfCouldRun("")
+	t.mu.Lock()
+	why, told := t.left, t.guest
+	t.left, t.guest = "", lacks != ""
+	t.mu.Unlock()
+	if lacks == "" || told {
+		return
+	}
+	if why == "" && roomOf(r.rooms(time.Now()), lacks).works {
+		why = r.whyItLeaves(lacks, "rate_limit")
+	}
+	program, model = r.shown(Choice{program, model})
+	r.HumanInbox(Itself, fmt.Sprintf("[note] %s For now I answer on %s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
+}
+
+func (r *Runtime) whyItLeaves(on, reason string) string {
+	what, helps, _ := r.whyNoAnswer(on, reason)
+	if reason == "rate_limit" {
+		return what // it goes back there by itself
+	}
+	return what + " " + helps
 }
 
 // leftOfItself says whether an agent is one that took the place of Agenity itself: until 0.35.0 it
@@ -248,21 +277,24 @@ func (t *itself) says(why string) {
 	t.why = why
 }
 
-// itselfHasNoRoom says whether its subscription is full and another one is not, of the same maker:
+// itselfHasNoRoom says whether its subscription is full or refused and another one is not, of the same maker:
 // its program runs on no other.
 func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 	all := r.rooms(time.Now())
 	r.mu.Lock()
 	on := d.spec.ClaudeAccount
 	r.mu.Unlock()
-	return roomOf(all, on).closed && itselfCanLeave(all, on)
+	is := roomOf(all, on)
+	return (is.closed || is.barred) && itselfCanLeave(all, on)
 }
 
-// itselfCanLeave says whether Agenity itself can run on another subscription than this one.
+// itselfCanLeave says whether Agenity itself can run on another subscription than this one. From one
+// that Claude does not let it use it goes to no other one of that kind, and from one to the next only
+// where the maker allows it.
 func itselfCanLeave(all []room, on string) bool {
-	maker := roomOf(all, on).maker
+	is := roomOf(all, on)
 	return slices.ContainsFunc(all, func(s room) bool {
-		return s.id != on && s.maker == maker && s.works && !s.closed && s.use == ForAll
+		return s.id != on && s.maker == is.maker && !s.alone && s.works && !s.closed && s.use == ForAll && !(is.barred && s.barred)
 	})
 }
 
@@ -344,9 +376,9 @@ func OnTheClock(at time.Time) string {
 	return at.Format("Monday 2 January 2006, 15:04" + zone)
 }
 
-// whoAndWhen is what stands before each message, see turnText. A model can repeat it, or put the like
-// before its own words, and that is not for the person.
-var whoAndWhen = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *`)
+// aroundText is what stands before and behind the words of a message, see turnText. A model can repeat
+// it, or put the like around its own words, and that is not for the person.
+var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *|(?m:^PROJECTS \{.*$)`)
 
 // HearsItself gives Agenity a message. What the person says comes before what agents say.
 func (r *Runtime) HearsItself(h Heard) {
@@ -402,7 +434,8 @@ func (r *Runtime) ItselfWorks() bool {
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
 // setup. Until then the page asks for what is missing, and Agenity has nobody to speak with. Where
-// Agenity itself has run once it is in use for good, also when a person deletes the last agent.
+// Agenity itself has run once it is in use for good, also when a person deletes the last agent. An
+// installation that brings a model for it is in use from the beginning: there is somebody to ask.
 func (r *Runtime) inUse() bool {
 	r.mu.Lock()
 	others := len(r.desired)
@@ -410,7 +443,7 @@ func (r *Runtime) inUse() bool {
 		others--
 	}
 	r.mu.Unlock()
-	if others > 0 || r.Setup().Finished {
+	if others > 0 || r.Setup().Finished || r.bringsSpeaker() {
 		return true
 	}
 	_, err := os.Stat(filepath.Join(r.stateDir, "workspaces", itselfFolder))
@@ -463,19 +496,49 @@ func (r *Runtime) typeToItself() {
 		r.answersInstead()
 		return
 	}
-	r.mu.Lock()
-	id, t := r.itselfRunsLocked(), &r.itself
-	t.mu.Lock()
-	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.anew || t.instead.missed {
-		t.mu.Unlock()
-		r.mu.Unlock()
-		return // it hears them when it runs and has answered
+	if id, text := r.takesTurn(); id != "" {
+		r.typeTo(id, text)
 	}
-	text := t.nextTurnLocked()
+}
+
+// takesTurn takes what is typed next, and into which session. id is "" when that is nothing.
+func (r *Runtime) takesTurn() (id, text string) {
+	t := &r.itself
+	t.takes.Lock()
+	defer t.takes.Unlock()
+	projects, ok := t.looksAtProjects()
+	if !ok {
+		return "", ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	id = r.itselfRunsLocked()
+	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.anew || t.instead.missed {
+		return "", "" // it hears them when it runs and has answered
+	}
+	if projects == t.shown {
+		projects = "" // this conversation has it already
+	} else if t.waits[0].From == "" {
+		t.shown = projects
+	}
+	text = t.nextTurnLocked(projects)
 	t.typed += len(text)
+	return id, text
+}
+
+// looksAtProjects is what the next message of the person brings about the projects. ok is false when
+// no message can be taken now. The look asks the Runtime, so the caller holds takes alone.
+func (t *itself) looksAtProjects() (projects string, ok bool) {
+	t.mu.Lock()
+	ok = len(t.now) == 0 && len(t.waits) > 0
+	look := t.hooks.Projects
 	t.mu.Unlock()
-	r.mu.Unlock()
-	r.typeTo(id, text)
+	if ok && look != nil {
+		projects = look()
+	}
+	return projects, ok
 }
 
 // itselfRunsLocked is the session in which it runs, "" while there is none. The caller holds mu.
@@ -538,21 +601,27 @@ func (t *itself) leftLocked(again string) string {
 	return left
 }
 
-// nextTurnLocked takes the next message, with those that belong to it. The caller holds mu.
-func (t *itself) nextTurnLocked() string {
+// nextTurnLocked takes the next message, with those that belong to it. projects goes along when it is
+// from the person. The caller holds takes and mu.
+func (t *itself) nextTurnLocked(projects string) string {
 	n := 1
 	for n < len(t.waits) && t.waits[n].sameTurn(t.waits[0]) {
 		n++
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
 	t.since, t.did = time.Now(), &did{}
-	return turnText(t.now)
+	if t.now[0].From != "" {
+		projects = ""
+	}
+	return turnText(t.now, projects)
 }
 
 // turnText is what is typed. It always begins with who says it: so it is never a command of the
 // program that reads it, and Agenity can tell the person from an agent. Then comes when that was, for
-// Agenity has no clock; of several messages it is when the first and the last one were said.
-func turnText(all []Heard) string {
+// Agenity has no clock; of several messages it is when the first and the last one were said. projects
+// is one line of JSON behind the words, or "". That it is there stands before the words, where nobody
+// but the daemon writes.
+func turnText(all []Heard, projects string) string {
 	h := all[0]
 	who := "the person"
 	if h.From != "" {
@@ -576,6 +645,10 @@ func turnText(all []Heard) string {
 	var text []string
 	for _, one := range all {
 		text = append(text, one.Text)
+	}
+	if projects != "" {
+		who += ", PROJECTS in the last line"
+		text = append(text, "PROJECTS "+projects)
 	}
 	said := namesNoFile.ReplaceAllString(strings.Join(text, "\n\n"), "$1@ $2")
 	return "[" + who + "] " + strings.Map(onlyText, strings.ReplaceAll(said, "\r\n", "\n"))
@@ -605,7 +678,7 @@ func (t *itself) begins() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.hearsAgainLocked()
-	t.typed, t.why, t.ends = 0, "", false
+	t.typed, t.why, t.ends, t.shown = 0, "", false, ""
 	t.instead.missed = t.instead.answers // this conversation does not know that answer
 }
 
@@ -617,7 +690,7 @@ const nothingToSay = "-"
 // itselfSaid takes the last words of a turn of Agenity itself. instead says that they are those of
 // the model that answers in place of a subscription.
 func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
-	words = strings.TrimSpace(whoAndWhen.ReplaceAllString(words, ""))
+	words = strings.TrimSpace(aroundText.ReplaceAllString(words, ""))
 	t := &r.itself
 	t.mu.Lock()
 	if instead != t.instead.answers { // a turn that was given up. What it says is for nobody
@@ -648,6 +721,9 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 
 // ofTheAccount are the reasons of Claude Code for no answer that another subscription does not have.
 var ofTheAccount = []string{"rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found"}
+
+// barsAgenity are those that do not end by themselves, see shiftBook.
+var barsAgenity = []string{"oauth_org_not_allowed", "account_on_hold", "billing_error"}
 
 // NoAnswer takes the reason why the model gave none in a turn of Agenity itself, and what Claude
 // Code shows about it. When that lies in the subscription and there is another one, Agenity begins
@@ -682,9 +758,23 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	}
 	t.refused[on] = true
 	other := slices.ContainsFunc(all, func(s room) bool {
-		return !t.refused[s.id] && s.maker == maker && s.works && !s.closed && s.use == ForAll
+		return !t.refused[s.id] && s.maker == maker && !s.alone && s.works && !s.closed && s.use == ForAll
 	})
 	t.mu.Unlock()
+	if slices.Contains(barsAgenity, reason) {
+		r.mu.Lock()
+		r.barLocked(on, time.Now())
+		r.mu.Unlock()
+	}
+	if !other && slices.Contains(ofTheAccount, reason) && !(maker != "" && reason == "model_not_found") { // not each plan has each model
+		if _, lacks, _ := r.itselfCouldRun(on); lacks != "" {
+			other = true
+			why := r.whyItLeaves(on, reason)
+			t.mu.Lock()
+			t.left = why
+			t.mu.Unlock()
+		}
+	}
 	if other && slices.Contains(ofTheAccount, reason) {
 		r.mu.Lock()
 		r.isBadLocked(on, time.Now())
@@ -702,7 +792,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return
 	}
 	what, helps, again := r.whyNoAnswer(on, reason)
-	says := "Claude says: " + shown
+	says := r.nameOfItsProgram(d) + " says: " + shown
 	if r.goesInstead(nil, what, strings.TrimSpace(helps+" "+says)) {
 		return
 	}
@@ -731,6 +821,18 @@ func kindOfFault(reason, shown string) string {
 // whyNoAnswer says it to a person: what has happened, what helps, and whether to say it again.
 func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	name := r.accountName(on)
+	if a, is := r.planByAccount(on); is {
+		name, says := cmp.Or(a.Label, a.of.Name), "Under Agents you can change my model."
+		switch reason {
+		case "authentication_failed":
+			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under Settings, Accounts.", ""
+		case "rate_limit":
+			return fmt.Sprintf("On %s there is no room left.", name), says, ""
+		case "model_not_found":
+			return fmt.Sprintf("%s does not have this model.", name), says, ""
+		}
+		return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
+	}
 	switch reason {
 	case "authentication_failed":
 		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
@@ -748,30 +850,44 @@ func (r *Runtime) ItselfOn() (program, model, account string) {
 		s, _ := r.insteadModel()
 		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
 	}
-	r.mu.Lock()
-	d, on := r.desired[itselfID], ""
-	if d != nil {
-		program, model, on = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
-	}
-	r.mu.Unlock()
-	r.itself.mu.Lock()
-	runs, anew := r.itself.hooks.Runs, r.itself.anew
-	r.itself.mu.Unlock()
-	if (d == nil || anew) && runs != nil { // on this it is about to start
-		program, model, _ = runs()
-	}
-	if p, ok := register.Current().Program(program); ok {
-		program = cmp.Or(p.Name, program)
-	}
-	if on != "" {
+	program, model, on := r.itselfRunsOn()
+	program, model = r.shown(Choice{program, model})
+	if a, is := r.planByAccount(on); is {
+		account = cmp.Or(a.Label, a.of.Name)
+	} else if on != "" {
 		account = strings.Trim(strings.TrimPrefix(r.accountName(on), "the account "), `"`)
 	}
 	return program, model, account
 }
 
+// nameOfItsProgram is that of the program of Agenity itself, for a person.
+func (r *Runtime) nameOfItsProgram(d *desired) string {
+	if p, _ := register.Current().Program(d.spec.AgentSlug); !register.IsClaude(p.ID) {
+		return cmp.Or(p.Name, p.ID)
+	}
+	return "Claude"
+}
+
+// itselfRunsOn is the same as the register has it, for its program: what runs or is about to start.
+func (r *Runtime) itselfRunsOn() (program, model, account string) {
+	r.mu.Lock()
+	d := r.desired[itselfID]
+	if d != nil {
+		program, model, account = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
+	}
+	r.mu.Unlock()
+	r.itself.mu.Lock()
+	runs, anew := r.itself.hooks.Runs, r.itself.anew
+	r.itself.mu.Unlock()
+	if (d == nil || anew) && runs != nil {
+		program, model, _ = runs()
+	}
+	return program, model, account
+}
+
 // PassesOn is on whose word Agenity passes something on at this moment: that of the person, then
-// words are theirs, or of an agent. What a lead answers the person is the word of that lead: such
-// an answer could ask for something too.
+// words are all that they have said lately (see Quoted), or of an agent. What a lead answers the
+// person is the word of that lead: such an answer could ask for something too.
 func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
 	t := &r.itself
 	t.mu.Lock()

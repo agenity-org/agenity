@@ -22,7 +22,12 @@ stays complete and is now called the **Team room**: there one sees how the agent
 
 **4. The last words of a turn are the answer.** When Claude Code ends a turn, it gives its last text to Agenity by a hook (`agenity.said`). It becomes a message only if the
 agent has read something from the person since it last answered. So nothing is said twice, and the talk of the agents among themselves stays among them.
-The tool is not in the list that a model sees. A Claude Code older than 2.1.118 does not know such hooks and gets none; other programs answer with the tool as before.
+The tool is not in the list that a model sees. A Claude Code older than 2.1.118 does not know such hooks and gets none. Codex and OpenCode do the same (31 December 2026,
+[0026](0026-agenity-holds-the-method.md)); other programs answer with the tool as before.
+
+OpenCode also says when the agent used a tool last. One that told the person "I begin", worked and wrote the end only on its own screen owes them that end: its last words are a message
+too when the turn was for the person and the agent has worked since it told them something last. They are none while a question to the person is open, when they were told already, or when the turn
+was for another agent. What a helper reports belongs to the wish that its lead gave it for.
 
 **5. What is read is read everywhere.** Until when a person has read each chat stands at the daemon (`chats-read.json`), not in the browser. The mark only moves forward.
 

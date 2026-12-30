@@ -19,6 +19,8 @@
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
 
   const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['room', 'Team room'], ['costs', 'Costs']];
+  // What an agent left undone after Agenity told it so.
+  const UNDONE = { ticket: 'Work without a ticket', sent: 'Not sent yet', saved: 'Not saved yet' };
   const KEY = 'project-page';
   const kept = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
   let part = $state(PARTS.some(([id]) => id === kept.part) ? kept.part : 'overview');
@@ -55,6 +57,7 @@
 
   const p = $derived(data ? progress(data.tickets) : null);
   const c = $derived(data ? costs(data.agents, p.done) : null);
+  const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
   const works = $derived(data?.tickets.filter((t) => t.column === 'in-progress' && !t.closed_at) || []);
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
   const lead = $derived(sessions.find((s) => s.name === who?.lead));
@@ -92,6 +95,7 @@
             <div><dt>Agents at work</dt><dd>{busy} of {who.who.length - 1}</dd></div>
             <div><dt>Paid so far</dt><dd>{c ? `$${c.paid.toFixed(2)}` : '…'}</dd></div>
           </dl>
+          {#if undone}<p class="undone">{undone}</p>{/if}
           {#if works.length}
             <h3>In work now</h3>
             <ul class="works">{#each works.slice(0, 8) as t (t.number)}<li>{#if t.url}<a href={t.url} target="_blank" rel="noopener noreferrer">#{t.number}</a>{:else}#{t.number}{/if} {t.title}{t.points ? ` · ${t.points} ${t.points === 1 ? 'point' : 'points'}` : ''}</li>{/each}</ul>
@@ -133,6 +137,7 @@
   dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0.7rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-surface); }
   dt { font-size: 0.82rem; color: var(--calm-fg-muted); }
   dd { margin: 0; font-size: 1.35rem; font-weight: 600; }
+  .undone { margin: 0.8rem 0 0; }
   .works { margin: 0; padding: 0; list-style: none; }
   .works li { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   .works a { color: inherit; }

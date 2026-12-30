@@ -6,6 +6,7 @@
 -->
 <script>
   import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
+  import AboveTerminal from './AboveTerminal.svelte';
   import { asMessage, chatAddress, onNews } from '../../lib/chats.svelte.js';
   import { ITSELF, askModel, nowOf, onWhat, readItself, seenItself } from '../../lib/itself.svelte.js';
 
@@ -57,14 +58,8 @@
 </script>
 
 <div class="work" data-testid="itself-work">
-  <div class="on">
-    {#if is}
-      <p><b>{onWhat(is)}</b> <span class:off={is.state === 'off'}>{nowOf(is)}</span></p>
-      <button type="button" onclick={() => askModel()}>Change the model</button>
-    {:else}
-      <p><span>Agenity itself is not here now. It needs a subscription that it can run on.</span></p>
-    {/if}
-  </div>
+  {#if is}<AboveTerminal what={onWhat(is)} now={nowOf(is)} off={is.state === 'off'} change="Change the model" onchange={() => askModel()} />
+  {:else}<AboveTerminal now="Agenity itself is not here now. It needs a subscription or a source of models that it can run on." />{/if}
   {#if is?.paid}
     <div class="steps" bind:this={paper} role="log" aria-label="What Agenity does">
       <p class="note">This model costs per use and has no terminal. What Agenity does with it stands here.</p>
@@ -93,11 +88,6 @@
 
 <style>
   .work { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .on { flex: 0 0 auto; display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--calm-border); }
-  .on p { flex: 1; min-width: 0; margin: 0; font-size: 0.78rem; line-height: 1.4; overflow-wrap: anywhere; }
-  .on b { display: block; font-weight: 600; }
-  .on span { color: var(--calm-fg-muted); }
-  .on .off { color: var(--calm-warn-text); }
   .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .screen > :global(*) { flex: 1; min-height: 0; }
   .steps { flex: 1; min-height: 0; overflow-y: auto; padding: 0.7rem 0.8rem; font-family: ui-monospace, monospace; font-size: 0.78rem; line-height: 1.5; }

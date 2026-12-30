@@ -90,6 +90,7 @@
   let busy = $state(false);
   let error = $state('');
   let trust = $state(''); // the folder whose settings the person has to allow first
+  let anyway = $state(false); // only memory is missing, and the person may start it all the same
 
   // Who is quicker than the page: what is sent before the accounts and the project are known
   // goes out as soon as they are.
@@ -101,11 +102,12 @@
     untrack(start); // without an account it does nothing, and the form asks for one
   });
 
-  async function start() {
+  async function start(all = {}) {
     if (!ready && looks && says.trim()) waits = true;
     if (!ready || busy || writes) return;
     busy = true;
     error = trust = '';
+    anyway = false;
     const spoke = !!ear;
     quiet();
     try {
@@ -113,12 +115,13 @@
       if (project.create) project = await make(used); // a second try goes on in it
       const team = free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
-      await startLead({ name, team, goal: says.trim(), project, program, model, account });
+      await startLead({ name, team, goal: says.trim(), project, program, model, account, anyway: all.anyway });
       if (spoke) aloud.start(name, [], `the lead of ${team}`); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);
       trust = e?.trust || '';
+      anyway = !!e?.anyway;
     } finally {
       busy = false;
     }
@@ -218,7 +221,7 @@
     {/if}
 
     {#if error}
-      <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}</p>
+      <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}{#if anyway} <button class="link" type="button" onclick={() => start({ anyway: true })} disabled={busy}>Start it anyway</button>{/if}</p>
     {/if}
     <div class="foot">
       <button class="go" type="button" onclick={start} disabled={!ready || busy || writes}>{busy || waits ? 'Your lead is starting…' : 'Send'}</button>

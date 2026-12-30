@@ -26,11 +26,11 @@ test.beforeEach(async ({ page }) => {
   });
   api.itself = { program: 'Claude Code', model: 'claude-sonnet-5-6', account: 'my plan', used: 34.4, reset: new Date(Date.now() + 3 * 86_400_000).toISOString() };
   api.itselfOptions = [
-    { program: 'claude-code', model: 'claude-opus-5-6', name: 'claude-opus-5-6', runs: 'Claude Code', from: 'Claude subscription' },
+    { program: 'claude-code', model: 'claude-opus-5-6', name: 'claude-opus-5-6', runs: 'Claude Code', from: 'Claude subscription', untried: true },
     { program: 'claude-code', model: 'claude-sonnet-5-6', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'Claude subscription', usual: true, chosen: true },
-    { program: 'claude-code', model: 'claude-haiku-4-5', name: 'claude-haiku-4-5', runs: 'Claude Code', from: 'Claude subscription' },
-    { model: 'openrouter/moonshotai/kimi-k2.6', name: 'Kimi K2.6', from: 'OpenRouter', about_usd: 0.0074 },
-    { model: 'openrouter/z-ai/glm-5.2', name: 'GLM-5.2', from: 'OpenRouter', about_usd: 0.0132 },
+    { program: 'claude-code', model: 'claude-haiku-4-5', name: 'claude-haiku-4-5', runs: 'Claude Code', from: 'Claude subscription', untried: true },
+    { model: 'openrouter/moonshotai/kimi-k2.6', name: 'Kimi K2.6', from: 'OpenRouter', about_usd: 0.0074, untried: true },
+    { model: 'openrouter/z-ai/glm-5.2', name: 'GLM-5.2', from: 'OpenRouter', about_usd: 0.0132, untried: true },
   ];
   api.sessions = [agent('lead', { team: 'shop', role: 'orchestrator' }), agent('tester', { team: 'shop' })];
 });
@@ -82,6 +82,7 @@ test('a click shows its screen, and what a person types there goes to it as thei
   await card(page).click();
   await expect(work(page)).toContainText('I am Agenity, Agenity-1');
   await expect(work(page)).toContainText('Claude Code · claude-sonnet-5-6 · on my plan');
+  await expect(work(page)).not.toContainText('not tried');
   await expect.poll(() => panes(page), 'the others keep their panes').toEqual(['Agenity', 'lead', 'tester']);
   await expect(page.getByTestId('itself-details')).toContainText(/34% used, fresh again \w+/);
   await page.screenshot({ path: info.outputPath('itself-terminal.png') });
@@ -138,7 +139,10 @@ test('the model is chosen from what is connected, and says what an answer costs'
   await expect(question(page).getByRole('group', { name: 'On your Claude subscription, with Claude Code' }).getByRole('radio')).toHaveCount(3);
   const perUse = question(page).getByRole('group', { name: 'Models that cost per use' });
   await expect(perUse.getByRole('radio')).toHaveCount(2);
-  await expect(perUse).toContainText('OpenRouter · about $0.007 an answer');
+  await expect(perUse).toContainText('OpenRouter · about $0.007 an answer · not tried yet for this');
+  await expect(question(page).getByRole('radio', { name: 'claude-opus-5-6 not tried yet for this' })).toBeEnabled();
+  await expect(question(page).getByRole('radio', { name: 'claude-sonnet-5-6 the usual one', exact: true })).toHaveCount(1);
+  await expect(question(page)).toContainText('“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.');
   await expect(question(page).getByRole('radio', { name: /sonnet/ })).toBeChecked();
   await expect(question(page)).toContainText('The choice counts from your next message on.');
   await expect(question(page)).not.toContainText(/API key/i);
@@ -151,7 +155,7 @@ test('the model is chosen from what is connected, and says what an answer costs'
 
   await work(page).getByRole('button', { name: 'Change the model' }).click();
   api.itselfNo = 'Agenity cannot answer on this model now. Choose another one.';
-  await question(page).getByRole('radio', { name: 'claude-opus-5-6' }).check();
+  await question(page).getByRole('radio', { name: /opus-5-6/ }).check();
   await question(page).getByRole('button', { name: 'Use this model' }).click();
   await expect(question(page).getByRole('alert')).toHaveText(api.itselfNo);
   api.itselfNo = '';
@@ -160,7 +164,37 @@ test('the model is chosen from what is connected, and says what an answer costs'
   await expect(page.getByText('Agenity answers on claude-opus-5-6 from your next message on.')).toBeVisible();
   expect(api.itselfChosen.at(-1)).toEqual({ program: 'claude-code', model: 'claude-opus-5-6' });
   await expect(card(page)).toContainText('Claude Code · claude-opus-5-6 · on my plan');
-  await expect(work(page)).toContainText('Claude Code · claude-opus-5-6 · on my plan');
+  await expect(work(page)).toContainText('Claude Code · claude-opus-5-6 · on my plan · not tried yet for this');
+  await expect(page.getByTestId('itself-details')).toContainText('not tried yet for this');
+});
+
+test('from Claude to GPT and to Kimi: each subscription brings its program', async ({ page }, info) => {
+  api.itselfOptions.splice(3, 0,
+    { program: 'codex', model: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', runs: 'Codex', from: 'ChatGPT subscription', account: 'bob@example.org', untried: true },
+    { program: 'opencode', model: 'glm-plan/glm-5.4', name: 'GLM-5.4', runs: 'OpenCode', from: 'GLM Coding Plan', untried: true },
+    { program: 'opencode', model: 'kimi-plan/k3.1-pro', name: 'Kimi K3.1 Pro', runs: 'OpenCode', from: 'Kimi Code', account: 'my Kimi', untried: true });
+  await open(page);
+  await card(page).click();
+  const to = async (group: string, name: string) => {
+    await work(page).getByRole('button', { name: 'Change the model' }).click();
+    await question(page).getByRole('group', { name: group }).getByRole('radio', { name }).check();
+    if (name === 'GPT-6.3 Astra') await page.screenshot({ path: info.outputPath('itself-programs.png') });
+    await question(page).getByRole('button', { name: 'Use this model' }).click();
+    await expect(page.getByText(`Agenity answers on ${name} from your next message on.`)).toBeVisible();
+  };
+  await to('On your ChatGPT subscription, with Codex', 'GPT-6.3 Astra');
+  await expect(card(page)).toContainText('Codex · GPT-6.3 Astra · on bob@example.org');
+  await to('On your Kimi Code, with OpenCode', 'Kimi K3.1 Pro');
+  await expect(work(page)).toContainText('OpenCode · Kimi K3.1 Pro · on my Kimi · not tried yet for this');
+  await page.screenshot({ path: info.outputPath('itself-on-kimi.png') });
+  expect(api.itselfChosen).toEqual([{ program: 'codex', model: 'gpt-6.3-astra' }, { program: 'opencode', model: 'kimi-plan/k3.1-pro' }]);
+  await work(page).getByRole('button', { name: 'Change the model' }).click();
+  await expect(question(page).getByRole('radio')).toHaveCount(8);
+  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = (await question(page).boundingBox())!;
+  expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
+  await page.screenshot({ path: info.outputPath('itself-programs-phone.png') });
 });
 
 test('on a model that costs per use there is no program: what it does stands there as text', async ({ page }, info) => {

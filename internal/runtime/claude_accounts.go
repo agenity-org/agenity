@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	limits "github.com/agenity-org/agenity/internal/quota"
@@ -49,7 +51,7 @@ const (
 	accountsFolder = "claude-accounts"
 	signInFileName = ".credentials.json"
 	// signInAt is where an agent in a container has the folder of its account.
-	signInAt = "/run/claude-login"
+	signInAt = places.SignInAt
 
 	// signInFolderEnv names the folder of the sign-in, when it is not that of the settings.
 	// It stands in no page of Anthropic, so claudeApart tries it.
@@ -70,6 +72,8 @@ type ClaudeAccount struct {
 	Email string    `json:"email,omitempty"` // of the sign-in in the last window
 	Plan  string    `json:"plan,omitempty"`
 	Ended bool      `json:"ended,omitempty"` // it needs a sign-in
+	// Barred: Claude does not let Agenity use it, see shiftBook.
+	Barred bool `json:"barred,omitempty"`
 }
 
 // claudeAccounts is what the daemon knows about them. The zero value is ready to use.
@@ -247,6 +251,9 @@ func (r *Runtime) signedInAccounts() (all []ClaudeAccount) {
 func (r *Runtime) ClaudeAccounts() []ClaudeAccount {
 	all := append([]ClaudeAccount{}, r.earlierAccounts()...)
 	refused := r.refusedAccounts()
+	r.mu.Lock()
+	barred := maps.Clone(r.shifts.Barred)
+	r.mu.Unlock()
 	for _, a := range r.signedInAccounts() {
 		if signerOf(a.ID) != claudeSigns {
 			continue
@@ -257,13 +264,14 @@ func (r *Runtime) ClaudeAccounts() []ClaudeAccount {
 	}
 	for i, a := range all {
 		all[i].Label = cmp.Or(a.Name, a.Email, "Claude account")
+		all[i].Barred = !barred[a.ID].IsZero()
 	}
 	if r.ownMachine() {
 		is, known := r.lastState(hostAccount)
 		_, stamp := r.signInFileOf(hostAccount)
 		if is.signedIn || stamp != "" || len(r.agentsOn(hostAccount)) > 0 {
 			all = append(all, ClaudeAccount{ID: hostAccount, Label: "This computer", Email: is.email, Plan: is.plan,
-				Ended: known && !is.signedIn || slices.Contains(refused, hostAccount)})
+				Ended: known && !is.signedIn || slices.Contains(refused, hostAccount), Barred: !barred[hostAccount].IsZero()})
 		}
 	}
 	return all
@@ -580,6 +588,9 @@ func (r *Runtime) FollowClaudeAccounts(ctx context.Context) {
 			was, known := r.lastState(id)
 			if is := r.signInOf(id, false); known && is.signedIn && is.stamp != was.stamp {
 				r.signedIn(id, false)
+				if !was.signedIn || is.email != was.email || is.plan != was.plan { // else its program has only renewed it
+					r.isGoodAgain(id)
+				}
 			}
 		}
 		select {
@@ -663,11 +674,14 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		case s.id == near && free(s):
 			return 0
 		case free(s) && (leaves == "" || s.id != leaves):
+			if spec.itself && s.barred { // a person waits for it, and it was refused there
+				return 2
+			}
 			return 1
 		case s.use != ForItself:
-			return 2
+			return 3
 		}
-		return 3
+		return 4
 	}
 	slices.SortStableFunc(rooms, func(a, b room) int { return cmp.Compare(part(a), part(b)) })
 	if !byPerson {

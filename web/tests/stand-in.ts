@@ -44,6 +44,7 @@ export async function standIn() {
     accountInUse: '', // why the daemon does not remove a Claude account
     messages: [] as any[], // of the team, in the Team room, and with one agent in the Chat
     seen: {} as Record<string, string>, // until when the person has read, by agent
+    talks: 0, // the number of the last conversation aloud, on whatever device
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
     voices: [] as any[], // bodies of the calls that choose a voice
     voiceWaits: '', // why the chosen one cannot begin yet
@@ -63,6 +64,7 @@ export async function standIn() {
     isNew: false,
     chosen: { places: ['here'] as string[], git_account: '', finished: false },
     builtin: true, // it has a Git server of its own
+    builtinTrouble: undefined as string | undefined, // why that one does not run
     gitServers: [] as any[], // that it knows, without an account
     signInAs: 'ada', // who signs in at one of them, '' when that does not work there
     signInNo: '', // why nobody can begin to
@@ -87,6 +89,9 @@ export async function standIn() {
     itselfSteps: [] as any[], // what it did on one that is paid by use
     itselfChosen: [] as any[], // bodies of the calls that choose one
     itselfNo: '', // why it cannot answer on the chosen one
+    onto: {} as Record<string, any>, // what an agent can go on with, by its name; else only what it runs on
+    continued: [] as any[], // [name, body] of the calls that choose something there
+    continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -99,6 +104,8 @@ export async function standIn() {
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
+    noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
+    memoryLow: '', // what a person reads while the memory is nearly used up
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
@@ -110,7 +117,7 @@ export async function standIn() {
       Object.assign(login, { over: true, signed_in: signedIn });
       if (!signedIn) return;
       const before = s.claude.find((a) => a.id === login.account);
-      if (before) delete before.ended;
+      if (before) { delete before.ended; delete before.barred; }
       else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
     },
     /** Keeps files whose name contains `text` back until the returned function is called. */
@@ -145,13 +152,13 @@ export async function standIn() {
       ...s.installed.map((p) => ({ id: 'installation:' + p.account, name: p.name, label: 'The key of this installation', installation: true })),
     ];
     const accounts = [
-      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true }] : []),
+      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true, trouble: s.builtinTrouble }] : []),
       ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended })),
     ];
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, about: (s.chosen as any).about ?? '', ...s.place, missing,
+      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
@@ -206,12 +213,14 @@ export async function standIn() {
       if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
+      if (s.noMemory && !(body.anyway && s.noMemory.anyway)) return json(s.noMemory, 409);
       if (body.goal) s.earlier.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
       s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : { team: body.team || 'default', roles: body.roles }));
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
     if (path === '/api/v1/speech/say' && s.says) return s.says(body.text, res);
+    if (path === '/api/v1/speech/begin') return json({ since: ++s.talks });
     if (path === '/api/v1/speech') return json({ listen: s.voice.listen, speak: s.voice.speak });
     if (path === '/api/v1/voice/connect') {
       const place = s.voice.voices.find((v: any) => v.id === body.voice).at.find((p: any) => p.place === body.place);
@@ -246,6 +255,13 @@ export async function standIn() {
       const answer = file ? (query.get('whole') ? found.whole : found.files)?.[file] : found.list;
       return answer ? json(answer) : json({ error: 'no such file' }, 404);
     }
+    const [, goesOn] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/continue$/) ?? [];
+    if (goesOn) {
+      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'ann@example.org', now: true };
+      if (method !== 'POST') return json(s.onto[goesOn] ?? { now: runs, options: [runs] });
+      s.continued.push([goesOn, body]);
+      return s.continueNo ? json({ error: s.continueNo }, 422) : json({ ok: true, name: goesOn });
+    }
     const [, from] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/files$/) ?? [];
     if (from) {
       const saved = s.changes[decodeURIComponent(from)]?.saved?.[query.get('file') ?? 'all'];
@@ -268,11 +284,12 @@ export async function standIn() {
       if (s.itselfNo) return json({ error: s.itselfNo }, 422);
       const now = s.itselfOptions.find((o) => o.program === body.program && o.model === body.model);
       s.itselfOptions = s.itselfOptions.map((o) => ({ ...o, chosen: o === now || undefined }));
-      s.itself = now.program ? { program: now.runs, model: now.model, account: 'my plan' } : { paid: true, model: now.name, account: now.from };
+      s.itself = { untried: now.untried, ...(now.program ? { program: now.runs, model: now.name, account: now.account ?? 'my plan' } : { paid: true, model: now.name, account: now.from }) };
       return json({ itself: seen() });
     }
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }
     if (call) {
+      if (s.noMemory && call !== 'restart' && !(query.get('anyway') === 'true' && s.noMemory.anyway)) return json(s.noMemory, 409);
       if (s.startTakes) now({ live: false, coming_back: { state: 'starting' } });
       await later(s.startTakes);
       now({ id: `${one}-${++runs}`, live: true, created_at: new Date().toISOString() });
@@ -323,7 +340,7 @@ export async function standIn() {
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
-      return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
+      return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
@@ -333,7 +350,7 @@ export async function standIn() {
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/chats') {
-      return json({ chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
+      return json({ talks: s.talks, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
         return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });
@@ -359,7 +376,7 @@ export async function standIn() {
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions, ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': s.economy,
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

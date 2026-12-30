@@ -1,9 +1,12 @@
 package runtime
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,11 +95,170 @@ func TestAnAgentHearsNothingBeforeItHasItsTools(t *testing.T) {
 
 // While the lead changes, the person hears neither the one before it nor the next one this way.
 func TestOnlyTheLeadEndsATurnWithAnAnswer(t *testing.T) {
-	before, next := &desired{id: "before", owes: true, led: "next"}, &desired{id: "next", owes: true, took: &took{From: "before"}}
+	before, next := &desired{id: "before", wish: wish{Owes: true}, led: "next"}, &desired{id: "next", wish: wish{Owes: true}, took: &took{From: "before"}}
 	r := &Runtime{desired: map[string]*desired{"before": before, "next": next}}
 	for _, d := range []*desired{before, next} {
-		if r.EndsTurn(Caller{ID: d.id}, "done") || !d.owes {
+		if r.EndsTurn(Caller{ID: d.id}, "done") || !d.wish.Owes {
 			t.Errorf("%s has told the person something, or does not owe it any more", d.id)
+		}
+	}
+}
+
+// An agent says "I begin", works, and writes the end only on its own screen. Its program says that
+// the turn is over and when the agent worked last, so the person reads the end, and reads it once.
+func TestThePersonReadsTheEndOfWhatWasBegun(t *testing.T) {
+	type step struct {
+		does string // "person", "helper", "other": it reads a message of them; "tells", "works", "ends"; "still": the helper has finished
+		text string
+	}
+	for _, c := range []struct {
+		what  string
+		steps []step
+		reads []string
+	}{
+		{"begun, and the end only on its screen", []step{{"person", ""}, {"tells", "I begin."}, {"works", ""}, {"ends", "It is there."}}, []string{"I begin.", "It is there."}},
+		{"nothing told at all", []step{{"person", ""}, {"ends", "It is nine."}}, []string{"It is nine."}},
+		{"told by itself", []step{{"person", ""}, {"tells", "I begin."}, {"works", ""}, {"tells", "It is there."}, {"ends", "I have told them."}}, []string{"I begin.", "It is there."}},
+		{"told, and written once more", []step{{"person", ""}, {"tells", "Yes. It is there."}, {"works", ""}, {"ends", "It is there."}}, []string{"Yes. It is there."}},
+		{"no last words", []step{{"person", ""}, {"tells", "I begin."}, {"works", ""}, {"ends", " "}}, []string{"I begin."}},
+		{"a question is a question", []step{{"person", ""}, {"tells", "Red or blue?"}, {"works", ""}, {"ends", "I wait."}}, []string{"Red or blue?"}},
+		{"and the answer to it is the next step", []step{{"person", ""}, {"tells", "Red or blue?"}, {"works", ""}, {"ends", "I wait."}, {"person", ""}, {"tells", "Blue."}, {"works", ""}, {"ends", "It is blue."}}, []string{"Red or blue?", "Blue.", "It is blue."}},
+		{"what Agenity still wants of it is not for the person", []step{{"person", ""}, {"tells", "I begin."}, {"works", ""}, {"ends", "It is there."}, {"works", ""}, {"ends", "Now it has a ticket."}}, []string{"I begin.", "It is there."}},
+		{"a step for another agent", []step{{"other", ""}, {"works", ""}, {"ends", "Done for you."}}, nil},
+		{"also after one for the person", []step{{"person", ""}, {"tells", "I begin."}, {"works", ""}, {"ends", "It is there."}, {"other", ""}, {"works", ""}, {"ends", "Done for you."}}, []string{"I begin.", "It is there."}},
+		{"the report of one that it has started", []step{{"person", ""}, {"tells", "Another one does it."}, {"works", ""}, {"tells", "It works on it."}, {"ends", ""}, {"helper", ""}, {"works", ""}, {"ends", "It is there."}}, []string{"Another one does it.", "It works on it.", "It is there."}},
+		{"what that one says when all is done", []step{{"person", ""}, {"tells", "Another one does it."}, {"still", ""}, {"works", ""}, {"ends", "It is there."}, {"helper", ""}, {"works", ""}, {"ends", "Good."}}, []string{"Another one does it.", "It is there."}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			r, dir, _ := methodHouse(t)
+			joins(t, r, "helper", "worker", dir, "mine")
+			joins(t, r, "other", "worker", dir, "")
+			r.mu.Lock()
+			r.activity["id-helper"] = &sessionActivity{created: time.Now()} // it has just begun
+			r.mu.Unlock()
+			for _, s := range c.steps {
+				time.Sleep(2 * time.Millisecond)
+				switch s.does {
+				case "person":
+					r.HeardPerson(the("mine"))
+				case "helper", "other":
+					r.Heard(the("mine"), s.does)
+				case "still":
+					r.mu.Lock()
+					r.activity["id-helper"] = &sessionActivity{created: time.Now(), total: 9, last: time.Now().Add(-time.Minute)}
+					r.mu.Unlock()
+				case "tells":
+					r.HumanInbox("mine", s.text)
+				case "works":
+					r.Worked(the("mine"), 0)
+				case "ends":
+					r.EndsTurn(the("mine"), s.text)
+				}
+			}
+			var reads []string
+			for _, e := range r.humanInbox {
+				reads = append(reads, e.Body)
+			}
+			if !slices.Equal(reads, c.reads) {
+				t.Errorf("they read %q, and not %q", reads, c.reads)
+			}
+		})
+	}
+}
+
+// A program that does not say when its agent worked is asked as before: it answers what it was asked.
+func TestWithoutAWordOfItsWorkOnlyAnAnswerIsOwed(t *testing.T) {
+	r, _, _ := methodHouse(t)
+	r.HeardPerson(the("mine"))
+	r.HumanInbox("mine", "It is there.")
+	if r.EndsTurn(the("mine"), "I have told them.") {
+		t.Error("the person reads what was only for its own screen")
+	}
+}
+
+// An agent on another computer goes on while Agenity starts again, and the person still reads the end.
+func TestTheWishOfThePersonIsSaved(t *testing.T) {
+	r, _, _ := methodHouse(t)
+	r.HeardPerson(the("mine"))
+	r.HumanInbox("mine", "I begin.")
+	r.mu.Lock()
+	row, err := r.rowLocked(r.desired["mine"])
+	r.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := desiredOf(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.desired["mine"] = again
+	r.mu.Unlock()
+	r.Worked(the("mine"), 0)
+	if !r.EndsTurn(the("mine"), "It is there.") {
+		t.Errorf("they do not read it: %+v", again.wish)
+	}
+}
+
+// What the plugin of OpenCode hands over at the end of a turn, and what it does with the answer.
+func TestThePluginOfOpenCodeHandsOverItsLastWords(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("there is no node to run it with")
+	}
+	plugin := filepath.Join(t.TempDir(), "index.mjs")
+	write(t, plugin, openCodePlugin)
+	said := func(ago time.Duration, parts ...any) map[string]any {
+		return map[string]any{"type": "assistant", "content": parts, "time": map[string]any{"created": time.Now().Add(-ago).UnixMilli()}}
+	}
+	text, tool := func(s string) any { return map[string]any{"type": "text", "text": s} }, func(s string) any { return map[string]any{"type": "tool", "name": s} }
+	asked := map[string]any{"type": "user", "text": "make a page", "time": map[string]any{"created": 1}}
+	tells, all := tool("agenity_agenity_send_to_session"), []any{asked, said(90*time.Second, tool("write")), said(60*time.Second, tool("agenity_agenity_send_to_session")), said(0, text("It is"), text("there."))}
+	fine := map[string]any{}
+	for _, c := range []struct {
+		what   string
+		in     map[string]any
+		text   string
+		worked float64 // so many seconds ago, 0: it has not worked
+		hears  string
+	}{
+		{"it has worked, told and written", map[string]any{"all": all, "answer": fine}, "It is\nthere.", 90, ""},
+		{"it works beside what it tells", map[string]any{"all": []any{asked, said(30*time.Second, tells, tool("bash")), said(0, text("Done."))}, "answer": fine}, "Done.", 30, ""},
+		{"it only answers", map[string]any{"all": []any{asked, said(0, text("It is nine."))}, "answer": fine}, "It is nine.", 0, ""},
+		{"something is missing", map[string]any{"all": all, "answer": map[string]any{"decision": "block", "reason": "No ticket."}}, "It is\nthere.", 90, "No ticket."},
+		{"a server runs in the background", map[string]any{"all": all, "answer": fine, "background": []any{map[string]any{"kind": "shell", "sessionID": "s1"}}}, "It is\nthere.", 90, ""},
+		{"nobody is there", map[string]any{"all": all}, "It is\nthere.", 90, ""},
+		{"a part of it works in the background", map[string]any{"all": all, "answer": fine, "background": []any{map[string]any{"kind": "subagent", "sessionID": "s1"}}}, "", 0, ""},
+		{"it is such a part", map[string]any{"all": all, "answer": fine, "session": map[string]any{"parentID": "s0"}}, "", 0, ""},
+	} {
+		in, err := json.Marshal(c.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), node, "testdata/opencode_plugin.mjs", plugin)
+		cmd.Stdin, cmd.Env = bytes.NewReader(in), append(os.Environ(), "CHEPHERD_TOKEN=its-own")
+		out, err := cmd.Output()
+		var did struct {
+			URL, Agent, Sign, Name, Hears string
+			Input                         struct {
+				Text   string
+				Worked float64
+			}
+		}
+		if err != nil || json.Unmarshal(out, &did) != nil {
+			t.Fatalf("%s: %v, %s", c.what, err, out)
+		}
+		if c.text == "" {
+			if did.Name != "" {
+				t.Errorf("%s, and it says %s", c.what, out)
+			}
+			continue
+		}
+		if did.URL != "http://agenity/mcp" || did.Agent != "ada" || did.Sign != "Bearer its-own" || did.Name != "agenity.said" {
+			t.Errorf("%s: it calls %s", c.what, out)
+		}
+		if did.Input.Text != c.text || did.Input.Worked < c.worked || did.Input.Worked > c.worked+20 || did.Hears != c.hears {
+			t.Errorf("%s: %s", c.what, out)
 		}
 	}
 }

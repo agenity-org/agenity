@@ -56,6 +56,7 @@ type setupGit struct {
 	Address string `json:"address,omitempty"`
 	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server, or did
 	Ended   bool   `json:"ended,omitempty"`   // the account needs a new sign-in
+	Trouble string `json:"trouble,omitempty"` // why the server does not run, which only the built-in one says
 }
 
 type setupPlace struct {
@@ -77,6 +78,7 @@ type setupView struct {
 	Installation  string   `json:"installation"` // what the installation says about itself to every agent
 	Tools         []string `json:"tools"`        // its tool servers, beside ours
 	Together      int      `json:"together"`     // helpers of one lead at the same time
+	AskFirst      bool     `json:"ask_first"`    // a lead waits for a yes before bigger work
 	Missing       []string `json:"missing"`      // the steps without which no lead can begin
 	Subscriptions struct {
 		Done     bool          `json:"done"`
@@ -101,7 +103,7 @@ type setupView struct {
 func (s *Server) setupNow() (v setupView, err error) {
 	chosen, choices := s.rt.Setup(), s.rt.Choices()
 	can := choices.ForAgents()
-	v.Finished, v.Missing, v.Together, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.About
+	v.Finished, v.Missing, v.Together, v.AskFirst, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.AskFirst, chosen.About
 	v.Installation, v.Tools = s.rt.EnvironmentOf()
 
 	v.Subscriptions.Accounts = []setupModels{}
@@ -128,16 +130,17 @@ func (s *Server) setupNow() (v setupView, err error) {
 	v.Git.Accounts, v.Git.Servers = []setupGit{}, []setupGit{}
 	builtin := reachesEmbeddedGiteaFn(s.rt)
 	if builtin {
-		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{true}, string(runtime.GitProviderEmbedded), string(runtime.GitProviderEmbedded), "The built-in Git server", "", "", false, false})
+		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought: brought{true}, ID: string(runtime.GitProviderEmbedded), Kind: string(runtime.GitProviderEmbedded),
+			Name: "The built-in Git server", Trouble: runtime.BuiltInGitTrouble(s.rt.StateDir(), s.rt.BuiltInGit())})
 	}
 	for _, p := range accounts {
 		if p.Token != "" && p.Kind != runtime.GitProviderEmbedded {
-			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended})
+			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended, ""})
 		}
 	}
 	for _, g := range register.Current().Git {
 		if g.KeyFile == "" {
-			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false})
+			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, ""})
 		}
 	}
 	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin)
@@ -181,6 +184,7 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		GitAccount *string   `json:"git_account"`
 		Finished   *bool     `json:"finished"`
 		Together   *int      `json:"together"`
+		AskFirst   *bool     `json:"ask_first"`
 		About      *string   `json:"about"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -188,6 +192,9 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished, req.Together, req.About)
+	if err == nil && req.AskFirst != nil {
+		err = s.rt.AskFirst(*req.AskFirst)
+	}
 	if refusal := runtime.SetupRefusal(""); errors.As(err, &refusal) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Error()})
 		return

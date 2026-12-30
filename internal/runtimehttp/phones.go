@@ -134,6 +134,7 @@ func (s *Server) ForPhones() http.Handler {
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
+	mux.HandleFunc("POST /api/v1/speech/begin", s.speechBegins)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "A phone cannot ask for this."})
 	})

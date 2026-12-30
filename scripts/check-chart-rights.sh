@@ -49,6 +49,43 @@ for wrong in elsewhere.kubernetes.image.tag=latest 'elsewhere.kubernetes.images=
 	fi
 done
 
+# The volume with the sign-ins comes only when somebody asks for it. It is no right in the
+# cluster, Agenity and the Pods see the same one, and where one node only can have it the Pods go there.
+shared() { on --set elsewhere.kubernetes.signIns.enabled=true --set elsewhere.kubernetes.signIns.volume=shared "$@"; }
+if on | grep -qE 'sign-ins|SIGN_INS|account-claims|persistentvolumeclaims'; then
+	echo "FAIL: the sign-ins lie on a volume of their own, and nobody asked for it"
+	exit 1
+fi
+if [ "$(shared | grep -cE '^kind: PersistentVolumeClaim$|^    - ReadWriteMany$|mountPath: /home/chepherd/.local/state/chepherd-v05/claude-accounts$|claimName: chepherd-sign-ins$|- --sign-ins=chepherd-sign-ins$|name: AGENITY_PODS_SIGN_INS$')" != 6 ]; then
+	echo "FAIL: Agenity and the Pods of agents do not get the same volume with the sign-ins"
+	exit 1
+fi
+if shared | grep -q -- --beside= || ! shared --set elsewhere.kubernetes.signIns.accessMode=ReadWriteOnce | grep -q -- '--beside=app.kubernetes.io/name=chepherd,app.kubernetes.io/instance=chepherd$'; then
+	echo "FAIL: the Pods do not go where the volume with the sign-ins can be"
+	exit 1
+fi
+if shared --set elsewhere.kubernetes.signIns.existingClaim=mine | grep -q '^kind: PersistentVolumeClaim$' || shared --set elsewhere.kubernetes.namespace=other | grep -q '^kind: '; then
+	echo "FAIL: the chart takes a volume that the Pods of agents cannot have, or makes one beside that of the installation"
+	exit 1
+fi
+
+# With a disk for each account the program may make one, never take one away, and a rule of its own
+# holds it to one form. Agenity gets no disk of these.
+each() { on --set elsewhere.kubernetes.signIns.enabled=true "$@"; }
+if [ "$(each | grep -A1 'resources: \["persistentvolumeclaims"\]$' | sed -n 's/^    verbs: //p')" != '["create", "get", "list"]' ]; then
+	echo "FAIL: the program that creates Pods does not have the three rights for the disks of accounts"
+	exit 1
+fi
+if [ "$(each | grep -cE '^kind: ValidatingAdmissionPolicy(Binding)?$')" != 4 ] || [ "$(each | grep -A1 'name: AGENITY_PODS_SIGN_INS$' | grep -c 'value: account$')" != 1 ] ||
+	[ "$(each | grep -c -- '- --account-claims$')" != 1 ] || each | grep -qE 'mountPath: .*/claude-accounts$|^kind: PersistentVolumeClaim$|- --sign-ins='; then
+	echo "FAIL: a disk for each account comes without its rule, or together with the one for all"
+	exit 1
+fi
+if each --set elsewhere.kubernetes.signIns.volume=both | grep -q '^kind: '; then
+	echo "FAIL: the chart takes a way for the sign-ins that nobody knows"
+	exit 1
+fi
+
 # Agenity writes on the disk that it is given, and not beside it.
 if [ "$(helm template chepherd deploy/chart | grep -oE '(--state-dir=|mountPath: )/home/chepherd/[^ ]+$' | grep -o '/.*' | sort | uniq -c | tr -s ' ' | cut -d' ' -f2)" != 2 ]; then
 	echo "FAIL: the data of Agenity does not lie on the disk of the chart"

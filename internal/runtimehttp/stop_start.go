@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 
@@ -14,6 +15,7 @@ import (
 //	POST /api/v1/sessions/{name}/start        it goes on with its conversation
 //	POST /api/v1/sessions/{name}/start-fresh  it begins a new one, whether it runs or not
 //
+// A start that is refused for want of memory says with "anyway" whether ?anyway=true would do it.
 // It reports whether the call was one of them.
 func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub string) bool {
 	if s.rt == nil || r.Method != http.MethodPost {
@@ -24,10 +26,8 @@ func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub s
 	switch sub {
 	case "stop":
 		err = s.rt.StopAndKeep("operator", name)
-	case "start":
-		info, err = s.rt.Start(name)
-	case "start-fresh":
-		info, err = s.rt.StartFresh(name)
+	case "start", "start-fresh":
+		info, err = s.rt.StartNow(name, sub == "start", r.URL.Query().Get("anyway") == "true")
 	default:
 		return false
 	}
@@ -44,10 +44,19 @@ func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub s
 
 // refuse answers with the reason, in words that the page can show as they are.
 func refuse(w http.ResponseWriter, err error) {
-	writeJSON(w, busyOr400(err), map[string]any{"error": plain(err)})
+	says := map[string]any{"error": plain(err)}
+	if no := (*runtime.NoMemory)(nil); errors.As(err, &no) {
+		says["anyway"] = no.Anyway
+	}
+	writeJSON(w, busyOr400(err), says)
 }
 
 var programsWords = regexp.MustCompile(`\bruntime\.[A-Z][A-Za-z]*: (?:agent secrets: )?`)
 
-// plain is the text of an error without the names of our functions in it.
-func plain(err error) string { return programsWords.ReplaceAllString(err.Error(), "") }
+// plain is the text of an error for a person, without the names of our functions in it.
+func plain(err error) string {
+	if no := (*runtime.NoMemory)(nil); errors.As(err, &no) {
+		return no.ForPerson()
+	}
+	return programsWords.ReplaceAllString(err.Error(), "")
+}

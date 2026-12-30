@@ -75,6 +75,27 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
+  git-server:
+    # The tests of the job above have no containers. This has: podman without root, as a person
+    # has it who starts Agenity with scripts/start.sh.
+    name: built-in Git server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Take the work of Agenity 0.35.2 to the version of today, and back
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/runtime/embedded_gitea.go internal/runtime/gitea_program.go scripts/git-server-move.sh; then
+            echo "Not run: this pull request does not change the built-in Git server." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/git-server-move.sh
+
   relay:
     runs-on: ubuntu-latest
     defaults:
@@ -92,7 +113,12 @@ jobs:
 
   web:
     # The dashboard was built only by the images workflow, after a merge.
+    name: web (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # each part says all that is red in it
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
     defaults:
       run:
         working-directory: web
@@ -121,4 +147,4 @@ jobs:
       # The page and the wizard in a real browser, against a stand-in for the
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:page
+      - run: npm run test:page -- --shard=${{ matrix.part }}

@@ -179,6 +179,9 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// the agent's PTY, otherwise agenity.get_task races with the
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
+	if msg.From != "" && msg.From != "daemon" {
+		d.rt.getsMessage(info.ID, msg.From, task.ID)
+	}
 	// The name can belong to the next lead by now. What was stored before that step it hears
 	// of from TakeOver, and what was stored after it comes to it here.
 	if now, is := d.rt.GetByContextID(msg.ContextID); now != nil && is != nil {
@@ -282,7 +285,9 @@ func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }
 	// explores/reasons with its builtins instead of calling the MCP get_task.
 	// Append an explicit, inline directive so the model calls get_task FIRST.
 	// claude-code keeps the exact bare marker (it follows the briefing already).
-	if agentSlug != "" && !register.IsClaude(agentSlug) {
+	if agentSlug != "" && !register.IsClaude(agentSlug) && from == "daemon" { // nobody has that name
+		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read what Agenity tells you, then do what it says. Do this now as your first tool call; do not read files, list directories, or plan first. Nobody waits for an answer.", taskID)
+	} else if agentSlug != "" && !register.IsClaude(agentSlug) {
 		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read this message, then reply by calling agenity.send_to_session to \"%s\". Do this now as your first tool call; do not read files, list directories, or plan first.", taskID, from)
 	}
 	if _, err := sess.Inject([]byte(markerForPTY)); err != nil {
@@ -435,6 +440,36 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		UpdatedAt:  now,
 	}
 	_ = d.taskStore.Save(ctx, rec)
+}
+
+// Talked are the newest messages to and from agents, the oldest first; see WorkHooks.
+func (d *A2ADeliverer) Talked() (all []SentMessage) {
+	if d.taskStore == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := d.taskStore.List(ctx, persistence.TaskListOpts{RunnerSID: d.runnerSID, Newest: true, Limit: mostRead})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[a2a] the messages of the agents cannot be read: %v\n", err)
+	}
+	for _, row := range slices.Backward(rows) {
+		var msg a2a.Message
+		if json.Unmarshal(row.InputBlob, &msg) != nil {
+			continue
+		}
+		text, _ := a2a.ExtractText(msg)
+		all = append(all, SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt,
+			Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)})
+	}
+	return all
+}
+
+// TellToGoOn gives an agent a message of Agenity itself; see WorkHooks. It stands in no Talk, as
+// if it carried a line that is there already: the person reads one line of their own.
+func (d *A2ADeliverer) TellToGoOn(name, text string) error {
+	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: "goes-on", Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	return err
 }
 
 // SentSince finds what an agent got since a time, the oldest first; see Runtime.OnSent.

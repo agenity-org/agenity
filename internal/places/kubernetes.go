@@ -32,7 +32,24 @@ func (k *Kubernetes) Offers(ctx context.Context, o Order) error {
 	if k.Address == "" {
 		return &Refusal{Code: NotPossible, Message: "This installation cannot start agents on Kubernetes. Whoever runs it can switch that on in the Helm chart (elsewhere.kubernetes.enabled)."}
 	}
+	if err := OnKubernetes(o); err != nil {
+		return err
+	}
 	return k.ask(ctx, http.MethodGet, "", nil, nil)
+}
+
+// OnKubernetes says what an order wants that no Pod of the small program has. Without it the wish
+// would be gone without a word, and the program runs where it should not.
+func OnKubernetes(o Order) error {
+	switch {
+	case o.CardMemoryMiB > 0:
+		return &Refusal{Code: NotPossible, Field: "card_memory_mib", Message: fmt.Sprintf(
+			"This program needs a graphics card with %d MB of memory, and Agenity gives a program on Kubernetes processors, memory and disk space, but no graphics card.", o.CardMemoryMiB)}
+	case !Standard.Covers(o.Level):
+		return &Refusal{Code: NoLevel, Field: "level", Message: fmt.Sprintf(
+			"This program must be hidden from the owner of the computer (%s), and on Kubernetes whoever runs the cluster can read what runs there (%s).", o.Level, Standard)}
+	}
+	return nil
 }
 
 func (k *Kubernetes) Start(ctx context.Context, o Order) (s Status, err error) {

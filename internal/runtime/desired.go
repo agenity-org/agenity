@@ -88,11 +88,32 @@ type desired struct {
 	led    string     // it was the lead, and this one is it now: it only answers that one
 	ends   time.Time  // then: until when
 	rests  *time.Time // it waits until its subscription is fresh again
+	chosen *chosen    // a person chose on what it runs, see continue_with.go
 	volume string     // the one that it works in, "" for its own
 
 	through bool // the person wrote to it last through Agenity itself, so that one hears the answers too
 
-	owes bool // it has read a message of the person and has told them nothing since, see last_words.go
+	wish wish // of the person, see last_words.go
+
+	method *method   // what is known of its work, see method.go. Not saved are the next five
+	worked time.Time // it used a tool then, as its program has said
+	over   time.Time // its program said then that its turn is over
+	asked  time.Time // it has asked the person something then, and they have not answered
+	seen   int64     // so much had its screen printed when the end of its last step was looked at
+	looked bool      // that is being done
+
+	// What it does, for the next Agenity, see goes_on.go. Only work is saved.
+	work     work
+	older    bool      // its row does not say what it did: an Agenity before wrote it
+	turnOver time.Time // when its program said last that its turn is over
+	tellAt   time.Time // it is not told to go on before that,
+	quiet    string    // for this reason,
+	asks     int       // and its tickets could not be read so often
+	wasOn    string    // the account that it had before its last start
+
+	// Whether the source of its model answered it since its last start, or why not; see RefusedModel.
+	answered bool
+	refused  string
 
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
@@ -149,6 +170,7 @@ type savedSpec struct {
 	Before        []earlier       `json:"before,omitempty"`
 	Led           string          `json:"led,omitempty"`
 	Rests         *time.Time      `json:"rests,omitempty"`
+	Chosen        *chosen         `json:"chosen,omitempty"`
 	Volume        string          `json:"volume,omitempty"`
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
 	Tickets       []Ticket        `json:"tickets,omitempty"`
@@ -156,6 +178,9 @@ type savedSpec struct {
 	Where         string          `json:"where,omitempty"`
 	Far           *farRun         `json:"far,omitempty"`
 	ClaudeHome    string          `json:"claude_home,omitempty"`
+	Method        *method         `json:"method,omitempty"`
+	Wish          *wish           `json:"wish,omitempty"`
+	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -213,15 +238,19 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Missing: d.missing, Home: d.home, ClaudeHome: d.claudeHome,
-		TicketRepo: d.repo, Tickets: d.tickets,
+		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
-		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume, WorthSaid: d.worthSaid,
+		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
+		Work: new(d.work),
 	}
 	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
 	}
 	if d.below != (Spent{}) {
 		s.Below = new(d.below)
+	}
+	if d.wish != (wish{}) {
+		s.Wish = new(d.wish)
 	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
@@ -283,11 +312,19 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	if s.Below == nil {
 		s.Below = &Spent{}
 	}
-	return &desired{
+	if s.Wish == nil {
+		s.Wish = &wish{}
+	}
+	older := s.Work == nil
+	if older {
+		s.Work = &work{}
+	}
+	d := &desired{
+		work: *s.Work, older: older,
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
-		repo: s.TicketRepo, tickets: s.Tickets,
-		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
+		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
+		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
@@ -298,7 +335,9 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
-	}, nil
+	}
+	d.limitsOfBefore()
+	return d, nil
 }
 
 // withoutPassword is the address of a repository without what signs somebody in. The
@@ -563,6 +602,7 @@ var errStopping = errors.New("Agenity is being stopped and starts no agent")
 // agent under it (#647), and returns what is wanted: spec.desired when an agent
 // is started again, else a new one. Shutdown waits until r.starts.Done.
 func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
+	m := r.memoryNow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stopping {
@@ -577,6 +617,11 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 	if d == nil {
 		if err := r.planAllowsLocked(spec); err != nil {
 			return nil, err
+		}
+		if spec.needsRoom() {
+			if no := r.noMemoryLocked(m, spec.AgentSlug, 1, nil); no != nil && !(spec.Anyway && no.Anyway) {
+				return nil, no
+			}
 		}
 		var instead *desired
 		if old := r.wantedLocked(spec.Name); old != nil {
@@ -612,9 +657,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			return nil, fmt.Errorf("the last agent called %q is still being stopped; %w", spec.Name, ErrBusy)
 		}
 		d.home = cmp.Or(d.home, d.place)
-		d.spec.ByPerson, d.spec.account = false, ""
+		d.spec.ByPerson, d.spec.Anyway, d.spec.account = false, false, ""
 		if spec.Goal != "" {
-			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal}, ""
+			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal, Named: Named{USD: spec.named}}, ""
 		}
 		if r.desired == nil {
 			r.desired = map[string]*desired{}
@@ -786,7 +831,7 @@ func (r *Runtime) InConversation(id string) bool {
 // startedLocked notes that d runs in the session, and forgets its earlier starts once
 // it has run for a while. The caller holds mu.
 func (r *Runtime) startedLocked(d *desired, info *SessionInfo) {
-	d.state, d.lastError, d.output, d.ended, d.halt, d.instead, d.madeTeam = stateRuns, "", "", "", nil, nil, nil
+	d.state, d.lastError, d.output, d.ended, d.halt, d.instead, d.madeTeam, d.answered, d.refused = stateRuns, "", "", "", nil, nil, nil, false, ""
 	d.spec.ClaudeTokenID, d.spec.ClaudeAccount = info.ClaudeTokenID, info.ClaudeAccount
 	_ = r.saveLocked(d)
 	id := info.ID

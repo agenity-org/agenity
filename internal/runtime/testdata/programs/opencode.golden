@@ -7,6 +7,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 text state/agents/a1/home/.config/opencode/AGENTS.md (2456 bytes, 9659429b9d7c063affb9ae5e6d9)
+also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
@@ -28,6 +29,15 @@ file state/agents/a1/home/.config/opencode/opencode.json
     }
   },
   "permission": "allow",
+  "plugins": [
+    {
+      "options": {
+        "agent": "a1",
+        "url": "http://127.0.0.1:1/mcp"
+      },
+      "package": "./agenity"
+    }
+  ],
   "share": "disabled"
 }
 also state/agents-folders.json
@@ -61,6 +71,7 @@ env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENCODE_MODEL=source/model-1
 text state/agents/a1/home/.config/opencode/AGENTS.md (2456 bytes, 9659429b9d7c063affb9ae5e6d9)
+also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
@@ -83,6 +94,15 @@ file state/agents/a1/home/.config/opencode/opencode.json
   },
   "model": "source/model-1",
   "permission": "allow",
+  "plugins": [
+    {
+      "options": {
+        "agent": "a1",
+        "url": "http://127.0.0.1:1/mcp"
+      },
+      "package": "./agenity"
+    }
+  ],
   "share": "disabled",
   "small_model": "source/model-1"
 }
@@ -141,6 +161,7 @@ file state/sessions/a1/.mcp.json
   }
 }
 text state/sessions/a1/AGENTS.md (2450 bytes, e2f8bee393e9e2834dba21e3366)
+also state/sessions/a1/agenity/index.js
 file state/sessions/a1/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
@@ -165,6 +186,15 @@ file state/sessions/a1/opencode.json
     }
   },
   "permission": "allow",
+  "plugins": [
+    {
+      "options": {
+        "agent": "a1",
+        "url": "http://127.0.0.1:1/mcp"
+      },
+      "package": "./agenity"
+    }
+  ],
   "share": "disabled"
 }
 
@@ -203,6 +233,7 @@ file state/sessions/a1/.mcp.json
   }
 }
 text state/sessions/a1/AGENTS.md (2450 bytes, e2f8bee393e9e2834dba21e3366)
+also state/sessions/a1/agenity/index.js
 file state/sessions/a1/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
@@ -228,6 +259,15 @@ file state/sessions/a1/opencode.json
   },
   "model": "source/model-1",
   "permission": "allow",
+  "plugins": [
+    {
+      "options": {
+        "agent": "a1",
+        "url": "http://127.0.0.1:1/mcp"
+      },
+      "package": "./agenity"
+    }
+  ],
   "share": "disabled",
   "small_model": "source/model-1"
 }

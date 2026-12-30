@@ -101,7 +101,7 @@ export default function Project() {
   );
 }
 
-const modelOf = (r: Raci | undefined, name: string) => { const w = r?.who.find((x) => x.name === name); return runsOn(w?.model, w?.program); };
+const modelOf = (r: Raci | undefined, name: string) => { const w = r?.who.find((x) => x.name === name); return runsOn(w?.model_name || w?.model, w?.program); };
 /** A row of the matrix in words: a phone is too narrow for the letters. */
 function partsOf(parts: Record<string, string>, raci: Raci) {
   const called = (n: string) => (n === 'person' ? 'you' : n === raci.lead ? 'the Tech Lead' : n);

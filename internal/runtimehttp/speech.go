@@ -39,6 +39,19 @@ func (s *Server) speechWay(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"listen": listen, "speak": speak})
 }
 
+// speechBegins notes that the person begins a conversation aloud on some device, and tells the pages: two of
+// them in one room would both read each answer, and each would take the voice of the other for the person.
+func (s *Server) speechBegins(w http.ResponseWriter, _ *http.Request) {
+	var since int64
+	for done := false; !done; {
+		before := s.talksSince.Load()
+		since = max(time.Now().UnixMilli(), before+1)
+		done = s.talksSince.CompareAndSwap(before, since)
+	}
+	s.transcripts.notify(allTeams)
+	writeJSON(w, http.StatusOK, map[string]any{"since": since})
+}
+
 // speechOf is who does one half now. ok is false when the page does it itself, or nobody, and
 // then the page has been told.
 func (s *Server) speechOf(w http.ResponseWriter, half string) (now runtime.VoiceNow, v speech.Service, done func(), ok bool) {

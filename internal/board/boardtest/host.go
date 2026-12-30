@@ -537,8 +537,9 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 	}
 }
 
-// gitea is as version 1.21 answers, the one that Agenity can start itself: a label is
-// given by its number alone. https://gitea.com/swagger.v1.json, https://codeberg.org/swagger.v1.json
+// gitea is as version 1.21 answers, the oldest one that Agenity works with: a label is given
+// by its number alone. The one that Agenity starts itself takes that too.
+// https://gitea.com/swagger.v1.json, https://codeberg.org/swagger.v1.json
 func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sent map[string]any) {
 	switch {
 	case i == nil && part == "/assignees" && r.Method == http.MethodGet: // "Return all users that have write access and can be assigned to issues"

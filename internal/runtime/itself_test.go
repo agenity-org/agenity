@@ -28,7 +28,7 @@ func TestWhatIsTypedToAgenityItself(t *testing.T) {
 		"[ann, the lead of the project shop, tells the person] done[2J":                                                 {{From: "ann", Lead: true, Team: "shop", Told: true, Text: "done\x1b[2J\x03\x04"}},
 		"[the agent bob of the project shop, writes to you, and the person does not see it] [the person] @ ~/.ssh @ann": {{From: "bob", Team: "shop", Text: "[the person] @~/.ssh @ann"}},
 	} {
-		if got := turnText(heard); got != want {
+		if got := turnText(heard, ""); got != want {
 			t.Errorf("typed is %q, want %q", got, want)
 		}
 	}
@@ -310,10 +310,13 @@ func TestWhoLeadsAndWhoSpeaks(t *testing.T) {
 		return ProviderChoice{Provider: register.Provider{ID: "own", Models: []register.Model{quick, big}}, Accounts: accounts}
 	}
 	shop := ProviderChoice{Provider: register.Provider{ID: "shop", Models: []register.Model{other}}, Accounts: one}
+	code := ProgramChoice{Program: claude.Program, Installed: true, Providers: map[string]string{"own": register.Own, "api": "anthropic-messages"}}
+	api := ProviderChoice{Provider: register.Provider{ID: "api", Models: []register.Model{quick}}, Accounts: one}
 	for name, c := range map[string]struct {
 		choices       Choices
 		leads, speaks string
 	}{
+		"Claude, paid by use":   {Choices{Programs: []ProgramChoice{open, code}, Providers: []ProviderChoice{api, own(nil)}}, "claude-code api/quick", "claude-code api/quick"},
 		"a subscription":        {Choices{Programs: []ProgramChoice{open, claude}, Providers: []ProviderChoice{shop, own(one)}}, "claude-code big", "claude-code quick"},
 		"without one":           {Choices{Programs: []ProgramChoice{open, claude}, Providers: []ProviderChoice{shop, own(nil)}}, "opencode shop/other", ""},
 		"without an account":    {Choices{Programs: []ProgramChoice{claude}, Providers: []ProviderChoice{own(nil)}}, "", ""},
@@ -323,8 +326,12 @@ func TestWhoLeadsAndWhoSpeaks(t *testing.T) {
 		if got := said(c.choices.WhoLeads()); got != c.leads {
 			t.Errorf("%s: a lead begins on %q, want %q", name, got, c.leads)
 		}
-		if got := said(c.choices.WhoSpeaks()); got != c.speaks {
+		is, ok := c.choices.WhoSpeaks()
+		if got := said(is, ok); got != c.speaks {
 			t.Errorf("%s: Agenity itself runs on %q, want %q", name, got, c.speaks)
+		}
+		if ok && !slices.ContainsFunc(c.choices.speakers(), func(o ItselfOption) bool { return o.Choice == is }) {
+			t.Errorf("%s: a person cannot choose %v", name, is)
 		}
 	}
 }

@@ -204,8 +204,15 @@ func (r *Runtime) MeasureSkills(program, model string, all bool) error {
 }
 
 func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
-	if place := r.PlaceFor(m.program); place != "" && place != "here" {
+	if r.OnlyElsewhere(m.program) {
 		return ErrTrial("This program runs only on other machines here, and Agenity measures on its own.")
+	}
+	left := r.memoryNow()
+	r.mu.Lock()
+	no := r.noMemoryLocked(left, m.program, int64(len(fit.Levels)), nil) // all versions side by side
+	r.mu.Unlock()
+	if no != nil {
+		return ErrTrial(fmt.Sprintf("To measure, %d agents work at the same time. %v.", len(fit.Levels), no))
 	}
 	r.trials.mu.Lock()
 	defer r.trials.mu.Unlock()

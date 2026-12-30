@@ -137,6 +137,20 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
 });
 
+test('what was left undone stands there in one line, and only then', async ({ page }) => {
+  team();
+  await open(page);
+  await expect(project(page)).toContainText('24 of 32');
+  await expect(project(page).locator('.undone')).toHaveCount(0);
+  api.progress.shop.undone = ['ticket', 'sent'];
+  await page.reload();
+  await expect(project(page).locator('.undone')).toHaveText('Work without a ticket · Not sent yet');
+  api.progress.shop.undone = ['saved', 'something newer'];
+  await page.reload();
+  await expect(project(page).locator('.undone')).toHaveText('Not saved yet');
+  expect(await paleTexts(page, '.project')).toEqual([]);
+});
+
 test('the lead gives a role away, and the matrix follows', async ({ page }) => {
   team();
   await open(page);

@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,9 +45,6 @@ const (
 	// after each start. That is mostly a person or an update. But a service manager
 	// also does it when Agenity gives no answer, and the agent may be why.
 	maxStops = 10
-	// memoryForOne is what must be free for one more agent: a claude-code that
-	// goes on with its conversation takes about 250 MiB.
-	memoryForOne = 350 << 20
 )
 
 // ComingBack says what an agent waits for that should run and does not.
@@ -67,7 +62,13 @@ type pace struct {
 	settle time.Duration   // the longest wait for that: a first question may wait for a person
 	pauses []time.Duration // before the next try; the last one is repeated
 	memory time.Duration   // before the memory is looked at again
+	grows  time.Duration   // so long after its start an agent may not have taken its memory yet
 	grace  time.Duration   // see markExited
+
+	// How agents are told to go on, see goes_on.go.
+	apart time.Duration // between two of them, so that not all load their conversation together
+	team  time.Duration // the longest that a lead waits for its agents
+	again time.Duration // in this time one is told twice at most
 }
 
 var usualPace = pace{
@@ -76,7 +77,11 @@ var usualPace = pace{
 	settle: 20 * time.Second,
 	pauses: []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute},
 	memory: 30 * time.Second,
+	grows:  30 * time.Second,
 	grace:  time.Second,
+	apart:  5 * time.Second,
+	team:   3 * time.Minute,
+	again:  10 * time.Minute,
 }
 
 // LoadAgents reads which agents should run. With comeBack they are queued for
@@ -100,6 +105,12 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		r.desiredRepo = nil
 		return err
 	}
+	r.loaded = time.Now()
+	var ended time.Time
+	if r.stateDir != "" {
+		ended, r.lastEnd = howItEndedLast(r.lastAlive())
+	}
+	r.saysItRunsLocked(r.loaded, runsWell)
 	var over changed
 	for _, row := range rows {
 		d, err := desiredOf(row)
@@ -122,6 +133,12 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 			d.lastError = fmt.Sprintf("it was started %d times, and each time Agenity was told to stop soon after", d.stops)
 		default:
 			d.state, d.lastError = stateQueued, ""
+		}
+		if d.state == stateQueued || d.state == stateFailed {
+			r.cutOffLocked(d, ended)
+			if setup := r.Setup(); !setup.AskFirst { // it is saved when the lead is told
+				d.holdsNow(setup.MostTogether())
+			}
 		}
 		if r.desired[d.id] = d; d.led != "" || leftOfItself(d) { // the next lead has all that it wrote down
 			over.gone = append(over.gone, d)
@@ -192,9 +209,13 @@ func (d *desired) infoLocked() *SessionInfo {
 	if d.state == stateStopped {
 		halt = nil // it is stopped, and that is why it does not answer
 	}
+	repo := normalizeRepoURL(withoutPassword(d.spec.RepoURL))
+	if repo == "" && d.repo != nil { // of an agent that was started in a folder: without it a stopped project has no board
+		repo = *d.repo
+	}
 	return &SessionInfo{
 		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
-		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created, AgentCreatedAt: d.created,
+		Cwd: d.spec.Cwd, RepoURL: repo, CreatedAt: d.created, AgentCreatedAt: d.created,
 		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		ComingBack: why, Halt: halt, Where: d.spec.Where,
@@ -203,6 +224,9 @@ func (d *desired) infoLocked() *SessionInfo {
 
 // BringBack starts the agents that should run and do not, until ctx ends.
 func (r *Runtime) BringBack(ctx context.Context) {
+	var beside sync.WaitGroup
+	beside.Go(func() { r.goesOn(ctx) })
+	defer beside.Wait()
 	for ctx.Err() == nil {
 		d, pause := r.nextBack()
 		if d == nil {
@@ -223,6 +247,7 @@ func (r *Runtime) BringBack(ctx context.Context) {
 // with the fewest attempts comes first: one that takes the daemon down does so
 // when most of the others are back.
 func (r *Runtime) nextBack() (*desired, time.Duration) {
+	m := r.memoryNow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	pause := time.Minute
@@ -240,23 +265,19 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 	if len(due) == 0 || r.stopping {
 		return nil, pause
 	}
-	runs := false
-	for _, info := range r.info {
-		runs = runs || !info.Exited
-	}
-	// When none runs, waiting would free nothing.
-	if free, known := r.freeMemory(); known && free < memoryForOne && runs {
-		due = slices.DeleteFunc(due, func(d *desired) bool {
-			if d.spec.Where != "" { // it needs none here
-				return false
-			}
-			d.state, d.next, d.output = stateWaiting, time.Now().Add(r.pace.memory), ""
-			d.lastError = fmt.Sprintf("not enough memory: %d MiB are free, one more agent needs %d", free>>20, memoryForOne>>20)
-			return true
-		})
-		if len(due) == 0 {
-			return nil, r.pace.memory
+	due = slices.DeleteFunc(due, func(d *desired) bool {
+		if !d.spec.needsRoom() {
+			return false
 		}
+		no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d)
+		if no != nil {
+			d.state, d.next, d.output = stateWaiting, time.Now().Add(r.pace.memory), ""
+			d.lastError = no.Error()
+		}
+		return no != nil
+	})
+	if len(due) == 0 {
+		return nil, r.pace.memory
 	}
 	first := due[0]
 	for _, d := range due[1:] {
@@ -268,25 +289,37 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 	return first, 0
 }
 
-// Start starts an agent that waits or is stopped, now and without a look at the memory,
-// because a person asks for it. It goes on with its conversation.
-func (r *Runtime) Start(name string) (*SessionInfo, error) { return r.start(name, true) }
+// Start starts an agent that waits or is stopped, now, because a person asks for it. It goes
+// on with its conversation. The error is NoMemory when there is none for it, and nothing has
+// changed then.
+func (r *Runtime) Start(name string) (*SessionInfo, error) { return r.StartNow(name, true, false) }
 
-func (r *Runtime) start(name string, goesOn bool) (*SessionInfo, error) {
+// StartNow is Start, or StartFresh when it does not go on. With anyway it starts also where
+// memory is missing, as far as NoMemory.Anyway allows that.
+func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, error) {
+	m := r.memoryNow()
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	if info, err := r.agentLocked(name); err == nil {
 		over := info.Exited
 		r.mu.Unlock()
-		if over { // it is still shown, with what it printed last
-			return r.restart(name, goesOn)
+		if over || !goesOn { // it may still be shown, with what it printed last
+			return r.restart(name, goesOn, anyway)
 		}
 		return nil, fmt.Errorf("runtime.Start: %q runs already", name)
 	} else if d == nil || errors.Is(err, ErrBusy) {
 		r.mu.Unlock()
 		return nil, fmt.Errorf("runtime.Start: %w", err)
 	}
+	if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil && d.spec.needsRoom() && !(anyway && no.Anyway) {
+		r.mu.Unlock()
+		return nil, no
+	}
+	if d.stopped || !goesOn { // the person tells it what comes now
+		d.work.Cut, d.work.Turn = nil, time.Time{}
+	}
 	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
+	r.goesOnForPersonLocked(d)
 	if !goesOn {
 		d.conversation, d.start = "", "" // else a next try goes on with it
 	}
@@ -300,6 +333,11 @@ func (r *Runtime) start(name string, goesOn bool) (*SessionInfo, error) {
 func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *session.Session, error) {
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
+	d.wasOn = spec.storedAccount()
+	if !asked && d.work.Cut == nil && !d.work.Turn.IsZero() { // its program ended in the middle of a turn
+		d.work.cutOff(time.Now()).Own = true
+	}
+	hears := d.work.Cut != nil && r.workHooks.Tell != nil // see goes_on.go
 	r.mu.Unlock()
 	spec.desired, spec.goesOn, spec.cameBack, spec.asked = d, goesOn, true, asked
 	var info *SessionInfo
@@ -317,7 +355,9 @@ func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *ses
 		Body: strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)),
 		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
 	})
-	r.tellWhatIsOpen(info, spec.storedAccount())
+	if !hears {
+		r.tellWhatIsOpen(info, spec.storedAccount())
+	}
 	r.tellToBegin(d, info)
 	r.giveMissed(d)
 	r.mu.Lock()
@@ -327,8 +367,8 @@ func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *ses
 	}
 	r.mu.Unlock()
 	if spec.Role == RoleShepherd && loop != nil {
-		// Nothing is typed into a returned agent. claude-code itself asks its model
-		// one word at every start, "quota", for an answer of one token.
+		// It is told nothing, see cutOffLocked. claude-code itself asks its model one word
+		// at every start, "quota", for an answer of one token.
 		go func() {
 			select {
 			case <-s.Told():
@@ -444,10 +484,15 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	r.stopping = true
 	var all sync.WaitGroup
 	var c changed
+	now := time.Now()
+	r.saysItRunsLocked(now, wasToldStop)
 	for id, info := range r.info {
-		if d := r.desired[info.AgentID]; d != nil && !info.Exited && d.attempts != 0 {
-			d.attempts = 0 // it did not end the daemon
-			d.stops++
+		if d := r.desired[info.AgentID]; d != nil && !info.Exited {
+			if d.attempts != 0 {
+				d.attempts = 0 // it did not end the daemon
+				d.stops++
+			}
+			d.work.cutOff(now)
 			c.agents = append(c.agents, d)
 		}
 		name := info.Name
@@ -498,52 +543,4 @@ func lastLine(output string) string {
 		}
 	}
 	return ""
-}
-
-// freeMemory is what a new agent can take, in bytes: what the machine has left
-// and, when agents run beside the daemon, what its container or service may still
-// take.
-func (r *Runtime) freeMemory() (free int64, known bool) {
-	if r.memory != nil {
-		return r.memory()
-	}
-	return freeMemory("/", r.sharedHome())
-}
-
-func freeMemory(root string, beside bool) (free int64, known bool) {
-	b, _ := os.ReadFile(filepath.Join(root, "proc/meminfo"))
-	if _, after, ok := strings.Cut(string(b), "MemAvailable:"); ok {
-		if f := strings.Fields(after); len(f) > 0 {
-			kib, err := strconv.ParseInt(f[0], 10, 64)
-			free, known = kib<<10, err == nil
-		}
-	}
-	if !beside {
-		return free, known
-	}
-	// Version 2 of the control groups; each one on the way up may have a limit.
-	b, _ = os.ReadFile(filepath.Join(root, "proc/self/cgroup"))
-	_, group, _ := strings.Cut(strings.TrimSpace(string(b)), "0::")
-	for group = filepath.Clean("/" + group); ; group = filepath.Dir(group) {
-		dir := filepath.Join(root, "sys/fs/cgroup", group)
-		number := func(file, key string) (int64, bool) {
-			b, err := os.ReadFile(filepath.Join(dir, file))
-			_, after, found := strings.Cut("\n"+string(b), "\n"+key)
-			f := strings.Fields(after)
-			if err != nil || !found || len(f) == 0 {
-				return 0, false
-			}
-			n, err := strconv.ParseInt(f[0], 10, 64) // "max" is no limit
-			return n, err == nil
-		}
-		limit, limited := number("memory.max", "")
-		used, _ := number("memory.current", "")
-		cache, _ := number("memory.stat", "inactive_file ") // given back when needed
-		if left := limit - used + cache; limited && (!known || left < free) {
-			free, known = left, true
-		}
-		if group == "/" {
-			return free, known
-		}
-	}
 }

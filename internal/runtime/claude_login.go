@@ -210,6 +210,9 @@ func (r *Runtime) EndClaudeLogins() { r.endLoginsOf("") }
 // signedIn is told that an account has a new sign-in. The agents on it that could not go on do
 // so. When a person signed in, it can be another subscription, whose limit is not reached.
 func (r *Runtime) signedIn(account string, person bool) {
+	if person {
+		r.isGoodAgain(account)
+	}
 	r.claude.mu.Lock()
 	if is, ok := r.claude.said[account]; ok {
 		is.since = time.Now()

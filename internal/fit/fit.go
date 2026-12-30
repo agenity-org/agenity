@@ -97,6 +97,13 @@ func Name(model string) string {
 // Table is what is known here: what a person chose, what was measured here, what Agenity brings.
 type Table struct{ own []Entry }
 
+// Knows says whether somebody measured this model at some work.
+func (t Table) Knows(program, model string) bool {
+	return slices.ContainsFunc(slices.Concat(t.own, shipped()), func(e Entry) bool {
+		return e.By != ByPerson && (e.Program == "" || e.Program == program) && slices.Contains(e.Models, Name(model))
+	})
+}
+
 // For says which version of a skill an agent on that program and model gets, and why. Without
 // an entry it is the full one: nobody has measured this model yet.
 //

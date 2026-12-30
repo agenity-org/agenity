@@ -282,6 +282,25 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   await expect(page.getByTestId('setup-git').getByRole('button', { name: 'New token for ada at github.com' })).toBeVisible();
 });
 
+test('the settings say why the built-in Git server does not run, and where what it had lies', async ({ page }, info) => {
+  api.sessions = [agent('one')];
+  await open(page, 'light');
+  await openSettings(page, 'Accounts');
+  const row = page.getByTestId('setup-git').getByRole('listitem').filter({ hasText: 'The built-in Git server' });
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Does not run');
+  api.builtinTrouble = 'The built-in Git server does not run: Gitea 28.5.0 does not start: the disk is full. What it had before, as Gitea 1.21 left it, lies in /home/ada/.local/state/chepherd/embedded-gitea-1.21.';
+  await page.reload();
+  await openSettings(page, 'Accounts');
+  await expect(row).toContainText('Does not run');
+  await expect(row).toContainText(api.builtinTrouble);
+  expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
+  await page.setViewportSize({ width: 375, height: 700 }); // the folder is one long word
+  await row.scrollIntoViewIfNeeded();
+  expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('built-in-trouble.png') });
+});
+
 test('where nobody can sign in at the Git server, the token is the only way', async ({ page }) => {
   isNew();
   api.installed = [HOUSE];
@@ -412,6 +431,27 @@ test('a person signs in to ChatGPT in a window, as to Claude', async ({ page }, 
   await row.getByRole('button', { name: 'Yes, remove work' }).click();
   await expect(row).toHaveCount(0);
   expect(api.calls.filter((c) => /^DELETE .*(claude-accounts|vault)/.test(c))).toEqual(['DELETE /api/v1/claude-accounts/chatgpt-1']);
+});
+
+test('a subscription that Claude does not let Agenity use says so, until somebody signs in to it again', async ({ page }, info) => {
+  api.sessions = [agent('one')];
+  api.claude = [CLAUDE, { ...CLAUDE, id: 'work', label: 'work@example.org', barred: true }];
+  api.providers = [ada];
+  await open(page);
+  await openSettings(page, 'Accounts');
+  const row = page.getByTestId('setup-models').getByRole('listitem').filter({ hasText: 'work@example.org' });
+  await expect(row).toContainText('Claude does not let Agenity use it. Sign in to it again, or take it out.');
+  await expect(row).not.toContainText('Connected');
+  await expect(page.getByTestId('setup-models').getByRole('listitem').filter({ hasText: CLAUDE.label })).toContainText('Connected');
+  await page.screenshot({ path: info.outputPath('itself-barred.png') });
+  expect(await paleTexts(page, '[data-testid="setup-models"]'), 'texts that are hard to read').toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('itself-barred-phone.png') });
+  await row.getByRole('button', { name: /^Sign in to work@example.org/ }).click();
+  await expect.poll(() => api.logins.length).toBe(1);
+  api.ends(api.logins[0].id, true);
+  await expect(row).toContainText('Connected');
 });
 
 test('an update never sees the setup', async ({ page }) => {
@@ -627,13 +667,15 @@ test('a GitHub of a company is connected at its own address', async ({ page }) =
 
 test('a place says who can read what runs there, what it costs, and what it needs', async ({ page }, info) => {
   isNew();
-  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192 }];
+  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192, by_itself: 'New agents on OpenCode go there by themselves.' }];
   await open(page, 'light');
   await step(page, 'Where agents run').click();
   const place = (name: string) => part(page, 'Where agents run').locator('.place', { has: page.getByRole('checkbox', { name }) });
   await expect(place('This installation')).toContainText('Nobody else can read what runs there. It costs nothing more.');
   await expect(place('This installation')).not.toContainText('No agent runs there yet');
   await expect(place('Our cluster')).toContainText('About $0.02 for each hour.');
+  await expect(place('Our cluster')).toContainText('New agents on OpenCode go there by themselves.');
+  await expect(place('This installation')).not.toContainText('by themselves');
   await expect(place('Kubernetes')).toContainText('No agent runs there yet. This installation has no way there. Whoever runs it can set one up.');
   await expect(place('Kubernetes').getByRole('checkbox')).toBeDisabled();
   await page.screenshot({ path: info.outputPath('places.png'), fullPage: true });

@@ -343,6 +343,29 @@ func TestAnAgentStopsTheOnesItStarted(t *testing.T) {
 	}
 }
 
+// An agent that asks for one more while there is no memory reads in the answer what holds and what
+// it can do instead.
+func TestAnAgentReadsThatThereIsNoMemoryForOneMore(t *testing.T) {
+	rt := daemons(t)(false)
+	asHand, dir := startIn(t, rt, "hand", "orchestrator")
+	hand := overPOST(serve(t, New(rt))+"/mcp", asHand, "")
+	if got, err := hand("spawn", map[string]any{"name": "kid", "agent": "telling"}); err != nil || got.IsError {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	credentialIn(t, dir)
+	rt.SetFreeMemoryForTest(0, 2<<30)
+	for _, tool := range []string{"spawn", "spawn_worker"} {
+		got, err := hand(tool, map[string]any{"name": "more", "agent": "telling"})
+		want := "Two agents run, and no memory is left beside what they need. One more needs 370 MB. Give the work to one of yours that run (kid), or end one that has finished with agenity.stop_session and then start this one"
+		if err != nil || !got.IsError || !strings.Contains(fmt.Sprint(got), want) {
+			t.Errorf("%s: %+v, %v", tool, got, err)
+		}
+	}
+	if n := len(rt.List()); n != 2 {
+		t.Errorf("%d agents run", n)
+	}
+}
+
 // An agent keeps its role when the daemon ends and starts it again. A new one with
 // the name of one that was stopped has only the role that it is given.
 func TestARoleStaysWithItsAgent(t *testing.T) {

@@ -51,7 +51,7 @@ the README says what an agent can do.
 ## Consequences
 
 - A person needs device codes switched on in ChatGPT, under Security. The window says so.
-- Agenity itself (0019) still needs Claude Code. With ChatGPT alone a person speaks with the leads.
+- Agenity itself runs on it too, held to its four tools (0019, point 12).
 - An own `~/.codex` of the person is not used and not touched.
 - Questions at the start can change with each version of Codex. The agents' image has the version that
   was tried; `ready` and `asks` in the register name the words that the daemon waits for.

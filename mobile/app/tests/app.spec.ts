@@ -273,6 +273,7 @@ test('a project: how far it is, its tickets, who does what, and the way to its a
   await expect(page.getByText('The Tech Lead does it, you have the last word, asked before: kim.')).toBeVisible();
   await expect(page.getByText('The Tech Lead does it and has the last word, told afterwards: you.')).toBeVisible();
   await expect(page.getByText('$0.82')).toBeVisible();
+  await expect(page.getByText(/^Kimi K2\.5( ·|$)/), 'what kim runs on, for a person').toBeVisible();
   await page.getByRole('button', { name: /Team room/ }).click();
   await expect(page.getByText('The search answers in 40 ms.')).toBeVisible();
   await expect(page.getByText('to kim')).toBeVisible();
