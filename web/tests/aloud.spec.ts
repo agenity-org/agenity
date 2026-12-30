@@ -1,8 +1,9 @@
 // The conversation aloud in the Chat, in a browser with a voice (browser-voice.ts).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
@@ -468,6 +469,33 @@ test("what is a sentence", () => {
   expect(held, "who holds the button may think").toEqual([]);
   all.finish();
   expect(held.length).toBe(1); expect(held[0]).toBeGreaterThan(4.5);
+});
+
+test("the sound of the microphone is made smaller without tones that nobody made", () => {
+  /** How loud a tone comes out, against how it went in, and how much of it is another tone. */
+  const through = (rate: number, tone: number) => {
+    const pieces: Float32Array[] = [];
+    let Ear: any;
+    runInNewContext(readFileSync(new URL("../public/ear.worklet.js", import.meta.url), "utf8"), {
+      sampleRate: rate, registerProcessor: (_: string, c: any) => { Ear = c; },
+      AudioWorkletProcessor: class { port = { postMessage: (p: Float32Array) => pieces.push(p) }; },
+    });
+    const ear = new Ear(), x = Float32Array.from({ length: rate }, (_, i) => Math.sin(2 * Math.PI * tone * i / rate));
+    for (let i = 0; i < x.length; i += 128) ear.process([[x.subarray(i, i + 128)]]);
+    expect(pieces.every((p) => p.length === 1024)).toBe(true);
+    expect(pieces.length, "a second is 15 pieces of 64 ms").toBe(15);
+    const y = pieces.flatMap((p) => [...p]).slice(1000, 13800), wave = (f: (x: number) => number) => 2 * y.reduce((n, v, i) => n + v * f(2 * Math.PI * tone * i / 16000), 0) / y.length;
+    const all = 2 * y.reduce((n, v) => n + v * v, 0) / y.length, own = wave(Math.cos) ** 2 + wave(Math.sin) ** 2;
+    return { own: Math.sqrt(own), other: Math.sqrt(Math.max(0, all - own)), all: Math.sqrt(all) };
+  };
+  for (const rate of [48000, 44100, 96000]) {
+    for (const tone of [200, 1000, 4000, 6500]) {
+      const { own, other } = through(rate, tone);
+      expect(Math.abs(own - 1), `${tone} Hz stays as loud, from ${rate}`).toBeLessThan(0.03);
+      expect(other, `${tone} Hz brings no other tone, from ${rate}`).toBeLessThan(0.01);
+    }
+    for (const tone of [9000, 12000, 15000]) expect(through(rate, tone).all, `${tone} Hz is gone, from ${rate}`).toBeLessThan(0.01);
+  }
 });
 
 test("the real program passes the sound on, and keeps the key", async ({ page }) => {
