@@ -72,7 +72,7 @@ async function speaks(more: object = {}) {
   let ear: any;
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { enumerateDevices: async () => [], getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) } });
   w.localStorage ??= { getItem: () => null };
-  w.AudioContext = class { audioWorklet = { addModule: async () => {} }; async resume() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } };
+  w.AudioContext = class { audioWorklet = { addModule: async () => {} }; async resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createMediaStreamSource() { return { connect() {}, disconnect() {} }; } };
   w.AudioWorkletNode = class { port: any = {}; constructor() { ear = this; } disconnect() {} };
   w.fetch = (url: string, { body, headers }: any) => new Promise((done) => calls.push({
     seconds: Math.round((body.byteLength - 44) / 3200) / 10, before: headers["x-said-before"] ?? null,
@@ -87,7 +87,7 @@ async function speaks(more: object = {}) {
     async fails() { calls.at(-1)!.fails(); for (let i = 0; i < 20; i++) await turns(); },
     async hears(...parts: Float32Array[]) {
       const all = joined(...parts);
-      for (let i = 0; i + 1024 <= all.length; i += 1024) ear.port.onmessage({ data: all.slice(i, i + 1024) });
+      for (let i = 0; i + 1024 <= all.length; i += 1024) ear.port.onmessage({ data: { piece: all.slice(i, i + 1024), own: 0 } });
       for (let i = 0; i < 20; i++) await turns();
     },
     async answers(text: string) { calls.at(-1)!.answer(text); for (let i = 0; i < 20; i++) await turns(); },

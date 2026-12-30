@@ -1,4 +1,5 @@
-// Hands the microphone to the page as sound of 16 kHz, in pieces of 64 ms (see src/lib/speech.js).
+// Hands the microphone to the page as sound of 16 kHz, in pieces of 64 ms (see src/lib/speech.js). With each piece goes how
+// loud the page itself was in that time: what it plays is the second input. A page of before has none, and gets the piece alone.
 const RATE = 16000, PIECE = 1024;
 // 16 kHz hold tones up to 8 kHz. What is higher has to go first, or it comes back as a low tone that nobody
 // made, just where s, sh, f and t are. So each new sample is a weighted sum of the samples 1.5 ms before and
@@ -25,8 +26,12 @@ class Ear extends AudioWorkletProcessor {
   at = 0;
   due = 0;
   weights = new Map(); // one entry with 48 kHz, 160 with 44.1 kHz
+  own = 0; // the squares of what the page played since the last piece, and how many samples that were
+  samples = 0;
 
-  process([input]) {
+  process([input, played]) {
+    this.samples += input?.[0]?.length ?? 0;
+    for (const v of played?.[0] ?? []) this.own += v * v;
     for (const v of input?.[0] ?? []) {
       this.at = (this.at || TAPS) - 1; // the newest comes first
       this.heard[this.at] = this.heard[this.at + TAPS] = v;
@@ -38,7 +43,9 @@ class Ear extends AudioWorkletProcessor {
       for (let i = 0; i < TAPS; i++) sum += w[i] * this.heard[this.at + i];
       this.piece[this.length++] = sum;
       if (this.length < PIECE) continue;
-      this.port.postMessage(this.piece, [this.piece.buffer]);
+      const { piece } = this;
+      this.port.postMessage(played ? { piece, own: Math.sqrt(this.own / this.samples) } : piece, [piece.buffer]);
+      this.own = this.samples = 0;
       this.piece = new Float32Array(PIECE);
       this.length = 0;
     }

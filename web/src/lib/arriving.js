@@ -114,12 +114,13 @@ export function rateChange(from, to) {
  *   asked     when it was asked for, in ms of performance.now()
  *   patience  so many ms nothing may be heard in the middle, then it is over
  *   heard     that of louder()
+ *   out       where the sound goes
  * Returns begin(ended, onSound), stop() and whole, which comes when all of it has arrived. ended gets the seconds that were
  * heard when the rest does not come. onSound says when it falls silent in the middle, and when it goes on.
  */
-export async function arriving(c, reader, bytes, head, { seconds, asked, patience, heard }) {
+export async function arriving(c, reader, bytes, head, { seconds, asked, patience, heard, out }) {
   const rate = c.sampleRate, change = rateChange(head.rate, rate), loud = c.createGain(), edge = c.createGain();
-  loud.connect(edge); edge.connect(c.destination);
+  loud.connect(edge); edge.connect(out);
   let half = new Uint8Array(0), open = head.size; // a sample can come in two halves; so many bytes of sound are still to come
   let came = 0, first = 0, burst = 0; // the seconds of sound that have come, when the first did, and how much came with it
   let waits = [], all = false, broken = false; // what is not planned yet, and whether that is the end
