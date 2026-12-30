@@ -373,6 +373,7 @@ func TestAGuestHasOneLongWait(t *testing.T) {
 		if got := signed(h, owner, here, "POST", room, "/frames", frame{To: guest, Talk: "x", Payload: []byte("1")}); got != http.StatusAccepted {
 			t.Fatal(got)
 		}
+		synctest.Wait() // the short one takes it, before another one can
 		waits("second", 3600)
 		waits("third", 3600)
 		for _, want := range []string{"first 200 0s", "short 200 1s", "second 200 1s", "third 200 4m1s"} {
