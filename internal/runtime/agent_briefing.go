@@ -113,7 +113,7 @@ func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
 func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Agenity mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
-	b.WriteString(strings.ReplaceAll(rolesText(spec)+leadsText(spec.Goal)+spec.tookOver, "`agenity.", "`agenity_agenity_"))
+	b.WriteString(strings.ReplaceAll(rolesText(spec)+leadsText(spec.Goal, spec.asksFirst)+spec.tookOver, "`agenity.", "`agenity_agenity_"))
 	b.WriteString("## Peers (snapshot — call agenity_agenity_list for the live set)\n\n")
 	if len(peers) == 0 {
 		b.WriteString("_No other agents in your team yet._\n")
@@ -174,7 +174,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	fmt.Fprintf(&b, "- **Role**: `%s`. It says what you may do with the tools\n", spec.Role)
 	fmt.Fprintf(&b, "- **Team**: `%s`\n", spec.Team)
 	fmt.Fprintf(&b, "- **Agent type**: `%s`\n\n", spec.AgentSlug)
-	b.WriteString(rolesText(spec) + leadsText(spec.Goal) + spec.tookOver + stateText(spec) + spec.environment)
+	b.WriteString(rolesText(spec) + leadsText(spec.Goal, spec.asksFirst) + spec.tookOver + stateText(spec) + spec.environment)
 
 	b.WriteString("## The others\n\n")
 	if len(peers) == 0 {

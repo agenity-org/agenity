@@ -139,9 +139,14 @@ was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-
 is in `programs/rented-as`. While the daemon stays away, it goes on.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
-`agenity.choices`, and starts up to three helpers without asking. For more it notes a plan with `agenity.propose_plan` and tells the person about
-it; `agenity.plan_answered` notes their yes, which counts only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)).
-`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
+`agenity.choices`, decides what the person left open, and starts up to three helpers. For more it notes a plan with `agenity.propose_plan`, which holds
+at once as far as it stays inside what the person has set: helpers at the same time (settings, All agents), the money of a day of each source
+(`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
+their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
+smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
+`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes.
+`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
+"Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
 **How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
@@ -273,7 +278,8 @@ More about messages:
   message there goes to this agent alone. The stream of the events says when something is new.
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
-  so the daemon knows on whose word it passes something on. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
+  so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
+  what was heard (`internal/runtime/itself_quoted.go`). When it begins a project it says where the code lies, from the account that was used (`whereCodeLies`), and the person can name another Git server. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).

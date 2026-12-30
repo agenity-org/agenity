@@ -115,7 +115,7 @@ const (
 	mostTalk = 120_000
 	// mostHeard is how much of one message it gets.
 	mostHeard = 24_000
-	// mostWords is how many of the last messages of the person go along when it passes something on.
+	// mostPersonWords is how many of the last messages of the person it can quote.
 	mostPersonWords = 6
 )
 
@@ -886,8 +886,8 @@ func (r *Runtime) itselfRunsOn() (program, model, account string) {
 }
 
 // PassesOn is on whose word Agenity passes something on at this moment: that of the person, then
-// words are theirs, or of an agent. What a lead answers the person is the word of that lead: such
-// an answer could ask for something too.
+// words are all that they have said lately (see Quoted), or of an agent. What a lead answers the
+// person is the word of that lead: such an answer could ask for something too.
 func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
 	t := &r.itself
 	t.mu.Lock()

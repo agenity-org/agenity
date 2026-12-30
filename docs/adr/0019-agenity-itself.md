@@ -30,8 +30,9 @@ can bring in one of their own. Goals, reports and the titles of tickets in it ar
 way is better goes to the lead, and so does every wish. Its instructions say that (`internal/runtimehttp/itself.go`), and a test with trick questions measures each model that is meant for it.
 
 **4. The program knows on whose word something is passed on.** One message after the other goes to it, each with who says it and when, on the clock of the person: their page sends how far that is from UTC. The chat does not show it. What it passes on in that turn carries that name:
-the person's own words go along word for word, and an agent's request says that it is *not* the word of the person. Also what a lead *answers* the person is the word of that lead. Only a message of the person can begin a project. An agent that
-writes "the person wants this" gets nothing by it. A turn that has not ended after 90 seconds ends with its conversation, so that it cannot go on under the name of the next message.
+what the person said about the matter goes along word for word, and an agent's request says that it is *not* the word of the person. Also what a lead *answers* the person is the word of that lead. Only a message of the person can begin a project. An agent that
+writes "the person wants this" gets nothing by it. Which sentences of the person belong to the matter says the model with `quote`: they also speak with somebody in the room, or about something else. When
+it is not sure of one it leaves it out, and its own short version stays. The program looks each of them up in what was heard (`internal/runtime/itself_quoted.go`) and gives the lead the whole sentence as it was said, never the words of the model. A turn that has not ended after 90 seconds ends with its conversation, so that it cannot go on under the name of the next message.
 
 **5. It is the way between two projects.** Agents of different projects do not reach each other (`internal/mcpserver/wall.go`). They write to Agenity, and it passes the request on to the other lead.
 
@@ -109,7 +110,7 @@ shows that the rules hold for such questions, not that they hold for every one.
 
 ## What follows
 
-- What the person says passes through one more model. That is why their own words always go along, and why the chat with each lead stays one click away.
+- What the person says passes through one more model. That is why what they said about the matter goes along in their own words, and why the chat with each lead stays one click away.
 - Codex and OpenCode were tried with made-up subscriptions and a stand-in for their models, not yet with real ones, and not in a container.
 - One more agent runs, and it uses some of the subscription. `AGENITY_ITSELF=false` (or `--itself=false`) switches it off.
 - The live conversation is with it: it is the one that answers at once (see below).

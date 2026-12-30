@@ -60,6 +60,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 		r.mu.Unlock()
 		return ModelCall{}, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
+	r.goesOnLocked(d)
 	program, choice, picked, above, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, d.above(), r.spentLocked(d)
 	r.mu.Unlock()
 	if err != nil {
