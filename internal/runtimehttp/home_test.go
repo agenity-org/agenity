@@ -293,6 +293,61 @@ func TestTheFirstPageCountsTicketsThatNobodyHasSized(t *testing.T) {
 	}
 }
 
+// With 500 tickets and 50,000 events a view has 300 ms: now, at a moment that is over, and after each piece of news.
+func TestTheFirstPageOfALongProject(t *testing.T) {
+	h, git, log := aShop(t)
+	h.home(h.firstPage(), "") // the log is open
+	begins := time.Now().Add(-60 * 24 * time.Hour)
+	var all []ledger.Event
+	add := func(n, minute int, kind ledger.Kind, d ledger.Data) {
+		at := begins.Add(time.Duration(minute) * time.Minute)
+		all = append(all, ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: n, Kind: kind, Data: d, By: ledger.By{Agent: "bob"}, At: at, Learned: at, From: ledger.Own})
+	}
+	for n := 10; n < 510; n++ {
+		add(n, n*100, ledger.TicketCreated, ledger.Data{Type: "story"})
+		add(n, n*100+1, ledger.TicketSized, ledger.Data{Points: 3})
+		add(n, n*100+2, ledger.WorkStarted, ledger.Data{})
+		for i := range 96 {
+			add(n, n*100+3+i, ledger.TokensUsed, ledger.Data{Activity: ledger.Build, Calls: 1, In: 1000, Out: 10})
+		}
+		add(n, n*100+99, ledger.ProofPassed, ledger.Data{How: ledger.Closed})
+	}
+	if err := log.Append(t.Context(), all...); err != nil {
+		t.Fatal(err)
+	}
+	// Agenity begins again and reads the log. Its server is silent, for it does not have these tickets.
+	git.Fail(503)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.TicketHolders)
+	page := h.firstPage()
+	began := time.Now()
+	h.home(page, "")
+	t.Logf("%d events, the first time: %s", len(all), time.Since(began).Round(time.Millisecond))
+	took := func(what, query string, before func(i int)) {
+		var each []time.Duration
+		for i := range 9 {
+			before(i)
+			began := time.Now()
+			if got := h.home(page, query); got.Of < 1500 {
+				t.Fatalf("%s: %d of %d", what, got.Proven, got.Of)
+			}
+			each = append(each, time.Since(began))
+		}
+		slices.Sort(each)
+		t.Logf("%d events, %s: %s in the middle, %s at most", len(all), what, each[4].Round(time.Microsecond), each[8].Round(time.Microsecond))
+		if each[4] > 150*time.Millisecond {
+			t.Errorf("%s takes %s, and the page needs time too", what, each[4])
+		}
+	}
+	took("now", "", func(int) {})
+	took("at a moment that is over", "?at="+url.QueryEscape(begins.Add(40*24*time.Hour).Format(time.RFC3339Nano)), func(int) {})
+	took("after news", "", func(i int) {
+		e := ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: 2, Kind: ledger.TicketSized, Data: ledger.Data{Points: 1 + i%8}, At: time.Now(), From: ledger.Own}
+		if err := log.Append(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestHowAProjectStands(t *testing.T) {
 	now := time.Now()
 	read := aProject{repo: "r", read: now, agents: 2}
