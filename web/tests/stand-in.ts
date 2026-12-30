@@ -95,6 +95,8 @@ export async function standIn() {
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     roundLogs: {} as Record<string, string>, // of the checks after each push
+    rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
+    again: [] as string[], // the rounds that somebody asked for once more
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -375,6 +377,17 @@ export async function standIn() {
     }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (path === '/api/v1/rounds') return json(s.rounds);
+    if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
+      const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
+      if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
+      const { hosts, ...sizes } = body;
+      s.rounds.settings = body;
+      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2 });
+      return json({ ...s.rounds, rounds: [] });
+    }
+    const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
+    if (once) { s.again.push(once); return json({ ok: true }); }
     const [, round] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/log$/) ?? [];
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];

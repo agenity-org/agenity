@@ -1,0 +1,45 @@
+// The checks after each push: at a project and in the settings.
+const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(''));
+const amount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const time = (seconds) => (seconds < 90 ? amount(Math.max(1, Math.round(seconds)), 'second', 'seconds') : amount(Math.round(seconds / 60), 'minute', 'minutes'));
+
+export default {
+  title: 'Checks after each push',
+  state: { waits: 'waits', runs: 'runs', green: 'green', red: 'red', broke: 'not checked' },
+  mute: (why) => `No result stands at your Git server: ${why}`,
+  open: (what) => `The code of a check runs on this computer, and here it is not kept from: ${what.join(', ')}.`,
+  notLimited: (what) => `Without root this computer cannot limit ${list(what)}.`,
+  log: 'The log',
+  loading: 'Loading…',
+  passed: (noWalk) => (noWalk ? 'setup and check passed, and there is no walk yet' : 'setup, check and walk passed'),
+  before: (n) => (n === 0 ? 'It is the next one.' : `${amount(n, 'check goes', 'checks go')} first.`),
+  soon: (seconds) => `It begins in about ${time(seconds)}.`,
+  waited: (seconds) => `It has waited ${time(seconds)}.`,
+  allow: (hosts) => `Let checks reach ${list(hosts)}, and check again`,
+  again: 'Check again',
+
+  settings: 'Checks',
+  lede: 'After each push of an agent Agenity runs the checks of its project, and says at the ticket and at your Git server what came out.',
+  what: 'the checks',
+  notShown: 'The checks could not be shown',
+  notSaved: 'That was not saved',
+  where: 'Where they run',
+  now: (runs, waits) => `Now ${amount(runs, 'check runs', 'checks run')}${waits ? ` and ${amount(waits, 'waits', 'wait')}` : ''}.`,
+  size: 'What a box may use',
+  sizes: (cores, minutes) => `Up to ${amount(cores, 'processor', 'processors')}, for up to ${amount(minutes, 'minute', 'minutes')}, and:`,
+  memory: 'Memory, in GB',
+  memoryOf: (gb) => `This computer has ${gb} GB. A check waits until so much is free.`,
+  disk: 'Disk, in GB',
+  diskSays: 'A check that writes more is ended.',
+  atOnce: 'Checks at the same time, at most',
+  atOnceSays: 'The others wait, and the page says for how long.',
+  choose: 'Let Agenity choose',
+  saved: 'Saved. It holds from the next check on.',
+  hosts: 'What a box reaches',
+  hostsSay: 'A box has no network. It gets tools and packages from these hosts, and from no other one:',
+  yours: 'You have added',
+  remove: (host) => `Remove ${host}`,
+  add: 'Another host',
+  addSays: 'If a check needs one, its result says which. Add only what you trust: what is in a box could be sent there.',
+  addIt: 'Add',
+};

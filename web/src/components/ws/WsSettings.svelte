@@ -9,6 +9,7 @@
   import SetupPlaces from '../setup/SetupPlaces.svelte';
   import SetupVoice from '../setup/SetupVoice.svelte';
   import VoiceRows from './VoiceRows.svelte';
+  import WsChecks from './WsChecks.svelte';
   import WsCosts from './WsCosts.svelte';
   import WsSkills from './WsSkills.svelte';
   import { STEPS, ask, setupChanged } from '../../lib/setup.js';
@@ -98,6 +99,7 @@
       { id: 'roles', label: 'Roles', icon: 'role' },
       { id: 'skills', label: 'Skills', icon: 'skill' },
       { id: 'rules', label: 'Project rules', icon: 'text' },
+      { id: 'checks', label: 'Checks', icon: 'check' },
     ] },
     { title: '', items: [{ id: 'about', label: 'About', icon: 'info' }] },
   ];
@@ -217,6 +219,8 @@
         <WsRoles />
       {:else if section === 'skills'}
         <WsSkills />
+      {:else if section === 'checks'}
+        <WsChecks />
       {:else if section === 'rules'}
         <WsTeamText {teams} {team} />
       {/if}

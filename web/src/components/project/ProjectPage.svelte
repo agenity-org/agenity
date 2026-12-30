@@ -9,6 +9,7 @@
 <script>
   import Raci from './Raci.svelte';
   import Charts from './Charts.svelte';
+  import Checks from './Checks.svelte';
   import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
@@ -59,17 +60,6 @@
   const c = $derived(data ? costs(data.agents, p.done) : null);
   const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
   const works = $derived(data?.tickets.filter((t) => t.column === 'in-progress' && !t.closed_at) || []);
-  // The checks after each push: what waits and runs, then the newest of each branch.
-  const CHECK = { waits: 'waits', runs: 'runs', green: 'green', red: 'red', broke: 'not checked' };
-  const checks = $derived.by(() => {
-    const seen = new Set(), all = (data?.checks?.rounds || []).filter((r) => r.state !== 'ended');
-    return all.filter((r) => ['waits', 'runs'].includes(r.state) || (!seen.has(r.branch) && seen.add(r.branch))).slice(0, 8);
-  });
-  const mute = $derived(Object.values(data?.checks?.mute || {})[0] || '');
-  let logs = $state({});
-  async function log(id) {
-    try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
-  }
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
   const lead = $derived(sessions.find((s) => s.name === who?.lead));
   const first = $derived(lead || sessions.find((s) => s.team === team && s.repo_url));
@@ -111,24 +101,7 @@
             <h3>In work now</h3>
             <ul class="works">{#each works.slice(0, 8) as t (t.number)}<li>{#if t.url}<a href={t.url} target="_blank" rel="noopener noreferrer">#{t.number}</a>{:else}#{t.number}{/if} {t.title}{t.points ? ` · ${t.points} ${t.points === 1 ? 'point' : 'points'}` : ''}</li>{/each}</ul>
           {/if}
-          {#if checks.length || data?.checks?.off}
-            <h3>Checks after each push</h3>
-            {#if data.checks.off}<p class="hint">{data.checks.off}</p>{/if}
-            {#if mute}<p class="hint">No result stands at your Git server: {mute}</p>{/if}
-            {#if checks.length && data.checks.open?.length}<p class="hint">The code of a check runs on this computer, and here it is not kept from: {data.checks.open.join(', ')}.</p>{/if}
-            <ul class="works checks" data-testid="checks">
-              {#each checks as r (r.id)}
-                <li>
-                  <b class={r.state}>{CHECK[r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as t (t)}, #{t}{/each}</span>
-                  {#if r.state === 'runs'}<div class="hint">{r.step}</div>
-                  {:else if r.state === 'red'}
-                    <div>{r.step}: <code>{r.first_error || r.words}</code></div>
-                    <details ontoggle={(e) => e.currentTarget.open && !logs[r.id] && log(r.id)}><summary>The log</summary><pre>{logs[r.id] ?? 'Loading…'}</pre></details>
-                  {:else if r.state !== 'waits'}<div class="hint">{r.words || (r.no_walk ? 'setup and check passed, and there is no walk yet' : 'setup, check and walk passed')}</div>{/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
+          <Checks checks={data?.checks} onchange={() => read(team)} />
           <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<button class="to" onclick={() => onpickagent(who.lead)}>Show {who.lead}</button>{/if}</div>
           {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
         {:else if !error}<p role="status">Loading…</p>{/if}
@@ -170,11 +143,6 @@
   .works { margin: 0; padding: 0; list-style: none; }
   .works li { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   .works a { color: inherit; }
-  .checks b { display: inline-block; min-width: 3.2rem; }
-  .checks b.red { color: var(--calm-danger-text); }
-  .checks code { overflow-wrap: anywhere; }
-  .checks summary { cursor: pointer; padding: 0.3rem 0; }
-  .checks pre { max-height: 24rem; overflow: auto; margin: 0.3rem 0; padding: 0.6rem; border: 1px solid var(--calm-border); border-radius: 8px; font-size: 0.8rem; }
   .hint { color: var(--calm-fg-muted); }
   .pad { padding: 1.5rem; margin: 0; }
   .bad { color: var(--calm-danger-text); }
