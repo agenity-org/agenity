@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -276,7 +277,7 @@ func TestTheProjectsGoAlongWithThePerson(t *testing.T) {
 	if err := json.Unmarshal(b, &tool); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := is.Projects[0], tool.Projects[0]; got.Project != "shop" || got.Lead != "ann" || got.Goal != "sell socks" || len(got.Agents) != 1 || got.Agents[0].State != want.Agents[0].State || len(got.Told) != 1 || got.Told[0].Text != want.Told[0].Text {
+	if got, want := is.Projects[0], tool.Projects[0]; got.Project != "shop" || got.Lead != "ann" || got.Goal != "sell socks" || len(got.Agents) != 1 || got.NotRead || got.Agents[0].State != want.Agents[0].State || len(got.Told) != 1 || got.Told[0].Text != want.Told[0].Text {
 		t.Errorf("with the message come %+v, and the tool shows %+v", got, want)
 	}
 	typed := h.typed()
@@ -324,6 +325,79 @@ func TestTheProjectsGoAlongWithThePerson(t *testing.T) {
 			t.Errorf("what goes along is stored in %s", file)
 		}
 	}
+}
+
+// How far a project is, its tickets say and the last words of its lead, and not that it has begun. The
+// tickets come along when the Git server says them at once, and else the line says that they are missing.
+func TestTheTicketsGoAlongWithThePerson(t *testing.T) {
+	h := newAboveAll(t)
+	h.can.Store(true)
+	git := boardtest.New(t, "github")
+	var holds atomic.Pointer[chan struct{}]
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if wait := holds.Load(); wait != nil {
+			select {
+			case <-*wait:
+			case <-r.Context().Done():
+			}
+		}
+		git.ServeHTTP(w, r)
+	}))
+	t.Cleanup(slow.Close)
+	h.git(filepath.Join(h.repos, "a"), "init", "-q")
+	h.git(filepath.Join(h.repos, "a"), "remote", "add", "origin", slow.URL+"/ada/app.git")
+	h.begins("shop", "ann", "sell socks")
+	_, info := h.rt.Get("ann")
+	ann := runtime.Caller{ID: info.AgentID, Name: "ann"}
+	h.rt.HeardPerson(ann)
+	h.rt.HumanInbox("ann", "I'll start right away.")
+	h.rt.Worked(ann, 0)
+	h.rt.EndsTurn(ann, "Done. I have made the page.")
+	asks := func(text string) (is, tool itsProject) {
+		t.Helper()
+		h.writesTo(runtime.Itself, text)
+		var line, all struct{ Projects []itsProject }
+		if err := json.Unmarshal([]byte(h.projectsWith(text)), &line); err != nil || len(line.Projects) != 1 {
+			t.Fatalf("%v: %q brings %+v", err, text, line)
+		}
+		h.ends("I see.")
+		b, _ := json.Marshal(shownTo(h.above.Projects(t.Context())))
+		if err := json.Unmarshal(b, &all); err != nil {
+			t.Fatal(err)
+		}
+		return line.Projects[0], all.Projects[0]
+	}
+	if is, tool := asks("Which projects do I have?"); is.Tickets != nil || is.NotRead || tool.NotRead {
+		t.Errorf("without an account for the Git server the line says %+v, and the tool %+v", is, tool)
+	}
+
+	if err := runtime.SaveGitProviders(h.rt.StateDir(), []*runtime.GitProvider{{ID: "1", Kind: runtime.GitProviderKind(git.Kind), RepoURL: slow.URL, Token: git.Token, CommitName: "Ada"}}); err != nil {
+		t.Fatal(err)
+	}
+	git.Add(boardtest.Issue{Title: "The page with the socks", Closed: true})
+	git.Add(boardtest.Issue{Title: "The cart", Labels: []string{"status/in-progress"}})
+	git.Add(boardtest.Issue{Title: "The way to pay"})
+	is, tool := asks("How is it going?")
+	for says, one := range map[string]itsProject{"the line": is, "the tool": tool} {
+		if n := one.Tickets; n == nil || n.Open != 1 || n.Doing != 1 || n.Done != 1 || n.Last == nil || n.Last.Text != "The page with the socks" || n.Last.When == "" || one.NotRead || len(one.Told) == 0 || one.Told[len(one.Told)-1].Text != "Done. I have made the page." {
+			t.Errorf("%s says %+v of the tickets: %+v", says, n, one)
+		}
+	}
+	h.writesTo(runtime.Itself, "Thank you")
+	if again := h.projectsWith("Thank you"); again != "" {
+		t.Errorf("no ticket has changed, and it hears once more %q", again)
+	}
+	h.ends("Good.")
+
+	wait := make(chan struct{})
+	holds.Store(&wait)
+	began := time.Now()
+	line := h.person.projectsInShort(t.Context())
+	if took := time.Since(began); took > 2*waitsForTickets || !strings.Contains(line, `"tickets_not_read":true`) || strings.Contains(line, `"tickets":`) {
+		t.Errorf("while the Git server is silent the person waits %v, and the line is %q", took, line)
+	}
+	holds.Store(nil)
+	close(wait)
 }
 
 // With many projects and long reports the line stays small. Whatever does not fit is named, or at
