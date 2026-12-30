@@ -235,7 +235,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 			if d.plan != nil {
 				spec.Goal = d.plan.Goal
 			}
-			spec.startedBy = d.spec.startedBy
+			spec.startedBy, spec.folderChange = d.spec.startedBy, d.folderChange
 			if d.took != nil {
 				spec.tookOver = d.took.Text
 				if lead := r.desired[d.took.From]; lead != nil && lead.plan != nil {

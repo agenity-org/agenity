@@ -426,6 +426,8 @@ type open struct {
 	unread       []SentMessage
 	changes      *Changes
 	noChanges    error
+	folderIs     string // see own_folder.go
+	cwd          string
 
 	agents []agentNow // of a lead
 	board  []TicketNow
@@ -451,6 +453,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
+	o.folderIs, o.cwd = d.folderIs(), info.Cwd
 	before := d.wasOn
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed {
@@ -503,11 +506,19 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	}
 	if !tell {
 		r.mu.Lock()
+		speaker := r.speaksForLocked(d)
+		lost, _ := r.newFoldersLocked(speaker)
+		names := theirNames(lost)
+		r.saidFolders = append(r.saidFolders, lost...)
 		d.older = o.cut.Older
+		d.folderIsTold()
 		if d.work.Cut = nil; r.desired[d.id] == d {
 			_ = r.saveLocked(d)
 		}
 		r.mu.Unlock()
+		if len(names) > 0 {
+			r.tellPerson(speaker, "Since Agenity was started again "+haveNewFolders(names))
+		}
 		r.tellWhatIsOpen(info, before)
 		return
 	}
@@ -649,6 +660,9 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []ag
 			case info.Resumed:
 				one.is = "came back with its conversation"
 			}
+			if d.folderIs() == folderNew || slices.Contains(r.saidFolders, d) {
+				one.is += ". Its folder is a new one, and what was in the old one is gone"
+			}
 			one.is += ". " + r.goesOnLocked(d, info)
 		}
 		all = append(all, one)
@@ -684,25 +698,32 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 		r.mu.Unlock()
 		return
 	}
-	before := d.work
+	before, folder := d.work, d.folderChange
+	speaker := r.speaksForLocked(d)
+	lost, whole := r.newFoldersLocked(speaker)
+	names := theirNames(lost)
+	d.folderIsTold()
 	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Again: before.Again, Word: before.Word}
 	if o.order != nil {
 		d.work.Again = o.order.ID
 	}
 	if err := r.saveLocked(d); err != nil { // the next Agenity would tell it once more
-		d.work, d.tellAt = before, now.Add(time.Minute)
+		d.work, d.folderChange, d.tellAt = before, folder, now.Add(time.Minute)
 		r.mu.Unlock()
 		return
 	}
-	speaker := r.speaksForLocked(d)
+	r.saidFolders = append(r.saidFolders, lost...)
 	first := !o.cut.Own && !slices.Contains(r.saidGoesOn, speaker)
 	if first {
 		r.saidGoesOn = append(r.saidGoesOn, speaker)
 	}
 	r.mu.Unlock()
 
-	if first {
-		r.tellPerson(speaker, o.line())
+	switch {
+	case first:
+		r.tellPerson(speaker, o.line(names, whole))
+	case len(names) > 0:
+		r.tellPerson(speaker, "Since Agenity was started again "+haveNewFolders(names))
 	}
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
@@ -713,6 +734,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 		fmt.Fprintf(os.Stderr, "[agenity-goes-on] %s could not be told to go on: %v\n", info.Name, err)
 		r.mu.Lock()
 		d.work.Turn, d.work.Cut, d.work.Told, d.work.Again, d.tellAt = time.Time{}, before.Cut, before.Told, before.Again, now.Add(6*r.pace.apart)
+		d.folderChange = folder
 		if r.desired[d.id] == d {
 			_ = r.saveLocked(d)
 		}
@@ -741,12 +763,45 @@ func (r *Runtime) speaksForLocked(d *desired) *desired {
 	return speaker
 }
 
-// line is what the person reads in the chat of the project, once after a restart.
-func (o open) line() string {
-	if o.cut.At.IsZero() {
-		return "Agenity was started again " + timeFor(o.again) + ". The work goes on where it was."
+// newFoldersLocked are the agents for whom speaker speaks and whose folder is a new one, without
+// those of whom the person has read it while this Agenity runs. whole says that there was none.
+func (r *Runtime) newFoldersLocked(speaker *desired) (lost []*desired, whole bool) {
+	whole = true
+	for _, d := range r.desired {
+		said := slices.Contains(r.saidFolders, d)
+		if !said && d.folderIs() != folderNew || r.speaksForLocked(d) != speaker {
+			continue
+		}
+		if whole = false; !said {
+			lost = append(lost, d)
+		}
 	}
-	return "Agenity was interrupted " + timeFor(o.cut.At) + " and came back " + timeFor(o.again) + ". The work goes on where it was."
+	return lost, whole
+}
+
+// haveNewFolders is the end of a sentence about them.
+func haveNewFolders(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " has a new folder, and nothing lies in it: what was in the old one is gone. The new one is kept at a restart."
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] +
+		" have new folders, and nothing lies in them: what was in the old ones is gone. The new ones are kept at a restart."
+}
+
+// line is what the person reads in the chat of the project, once after a restart. lost and whole
+// are from newFoldersLocked.
+func (o open) line(lost []string, whole bool) string {
+	text := "Agenity was interrupted " + timeFor(o.cut.At) + " and came back " + timeFor(o.again) + ". "
+	if o.cut.At.IsZero() {
+		text = "Agenity was started again " + timeFor(o.again) + ". "
+	}
+	switch {
+	case whole:
+		return text + "The work goes on where it was."
+	case len(lost) == 0: // they have read it
+		return text + "The work goes on."
+	}
+	return text + "The work goes on, but " + haveNewFolders(lost)
 }
 
 // clock is a time for an agent, which has no other clock.
@@ -819,7 +874,11 @@ func (o open) text() string {
 	if o.leads && !o.cut.Own {
 		o.leadText(&b)
 	}
-	b.WriteString("Do not do again what is done. ")
+	if o.folderIs == folderNew {
+		b.WriteString("Do not do again what is done and still there. ")
+	} else {
+		b.WriteString("Do not do again what is done. ")
+	}
 	switch {
 	case o.waits(), o.leads && o.asks:
 		b.WriteString("When you wait for an answer of the person, go on waiting: end your turn.")
@@ -880,11 +939,18 @@ func (m SentMessage) upTo(most int) string {
 // folderText says how the folder of the agent stands.
 func (o open) folderText() string {
 	c := o.changes
+	switch o.folderIs {
+	case folderNew:
+		return "It is a new one, `" + o.cwd + "`, and nothing lies in it: what was in the old one is gone. Make again what your order still needs of it. The new one is kept at a restart."
+	case folderMoved:
+		o.folderIs = ""
+		return "It is `" + o.cwd + "` now, and all that you had made came along. Paths into the old one do not count any more. " + o.folderText()
+	}
 	switch {
 	case o.noChanges != nil:
 		return fmt.Sprintf("Agenity could not look into it (%s). Begin with `git status` and `git log`.", strings.TrimSuffix(o.noChanges.Error(), "."))
 	case c == nil || !c.Repository:
-		return "It has no repository."
+		return c.withoutVersions()
 	}
 	text := ""
 	if c.Branch != "" {

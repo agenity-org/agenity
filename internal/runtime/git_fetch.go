@@ -3,9 +3,12 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,6 +48,9 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 	clone, ok := r.cloneOf(folder)
 	if !ok || info.AgentID == itselfID { // that one has an empty folder
 		return
+	}
+	if _, err := os.Lstat(filepath.Join(clone, ".git")); isOwnName(filepath.Base(clone)) || errors.Is(err, fs.ErrNotExist) {
+		return // it is no clone
 	}
 	if !r.newsAreDue(clone, time.Now()) {
 		return
