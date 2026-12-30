@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Changed
+
+- **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
+
 ## [0.35.2] — 2026-12-30
 
 **What to do:** nothing for the program.

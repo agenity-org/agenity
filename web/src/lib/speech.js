@@ -1,6 +1,7 @@
 // A conversation aloud with a voice that a person chose: the page records what they say, sentence
 // by sentence, and plays what the voice reads out. The daemon passes both on (internal/runtimehttp/speech.go),
 // because the key of the service stays there.
+import { arriving, headOf, louder, restOf, secondsOf, sized } from "./arriving.js";
 import { microphone, nameOf, throughSpeaker } from "./devices.js";
 
 const API = "/api/v1/speech";
@@ -310,35 +311,37 @@ export function listenHere({ language, whole = false, live = false, over: reads,
 }
 
 /**
- * How much louder a voice is played, so that each is as loud as people expect one, whatever its
- * service sends: 1 to 8 times. The loudest moment stays below the most that a speaker can do.
+ * A sound that can be played once in this context: begin(ended, onSound), stop() and whole, which comes when all of it has
+ * arrived. One that can be played while it arrives is there as soon as it can begin (see arriving, also for how). Another one,
+ * and each that is to be faster or slower, has to arrive first.
  */
-export function louder(samples) {
-  let peak = 0, sum = 0, n = 0;
-  for (const v of samples) {
-    const a = Math.abs(v);
-    if (a > peak) peak = a;
-    if (a > 0.003) { sum += v * v; n++; } // the pauses say nothing about the voice
+async function playable(c, answer, speed, how) {
+  const reader = answer.body.getReader(), parts = [];
+  let bytes = new Uint8Array(0), head = null, more;
+  while (head === null && !(more = await reader.read()).done) {
+    parts.push(more.value);
+    bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+    head = headOf(bytes);
   }
-  return n ? Math.max(1, Math.min(8, 0.1 / Math.sqrt(sum / n), 0.95 / peak)) : 1;
-}
-
-/** A sound that can be played once in this context: begin(ended) and stop(). */
-async function playable(c, bytes, speed) {
+  if (head && speed === 1) return arriving(c, reader, bytes, head, how);
+  while (!(more = await reader.read()).done) parts.push(more.value);
+  bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+  if (head) sized(bytes, head);
   const same = speed === 1 ? null : new Blob([bytes]); // decodeAudioData takes the bytes away
   const from = c.createBufferSource();
-  from.buffer = await c.decodeAudioData(bytes);
+  from.buffer = await c.decodeAudioData(bytes.buffer);
   const out = c.createGain();
   out.gain.value = louder(from.buffer.getChannelData(0));
   out.connect(c.destination);
   from.connect(out);
-  const plain = { begin: (ended) => { from.onended = ended; from.start(); }, stop: () => from.stop() };
+  const whole = Promise.resolve(), plain = { whole, begin: (ended) => { from.onended = () => ended(); from.start(); }, stop: () => from.stop() };
   if (!same) return plain;
   // An element keeps the pitch of a voice that speaks faster, a buffer does not. Some phones let an
   // element play only in a click; then the voice speaks at its usual speed.
   let over = false, e;
   const free = () => { e.pause(); URL.revokeObjectURL(e.src); };
   return {
+    whole,
     begin(ended) {
       e = new Audio(URL.createObjectURL(same));
       c.createMediaElementSource(e).connect(out);
@@ -365,7 +368,7 @@ const EARLY = 80, MOST = 120; // letters of the first piece and of any other
 const PAUSES = /[,;:\u2013\u2014\u060c\u061b](?=\s)|[\uff0c\u3001\uff1b]/g; // also the Arabic and the Chinese ones
 
 /**
- * Cuts long sentences where one breathes: a piece is heard only when all of it is there. The first one is
+ * Cuts long sentences where one breathes: many services send a piece only when all of it is there. The first one is
  * short if it can be, because the person waits for it. While it is heard the next one is made.
  */
 export function breaths(pieces) {
@@ -386,17 +389,20 @@ export function breaths(pieces) {
 /**
  * Plays the pieces of a text, one after the other; the next one is made while one is heard.
  * done comes at the end with the pieces that nobody heard because it could not be done, or not
- * soon enough. onSound says when a piece begins to be heard, and when it has ended. near: the voice
- * runs on processors nearby, so a long piece gets more time. alone: nobody else can read, so each does.
+ * soon enough, and with what is left of one that broke off. onSound says when a piece begins to be heard,
+ * and when it has ended or waits in the middle. near: the voice runs on processors nearby, so a long piece
+ * gets more time. alone: nobody else can read, so each does.
  */
 export function playHere(pieces, { voice = "", speed = 1, near = false, alone = false, onSound = () => {} } = {}) {
   const over = new AbortController(), c = context(), texts = breaths(pieces);
+  const heard = { peak: 0, sum: 0, n: 0 }; // how loud this voice is
   let now = null;
-  /** Asks for a piece. What is returned waits for its sound, and hangs up when that takes too long: a service may do one thing at a time. */
+  /** Asks for a piece. What is returned waits until it can be heard, and hangs up when that takes too long: a service may do one thing at a time. */
   function make(text) {
     const call = new AbortController(), until = Date.now() + (alone ? ALONE : Math.max(SILENT, near ? text.length * LETTER : 0));
+    const how = { heard, seconds: secondsOf(text), asked: performance.now(), patience: alone ? ALONE : SILENT };
     over.signal.addEventListener("abort", () => call.abort(), { once: true });
-    const sound = (async () => playable(c, await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, call.signal, alone ? undefined : BUSY)).arrayBuffer(), speed))();
+    const sound = (async () => playable(c, await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, call.signal, alone ? undefined : BUSY), speed, how))();
     sound.catch(() => {}); // it is looked at in its turn
     return async () => {
       let timer;
@@ -408,20 +414,24 @@ export function playHere(pieces, { voice = "", speed = 1, near = false, alone = 
     let next = texts.length ? make(texts[0]) : null;
     await throughSpeaker(c);
     for (let i = 0; i < texts.length; i++) {
-      let heard;
-      try { heard = await next(); } catch { return over.signal.aborted ? [] : texts.slice(i); }
+      let piece;
+      try { piece = await next(); } catch { return over.signal.aborted ? [] : texts.slice(i); }
       if (over.signal.aborted) return [];
       if (c.state !== "running") await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
-      if (c.state !== "running") return texts.slice(i); // the browser lets it play nothing
-      next = i + 1 < texts.length ? make(texts[i + 1]) : null;
-      now = heard;
-      await new Promise((resolve) => {
-        over.signal.addEventListener("abort", resolve, { once: true });
-        now.begin(resolve);
+      if (c.state !== "running") { over.abort(); return texts.slice(i); } // the browser lets it play nothing
+      // A service that does one thing at a time is asked for the next one when it has done this one.
+      const after = i + 1 < texts.length && piece.whole.then(() => make(texts[i + 1]), () => {});
+      next = async () => (await after)();
+      now = piece;
+      const until = await new Promise((resolve) => {
+        over.signal.addEventListener("abort", () => resolve(), { once: true });
+        now.begin(resolve, onSound);
         if (!i) sounds++;
         onSound(true);
       });
       onSound(false);
+      if (over.signal.aborted) return [];
+      if (until !== undefined) return [restOf(texts[i], until), ...texts.slice(i + 1)].filter(Boolean);
     }
     return [];
   })();
