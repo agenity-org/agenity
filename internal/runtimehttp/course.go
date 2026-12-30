@@ -33,21 +33,23 @@ func (s *Server) repoOf(team string) (repo string, names []string) {
 }
 
 // teamCourse answers GET /api/v1/teams/{name}/course: the project at every moment since its first
-// ticket, and each of its days (docs/adr/0037). The page only looks things up in it. It is what the
-// log knows, so it does not wait for the Git server; when there is news, the stream of events says
-// "course". ?zone= says where a day ends.
+// ticket, each of its days, and when it is done (docs/adr/0037). The page only looks things up in it. It
+// is what the log knows, so it does not wait for the Git server; when there is news, the stream of events
+// says "course". ?zone= says where a day ends.
 func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
 	repo, _ := s.repoOf(team)
 	answer := struct {
-		Repo   string     `json:"repo,omitempty"`
-		Server string     `json:"server,omitempty"` // as a person calls it
-		Error  string     `json:"error,omitempty"`  // why it does not show the tickets now
-		AsOf   *time.Time `json:"as_of,omitempty"`  // and when it did the last time
-		Cards  []card     `json:"cards"`
+		Repo   string       `json:"repo,omitempty"`
+		Server string       `json:"server,omitempty"` // as a person calls it
+		Error  string       `json:"error,omitempty"`  // why it does not show the tickets now
+		AsOf   *time.Time   `json:"as_of,omitempty"`  // and when it did the last time
+		Cards  []card       `json:"cards"`
+		When   *ledger.When `json:"when,omitempty"` // when it is done, as far as that can be said
 		*ledger.State
 	}{Repo: repo, Cards: []card{}}
 	if repo != "" {
-		is, err := s.Scribe.Known(r.Context(), repo, false, time.Now().In(zone(r)))
+		now := time.Now().In(zone(r))
+		is, err := s.Scribe.Known(r.Context(), repo, false, now)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The log of this project cannot be read now."})
 			return
@@ -55,6 +57,8 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		if b, err := board.Open(s.rt.StateDir(), repo); err == nil {
 			answer.Server = b.Server
 		}
+		end := s.Scribe.End(repo, is, now)
+		answer.When = &end
 		if answer.Error, answer.State = is.Said, &is.State; is.Said != "" && !is.AsOf.IsZero() {
 			answer.AsOf = &is.AsOf
 		}
