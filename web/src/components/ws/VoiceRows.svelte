@@ -1,7 +1,12 @@
 <!--
   VoiceRows: how a person talks in this browser, one row for each thing: microphone, speakers,
-  language, hold to record, style and speed. Each choice counts at once and stays in the browser
-  (lib/devices.js, lib/talk.js). Which voice it is stands below, in SetupVoice.
+  language, who listens, hold to record, style and speed. Each choice counts at once and stays in
+  the browser (lib/devices.js, lib/talk.js). Which voice it is stands below, in SetupVoice. That
+  also keeps who listens, because the daemon has to know it.
+
+  Props:
+    listener           what SetupVoice.whoListens() says
+    onlisten(browser)  this browser shall listen, or the chosen voice itself
 -->
 <script>
   import { onDestroy, onMount, tick } from "svelte";
@@ -9,7 +14,10 @@
   import { canChooseSpeaker, canHearChosen, choose, chosen, devicesOf, idOf } from "../../lib/devices.js";
   import { canRecord, lookAt, mayPlay } from "../../lib/speech.js";
   import { browserVoices, holds, languageName, sample, SPEEDS, speed, spokenLanguage, style, takeHold, takeLanguage, takeSpeed, takeStyle } from "../../lib/talk.js";
+  import { browserCan } from "../../lib/voice.js";
   import MicLevel from "./MicLevel.svelte";
+
+  let { listener = null, onlisten = () => {} } = $props();
 
   const SHOWS = 15000; // so long the bar moves after a choice
   const EMPTY = { all: [], standard: "", id: "", missing: "" };
@@ -27,6 +35,9 @@
     known;
     return reader ? ways.who.speak.voices.map((v) => ({ id: v, name: v[0].toUpperCase() + v.slice(1) })) : browserVoices(language).map((v) => ({ id: v.name, name: v.name }));
   });
+  // In a language that the voice does not know the browser listens anyway. One that cannot listen
+  // gets the row only to undo what was chosen in another one.
+  const ear = $derived(listener && (browserCan().listens || listener.browser) && (!listener.languages.length || listener.languages.includes(language.split("-")[0].toLowerCase())) ? listener : null);
   const other = $derived(!!ways && (!!ways.hears(language) || canHearChosen())); // another microphone than the standard one
 
   $effect(() => { looks = styles.some((s) => s.id === style(reader, language)) ? style(reader, language) : styles[0]?.id ?? ""; });
@@ -111,6 +122,18 @@
       </select>
     </label>
   </div>
+  {#if ear}
+    <div class="row">
+      <label><span>Listening</span>
+        <select aria-label="Listening" value={ear.browser ? "browser" : ""} disabled={ear.waits} onchange={(e) => onlisten(e.currentTarget.value === "browser")}>
+          <option value="">{ear.name}</option>
+          <option value="browser">This browser</option>
+        </select>
+      </label>
+      {#if ear.browser}<small>{browserCan().listens ? ear.about : "This browser cannot listen. Chrome, Edge and Safari can."}</small>{/if}
+      {#if ear.trouble}<small class="bad" role="alert">{ear.trouble}</small>{/if}
+    </div>
+  {/if}
   <div class="row">
     <label><span>Hold to record</span>
       <input type="checkbox" role="switch" checked={hold} onchange={(e) => { hold = e.currentTarget.checked; takeHold(hold); aloud.anew(); }} />

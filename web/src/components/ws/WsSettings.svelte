@@ -31,6 +31,7 @@
 
   const API = '/api/v1';
   let section = $state(untrack(() => begin));
+  let voice = $state(); // the choice of a voice, which also keeps who listens
   let inside = $state(untrack(() => begin !== 'appearance')); // a phone shows the list or a section
 
   // The parts of the setup that stand together; the voice has a section of its own.
@@ -132,8 +133,8 @@
       {:else if section === 'voice'}
         <h2>Voice</h2>
         <p class="lede">Speak with Agenity and with your agents, and let their answers be read to you.</p>
-        <VoiceRows />
-        <SetupVoice onchange={setupChanged} />
+        <VoiceRows listener={voice?.whoListens()} onlisten={(browser) => voice.listenWith(browser)} />
+        <SetupVoice bind:this={voice} onchange={setupChanged} />
 
       {:else if section === 'about'}
         <h2>About</h2>

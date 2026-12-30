@@ -64,14 +64,17 @@ export function lookAt({ onStream = () => {}, onMicrophone = () => {}, onLevel =
   return stop;
 }
 
+let sounds = 0; // so often a voice of a service began to be heard
 /**
  * Calls onVoice once when somebody speaks while this page reads out, until the returned function is
  * called. The browser takes most of its own sound out of the microphone. What is left of it in the
- * first moments is the measure for the rest.
+ * first moments is the measure for the rest. A voice of a service is heard only after a while, so
+ * these moments begin once more with its sound.
  */
 export function notices(onVoice) {
-  let n = 0, own = 0, loud = 0;
+  let n = 0, own = 0, loud = 0, before = sounds;
   const stop = lookAt({ onLevel(level) {
+    if (before !== sounds) { before = sounds; n = own = loud = 0; }
     if (++n <= 5) { own = Math.max(own, level); return; }
     loud = level > Math.max(LOUD * 3, own * 2.5) ? loud + 1 : 0;
     if (loud === 3) { stop(); onVoice(); }
@@ -361,6 +364,7 @@ export function playHere(pieces, { voice = "", speed = 1, near = false, alone = 
       await new Promise((resolve) => {
         over.signal.addEventListener("abort", resolve, { once: true });
         now.begin(resolve);
+        if (!i) sounds++;
         onSound(true);
       });
       onSound(false);
