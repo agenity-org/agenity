@@ -23,6 +23,8 @@ type Scribe struct {
 	log      ledger.Log
 	holders  func(repo string) map[int]string // who has which ticket
 
+	Librarian *Librarian // gets what was read, for the memory of the project
+
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
@@ -221,6 +223,9 @@ func (s *Scribe) Read(ctx context.Context, repo string) error {
 	if said != "" && said != was {
 		fmt.Fprintf(os.Stderr, "ledger: what happened in %s could not be read: %v\n", project, err)
 	}
+	if err != nil {
+		s.Librarian.hear(project, nil, nil, nil, false, err)
+	}
 	if news || said != was {
 		s.tells(project)
 	}
@@ -294,6 +299,8 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 		s.tells(project)
 	}
 
+	s.Librarian.hear(project, b, issues, nil, whole, nil)
+
 	var news []ledger.Event
 	holders := s.holders(project)
 	add := func(e ledger.Event, id string) {
@@ -331,6 +338,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	if works, err := at.works(ctx, since); err != nil {
 		fmt.Fprintf(os.Stderr, "ledger: the pull requests of %s could not be read: %v\n", project, err)
 	} else {
+		s.Librarian.hear(project, b, nil, works, false, nil)
 		for _, w := range works {
 			for _, n := range w.tickets() {
 				if !isTicket(n) {

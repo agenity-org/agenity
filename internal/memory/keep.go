@@ -1,0 +1,407 @@
+// Package memory is what a project knows, found with its source (docs/adr/0036).
+//
+// The truth stays where it is made: texts and commits in the repository, tickets at the Git server. A
+// Keeper reads them into an index that can be deleted. Who asks gets passages with their address and
+// never a summary, and "nothing" when no text has it.
+//
+//	address.go, words.go, read.go, relate.go   functions of a text alone
+//	repository.go, keep.go                     where the texts come from
+//	search.go, open.go                         what is asked, always for a Reader
+package memory
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/persistence"
+)
+
+// Options are what a Keeper needs.
+type Options struct {
+	Store persistence.MemoryRepository
+	// Mirror brings the copy of a repository up to date that only the daemon writes to, and says which
+	// commit is the newest of the main branch.
+	Mirror func(ctx context.Context, project string) (dir, commit string, err error)
+	// Server is the kind of Git server of a project ("github", "gitea", "gitlab"), for the links.
+	Server func(project string) string
+}
+
+// Keeper reads the sources of the projects, and answers.
+type Keeper struct {
+	o     Options
+	mu    sync.Mutex
+	known map[string]*known
+}
+
+// known is what the Keeper knows of a project without asking the database.
+type known struct {
+	reading sync.Mutex // held while the repository is read
+
+	mu      sync.Mutex
+	project Project // its files
+	commit  string  // of them
+	dir     string
+}
+
+const (
+	eachTime     = 5 * time.Minute
+	longest      = 10 * time.Minute // for one repository
+	atOnce       = 40               // sources in one step of the database
+	mostCommits  = 5000             // whose words are read
+	mostHistory  = 30000            // that are looked at for the dates of the files
+	mostChanged  = 40               // files of a commit; one that changes more says nothing about each
+	largestFiles = 200000
+)
+
+// rulesNow counts up when a text is read in another way than before. Then all are read again.
+const rulesNow = "1"
+
+// Where sources come from.
+const (
+	Repository = "repository"
+	Tickets    = "tickets"
+)
+
+func New(o Options) *Keeper { return &Keeper{o: o, known: map[string]*known{}} }
+
+func (k *Keeper) project(address string, files []string) Project {
+	p := NewProject(address, files)
+	p.apart = k.o.Server != nil && k.o.Server(address) == "gitlab"
+	return p
+}
+
+func (k *Keeper) of(project string) *known {
+	k.mu.Lock()
+	n := k.known[project]
+	k.mu.Unlock()
+	if n != nil {
+		return n
+	}
+	first := &known{project: k.project(project, nil)}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.known[project] == nil {
+		k.known[project] = first
+	}
+	return k.known[project]
+}
+
+func (n *known) now() (p Project, dir, commit string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.project, n.dir, n.commit
+}
+
+// Follow reads the repositories again and again until ctx ends.
+func (k *Keeper) Follow(ctx context.Context, projects func() []string) {
+	for {
+		for _, project := range projects() {
+			one, end := context.WithTimeout(ctx, longest)
+			if err := k.Read(one, project); err != nil {
+				fmt.Fprintf(os.Stderr, "memory: %s could not be read: %v\n", project, err)
+			}
+			end()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(eachTime):
+		}
+	}
+}
+
+// everything is for the Keeper itself, which writes what others may read.
+func (k *Keeper) everything(ctx context.Context, project string) (ids []int64, err error) {
+	sets, err := k.o.Store.Sets(ctx, project)
+	for _, s := range sets {
+		ids = append(ids, s.ID)
+	}
+	return ids, err
+}
+
+func (k *Keeper) origin(ctx context.Context, project, of string) (persistence.MemoryOrigin, error) {
+	all, err := k.o.Store.Origins(ctx, project)
+	for _, o := range all {
+		if o.Origin == of {
+			return o, err
+		}
+	}
+	return persistence.MemoryOrigin{Origin: of}, err
+}
+
+// Read brings the index of a repository up to date. It reads only what is new.
+func (k *Keeper) Read(ctx context.Context, project string) error {
+	n := k.of(project)
+	n.reading.Lock()
+	defer n.reading.Unlock()
+	was, err := k.origin(ctx, project, Repository)
+	if err != nil {
+		return err
+	}
+	dir, commit, err := k.o.Mirror(ctx, project)
+	silent := err != nil
+	if err == nil && commit != "" { // a repository without a commit has nothing to read
+		err = k.read(ctx, n, project, dir, was.Version, commit)
+	}
+	now := persistence.MemoryOrigin{Origin: Repository, Version: rulesNow + ":" + commit, Learned: time.Now()}
+	if err != nil {
+		if ctx.Err() != nil && context.Cause(ctx) == context.Canceled { // Agenity ends
+			return err
+		}
+		now = was
+		now.Said = "It could not be read. The log of Agenity says why."
+		if silent {
+			now.Said = err.Error()
+		}
+	}
+	if err := k.o.Store.SetOrigin(context.WithoutCancel(ctx), project, now); err != nil {
+		return err
+	}
+	return err
+}
+
+func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit string) error {
+	from := repository{dir}
+	files, err := from.files(ctx, commit)
+	if err != nil {
+		return err
+	}
+	if len(files) > largestFiles {
+		files = files[:largestFiles]
+	}
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = f.name
+	}
+	p := k.project(project, names)
+	set := func() {
+		n.mu.Lock()
+		n.project, n.dir, n.commit = p, dir, commit
+		n.mu.Unlock()
+	}
+	version, since, _ := strings.Cut(was, ":")
+	if version == rulesNow && since == commit {
+		set()
+		return nil
+	}
+	if version != rulesNow || since != "" && !from.has(ctx, since, commit) {
+		since = ""
+	}
+	commits, err := from.history(ctx, since, commit, mostHistory)
+	if err != nil {
+		return err
+	}
+	last := map[string]stamp{} // that changed a file
+	for _, c := range commits {
+		for _, f := range c.files {
+			if _, is := last[f]; !is {
+				last[f] = stamp{shortHash(c.hash), c.at}
+			}
+		}
+	}
+	rest := stamp{shortHash(commit), time.Now()} // of a file that only a merge has changed
+	if len(commits) > 0 {
+		rest.at = commits[0].at
+		if since == "" {
+			rest = stamp{shortHash(commits[len(commits)-1].hash), commits[len(commits)-1].at}
+		}
+	}
+
+	all, err := k.everything(ctx, project)
+	if err != nil {
+		return err
+	}
+	there, err := k.o.Store.Sources(ctx, all, persistence.MemorySourceQuery{Kinds: []string{Text, Decision, Lesson, Rule}})
+	if err != nil {
+		return err
+	}
+	has := map[string]persistence.MemorySource{}
+	for _, s := range there {
+		has[s.Address] = s
+	}
+	var read []entry
+	for _, f := range files {
+		kind, is := isText(f.name)
+		if !is || f.size > longestText {
+			continue
+		}
+		address := Address{Kind: File, Name: f.name}.Now()
+		if s, known := has[address]; !known || version != rulesNow || s.Sum != f.sum || s.Kind != kind {
+			read = append(read, f)
+		}
+		delete(has, address)
+	}
+	for some := range slices.Chunk(read, atOnce) {
+		sums := make([]string, len(some))
+		for i, f := range some {
+			sums[i] = f.sum
+		}
+		var sources []persistence.MemorySource
+		err := from.read(ctx, sums, func(i int, text []byte) {
+			f := some[i]
+			at, is := last[f.name]
+			if !is {
+				at = rest
+			}
+			if s, is := file(p, f.name, at.hash, at.at, string(text)); is {
+				s.Sum = f.sum
+				sources = append(sources, s)
+			}
+		})
+		if err != nil {
+			return err
+		}
+		if err := k.o.Store.Put(ctx, project, sources); err != nil {
+			return err
+		}
+	}
+	gone := make([]string, 0, len(has)) // what the main branch does not have any more
+	for address := range has {
+		if strings.HasPrefix(address, File+":") {
+			gone = append(gone, address)
+		}
+	}
+	slices.Sort(gone)
+	if err := k.o.Store.Remove(ctx, project, gone); err != nil {
+		return err
+	}
+	for some := range slices.Chunk(commits[:min(len(commits), mostCommits)], atOnce*4) {
+		var sources []persistence.MemorySource
+		for _, c := range slices.Backward(some) { // so that the newest has the highest number
+			sources = append(sources, commitSource(p, c))
+		}
+		if err := k.o.Store.Put(ctx, project, sources); err != nil {
+			return err
+		}
+	}
+	set()
+	return nil
+}
+
+// stamp is a commit and its time.
+type stamp struct {
+	hash string
+	at   time.Time
+}
+
+// file is the source of a text file, false when there is no text in it.
+func file(p Project, name, version string, changed time.Time, text string) (s persistence.MemorySource, is bool) {
+	kind, is := isText(name)
+	if text = clean(text); !is || strings.TrimSpace(text) == "" {
+		return s, false
+	}
+	title, pieces := markdown(text)
+	return source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(title, name), "", text, pieces, changed, time.Now(), persistence.Everybody), true
+}
+
+// Lines at the end of a message that say who and with what: names and addresses of persons have no
+// place in the index.
+var trailer = regexp.MustCompile(`(?im)^\s*(?:[a-z-]+-by|co-author|claude-session|change-id|session|signature)\s*:.*$|^.*\bGenerated with\b.*$`)
+
+func commitSource(p Project, c commit) persistence.MemorySource {
+	text := strings.TrimSpace(trailer.ReplaceAllString(clean(c.message), ""))
+	title, _, _ := strings.Cut(text, "\n")
+	_, pieces := markdown(text)
+	s := source(p, Address{Kind: Commit, Name: shortHash(c.hash)}, Commit, cmp.Or(title, shortHash(c.hash)), "", text, pieces, c.at, time.Now(), persistence.Everybody)
+	if len(c.files) <= mostChanged {
+		for _, f := range c.files {
+			s.Relations = append(s.Relations, persistence.MemoryRelation{Kind: Changes, Quote: s.Title, Target: Address{Kind: File, Name: f}.Now(), MadeBy: "git", State: Checked})
+		}
+	}
+	return s
+}
+
+// Talk is a ticket or a pull request with what was said to it.
+type Talk struct {
+	Kind     string // Ticket or Change
+	Number   int
+	Title    string
+	Text     string
+	Link     string
+	Changed  time.Time
+	Version  string // of what the server has; the same is not given again
+	Comments []Said
+}
+
+// Address is where it is found.
+func (t Talk) Address() string { return Address{Kind: t.Kind, Name: fmt.Sprint(t.Number)}.Now() }
+
+// Talks are the versions of the tickets and pull requests that are here, by their address.
+func (k *Keeper) Talks(ctx context.Context, project string) (map[string]string, error) {
+	ids, err := k.everything(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	all, err := k.o.Store.Sources(ctx, ids, persistence.MemorySourceQuery{Kinds: []string{Ticket, Change}})
+	versions := map[string]string{}
+	for _, s := range all {
+		versions[s.Address] = s.Version
+	}
+	return versions, err
+}
+
+// Said is a comment. Its time is its name: a Git server gives the newest ones without a number.
+type Said struct {
+	At   time.Time
+	Text string
+}
+
+// Hear takes tickets and pull requests as their Git server has them. said is why it could not be asked.
+func (k *Keeper) Hear(ctx context.Context, project string, talks []Talk, said string) error {
+	p, _, _ := k.of(project).now()
+	for some := range slices.Chunk(talks, atOnce) {
+		var sources []persistence.MemorySource
+		for _, t := range some {
+			sources = append(sources, talkSource(p, t))
+		}
+		if err := k.o.Store.Put(ctx, project, sources); err != nil {
+			return err
+		}
+	}
+	o, err := k.origin(ctx, project, Tickets)
+	if err != nil {
+		return err
+	}
+	if o.Said = said; said == "" {
+		o.Learned = time.Now()
+	}
+	return k.o.Store.SetOrigin(ctx, project, o)
+}
+
+// Gone takes away tickets that their Git server does not have any more.
+func (k *Keeper) Gone(ctx context.Context, project string, numbers ...int) error {
+	var addresses []string
+	for _, n := range numbers {
+		addresses = append(addresses, Address{Kind: Ticket, Name: fmt.Sprint(n)}.Now())
+	}
+	return k.o.Store.Remove(ctx, project, addresses)
+}
+
+func talkSource(p Project, t Talk) persistence.MemorySource {
+	whole := []string{t.Title}
+	var pieces []piece
+	add := func(place, text string) {
+		text = strings.TrimSpace(clean(text))
+		whole = append(whole, text)
+		_, parts := markdown(text)
+		for _, part := range parts {
+			part.place, part.line = place, 0
+			pieces = append(pieces, part)
+		}
+	}
+	add("text", t.Text)
+	for _, c := range t.Comments {
+		add("comment-"+c.At.UTC().Format("20060102T150405"), c.Text)
+	}
+	if len(pieces) == 0 {
+		pieces = []piece{{place: "text", body: t.Title}}
+	}
+	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number), Version: t.Version}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
+}

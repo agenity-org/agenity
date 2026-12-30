@@ -13,6 +13,7 @@
   import Board from '../board/Board.svelte';
   import { openTicket } from '../../lib/ticket.svelte.js';
   import TeamTranscript from '../TeamTranscript.svelte';
+  import Library from '../library/Library.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
   import { projectsOf } from '../../lib/home.svelte.js';
@@ -27,7 +28,7 @@
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
   const w = words.state;
 
-  const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['room', 'Team room'], ['costs', 'Costs']];
+  const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['library', 'Library'], ['room', 'Team room'], ['costs', 'Costs']];
   // What an agent left undone after Agenity told it so.
   const UNDONE = { ticket: 'Work without a ticket', sent: 'Not sent yet', saved: 'Not saved yet' };
   const KEY = 'project-page';
@@ -110,7 +111,7 @@
         {/each}
       </div>
     </header>
-    <div class="body" class:full={part === 'board' || part === 'room'} id="project-part" role="tabpanel" aria-labelledby={`part-${part}`} tabindex="-1">
+    <div class="body" class:full={['board', 'library', 'room'].includes(part)} id="project-part" role="tabpanel" aria-labelledby={`part-${part}`} tabindex="-1">
       {#if error}<p class="bad" role="alert">{error}</p>{/if}
       {#if part === 'overview'}
         {#key team}<div class="head"><Hero {team} onticket={shows} /></div>{/key}
@@ -153,6 +154,8 @@
         {#if first?.repo_url}<Board repo={first.repo_url} project={team} title="" onopen={(card) => openTicket({ project: team, number: card.number }, card.title)} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
       {:else if part === 'charts'}
         <Charts {team} agents={data?.agents ?? []} />
+      {:else if part === 'library'}
+        {#key team}<Library {team} />{/key}
       {:else if part === 'room'}
         {#key team}<TeamTranscript {team} known={teams} {sessions} />{/key}
       {:else}

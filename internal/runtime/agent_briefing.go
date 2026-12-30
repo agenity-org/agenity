@@ -114,6 +114,9 @@ func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Agenity mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
 	b.WriteString(strings.ReplaceAll(rolesText(spec)+leadsText(spec.Goal, spec.asksFirst)+spec.tookOver, "`agenity.", "`agenity_agenity_"))
+	if spec.folderSays != "" {
+		b.WriteString(spec.folderSays + "\n\n")
+	}
 	b.WriteString("## Peers (snapshot — call agenity_agenity_list for the live set)\n\n")
 	if len(peers) == 0 {
 		b.WriteString("_No other agents in your team yet._\n")
@@ -199,6 +202,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	b.WriteString("- `agenity.send_to_session` with a name and a text reaches another agent, and with the name `operator` the person: say then with `kind` what the message is for them. What you only write in your terminal reaches nobody. Each message costs the other one a whole turn: send none that only thanks, greets or confirms.\n")
 	b.WriteString("- `agenity.list` says who is there and what each one answers for, `agenity.peer_status` what one does at this moment, `agenity.read_pane` what stands in its terminal.\n")
 	b.WriteString("- `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` are the work and its state. Each piece has its ticket, and `agenity.prove` is its last step: somebody who did not build it has seen it work.\n")
+	b.WriteString("- `agenity.search` finds what the project knows: its decisions, texts, commits and tickets, each with its source. Ask it before you ask the person why something is as it is, and before you decide it again.\n")
 	b.WriteString("- `agenity.read_canon` is what the team has agreed on.\n")
 	b.WriteString("- Only a `question` calls the person. Ask one when nobody else can answer it: a sign-in, a payment, their taste, something that cannot be undone. Say why, give them choices, and go on with the rest. A helper asks its lead, and the lead asks the person. When the answer is not needed any more, `agenity.close_question` takes it back.\n\n")
 	b.WriteString("When this line appears in your terminal, somebody has written to you:\n\n")

@@ -101,6 +101,8 @@ export async function standIn() {
     continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
+    library: {} as Record<string, any>, // what it knows: library.json, which the program itself writes
+    libraryTakes: 0, // milliseconds until it answers
     items: [] as any[], // what waits for the person and what was done for them, as the daemon keeps it (docs/adr/0031)
     home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them
     homeThen: null as null | ((at: number) => any), // and what it says of a moment that is over
@@ -473,6 +475,15 @@ export async function standIn() {
     if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
+    if (knows) {
+      const is = s.library[decodeURIComponent(knows)];
+      await later(s.libraryTakes);
+      if (is?.error) return json({ error: is.error }, 500);
+      if (!is) return part ? json({ error: 'This project has no repository at a Git server, so there is nothing to look in.' }, 404) : json({ repo: '', sources: [], newest: [] });
+      const found = !part ? is.library : part === 'search' ? is.search[query.get('q')!] ?? { results: [], unknown: [query.get('q')] } : is[part][query.get('id')!];
+      return found ? json(found) : json({ error: 'There is nothing at this place that you can read.' }, 404);
+    }
     const [, round] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/log$/) ?? [];
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
