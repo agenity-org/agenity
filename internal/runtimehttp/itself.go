@@ -481,7 +481,7 @@ func (a above) Answers(to string, ids *[]string, words string) {
 	if by, _, ok := a.s.rt.PassesOn(); !ok || by.From != "" {
 		return
 	}
-	if ended := a.s.answers(to, ids, words); len(ended) > 0 && a.s.transcripts != nil {
+	if ended := a.s.answers(context.Background(), to, ids, words); len(ended) > 0 && a.s.transcripts != nil {
 		a.s.transcripts.notify(allTeams)
 	}
 }

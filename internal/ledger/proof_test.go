@@ -76,8 +76,8 @@ func TestWhereATicketStands(t *testing.T) {
 		for _, ticket := range s.Tickets {
 			all = append(all, ticket)
 		}
-		last, sums := s.Days[len(s.Days)-1], Sums(all)
-		if sums[3].Points != last.Built || sums[4].Points != last.Proven || sums[0].Points+sums[1].Points+sums[2].Points+sums[3].Points != last.Left {
+		last, sums := s.Days[len(s.Days)-1], asCharted(Sums(all))
+		if sums[3] != last.Built || sums[4] != last.Proven || sums[0]+sums[1]+sums[2]+sums[3] != last.Left {
 			t.Errorf("%s: the board has %+v, and the chart %+v", what, sums, last)
 		}
 	}
@@ -208,5 +208,43 @@ func TestEachTypeHasItsRule(t *testing.T) {
 	}
 	if len(Types) != 12 || RuleOf("") != RuleOf("story") {
 		t.Errorf("%d types, and without a type it is no story", len(Types))
+	}
+}
+
+// The way of a ticket has only steps that the project has: where nobody merges, nobody waits for it.
+func TestTheStepsAreThoseOfTheProject(t *testing.T) {
+	var log []Event
+	for _, now := range []struct {
+		happens Event
+		want    string
+	}{
+		{Event{Kind: TicketCreated}, "wishes ready work proven"},
+		{Event{Kind: WorkBuilt}, "wishes ready work proven"}, // closed at the server, without a pull request
+		{Event{Kind: WorkSubmitted, Data: Data{Pull: 3}}, "wishes ready work merged proven"},
+		{Event{Kind: RoundRed}, "wishes ready work checked merged proven"},
+		{Event{Kind: ReviewPassed}, "wishes ready work checked read merged proven"},
+		{Event{Kind: DeployDone}, "wishes ready work checked read merged rolled_out proven"},
+	} {
+		if log = append(log, now.happens); strings.Join(Steps(log), " ") != now.want {
+			t.Errorf("after %s it is %v and not %s", now.happens.Kind, Steps(log), now.want)
+		}
+	}
+}
+
+// Who is asked to look has nothing to look at any more once somebody works on the ticket again.
+func TestNobodyLooksAtWhatIsBuiltAgain(t *testing.T) {
+	for what, again := range map[string]Event{
+		"begun": {Kind: WorkStarted}, "put back": {Kind: WorkLaidDown, Data: Data{How: Back}}, "opened": {Kind: TicketReopened}, "seen not to work": {Kind: ProofFailed},
+	} {
+		log := []Event{{Kind: TicketCreated}, {Kind: WorkStarted}, {Kind: WorkSubmitted, Data: Data{How: Uat}}, {Kind: ProofAsked, Data: Data{How: Person}}, again}
+		for i := range log {
+			log[i].ID, log[i].Ticket, log[i].At = fmt.Sprint(i), 1, noon.Add(time.Duration(i)*time.Minute)
+		}
+		if before := Tickets(log[:4])[1]; before.Asked != Person || before.Place() != Unproven {
+			t.Fatalf("it does not wait for the person: %+v", before)
+		}
+		if after := Tickets(log)[1]; after.Asked != "" || after.Place() == Unproven {
+			t.Errorf("%s: %q is still asked, and it lies in %s", what, after.Asked, after.Place())
+		}
 	}
 }

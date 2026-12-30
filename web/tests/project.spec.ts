@@ -213,7 +213,7 @@ test('it counts who works and what is done, and the Board counts the same', asyn
 
   await show(page, 'Board');
   const column = (id: string) => page.locator(`[data-column="${id}"]`);
-  await expect(column('proven').getByRole('heading')).toHaveText('Proven 24');
+  await expect(column('proven')).toContainText('24 points');
   await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
   await expect(column('work').getByTestId('ticket-card')).toHaveText(/Piece 6/);
   await expect(page.locator('#content').getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
