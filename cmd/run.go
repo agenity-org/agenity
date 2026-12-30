@@ -27,6 +27,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -266,8 +267,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("the people who use this Agenity: %w", err)
 	}
 	rt.KnowPeople(known)
-	if known.NamesFirst() {
-		fmt.Fprintln(os.Stderr, "warning: AGENITY_FIRST_PERSON names somebody else than the one to whom this Agenity belongs already. It counts only until the first person has signed in.")
+	phoneLasts, err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"))
+	if err != nil {
+		return err
 	}
 	if runFlagCwd != "" {
 		if err := rt.AllowFolder(runFlagCwd); err != nil {
@@ -287,6 +289,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "warn: %s\n", msg)
 		rt.RecordEvent(runtime.Event{Kind: "agent_not_saved", Actor: "runtime", Body: msg})
 	}
+	for _, was := range known.IDsOf(known.First()) { // also when the program ended while they became it
+		rt.IsFirstNow(was)
+	}
+	known.Hears(func(c people.Change) {
+		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
+		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
+		rt.IsFirstNow(c.Was)
+	})
 	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions
 		if err := rt.TrustFolder(cwd); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: --trust-cwd: %v\n", err)
@@ -538,6 +548,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 		rs.People = known
 		rs.Company, _ = authProvider.(*auth.OIDCProvider)
+		rs.PhoneLasts = phoneLasts
 		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
@@ -545,6 +556,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			defer connected.Close()
 			go connected.Serve(rs.ForPhones())
 			go rs.RingPhones(shepCtx)
+		}
+		if missing := rs.NobodyFirst(); missing != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+missing)
 		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
@@ -957,6 +971,18 @@ func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCre
 func (a *runtimeVaultAdapter) GetValue(id string) (string, error) { return a.v.GetValue(id) }
 
 func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }
+
+// phoneDays reads for how many days a phone counts after the last sign-in of its person with the company.
+func phoneDays(set string) (time.Duration, error) {
+	if set == "" {
+		return runtimehttp.DefaultPhoneLasts, nil
+	}
+	days, err := strconv.Atoi(set)
+	if err != nil || days < 1 || days > 90 {
+		return 0, fmt.Errorf("AGENITY_PHONE_DAYS is %q. It has to be a number of days from 1 to 90: for so long a phone goes on after its person has signed in with the company", set)
+	}
+	return time.Duration(days) * 24 * time.Hour, nil
+}
 
 // bootstrapShepherd brings a freshly-spawned shepherd session into its
 // watch cycle: answer the first questions of claude-code + send a mission

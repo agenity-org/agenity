@@ -151,8 +151,8 @@ func TestWhatIsLeftOfATurnThatBreaksOff(t *testing.T) {
 				until(t, "it hears that once more", func() bool { r.keepItself(); return len(linesOf(p)) == want })
 			}
 			r.keepItself()
-			if got := linesOf(p); len(got) != want || r.ItselfWorks() != c.again {
-				t.Errorf("it hears %q and works: %v", got, r.ItselfWorks())
+			if got := linesOf(p); len(got) != want || r.ItselfWorks("") != c.again {
+				t.Errorf("it hears %q and works: %v", got, r.ItselfWorks(""))
 			}
 			personReads(t, r, c.reads...)
 		})
@@ -273,7 +273,7 @@ func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
 		if at, err := time.Parse(layout, when); err != nil || !strings.HasSuffix(when, zone) || at.Format(layout) != when || time.Since(at) > 3*time.Minute {
 			t.Errorf("the other model is asked %q, want the time of now in%s", heard, zone)
 		}
-		until(t, "the person reads the answer", func() bool { r.keepItself(); return !r.ItselfWorks() })
+		until(t, "the person reads the answer", func() bool { r.keepItself(); return !r.ItselfWorks("") })
 	}
 	personReads(t, r, "[note] My program does not run: … For now I answer on Quick, which is paid by use.", "It is noon.", "It is noon.")
 }
@@ -338,7 +338,7 @@ func TestTheProjectsAreToldOnceInAConversation(t *testing.T) {
 			t.Errorf("the other model is asked %q", got)
 		}
 	}
-	until(t, "it has answered", func() bool { return !r.ItselfWorks() })
+	until(t, "it has answered", func() bool { return !r.ItselfWorks("") })
 	r.itself.mu.Lock()
 	r.itself.instead.until = time.Time{}
 	r.itself.mu.Unlock()

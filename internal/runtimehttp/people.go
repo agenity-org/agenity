@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/people"
 )
@@ -73,6 +74,9 @@ func (s *Server) peopleRoutes(mux router) {
 		if err := s.People.LetBack(r.PathValue("id")); err != nil {
 			return err
 		}
+		if s.rt != nil {
+			s.rt.TriesWaiting() // their work goes on
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return nil
 	})
@@ -90,7 +94,7 @@ type seenPerson struct {
 }
 
 func (s *Server) seen(is visitor, one people.Person) seenPerson {
-	one.Issuer, one.Subject = "", "" // it says nothing to a person
+	one.Issuer, one.Subject, one.Checked, one.MailChecked = "", "", time.Time{}, false // it says nothing to a person
 	return seenPerson{Person: one, Shown: s.People.NameOf(one.ID), First: one.ID == s.People.First(), Me: one.ID == is.Person, Out: !one.Out.IsZero()}
 }
 
@@ -187,8 +191,8 @@ func (s *Server) letIn(w http.ResponseWriter, r *http.Request) error {
 }
 
 // afterwards ends what a person who was taken out has here, beside their sessions: their phones, and what Agenity
-// was about to do on their word. What they wrote stays, and so do their subscriptions: agents work on them, until
-// the first person removes one.
+// was about to do on their word. What they wrote stays. Their subscriptions stay connected until the first person
+// removes them, and nothing runs on them any more.
 func (s *Server) afterwards(id string) {
 	for _, phone := range s.People.Of(people.Phone, id) {
 		if s.Phones != nil {

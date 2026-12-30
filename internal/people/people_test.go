@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -196,6 +197,10 @@ func TestSigningOutEndsOneBrowser(t *testing.T) {
 	}
 }
 
+// nothing is there from before, and something.
+func nothing() bool   { return false }
+func something() bool { return true }
+
 func signIn(subject string) SignIn {
 	return SignIn{Issuer: "https://id.example.org", Subject: subject, Name: "Person " + subject, Mail: subject + "@example.org", MailIsTheirs: true}
 }
@@ -203,7 +208,7 @@ func signIn(subject string) SignIn {
 func TestWhoTheFirstPersonIsAtACompany(t *testing.T) {
 	come := func(t *testing.T, p *People, is SignIn) string {
 		t.Helper()
-		v, err := p.BySignIn(is)
+		v, err := p.BySignIn(is, nothing)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,19 +245,11 @@ func TestWhoTheFirstPersonIsAtACompany(t *testing.T) {
 			if come(t, p, liar) == first {
 				t.Error("an address that nobody has checked")
 			}
-			if come(t, p, signIn("ada")) != first || p.Found(first) || p.NamesFirst() {
+			if come(t, p, signIn("ada")) != first || p.Found(first) {
 				t.Error("not the one who is named, or they are told")
 			}
 		})
 	}
-	t.Run("a name that comes too late", func(t *testing.T) {
-		dir := t.TempDir()
-		ada := come(t, open(t, dir, ""), signIn("ada"))
-		p := open(t, dir, "grace")
-		if come(t, p, signIn("grace")) == ada || p.First() != ada || !p.NamesFirst() {
-			t.Error("the first person changed")
-		}
-	})
 	t.Run("it is the name at the issuer, not the address", func(t *testing.T) {
 		p := open(t, t.TempDir(), "")
 		ada := come(t, p, signIn("ada"))
@@ -276,11 +273,227 @@ func TestWhoTheFirstPersonIsAtACompany(t *testing.T) {
 		if err := p.TakeOut(grace); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.BySignIn(signIn("grace")); !errors.Is(err, ErrOut) {
+		if _, err := p.BySignIn(signIn("grace"), nothing); !errors.Is(err, ErrOut) {
 			t.Error(err)
 		}
 		if err := p.LetBack(grace); err != nil || come(t, p, signIn("grace")) != grace {
 			t.Error("not back", err)
+		}
+	})
+}
+
+// Whom the installation names IS the first person, whenever they come and whoever was it before.
+func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
+	come := func(t *testing.T, p *People, is SignIn, past func() bool) string {
+		t.Helper()
+		v, err := p.BySignIn(is, past)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Person
+	}
+	t.Run("they came before their address was checked", func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "ada@example.org")
+		early := signIn("ada")
+		early.MailIsTheirs = false
+		was := come(t, p, early, something)
+		grace := come(t, p, signIn("grace"), something)
+		if was == p.First() || grace == p.First() {
+			t.Fatal("somebody who is not named is the first person")
+		}
+		if err := errors.Join(p.Own(Subscription, "hers", was), p.Own(Subscription, "graces", grace)); err != nil {
+			t.Fatal(err)
+		}
+		open := mustVisit(t, p, was)
+		var news []Change
+		p.Hears(func(c Change) { news = append(news, c) })
+		if come(t, p, signIn("ada"), something) != p.First() || p.Found(p.First()) {
+			t.Fatal("not the first person, or told that she was the first who came")
+		}
+		if len(news) != 1 || news[0].Was != was || !strings.Contains(news[0].Text, "Person ada") {
+			t.Errorf("what is told: %+v", news)
+		}
+		select {
+		case <-open.Over.Done(): // it had begun as somebody who may less
+		default:
+			t.Error("what she had open goes on as somebody else")
+		}
+		for _, p := range []*People{p, reopen(t, dir, "ada@example.org"), reopen(t, dir, "")} {
+			if p.OwnerOf(Subscription, "hers") != p.First() || p.OwnerOf(Subscription, "graces") != grace || p.WhoIs(was, time.Time{}) != "" ||
+				p.NameOf(was) != "Person ada" || len(p.List()) != 2 || !slices.Contains(p.IDsOf(p.First()), was) {
+				t.Errorf("what she had did not come along: %+v %q", p.List(), p.IDsOf(""))
+			}
+			if come(t, p, signIn("ada"), something) != p.First() || come(t, p, signIn("grace"), something) != grace {
+				t.Error("another one the next time")
+			}
+		}
+	})
+	t.Run("somebody else was it until the setting came", func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "")
+		if err := p.Own(Phone, "from before", ""); err != nil {
+			t.Fatal(err)
+		}
+		if come(t, p, signIn("eve"), nothing) != p.First() {
+			t.Fatal("she is the first of a new one")
+		}
+		if err := p.Own(Subscription, "eves", ""); err != nil {
+			t.Fatal(err)
+		}
+		during := time.Now()
+		p = open(t, dir, "ada")
+		var news []Change
+		p.Hears(func(c Change) { news = append(news, c) })
+		if len(news) != 1 || !strings.Contains(news[0].Text, "Person eve") {
+			t.Errorf("the start does not say it: %+v", news)
+		}
+		eve := come(t, p, signIn("eve"), nothing) // before Ada has come
+		if eve == p.First() {
+			t.Fatal("she is still the first person")
+		}
+		if ada := come(t, p, signIn("ada"), something); ada != p.First() {
+			t.Fatal("Ada is not the first person")
+		}
+		p = open(t, dir, "ada")
+		if p.OwnerOf(Subscription, "eves") != eve || p.OwnerOf(Subscription, "nobody said") != p.First() {
+			t.Error("Eve lost what she has connected, or has what was there")
+		}
+		if p.WhoIs("", during) != eve || p.WhoIs("", time.Time{}) != "" || p.WhoIs("", time.Now()) != "" || !slices.Contains(p.IDsOf(eve), "") {
+			t.Errorf("who said something then: %q, now: %q", p.WhoIs("", during), p.WhoIs("", time.Now()))
+		}
+		if err := p.TakeOut(eve); err != nil {
+			t.Error(err)
+		}
+		// Back again: she takes with her what she had in between.
+		if err := p.LetBack(eve); err != nil {
+			t.Fatal(err)
+		}
+		p = open(t, dir, "eve")
+		if come(t, p, signIn("eve"), something) != p.First() || p.OwnerOf(Subscription, "eves") != p.First() || p.WhoIs("", during) != "" {
+			t.Error("not all is hers again")
+		}
+		if ada := come(t, p, signIn("ada"), something); ada == p.First() || len(p.List()) != 2 {
+			t.Error("two are the first person, or one is there twice", p.List())
+		}
+	})
+	t.Run("a new address at the issuer takes nothing away", func(t *testing.T) {
+		dir := t.TempDir()
+		come(t, open(t, dir, "ada@example.org"), signIn("ada"), something)
+		moved := signIn("ada")
+		moved.Mail = "ada@example.net"
+		p := open(t, dir, "ada@example.org")
+		come(t, p, moved, something)
+		if p = open(t, dir, "ada@example.org"); come(t, p, moved, something) != p.First() {
+			t.Error("she married, and lost her Agenity")
+		}
+		// Somebody else gets the old address. That is no reason to give them hers.
+		heir := signIn("nine")
+		heir.Mail = "ada@example.org"
+		if come(t, p, heir, something) == p.First() || come(t, p, moved, something) != p.First() {
+			t.Error("two take it from each other")
+		}
+	})
+	t.Run("nobody is named, and there is something from before", func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "")
+		for range 2 {
+			if v, err := p.BySignIn(signIn("eve"), something); !errors.Is(err, ErrNoFirst) {
+				t.Error("she comes in", v, err)
+			}
+		}
+		if len(p.List()) != 1 || p.List()[0].Subject != "" {
+			t.Errorf("somebody was written down: %+v", p.List())
+		}
+		if p = open(t, dir, "ada"); come(t, p, signIn("ada"), something) != p.First() {
+			t.Error("with the setting she does not get what is hers")
+		}
+		// The setting goes away again. Ada stays who she is, and nobody else becomes it.
+		p = open(t, dir, "")
+		if come(t, p, signIn("eve"), something) == p.First() || come(t, p, signIn("ada"), something) != p.First() {
+			t.Error("another first person without the setting")
+		}
+		open(t, dir, "bob") // Ada is it no more, and Bob never comes
+		if _, err := open(t, dir, "").BySignIn(signIn("mallory"), nothing); !errors.Is(err, ErrNoFirst) {
+			t.Error("an Agenity that belonged to somebody goes to whoever comes:", err)
+		}
+	})
+	t.Run("one who was taken out is not the first person, also when they are named", func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "ada")
+		grace := come(t, p, signIn("grace"), something)
+		if err := p.TakeOut(grace); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := open(t, dir, "grace").BySignIn(signIn("grace"), something); !errors.Is(err, ErrOut) {
+			t.Error(err)
+		}
+	})
+	t.Run("it counts only when it is written down", func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "ada@example.org")
+		early := signIn("ada")
+		early.MailIsTheirs = false
+		was := come(t, p, early, something)
+		if err := errors.Join(p.Own(Phone, "hers", was), os.Mkdir(filepath.Join(dir, file+".tmp"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := p.BySignIn(signIn("ada"), something); err == nil {
+			t.Error("the first person until the restart", v)
+		}
+		if p.OwnerOf(Phone, "hers") != was || len(p.List()) != 2 || p.WhoIs(was, time.Time{}) != was {
+			t.Errorf("half of it stayed: %+v", p.List())
+		}
+		if err := os.Remove(filepath.Join(dir, file+".tmp")); err != nil {
+			t.Fatal(err)
+		}
+		if come(t, p, signIn("ada"), something) != p.First() || p.OwnerOf(Phone, "hers") != p.First() {
+			t.Error("not later either")
+		}
+	})
+}
+
+func reopen(t *testing.T, dir, names string) *People { return open(t, dir, names) }
+
+func mustVisit(t *testing.T, p *People, id string) Visit {
+	t.Helper()
+	v, err := p.Visit(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// What a phone does says nothing about whether the company still lets somebody in.
+func TestWhenASignInWasChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "ada")
+		v, err := p.BySignIn(signIn("ada"), something)
+		if err != nil {
+			t.Fatal(err)
+		}
+		since := func(p *People) time.Duration {
+			one, _ := p.Get(v.Person)
+			return time.Since(one.Checked)
+		}
+		for range 3 * 24 {
+			time.Sleep(time.Hour)
+			mustVisit(t, p, v.Person)
+		}
+		if is, again := since(p), since(open(t, dir, "ada")); is != 3*24*time.Hour || again != is {
+			t.Errorf("checked %v ago, after a restart %v", is, again)
+		}
+		// Somebody who is there all day: after a restart it is at most an hour wrong, and never too young.
+		for range 5 {
+			time.Sleep(25 * time.Minute)
+			mustVisit(t, p, v.Person)
+			if _, err := p.BySignIn(signIn("ada"), something); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if is, again := since(p), since(open(t, dir, "ada")); is != 0 || again > time.Hour || again < 0 {
+			t.Errorf("checked %v ago, after a restart %v", is, again)
 		}
 	})
 }
@@ -293,7 +506,7 @@ func TestOneIsTheFirst(t *testing.T) {
 	var all sync.WaitGroup
 	for i := range ids {
 		all.Go(func() {
-			v, _ := p.BySignIn(signIn("p" + string(rune('a'+i))))
+			v, _ := p.BySignIn(signIn("p"+string(rune('a'+i))), nothing)
 			ids[i] = v.Person
 		})
 	}
@@ -302,7 +515,7 @@ func TestOneIsTheFirst(t *testing.T) {
 	for i, id := range ids {
 		if id == p.First() {
 			n++
-			if v, err := open(t, dir, "").BySignIn(signIn("p" + string(rune('a'+i)))); err != nil || v.Person != id {
+			if v, err := open(t, dir, "").BySignIn(signIn("p"+string(rune('a'+i))), nothing); err != nil || v.Person != id {
 				t.Error("after a restart", v, err)
 			}
 		}
@@ -339,7 +552,7 @@ func TestNothingCountsThatIsNotWrittenDown(t *testing.T) {
 	if _, _, err := p.ComeIn(code, "Grace"); err == nil || len(p.List()) != 1 {
 		t.Error("somebody came in", err)
 	}
-	if v, err := p.BySignIn(signIn("ada")); err == nil {
+	if v, err := p.BySignIn(signIn("ada"), nothing); err == nil {
 		t.Error("somebody is the first person only until the restart", v)
 	}
 	if err := p.Own(Phone, "a", p.First()); err == nil {
@@ -372,8 +585,8 @@ func TestNobodyIsTakenForSomebodyElse(t *testing.T) {
 	c := open(t, t.TempDir(), "")
 	one, two := signIn("a1"), signIn("a2")
 	one.Name, two.Name = "Ada", "Ada"
-	a, _ := c.BySignIn(one)
-	b, _ := c.BySignIn(two)
+	a, _ := c.BySignIn(one, nothing)
+	b, _ := c.BySignIn(two, nothing)
 	if c.NameOf(a.Person) != "Ada (a1@example.org)" || c.NameOf(b.Person) != "Ada (a2@example.org)" {
 		t.Error(c.NameOf(a.Person), c.NameOf(b.Person))
 	}

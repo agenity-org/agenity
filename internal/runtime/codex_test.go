@@ -265,7 +265,7 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 			all[i].closed = true
 		}
 	}
-	if next := h.r.next(all, one, true, nil); next != "" {
+	if next := h.r.next(all, Order{}, one, true, nil); next != "" {
 		t.Errorf("the lead would go on on %s", next)
 	}
 	write(t, filepath.Join(place, "used-bob@example.org"), "97")
@@ -283,11 +283,11 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 		all[i].closed = all[i].id == one
 	}
 	for _, name := range []string{"lead", "helper"} {
-		if next := h.r.next(all, "work", name == "lead", h.one(name).took); next != "" {
+		if next := h.r.next(all, Order{}, "work", name == "lead", h.one(name).took); next != "" {
 			t.Errorf("over Claude the %s would get to %s", name, next)
 		}
 	}
-	if next := h.r.next(all, "work", true, nil); next != "" {
+	if next := h.r.next(all, Order{}, "work", true, nil); next != "" {
 		t.Errorf("work that was on none of them gets the second one, because the first one is full: %s", next)
 	}
 	all = h.r.rooms(h.now)
@@ -295,7 +295,7 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 		all[i].closed, all[i].used = false, 1
 	}
 	past := &took{Stays: map[string]string{"chatgpt": two}} // a person had started it there
-	if next := h.r.next(all, "work", true, past); next != two {
+	if next := h.r.next(all, Order{}, "work", true, past); next != two {
 		t.Errorf("work of the second one comes back to %q", next)
 	}
 

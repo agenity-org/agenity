@@ -311,7 +311,7 @@ func (r *Runtime) checkFar(ctx context.Context, spec *SpawnSpec) (FarPlace, plac
 		return place, order, fmt.Errorf("%s needs its key beside it, and no key of a person goes to another computer. It runs in this installation only. Elsewhere run OpenCode and Claude Code", cmp.Or(program.Name, spec.AgentSlug))
 	}
 	if program.AnySource {
-		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program))
+		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program, spec.order()))
 		if source, ok := sourceOf(program, runs); !ok || !r.gated(program, source, *spec) {
 			return place, order, fmt.Errorf("%w for the model of this agent. On another computer an agent reaches its model only through Agenity, so Agenity needs the key. Add one under Accounts", ErrNoKey)
 		}
@@ -420,7 +420,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		run.Branch = r.farBranchLocked(run, d.place)
 	}
 	d.far, r.far.runs[run.ID] = run, run
-	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program))
+	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order()))
 	d.runsOn = spec.runsOn
 	_ = r.saveLocked(d) // before the order: else nobody knows whose it is when Agenity ends now
 	r.mu.Unlock()
@@ -516,12 +516,24 @@ func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
 // firstAccount is the account of agents in the cluster where Agenity itself has none.
 const firstAccount = "claude"
 
+// firstAccountOf is that account of one person: a sign-in there is theirs, and no agent of somebody else finds it.
+func firstAccountOf(person string) string {
+	if person == "" {
+		return firstAccount
+	}
+	return firstAccount + "-" + person
+}
+
 // accountThere chooses the account of an agent whose place has folders of its own for them. It is
 // that of an agent here, but whether somebody is signed in to it here says nothing about there, so
 // nobody waits for that: the first agent of an account asks for a sign-in in its terminal.
 func (r *Runtime) accountThere(spec *SpawnSpec) error {
 	named := func(id string) bool { return id != "" && id != hostAccount && places.IsSignIn(id) }
-	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == firstAccount || r.hasAccount(want)) {
+	if err := r.onlyTheirs(spec); err != nil {
+		return err
+	}
+	mine := firstAccountOf(spec.For)
+	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == mine || r.hasAccount(want)) {
 		spec.account = want
 		return nil
 	}
@@ -529,7 +541,7 @@ func (r *Runtime) accountThere(spec *SpawnSpec) error {
 		return err
 	}
 	if !named(spec.account) { // nobody is signed in here, or to this computer only
-		spec.account = firstAccount
+		spec.account = mine
 	}
 	return nil
 }

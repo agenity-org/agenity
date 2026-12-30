@@ -74,25 +74,56 @@ func keyOfInstallation(kind string) string {
 	return ""
 }
 
-// KeyOf is the key that is stored for a kind of account, "" when there is none.
-func (r *Runtime) KeyOf(kind string) string { return r.keyFor(kind, "") }
+// KeyOf is the key that is stored for a kind of account, "" when there is none. It is for what the
+// installation has once for everybody: a voice, and a place where computers are rented.
+func (r *Runtime) KeyOf(kind string) string {
+	if r.vault != nil {
+		if all := r.vault.ListByProvider(kind); len(all) > 0 {
+			return r.keyOf(kind, all[len(all)-1].ID)
+		}
+	}
+	return keyOfInstallation(kind)
+}
 
-// keyFor is the key of an agent for a kind of account: the picked one when it is of that kind,
-// else the newest that is stored, else the one of the installation.
-func (r *Runtime) keyFor(kind, picked string) string {
-	if r.vault == nil || picked == ofInstallation(kind) {
+// keyOf is the key of one account.
+func (r *Runtime) keyOf(kind, id string) string {
+	if r.vault == nil || id == ofInstallation(kind) {
 		return keyOfInstallation(kind)
 	}
-	all := r.vault.ListByProvider(kind) // the newest is last
-	i := slices.IndexFunc(all, func(c VaultCredMeta) bool { return c.ID == picked })
-	if i < 0 {
-		i = len(all) - 1
-	}
-	if i < 0 {
-		return keyOfInstallation(kind)
-	}
-	key, _ := r.vault.GetValue(all[i].ID)
+	key, _ := r.vault.GetValue(id)
 	return strings.TrimSpace(key)
+}
+
+// keysFor are the stored keys on which work may run: first what was lent, then those of the person who
+// ordered it, the newest last.
+func (r *Runtime) keysFor(kind string, by Order) (ids []string) {
+	if r.vault == nil {
+		return nil
+	}
+	var own []string
+	for _, c := range r.vault.ListByProvider(kind) {
+		if whose, _ := r.ownerOf(c.ID); !r.MayRunOn(c.ID, by) {
+			continue
+		} else if whose == by.Person {
+			own = append(own, c.ID)
+		} else {
+			ids = append(ids, c.ID)
+		}
+	}
+	return append(ids, own...)
+}
+
+// keyFor is the key of an agent for a kind of account: the picked one when it is of that kind and its
+// work may run on it, else the newest of those that are for this work, else the one of the installation.
+func (r *Runtime) keyFor(kind, picked string, by Order) string {
+	all := r.keysFor(kind, by)
+	if picked == ofInstallation(kind) || len(all) == 0 {
+		return keyOfInstallation(kind)
+	}
+	if !slices.Contains(all, picked) {
+		picked = all[len(all)-1]
+	}
+	return r.keyOf(kind, picked)
 }
 
 // modelKeys are the variables with the keys of an agent. One whose model is chosen gets the
@@ -108,7 +139,7 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	default: // a person started it, and it has a sign-in of its own or none. It gets no stored key: nobody would count what it does with it
 		return nil, nil
 	}
-	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID); key != "" && !p.AnySource {
+	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID, spec.order()); key != "" && !p.AnySource {
 		return []string{s.env + "=" + key}, nil
 	}
 	if r.gated(p, s, spec) {
@@ -117,7 +148,15 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || inherits(s.env, nil, !r.sharedHome()) && os.Getenv(s.env) != "" {
 		return nil, nil // it comes with the start, or from the daemon's own variables
 	}
-	return nil, fmt.Errorf("%w for %s, whose model %s was chosen. Add one under Accounts", ErrNoKey, s.provider.Name, s.model.ID)
+	return nil, r.noKey(spec.order(), fmt.Errorf("%w for %s, whose model %s was chosen", ErrNoKey, s.provider.Name, s.model.ID))
+}
+
+// noKey says who has to add one.
+func (r *Runtime) noKey(by Order, err error) error {
+	if who := r.NameOfPerson(by.Person); who != "" {
+		return fmt.Errorf("%w. %s ordered this work, so it needs a key of theirs. %s adds one under Accounts, or somebody lends theirs to this project", err, who, who)
+	}
+	return fmt.Errorf("%w. Add one under Accounts", err)
 }
 
 // withoutOtherKeys takes the keys of the sources of models out of env, also those that are
@@ -161,13 +200,13 @@ func (r *Runtime) modelOf(p register.Program, spec SpawnSpec) string {
 }
 
 // firstModel is the model of an agent for which nobody chose one, when its program takes any
-// source: the first one of the register with a stored key. "" when there is none.
-func (r *Runtime) firstModel(p register.Program) string {
+// source: the first one of the register with a key for this work. "" when there is none.
+func (r *Runtime) firstModel(p register.Program, by Order) string {
 	if !p.AnySource {
 		return ""
 	}
 	for _, s := range register.Current().Providers {
-		if via := register.Fits(p, s); via != "" && via != register.Own && len(s.Models) > 0 && r.keyFor(s.Account, "") != "" {
+		if via := register.Fits(p, s); via != "" && via != register.Own && len(s.Models) > 0 && r.keyFor(s.Account, "", by) != "" {
 			return s.ID + "/" + s.Models[0].ID
 		}
 	}

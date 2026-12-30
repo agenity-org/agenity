@@ -196,9 +196,9 @@ func TestAMessageSaysWhoWroteIt(t *testing.T) {
 	_, err := h.above.PassOn(t.Context(), "ann", "Sell socks.", nil, false)
 	h.works("the word of Grace", err)
 	h.ends("The shop has it.")
-	const passed = "tell the shop to sell socks\n\n(Agenity passed this on, in short: Sell socks.)"
-	same(t, "ann, for Ada", h.sees(h.ada(), "ann"), "I: begin", "Grace: "+passed)
-	same(t, "ann, for Grace", h.sees(h.grace(), "ann"), "Ada: begin", "I: "+passed)
+	const went = "(Agenity passed this on, in short: Sell socks.)"
+	same(t, "ann, for Ada", h.sees(h.ada(), "ann"), "I: begin", "Grace: "+went)
+	same(t, "ann, for Grace", h.sees(h.grace(), "ann"), "Ada: begin", "I: "+went)
 	if h.chatOf(h.ada(), "ann").Through || !h.chatOf(h.grace(), "ann").Through {
 		t.Error("the answer of ann comes through Agenity to Grace, and not to Ada")
 	}
@@ -266,7 +266,7 @@ func TestWhatWaitsForAnAgentStaysWithItsPerson(t *testing.T) {
 	h.person.handOverNow(t.Context(), time.Now())
 	got := h.sees(h.ada(), "ann")
 	slices.Sort(got)
-	same(t, "ann, for Ada", got, "Grace: make it red\n\n(Agenity passed this on, in short: Red.)", "I: make it blue\n\n(Agenity passed this on, in short: Blue.)")
+	same(t, "ann, for Ada", got, "Grace: (Agenity passed this on, in short: Red.)", "I: (Agenity passed this on, in short: Blue.)")
 }
 
 // Somebody who is taken out is out at once: nothing more happens on their word, their phone is out, and what they

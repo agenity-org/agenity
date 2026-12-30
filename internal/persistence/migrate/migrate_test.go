@@ -147,7 +147,7 @@ func TestTheMessagesOfTheVersionBeforeStay(t *testing.T) {
 	}
 	run(`ALTER TABLE channel_messages DROP COLUMN author_id`)
 	run(`ALTER TABLE channel_messages DROP COLUMN person`)
-	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '009%' OR filename LIKE '010%'`)
+	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '009%' OR filename LIKE '011%'`)
 	run(`INSERT INTO channels (id, name, created_at) VALUES ('c', '#one', '2026-12-01')`)
 	before := `INSERT INTO channel_messages (id, channel_id, author, body, mentions, task_id, created_at) VALUES `
 	run(before + `('m', 'c', 'operator', 'hello', '[]', '', '2026-12-01')`)

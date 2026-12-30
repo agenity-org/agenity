@@ -41,7 +41,7 @@ func withoutPerson(instead func(context.Context, string) (string, error)) func(c
 
 func chooses(t *testing.T, r *Runtime, program, model string) {
 	t.Helper()
-	if err := r.ChooseItself(Choice{program, model}); err != nil {
+	if err := r.ChooseItself(Choice{program, model}, ""); err != nil {
 		t.Fatalf("the person cannot choose %s %s: %v", program, model, err)
 	}
 }
@@ -71,11 +71,11 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	r, begun := choosing(t, p, nil)
 	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
 	p.startedOn(t, "without a choice", usualModel)
-	if r.ItselfUntried() {
+	if r.ItselfUntried("") {
 		t.Error("the usual model counts as untried")
 	}
 	marked := func() (all []string) {
-		for _, o := range r.ItselfOptions() {
+		for _, o := range r.ItselfOptions("") {
 			if o.Chosen || o.Usual {
 				all = append(all, fmt.Sprintf("%s %s of %s chosen=%v usual=%v", o.Runs, o.Name, o.From, o.Chosen, o.Usual))
 			}
@@ -85,7 +85,7 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	if got := marked(); !slices.Equal(got, []string{"Claude Code " + usualModel + " of Claude subscription chosen=true usual=true"}) {
 		t.Errorf("the page offers %q", got)
 	}
-	if err := r.ChooseItself(Choice{"claude-code", "claude-none-1"}); err == nil {
+	if err := r.ChooseItself(Choice{"claude-code", "claude-none-1"}, ""); err == nil {
 		t.Error("a model that nobody has can be chosen")
 	}
 
@@ -95,7 +95,7 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	chooses(t, r, "claude-code", otherModel)
 	r.HearsItself(Heard{Text: "two"})
 	r.keepItself()
-	if now, _ := r.Get(Itself); now != first || !r.ItselfWorks() {
+	if now, _ := r.Get(Itself); now != first || !r.ItselfWorks("") {
 		t.Error("what was being answered breaks off")
 	}
 	if !r.EndsTurn(me, "Answer to one") {
@@ -109,7 +109,7 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	if got := inbox(r); !slices.Equal(got, []string{"Answer to one", "Answer to two"}) {
 		t.Errorf("the person reads %q", got)
 	}
-	if _, model, account := r.ItselfOn(); model != otherModel || account == "" {
+	if _, model, account := r.ItselfOn(""); model != otherModel || account == "" {
 		t.Errorf("the page says that it runs on %q, %q", model, account)
 	}
 	if got := marked(); len(got) != 2 || !strings.HasSuffix(got[0], otherModel+" of Claude subscription chosen=true usual=false") {
@@ -210,13 +210,13 @@ func TestThePersonChoosesAModelPaidByUse(t *testing.T) {
 		t.Errorf("asked is %+v", got)
 	}
 	waits("its program ends", func() bool { s, _ := r.Get(Itself); return s == nil })
-	if _, runs, why := r.ItselfState(); !runs || why != "" {
+	if _, runs, why := r.ItselfState(""); !runs || why != "" {
 		t.Errorf("the page says that it does not run: %q", why)
 	}
-	if program, model, on := r.ItselfOn(); program != "" || model != "Quick" || on != "House" {
+	if program, model, on := r.ItselfOn(""); program != "" || model != "Quick" || on != "House" {
 		t.Errorf("the page says that it runs on %q %q %q", program, model, on)
 	}
-	if !r.ItselfUntried() {
+	if !r.ItselfUntried("") {
 		t.Error("the page does not say that nobody has tried this model")
 	}
 
@@ -272,7 +272,7 @@ func TestAChosenModelFailsAndNothingElseIsThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	fails := errors.New("it answered 500")
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
 		Instead: func(context.Context, string, string) (string, error) { return "Hello.", fails }}
 	chooses(t, r, "", "house/quick")
 	if !r.HasItself() {
@@ -282,7 +282,7 @@ func TestAChosenModelFailsAndNothingElseIsThere(t *testing.T) {
 	until(t, "the person reads why", func() bool {
 		return slices.Equal(inbox(r), []string{"[failure] I cannot answer: Quick, the model that you have chosen for me, gives no answer: it answered 500"})
 	})
-	until(t, "it is ready again", func() bool { return !r.ItselfWorks() })
+	until(t, "it is ready again", func() bool { return !r.ItselfWorks("") })
 	r.itself.mu.Lock()
 	fails = nil
 	r.itself.mu.Unlock()

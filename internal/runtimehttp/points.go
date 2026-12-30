@@ -159,17 +159,19 @@ func (s *Server) inAStep() map[string]bool {
 	return busy
 }
 
-// oneMessage is all that the person has said, in their words, and what Agenity made of it.
-func oneMessage(all []point) string {
+// oneMessage is all that the person has said, in their words when these may go along, and what Agenity made of it.
+func oneMessage(all []point, withWords bool) (body, in string) {
 	var words, short []string
 	for _, one := range all {
-		words, short = append(words, one.Words...), append(short, one.Short)
+		if short = append(short, one.Short); withWords {
+			words = append(words, one.Words...)
+		}
 	}
-	in := strings.Join(short, " ")
+	in = strings.Join(short, " ")
 	if len(all) > 1 {
 		in += " Where two of these differ, the later one counts."
 	}
-	return inTheirWords(words, in)
+	return inTheirWords(words, in), in
 }
 
 // handsOver gives the agents what waits for them, as soon as their step is over.
@@ -213,7 +215,7 @@ func (s *Server) handOver(ctx context.Context, of waiter) error {
 	if len(all) == 0 {
 		return nil
 	}
-	_, err := s.fromPerson(ctx, of.person, of.to, oneMessage(all))
+	_, err := s.fromPerson(ctx, of.person, of.to, all)
 	if err != nil {
 		for _, one := range all {
 			err = errors.Join(err, s.points.add(s.rt.StateDir(), of.to, one))

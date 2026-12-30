@@ -1257,9 +1257,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		resp.Result = map[string]any{"plan": p, "next": s.rt.NextAfter(w.Caller, p)}
 	case "choices":
-		resp.Result = s.rt.Choices().ForAgents()
+		resp.Result = s.rt.Choices(s.rt.OrderOf(w.Caller)).ForAgents()
 	case "economy":
-		resp.Result = s.rt.Economy(s.reach(w))
+		by := s.rt.OrderOf(w.Caller)
+		resp.Result = s.rt.Economy(s.reach(w), &by)
 	case "read_canon":
 		var a struct{ Team string }
 		_ = json.Unmarshal(args, &a)

@@ -35,27 +35,27 @@ type instead struct {
 
 // insteadModel is the model that answers without a program: the one that the person has chosen, else
 // nobodysChoice.
-func (r *Runtime) insteadModel() (modelSource, bool) {
-	chosen, has := r.chosenPaid()
+func (r *Runtime) insteadModel(by Order) (modelSource, bool) {
+	chosen, has := r.chosenPaid(by)
 	if !has {
-		return r.nobodysChoice(Choice{})
+		return r.nobodysChoice(Choice{}, by)
 	}
-	if r.answersOnChosen() {
+	if r.answersOnChosen(by) {
 		return chosen, true
 	}
-	return r.nobodysChoice(chosen.choice())
+	return r.nobodysChoice(chosen.choice(), by)
 }
 
 // nobodysChoice is the cheapest model of unasked. When the one that the person has chosen fails, it
 // is another one, and only one that is marked.
-func (r *Runtime) nobodysChoice(fails Choice) (best modelSource, ok bool) {
+func (r *Runtime) nobodysChoice(fails Choice, by Order) (best modelSource, ok bool) {
 	out := func(s modelSource) float64 {
 		if s.model.Price == nil {
 			return 0
 		}
 		return s.model.Price.Out
 	}
-	for _, s := range r.unasked() {
+	for _, s := range r.unasked(by) {
 		if (fails == Choice{} || s.model.Speaks && s.choice() != fails) && (!ok || out(s) < out(best)) {
 			best, ok = s, true
 		}
@@ -66,29 +66,30 @@ func (r *Runtime) nobodysChoice(fails Choice) (best modelSource, ok bool) {
 // unasked are the models that may answer although nobody has chosen them: those that their source
 // marks for Agenity itself (speaks). Where none is marked and no subscription is connected, it is the
 // first one that can be asked, for else the person has nobody to speak with.
-func (r *Runtime) unasked() []modelSource {
-	if all := r.paidSpeakers(isMarked); len(all) > 0 {
+func (r *Runtime) unasked(by Order) []modelSource {
+	if all := r.paidSpeakers(isMarked, by); len(all) > 0 {
 		return all
 	}
 	r.itself.mu.Lock()
 	runs, refuses := r.itself.hooks.Runs, slices.Clone(r.itself.instead.refuses)
 	r.itself.mu.Unlock()
-	if _, _, ok := runs(); ok {
+	if _, _, ok := runs(by.Person); ok {
 		return nil
 	}
 	all := r.paidSpeakers(func(p register.Provider, m register.Model) bool {
 		return canBeAsked(p, m) && !slices.Contains(refuses, modelSource{provider: p, model: m}.choice())
-	})
+	}, by)
 	return all[:min(1, len(all))]
 }
 
 // InsteadCall is the way for one call of it. A turn ends on the model on which it has begun.
 func (r *Runtime) InsteadCall() (ModelCall, error) {
+	by := r.itselfBy()
 	r.itself.mu.Lock()
 	s, ok := r.itself.instead.on, r.itself.instead.answers
 	r.itself.mu.Unlock()
 	if !ok {
-		s, ok = r.insteadModel()
+		s, ok = r.insteadModel(by)
 	}
 	if !ok {
 		return ModelCall{}, fmt.Errorf("%w that can answer in place of a subscription", ErrNoModel)
@@ -97,7 +98,7 @@ func (r *Runtime) InsteadCall() (ModelCall, error) {
 		return ModelCall{}, err
 	}
 	_, address := s.kit()
-	return ModelCall{Address: address, Via: s.via, Key: r.gateKey(s, ""), Model: s.model, source: s.provider.ID, agent: itselfID}, nil
+	return ModelCall{Address: address, Via: s.via, Key: r.gateKey(s, "", by), Model: s.model, source: s.provider.ID, agent: itselfID}, nil
 }
 
 // asksItself says whether the daemon lets a model answer without a program at all.
@@ -108,27 +109,28 @@ func (r *Runtime) asksItself() bool {
 }
 
 // canInstead says whether there is such a model here.
-func (r *Runtime) canInstead() bool {
+func (r *Runtime) canInstead(by Order) bool {
 	if !r.asksItself() {
 		return false
 	}
-	_, ok := r.insteadModel()
+	_, ok := r.insteadModel(by)
 	return ok
 }
 
 // bringsSpeaker says whether the installation itself has such a model, with its key: then it answers
 // before a person has connected anything.
 func (r *Runtime) bringsSpeaker() bool {
-	return r.asksItself() && slices.ContainsFunc(r.unasked(), func(s modelSource) bool { return keyOfInstallation(s.provider.Account) != "" })
+	return r.asksItself() && slices.ContainsFunc(r.unasked(Order{}), func(s modelSource) bool { return keyOfInstallation(s.provider.Account) != "" })
 }
 
 // onInstead says whether that model answers now: the person has chosen it, a subscription has refused
 // a short while ago, or Agenity does not run on one and is not about to.
 func (r *Runtime) onInstead() bool {
-	if !r.canInstead() {
+	by := r.itselfBy()
+	if !r.canInstead(by) {
 		return false
 	}
-	if r.answersOnChosen() {
+	if r.answersOnChosen(by) {
 		return true
 	}
 	t := &r.itself
@@ -140,7 +142,7 @@ func (r *Runtime) onInstead() bool {
 	}
 	r.mu.Lock()
 	d := r.desired[itselfID]
-	started, fails := d != nil, d != nil && d.state != stateRuns && d.lastError != ""
+	started, fails := d != nil && d.spec.For == by.Person, d != nil && d.state != stateRuns && d.lastError != ""
 	r.mu.Unlock()
 	if started {
 		return fails
@@ -148,7 +150,7 @@ func (r *Runtime) onInstead() bool {
 	if why != "" {
 		return true
 	}
-	_, _, ok := runs()
+	_, _, ok := runs(by.Person)
 	return !ok
 }
 
@@ -157,11 +159,12 @@ func (r *Runtime) onInstead() bool {
 // typed into the conversation that was refused, and be answered before this one. false when there is
 // no such model. The person hears once what has happened and what helps.
 func (r *Runtime) goesInstead(lost []Heard, what, helps string) bool {
-	if !r.canInstead() {
+	by := r.itselfBy()
+	if !r.canInstead(by) {
 		return false
 	}
-	s, _ := r.insteadModel()
-	chosen := r.answersOnChosen()
+	s, _ := r.insteadModel(by)
+	chosen := r.answersOnChosen(by)
 	t := &r.itself
 	t.mu.Lock()
 	t.hearsAgainLocked()
@@ -208,11 +211,12 @@ func faultForLog(err error) string {
 // answersInstead gives that model the next message when the turn before is over. It remembers nothing,
 // so each message of the person brings the projects.
 func (r *Runtime) answersInstead() {
-	s, ok := r.insteadModel()
+	by := r.itselfBy()
+	s, ok := r.insteadModel(by)
 	if !ok {
 		return
 	}
-	t, chosen := &r.itself, r.answersOnChosen()
+	t, chosen := &r.itself, r.answersOnChosen(by)
 	t.takes.Lock()
 	defer t.takes.Unlock()
 	r.mu.Lock()
@@ -228,7 +232,7 @@ func (r *Runtime) answersInstead() {
 	t.mu.Unlock()
 	projects, ok := t.looksAtProjects()
 	t.mu.Lock()
-	if !ok || len(t.now) > 0 || len(t.waits) == 0 {
+	if !ok || len(t.now) > 0 || len(t.waits) == 0 || t.waits[0].On != by.Person { // for somebody else it may be another model
 		t.mu.Unlock()
 		return
 	}
@@ -290,8 +294,9 @@ func (r *Runtime) leavesChosen(s modelSource, err error) bool {
 	t.mu.Lock()
 	t.instead.away = time.Now().Add(triesAgain)
 	t.mu.Unlock()
-	next, other := r.insteadModel()
-	program, model, runs := r.programCould()
+	by := r.itselfBy()
+	next, other := r.insteadModel(by)
+	program, model, runs := r.programCould(by)
 	t.mu.Lock()
 	if !other && !runs {
 		t.instead.away = time.Time{}
@@ -328,7 +333,7 @@ func (r *Runtime) passesBy(s modelSource, err error) bool {
 	t.mu.Lock()
 	t.instead.refuses = append(t.instead.refuses, s.choice())
 	t.mu.Unlock()
-	_, other := r.insteadModel()
+	_, other := r.insteadModel(r.itselfBy())
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !other {
@@ -343,14 +348,14 @@ func (r *Runtime) passesBy(s modelSource, err error) bool {
 
 // programCould says on what the program of Agenity itself could answer now: somebody is signed in to
 // a subscription that has room.
-func (r *Runtime) programCould() (program, model string, ok bool) {
+func (r *Runtime) programCould(by Order) (program, model string, ok bool) {
 	r.itself.mu.Lock()
 	runs := r.itself.hooks.Runs
 	r.itself.mu.Unlock()
-	if program, model, ok = runs(); !ok {
+	if program, model, ok = runs(by.Person); !ok {
 		return "", "", false
 	}
-	program, model = r.shown(Choice{program, model})
-	mine := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.maker != "" })
+	program, model = r.shown(Choice{program, model}, by)
+	mine := slices.DeleteFunc(forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
 	return program, model, len(mine) == 0 || slices.ContainsFunc(mine, func(s room) bool { return s.works && !s.closed })
 }

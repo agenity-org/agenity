@@ -54,6 +54,8 @@ type Heard struct {
 	At   time.Time // when, see PersonsClock. Only Agenity gets it, beside the text
 	// Person is the ID of who says it, or of whom it was told to. "" is the first one, see people.go.
 	Person string
+	// On is on whose subscription it is answered: that person's, and for an agent that of who ordered its work.
+	On string
 }
 
 // forPerson says whether the person waits for what Agenity says about it.
@@ -61,14 +63,14 @@ func (h Heard) forPerson() bool { return h.From == "" || h.Told }
 
 // sameTurn says whether Agenity hears both at once.
 func (h Heard) sameTurn(o Heard) bool {
-	return h.From == o.From && h.Told == o.Told && h.Person == o.Person
+	return h.From == o.From && h.Told == o.Told && h.Person == o.Person && h.On == o.On
 }
 
 // ItselfHooks is what Agenity itself needs of the rest of the program. person is the one whose conversation it
 // is, NoPerson when it is that with the agents.
 type ItselfHooks struct {
-	// Runs says on what: a program and a model. ok is false while there is no account for one.
-	Runs func() (program, model string, ok bool)
+	// Runs says on what for this person: a program and a model. ok is false while they have no account for one.
+	Runs func(person string) (program, model string, ok bool)
 	// Briefing is what it has to know at a start.
 	Briefing func(person string) string
 	// Projects is what the tool projects shows at this moment, in short and in one line of JSON. It
@@ -88,10 +90,13 @@ type itself struct {
 	takes  sync.Mutex // whoever takes the next message, from the look at the projects on. It comes before both mu
 	mu     sync.Mutex
 	hooks  ItselfHooks
-	people People  // nil while there is one
-	with   string  // whose conversation it is, see startsWith
-	waits  []Heard // not typed yet
-	now    []Heard // what it answers at the moment
+	people People          // nil while there is one
+	with   string          // whose conversation it is, see startsWith
+	on     string          // on whose subscription it answers now, or will next
+	waits  []Heard         // not typed yet
+	aside  []Heard         // the same, of those who have nothing on which it could answer. See putsAside
+	asked  map[string]bool // who of them knows that
+	now    []Heard         // what it answers at the moment
 	since  time.Time
 	ends   bool             // this conversation is over, and nothing more is typed into it
 	did    *did             // what it has set going in this turn
@@ -165,17 +170,19 @@ func (r *Runtime) keepItself() {
 	}
 	r.mu.Lock()
 	d, stopping := r.desired[itselfID], r.stopping
+	on := ""
 	var state comingBack
 	leaves := false
 	if d != nil {
-		state = d.state
+		state, on = d.state, d.spec.For
 		leaves = r.itselfOff != "" && r.itselfOff == d.spec.ClaudeAccount
 	}
 	r.mu.Unlock()
 	if stopping {
 		return
 	}
-	t, chosen := &r.itself, r.answersOnChosen() // a model that is paid by use: it needs no program
+	r.putsAside()
+	t, chosen := &r.itself, r.answersOnChosen(r.itselfBy()) // a model that is paid by use: it needs no program
 	if d == nil && !chosen {
 		r.startItself()
 	}
@@ -195,7 +202,7 @@ func (r *Runtime) keepItself() {
 		return
 	}
 	r.codexGaveNoAnswer(d)
-	on, moves := r.onInstead(), r.itselfMoves(d)
+	instead, moves := r.onInstead(), r.itselfMoves(d)
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
@@ -211,8 +218,8 @@ func (r *Runtime) keepItself() {
 		}
 		lost, t.now = t.now, nil
 	}
-	other := len(t.now) == 0 && len(t.waits) > 0 && t.whoseLocked(t.waits[0]) != t.with
-	anew = hangs || idle && (leaves || moves || t.typed > mostTalk) || (t.instead.missed || other) && !on && len(t.now) == 0
+	other := len(t.now) == 0 && len(t.waits) > 0 && (t.whoseLocked(t.waits[0]) != t.with || t.waits[0].On != on)
+	anew = hangs || idle && (leaves || moves || t.typed > mostTalk) || (t.instead.missed || other) && !instead && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
@@ -231,7 +238,8 @@ func (r *Runtime) startItself() {
 	t.mu.Lock()
 	t.anew = false // before it is read what the person has chosen: whoever chooses later wants the next one
 	t.mu.Unlock()
-	program, model, ok := t.hooks.Runs()
+	with, on := t.startsWith()
+	program, model, ok := t.hooks.Runs(on)
 	if !ok {
 		return
 	}
@@ -246,7 +254,7 @@ func (r *Runtime) startItself() {
 	}
 	_, _, err := r.Spawn(SpawnSpec{
 		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
-		StatSheet: AgentStatSheet{ModelTier: model}, with: t.startsWith(),
+		StatSheet: AgentStatSheet{ModelTier: model}, with: with, For: on,
 	})
 	if errors.Is(err, ErrBusy) {
 		return // the one before it is still being stopped, and the next look starts it
@@ -259,7 +267,8 @@ func (r *Runtime) startItself() {
 	r.itselfOff = ""
 	r.mu.Unlock()
 	t.says("")
-	_, lacks, _ := r.itselfCouldRun("")
+	by := itsOrder(on)
+	_, lacks, _ := r.itselfCouldRun("", by)
 	t.mu.Lock()
 	why, told := t.left, t.guest
 	t.left, t.guest = "", lacks != ""
@@ -270,7 +279,7 @@ func (r *Runtime) startItself() {
 	if why == "" && roomOf(r.rooms(time.Now()), lacks).works {
 		why = r.whyItLeaves(lacks, "rate_limit")
 	}
-	program, model = r.shown(Choice{program, model})
+	program, model = r.shown(Choice{program, model}, by)
 	r.itselfTells(t.speaksWith(), fmt.Sprintf("[note] %s For now I answer on %s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
 }
 
@@ -302,10 +311,10 @@ func (t *itself) says(why string) {
 // itselfHasNoRoom says whether its subscription is full or refused and another one is not, of the same maker:
 // its program runs on no other.
 func (r *Runtime) itselfHasNoRoom(d *desired) bool {
-	all := r.rooms(time.Now())
 	r.mu.Lock()
-	on := d.spec.ClaudeAccount
+	on, by := d.spec.ClaudeAccount, d.spec.order()
 	r.mu.Unlock()
+	all := forOrder(r.rooms(time.Now()), by)
 	is := roomOf(all, on)
 	return (is.closed || is.barred) && itselfCanLeave(all, on)
 }
@@ -350,8 +359,14 @@ func (r *Runtime) wakeItself() {
 	}
 }
 
-// ItselfState says whether Agenity itself runs, and why not. on is false where nobody lets it run.
-func (r *Runtime) ItselfState() (on, runs bool, why string) {
+// ItselfState says whether Agenity itself runs, and why not, as this person sees it. on is false where nobody lets
+// it run.
+func (r *Runtime) ItselfState(person string) (on, runs bool, why string) {
+	if r.several() && !r.itselfCan(person) {
+		return true, false, needsForItself
+	} else if r.itselfBy().Person != person {
+		return true, true, "" // it works for somebody else now, and comes when this one writes
+	}
 	if r.onInstead() {
 		return true, true, ""
 	}
@@ -407,6 +422,12 @@ var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\
 
 // HearsItself gives Agenity a message. What the person says comes before what agents say.
 func (r *Runtime) HearsItself(h Heard) {
+	if h.On = h.Person; !h.forPerson() {
+		h.On = "" // what comes from outside belongs to the person whose Agenity it is
+		if by, known := r.OrderIn(h.From); known {
+			h.On = by.Person
+		}
+	}
 	if long := []rune(h.Text); len(long) > mostHeard {
 		h.Text = string(long[:mostHeard]) + " … (cut here, the whole stands in the chat of the project)"
 	}
@@ -437,7 +458,8 @@ func (r *Runtime) HearsItself(h Heard) {
 }
 
 // HasItself says whether Agenity itself is here: it runs, or it can as soon as it is started. Where
-// no account is connected on which it could, there is none, and the person speaks with the leads.
+// no account is connected on which it could, there is none, and the person speaks with the leads. With
+// several people it is here for all of them, and tells whoever has no account that one is missing.
 func (r *Runtime) HasItself() bool {
 	r.itself.mu.Lock()
 	can := r.itself.hooks.Runs
@@ -448,18 +470,17 @@ func (r *Runtime) HasItself() bool {
 	r.mu.Lock()
 	started := r.desired[itselfID] != nil
 	r.mu.Unlock()
-	if started {
+	if started || r.several() {
 		return true
 	}
-	_, _, ok := can()
-	return ok || r.canInstead()
+	return r.itselfCan("")
 }
 
-// ItselfWorks says whether it is about to answer.
-func (r *Runtime) ItselfWorks() bool {
+// ItselfWorks says whether it is about to answer this person, or an agent that works for them.
+func (r *Runtime) ItselfWorks(person string) bool {
 	r.itself.mu.Lock()
 	defer r.itself.mu.Unlock()
-	return len(r.itself.now) > 0
+	return len(r.itself.now) > 0 && r.itself.now[0].On == person
 }
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
@@ -502,6 +523,7 @@ func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
 	r.tellsWhatBrokeOff()
+	r.putsAside()
 	if r.onInstead() {
 		r.answersInstead()
 		return
@@ -528,7 +550,7 @@ func (r *Runtime) takesTurn() (id, text string) {
 	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.anew || t.instead.missed {
 		return "", "" // it hears them when it runs and has answered
 	}
-	if t.whoseLocked(t.waits[0]) != r.desired[itselfID].spec.with {
+	if is := r.desired[itselfID].spec; t.whoseLocked(t.waits[0]) != is.with || t.waits[0].On != is.For {
 		r.wakeItself() // for somebody else it begins a conversation of their own
 		return "", ""
 	}
@@ -752,7 +774,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		r.mu.Unlock()
 		return
 	}
-	on := d.spec.ClaudeAccount
+	on, order := d.spec.ClaudeAccount, d.spec.order()
 	r.mu.Unlock()
 	r.itself.mu.Lock()
 	given := r.itself.instead.answers // a turn that was given up
@@ -767,7 +789,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	}
 	fmt.Fprintf(os.Stderr, "[agenity-itself] its model gave no answer: %s\n", kindOfFault(reason, shown))
 
-	t, all := &r.itself, r.rooms(time.Now())
+	t, all := &r.itself, forOrder(r.rooms(time.Now()), order)
 	maker := roomOf(all, on).maker
 	t.mu.Lock()
 	if t.refused == nil {
@@ -784,7 +806,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		r.mu.Unlock()
 	}
 	if !other && slices.Contains(ofTheAccount, reason) && !(maker != "" && reason == "model_not_found") { // not each plan has each model
-		if _, lacks, _ := r.itselfCouldRun(on); lacks != "" {
+		if _, lacks, _ := r.itselfCouldRun(on, order); lacks != "" {
 			other = true
 			why := r.whyItLeaves(on, reason)
 			t.mu.Lock()
@@ -861,14 +883,23 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
 }
 
-// ItselfOn is on what Agenity itself runs now: its program, its model and the subscription.
-func (r *Runtime) ItselfOn() (program, model, account string) {
-	if r.onInstead() {
-		s, _ := r.insteadModel()
+// ItselfOn is on what Agenity itself runs for this person: its program, its model and the subscription. While it
+// works for somebody else it is what it would run on, and no subscription is named.
+func (r *Runtime) ItselfOn(person string) (program, model, account string) {
+	by, on := itsOrder(person), ""
+	if now := r.itselfBy().Person == person; now && r.onInstead() || !now && r.answersOnChosen(by) {
+		s, _ := r.insteadModel(by)
 		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
+	} else if now {
+		program, model, on = r.itselfRunsOn()
+	} else if is, _, ok := r.itselfCouldRun("", by); ok {
+		program, model = is.Program, is.Model
+	} else if s, has := r.insteadModel(by); has {
+		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
+	} else {
+		return "", "", ""
 	}
-	program, model, on := r.itselfRunsOn()
-	program, model = r.shown(Choice{program, model})
+	program, model = r.shown(Choice{program, model}, by)
 	if a, is := r.planByAccount(on); is {
 		account = cmp.Or(a.Label, a.of.Name)
 	} else if on != "" {
@@ -894,10 +925,10 @@ func (r *Runtime) itselfRunsOn() (program, model, account string) {
 	}
 	r.mu.Unlock()
 	r.itself.mu.Lock()
-	runs, anew := r.itself.hooks.Runs, r.itself.anew
+	runs, anew, on := r.itself.hooks.Runs, r.itself.anew, r.itself.on
 	r.itself.mu.Unlock()
 	if (d == nil || anew) && runs != nil {
-		program, model, _ = runs()
+		program, model, _ = runs(on)
 	}
 	return program, model, account
 }

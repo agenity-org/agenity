@@ -59,7 +59,7 @@ type chatRow struct {
 	By       string    `json:"by,omitempty"` // the name of the person, when somebody else than the reader wrote it
 	Body     string    `json:"body"`
 	At       time.Time `json:"at"`
-	Kind     string    `json:"kind,omitempty"` // "question", "failure" and so on as the agent called it; "shift" is a line of Agenity
+	Kind     string    `json:"kind,omitempty"` // "question", "failure" and so on as the agent called it; "shift" and "passed" are lines of the program
 	Missed   bool      `json:"missed,omitempty"`
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
@@ -108,8 +108,8 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name, who)}
 		if c.Itself {
 			c.Team, c.Lead = name, false
-			c.Program, c.Model, c.Account = s.rt.ItselfOn()
-			c.State, c.Why = s.itselfState()
+			c.Program, c.Model, c.Account = s.rt.ItselfOn(who)
+			c.State, c.Why = s.itselfState(who)
 		} else if c.Why, _ = s.rt.Ended(name); s.rt.IsStopped(name) {
 			c.State = "stopped"
 		} else if c.Why != "" {
@@ -119,7 +119,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		}
 		seen := read.until(s.rt.StateDir(), name)
 		for _, m := range chatWith(rows, name, c.Lead) {
-			if m.Kind == "shift" {
+			if ofTheProgram(m) {
 				continue
 			}
 			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At, m.Kind, m.By}

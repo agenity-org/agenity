@@ -36,7 +36,7 @@ func (s *Server) skillFitRoutes(mux router) {
 		var req struct{ Program, Model string }
 		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req)
 		if err == nil {
-			err = s.rt.MeasureSkills(req.Program, req.Model, true)
+			err = s.rt.MeasureSkills(req.Program, req.Model, true, s.who(r.Context()))
 		}
 		s.skillFitAnswer(w, err)
 	})

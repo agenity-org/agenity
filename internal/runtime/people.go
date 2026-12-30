@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,8 @@ import (
 type People interface {
 	NameOf(id string) string // how the others see somebody
 	Several() bool
+	// WhoseSubscription is who has connected a subscription or stored a key. here is false when they were taken out.
+	WhoseSubscription(id string) (person string, here bool)
 }
 
 // NoPerson has the conversation of Agenity itself with the agents, as soon as there are several people. It
@@ -36,6 +39,12 @@ func (r *Runtime) NameOfPerson(id string) string {
 		return ""
 	}
 	return p.NameOf(id)
+}
+
+func (r *Runtime) several() bool {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	return r.itself.people != nil && r.itself.people.Several()
 }
 
 // Each person has their own conversation with Agenity itself. It stands in a Talk of its own, and is private: a
@@ -98,15 +107,99 @@ func (t *itself) speaksWith() string {
 	return t.speaksWithLocked()
 }
 
-// startsWith is whose conversation the next start begins: that of whoever has waited longest, else the same one as
-// before.
-func (t *itself) startsWith() string {
+// startsWith is whose conversation the next start begins, and on whose subscription: that of whoever has waited
+// longest, else the same one as before.
+func (t *itself) startsWith() (with, on string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if next := slices.Concat(t.now, t.waits); len(next) > 0 {
-		t.with = t.whoseLocked(next[0])
+		t.with, t.on = t.whoseLocked(next[0]), next[0].On
 	}
-	return t.with
+	return t.with, t.on
+}
+
+// ─── on whose subscription Agenity itself answers ────────────────
+//
+// It answers each person on what is theirs, and an agent on what belongs to the person who ordered its work. So it
+// begins anew when it goes from one to the next, as it does for their conversations.
+
+// itselfBy is for whom it works now, or next.
+func (r *Runtime) itselfBy() Order {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	return itsOrder(r.itself.on)
+}
+
+// itselfCan says whether this person has something on which it can answer.
+func (r *Runtime) itselfCan(person string) bool {
+	r.itself.mu.Lock()
+	runs := r.itself.hooks.Runs
+	r.itself.mu.Unlock()
+	if runs == nil {
+		return false
+	}
+	_, _, ok := runs(person)
+	return ok || r.canInstead(itsOrder(person))
+}
+
+// needsForItself is what somebody reads who has nothing on which Agenity itself could answer them.
+const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one in the settings, under Accounts, and I answer what you have written."
+
+// putsAside keeps what nobody can answer now out of the way of what can be answered, and brings it back as soon as a
+// subscription is there: what one person lacks holds up nobody else. An agent does not wait: it hears what it can do
+// instead. It also notes who comes next.
+func (r *Runtime) putsAside() {
+	t := &r.itself
+	t.mu.Lock()
+	several, waiting := t.people != nil && t.people.Several(), slices.Concat(t.aside, t.waits)
+	t.mu.Unlock()
+	can := map[string]bool{}
+	if several || len(waiting) > 0 && slices.ContainsFunc(waiting, func(h Heard) bool { return h.On != "" }) {
+		for _, h := range waiting {
+			if _, known := can[h.On]; !known {
+				can[h.On] = r.itselfCan(h.On)
+			}
+		}
+	}
+	var tell []string
+	var agents []Heard
+	t.mu.Lock()
+	var waits, aside []Heard
+	comeBack := len(t.aside) > 0
+	for _, h := range slices.Concat(t.aside, t.waits) {
+		switch is, looked := can[h.On]; {
+		case !looked || is:
+			delete(t.asked, h.On)
+			waits = append(waits, h)
+		case !h.forPerson():
+			agents = append(agents, h)
+		default:
+			if aside = append(aside, h); !t.asked[h.On] {
+				if t.asked == nil {
+					t.asked = map[string]bool{}
+				}
+				t.asked[h.On], tell = true, append(tell, h.On)
+			}
+		}
+	}
+	if comeBack { // see HearsItself
+		slices.SortStableFunc(waits, func(a, b Heard) int { return int(asNumber(b.From == "") - asNumber(a.From == "")) })
+	}
+	t.waits, t.aside = waits, aside
+	answer := t.hooks.Answer
+	if len(t.now) == 0 && len(t.waits) > 0 && t.waits[0].On != t.on { // what one subscription has refused says nothing about the next one
+		t.on = t.waits[0].On
+		t.refused, t.instead.until, t.instead.away, t.instead.refuses, t.instead.told, t.why = nil, time.Time{}, time.Time{}, nil, false, ""
+	}
+	t.mu.Unlock()
+	for _, person := range tell {
+		r.itselfTells(person, "[note] "+needsForItself)
+	}
+	for _, h := range agents {
+		if answer != nil {
+			answer(h.From, fmt.Sprintf("I cannot pass this on: %s ordered your work and has no subscription on which I could answer you. Tell the person with agenity.send_to_session to \"operator\" what the other project has to know.", r.NameOfPerson(h.On)))
+		}
+	}
 }
 
 // ItselfScreen is the ID of the run of Agenity itself, when it is the conversation of this person. ok is false when
@@ -123,7 +216,15 @@ func (r *Runtime) personLeavesItself(person string) {
 	t := &r.itself
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.waits = slices.DeleteFunc(slices.Clone(t.waits), func(h Heard) bool { return h.forPerson() && h.Person == person })
+	theirs := func(h Heard) bool { return h.On == person || h.forPerson() && h.Person == person }
+	t.waits, t.aside = slices.DeleteFunc(slices.Clone(t.waits), theirs), slices.DeleteFunc(slices.Clone(t.aside), theirs)
+	if len(t.now) > 0 && theirs(t.now[0]) { // what it was about to do or to say on their word is for nobody
+		t.now, t.did = nil, nil
+	}
+	if t.on == person {
+		t.with, t.on = "", ""
+	}
+	delete(t.asked, person)
 	delete(t.said, person)
 	delete(t.clocks, person)
 }
@@ -134,12 +235,72 @@ func (r *Runtime) PersonLeft(person string) {
 		return
 	}
 	r.personLeavesItself(person)
+	defer r.wakeShifts() // nothing runs on their subscriptions any more, see leavesNotTheirs
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
 		if slices.Contains(d.through, person) {
 			d.through = without(d.through, person)
 			_ = r.saveLocked(d)
+		}
+	}
+}
+
+// IsFirstNow is for somebody who was known here before the installation named them as the first person: what they have ordered
+// under the ID of then goes on as theirs. It can be said again and changes nothing then.
+func (r *Runtime) IsFirstNow(was string) {
+	if was == "" || was == NoPerson {
+		return
+	}
+	defer r.wakeShifts()
+	if _, chose := r.Setup().ItselfOf[was]; chose {
+		if err := r.changeSetup(func(s *Setup) error {
+			if is, chose := s.ItselfOf[was]; chose {
+				s.Itself = &is
+				delete(s.ItselfOf, was)
+			}
+			return nil
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "[people] on what Agenity answers the first person cannot be written down: %v\n", err)
+		}
+	}
+	t := &r.itself
+	t.mu.Lock()
+	for _, all := range [][]Heard{t.now, t.waits, t.aside} {
+		for i := range all {
+			if all[i].Person == was {
+				all[i].Person = ""
+			}
+			if all[i].On == was {
+				all[i].On = ""
+			}
+		}
+	}
+	if t.on == was {
+		t.on = ""
+	}
+	if t.with == was {
+		t.with = ""
+	}
+	t.mu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.desired {
+		through := slices.Contains(d.through, was)
+		if d.spec.For != was && d.spec.with != was && !through {
+			continue
+		}
+		if d.spec.For == was {
+			d.spec.For = ""
+		}
+		if d.spec.with == was {
+			d.spec.with = ""
+		}
+		if through {
+			d.through = append(without(without(d.through, was), ""), "")
+		}
+		if err := r.saveLocked(d); err != nil {
+			fmt.Fprintf(os.Stderr, "[people] what %q works on cannot be written down as that of the first person: %v\n", d.spec.Name, err)
 		}
 	}
 }
@@ -159,7 +320,7 @@ func (r *Runtime) AnswersThroughItself(agent, person string) {
 
 // ToldThroughItself says whether Agenity itself tells this person what this agent writes.
 func (r *Runtime) ToldThroughItself(agent, person string) bool {
-	_, runs, _ := r.ItselfState()
+	_, runs, _ := r.ItselfState(person)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(agent)

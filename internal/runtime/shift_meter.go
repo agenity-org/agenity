@@ -264,8 +264,14 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	fullest, lead, most := "", false, -1.0
-	var goes *took // what an agent there has of those before it
+	// Of each who ordered work: on what of theirs is the least room, for that one hands over first.
+	type fullest struct {
+		on   string
+		lead bool
+		most float64
+		goes *took // what an agent there has of those before it
+	}
+	most := map[Order]fullest{}
 	for i := range all {
 		s := &all[i]
 		m := r.shifts.meterOf(s.ID)
@@ -278,25 +284,23 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 				}
 			}
 		}
-		leads, past := false, (*took)(nil)
+		used, _, _ := m.used(now)
 		for _, d := range r.desired {
 			if d.spec.ClaudeAccount == s.ID && !d.stopped && d.state != stateOff && d.led == "" {
 				s.Agents = append(s.Agents, d.spec.Name)
 				s.Moves = s.Moves || d.shift != nil
-				if leads = leads || r.leadsNowLocked(d); past == nil || r.leadsNowLocked(d) {
-					past = d.took
+				by, leads := d.spec.order(), r.leadsNowLocked(d)
+				if is, known := most[by]; s.Use != ForItself && (!known || used > is.most || is.on == s.ID && leads && !is.lead) {
+					most[by] = fullest{s.ID, leads, used, d.took}
 				}
 			}
 		}
 		slices.Sort(s.Agents)
-		if used, _, _ := m.used(now); len(s.Agents) > 0 && used > most && s.Use != ForItself {
-			fullest, lead, most, goes = s.ID, leads, used, past
-		}
 	}
-	if fullest != "" {
-		next := r.next(rooms, fullest, lead, goes)
+	for by, is := range most {
+		next := r.next(rooms, by, is.on, is.lead, is.goes)
 		for i := range all {
-			all[i].Next = all[i].ID == next
+			all[i].Next = all[i].Next || all[i].ID == next
 		}
 	}
 	return all, !r.shifts.Off
@@ -318,6 +322,8 @@ type shiftBook struct {
 	// it, or it is on hold, or not paid. That does not end by itself, so Agenity itself goes there
 	// only when it has no other one, until it gets an answer there or somebody signs in again.
 	Barred map[string]time.Time `json:"barred,omitempty"`
+	// Lent are the projects whose work may run on a subscription, whoever ordered it: its owner lets them.
+	Lent map[string][]string `json:"lent,omitempty"`
 }
 
 func shiftBookPath(stateDir string) string { return filepath.Join(stateDir, "shifts.json") }
@@ -351,7 +357,7 @@ func (r *Runtime) changeShiftBook(change func(b *shiftBook)) error {
 	defer r.mu.Unlock()
 	was := r.shifts.shiftBook
 	was.Use, was.Told, was.Took = maps.Clone(was.Use), maps.Clone(was.Told), slices.Clone(was.Took)
-	was.Bad, was.Barred = maps.Clone(was.Bad), maps.Clone(was.Barred)
+	was.Bad, was.Barred, was.Lent = maps.Clone(was.Bad), maps.Clone(was.Barred), maps.Clone(was.Lent)
 	change(&r.shifts.shiftBook)
 	if err := r.shifts.write(r.stateDir); err != nil {
 		was.Meters = r.shifts.Meters

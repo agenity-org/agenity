@@ -54,7 +54,7 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	go rt.KeepItself(t.Context(), runtime.ItselfHooks{
-		Runs:     func() (string, string, bool) { return "telling", "", true },
+		Runs:     func(string) (string, string, bool) { return "telling", "", true },
 		Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
 	})
 	asItself := credentialIn(t, filepath.Join(rt.StateDir(), "workspaces", "agenity-itself"))

@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/discovery"
-	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
@@ -102,8 +101,9 @@ type setupView struct {
 	} `json:"voice"`
 }
 
-func (s *Server) setupNow() (v setupView, err error) {
-	chosen, choices := s.rt.Setup(), s.rt.Choices()
+// setupNow is what is there for one person: the subscriptions are theirs.
+func (s *Server) setupNow(who string) (v setupView, err error) {
+	chosen, choices := s.rt.Setup(), s.rt.Choices(runtime.Order{Person: who})
 	can := choices.ForAgents()
 	v.Finished, v.Missing, v.Together, v.AskFirst, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.AskFirst, chosen.About
 	v.Installation, v.Tools = s.rt.EnvironmentOf()
@@ -171,8 +171,8 @@ func (s *Server) setupNow() (v setupView, err error) {
 	return v, nil
 }
 
-func (s *Server) setup(w http.ResponseWriter, _ *http.Request) {
-	v, err := s.setupNow()
+func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
+	v, err := s.setupNow(s.who(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
@@ -420,15 +420,15 @@ func (s *Server) removeModels(w http.ResponseWriter, r *http.Request) {
 	if s.Vault != nil {
 		keys = s.Vault.ListByProvider(id)
 	}
-	if slices.ContainsFunc(keys, func(c vault.CredMeta) bool { return !s.mayChange(r.Context(), c.ID) }) {
+	if slices.ContainsFunc(keys, func(c vault.CredMeta) bool { return !s.mayRemove(r.Context(), c.ID) }) {
 		notTheirs(w)
 		return
 	}
 	there, err := s.rt.RemoveModels(id)
 	if err == nil && there {
 		for _, c := range keys {
-			if err = cmp.Or(err, s.Vault.Delete(c.ID)); err == nil && s.People != nil {
-				s.People.Disown(people.Subscription, c.ID)
+			if err = cmp.Or(err, s.Vault.Delete(c.ID)); err == nil {
+				s.isGone(c.ID)
 			}
 		}
 	}

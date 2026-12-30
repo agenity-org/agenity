@@ -23,7 +23,8 @@ the token, and the time. No other header counts, no cookie and nothing in the ad
 We compared two ways. If Agenity did the sign-in itself (a code with PKCE), the gate would not have to be trusted at all. But then everybody signs in twice,
 Agenity needs a client with a way back, and it has a session of its own that goes on when the company has shut somebody out. With the token of the gate Agenity
 trusts the keys of the issuer and nobody else: a gate that is broken or left out lets nobody in, and somebody whom the company shuts out is out when their
-token ends, which takes minutes. What stays is that whoever sees a token can use it until then. So the client at the issuer has to be there for this one
+token ends, which takes minutes: with a token of 15 minutes and the minute that clocks may differ it is 16, and a stream that is open then ends
+with it at the latest after `--reconnect-after`. What stays is that whoever sees a token can use it until then. So the client at the issuer has to be there for this one
 Agenity: a token for another program is refused.
 
 **3. On a PC there is a list.** The one who has the sign-in token is the first person, and the token goes on working. They let somebody in with a link: a
@@ -32,9 +33,18 @@ use, when the person signs out, and when they are taken out. The code stands beh
 passwords. One more device of a person, and somebody who has signed out or was let back in, get a link of the same kind that is for this person.
 
 **4. All from before belongs to the first person.** On a PC that is whoever has the token. With a company it is whom `AGENITY_FIRST_PERSON` names, by the
-name that the issuer has for them (`sub`) or by an address that the issuer has checked. Without that setting it is the first one who signs in, and the page tells
-them so until they have read it. Nobody is asked to do anything twice, and a phone that was connected goes on and is theirs. "Nobody said whose it is" always
-means the first person; so nothing has to be rewritten at the update, and a version before finds everything where it was.
+name that the issuer has for them (`sub`) or by an address that the issuer has checked. "Nobody said whose it is" always means the first person; so nothing has
+to be rewritten at the update, a phone that was connected goes on and is theirs, and a version before finds everything where it was.
+
+Whom the setting names *is* the first person: also when they came once before, for example before their address was checked, and also when somebody else
+was it until now. What they had under their own ID comes along. Whoever was it before gets an ID of their own at that moment, and keeps the subscriptions and
+phones that they have connected. The log and the events say that it changed. What was said to Agenity itself while somebody else was the first person cannot be
+told apart from what was there before, and goes to whom the setting names.
+
+Without the setting it depends on whether there is something from before: an agent, a message, a finished setup, a subscription or a phone. When there is nothing, the
+first one who signs in is the first person, and the page tells them so until they have read it. When there is something, **nobody becomes the first person by being
+first.** Nobody comes in, the start says which setting is missing, and the page says the same to whoever opens it and shows nothing else. The first to come would
+else read the conversations and get the subscriptions of somebody whom Agenity cannot know.
 
 **5. One table says who may call each route** (`whoMay` in `internal/runtimehttp/who_asks.go`): everybody, a person, or only the first person. A route without a
 line answers nobody. A test walks all routes and is red for one without a line. Projects are common to all who may sign in. A right for each project has its
@@ -45,19 +55,54 @@ place in that table some day; nothing of it is built.
 | | |
 |---|---|
 | A message, a yes or a no | who said it: in the message, in the plan, in the events. Agenity counts who has written to a lead since it proposed its plan. When it was one, the yes is theirs. When there were several, the lead says whose it is, and can name nobody else |
-| A phone | whose it is; it acts as this person and as nobody else |
-| A subscription | who connected it. All agents use it; only they and the first person change it or take it away |
-| The conversation with Agenity itself | each person has their own. Nobody else reads it, over any route |
+| A phone | whose it is; it acts as this person and as nobody else, and only as long as the company lets them in (see 10) |
+| A subscription, a key of a model | who connected it. The work of nobody else runs on it, and nobody else changes it (see 6a) |
+| A voice | who connected it. Everybody here speaks with it; nobody else writes over it or takes it away |
+| The conversation with Agenity itself | each person has their own. Nobody else reads it, over any route. What goes on to a project is Agenity's own short text (see 6b) |
+
+The author of a message is who asks, and never what the request says. Only a peer from outside that is registered here speaks under its own name.
+
+**6a. Subscriptions of different people are never pooled.** That is a rule of this product and of those who sell the subscriptions. Pattern: ownership checked at the
+one place where work gets its account, not at the places that ask for it (`internal/runtime/whose_work.go`).
+
+- Each agent carries who ordered its work: who started it, or who ordered the work of the one that started it. A successor in a shift has the same. An agent
+  from before there were people has the first person.
+- It runs on a subscription or a stored key of that person: at its start, at each shift, when it comes back, and when somebody names one. When a run is on one that is
+  not for it any more, it goes on elsewhere at once.
+- When that person has none, or none with room, **the work waits**, and says in one sentence whose subscription it needs and where that person connects one. It never
+  goes to somebody else's by itself.
+- A person can **lend** theirs to a project, by name: only they, and they alone take it back. The project shows what is lent and by whom. What was lent is used
+  after the own ones of whoever ordered the work. It ends with the project.
+- Naming, moving, switching off or removing the subscription of somebody else is refused (403), for the first person too. One exception: what somebody has left who
+  was taken out, the first person can remove, for nobody else could. Nothing runs on it from the moment they were taken out.
+- The switch with which agents hand over by themselves holds for everybody, so it is the first person's.
+- **Agenity itself** answers each person on what is theirs, and an agent on what belongs to whoever ordered that agent's work. Each person chooses its model for
+  themselves. Whoever has nothing on which it could answer reads that in their conversation, their message waits, and nobody else waits for it.
+- What the installation brings belongs to nobody, and all may use it. A key for a place where computers are rented is one for the whole installation, as a voice is.
+- Whoever writes to a lead gives it work, and that work runs on the subscription of whoever began the project: people who share an Agenity trust each other with the
+  projects. Who does not want that lends nothing and begins their own project.
+
+We looked at two other ways. One list with a mark for "may be used by others" is a pool with a fence: a forgotten mark, and somebody pays for work that they
+did not order. A program for each person would separate them best, and cost the memory of one for each ([0019](0019-agenity-is-an-agent-with-four-tools.md)).
+
+**6b. What a person tells Agenity is theirs.** With one person alone their own words go on to a lead, for no model shall change what they want. With several people a
+project is read by all of them. So only the short text of Agenity goes on, marked as passed on by Agenity, and the goal of a project that begins from a conversation
+follows the same rule. The person reads in their conversation exactly what went out, and to whom.
 
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for
 the words of another one. What agents write to Agenity while several people are here stands in a conversation of nobody, and what Agenity makes of it goes
 to the person for whom the agent works on it. The price is some seconds when two people talk to it in turns. A program for each person would cost the memory of one for each, all
-the time, and that is what small machines do not have ([0019](0019-agenity-is-an-agent-with-four-tools.md)).
+the time, and that is what small machines do not have ([0019](0019-agenity-is-an-agent-with-four-tools.md)). It begins anew in the same way when the next one is answered on another subscription.
 
 **8. Agents and phones keep their own ways in.** An agent has a credential of its own, for its tools. It is no person there, and cannot become one.
 
 **9. Without any sign-in** (`AGENITY_AUTH_MODE=none`) everybody who comes is the first person, as before. That is for one person on their own computer.
+
+**10. A phone lives as long as its person.** It has a key of its own and no token of the company, so Agenity does not learn from it that the company has shut
+somebody out. So with `oidc` a phone counts for three days after the last sign-in of its person that Agenity has checked. After that it is refused, and says what helps:
+open the page once. `AGENITY_PHONE_DAYS` is another number of days. The time of that sign-in stands apart from "last here", which each call of the phone renews. Three days
+are a weekend and a day; shorter would stop phones of people who do not open the page each day, and longer would leave somebody who was dismissed on a Monday in for the week.
 
 ## Who could do what (STRIDE)
 
@@ -65,20 +110,24 @@ the time, and that is what small machines do not have ([0019](0019-agenity-is-an
 |---|---|
 | Spoofing | Headers of a gate, a cookie and an ID in the address count for nothing. `alg: none`, a shared secret made of the public key, a key that the token brings along, another issuer, another audience, a token for other servers and one that ran out are refused, each with a test. A list that cannot be read ends the start: with an empty one the next to come would be the first person |
 | Tampering | The first person is written down before anybody gets an answer as such. A link is gone from the file before its session exists: of two who use it at once one comes in |
-| Repudiation | A message, a yes and a no carry the ID of who gave them, and the page shows the name |
-| Information | The conversations with Agenity itself. A test asks every route as somebody else and looks for a word of them. A link is worth something to whoever has it: it is for one use, and the list shows who came in. The log never has a token or a code |
-| Denial of service | A token with an unknown key can make Agenity ask the issuer once in 30 seconds. When the issuer is away, known keys count for a day more |
-| Elevation | Only the first person lets somebody in or takes somebody out. Whoever is taken out loses their sessions, phones and links at that moment, and terminals and streams that are open end. Agents run with what is connected, for whoever may write to them: people who share an Agenity trust each other with the projects |
+| Repudiation | A message, a yes and a no carry the ID of who gave them, and the page shows the name. So do a rename, a stop, a new start, a hand-over and new instructions of an agent, and a change of the rules for all |
+| Information | The conversations with Agenity itself, and what goes on from them to a project (see 6b). A test asks every route as somebody else and looks for a word of them. A link is worth something to whoever has it: it is for one use, and the list shows who came in. The log never has a token or a code |
+| Denial of service | A token with an unknown key can make Agenity ask the issuer once in 30 seconds; the first one asks at once, and all who wait share its answer. Who has no subscription holds up nobody else. When the issuer is away, known keys count for a day more |
+| Elevation | Only the first person lets somebody in or takes somebody out. Whoever is taken out loses their sessions, phones and links at that moment, and terminals and streams that are open end. The first person can make a link for somebody and come in as them: each person sees their open browsers, and reads it when a new one came in. An agent runs on what belongs to whoever ordered its work, for whoever may write to it: people who share an Agenity trust each other with the projects |
 
 ## What follows
 
 - **What an installation behind a gate sets.** Agenity: `AGENITY_AUTH_MODE=oidc`, `AGENITY_OIDC_ISSUER` (as it stands in the token, letter for letter),
-  `AGENITY_OIDC_AUDIENCE` (the client of the gate at the issuer), where the issuer is not reached from inside `AGENITY_OIDC_KEYS_URL`, and best
-  `AGENITY_FIRST_PERSON`. The gate, for oauth2-proxy: `--pass-authorization-header=true`, which passes the ID token on as `Authorization: Bearer`; a
+  `AGENITY_OIDC_AUDIENCE` (the client of the gate at the issuer), where the issuer is not reached from inside `AGENITY_OIDC_KEYS_URL`, and
+  `AGENITY_FIRST_PERSON`, without which nobody comes in where there is something from before. The gate, for oauth2-proxy: `--pass-authorization-header=true`, which passes the ID token on as `Authorization: Bearer`; a
   `--cookie-refresh` that is shorter than an ID token lives; and a client for this Agenity alone. Who may come in at all stays with the gate (its groups).
 - **Between the people of one Agenity stands the program, not the machine.** Whoever is let in may give work to every agent. Without containers an agent
   runs as the user of the machine and can read the state folder: the sign-in token of the first person, and what the others have said to Agenity. So
   there the first person lets in only whom they trust with their computer, and the page says so. In a container an agent does not have that folder.
 - A program inside a cluster that called Agenity past the gate is refused from then on.
 - To go back, set `AGENITY_AUTH_MODE=none`, or start the version before: it reads everything, knows one person again, and leaves the list as it is.
-- A subscription of somebody who was taken out stays connected until the first person takes it away: agents may be working on it.
+  **In the version before every connected phone speaks as the owner, also that of somebody else, and all subscriptions are in one pool again.** So take the phones and the
+  subscriptions of the others out first.
+- At the update from a version that had all subscriptions in one pool nobody has said yet who connected which, so all are the first person's.
+- Somebody who came in by a link and later signs in with a company gets a new ID: Agenity cannot know that it is the same person. Their phones, their subscriptions and their
+  conversation stay with the old one. They connect them once more, and the first person takes the old one out.

@@ -133,7 +133,7 @@ const unseenUSD = 20
 func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 	// Only this is the lead's to say.
 	p := Plan{Goal: says.Goal, How: says.How, Agents: slices.Clone(says.Agents), Together: says.Together, USD: says.USD}
-	if err := r.checkPlan(p); err != nil {
+	if err := r.checkPlan(p, r.orderOf(by.ID)); err != nil {
 		return Plan{}, err
 	}
 	asks := r.Setup().AskFirst
@@ -347,7 +347,7 @@ func (d *desired) moreThan() error {
 
 // checkPlan says what in a plan cannot work, so that its lead can repair it before a person
 // reads it.
-func (r *Runtime) checkPlan(p Plan) error {
+func (r *Runtime) checkPlan(p Plan, by Order) error {
 	most := r.Setup().MostTogether()
 	switch {
 	case strings.TrimSpace(p.How) == "":
@@ -359,7 +359,7 @@ func (r *Runtime) checkPlan(p Plan) error {
 	case len(p.Agents) == 0 != (p.Together == 0):
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
-	c := r.Choices().ForAgents()
+	c := r.Choices(by).ForAgents()
 	for n, a := range p.Agents {
 		i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == a.Program })
 		if i < 0 {
@@ -403,8 +403,8 @@ func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
 
 // modelFor is the name of a model that an agent chose for a new one, as the program calls it. One
 // that no source here has is refused: the new agent would start and never answer.
-func (r *Runtime) modelFor(program, model string) (string, error) {
-	c := r.Choices().ForAgents()
+func (r *Runtime) modelFor(program, model string, by Order) (string, error) {
+	c := r.Choices(by).ForAgents()
 	i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == program })
 	if i < 0 || strings.TrimSpace(model) == "" {
 		return model, nil // the start says why the program cannot be used

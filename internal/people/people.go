@@ -7,8 +7,8 @@
 // The first person is the one whose Agenity it was before there were others. All that says of
 // nobody whose it is belongs to them.
 //
-// All of it lies in one file that no version before knows. So a version before neither lets the
-// others in nor forgets whose a phone or a subscription is.
+// All of it lies in one file that no version before knows. So a version before lets no browser of the
+// others in, and forgets nothing. But it knows one person: there every phone speaks as the owner.
 package people
 
 import (
@@ -57,6 +57,9 @@ var (
 	ErrFirst = errors.New("This Agenity belongs to this person. They cannot be taken out.")
 	// ErrName: somebody else has it.
 	ErrName = errors.New("Somebody here has this name already. Take another one, so that everybody can tell you apart.")
+	// ErrNoFirst: there is something from before, and nobody has said whose it is.
+	ErrNoFirst = errors.New("This Agenity was used before, and nobody has said yet whose it is. So it lets nobody in. " +
+		"Whoever runs it has to set AGENITY_FIRST_PERSON to the address of that person, or to the name that the sign-in service of your company has for them, and start it again.")
 	// ErrMany: more than anybody needs.
 	ErrMany = fmt.Errorf("%d links wait already. Take one back that nobody needs.", mostLinks)
 )
@@ -72,8 +75,11 @@ type Person struct {
 	Since   time.Time `json:"since,omitzero"`
 	Seen    time.Time `json:"seen,omitzero"`
 	Out     time.Time `json:"out,omitzero"` // since when they may not come in any more
+	// Checked is when their sign-in at the company was checked last. A phone renews Seen, and never this.
+	Checked     time.Time `json:"checked,omitzero"`
+	MailChecked bool      `json:"mail_checked,omitempty"` // the issuer says that the address is theirs
 
-	noted time.Time // Seen in the file
+	noted, checked time.Time // Seen and Checked in the file
 }
 
 // SignIn is what the sign-in of a company says of somebody. Its signature was checked.
@@ -114,23 +120,48 @@ type session struct {
 	end   context.CancelFunc
 }
 
+// kept is what the file has.
+type kept struct {
+	First string `json:"first"`
+	// Found is when somebody became the first person only because they were the first who
+	// signed in. They are told until they have read it.
+	Found time.Time `json:"found,omitzero"`
+	// Named is what the installation said when the first person became it, and Taken since when somebody who
+	// signs in is it. Were are those who were it before, and Now is the ID today of somebody who had another one.
+	Named string            `json:"named,omitempty"`
+	Taken time.Time         `json:"taken,omitzero"`
+	Were  []firstBefore     `json:"were,omitempty"`
+	Now   map[string]string `json:"now,omitempty"`
+
+	People   []*Person                    `json:"people"`
+	Sessions []*session                   `json:"sessions,omitempty"`
+	Links    []*link                      `json:"links,omitempty"`
+	Owns     map[string]map[string]string `json:"owns,omitempty"` // what → which one → whose
+}
+
 // People are all of them.
 type People struct {
 	dir   string
 	names string // who the first person is at the sign-in of the company, "" when nobody said it
 
-	mu   sync.Mutex
-	kept struct {
-		First string `json:"first"`
-		// Found is when somebody became the first person only because they were the first who
-		// signed in. They are told until they have read it.
-		Found    time.Time                    `json:"found,omitzero"`
-		People   []*Person                    `json:"people"`
-		Sessions []*session                   `json:"sessions,omitempty"`
-		Links    []*link                      `json:"links,omitempty"`
-		Owns     map[string]map[string]string `json:"owns,omitempty"` // what → which one → whose
-	}
+	mu     sync.Mutex
+	kept   kept
 	visits map[string]visit // by the ID of the person
+	news   []Change         // that nobody has heard yet
+	hears  func(Change)
+}
+
+// firstBefore is somebody who was the first person for a time.
+type firstBefore struct {
+	Person string    `json:"person"`
+	From   time.Time `json:"from,omitzero"`
+	Until  time.Time `json:"until"`
+}
+
+// Change is that somebody else is the first person now.
+type Change struct {
+	Was  string // the ID that they had until now, "" when they had none or when nobody is it at the moment
+	Text string
 }
 
 type visit struct {
@@ -159,12 +190,147 @@ func Open(dir, names string) (*People, error) {
 		return nil, fmt.Errorf("the list of the people (%s) does not say who the first person is", file)
 	}
 	for _, one := range p.kept.People {
-		one.noted = one.Seen
+		one.noted, one.checked = one.Seen, one.Checked
 	}
 	for _, s := range p.kept.Sessions {
 		s.noted = s.Seen
 	}
+	if first := p.byIDLocked(p.kept.First); p.names != "" && p.names != p.kept.Named && first.Subject != "" {
+		if p.kept.Named = p.names; !p.isNamed(first) {
+			p.leaveFirstLocked()
+		}
+		return p, p.saveLocked()
+	}
 	return p, nil
+}
+
+// isNamed says whether the installation names somebody as the first person. An address counts when the issuer has checked it.
+func (p *People) isNamed(one *Person) bool {
+	return p.names != "" && (one.Subject == p.names || one.MailChecked && strings.EqualFold(one.Mail, p.names))
+}
+
+// leaveFirstLocked: whoever is the first person is it no more, and nobody is until whom the installation names comes. They go
+// on under an ID of their own, with the phones and subscriptions that they have connected and what they have said to Agenity
+// itself. All that says of nobody whose it is stays with the first person, whoever that is.
+func (p *People) leaveFirstLocked() {
+	first := p.byIDLocked(p.kept.First)
+	one := *first
+	one.ID = newID()
+	p.movesLocked(first.ID, one.ID)
+	p.kept.Were = append(p.kept.Were, firstBefore{one.ID, p.kept.Taken, time.Now().UTC()})
+	*first = Person{ID: first.ID, Since: first.Since}
+	p.kept.People = append(p.kept.People, &one)
+	p.kept.Taken, p.kept.Found = time.Time{}, time.Time{}
+	p.news = append(p.news, Change{Text: fmt.Sprintf("AGENITY_FIRST_PERSON names somebody else now: this Agenity does not belong to %s any more. It belongs to whom it names as soon as they sign in.",
+		cmp.Or(one.Name, one.Mail, one.Subject))})
+}
+
+// movesLocked gives all that is noted for one ID to another one.
+func (p *People) movesLocked(from, to string) {
+	for _, all := range p.kept.Owns {
+		for which, whose := range all {
+			if whose == from {
+				all[which] = to
+			}
+		}
+	}
+	for was, is := range p.kept.Now {
+		if is == from {
+			p.kept.Now[was] = to
+		}
+	}
+	for i := range p.kept.Were {
+		if p.kept.Were[i].Person == from {
+			p.kept.Were[i].Person = to
+		}
+	}
+	for _, s := range p.kept.Sessions {
+		if s.Person == from {
+			s.Person = to
+		}
+	}
+	for _, l := range p.kept.Links {
+		if l.For == from {
+			l.For = to
+		}
+	}
+}
+
+// Hears is told when somebody else becomes the first person, at once also of what changed when the list was opened.
+func (p *People) Hears(hears func(Change)) {
+	p.mu.Lock()
+	p.hears = hears
+	p.mu.Unlock()
+	p.tell()
+}
+
+func (p *People) tell() {
+	p.mu.Lock()
+	hears, news := p.hears, p.news
+	if hears != nil {
+		p.news = nil
+	}
+	p.mu.Unlock()
+	if hears != nil {
+		for _, one := range news {
+			hears(one)
+		}
+	}
+}
+
+// NoFirst says whether nobody who signs in is the first person yet, and the installation names nobody.
+func (p *People) NoFirst() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.noFirstLocked()
+}
+
+func (p *People) noFirstLocked() bool {
+	return p.names == "" && p.byIDLocked(p.kept.First).Subject == ""
+}
+
+// WhoIs is whom an ID means that was written down at a time, "" for the first person: whoever was the first one
+// then can be another one now, and somebody can have had another ID. Without a time it is who they are now.
+func (p *People) WhoIs(id string, at time.Time) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	id = p.nowLocked(id)
+	if id == p.kept.First && !at.IsZero() {
+		for _, was := range p.kept.Were {
+			if !at.Before(was.From) && at.Before(was.Until) {
+				id = p.nowLocked(was.Person)
+			}
+		}
+	}
+	if id == p.kept.First {
+		return ""
+	}
+	return id
+}
+
+func (p *People) nowLocked(id string) string {
+	return cmp.Or(p.kept.Now[id], id, p.kept.First)
+}
+
+// IDsOf are all under which something of this person can be written down, as WhoIs reads them. "" is the first person.
+func (p *People) IDsOf(id string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	is := p.nowLocked(id)
+	var all []string
+	if is == p.kept.First || slices.ContainsFunc(p.kept.Were, func(was firstBefore) bool { return p.nowLocked(was.Person) == is }) {
+		all = append(all, "")
+	}
+	if is != p.kept.First {
+		all = append(all, is)
+	}
+	for was, now := range p.kept.Now {
+		if now == is {
+			all = append(all, was)
+		}
+	}
+	slices.Sort(all)
+	return all
 }
 
 func newID() string {
@@ -187,6 +353,7 @@ func sumOf(text string) string {
 }
 
 func (p *People) byIDLocked(id string) *Person {
+	id = cmp.Or(p.kept.Now[id], id)
 	for _, one := range p.kept.People {
 		if one.ID == id {
 			return one
@@ -200,14 +367,6 @@ func (p *People) First() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.kept.First
-}
-
-// NamesFirst says whether the installation names the first person, and somebody else is it already.
-func (p *People) NamesFirst() (differs bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	one := p.byIDLocked(p.kept.First)
-	return p.names != "" && one.Subject != "" && one.Subject != p.names && !strings.EqualFold(one.Mail, p.names)
 }
 
 // Several says whether more than one person is here. One who was taken out does not count.
@@ -453,49 +612,81 @@ func (p *People) endLocked(which func(*session) bool) error {
 
 // ─── the way in of a company ─────────────────────────────────────
 
-// BySignIn is who signs in there, somebody new when nobody of the list is it. The first person is who the
-// installation names; when it names nobody, the first one who comes.
-func (p *People) BySignIn(is SignIn) (Visit, error) {
+// BySignIn is who signs in there, somebody new when nobody of the list is it. The first person is whom the installation
+// names, also when they came before. When it names nobody it is the first one who comes, but only where there is nothing from
+// before (past): nobody gets the conversations and the subscriptions of somebody else by being first.
+func (p *People) BySignIn(is SignIn, past func() bool) (Visit, error) {
 	if is.Issuer == "" || is.Subject == "" {
 		return Visit{}, ErrNobody
 	}
-	name, mail, now := clean(is.Name), strings.TrimSpace(is.Mail), time.Now().UTC()
+	v, err := p.bySignIn(is, p.NoFirst() && !past()) // past asks who the people are, so it is asked without the lock
+	p.tell()
+	return v, err
+}
+
+func (p *People) bySignIn(is SignIn, nothingBefore bool) (Visit, error) {
+	now := time.Now().UTC()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	first := p.byIDLocked(p.kept.First)
 	at := slices.IndexFunc(p.kept.People, func(o *Person) bool { return o.Issuer == is.Issuer && o.Subject == is.Subject })
+	one := &Person{ID: newID(), Since: now, Issuer: is.Issuer, Subject: is.Subject}
 	if at >= 0 {
-		one := p.kept.People[at]
-		if !one.Out.IsZero() {
-			return Visit{}, ErrOut
-		}
-		if one.Name != name || one.Mail != mail {
-			one.Name, one.Mail = name, mail
+		one = p.kept.People[at]
+	}
+	if !one.Out.IsZero() {
+		return Visit{}, ErrOut
+	}
+	name, mail := clean(is.Name), strings.TrimSpace(is.Mail)
+	changed := one.Name != name || one.Mail != mail || one.MailChecked != is.MailIsTheirs
+	one.Name, one.Mail, one.MailChecked, one.Checked = name, mail, is.MailIsTheirs, now
+	named := first.Subject == "" && p.isNamed(one)
+	if at >= 0 && !named {
+		if changed || now.Sub(one.checked) > noted {
+			one.checked = now
 			_ = p.saveLocked() // the next sign-in says it again
 		}
 		p.seenLocked(one, now)
 		return Visit{Person: one.ID, Over: p.visitLocked(one.ID).over}, nil
 	}
-	before := p.kept
-	first := p.byIDLocked(p.kept.First)
-	one := &Person{ID: newID(), Since: now}
-	named := p.names != "" && (is.Subject == p.names || is.MailIsTheirs && strings.EqualFold(mail, p.names))
-	if first.Subject == "" && (named || p.names == "") {
-		copied := *first
-		one = &copied
-		if !named {
-			p.kept.Found = now
-		}
+	byComing := !named && p.noFirstLocked()
+	if byComing && (!nothingBefore || len(p.kept.Were) > 0) {
+		return Visit{}, ErrNoFirst
 	}
-	one.Issuer, one.Subject, one.Name, one.Mail, one.Seen, one.noted = is.Issuer, is.Subject, name, mail, now, now
-	p.kept.People = slices.DeleteFunc(slices.Clone(p.kept.People), func(o *Person) bool { return o.ID == one.ID })
-	if len(p.kept.People) >= mostPeople {
-		p.kept = before
+	if at < 0 && !named && !byComing && len(p.kept.People) >= mostPeople {
 		return Visit{}, fmt.Errorf("There are %d people here, and there can be no more.", mostPeople)
 	}
-	p.kept.People = append(p.kept.People, one)
+	before := p.copyLocked()
+	one.Seen, one.noted, one.checked = now, now, now
+	was := ""
+	if named || byComing {
+		if at >= 0 { // what they had until now comes along
+			was = one.ID
+			p.kept.People = slices.Delete(p.kept.People, at, at+1)
+			if p.movesLocked(was, first.ID); p.kept.Now == nil {
+				p.kept.Now = map[string]string{}
+			}
+			p.kept.Now[was] = first.ID
+		}
+		one.ID, one.Since = first.ID, first.Since
+		*first = *one
+		one, p.kept.Taken, p.kept.Named = first, now, p.names
+		if byComing {
+			p.kept.Found = now
+		}
+	} else {
+		p.kept.People = append(p.kept.People, one)
+	}
 	if err := p.saveLocked(); err != nil { // else somebody else could be the first person after a restart
 		p.kept = before
 		return Visit{}, err
+	}
+	if v, is := p.visits[was]; is { // what they have open began as somebody else
+		v.end()
+		delete(p.visits, was)
+	}
+	if named {
+		p.news = append(p.news, Change{Was: was, Text: fmt.Sprintf("This Agenity belongs to %s now, whom AGENITY_FIRST_PERSON names.", cmp.Or(one.Name, one.Mail, one.Subject))})
 	}
 	return Visit{Person: one.ID, Over: p.visitLocked(one.ID).over}, nil
 }
@@ -562,6 +753,7 @@ func (p *People) TakeOut(id string) error {
 	case one.ID == p.kept.First:
 		return ErrFirst
 	}
+	id = one.ID
 	one.Out = time.Now().UTC()
 	p.kept.Links = slices.DeleteFunc(slices.Clone(p.kept.Links), func(l *link) bool { return l.For == id })
 	if v, is := p.visits[id]; is {
@@ -594,7 +786,7 @@ func (p *People) LetBack(id string) error {
 func (p *People) Own(what, which, person string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	person = cmp.Or(person, p.kept.First)
+	person = p.nowLocked(person)
 	if p.byIDLocked(person) == nil {
 		return ErrNobody
 	}
@@ -625,6 +817,18 @@ func (p *People) OwnerOf(what, which string) string {
 	return cmp.Or(p.kept.Owns[what][which], p.kept.First)
 }
 
+// WhoseSubscription is for the runtime, where "" is the first person. here is false when they were taken out.
+func (p *People) WhoseSubscription(id string) (person string, here bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	whose := p.kept.Owns[Subscription][id]
+	if whose == "" || whose == p.kept.First {
+		return "", true
+	}
+	one := p.byIDLocked(whose)
+	return whose, one != nil && one.Out.IsZero()
+}
+
 // Disown forgets whose it was, because it is gone.
 func (p *People) Disown(what, which string) {
 	p.mu.Lock()
@@ -639,6 +843,7 @@ func (p *People) Disown(what, which string) {
 func (p *People) Of(what, person string) (all []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	person = p.nowLocked(person)
 	for which, whose := range p.kept.Owns[what] {
 		if whose == person {
 			all = append(all, which)
@@ -665,6 +870,13 @@ func shown(c rune) rune {
 		return -1
 	}
 	return c
+}
+
+// copyLocked is what is kept, to go back to when a change cannot be written down.
+func (p *People) copyLocked() (all kept) {
+	b, _ := json.Marshal(p.kept)
+	_ = json.Unmarshal(b, &all)
+	return all
 }
 
 // saveLocked writes the file beside its place first. It has reached the disk before it takes the place: a

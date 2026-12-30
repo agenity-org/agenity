@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -34,8 +35,11 @@ const tokensIn, tokensOut = 9000, 300
 
 // ItselfOptions are the models that Agenity itself can answer on: those of the subscriptions that are
 // connected, and those that are paid by use and that the daemon can ask.
-func (r *Runtime) ItselfOptions() (all []ItselfOption) {
-	c := r.Choices()
+//
+// They are those of one person: it answers each on what is theirs.
+func (r *Runtime) ItselfOptions(person string) (all []ItselfOption) {
+	by := itsOrder(person)
+	c := r.Choices(by)
 	usual, has := c.usualSpeaker()
 	for _, s := range c.speakers() {
 		s.Usual = has && s.Choice == usual
@@ -43,11 +47,11 @@ func (r *Runtime) ItselfOptions() (all []ItselfOption) {
 	}
 	if r.asksItself() {
 		if !has {
-			if s, ok := r.nobodysChoice(Choice{}); ok {
+			if s, ok := r.nobodysChoice(Choice{}, by); ok {
 				usual, has = s.choice(), true
 			}
 		}
-		for _, s := range r.paidSpeakers(canBeAsked) {
+		for _, s := range r.paidSpeakers(canBeAsked, by) {
 			o := ItselfOption{Choice: s.choice(), Name: s.shownModel(), From: cmp.Or(s.provider.Name, s.provider.ID), Untried: !s.model.Tried}
 			o.Usual = has && o.Choice == usual
 			if s.model.Price != nil {
@@ -94,9 +98,23 @@ func (c Choices) WhoSpeaks() (Choice, bool) {
 	return c.usualSpeaker()
 }
 
+// itsOrder is what Agenity itself does for a person: it runs on what is theirs, and nobody lends to it.
+func itsOrder(person string) Order { return Order{person, Itself} }
+
+// itselfOf is on what it answers this person, nil while they have not chosen.
+func (s Setup) itselfOf(person string) *Choice {
+	if person == "" {
+		return s.Itself
+	}
+	if is, has := s.ItselfOf[person]; has {
+		return &is
+	}
+	return nil
+}
+
 // shown is how a person knows a program and its model.
-func (r *Runtime) shown(is Choice) (program, model string) {
-	for _, o := range r.Choices().speakers() {
+func (r *Runtime) shown(is Choice, by Order) (program, model string) {
+	for _, o := range r.Choices(by).speakers() {
 		if o.Choice == is {
 			return o.Runs, o.Name
 		}
@@ -105,28 +123,31 @@ func (r *Runtime) shown(is Choice) (program, model string) {
 	return cmp.Or(p.Name, is.Program), is.Model
 }
 
-// ItselfRuns is the program and the model on which Agenity itself runs, or would now.
-func (r *Runtime) ItselfRuns() (program, model string, ok bool) {
-	is, _, ok := r.itselfCouldRun("")
+// ItselfRuns is the program and the model on which Agenity itself runs for a person, or would now.
+func (r *Runtime) ItselfRuns(person string) (program, model string, ok bool) {
+	is, _, ok := r.itselfCouldRun("", itsOrder(person))
 	return is.Program, is.Model, ok
 }
 
 // itselfCouldRun is that of the person's choice. While the subscriptions of its maker are full or let
 // nobody in, it is the usual one of another maker, if that has room: lacks is the subscription then that
 // the person hears about. without is one that has just refused.
-func (r *Runtime) itselfCouldRun(without string) (is Choice, lacks string, ok bool) {
-	c := r.Choices()
+func (r *Runtime) itselfCouldRun(without string, by Order) (is Choice, lacks string, ok bool) {
+	c := r.Choices(by)
 	is, ok = c.WhoSpeaks()
 	usual, _ := c.usualSpeaker()
 	mine, other := makerOf(is), makerOf(usual)
 	if !ok || mine == other || mine == "" {
 		return is, "", ok
 	}
-	first := map[string]string{} // choosePlan takes no other one of a maker that wants it so
-	for _, a := range r.planAccounts() {
-		first[a.of.ID] = cmp.Or(first[a.of.ID], a.ID)
+	all := forOrder(r.rooms(time.Now()), by)
+	first := map[string]int{} // choosePlan takes no other one of a maker that wants it so
+	for _, s := range all {
+		if at, is := first[s.maker]; !is || s.nth < at {
+			first[s.maker] = s.nth
+		}
 	}
-	all := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.alone && s.id != first[s.maker] })
+	all = slices.DeleteFunc(all, func(s room) bool { return s.alone && s.nth != first[s.maker] })
 	has := func(maker string) bool {
 		return slices.ContainsFunc(all, func(s room) bool {
 			return s.maker == maker && s.id != without && s.works && !s.closed && (maker == mine || s.use == ForAll)
@@ -154,10 +175,11 @@ func makerOf(c Choice) string {
 // itselfMoves says whether it runs at another maker than it would now: that of the choice has no room any
 // more, or has it again.
 func (r *Runtime) itselfMoves(d *desired) bool {
-	if is := r.Setup().Itself; is == nil || is.Program == "" || makerOf(*is) == "" {
+	by := d.spec.order()
+	if is := r.Setup().itselfOf(by.Person); is == nil || is.Program == "" || makerOf(*is) == "" {
 		return false
 	}
-	is, _, ok := r.itselfCouldRun("")
+	is, _, ok := r.itselfCouldRun("", by)
 	return ok && makerOf(is) != makerOf(Choice{d.spec.AgentSlug, d.spec.StatSheet.ModelTier})
 }
 
@@ -179,8 +201,9 @@ func isMarked(_ register.Provider, m register.Model) bool { return m.Speaks }
 // the programs that its maker names, so its models are none, unless the installation marks one.
 func canBeAsked(p register.Provider, m register.Model) bool { return m.Speaks || p.Plan == nil }
 
-// paidSpeakers are those of these models that the daemon can ask itself.
-func (r *Runtime) paidSpeakers(these func(register.Provider, register.Model) bool) (all []modelSource) {
+// paidSpeakers are those of these models that the daemon can ask itself, with a key of this person or of the
+// installation.
+func (r *Runtime) paidSpeakers(these func(register.Provider, register.Model) bool, by Order) (all []modelSource) {
 	for _, p := range register.Current().Providers {
 		if p.Offers[register.OpenAIChat] == "" {
 			continue
@@ -191,7 +214,7 @@ func (r *Runtime) paidSpeakers(these func(register.Provider, register.Model) boo
 				of = append(of, modelSource{provider: p, model: m, via: register.OpenAIChat, env: cmp.Or(p.Env, "AGENITY_MODEL_KEY")})
 			}
 		}
-		if len(of) > 0 && r.gateKey(of[0], "") != "" {
+		if len(of) > 0 && r.gateKey(of[0], "", by) != "" {
 			all = append(all, of...)
 		}
 	}
@@ -201,14 +224,14 @@ func (r *Runtime) paidSpeakers(these func(register.Provider, register.Model) boo
 func (s modelSource) choice() Choice { return Choice{Model: s.provider.ID + "/" + s.model.ID} }
 
 // chosenPaid is the model that is paid by use and that the person has chosen, as long as it is here.
-func (r *Runtime) chosenPaid() (modelSource, bool) {
-	is := r.Setup().Itself
+func (r *Runtime) chosenPaid(by Order) (modelSource, bool) {
+	is := r.Setup().itselfOf(by.Person)
 	if is == nil || is.Program != "" || !r.asksItself() {
 		return modelSource{}, false
 	}
 	all := r.paidSpeakers(func(p register.Provider, m register.Model) bool {
 		return canBeAsked(p, m) && modelSource{provider: p, model: m}.choice() == *is
-	})
+	}, by)
 	if len(all) == 0 {
 		return modelSource{}, false
 	}
@@ -217,24 +240,35 @@ func (r *Runtime) chosenPaid() (modelSource, bool) {
 
 // answersOnChosen says whether that one answers now: it does not for a while after it has failed,
 // when something else can.
-func (r *Runtime) answersOnChosen() bool {
+func (r *Runtime) answersOnChosen(by Order) bool {
 	r.itself.mu.Lock()
 	away := r.itself.instead.away
 	r.itself.mu.Unlock()
 	if time.Now().Before(away) {
 		return false
 	}
-	_, ok := r.chosenPaid()
+	_, ok := r.chosenPaid(by)
 	return ok
 }
 
-// ChooseItself lets Agenity itself answer on another model from the next message on. What it answers
+// ChooseItself lets Agenity itself answer this person on another model from the next message on. What it answers
 // at the moment it ends as it began, and the new conversation knows the last messages.
-func (r *Runtime) ChooseItself(c Choice) error {
-	if !slices.ContainsFunc(r.ItselfOptions(), func(o ItselfOption) bool { return o.Choice == c }) {
+func (r *Runtime) ChooseItself(c Choice, person string) error {
+	if !slices.ContainsFunc(r.ItselfOptions(person), func(o ItselfOption) bool { return o.Choice == c }) {
 		return SetupRefusal("Agenity cannot answer on this model now. Choose another one.")
 	}
-	if err := r.changeSetup(func(s *Setup) error { s.Itself = &c; return nil }); err != nil {
+	if err := r.changeSetup(func(s *Setup) error {
+		if person == "" {
+			s.Itself = &c
+			return nil
+		}
+		s.ItselfOf = maps.Clone(s.ItselfOf)
+		if s.ItselfOf == nil {
+			s.ItselfOf = map[string]Choice{}
+		}
+		s.ItselfOf[person] = c
+		return nil
+	}); err != nil {
 		return err
 	}
 	r.itselfAnew()
@@ -264,33 +298,39 @@ func (r *Runtime) itselfAnew() {
 }
 
 // ItselfRoom is how full the subscription is on which it runs, in per cent, and when that is fresh
-// again. known is false when nobody has said it, and where it is paid by use.
-func (r *Runtime) ItselfRoom() (used float64, reset time.Time, known bool) {
+// again. known is false when nobody has said it, where it is paid by use, and while it answers somebody else
+// on theirs.
+func (r *Runtime) ItselfRoom(person string) (used float64, reset time.Time, known bool) {
 	if r.onInstead() {
 		return 0, time.Time{}, false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.desired[itselfID]
-	if d == nil || d.spec.ClaudeAccount == "" {
+	if d == nil || d.spec.ClaudeAccount == "" || d.spec.For != person {
 		return 0, time.Time{}, false
 	}
 	return r.shifts.meterOf(d.spec.ClaudeAccount).used(time.Now())
 }
 
 // ItselfUntried says whether nobody has put the model on which it runs now to the questions of
-// docs/adr/0019.
-func (r *Runtime) ItselfUntried() bool {
+// docs/adr/0019. It is said to the person whom it answers on theirs.
+func (r *Runtime) ItselfUntried(person string) bool {
+	if r.itselfBy().Person != person {
+		return false
+	}
 	if r.onInstead() {
-		s, _ := r.insteadModel()
+		s, _ := r.insteadModel(r.itselfBy())
 		return !s.model.Tried
 	}
 	program, model, _ := r.itselfRunsOn()
-	return slices.ContainsFunc(r.Choices().speakers(), func(o ItselfOption) bool { return o.Choice == Choice{program, model} && o.Untried })
+	return slices.ContainsFunc(r.Choices(r.itselfBy()).speakers(), func(o ItselfOption) bool { return o.Choice == Choice{program, model} && o.Untried })
 }
 
-// ItselfPaid says whether a model that is paid by use answers now.
-func (r *Runtime) ItselfPaid() bool { return r.onInstead() }
+// ItselfPaid says whether a model that is paid by use answers this person now.
+func (r *Runtime) ItselfPaid(person string) bool {
+	return r.itselfBy().Person == person && r.onInstead()
+}
 
 // ─── what it does without a program ──────────────────────────────
 

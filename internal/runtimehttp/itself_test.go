@@ -34,7 +34,7 @@ func newAboveAll(t *testing.T, first ...func(*Server)) *aboveAll {
 	}
 	h.person.steps = func() map[string]bool { return nil } // a shell that has just echoed is at no work
 	hooks := h.person.itsHooks(t.Context())
-	hooks.Runs = func() (string, string, bool) { return "sovereign-shell", "", h.can.Load() }
+	hooks.Runs = func(string) (string, string, bool) { return "sovereign-shell", "", h.can.Load() }
 	finished := true
 	if err := h.rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
@@ -533,7 +533,7 @@ func TestThePersonReadsWhatWasDoneBeforeTheModelBrokeOff(t *testing.T) {
 		_, info := h.rt.Get(runtime.Itself)
 		h.rt.NoAnswer(runtime.Caller{ID: info.AgentID, Name: runtime.Itself}, "server_error", "API Error: Overloaded")
 		all := h.chat(runtime.Itself)
-		if last := all[len(all)-1]; !strings.Contains(last, " gave no answer. "+left) || h.rt.ItselfWorks() {
+		if last := all[len(all)-1]; !strings.Contains(last, " gave no answer. "+left) || h.rt.ItselfWorks("") {
 			t.Errorf("the person reads %q, want %q", last, left)
 		}
 	}

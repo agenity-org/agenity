@@ -98,8 +98,9 @@ func seedTask(taskID, contextID, fromCaller string) *persistence.Task {
 
 type twoPeople struct{}
 
-func (twoPeople) Several() bool           { return true }
-func (twoPeople) NameOf(id string) string { return map[string]string{"": "Ada", "p-1": "Grace"}[id] }
+func (twoPeople) Several() bool                           { return true }
+func (twoPeople) WhoseSubscription(string) (string, bool) { return "", true }
+func (twoPeople) NameOf(id string) string                 { return map[string]string{"": "Ada", "p-1": "Grace"}[id] }
 
 // Of several people an agent reads who has written to it, by the name alone. What another agent sends has none.
 func TestAMessageNamesItsPerson(t *testing.T) {

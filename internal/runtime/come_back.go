@@ -413,7 +413,7 @@ func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
 	if !errors.Is(err, errStopping) {
 		d.lastError, d.output = strings.TrimPrefix(strings.TrimPrefix(err.Error(), "runtime.Spawn: "), "agent secrets: "), output
 	}
-	if !errors.Is(err, errNoClaudeAccount) {
+	if !waitsForOwnSignIn(err) {
 		d.halt = nil
 	}
 	pause := r.pace.pause(d.tries)

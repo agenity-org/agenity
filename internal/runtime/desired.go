@@ -147,6 +147,7 @@ type savedSpec struct {
 	Args          []string        `json:"args,omitempty"`
 	ArgsLost      bool            `json:"args_lost,omitempty"`
 	NoGraphify    bool            `json:"no_graphify,omitempty"`
+	For           string          `json:"for,omitempty"` // see SpawnSpec.For, "" in a row of a version before
 	ClaudeTokenID string          `json:"claude_token_id,omitempty"`
 	ClaudeAccount string          `json:"claude_account,omitempty"`
 	Icon          string          `json:"icon,omitempty"`
@@ -237,7 +238,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
-		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
+		For: d.spec.For, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
@@ -334,7 +335,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
-			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
+			For: s.For, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
 	}

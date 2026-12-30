@@ -2,12 +2,14 @@ package runtimehttp
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -296,12 +298,36 @@ func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
 	if s.People == nil {
 		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. The log says why."}
 	}
-	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != ""})
-	if err != nil && !errors.Is(err, people.ErrOut) {
+	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != ""}, s.usedBefore)
+	if err != nil && !errors.Is(err, people.ErrOut) && !errors.Is(err, people.ErrNoFirst) {
 		fmt.Fprintf(os.Stderr, "[people] somebody who signed in cannot be written down: %v\n", err)
 		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity cannot write down who you are now. The log says why."}
 	}
 	return v, err
+}
+
+// usedBefore says whether there is something here that belongs to a person: a project, an agent, a subscription or a key, a
+// phone, a word to Agenity itself, a finished setup. What the installation brings, and an agent that watches the others and that
+// the program starts by itself, belong to nobody.
+func (s *Server) usedBefore() bool {
+	if s.Phones != nil && len(s.Phones.List()) > 0 || s.Vault != nil && len(s.Vault.List()) > 0 {
+		return true
+	}
+	if s.rt == nil {
+		return false
+	}
+	runs, waits := s.rt.Agents()
+	return s.rt.Setup().Finished || s.rt.SomebodysSubscription() || len(s.rt.ListTeams()) > 0 ||
+		slices.ContainsFunc(append(runs, waits...), func(is *runtime.SessionInfo) bool { return is.Role != runtime.RoleShepherd }) ||
+		s.ChannelStore != nil && len(s.chatRows(s.inNameOf(context.Background(), ""), runtime.Itself, runtime.Itself)) > 0
+}
+
+// NobodyFirst is what the start says when the installation has to name the first person, "" when it has not.
+func (s *Server) NobodyFirst() string {
+	if s.Company == nil || s.People == nil || !s.People.NoFirst() || !s.usedBefore() {
+		return ""
+	}
+	return people.ErrNoFirst.Error()
 }
 
 // notTaken writes into the log why a sign-in was refused, each reason once a minute.
@@ -336,7 +362,7 @@ func (s *Server) authMiddleware(mux *http.ServeMux) http.Handler {
 			writeJSON(w, no.status, map[string]any{"error": no.why})
 			return
 		} else if err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "out": errors.Is(err, people.ErrOut)})
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "out": errors.Is(err, people.ErrOut), "closed": true})
 			return
 		}
 		ctx := s.as(r.Context(), v)
@@ -430,8 +456,44 @@ func (s *Server) asPhone(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": people.ErrOut.Error()})
 			return
 		}
+		until, ends := s.phonesUntil(v.Person)
+		if ends && !time.Now().Before(until) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": s.openThePage()})
+			return
+		}
+		if ends { // what the phone has open now ends then too
+			var stop context.CancelFunc
+			v.Over, stop = context.WithDeadline(cmp.Or(v.Over, context.Background()), until)
+			defer stop()
+		}
 		untilOver(w, r.WithContext(s.as(r.Context(), v)), v.Over, next.ServeHTTP)
 	})
+}
+
+// A phone has a key of its own and no sign-in of the company, so Agenity does not learn from it that the company has shut
+// somebody out. It counts for a while after the last sign-in of its person that was checked (docs/adr/0029, 10).
+
+// DefaultPhoneLasts are a weekend and a day: whoever does not open the page each day keeps their phone, and somebody who was
+// dismissed is not in for a week.
+const DefaultPhoneLasts = 3 * 24 * time.Hour
+
+// phonesUntil is until when the phones of a person count. ends is false where no company says who comes in.
+func (s *Server) phonesUntil(id string) (until time.Time, ends bool) {
+	if s.Company == nil || s.People == nil {
+		return time.Time{}, false
+	}
+	one, _ := s.People.Get(id)
+	return one.Checked.Add(s.phoneLasts()), true
+}
+
+func (s *Server) phoneLasts() time.Duration { return cmp.Or(s.PhoneLasts, DefaultPhoneLasts) }
+
+func (s *Server) openThePage() string {
+	long := "a day"
+	if days := int(s.phoneLasts() / (24 * time.Hour)); days > 1 {
+		long = fmt.Sprintf("%d days", days)
+	}
+	return "You have not signed in with your company for " + long + ", so this phone waits. Open the page of Agenity once in a browser and sign in there. Then the phone goes on by itself."
 }
 
 // ownerOf is whose it is, "" where there is one person.
@@ -484,10 +546,10 @@ func (s *Server) record(ctx context.Context, e runtime.Event) {
 // eventFor is an event as this person sees it. ok is false when it is for somebody else.
 func (s *Server) eventFor(ctx context.Context, e runtime.Event) (_ runtime.Event, ok bool) {
 	if e.Kind == "connect" {
-		return e, e.Person == s.who(ctx)
+		return e, s.isMine(ctx, e.Person, e.At)
 	}
 	if e.Person != "" {
-		e.By = s.notMe(ctx, e.Person)
+		e.By = s.notMeThen(ctx, e.Person, e.At)
 	}
 	return e, true
 }
@@ -507,14 +569,32 @@ func (s *Server) nameOf(id string) string {
 
 // notMe is the name of a person when it is somebody else than who asks.
 func (s *Server) notMe(ctx context.Context, id string) string {
+	return s.notMeThen(ctx, id, time.Time{})
+}
+
+// notMeThen is the same for something that was written down at a time, see people.WhoIs.
+func (s *Server) notMeThen(ctx context.Context, id string, at time.Time) string {
 	if s.People == nil {
 		return ""
 	}
-	if id == "" {
-		id = s.People.First()
-	}
-	if id == askedBy(ctx).Person {
+	if id = s.People.WhoIs(id, at); id == s.who(ctx) {
 		return ""
 	}
 	return s.People.NameOf(id)
+}
+
+// isMine says whether something that was written down at a time as that of a person is that of who asks.
+func (s *Server) isMine(ctx context.Context, id string, at time.Time) bool {
+	if s.People == nil {
+		return id == ""
+	}
+	return s.People.WhoIs(id, at) == s.who(ctx)
+}
+
+// wrote is who changes something, as it is written down there: a name when there are several people.
+func (s *Server) wrote(ctx context.Context) string {
+	if s.People == nil || !s.People.Several() {
+		return "operator"
+	}
+	return s.People.NameOf(s.me(ctx))
 }

@@ -163,7 +163,7 @@ func (s *Server) registeredPeerByName(name string) *runtime.PeerInfo {
 		return nil
 	}
 	p, ok := s.rt.Peers().Get(name)
-	if !ok {
+	if _, isAgent := s.rt.Standing(name); !ok || isAgent { // under the name of an agent nobody gets what is for it
 		return nil
 	}
 	return &p
@@ -468,7 +468,8 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		return []transcriptRow{}
 	}
 	// What a person and Agenity itself say to each other nobody else reads, on whatever way they ask.
-	if person, private := runtime.ItselfTalkOf(team); private && person != s.who(ctx) {
+	person, private := runtime.ItselfTalkOf(team)
+	if private && !s.isMine(ctx, person, time.Time{}) {
 		return []transcriptRow{}
 	}
 	teamURL := s.teamGitHubURL(team)
@@ -478,6 +479,9 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	// 1. ChannelMessage rows (operator-initiated via POST /api/v1/teams/.../messages),
 	//    and what agents told the person (see KeepAnswers).
 	msgs, _ := s.ChannelStore.Messages(ctx, ch.ID, howManyRows)
+	if private {
+		msgs = s.onlyMine(ctx, person, msgs)
+	}
 	msgs = append(msgs, s.answersOfNoTeam(ctx)...)
 	names := s.authors(msgs)
 	for _, m := range msgs {
@@ -490,7 +494,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		row := transcriptRow{
 			ID:            m.ID,
 			Author:        m.Author,
-			By:            s.notMe(ctx, m.Person),
+			By:            s.notMeThen(ctx, m.Person, m.CreatedAt),
 			Body:          m.Body,
 			Mentions:      m.Mentions,
 			Recipients:    m.Mentions, // for v1, recipients == resolved mentions; #661 will refine
@@ -551,6 +555,27 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	return rows
 }
 
+// onlyMine is all that who asks and Agenity itself have said to each other: of what stands in the Talk of this person what is
+// theirs, and what stands in others because they had another ID then, or were the first person for a time.
+func (s *Server) onlyMine(ctx context.Context, person string, msgs []*persistence.ChannelMessage) []*persistence.ChannelMessage {
+	if s.People == nil {
+		return msgs
+	}
+	var all []*persistence.ChannelMessage
+	for _, id := range s.People.IDsOf(s.me(ctx)) {
+		theirs := msgs
+		if id != person {
+			theirs, _ = s.ChannelStore.Messages(ctx, s.teamChannel(ctx, runtime.ItselfTeam(id)).ID, howManyRows)
+		}
+		for _, m := range theirs {
+			if s.isMine(ctx, id, m.CreatedAt) {
+				all = append(all, m)
+			}
+		}
+	}
+	return all
+}
+
 func (s *Server) teamTranscriptGet(w http.ResponseWriter, r *http.Request, ch *persistence.Channel, team string) {
 	rows := s.collectTranscriptRows(r.Context(), ch, team, s.readSent(r.Context()))
 	teamURL := s.teamGitHubURL(team)
@@ -590,7 +615,13 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "body required"})
 		return
 	}
-	resp, err := s.post(r.Context(), ch, team, cmp.Or(strings.TrimSpace(req.Author), "operator"), body)
+	// Who writes is who asks, whatever the request says. A program from outside that is registered here speaks under its own
+	// name: it comes with the token of the installation, which nobody has who came in later.
+	author := "operator"
+	if peer := s.registeredPeerByName(strings.TrimSpace(req.Author)); peer != nil && (s.People == nil || askedBy(r.Context()).first) {
+		author = peer.Name
+	}
+	resp, err := s.post(r.Context(), ch, team, author, body)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return

@@ -672,7 +672,7 @@ func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
 	program, _ := register.Current().Program(spec.AgentSlug)
 	var out []string
 	for _, k := range program.Keys {
-		if key := r.keyFor(k.From, spec.ClaudeTokenID); key != "" {
+		if key := r.keyFor(k.From, spec.ClaudeTokenID, spec.order()); key != "" {
 			out = append(out, k.Env+"="+key)
 		}
 	}
@@ -1053,6 +1053,10 @@ type SpawnSpec struct {
 	// RingBytes overrides ptyhost.Session default (1 MiB).
 	RingBytes int
 
+	// For is the ID of the person who ordered this work, "" for the first one. It runs on what is theirs, see
+	// whose_work.go. For an agent that another one starts it is whoever ordered that one's work.
+	For string
+
 	// ClaudeTokenID picks the account: for Claude Code one of ClaudeAccounts, for the
 	// others a key of the vault. "" takes the newest one that works.
 	ClaudeTokenID string
@@ -1195,14 +1199,14 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
 	}
 	if err := r.chooseAccount(&spec); err != nil {
-		if errors.Is(err, errNoClaudeAccount) {
+		if waitsForOwnSignIn(err) {
 			r.waitsForSignIn(d, agentHomeDir, spec)
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
 	had := spec.storedAccount()
 	if err := r.choosePlan(&spec); err != nil {
-		if errors.Is(err, errNoClaudeAccount) {
+		if waitsForOwnSignIn(err) {
 			r.waitsForSignIn(d, agentHomeDir, spec)
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
@@ -1237,7 +1241,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 
 	program, _ := register.Current().Program(spec.AgentSlug)
-	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program)) // once: the variables that it can come from go
+	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order())) // once: the variables that it can come from go
 	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
@@ -1995,7 +1999,7 @@ func (r *Runtime) tellsPerson(from, person, body string) {
 	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
 	if d := r.desired[is.id]; d != nil {
-		if !strings.HasPrefix(body, "[shift] ") { // Agenity itself says that in its name
+		if !strings.HasPrefix(body, "[shift] ") && !strings.HasPrefix(body, "[passed] ") { // Agenity itself says that in its name
 			w := d.wish
 			w.Owes, w.Told = false, now
 			r.wishLocked(d, w)
@@ -4000,24 +4004,23 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir string, err error
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs signInFile) {
 	var payload, src string
 	if r.vault != nil {
-		if spec.ClaudeTokenID != "" {
+		if spec.ClaudeTokenID != "" && r.MayRunOn(spec.ClaudeTokenID, spec.order()) {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
 			}
 		}
 		if payload == "" {
-			creds := r.vault.ListByProvider(fs.From)
-			if len(creds) > 0 {
-				latest := creds[len(creds)-1]
-				if v, err := r.vault.GetValue(latest.ID); err == nil {
+			if ids := r.keysFor(fs.From, spec.order()); len(ids) > 0 {
+				latest := ids[len(ids)-1]
+				if v, err := r.vault.GetValue(latest); err == nil {
 					payload = v
-					src = "vault:fallback-most-recent-" + fs.From + ":" + latest.ID
+					src = "vault:fallback-most-recent-" + fs.From + ":" + latest
 				}
 			}
 		}
 	}
-	if payload == "" {
+	if payload == "" && r.MayRunOn(hostAccount, spec.order()) { // that of this computer is the first person's
 		if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
 			b, err := r.ReadFile(hostSrc)
 			if err == nil {
@@ -4409,6 +4412,7 @@ func (r *Runtime) deleteTeam(name string) (text string, err error) {
 		}
 		return "", fmt.Errorf("runtime.DeleteTeam: the team %q stays, because %w. Delete it once more when Agenity can write again", name, err)
 	}
+	r.lentWithTeamLocked(name, "")
 	r.cond.Broadcast()
 	if r.desiredRepo == nil || r.textOfATeamLocked(t.CanonPath) { // nothing is saved: the text may be the one of a team that nobody could read
 		return "", nil
@@ -4446,6 +4450,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 		t.Name = newName
 		delete(r.teams, name)
 		r.teams[newName] = t
+		r.lentWithTeamLocked(name, newName)
 		// Cascade: rename in memberships + SessionInfo
 		for key, m := range r.memberships {
 			if m.TeamName == name {

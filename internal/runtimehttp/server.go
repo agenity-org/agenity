@@ -124,6 +124,8 @@ type Server struct {
 	// Company checks the sign-in of a company, nil without one. Then AuthToken is empty.
 	Company  *auth.OIDCProvider
 	notTaken notTaken
+	// PhoneLasts is how long a phone counts after the last sign-in of its person with the company, 0 for DefaultPhoneLasts.
+	PhoneLasts time.Duration
 	// Phones are those of the people, nil when they are off.
 	Phones *phones.Phones
 	// Invitation is the link to a project of somebody else with which Agenity was started. The
@@ -361,7 +363,9 @@ func (s *Server) routes() *routes {
 	s.peopleRoutes(mux)
 
 	// Credential vault
-	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
+	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.rt.Choices(s.orderOf(r))) // what is for the work of who asks, in ?team= also what was lent there
+	})
 	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
@@ -399,7 +403,7 @@ func (s *Server) routes() *routes {
 	// #194 — Role catalog
 	mux.HandleFunc("/api/v1/roles", s.rolesRoot)
 	mux.HandleFunc("GET /api/v1/economy", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, s.rt.Economy(runtime.Everybody()))
+		writeJSON(w, http.StatusOK, s.rt.Economy(runtime.Everybody(), nil))
 	})
 	mux.HandleFunc("/api/v1/roles/", s.roleByID)
 	// #198 — Operator Canon (Layer 1 of 3-layer agent context)
@@ -1365,6 +1369,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		SystemPrompt:    systemPrompt,
 		StatSheet:       req.StatSheet,
 		AgentArgs:       args,
+		For:             s.who(ctx),
 		ClaudeTokenID:   req.ClaudeTokenID,
 		GitAccess:       true,
 		GitProvider:     req.ProviderID,
@@ -1394,7 +1399,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		all := map[string]any{"sessions": s.listSessionsMerged(r.Context())}
-		if is := s.seenItself(); is != nil {
+		if is := s.seenItself(s.who(r.Context())); is != nil {
 			all["itself"] = is
 		}
 		if s.rt != nil {
@@ -1421,6 +1426,10 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if asks := (*runtime.NotTrusted)(nil); errors.As(err, &asks) {
 			// The dashboard asks the person, says so to trustedFolders, and starts it again.
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
+			return
+		}
+		if errors.Is(err, runtime.ErrNotTheirs) {
+			notForYou(w)
 			return
 		}
 		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) {
@@ -1795,7 +1804,7 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 func (s *Server) inboxOf(ctx context.Context) []runtime.HumanInboxEntry {
 	return slices.DeleteFunc(s.rt.Inbox(), func(e runtime.HumanInboxEntry) bool {
 		person, private := runtime.ItselfTalkOf(e.Team)
-		return private && person != s.who(ctx)
+		return private && !s.isMine(ctx, person, e.At)
 	})
 }
 
@@ -2621,6 +2630,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			SystemPrompt:  sysPrompt,
 			StatSheet:     m.StatSheet,
 			AgentArgs:     agentArgs,
+			For:           s.who(r.Context()),
 			ClaudeTokenID: ov.ClaudeTokenID,
 			RepoURL:       memberRepoURL,
 		})
@@ -2797,9 +2807,13 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 			results = append(results, r)
 			continue
 		}
+		by := runtime.Order{Person: s.who(r.Context()), Team: team}
+		if account != "" && !s.rt.MayRunOn(account, by) {
+			account = "" // somebody else has picked theirs then. Whoever starts the team again orders the work now
+		}
 		_, newSess, err := s.rt.Spawn(runtime.SpawnSpec{
 			Name: name, AgentSlug: agent, Team: team, Role: runtime.Role(role), Member: true, Cwd: mcwd, ByPerson: true,
-			SystemPrompt: sysPrompt, AgentArgs: args, ClaudeTokenID: account,
+			SystemPrompt: sysPrompt, AgentArgs: args, For: by.Person, ClaudeTokenID: account,
 		})
 		r := res{Name: name}
 		if err != nil {
@@ -3066,7 +3080,7 @@ func (s *Server) vaultByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id required", http.StatusBadRequest)
 		return
 	}
-	if !s.mayChange(r.Context(), id) {
+	if !s.mayRemove(r.Context(), id) {
 		notTheirs(w)
 		return
 	}
@@ -3074,9 +3088,7 @@ func (s *Server) vaultByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if s.People != nil {
-		s.People.Disown(people.Subscription, id)
-	}
+	s.isGone(id)
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": id})
 }
 
@@ -3315,7 +3327,7 @@ func (s *Server) taskByID(w http.ResponseWriter, r *http.Request) {
 	}
 	// What a person has said to Agenity itself nobody else reads.
 	var saved a2a.SavedMessage
-	if json.Unmarshal(t.InputBlob, &saved) == nil && saved.ContextID == runtime.Itself && runtime.IsPerson(saved.From) && saved.Person != s.who(r.Context()) {
+	if json.Unmarshal(t.InputBlob, &saved) == nil && saved.ContextID == runtime.Itself && runtime.IsPerson(saved.From) && !s.isMine(r.Context(), saved.Person, t.CreatedAt) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
 		return
 	}

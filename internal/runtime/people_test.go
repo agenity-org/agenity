@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -17,6 +18,36 @@ type theyAre map[string]string
 
 func (p theyAre) NameOf(id string) string { return p[id] }
 func (p theyAre) Several() bool           { return len(p) > 1 }
+
+// WhoseSubscription is the first person's here. Whoever tests the others takes ownersAre.
+func (p theyAre) WhoseSubscription(string) (string, bool) { return "", true }
+
+// ownersAre are people with their subscriptions: "account": "person".
+type ownersAre struct {
+	theyAre
+	mu   sync.Mutex
+	owns map[string]string
+	out  map[string]bool
+}
+
+func (p *ownersAre) leaves(id string)    { p.isOut(id, true) }
+func (p *ownersAre) comesBack(id string) { p.isOut(id, false) }
+
+func (p *ownersAre) isOut(id string, out bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.out == nil {
+		p.out = map[string]bool{}
+	}
+	p.out[id] = out
+}
+
+func (p *ownersAre) WhoseSubscription(id string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	whose := p.owns[id]
+	return whose, whose == "" || !p.out[whose]
+}
 
 // Of several people the lead says whose yes it is. It can name only somebody who has written to it since it proposed
 // the plan, and Agenity knows who that is.
@@ -104,7 +135,7 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked, all := make(chan string, 9), make(chan struct{})
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(to, text string) { asked <- "to " + to + ": " + text },
+	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(to, text string) { asked <- "to " + to + ": " + text },
 		Instead: func(_ context.Context, person, heard string) (string, error) {
 			<-all // of them have written
 			by, words, _ := r.PassesOn()

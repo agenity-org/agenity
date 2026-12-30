@@ -34,7 +34,7 @@ func (s *Server) KeepItself(ctx context.Context) {
 func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 	hooks := runtime.ItselfHooks{
 		Runs:     s.rt.ItselfRuns,
-		Briefing: func(person string) string { return whatItIs + s.whatWasSaid(ctx, person) },
+		Briefing: func(person string) string { return whatItIs + s.whatGoesOut(person) + s.whatWasSaid(ctx, person) },
 		Projects: func(person string) string { return s.projectsInShort(ctx, person) },
 		Answer: func(agent, text string) {
 			if err := s.fromItself(ctx, agent, text); err != nil {
@@ -44,7 +44,7 @@ func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 	}
 	if s.AnswersInstead != nil {
 		hooks.Instead = func(ctx context.Context, person, heard string) (string, error) {
-			return s.AnswersInstead(ctx, whatItIs+s.whatWasSaid(ctx, person), heard)
+			return s.AnswersInstead(ctx, whatItIs+s.whatGoesOut(person)+s.whatWasSaid(ctx, person), heard)
 		}
 	}
 	return hooks
@@ -73,6 +73,16 @@ The person often speaks aloud, and a machine writes it down. A word that makes n
 Speak the language of the person. One to three short sentences in plain words, like a person who speaks: no lists, no headings, no Markdown, no IDs and nothing about tools.
 `
 
+// whatGoesOut is for an Agenity that several people use.
+func (s *Server) whatGoesOut(person string) string {
+	if s.rt.NameOfPerson(person) == "" {
+		return ""
+	}
+	return `
+Several people use this Agenity. Only the one you speak with reads what they say to you, and everybody reads the projects. So a lead gets your text alone, and never a quote. Write in text all that the matter needs, as they have said it, and nothing that they told you about something else, about themselves or about others. They see here word for word what went out.
+`
+}
+
 // ─── what it knows of before ─────────────────────────────────────
 
 const (
@@ -86,7 +96,7 @@ func (s *Server) whatWasSaid(ctx context.Context, person string) string {
 	if person == runtime.NoPerson {
 		return ""
 	}
-	rows := slices.DeleteFunc(s.chatRows(s.inNameOf(ctx, person), runtime.Itself, runtime.ItselfTeam(person)), func(m chatRow) bool { return m.Kind == "shift" })
+	rows := slices.DeleteFunc(s.chatRows(s.inNameOf(ctx, person), runtime.Itself, runtime.ItselfTeam(person)), ofTheProgram)
 	if len(rows) == 0 {
 		return ""
 	}
@@ -273,7 +283,7 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 		}
 	}
 	names := map[string]string{} // of the roles
-	for _, role := range s.rt.Choices().Roles {
+	for _, role := range s.rt.Choices(runtime.Order{}).Roles {
 		names[role.ID] = role.Name
 	}
 	carried, tasks := s.rt.Carried(), s.readSent(ctx)
@@ -303,7 +313,7 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 			one.Agents = append(one.Agents, agent)
 		}
 		if m.Lead != "" {
-			told := slices.DeleteFunc(s.chatRowsOf(ctx, m.Lead, team, tasks), func(m chatRow) bool { return m.ByPerson || m.Kind == "shift" })
+			told := slices.DeleteFunc(s.chatRowsOf(ctx, m.Lead, team, tasks), func(m chatRow) bool { return m.ByPerson || ofTheProgram(m) })
 			for _, m := range told[max(len(told)-look.reports, 0):] {
 				one.Told, one.told = append(one.Told, itsWord{look.when(m.At), short(m.Body, look.report)}), m.At
 			}
@@ -402,7 +412,7 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, now b
 	}
 	// What has waited goes along, before this: it was said before.
 	waited := s.points.take(s.rt.StateDir(), waiter{to, by.Person})
-	said, err := s.fromPerson(ctx, by.Person, to, oneMessage(append(waited, one)))
+	said, err := s.fromPerson(ctx, by.Person, to, append(waited, one))
 	ended(err)
 	if err != nil {
 		for _, one := range waited {
@@ -420,7 +430,12 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, now b
 }
 
 // fromPerson is a message of a person to an agent that came through Agenity.
-func (s *Server) fromPerson(ctx context.Context, person, to, body string) (map[string]any, error) {
+//
+// With several people everybody reads a project, and what a person tells Agenity is theirs: so only its own short text goes
+// on, also when their words were taken down while they were alone, and they see in their conversation what went out.
+func (s *Server) fromPerson(ctx context.Context, person, to string, all []point) (map[string]any, error) {
+	several := s.rt.NameOfPerson(person) != ""
+	body, short := oneMessage(all, !several)
 	ctx = s.inNameOf(ctx, person)
 	is, _ := s.rt.Standing(to)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
@@ -430,9 +445,23 @@ func (s *Server) fromPerson(ctx context.Context, person, to, body string) (map[s
 	said, err := s.postTo(ctx, ch, is.Team, "operator", body, to)
 	if err == nil {
 		s.rt.AnswersThroughItself(to, person)
+		if several {
+			s.wentOut(person, fmt.Sprintf("%s of the project %s", to, cmp.Or(is.Team, "without a name")), short)
+		}
 	}
 	return said, err
 }
+
+// wentOut shows a person in their conversation what went to a project on their word. It stands there as it went out.
+func (s *Server) wentOut(person, to, text string) {
+	s.rt.ItselfTells(person, "["+passed+"] To "+to+": "+text)
+}
+
+// passed is the kind of that line. It is one of the program, as "shift" is, and no message of an agent.
+const passed = "passed"
+
+// ofTheProgram says whether a row is a line of the program itself.
+func ofTheProgram(m chatRow) bool { return m.Kind == "shift" || m.Kind == passed }
 
 // fromItself is a message of Agenity to an agent.
 func (s *Server) fromItself(ctx context.Context, to, body string) error {
@@ -466,14 +495,17 @@ func asName(typed string) string {
 // the goal. It asks nobody, because only a person can have asked for it.
 func (a above) NewProject(ctx context.Context, wanted runtime.NewProject) (any, error) {
 	s := a.s
-	if by, _, ok := s.rt.PassesOn(); !ok || by.From != "" {
+	by, _, ok := s.rt.PassesOn()
+	if !ok || by.From != "" {
 		return nil, errors.New("only the person begins a project, and this is not their message. Tell them what the agent wants")
 	}
 	if wanted.Goal == "" {
 		return nil, errors.New("goal is empty: ask the person what is to be built")
 	}
-	best, ok := s.rt.Choices().WhoLeads()
-	if !ok {
+	best, ok := s.rt.Choices(runtime.Order{Person: by.Person}).WhoLeads()
+	if who := s.rt.NameOfPerson(by.Person); !ok && who != "" {
+		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one in the settings under Accounts", who, who)
+	} else if !ok {
 		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one in the settings under Accounts")
 	}
 	return a.newProject(ctx, best, wanted)
@@ -532,6 +564,9 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 		return nil, fmt.Errorf("the lead of %s does not start: %s", made, plain(err))
 	}
 	s.rt.AnswersThroughItself(info.Name, by.Person)
+	if s.rt.NameOfPerson(by.Person) != "" { // see fromPerson
+		s.wentOut(by.Person, "the new project "+info.Team, goal)
+	}
 	note := "The lead has the goal and starts now. What it tells the person comes to you."
 	if where := s.whereCodeLies(begin.ProviderID); where != "" {
 		note += " Say in your answer that the code lies " + where
