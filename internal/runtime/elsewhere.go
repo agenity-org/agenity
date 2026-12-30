@@ -41,7 +41,8 @@ import (
 // The run of an agent (farRun) is saved with it. An Agenity that was started anew lets its
 // container in by the key that it had, and the agent has gone on meanwhile. When the computer
 // goes away the agent is gone with it: whoever started it is told, and what it pushed is on
-// its branch.
+// its branch. In the cluster of the installation the agent gets a new container by itself then,
+// see lost.
 
 // In the container. Tests have others.
 var (
@@ -485,7 +486,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
 		RepoURL: run.Repo, GitHubURL: githubFromGitURL(run.Repo), Branch: run.Branch,
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
-		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn,
+		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn, run: run,
 	}
 	info.ClaudeAccount = run.SignIn
 	if !register.IsClaude(spec.AgentSlug) {
@@ -574,7 +575,11 @@ func (r *Runtime) farOfBefore(d *desired, place FarPlace) (*farRun, bool) {
 		return run, true
 	}
 	if run.Key != "" {
-		r.tellGone(d, run, cmp.Or(now.Reason, "Its computer went away while Agenity was not there."))
+		l := lost{why: cmp.Or(now.Reason, "Its computer went away while Agenity was not there."), memory: now.Memory}
+		r.mu.Lock()
+		l.cutsOffLocked(d)
+		r.mu.Unlock()
+		r.tellGone(d, run, l.why, true) // it is being started right now
 	} else if run.At != "" && err == nil && !now.State.Over() { // it never came, and its token is lost
 		_ = place.Stop(ctx, run.At)
 	}
@@ -937,12 +942,12 @@ func (r *Runtime) followPlace(ctx context.Context, run *farRun) {
 			case <-time.After(r.far.pace.look):
 			}
 			why := cmp.Or(now.Reason, "Its computer went away.")
-			if now.State == places.Failed || now.State == places.Ended && !came {
+			if !came && (now.State == places.Failed || now.State == places.Ended) { // else its terminal has shown it all
 				if log, err := run.place.Log(ctx, run.At); err == nil && !strings.Contains(why, lastLine(log)) {
 					why = sentence(errors.New(why)) + " The last that it wrote: " + lastLine(log)
 				}
 			}
-			r.tellGone(run.agent, run, why)
+			r.tellGone(run.agent, run, why, r.loses(run, why, now.Memory))
 			run.terminal.Fail(why)
 			return
 		}
@@ -987,8 +992,53 @@ func (r *Runtime) nameAndLead(d *desired) (name, lead string) {
 	return d.spec.Name, lead
 }
 
-// tellGone tells whoever started the agent that its computer took it along.
-func (r *Runtime) tellGone(d *desired, run *farRun, why string) {
+// lost is what is known of a container that ended although its agent had begun.
+type lost struct {
+	why    string // for people
+	memory bool   // it had used up its memory
+	back   bool   // Agenity gives the agent a new one by itself
+}
+
+// loses notes that the container of an agent has ended, and says whether the agent gets a new one.
+func (r *Runtime) loses(run *farRun, why string, memory bool) (back bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	info := r.info[run.session]
+	if info == nil || info.Exited || run.Key == "" {
+		return false
+	}
+	info.lost = r.lostLocked(run, why, memory)
+	return info.lost.back
+}
+
+// lostLocked: an agent gets a new container by itself in the cluster of the installation. In a place
+// that costs money for each one a person decides. The caller holds mu.
+func (r *Runtime) lostLocked(run *farRun, why string, memory bool) *lost {
+	d := run.agent
+	back := run.place.Brought && !run.place.Stranger && r.comeBack && !r.stopping && r.desired[d.id] == d && !d.stopped && d.attempts < maxAttempts
+	return &lost{why: why, memory: memory, back: back}
+}
+
+// killedLocked is the same for an agent whose container still runs and whose program did not end by
+// itself: somebody or something in there ended it. nil for every other end. The caller holds mu.
+func (r *Runtime) killedLocked(info *SessionInfo, code int) *lost {
+	if code != -1 || info.run == nil || !info.run.terminal.Killed() {
+		return nil
+	}
+	return r.lostLocked(info.run, "Its program was ended from outside, as the system does when the memory of the container is used up.", true)
+}
+
+// cutsOffLocked notes for the next container of d what the end of this one cut off. The caller holds
+// mu, and saves d.
+func (l *lost) cutsOffLocked(d *desired) {
+	own := d.work.Cut == nil
+	c := d.work.cutOff(time.Now())
+	c.Own, c.Why, c.Memory = c.Own || own, l.why, l.memory
+}
+
+// tellGone tells whoever started the agent that its computer took it along. back says that it gets
+// another one.
+func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	name, lead := r.nameAndLead(d)
 	r.mu.Lock()
 	came := run.Key != ""
@@ -1005,7 +1055,9 @@ func (r *Runtime) tellGone(d *desired, run *farRun, why string) {
 		what = fmt.Sprintf("What it pushed is on the branch %s, and its ticket is as it was.", run.Branch)
 	}
 	r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q ended with its computer. %s %s", name, sentence(errors.New(why)), what), Meta: map[string]any{"name": name}})
-	if lead != "" {
+	if lead != "" && back {
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
+	} else if lead != "" {
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q does not run any more: %s %s If its work is not done, take it away with agenity.stop_session and start another one of the same name. It goes on from the branch.", name, sentence(errors.New(why)), what))
 	}
 }

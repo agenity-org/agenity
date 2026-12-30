@@ -26,6 +26,13 @@ type (
 			Annotations       map[string]string `json:"annotations"`
 			DeletionTimestamp *time.Time        `json:"deletionTimestamp"`
 		} `json:"metadata"`
+		Spec struct {
+			Containers []struct {
+				Resources struct {
+					Limits map[string]string `json:"limits"`
+				} `json:"resources"`
+			} `json:"containers"`
+		} `json:"spec"`
 		Status struct {
 			Phase      string `json:"phase"`
 			Reason     string `json:"reason"`
@@ -265,7 +272,7 @@ func (p *pod) status() places.Status {
 		case p.Status.Reason == "DeadlineExceeded":
 			s.State, s.Reason = places.Stopped, "Its time was up."
 		case in.Terminated != nil && in.Terminated.Reason == "OOMKilled":
-			s.State, s.Reason = places.Failed, "It needed more memory than it had."
+			s.State, s.Reason, s.Memory = places.Failed, "Its last step needed more memory than its container has"+p.memory()+".", true
 		case in.Terminated != nil:
 			s.State, s.Reason = places.Ended, lastLine(in.Terminated.Message)
 		default:
@@ -291,6 +298,14 @@ func (p *pod) status() places.Status {
 		}
 	}
 	return s
+}
+
+// memory is the most that its container gets, for people.
+func (p *pod) memory() string {
+	if c := p.Spec.Containers; len(c) > 0 && c[0].Resources.Limits["memory"] != "" {
+		return " (" + inWords(c[0].Resources.Limits["memory"]) + ")"
+	}
+	return ""
 }
 
 // last is the end of what the program wrote, once it ended with an error.

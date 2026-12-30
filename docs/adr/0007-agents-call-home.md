@@ -44,6 +44,10 @@ computer to another. The image switches Remote Control off.
 **7. The computer can go away.** The agent commits and pushes each step. When its computer is gone, whoever started it is told, and the
 next agent of that name goes on from the branch. The ticket is as it was.
 
+Since 31 December 2026 the agent itself goes on where the place is the installation's own cluster: it gets a new container by itself, and
+is told once what happened, why, and what it had to do. Until then it stood still until somebody saw it. On the computer of a stranger each
+container costs money, so there a person or the lead decides as before.
+
 ## What follows
 
 - A program that needs its key beside it runs in this installation only. Elsewhere run OpenCode, whose model Agenity reaches for it, and

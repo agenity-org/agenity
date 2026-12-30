@@ -154,6 +154,17 @@ func (c *computers) over(id string, state places.State, why string) {
 	}
 }
 
+// usesUp ends a container as the cluster does when its memory is used up.
+func (c *computers) usesUp(id string) {
+	c.mu.Lock()
+	end, was := c.ends[id], c.now[id]
+	c.mu.Unlock()
+	end()
+	c.set(places.Status{ID: id, Name: was.Name, State: places.Failed, Reason: usedUp, Memory: true, Runs: 1})
+}
+
+const usedUp = "Its last step needed more memory than its container has (4 GB)."
+
 func (c *computers) Stop(_ context.Context, id string) error {
 	c.over(id, places.Stopped, "")
 	return nil
