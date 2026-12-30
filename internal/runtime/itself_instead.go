@@ -103,16 +103,19 @@ func (r *Runtime) onInstead() bool {
 	return !ok
 }
 
-// goesInstead lets that model answer what a subscription did not, and what comes after it for a
-// while. false when there is none. The person hears once what has happened and what helps.
-func (r *Runtime) goesInstead(heard []Heard, what, helps string) bool {
+// goesInstead lets that model answer what a subscription did not, which is lost or still under way,
+// and what comes after it for a while. All of it changes in one step: else the next message could be
+// typed into the conversation that was refused, and be answered before this one. false when there is
+// no such model. The person hears once what has happened and what helps.
+func (r *Runtime) goesInstead(lost []Heard, what, helps string) bool {
 	if !r.canInstead() {
 		return false
 	}
 	s, _ := r.insteadModel()
 	t := &r.itself
 	t.mu.Lock()
-	t.waits = append(slices.Clone(heard), t.waits...)
+	t.hearsAgainLocked()
+	t.waits = slices.Concat(lost, t.waits)
 	t.instead.until, t.instead.missed = time.Now().Add(triesAgain), true
 	told := t.instead.told
 	t.instead.told = true
@@ -128,7 +131,12 @@ func (r *Runtime) goesInstead(heard []Heard, what, helps string) bool {
 // answersInstead gives that model the next message when the turn before is over.
 func (r *Runtime) answersInstead() {
 	t := &r.itself
+	r.mu.Lock()
 	t.mu.Lock()
+	if r.itselfRunsLocked() == "" {
+		t.hearsAgainLocked() // whoever was to answer it is gone
+	}
+	r.mu.Unlock()
 	if len(t.now) > 0 || len(t.waits) == 0 {
 		t.mu.Unlock()
 		return

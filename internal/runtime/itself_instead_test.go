@@ -137,6 +137,56 @@ func TestAgenityItselfAnswersOnAnotherModel(t *testing.T) {
 	}
 }
 
+// refusedWhileTwoWait is a daemon whose one subscription is about to refuse the person while an
+// agent waits for its turn. It gives what the other model is asked, one after the other.
+func refusedWhileTwoWait(t *testing.T) (p *place, r *Runtime, asked chan string) {
+	t.Helper()
+	openModels(t, ", speaks: true")
+	p = newPlace(t)
+	r = itselfAt(t, p)
+	asked = make(chan string, 9)
+	r.itself.mu.Lock()
+	r.itself.hooks.Instead = func(_ context.Context, heard string) (string, error) {
+		asked <- heard
+		return "It is well.", nil
+	}
+	r.itself.mu.Unlock()
+	r.HearsItself(Heard{Text: "How is the shop?"})
+	until(t, "it hears the person", func() bool { return slices.Contains(p.heard(Itself), "[the person] How is the shop?") })
+	r.HearsItself(Heard{From: "ann", Team: "shop", Lead: true, Told: true, Text: "All is sold."})
+	return p, r, asked
+}
+
+var firstThePersonThenAnn = []string{"[the person] How is the shop?", "[ann, the lead of the project shop, tells the person] All is sold."}
+
+// What was refused is answered before what came later, also when somebody types at that moment, and
+// nothing of it goes into the conversation that was refused.
+func TestTheOtherModelKeepsTheOrder(t *testing.T) {
+	p, r, asked := refusedWhileTwoWait(t)
+	rest := typists(t, r)
+	r.NoAnswer(Caller{ID: itselfID, Name: Itself}, "server_error", "API Error: Overloaded")
+	until(t, "the other model is asked twice", func() bool { return len(asked) == 2 })
+	rest()
+	if got := []string{<-asked, <-asked}; !slices.Equal(got, firstThePersonThenAnn) {
+		t.Errorf("the other model is asked %q", got)
+	}
+	if got := p.heard(Itself); slices.Contains(got, firstThePersonThenAnn[1]) {
+		t.Errorf("the conversation that was refused hears %q", got)
+	}
+}
+
+// The subscription refuses, and on the next one the program does not even start. The other model
+// answers what was under way, instead of nobody.
+func TestTheOtherModelAnswersWhenTheNextStartFails(t *testing.T) {
+	p, r, asked := refusedWhileTwoWait(t)
+	write(t, filepath.Join(p.bin, Itself+".ends"), "no memory\n")
+	r.NoAnswer(Caller{ID: itselfID, Name: Itself}, "rate_limit", "You've hit your weekly limit")
+	until(t, "the other model is asked twice", func() bool { r.keepItself(); return len(asked) == 2 })
+	if got := []string{<-asked, <-asked}; !slices.Equal(got, firstThePersonThenAnn) {
+		t.Errorf("the other model is asked %q", got)
+	}
+}
+
 // Without a subscription at all Agenity itself is here on the other model, but only on one that is
 // marked for it.
 func TestAgenityItselfWithoutASubscription(t *testing.T) {

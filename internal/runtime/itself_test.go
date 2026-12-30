@@ -1,9 +1,12 @@
 package runtime
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -106,6 +109,103 @@ func itselfOn(r *Runtime) string {
 		return ""
 	}
 	return r.desired[itselfID].spec.ClaudeAccount
+}
+
+// typists type to Agenity itself whenever something waits, as the daemon does from several places,
+// until the test calls what they return.
+func typists(t *testing.T, r *Runtime) (rest func()) {
+	done := make(chan struct{})
+	var all sync.WaitGroup
+	for range 3 {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			for {
+				select {
+				case <-done:
+					return
+				default:
+					r.typeToItself()
+				}
+			}
+		}()
+	}
+	rest = sync.OnceFunc(func() { close(done); all.Wait() })
+	t.Cleanup(rest)
+	return rest
+}
+
+// model is the one behind Agenity itself: it answers each line that its program has read, in order.
+type model struct {
+	t     *testing.T
+	p     *place
+	r     *Runtime
+	lines []string
+}
+
+// answers goes on until it has answered text n times.
+func (m *model) answers(text string, n int) {
+	m.t.Helper()
+	until(m.t, "it answers "+text, func() bool {
+		m.r.keepItself()
+		for _, line := range m.p.heard(Itself)[len(m.lines):] {
+			m.lines = append(m.lines, line)
+			if said, ok := strings.CutPrefix(line, "[the person] "); ok {
+				m.r.EndsTurn(Caller{ID: itselfID, Name: Itself}, "Answer to "+said)
+			}
+		}
+		return len(slices.DeleteFunc(slices.Clone(m.lines), func(line string) bool { return line != "[the person] "+text })) >= n
+	})
+}
+
+// A message waits while Agenity itself is started, and the next one comes right behind the first
+// answer. Each is heard once and has its own answer below it, whoever types at that moment.
+func TestEachMessageToAgenityItselfIsHeardOnce(t *testing.T) {
+	p := newPlace(t)
+	r := itselfAt(t, p)
+	typists(t, r)
+	m := &model{t: t, p: p, r: r}
+	var heard, said []string
+	for n := range 6 {
+		if err := r.Stop(Itself); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{fmt.Sprintf("Question %d", n), fmt.Sprintf("And then %d", n)} {
+			r.HearsItself(Heard{Text: text})
+			m.answers(text, 1)
+			heard, said = append(heard, "[the person] "+text), append(said, "Answer to "+text)
+		}
+		if got := slices.DeleteFunc(slices.Clone(m.lines), func(line string) bool { return line == "" }); !slices.Equal(got, heard) {
+			t.Fatalf("start %d: it hears %q, want %q", n+1, got, heard)
+		}
+		if got := inbox(r); !slices.Equal(got, said) {
+			t.Fatalf("start %d: the person reads %q, want %q", n+1, got, said)
+		}
+	}
+}
+
+// Its program ends by itself in the middle of a turn. Nobody can start it but the daemon, and what it
+// had not answered it hears once more.
+func TestAgenityItselfComesBackWhenItsProgramEnds(t *testing.T) {
+	for name, key := range map[string]string{"with a fault": "crash\r", "without one": "/exit\r"} {
+		t.Run(name, func(t *testing.T) {
+			p := newPlace(t)
+			r := itselfAt(t, p)
+			first, _ := r.Get(Itself)
+			r.HearsItself(Heard{Text: "Are you there?"})
+			until(t, "it hears the person", func() bool { return slices.Contains(p.heard(Itself), "[the person] Are you there?") })
+			if _, err := first.Inject([]byte(key)); err != nil {
+				t.Fatal(err)
+			}
+			(&model{t: t, p: p, r: r, lines: []string{"[the person] Are you there?"}}).answers("Are you there?", 2)
+			if second, _ := r.Get(Itself); second == nil || second == first {
+				t.Error("it runs in no new session")
+			}
+			if got := slices.DeleteFunc(inbox(r), func(s string) bool { return strings.HasPrefix(s, "[failure] agent ") }); !slices.Equal(got, []string{"Answer to Are you there?"}) {
+				t.Errorf("the person reads %q", got)
+			}
+		})
+	}
 }
 
 func savedAs(t *testing.T, p *place, name string) (n int) {

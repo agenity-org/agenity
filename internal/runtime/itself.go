@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,7 +67,8 @@ type ItselfHooks struct {
 }
 
 // itself is what the daemon knows about that agent. One message after the other is typed: so it is
-// certain whom each answer is for, and on whose word it passes something on.
+// certain whom each answer is for, and on whose word it passes something on. Whoever needs the mu of
+// the Runtime too takes that one first.
 type itself struct {
 	mu     sync.Mutex
 	hooks  ItselfHooks
@@ -182,6 +184,9 @@ func (r *Runtime) startItself() {
 		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
 		StatSheet: AgentStatSheet{ModelTier: model},
 	})
+	if errors.Is(err, ErrBusy) {
+		return // the one before it is still being stopped, and the next look starts it
+	}
 	if err != nil {
 		t.says(err.Error())
 		return
@@ -385,25 +390,36 @@ func (r *Runtime) typeToItself() {
 		return
 	}
 	r.mu.Lock()
-	id := ""
-	if d := r.desired[itselfID]; d != nil {
-		id = r.byName[d.spec.Name]
-	}
-	info := r.info[id]
-	r.mu.Unlock()
-	if info == nil || info.Exited {
-		return // it hears them when it runs
-	}
-	t := &r.itself
+	id, t := r.itselfRunsLocked(), &r.itself
 	t.mu.Lock()
-	if len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
+	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
 		t.mu.Unlock()
-		return
+		r.mu.Unlock()
+		return // it hears them when it runs and has answered
 	}
 	text := t.nextTurnLocked()
 	t.typed += len(text)
 	t.mu.Unlock()
+	r.mu.Unlock()
 	r.typeTo(id, text)
+}
+
+// itselfRunsLocked is the session in which it runs, "" while there is none. The caller holds mu.
+func (r *Runtime) itselfRunsLocked() string {
+	if d := r.desired[itselfID]; d != nil {
+		if id := r.byName[d.spec.Name]; r.info[id] != nil && !r.info[id].Exited {
+			return id
+		}
+	}
+	return ""
+}
+
+// hearsAgainLocked puts back what a subscription was about to answer, but not what the model that is
+// paid by use answers at the moment. The caller holds mu.
+func (t *itself) hearsAgainLocked() {
+	if !t.instead.answers {
+		t.waits, t.now = slices.Concat(t.now, t.waits), nil
+	}
 }
 
 // nextTurnLocked takes the next message, with those that belong to it. The caller holds mu.
@@ -459,16 +475,15 @@ func onlyText(c rune) rune {
 // agent of a project writes shall not bring one in.
 var namesNoFile = regexp.MustCompile(`(^|\s)@([/~.\\"'])`)
 
-// beginsItself is called when it has started: what it had not answered yet, it hears once more.
-func (r *Runtime) beginsItself() {
-	t := &r.itself
+// begins is a new conversation: what had no answer in the one before, it hears once more. started
+// calls it in the step in which the session comes into the list. Whoever finds it there types into
+// it, and a message that is put back only after that would be typed twice.
+func (t *itself) begins() {
 	t.mu.Lock()
-	if !t.instead.answers { // else that is answered, and this conversation does not know it
-		t.waits, t.now = append(t.now, t.waits...), nil
-	}
-	t.typed, t.why, t.ends, t.instead.missed = 0, "", false, t.instead.answers
-	t.mu.Unlock()
-	r.typeToItself()
+	defer t.mu.Unlock()
+	t.hearsAgainLocked()
+	t.typed, t.why, t.ends = 0, "", false
+	t.instead.missed = t.instead.answers // this conversation does not know that answer
 }
 
 // ─── what it says ────────────────────────────────────────────────
@@ -556,14 +571,21 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	}
 	t.mu.Lock()
 	now := t.now
-	t.now, t.refused = nil, nil
+	t.refused = nil
 	t.mu.Unlock()
 	defer r.wakeItself()
 	if len(now) == 0 {
 		return
 	}
 	what, helps, again := r.whyNoAnswer(on, reason)
-	if says := "Claude says: " + shown; !r.goesInstead(now, what, strings.TrimSpace(helps+" "+says)) && (now[0].From == "" || now[0].Told) {
+	says := "Claude says: " + shown
+	if r.goesInstead(nil, what, strings.TrimSpace(helps+" "+says)) {
+		return
+	}
+	t.mu.Lock()
+	t.now = nil
+	t.mu.Unlock()
+	if now[0].From == "" || now[0].Told {
 		r.HumanInbox(Itself, strings.Join(slices.DeleteFunc([]string{"[failure]", what, helps, again, says}, func(s string) bool { return s == "" }), " "))
 	}
 }
