@@ -170,6 +170,7 @@ export async function understood(words: string, sounds: (Recording | null)[], fi
       const a = await line.sound(`/api/v1/speech/listen?language=${mine().split('-')[0].toLowerCase()}`, 'audio/wav', new Uint8Array(wav(sound.samples, sound.rate)),
         Math.max(SILENT, (sound.samples.length / sound.rate) * (near ? 1500 : 300)), encodeURIComponent([...before].slice(-JUST).join(''))).catch(() => null);
       if (a?.status === 200) { try { text = JSON.parse(new TextDecoder().decode(a.body)).text.trim(); } catch { /* it has understood nothing */ } } else rests = Date.now() + REST;
+      if (!/[\p{L}\p{N}]/u.test(text)) text = ''; // a mark or a sign that nobody sees is no word: the words of the phone stay
     } else onNote(`${called(half.name)} got no recording of that, so this phone listened.`);
   }
   if (phoneEar.records && service && !does('listen')) onNote(why('listen'));

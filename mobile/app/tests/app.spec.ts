@@ -505,6 +505,35 @@ test.describe('aloud', () => {
     await expect(page.getByRole('alert'), 'nothing is wrong').toHaveCount(0);
   });
 
+  const BETTER = 'How far is the bookshop?', ITS = 'How far is the book chop';
+  for (const [when, after, answer, stays] of [['at once', 0, BETTER, BETTER], ['after 3 seconds', 3, BETTER, BETTER], ['after 10 seconds', 10, BETTER, ITS],
+    ['never', -1, '', ITS], ['with nothing', 0, '', ITS], ['with a mark', 0, '…', ITS], ['with a sign that nobody sees', 0, '\u200b', ITS]] as [string, number, string, string][]) {
+    test(`the bubble is never empty while Agenity listens to the sound: it answers ${when}`, async ({ app, agenity }) => {
+      agenity.state.speech.listen = NATURAL;
+      let go = () => {};
+      agenity.state.understands = [new Promise<string>((done) => { go = () => { if (after >= 0) setTimeout(() => done(answer), after * 1000); }; })];
+      const page = await app();
+      await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+      await expect(page.getByTestId('live-does')).toHaveText('Listening');
+      await page.evaluate(() => { // each state of the bubble, null when it is not there
+        const seen: (string | null)[] = (globalThis as any).bubble = [];
+        const look = () => { const text = document.querySelector('[data-testid="live-heard"]')?.textContent ?? null; if (!seen.length || seen.at(-1) !== text) seen.push(text); };
+        new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+        look();
+      });
+      await hears(page, 'How far is');
+      await expect(page.getByTestId('live-heard')).toHaveText('How far is');
+      await hears(page, ITS);
+      await expect.poll(() => agenity.state.sounds).toHaveLength(1);
+      go();
+      await expect.poll(() => sent(agenity), { timeout: 12_000 }).toEqual([stays]);
+      if (after === 10) await page.waitForTimeout(6000); // the answer comes now, and nobody waits for it any more
+      await expect(page.getByTestId('live-heard')).toHaveText(stays);
+      expect(await page.evaluate(() => (globalThis as any).bubble)).toEqual([null, 'How far is', ITS, ...(stays === ITS ? [] : [stays])]);
+      expect(sent(agenity)).toEqual([stays]);
+    });
+  }
+
   test('a phone that keeps no recording says that it has listened itself', async ({ app, agenity }) => {
     agenity.state.speech.listen = NATURAL;
     const page = await app();
