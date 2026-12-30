@@ -2,7 +2,8 @@
   WsChanges: what an agent changed in its folder since the last commit, which commits are not
   sent yet, and what is different in one file, line by line. Below stand all files that lie
   there, also those that are committed: a person can read them and download one, or all in a
-  zip. It is for a person who does not know git. It only shows: the agent commits and pushes.
+  zip. It is for a person who does not know git, so a commit is a saved version here, and to push is
+  to send. It only shows: the agent does both.
 
   It asks when it is opened, when another agent is chosen or the agent starts or stops, and
   with the button. The names and the lines are written by an agent: they are shown as text,
@@ -52,7 +53,7 @@
       if (r.ok && answer) return { answer };
       if (r.status === 410) return { trouble: 'Start the agent to see its changes.' };
       if (r.status === 404) return { trouble: file ? 'This file is not there any more. Refresh the list.' : 'This agent is not there any more.' };
-      if (r.status === 504) return { trouble: 'Git took too long and was stopped. Try again.' };
+      if (r.status === 504) return { trouble: 'This took too long and was stopped. Try again.' };
       return { trouble: answer?.error ? `The changes cannot be shown: ${answer.error}` : 'The changes cannot be shown. Try again.' };
     } catch {
       if (!call.signal.aborted) return { trouble: 'Agenity does not answer. Try again.' };
@@ -167,22 +168,22 @@
   let lying = $derived((list?.lying?.length || 0) + (list?.more_lying || 0));
 
   let filesLine = $derived.by(() => {
-    if (list?.no_commit) return files ? 'There is no commit yet. Everything here is new.' : 'There is no commit yet, and nothing to commit.';
-    return files ? `${count(files, 'file', 'files')} changed since the last commit.` : 'Nothing changed since the last commit.';
+    if (list?.no_commit) return files ? 'There is no saved version yet. Everything here is new.' : 'There is no saved version yet, and nothing to save.';
+    return files ? `${count(files, 'file', 'files')} changed since the last saved version.` : 'Nothing changed since the last saved version.';
   });
 
   let commitsLine = $derived.by(() => {
     if (!list || list.no_commit) return '';
-    if (!list.remote) return 'The commits are only here. This folder has no place to send them to.';
-    if (list.not_counted) return 'Git could not say which commits are not sent yet.';
-    if (!list.unsent) return 'Every commit is sent.';
-    const n = list.unsent > 1000 ? 'More than 1000 commits' : count(list.unsent, 'commit', 'commits');
-    if (list.not_noted) return `${n} may not be sent yet. This folder keeps no note of what was sent${list.branch ? ` for “${list.branch}”` : ''}. Ask the agent whether it pushed.`;
+    if (!list.remote) return 'The saved versions are only here. This folder has no place to send them to.';
+    if (list.not_counted) return 'It could not be found out which saved versions are not sent yet.';
+    if (!list.unsent) return 'Every saved version is sent.';
+    const n = list.unsent > 1000 ? 'More than 1000 saved versions' : count(list.unsent, 'saved version', 'saved versions');
+    if (list.not_noted) return `${n} may not be sent yet. This folder keeps no note of what was sent${list.branch ? ` for “${list.branch}”` : ''}. Ask the agent whether it sent them.`;
     return `${n} ${list.unsent === 1 ? 'is' : 'are'} not sent yet.`;
   });
 
-  let filesHint = $derived(files ? `Ask the agent to commit${list.remote ? ' and push' : ''}, so that nothing is lost.` : '');
-  let commitsHint = $derived(list && !list.remote && lying ? '“Download all” saves the files on your computer.' : !files && list?.unsent && !list.not_noted ? 'Ask the agent to push, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
+  let filesHint = $derived(files ? `Ask the agent to save${list.remote ? ' and send' : ''} its work, so that nothing is lost.` : '');
+  let commitsHint = $derived(list && !list.remote && lying ? '“Download all” saves the files on your computer.' : !files && list?.unsent && !list.not_noted ? 'Ask the agent to send its work, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
 
   let who = $derived.by(() => {
     const names = list?.agents || [];
@@ -214,7 +215,7 @@
     if (d.empty) said.push('This file is empty.');
     if (d.cut) said.push('Only a part is shown. The rest is too long for this page.');
     if (chosen?.whole) return said;
-    if (!said.length && !d.parts?.length) said.push('This file is as in the last commit now. Refresh the list.');
+    if (!said.length && !d.parts?.length) said.push('This file is as in the last saved version now. Refresh the list.');
     return said;
   });
 
@@ -237,7 +238,7 @@
     {#if trouble}
       <p class="hollow" role="alert">{trouble}</p>
     {:else if list && !list.repository}
-      <p class="hollow">This agent works in a folder without a repository, so there is no list of its changes.</p>
+      <p class="hollow">The folder of this agent keeps no versions, so there is no list of its changes.</p>
     {:else if list}
       <div class="both">
         <div class="list">
@@ -251,7 +252,7 @@
                 {#each list.files as f (f.id)}
                   <li>
                     {#if f.folder}
-                      <div class="file"><span class="is new">new</span><span class="path">{f.path}<small>a folder with a repository of its own</small></span></div>
+                      <div class="file"><span class="is new">new</span><span class="path">{f.path}<small>another project in a folder of its own</small></span></div>
                     {:else}
                       <button class="file" data-file={f.id} aria-current={chosen?.id === f.id && !chosen.whole ? 'true' : undefined} onclick={() => open(f)}>
                         <span class="is {f.is}">{f.is}</span><span class="path">{f.path}</span>
@@ -264,7 +265,7 @@
             {/if}
           </section>
           {#if commitsLine}
-            <section aria-label="Commits that are not sent">
+            <section aria-label="Saved versions that are not sent">
               <h3>{commitsLine}</h3>
               {#if commitsHint}<p>{commitsHint}</p>{/if}
               {#if list.commits?.length}

@@ -1,10 +1,11 @@
 <!--
-  WidgetKanban: the issues of a repository on GitHub, GitLab or Gitea.
+  WidgetKanban: the tickets of a project, which are the issues of its repository on GitHub, GitLab or Gitea.
   Columns: Backlog, In progress, In review, Done, Parked
   Data source: the repository of the selected agent, via /api/v1/kanban, which asks its
   server with the connected account and says in which column an issue is
   (internal/board). The answer is the same for all three.
-  Drag a card between columns to update its status/* label.
+  Drag a card between columns to update its status/* label. Done is what is closed there: a card
+  that is put there is closed, and one that is taken away is open again.
 
   Deep-link wiring (#665):
     - Listens for `chepherd-ticket-focus` (from TeamTranscript #-clicks),
@@ -19,7 +20,7 @@
   import Icon from '../../Icon.svelte';
   import { want, wanted } from '../../../lib/work.svelte.js';
 
-  let { agent, sessions, team } = $props();
+  let { agent, sessions, team, titled = true } = $props(); // titled: false where the name of the project stands above it
 
   const API = '/api-v08/v1';
   const TRANSCRIPT_API = '/api/v1';
@@ -40,6 +41,8 @@
   let loading = $state(false);
   let error = $state('');
   let repoUrl = $state('');
+  // Its name as everywhere on the page. Agents without a project have only that of their repository.
+  let project = $derived(team && team !== 'default' ? team : repoUrl.replace(/\/+$/, '').split('/').pop().replace(/\.git$/, ''));
   let dragIssue = $state(null);
   let dragOverCol = $state(null);
   let mentionCounts = $state({});    // { "651": 3 }
@@ -62,7 +65,7 @@
     const of = repoUrl;
     loading = true; error = '';
     try {
-      const r = await fetch(`${API}/kanban?repo=${encodeURIComponent(of)}&state=open`);
+      const r = await fetch(`${API}/kanban?repo=${encodeURIComponent(of)}&state=all`);
       const d = await r.json().catch(() => ({}));
       if (of !== repoUrl) return; // another one is shown by now
       if (!r.ok) { error = d.error || NO_ANSWER; issues = []; return; }
@@ -178,11 +181,11 @@
 <div class="kanban">
   <div class="toolbar">
     {#if repoUrl}
-      <span class="repo-hint">{repoUrl.replace(/^https?:\/\/(github\.com\/)?/, '').replace(/\.git$/, '')}</span>
+      <span class="repo-hint" title={repoUrl}>{titled ? project : ''}</span>
     {:else}
-      <span class="repo-hint muted">Select an agent that works in a repository to see its issues.</span>
+      <span class="repo-hint muted">Choose an agent to see the tickets of its project.</span>
     {/if}
-    <button class="reload" onclick={loadIssues} title="Load them again" aria-label="Load the issues again" disabled={loading || !repoUrl}><Icon name="reload" size={16} /></button>
+    <button class="reload" onclick={loadIssues} title="Load them again" aria-label="Load the tickets again" disabled={loading || !repoUrl}><Icon name="reload" size={16} /></button>
   </div>
 
   {#if error}
@@ -190,11 +193,11 @@
   {/if}
 
   {#if more && !loading && !error}
-    <p class="hint" data-testid="kanban-more">These are the newest {issues.length} open issues. The older ones are only at {server}.</p>
+    <p class="hint" data-testid="kanban-more">The oldest tickets are not here. They are only at {server}.</p>
   {/if}
 
   {#if loading}
-    <p class="hint">Loading issues…</p>
+    <p class="hint">Loading the tickets…</p>
   {:else if issues.length || !error}
     <div class="board">
       {#each COLUMNS as col}
@@ -227,7 +230,7 @@
                   {#if mentionCounts[String(issue.number)] > 0}
                     <button
                       class="mention-badge"
-                      title="Filter transcript to messages mentioning #{issue.number}"
+                      title="Show the messages that name #{issue.number}"
                       data-testid="mention-badge"
                       onclick={(e) => onBadgeClick(issue.number, e)}
                     ><Icon name="chat" size={13} />{mentionCounts[String(issue.number)]}</button>

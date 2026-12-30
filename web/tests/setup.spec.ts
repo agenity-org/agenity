@@ -532,12 +532,12 @@ test('an account that does not answer hides no other one, and an address needs a
   const picker = page.getByTestId('project-picker');
   await expect(picker.getByRole('radio', { name: 'ada/shop' })).toBeVisible();
   await expect(picker).toContainText('bob at github.com: GitHub does not accept this token.');
-  await picker.getByRole('button', { name: 'Another repository, by its address' }).click();
-  await picker.getByLabel('Address of the repository').fill('https://git.example.org/x/y');
+  await picker.getByRole('button', { name: 'Another project, by its address' }).click();
+  await picker.getByLabel('Address of the project').fill('https://git.example.org/x/y');
   await picker.getByRole('button', { name: 'Use this address' }).click();
   await expect(picker).toContainText('No account on this server is connected');
   await expect(lead(page).locator('.project')).toContainText('A new project');
-  await picker.getByLabel('Address of the repository').fill('https://github.com/other/thing');
+  await picker.getByLabel('Address of the project').fill('https://github.com/other/thing');
   await picker.getByRole('button', { name: 'Use this address' }).click();
   await expect(lead(page).locator('.project')).toContainText('Project other/thing on ada at github.com.');
 });

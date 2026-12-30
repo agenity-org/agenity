@@ -31,9 +31,9 @@ test('an address that cannot be used says why, and what was typed stays', async 
     'https://github.com/example/mine.git': { address: 'https://github.com/example/mine.git', provider_id: 'github-1' },
   };
   await open(page, 'light');
-  const start = page.getByTestId('ws-start'), picker = page.getByTestId('project-picker'), address = picker.getByLabel('Address of the repository');
+  const start = page.getByTestId('ws-start'), picker = page.getByTestId('project-picker'), address = picker.getByLabel('Address of the project');
   await start.getByRole('button', { name: 'Change the project' }).click();
-  await picker.getByRole('button', { name: 'Another repository, by its address' }).click();
+  await picker.getByRole('button', { name: 'Another project, by its address' }).click();
   await address.fill('https://github.com/example/private');
   await picker.getByRole('button', { name: 'Use this address' }).click();
   await expect(picker.getByRole('alert')).toContainText('This repository is private');
@@ -83,12 +83,12 @@ test('the Board shows the issues, or what to connect', async ({ page }) => {
   await expect(page.getByText('The first issue')).toBeVisible();
 });
 
-for (const [server, repo, name] of [
-  ['Gitea at git.example.org', 'https://git.example.org/ada/app.git', 'git.example.org/ada/app'],
-  ['GitLab', 'https://gitlab.com/group/team/app', 'gitlab.com/group/team/app'],
+for (const [server, repo, team, name] of [
+  ['Gitea at git.example.org', 'https://git.example.org:3000/ada/app.git', 'shop', 'shop'],
+  ['GitLab', 'https://gitlab.com/group/team/app', 'default', 'app'], // the agent is in no project
 ]) {
   test(`the Board moves the issues of a repository on ${server}`, async ({ page }) => {
-    api.sessions = [agent('dev', { repo_url: repo })]; // as the daemon says it: github_url is only for GitHub
+    api.sessions = [agent('dev', { repo_url: repo, team })]; // as the daemon says it: github_url is only for GitHub
     api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'kanban', config: {} } }] };
     api.board = { server, more: true, issues: [
       { number: 4, title: 'The door does not open', column: 'uat', labels: [{ name: 'status/uat' }, { name: 'bug', color: '00aabb' }, { name: 'plain' }] },
@@ -101,7 +101,7 @@ for (const [server, repo, name] of [
     await expect(column('In review').getByTestId('kanban-card')).toHaveText(/The door does not open\s*#4\s*bug\s*plain/);
     await expect(column('Backlog').getByText('Oil the door')).toBeVisible();
     await expect(page.locator('.repo-hint')).toHaveText(name);
-    await expect(page.getByTestId('kanban-more')).toHaveText(`These are the newest 2 open issues. The older ones are only at ${server}.`);
+    await expect(page.getByTestId('kanban-more')).toHaveText(`The oldest tickets are not here. They are only at ${server}.`);
 
     await door.dragTo(column('In review').locator('.col-head')); // where it is already
     await door.dragTo(column('In progress'));

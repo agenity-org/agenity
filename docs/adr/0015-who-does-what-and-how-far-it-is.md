@@ -27,7 +27,8 @@ without Agenity, and it moves with the repository. The lead estimates, in 1, 2, 
 project that began before Agenity has its charts too. The price: when somebody changes the points later, the past changes with them.
 
 **5. Closed means done.** The lead closes a ticket only when its check has passed. A ticket that was closed as not planned leaves the sum; it is not counted as
-done. If not a single ticket has points, each counts as one, and the page says "tickets" and not "points".
+done. If not a single ticket has points, each counts as one, and the page says "tickets" and not "points". The Board says the same: under Done stands what is closed,
+and nothing else. A person who puts a ticket there closes it. One that an agent calls done stands under In review until somebody has closed it.
 
 **6. The cost of a point** is what was paid by use, divided by the points that are done. What work on a subscription would have cost stands beside it and is never
 added: nobody pays it.
