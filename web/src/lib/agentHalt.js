@@ -5,13 +5,14 @@ import { makerOf } from './signIn.js';
 // sign-in to start has a halt, too.
 export function agentHalt(s) {
   if (!s?.halt || s.exited || s.live === false && !s.coming_back || s.unknown) return '';
-  return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : s.halt.kind === 'model' ? 'Its model is not there' : 'Sign-in ended';
+  return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : s.halt.kind === 'model' ? 'Its model is not there' : s.halt.kind === 'plan' ? 'Its subscription is refused' : 'Sign-in ended';
 }
 
 // What that means for the person who looks at the agent.
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
   if (s.halt.kind === 'model') return `Its account has no model "${s.stat_sheet?.model_tier ?? ''}". Its lead was told. An agent on another model can take its place.`;
+  if (s.halt.kind === 'plan') return `${makerOf(s)} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under Settings, Accounts.`;
   return s.halt.kind === 'limit'
     ? `${agentHalt(s)}. The agent goes on by itself then.`
     : `Its ${makerOf(s)} sign-in has ended. The agent goes on after you sign in again.`;
@@ -30,6 +31,7 @@ export function notAnswered(m, sessions) {
     const why = s.halt.kind === 'limit'
       ? `the limit of the ${makerOf(s)} plan is reached, free again ${clock(s.halt.until)}.`
       : s.halt.kind === 'model' ? 'its account does not have the model that it was started on.'
+      : s.halt.kind === 'plan' ? `${makerOf(s)} refuses its subscription: it has ended, or a payment is due.`
       : `the ${makerOf(s)} sign-in has ended. Sign in again to get it.`;
     (who[why] ??= []).push(s.name);
   }

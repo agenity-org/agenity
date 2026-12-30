@@ -127,3 +127,23 @@ func TestWhoHasTheModel(t *testing.T) {
 		t.Errorf("who listens is not asked for a model: %v", err)
 	}
 }
+
+// A sound without words is nothing that somebody said.
+func TestOnlyWordsAreSaid(t *testing.T) {
+	for text, want := range map[string]string{
+		" [BLANK_AUDIO]":                  "",
+		"[BLANK_AUDIO] [ Silence ]":       "",
+		"(wind blowing)":                  "",
+		"*coughs* (sighs).":               "",
+		"\u266a \u266a":                    "",
+		"...":                             "",
+		" Can you hear me? [BLANK_AUDIO]": "Can you hear me?",
+		"Call me (after five) today":      "Call me (after five) today",
+		"42":                              "42",
+		"Beni duyuyor musun?":             "Beni duyuyor musun?",
+	} {
+		if got := spoken(text); got != want {
+			t.Errorf("%q becomes %q, want %q", text, got, want)
+		}
+	}
+}

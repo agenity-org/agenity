@@ -911,6 +911,9 @@ func (r *Runtime) notesTalk(d *desired, t talk, home string) []string {
 	}}
 	if last := r.lastWordsHook(); last != nil {
 		hooks["Stop"] = last
+		if d.spec.itself { // of the others the daemon reads it in their conversation, see agent_halt.go
+			hooks["StopFailure"] = refusedHook()
+		}
 	}
 	settings, _ := json.Marshal(map[string]any{"hooks": hooks})
 	return []string{"--settings", string(settings)}

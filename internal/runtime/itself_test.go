@@ -224,3 +224,53 @@ func TestWhoLeadsAndWhoSpeaks(t *testing.T) {
 		}
 	}
 }
+
+// Its model gives no answer. On another subscription it hears the same once more; without one the
+// person reads why, at once.
+func TestAgenityItselfSaysWhyItCannotAnswer(t *testing.T) {
+	p := newPlace(t)
+	r := itselfAt(t, p)
+	was, me := itselfOn(r), Caller{ID: itselfID, Name: Itself}
+	hears := func(text string) {
+		t.Helper()
+		until(t, "it answers "+text, func() bool {
+			r.keepItself()
+			_, words, ok := r.PassesOn()
+			return itselfOn(r) != "" && ok && len(words) > 0 && words[len(words)-1] == text
+		})
+	}
+	said := func() (all []string) {
+		for _, e := range r.Inbox() {
+			all = append(all, e.Body)
+		}
+		return all
+	}
+	r.HearsItself(Heard{Text: "Can you hear me?"})
+	hears("Can you hear me?")
+	r.NoAnswer(me, "rate_limit", "You've hit your weekly limit")
+	until(t, "it runs on the other subscription", func() bool { r.keepItself(); on := itselfOn(r); return on != "" && on != was })
+	hears("Can you hear me?")
+	if got := said(); len(got) != 0 {
+		t.Errorf("the person reads %q although somebody can answer", got)
+	}
+	r.NoAnswer(me, "authentication_failed", "Login expired\n· Please run /login")
+	if got := said(); len(got) != 1 || !strings.HasPrefix(got[0], "[failure] I cannot answer") || !strings.HasSuffix(got[0], "Claude says: Login expired · Please run /login") {
+		t.Errorf("the person reads %q", got)
+	}
+	if r.ItselfWorks() {
+		t.Error("it still seems to answer")
+	}
+	r.HearsItself(Heard{Text: "And now?"})
+	hears("And now?")
+	r.NoAnswer(me, "server_error", "API Error: Overloaded")
+	if got := said(); len(got) != 2 || !strings.Contains(got[1], "Please say it once more. Claude says: API Error: Overloaded") {
+		t.Errorf("the person reads %q", got)
+	}
+	r.NoAnswer(Caller{ID: "somebody"}, "server_error", "x")
+	if got := said(); len(got) != 2 {
+		t.Error("any agent can say this in its place")
+	}
+	if program, _, account := r.ItselfOn(); program == "" || account == "" {
+		t.Errorf("it runs on %q, %q", program, account)
+	}
+}

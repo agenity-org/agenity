@@ -4,6 +4,21 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.35.2] — 2026-12-30
+
+**What to do:** nothing for the program.
+
+### Repaired
+
+- **Agenity itself says why it does not answer.** When Claude refused the subscription, because it had ended, was not paid or was full, or when a sign-in had ended, the chat showed three dots for minutes and then only asked you to say it again. Now Agenity goes on by itself with another subscription that you have connected, and answers there what you had said. When there is none, you read the reason within seconds, in the words of Claude and with what to do. Agents of a project whose subscription is refused say so too.
+- **Silence is no message any more.** The model that listens writes down a sound without words as "[BLANK_AUDIO]", and the page sent that to Agenity as if you had said it.
+- With two or more subscriptions "New work" said "First connect your account" and waited for a choice. It takes the one with the most room now, and you can still change it.
+
+### Added
+
+- **Mute.** In a conversation aloud you can turn your microphone off and on, beside the sound wave and in the line below. The answers are still read out.
+- **You see which agent answers you.** The chat with Agenity names its program, its model and the subscription, and Agenity itself stands above the others under "Agents", with its state.
+
 ## [0.35.1] — 2026-12-30
 
 **What to do:** nothing for the program. Come from 0.33.0 or earlier and read what 0.34.0 and 0.35.0 bring.

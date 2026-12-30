@@ -105,6 +105,55 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
   });
 }
 
+test("the microphone can be turned off in the middle, and Agenity is still heard", async ({ page }, info) => {
+  await nobodySpeaks(page);
+  await opens(page);
+  const mute = page.getByTestId("chat-mute"), lineMute = page.getByTestId("talk-mute");
+  await expect(mute, "there is nothing to turn off yet").toHaveCount(0);
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await mute.click();
+  await expect(state(page)).toHaveText("Your microphone is off.");
+  expect(await listening(page), "nobody listens").toBe(0);
+  await expect(lineMute).toHaveText("Unmute");
+  await page.screenshot({ path: info.outputPath("muted.png") });
+  expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
+  comes(from("Agenity", "The shop is ready."));
+  await expect.poll(() => read(page)).toEqual(["The shop is ready."]);
+  await ends(page);
+  await expect(state(page), "it does not listen again by itself").toHaveText("Your microphone is off.");
+  expect(await listening(page)).toBe(0);
+  await lineMute.click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await hears(page, "Thank you");
+  await expect.poll(() => sent).toEqual(["Agenity: Thank you"]);
+  await mute.click();
+  await wave(page).click();
+  await wave(page).click();
+  await expect(state(page), "a new conversation listens").toHaveText(LISTENS);
+});
+
+test("the page says on what Agenity runs, in its chat and among the agents", async ({ page }, info) => {
+  api.itself = { program: "Claude Code", model: "claude-sonnet-5-6", account: "my plan" };
+  api.sessions = [];
+  await opens(page, undefined, "Agenity");
+  const runs = "Claude Code · claude-sonnet-5-6 · on my plan";
+  await expect(page.getByTestId("conversation")).toContainText(runs);
+  await page.getByRole("tab", { name: "Agents" }).click();
+  const card = page.getByTestId("agent-itself");
+  await expect(card).toContainText(runs);
+  await expect(card).toContainText("Ready");
+  await page.screenshot({ path: info.outputPath("agents.png") });
+  await card.click();
+  await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
+  // With other agents it stands above them.
+  api.sessions = [agent("lead", { team: "shop", role: "orchestrator" })];
+  api.itself = { program: "Claude Code", state: "off", why: "its sign-in has ended" };
+  await page.reload();
+  await page.getByRole("tab", { name: "Agents" }).click();
+  await expect(card).toContainText("It cannot answer now: its sign-in has ended");
+});
+
 test("who speaks into it interrupts Agenity", async ({ page }) => {
   await opens(page);
   await wave(page).click();

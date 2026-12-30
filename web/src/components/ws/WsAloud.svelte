@@ -6,7 +6,7 @@
   listens only while the person holds the button or the space bar, and sends when they let go.
   The live conversation (the sound wave) is the quick one with Agenity itself: a shorter pause
   sends, the person can speak into what is read, and when Agenity connects them with somebody
-  else it goes on there.
+  else it goes on there. Muted, the microphone is off, and the answers are still read out.
 
   Props:
     onsettings()   the person wants another microphone, language or voice
@@ -18,6 +18,7 @@
   import { chatAddress, chatOf, choose, fullTitle, itself, onNews } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { listenerSays } from "../../lib/voice.js";
+  import Icon from "../Icon.svelte";
   import MicLevel from "./MicLevel.svelte";
 
   const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
@@ -56,6 +57,7 @@
     aloud.stop = stop;
     aloud.anew = anew;
     aloud.goesTo = goesTo;
+    aloud.mute = mute;
     return stop;
   });
   $effect(() => {
@@ -66,10 +68,11 @@
   const at = (what) => chatAddress(aloud.agent, what);
   const forMe = (m) => !m.by_person && m.kind !== "shift"; // that is a line of Agenity
 
-  function start(agent, messages, title, { live = false } = {}) {
+  function start(agent, messages, title, { live = false, goesOn = false } = {}) {
+    const wasMuted = aloud.muted;
     stop();
     if (!ways) return;
-    aloud.agent = agent; aloud.title = title; aloud.live = live;
+    aloud.agent = agent; aloud.title = title; aloud.live = live; aloud.muted = goesOn && wasMuted;
     trouble = note = words = unsent = "";
     if (hold) tick().then(() => button?.focus()); // then the space bar is not that of what was clicked
     known = messages && new Set(messages.map((m) => m.id));
@@ -88,7 +91,7 @@
   function stop() {
     run++;
     aloud.agent = reads = microphone = ""; line = []; held = null;
-    aloud.live = thinks = false; next = ""; clearTimeout(goes);
+    aloud.live = aloud.muted = thinks = false; next = ""; clearTimeout(goes);
     quietNews(); clearInterval(poll);
     deaf(); voice?.stop(); voice = null;
   }
@@ -99,12 +102,22 @@
   }
   function goOn() {
     if (!next || voice || line.length) return; // it comes back when that is read
-    start(next, null, fullTitle(chatOf(next) ?? { name: next }), { live: true });
+    start(next, null, fullTitle(chatOf(next) ?? { name: next }), { live: true, goesOn: true });
   }
-  function back() { choose(above); start(above, null, above, { live: true }); }
+  function back() { choose(above); start(above, null, above, { live: true, goesOn: true }); }
+
+  /** What was half said when the microphone goes off is not sent. */
+  function mute() {
+    if (!aloud.agent) return;
+    aloud.muted = !aloud.muted;
+    trouble = note = "";
+    if (!aloud.muted) return voice ? undefined : hear();
+    held = null; deaf(); hearing = ""; level = 0;
+    readOut(); // what waited until the person had finished
+  }
 
   function hear() {
-    if (!aloud.agent || !can.listen || stopEar || voice || (hold && !held)) return;
+    if (!aloud.agent || !can.listen || stopEar || voice || aloud.muted || (hold && !held)) return;
     const mine = held; // null when nothing is held
     rests = false; hearing = "";
     stopEar = ways.listen({
@@ -129,7 +142,7 @@
 
   /** The person holds the button. Nobody is read out at the same time. */
   function press() {
-    if (!hold || !aloud.agent || !can.listen || held) return;
+    if (!hold || !aloud.agent || !can.listen || held || aloud.muted) return;
     line = []; voice?.stop(); voice = null;
     reads = trouble = note = words = "";
     held = { parts: [] };
@@ -198,7 +211,7 @@
 
   async function readOut() {
     if (voice || !line.length || held || talks) return;
-    const mine = run, live = aloud.live && !hold && can.listen;
+    const mine = run, live = aloud.live && !hold && can.listen && !aloud.muted;
     let deafAgain = () => {};
     if (live && ways.hears(language)) hear(); // it listens on, and nothing of the first word is lost
     else { deaf(); if (live) deafAgain = ways.notices(() => { if (mine === run) quiet(); }); }
@@ -231,18 +244,19 @@
   <section class="aloud" aria-label={`Speaking with ${aloud.title}`} data-testid="talk-aloud-state">
     <span>Speaking with <strong>{aloud.title}</strong></span>
     <span role="status">
-      {#if reads}{aloud.live && !hold ? `${reads} speaks. You can interrupt.` : `Reading what ${reads} wrote.`}{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : thinks ? `${aloud.title} thinks.` : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
+      {#if reads}{aloud.live && !hold ? `${reads} speaks. You can interrupt.` : `Reading what ${reads} wrote.`}{:else if trouble}{trouble}{:else if aloud.muted}{thinks ? `${aloud.title} thinks. ` : ""}Your microphone is off.{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : thinks ? `${aloud.title} thinks.` : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
     </span>
     {#if words && !reads}<q>{words}</q>{/if}
     {#if unsent}<button type="button" onclick={() => { note = ""; send(unsent); }}>Send it again</button>{/if}
     {#if reads}<button type="button" onclick={quiet}>Stop reading</button>{/if}
-    {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = note = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
-    {#if can.listen && microphone && !trouble}{#key microphone}<MicLevel {level} name={microphone} rests={!!reads || rests || (hold && !held)} />{/key}{/if}
+    {#if can.listen}<button type="button" class="mute" aria-pressed={aloud.muted} onclick={mute} data-testid="talk-mute"><Icon name={aloud.muted ? "muted" : "mic"} size={16} />{aloud.muted ? "Unmute" : "Mute"}</button>{/if}
+    {#if !reads && !aloud.muted && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = note = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
+    {#if can.listen && microphone && !trouble}{#key microphone}<MicLevel {level} name={microphone} rests={!!reads || rests || aloud.muted || (hold && !held)} />{/key}{/if}
     {#if aloud.live && above && aloud.agent !== above}<button type="button" onclick={back}>Back to {above}</button>{/if}
     <button type="button" onclick={onsettings}>Voice settings</button>
     <button type="button" onclick={stop}>Stop</button>
     {#if can.listen}<small>{listenerSays(listener)}</small>{/if}
-    {#if hold && can.listen}
+    {#if hold && can.listen && !aloud.muted}
       <!-- the last row, so that it stays where it is when the words above it change -->
       <div>
       <button bind:this={button} class="hold" class:held={!!held} type="button" {onclick} onpointerdown={(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture?.(e.pointerId); press(); } }}
@@ -261,6 +275,8 @@
   q { flex-basis: 100%; text-align: center; max-height: 3.2em; overflow: auto; }
   small { flex-basis: 100%; text-align: center; }
   button { font: inherit; min-height: 32px; padding: 0.3rem 0.8rem; border-radius: 6px; cursor: pointer; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); }
+  .mute { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600; }
+  .mute[aria-pressed="true"] { color: var(--calm-on-primary); background: var(--calm-primary); border-color: var(--calm-primary); }
   div { flex-basis: 100%; }
   .hold { width: 100%; max-width: 24rem; min-height: 44px; font-weight: 700; touch-action: none; user-select: none; -webkit-user-select: none; border-color: var(--calm-accent); }
   .held { color: var(--calm-on-primary); background: var(--calm-primary); }

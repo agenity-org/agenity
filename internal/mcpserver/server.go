@@ -1075,10 +1075,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		resp.Result = map[string]any{"ok": true}
 	case "said": // no agent calls it: Claude Code and Codex do, at the end of each turn
-		var a struct{ Text, Talk string }
+		var a struct{ Text, Talk, Refused string }
 		_ = json.Unmarshal(args, &a)
 		s.rt.NotesTalk(w.Caller, a.Talk)
-		s.rt.EndsTurn(w.Caller, a.Text)
+		if a.Refused != "" {
+			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
+		} else {
+			s.rt.EndsTurn(w.Caller, a.Text)
+		}
 		resp.Result = map[string]any{}
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }

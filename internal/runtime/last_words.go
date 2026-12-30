@@ -58,8 +58,18 @@ func (r *Runtime) lastWordsHook() []any {
 	if !r.claudeCallsTools() {
 		return nil
 	}
+	return saidHook(map[string]any{"text": "${last_assistant_message}"})
+}
+
+// refusedHook is the same for a turn that ends because its model gave no answer: then Claude Code
+// calls no Stop, and the text is what it shows instead of an answer.
+func refusedHook() []any {
+	return saidHook(map[string]any{"text": "${last_assistant_message}", "refused": "${error}"})
+}
+
+func saidHook(input map[string]any) []any {
 	return []any{map[string]any{"hooks": []any{map[string]any{
-		"type": "mcp_tool", "server": "agenity", "tool": "agenity.said", "input": map[string]any{"text": "${last_assistant_message}"}, "timeout": 20,
+		"type": "mcp_tool", "server": "agenity", "tool": "agenity.said", "input": input, "timeout": 20,
 	}}}}
 }
 

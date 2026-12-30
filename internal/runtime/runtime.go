@@ -1285,6 +1285,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		// gets the question.
 		envWithMCP = append(envWithMCP, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
 	}
+	if spec.itself { // a person waits for each answer: rather soon the reason why there is none
+		envWithMCP = append(envWithMCP, "CLAUDE_CODE_MAX_RETRIES=2")
+	}
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)

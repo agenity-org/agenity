@@ -14,6 +14,12 @@ export const chatOf = (name) => (all || []).find((c) => c.name === name);
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
 /** Agenity itself: the agent above all projects (docs/adr/0019), where it runs or is about to. */
 export const itself = () => (all || []).find((c) => c.itself && c.state !== "off");
+/** The same also when it cannot answer now. */
+export const itselfAlways = () => (all || []).find((c) => c.itself);
+/** On what it runs, for a person: its program, its model and the subscription. */
+export const runsOn = (c) => [c.program, c.model, c.account && `on ${c.account}`].filter(Boolean).join(" · ");
+/** The page opens the chat with this agent, whatever view is in front. The dashboard sets it. */
+export const page = { showsChat: (_name) => {} };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 

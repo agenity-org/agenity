@@ -26,6 +26,7 @@ const (
 	HaltSignIn = "sign_in" // its sign-in has ended, and its program could not renew it
 	HaltLimit  = "limit"   // the limit of its plan is reached
 	HaltModel  = "model"   // the service has no such model, or not for this account
+	HaltPlan   = "plan"    // the subscription has ended, is not paid, or may not be used with this program
 )
 
 // Halt says why an agent does not answer. It goes away by itself: with the next real
@@ -106,6 +107,8 @@ func lastHalt(info *SessionInfo, lines []string) (h *Halt) {
 				return nil // too many requests in a moment, or a time that says nothing
 			}
 			h = &Halt{Kind: HaltLimit, Until: &end, at: line.Timestamp}
+		case line.Error == "oauth_org_not_allowed", line.Error == "account_on_hold", line.Error == "billing_error" && info.ClaudeAccount != "":
+			h = &Halt{Kind: HaltPlan, at: line.Timestamp}
 		case line.Error == "model_not_found":
 			h = &Halt{Kind: HaltModel, at: line.Timestamp}
 		default:
@@ -162,11 +165,11 @@ func (r *Runtime) sayWhoHasNoModel(halted map[string]*Halt) {
 	}
 }
 
-// refusedAccounts are the accounts whose sign-in the service refused, as agents report it, and
-// that nobody signed in to again since.
+// refusedAccounts are the accounts whose sign-in or subscription the service refused, as agents
+// report it, and that nobody signed in to again since.
 func (r *Runtime) refusedAccounts() (ids []string) {
 	for info, h := range r.halted() {
-		if id := info.ClaudeAccount; h.Kind == HaltSignIn && id != "" && !slices.Contains(ids, id) && !r.signedInSince(id, h.at) {
+		if id := info.ClaudeAccount; (h.Kind == HaltSignIn || h.Kind == HaltPlan) && id != "" && !slices.Contains(ids, id) && !r.signedInSince(id, h.at) {
 			ids = append(ids, id)
 		}
 	}

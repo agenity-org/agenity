@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Agenity itself is an agent too: the one that the person speaks with above all projects
@@ -74,11 +76,13 @@ type itself struct {
 	used   bool     // words were passed on: the next ones are about something new
 	typed  int      // how many letters its conversation has
 	why    string   // it does not run, and why
+
+	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 }
 
 const (
 	// mostTurn is after how long a turn that has not ended is given up.
-	mostTurn = 3 * time.Minute
+	mostTurn = 90 * time.Second
 	// mostTalk is from how many letters on Agenity begins a new conversation when it has nothing to
 	// do. Each of its answers pays for all of them again.
 	mostTalk = 120_000
@@ -146,7 +150,7 @@ func (r *Runtime) keepItself() {
 	if anew || r.itselfHasNoRoom(d) {
 		r.beginItselfAnew(d)
 		if len(lost) > 0 && lost[0].From == "" {
-			r.HumanInbox(Itself, "I got no answer from my model for this. Please say it once more.")
+			r.HumanInbox(Itself, fmt.Sprintf("[failure] My model has not answered for %d seconds, and nobody told me why. I have begun anew. Please say it once more.", int(mostTurn.Seconds())))
 		}
 		return
 	}
@@ -456,7 +460,7 @@ func (r *Runtime) itselfSaid(words string) (toPerson bool) {
 	t := &r.itself
 	t.mu.Lock()
 	now, passed, answer := t.now, t.passed, t.hooks.Answer
-	t.now = nil
+	t.now, t.refused = nil, nil
 	t.typed += len(words)
 	t.mu.Unlock()
 	defer r.wakeItself()
@@ -471,6 +475,90 @@ func (r *Runtime) itselfSaid(words string) (toPerson bool) {
 		answer(now[0].From, words)
 	}
 	return false
+}
+
+// ofTheAccount are the reasons of Claude Code for no answer that another subscription does not have.
+var ofTheAccount = []string{"rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found"}
+
+// NoAnswer takes the reason why the model gave none in a turn of Agenity itself, and what Claude
+// Code shows about it. When that lies in the subscription and there is another one, Agenity begins
+// anew on that and hears the same message once more. Else the person reads the reason at once.
+func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
+	r.mu.Lock()
+	d := r.desired[by.ID]
+	if d == nil || !d.spec.itself {
+		r.mu.Unlock()
+		return
+	}
+	on := d.spec.ClaudeAccount
+	r.mu.Unlock()
+	if short := []rune(strings.Join(strings.Fields(shown), " ")); len(short) > 300 {
+		shown = string(short[:300]) + " …"
+	} else {
+		shown = string(short)
+	}
+	fmt.Fprintf(os.Stderr, "[agenity-itself] its model gave no answer: %s: %s\n", reason, shown)
+
+	t, all := &r.itself, r.rooms(time.Now())
+	maker := roomOf(all, on).maker
+	t.mu.Lock()
+	if t.refused == nil {
+		t.refused = map[string]bool{}
+	}
+	t.refused[on] = true
+	other := slices.ContainsFunc(all, func(s room) bool {
+		return !t.refused[s.id] && s.maker == maker && s.works && !s.closed && s.use == ForAll
+	})
+	t.mu.Unlock()
+	if other && slices.Contains(ofTheAccount, reason) {
+		r.mu.Lock()
+		r.isBadLocked(on, time.Now())
+		r.itselfOff = on
+		r.mu.Unlock()
+		go r.beginItselfAnew(d) // Claude Code waits until this call has ended
+		return
+	}
+	t.mu.Lock()
+	now := t.now
+	t.now, t.refused = nil, nil
+	t.mu.Unlock()
+	defer r.wakeItself()
+	if len(now) > 0 && (now[0].From == "" || now[0].Told) {
+		r.HumanInbox(Itself, "[failure] "+r.whyNoAnswer(on, reason, shown))
+	}
+}
+
+// whyNoAnswer says it to a person, with what helps.
+func (r *Runtime) whyNoAnswer(on, reason, shown string) string {
+	name := r.accountName(on)
+	switch reason {
+	case "authentication_failed":
+		return fmt.Sprintf("I cannot answer: Claude does not accept %s any more. Sign in to it again under Settings, Accounts. Claude says: %s", name, shown)
+	case "rate_limit":
+		return fmt.Sprintf("I cannot answer: %s has no room left. Claude says: %s", name, shown)
+	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
+		return fmt.Sprintf("I cannot answer: %s cannot be used now. Another one can be connected under Settings, Accounts. Claude says: %s", name, shown)
+	}
+	return fmt.Sprintf("I got no answer from my model on %s. Please say it once more. Claude says: %s", name, shown)
+}
+
+// ItselfOn is on what Agenity itself runs now: its program, its model and the subscription.
+func (r *Runtime) ItselfOn() (program, model, account string) {
+	r.mu.Lock()
+	d := r.desired[itselfID]
+	if d == nil {
+		r.mu.Unlock()
+		return "", "", ""
+	}
+	program, model, on := d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
+	r.mu.Unlock()
+	if p, ok := register.Current().Program(program); ok {
+		program = cmp.Or(p.Name, program)
+	}
+	if on != "" {
+		account = strings.Trim(strings.TrimPrefix(r.accountName(on), "the account "), `"`)
+	}
+	return program, model, account
 }
 
 // PassesOn is on whose word Agenity passes something on at this moment: that of the person, then

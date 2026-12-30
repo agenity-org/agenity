@@ -13,8 +13,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Service is one that listens, speaks or both.
@@ -119,7 +121,23 @@ func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (
 		}
 		return "", &Error{Status: a.StatusCode, why: "its answer has no text"}
 	}
-	return strings.TrimSpace(*said.Text), nil
+	return spoken(*said.Text), nil
+}
+
+// Models that listen write down a sound without words as "[BLANK_AUDIO]", "(wind blowing)" or "♪".
+// Nobody says a square bracket. The others can be part of a sentence, so they only count alone.
+var (
+	noWords = regexp.MustCompile(`\[[^\[\]]*\]|[♪♫]+`)
+	noise   = regexp.MustCompile(`^(?:\([^()]*\)|\*[^*]*\*|[\s.,-])+$`)
+)
+
+// spoken is what somebody said of what was written down, "" when nobody did.
+func spoken(text string) string {
+	said := strings.Join(strings.Fields(noWords.ReplaceAllString(text, " ")), " ")
+	if noise.MatchString(said) || !strings.ContainsFunc(said, func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) }) {
+		return ""
+	}
+	return said
 }
 
 // ReadOut returns the sound of a text while it is made, and its content type.

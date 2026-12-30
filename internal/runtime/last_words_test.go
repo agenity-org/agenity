@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -55,6 +56,19 @@ func TestClaudeCodeHandsOverItsLastWords(t *testing.T) {
 	const want = `[{"hooks":[{"input":{"text":"${last_assistant_message}"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]`
 	if string(hook) != want {
 		t.Errorf("it gets\n%s\nwant\n%s", hook, want)
+	}
+}
+
+// When the model of Agenity itself gives no answer, Claude Code calls another hook, with the reason.
+func TestAgenityItselfHearsThatItsModelGaveNoAnswer(t *testing.T) {
+	r := &Runtime{stateDir: t.TempDir()}
+	for _, itself := range []bool{true, false} {
+		d := &desired{id: "a", start: "b", spec: SpawnSpec{itself: itself}}
+		r.hooks = claudeHooks{can: true}
+		args := strings.Join(r.notesTalk(d, talk{start: d.start}, t.TempDir()), " ")
+		if has := strings.Contains(args, `"StopFailure":[{"hooks":[{"input":{"refused":"${error}","text":"${last_assistant_message}"}`); has != itself {
+			t.Errorf("itself %v: %s", itself, args)
+		}
 	}
 }
 

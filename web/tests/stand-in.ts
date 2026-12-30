@@ -80,7 +80,7 @@ export async function standIn() {
     phoneComes(name: string) { s.phones.unshift({ id: s.phoneCode.id, name, added: new Date().toISOString(), seen: new Date().toISOString(), here: true }); s.phoneCode = null; },
     economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
     skillFit: { skills: [], models: [], checks: true } as any,
-    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string } | null, // Agenity itself, when it is there
+    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string; program?: string; model?: string; account?: string } | null, // Agenity itself, when it is there
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
