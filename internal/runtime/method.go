@@ -20,9 +20,10 @@ import (
 // same way for every program and without a model (docs/adr/0026). When something is missing, the
 // agent hears it once. What is missing after that stands on the page of the project.
 //
-// Claude Code and Codex say when a step ends and wait for a word: they are kept in it (StepEnds).
-// Of all others only the screen says it, when it is still, and they are told in their terminal
-// (looksAtSteps).
+// Claude Code, Codex and OpenCode say when a step ends and wait for a word: they are kept in it
+// (StepEnds). Of all others only the screen says it, when it is still, and they are told in their
+// terminal (looksAtSteps). So is OpenCode when its own word does not come: it says nothing of a
+// turn that was stopped or that failed.
 
 // What can be missing.
 const (
@@ -163,11 +164,10 @@ func (r *Runtime) HoldMethod(ctx context.Context, covers Covers) {
 	}()
 }
 
-// Heard notes that an agent has read a message: what it does from now on is a new step.
-func (r *Runtime) Heard(by Caller) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if d := r.desired[by.ID]; d != nil && d.method != nil && d.method.Told != nil {
+// newStepLocked notes that an agent has read a message: what it does from now on is a new step.
+// The caller holds mu.
+func (r *Runtime) newStepLocked(d *desired) {
+	if d.method != nil && d.method.Told != nil {
 		now := *d.method
 		now.Told = nil
 		d.method = &now
@@ -191,6 +191,7 @@ func (r *Runtime) looksAtSteps(ctx context.Context) {
 		d       *desired
 		sess    *session.Session
 		printed int64
+		over    time.Time
 	}
 	var still []one
 	r.mu.Lock()
@@ -201,15 +202,15 @@ func (r *Runtime) looksAtSteps(ctx context.Context) {
 			continue
 		}
 		if printed, _, _, idle := act.snapshot(); printed != d.seen && idle >= stillFor.Seconds() {
-			still = append(still, one{d, sess, printed})
+			still = append(still, one{d, sess, printed, d.over})
 		}
 	}
 	r.mu.Unlock()
 	for _, o := range still {
-		// Nobody has told it anything yet, or a person has pressed another key since: they have
-		// stopped it, or are about to write.
+		// Nobody has told it anything yet, or its program has said since that the step is over, or a
+		// person has pressed another key since: they have stopped it, or are about to write.
 		enter := o.sess.LastEnter()
-		if enter.IsZero() || o.sess.LastOperatorWrite().After(enter) || r.saysWhenItEnds(o.d) || r.somebodyWorksBeside(o.d) {
+		if enter.IsZero() || o.over.After(enter) || o.sess.LastOperatorWrite().After(enter) || r.saysWhenItEnds(o.d) || r.somebodyWorksBeside(o.d) {
 			continue
 		}
 		r.mu.Lock()
@@ -237,8 +238,8 @@ func (r *Runtime) looksAtSteps(ctx context.Context) {
 	}
 }
 
-// saysWhenItEnds is whether the program of an agent calls Agenity at the end of each step, or is
-// none that a word can be said to.
+// saysWhenItEnds is whether the program of an agent calls Agenity at the end of each step also
+// when the turn was stopped or has failed, or is none that a word can be said to.
 func (r *Runtime) saysWhenItEnds(d *desired) bool {
 	r.mu.Lock()
 	id := d.spec.AgentSlug

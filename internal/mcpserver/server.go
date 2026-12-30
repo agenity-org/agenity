@@ -865,7 +865,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
 		} else if s.rt != nil {
-			s.rt.Heard(w.Caller)
+			s.rt.Heard(w.Caller, inputMsg.From)
 		}
 		// Return the canonical A2A task envelope. OutputBlob already
 		// carries it (runnerDeliverer marshals task there on Save).
@@ -1076,9 +1076,15 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.changed(w, "agent_unpaused", "ended the pause of %q", a.Name)
 		}
 		resp.Result = map[string]any{"ok": true}
-	case "said": // no agent calls it: Claude Code and Codex do, at the end of each turn, and Claude Code before an agent hears something
-		var a struct{ Text, Talk, Refused, Turn string }
+	case "said": // no agent calls it: Claude Code, Codex and OpenCode do, at the end of each turn, and Claude Code before an agent hears something
+		var a struct {
+			Text, Talk, Refused, Turn string
+			Worked                    *float64 // so many seconds ago, only of OpenCode
+		}
 		_ = json.Unmarshal(args, &a)
+		if a.Worked != nil {
+			s.rt.Worked(w.Caller, time.Duration(*a.Worked*float64(time.Second)))
+		}
 		s.rt.NotesTalk(w.Caller, a.Talk)
 		answer := map[string]any{}
 		switch {
@@ -1087,7 +1093,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
 		default:
 			s.rt.EndsTurn(w.Caller, a.Text)
-			if missing := s.rt.StepEnds(context.Background(), w.Caller); missing != "" { // then both go on with that
+			if missing := s.rt.StepEnds(context.Background(), w.Caller); missing != "" { // then the turn goes on with that
 				answer["decision"], answer["reason"] = "block", missing
 			}
 		}

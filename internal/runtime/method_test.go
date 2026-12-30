@@ -235,11 +235,11 @@ func TestWhatCouldNotBeSentIsNotAskedForAgain(t *testing.T) {
 	wants(t, "a commit", r.StepEnds(t.Context(), the("mine")), "1 commit is not sent", "push")
 	wants(t, "it could not", r.StepEnds(t.Context(), the("mine")))
 	movesLook(r, "mine", -2*time.Second)
-	r.Heard(the("mine"))
+	r.Heard(the("mine"), "somebody")
 	commits()
 	wants(t, "the next step", r.StepEnds(t.Context(), the("mine")))
 	movesLook(r, "mine", -2*time.Second)
-	r.Heard(the("mine"))
+	r.Heard(the("mine"), "somebody")
 	write(t, filepath.Join(dir, "a.txt"), "again")
 	wants(t, "a file", r.StepEnds(t.Context(), the("mine")), "1 file is in no commit")
 }
@@ -354,7 +354,7 @@ func TestTheWorkOfAHelper(t *testing.T) {
 	git(t, own, "add", ".")
 	git(t, own, "commit", "-q", "-m", "x")
 	wants(t, "the helper did it", r.StepEnds(t.Context(), the("helper")))
-	r.Heard(the("mine"))
+	r.Heard(the("mine"), "somebody")
 	said = r.StepEnds(t.Context(), the("mine"))
 	if wants(t, "its lead", said, "No ticket"); strings.Contains(said, "commit") {
 		t.Errorf("the lead is told of the files of its helper: %q", said)
@@ -424,5 +424,19 @@ func TestAProgramWithoutAHookIsToldInItsTerminal(t *testing.T) {
 	settles()
 	if shows() != before {
 		t.Errorf("it is told again: %s", strings.TrimPrefix(shows(), before))
+	}
+
+	// Its program has said that the step is over, and it was asked then. The still screen adds nothing.
+	r.mu.Lock()
+	lead := Caller{ID: r.wantedLocked("lead").id, Name: "lead"}
+	r.mu.Unlock()
+	r.Heard(lead, "somebody")
+	write(t, filepath.Join(info.Cwd, "more.html"), "x")
+	r.typeTo(info.ID, "make another page")
+	r.EndsTurn(lead, "It is there.")
+	told := strings.Count(shows(), "This is Agenity")
+	settles()
+	if n := strings.Count(shows(), "This is Agenity"); n != told {
+		t.Errorf("its program says when a step ends, and its terminal says it too: %s", shows())
 	}
 }

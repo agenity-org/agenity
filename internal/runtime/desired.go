@@ -92,9 +92,11 @@ type desired struct {
 
 	through bool // the person wrote to it last through Agenity itself, so that one hears the answers too
 
-	owes bool // it has read a message of the person and has told them nothing since, see last_words.go
+	wish wish // of the person, see last_words.go
 
-	method *method   // what is known of its work, see method.go. Not saved are the next three
+	method *method   // what is known of its work, see method.go. Not saved are the next five
+	worked time.Time // it used a tool then, as its program has said
+	over   time.Time // its program said then that its turn is over
 	asked  time.Time // it has asked the person something then, and they have not answered
 	seen   int64     // so much had its screen printed when the end of its last step was looked at
 	looked bool      // that is being done
@@ -162,6 +164,7 @@ type savedSpec struct {
 	Far           *farRun         `json:"far,omitempty"`
 	ClaudeHome    string          `json:"claude_home,omitempty"`
 	Method        *method         `json:"method,omitempty"`
+	Wish          *wish           `json:"wish,omitempty"`
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -229,6 +232,9 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	if d.below != (Spent{}) {
 		s.Below = new(d.below)
 	}
+	if d.wish != (wish{}) {
+		s.Wish = new(d.wish)
+	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
 	}
@@ -289,10 +295,13 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	if s.Below == nil {
 		s.Below = &Spent{}
 	}
+	if s.Wish == nil {
+		s.Wish = &wish{}
+	}
 	return &desired{
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
-		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method,
+		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
 		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{

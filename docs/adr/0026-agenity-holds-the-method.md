@@ -33,7 +33,8 @@ again, so it goes when a person does it. The chat shows nothing of all this.
 | Program | How | How it hears it |
 |---|---|---|
 | Claude Code from 2.1.118 on, Codex | its hook calls `agenity.said` at the end of each turn, and waits for the answer | the answer keeps it at its work, before the turn is over |
-| OpenCode, Gemini CLI, Qwen Code, Copilot, Aider, an older Claude Code | nothing says it. While they work something moves on their screen, so 8 seconds without that is the end | it is typed into their terminal, as a shift is |
+| OpenCode | it has no hook that calls a tool, but asks its plugins before it goes idle. Ours (`internal/runtime/opencode_plugin.js`) lies beside its settings and calls `agenity.said` | the plugin gives it the answer as a message, and the same turn goes on. When nothing calls, as after a turn that was stopped or that failed, the still screen counts as below |
+| Gemini CLI, Qwen Code, Copilot, Aider, an older Claude Code | nothing says it to us. While they work something moves on their screen, so 8 seconds without that is the end | it is typed into their terminal, as a shift is |
 | A shell | never | never |
 
 **6. Nobody is told** who asks the person something or waits for their yes to a plan; who is stopped, paused, at its limit or without its sign-in; who hands
