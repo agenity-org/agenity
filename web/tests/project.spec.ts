@@ -5,6 +5,7 @@ import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
 import { bar } from './page';
 import { courseOf } from './courses';
+import { ticket as onBoard } from './tickets';
 import { ticketsAt, unpack } from '../src/lib/course.js';
 
 let api: StandIn;
@@ -202,8 +203,8 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   Object.assign(lead, { idle_seconds: 90, bytes_5m: 4000 }); // it waits for the builder
   Object.assign(builder, { idle_seconds: 1, bytes_5m: 4000 });
   Object.assign(reader, { idle_seconds: 1, bytes_5m: 0 });
-  // As the daemon says it: what is closed is done, and what was dropped is not on the Board.
-  api.board.issues = TICKETS.filter((t) => !(t as any).dropped).map((t) => ({ number: t.number, title: t.title, column: t.column, closed: 'closed_at' in t, labels: [] }));
+  // As the daemon says it: what is proven is closed, and what was dropped is not on the Board.
+  api.board.cards = TICKETS.filter((t) => !(t as any).dropped).map((t) => onBoard(t.number, t.title, { completed: 'proven', backlog: 'ready', 'in-progress': 'work' }[t.column] ?? t.column, { points: t.points }));
   await open(page);
   const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
   await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
@@ -213,14 +214,14 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');
 
   await part(page, 'Board').click();
-  const column = (name: string) => page.locator('.kanban .col').filter({ has: page.locator('.col-label', { hasText: new RegExp(`^${name}$`) }) });
-  await expect(column('Done').locator('.col-count')).toHaveText('5');
-  await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
-  await expect(column('In progress').getByTestId('kanban-card')).toHaveText(/Piece 6/);
+  const column = (id: string) => page.locator(`[data-column="${id}"]`);
+  await expect(column('proven').getByRole('heading')).toHaveText('Proven 24');
+  await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
+  await expect(column('work').getByTestId('ticket-card')).toHaveText(/Piece 6/);
   await expect(project(page).getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
   await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click();
-  await expect(page.locator('.repo-hint')).toHaveText('shop');
-  await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
+  await expect(page.getByTestId('board').getByRole('heading', { level: 2 })).toHaveText('shop');
+  await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
 });
 
 test('what was left undone stands there in one line, and only then', async ({ page }) => {

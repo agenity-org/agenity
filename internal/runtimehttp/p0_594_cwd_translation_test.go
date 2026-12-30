@@ -75,15 +75,15 @@ func TestP0_594_CwdTranslation_NonExistentCwd_ActionableError(t *testing.T) {
 	}
 }
 
-func TestP0_594_CwdTranslation_EmptyDefaultsToHome(t *testing.T) {
+// It is not the home: the agent gets a folder of its own, see docs/adr/0040.
+func TestP0_594_CwdTranslation_EmptyNamesNoFolder(t *testing.T) {
 	s := &Server{}
-	home, _ := os.UserHomeDir()
 	got, err := s.resolveProviderCwd(t.Context(), "", "", "")
 	if err != nil {
-		t.Fatalf("resolveProviderCwd: %v", err)  // empty fallbackCwd → UserHomeDir
+		t.Fatalf("resolveProviderCwd: %v", err)
 	}
-	if got != home {
-		t.Fatalf("default cwd = %q, want $HOME = %q", got, home)
+	if got != "" {
+		t.Fatalf("default cwd = %q, want none", got)
 	}
 }
 

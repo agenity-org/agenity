@@ -72,6 +72,8 @@ type SessionInfo struct {
 	Cwd     string   `json:"cwd"`              // working directory the agent was spawned in
 	folder  folder   // what it has of the machine; Cwd is that or lies in it
 	stopped bool     // somebody stopped it; not set for one that ended by itself
+	// OwnFolder: nobody named a folder for it, and Cwd is one that Agenity made. See own_folder.go.
+	OwnFolder bool `json:"own_folder,omitempty"`
 	// GraphifyDisabled opts the session out of the #725 code-graph plugin
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
@@ -407,6 +409,7 @@ type Runtime struct {
 	saidAlive  time.Time // when it said last that it runs, and how
 	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
+	saidFolder []*desired // of whom the person has read that the folder is a new one
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -441,6 +444,7 @@ type Runtime struct {
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	covers     Covers                     // see HoldMethod
+	unproven   func(repo string) []int    // see KeepProofs
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -1018,6 +1022,9 @@ type SpawnSpec struct {
 	Cwd          string         // optional working dir
 	ByPerson     bool           // a person starts it; agents may then start others in Cwd too
 	folder       folder         // set when it is not simply Cwd; see settleFolder
+	madeFolder   string         // the folder that Agenity made for this start, see own_folder.go
+	folderAgain  bool           // its folder was gone and is made again for this start
+	folderSays   string         // what its briefing says of that, see folderChange
 	Member       bool           // it is a member of Team, as Role, from its first start on
 	MemberBrief  string         // then: its briefing there
 	SystemPrompt string         // optional override for the agent's system prompt
@@ -1152,6 +1159,14 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err := r.settleFolder(&spec); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)
 	}
+	registered := false
+	if spec.madeFolder != "" {
+		defer func() {
+			if !registered {
+				r.dropUnused(spec.madeFolder)
+			}
+		}()
+	}
 	var asks *NotTrusted
 	if errors.As(r.trusts(spec.AgentSlug, spec.folder, spec.Cwd), &asks) {
 		body := fmt.Sprintf("agent %q does not start: %v", spec.Name, asks)
@@ -1180,7 +1195,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	spec.place = d.place
 	r.noteRepo(d, spec)
 	id := newSessionID(spec.Name)
-	registered := false
 	defer func() {
 		if !registered {
 			r.giveBack(spec.Name, id, d, spec.desired == nil)
@@ -1235,6 +1249,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	r.mu.Lock()
 	gitAccess := r.gitAccess
+	if spec.folderAgain {
+		d.folderChanged(folderNew)
+	}
 	r.mu.Unlock()
 	if spec.GitAccess && gitAccess != nil {
 		spec.Env = append(slices.Clone(spec.Env), gitAccess(spec.GitProvider)...)
@@ -1467,7 +1484,10 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s is not here any more.", note, r.accountName(has), r.accountName(had)))
 	}
 
-	note = strings.TrimSpace(note + " " + r.closedFolder(spec.Cwd))
+	r.mu.Lock()
+	note += " " + aboutFolder(d.folderIs(), spec.Cwd)
+	r.mu.Unlock()
+	note = strings.TrimSpace(strings.TrimSpace(note) + " " + r.closedFolder(spec.Cwd))
 
 	info := &SessionInfo{
 		ID:               id,
@@ -1563,7 +1583,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 	r.mu.Unlock()
 	*registered = true
 
-	if spec.ByPerson && spec.folder.real != "" {
+	if _, own := r.ownFolder(spec.folder.real); spec.ByPerson && spec.folder.real != "" && !own {
 		if err := r.addPersonsFolder(spec.folder.real); err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-folders] agents cannot start others in %s: %v\n", spec.folder.real, err)
 		}

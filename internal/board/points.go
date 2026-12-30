@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -37,33 +38,39 @@ func (b *Board) Estimate(ctx context.Context, number, points int) error {
 	if points < 0 || points > MostPoints {
 		return Refusal{http.StatusBadRequest, fmt.Sprintf("The points of a ticket are a number from 1 to %d, or 0 for none.", MostPoints)}
 	}
-	err := func() error {
-		is, err := b.read(ctx, number)
-		if err != nil {
+	to := Label{Color: pointsColor}
+	if points > 0 {
+		to.Name = pointsLabel + strconv.Itoa(points)
+	}
+	return b.explain(ctx, b.marks(ctx, number, to, func(l Label) bool { return saysPoints.MatchString(l.Name) }), number, true)
+}
+
+// marks gives an issue one label out of a group, and takes the others of the group away. Without
+// a name it takes all of them away.
+func (b *Board) marks(ctx context.Context, number int, to Label, inGroup func(Label) bool) error {
+	is, err := b.read(ctx, number)
+	if err != nil {
+		return err
+	}
+	there := to.Name == ""
+	var old []Label
+	for _, l := range is.Labels {
+		switch {
+		case to.Name != "" && strings.EqualFold(l.Name, to.Name):
+			there = true
+		case inGroup(l):
+			old = append(old, l)
+		}
+	}
+	if !there { // the new one first, so a refusal leaves what was there
+		if err := b.label(ctx, number, to); err != nil {
 			return err
 		}
-		to := Label{Name: pointsLabel + strconv.Itoa(points), Color: pointsColor}
-		there := false
-		var old []Label
-		for _, l := range is.Labels {
-			switch {
-			case points > 0 && strings.EqualFold(l.Name, to.Name):
-				there = true
-			case saysPoints.MatchString(l.Name):
-				old = append(old, l)
-			}
-		}
-		if points > 0 && !there { // the new one first, so a refusal leaves the old estimate
-			if err := b.label(ctx, number, to); err != nil {
-				return err
-			}
-		}
-		for _, l := range old {
-			err = errors.Join(err, b.unlabel(ctx, number, l))
-		}
-		return err
-	}()
-	return b.explain(ctx, err, number, true)
+	}
+	for _, l := range old {
+		err = errors.Join(err, b.unlabel(ctx, number, l))
+	}
+	return err
 }
 
 func (g github) label(ctx context.Context, number int, l Label) error {
@@ -89,7 +96,7 @@ func (g gitea) unlabel(ctx context.Context, number int, l Label) error {
 
 func (g gitlab) label(ctx context.Context, number int, l Label) error {
 	is, err := g.put(ctx, number, map[string]any{"add_labels": l.Name})
-	if err == nil && pointsOf(is.Labels) == 0 {
+	if err == nil && !slices.ContainsFunc(is.Labels, func(has Label) bool { return strings.EqualFold(has.Name, l.Name) }) {
 		err = g.mayNot()
 	}
 	return err

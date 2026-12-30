@@ -154,10 +154,13 @@ func TestTheDaemonKeepsTheLog(t *testing.T) {
 		if ledger.Kind(kind) == ledger.TokensUsed && (by.Agent != "ada" || use.In != 10 || use.Cached != 3 || use.Out != 2) {
 			t.Errorf("what it used: %s %s", who, data)
 		}
+		if ledger.Kind(kind) == ledger.ProofPassed && (!by.Person || use.How != ledger.Person) { // they have put it under Proven themselves
+			t.Errorf("whose word it was: %s %s", who, data)
+		}
 		kinds = append(kinds, kind)
 	}
 	slices.Sort(kinds)
-	if want := []string{"proof.passed", "ticket.created", "ticket.sized", "tokens", "work.submitted"}; rows.Err() != nil || !slices.Equal(kinds, want) {
+	if want := []string{"proof.passed", "proofs.began", "ticket.created", "ticket.sized", "tokens"}; rows.Err() != nil || !slices.Equal(kinds, want) {
 		t.Errorf("the log has %v, and not %v (%v)\n%s", kinds, want, rows.Err(), d.output())
 	}
 }

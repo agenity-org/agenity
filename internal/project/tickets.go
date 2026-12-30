@@ -278,7 +278,7 @@ func (p *Projects) takeInGit(ctx context.Context, repo string, number int) (issu
 		return issue, false, words(err)
 	}
 	if err = b.Move(ctx, number, board.Columns[1].Label); err == nil {
-		err = b.Comment(ctx, number, "Somebody who works on this project with an Agenity of their own has taken this ticket.")
+		_, err = b.Comment(ctx, number, "Somebody who works on this project with an Agenity of their own has taken this ticket.")
 	}
 	return issue, true, words(err)
 }
@@ -439,7 +439,7 @@ func freeInGit(ctx context.Context, b *board.Board, number int) error {
 	}
 	if err = b.Free(ctx, number, true); err == nil && issue.Column != board.Columns[0].ID {
 		if err = b.Move(ctx, number, ""); err == nil {
-			err = b.Comment(ctx, number, "This ticket is free to take again.")
+			_, err = b.Comment(ctx, number, "This ticket is free to take again.")
 		}
 	}
 	return err

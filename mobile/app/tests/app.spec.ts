@@ -14,10 +14,10 @@ test('a new phone comes in with the link behind the code', async ({ page, agenit
   await expect(page.getByRole('alert')).toHaveText('This is not a code of Agenity.');
   await page.evaluate((c) => navigator.clipboard.writeText(c), CODE);
   await page.getByRole('button', { name: 'Paste the link' }).click();
-  await expect(page.getByTestId('chat-row').first()).toContainText('Agenity');
+  await expect(page.getByTestId('home-says'), 'the first page is Home').toContainText('2 questions wait for you.');
   expect(agenity.state.named).not.toBe('');
   await page.reload(); // it stays connected
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('question')).toHaveCount(2);
 });
 
 test('a code that does not work any more says why, and one can try again', async ({ page, agenity }) => {
@@ -38,7 +38,7 @@ async function goesOn(page: Page) {
   await expect(page.getByRole('button', { name: 'Scan the code' })).toBeVisible();
   await page.evaluate((c) => { navigator.clipboard.readText = async () => c; }, CODE);
   await page.getByRole('button', { name: 'Paste the link' }).click();
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('question')).toHaveCount(2);
 }
 
 test('the same link tapped again is tried again, and the page says so', async ({ page, agenity }) => {
@@ -52,7 +52,7 @@ test('the same link tapped again is tried again, and the page says so', async ({
   expect(tries(agenity)).toBe(2);
   agenity.state.refuses = '';
   await tapAgain(page);
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('question')).toHaveCount(2);
   expect(tries(agenity)).toBe(3);
 });
 
@@ -100,7 +100,7 @@ test('the connecting can be cancelled, and an answer that comes after that chang
   await expect.poll(() => held.length).toBe(2);
   await expect(connecting(page)).toBeVisible();
   held[1]();
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('question')).toHaveCount(2);
 });
 
 test('a phone that is connected keeps its Agenity when another code is cancelled or does not work', async ({ app, agenity }) => {
@@ -117,7 +117,7 @@ test('a phone that is connected keeps its Agenity when another code is cancelled
   await page.getByRole('button', { name: 'Paste the link' }).click();
   await expect(page.getByRole('alert')).toHaveText(agenity.state.refuses);
   await page.getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('question')).toHaveCount(2);
 });
 
 const TAPPED = `/phone#${'A'.repeat(60)}`;
@@ -211,7 +211,7 @@ test('an answer that comes into an open conversation is read, also when the list
   await expect(page.getByTestId('message').filter({ hasText: 'It is shown at once now.' })).toBeVisible();
   await expect.poll(() => ada.unread, { message: 'Agenity knows that it is read' }).toBe(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await page.goto(agenity.at);
+  await page.goto(agenity.at + '/chats');
   await expect(page.getByTestId('chat-row').nth(1)).toContainText('It is shown at once now.');
   await expect(page.getByTestId('chat-row').nth(1)).not.toHaveAccessibleName(/new\./);
 });
@@ -260,9 +260,11 @@ test('a message that Agenity refuses says why, and goes out again by hand', asyn
   expect(agenity.state.said.ada.filter((m) => m.body === 'Hello')).toHaveLength(1);
 });
 
-test('a project: how far it is, its tickets, who does what, and the way to its agents', async ({ app }) => {
-  const page = await app('/projects');
-  await page.getByTestId('project-card').filter({ hasText: 'bookshop' }).click();
+test('a project: how far it is, its tickets, who does what, and the way to its agents', async ({ app, agenity }) => {
+  agenity.state.old = true; // a newer one says on State and Board how far it is
+  const page = await app('/');
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: /^Team · bookshop/ }).click();
   await expect(page.getByText('A small shop for used books')).toBeVisible();
   await expect(page.getByText(/^23 of 40 points done$/).last()).toBeVisible();
   await expect(page.getByTestId('ticket')).toHaveCount(2); // those in work come first
@@ -750,7 +752,7 @@ test('the settings say who speaks, and offer the voices of who does', async ({ a
 for (const width of [320, 390]) {
   test(`nothing is wider than a phone of ${width}`, async ({ app, page }) => {
     await page.setViewportSize({ width, height: 700 });
-    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/projects', '/project/bookshop', '/room/bookshop', '/settings']) {
+    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/project/bookshop', '/room/bookshop', '/settings']) {
       await app(path);
       await page.waitForTimeout(400);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);

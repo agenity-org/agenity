@@ -11,8 +11,10 @@
   import Hero from '../state/Hero.svelte';
   import Charts from './Charts.svelte';
   import Checks from './Checks.svelte';
-  import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
+  import Board from '../board/Board.svelte';
+  import { openTicket } from '../../lib/ticket.svelte.js';
   import TeamTranscript from '../TeamTranscript.svelte';
+  import Library from '../library/Library.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
   import { projectsOf } from '../../lib/home.svelte.js';
@@ -22,11 +24,12 @@
   import { linesAt, momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { isPast, seen } from '../../lib/moment.svelte.js';
   import { want } from '../../lib/work.svelte.js';
-  import w from '../../words/state.js';
+  import { w as words } from '../../words/index.js';
 
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
+  const w = words.state;
 
-  const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['room', 'Team room'], ['costs', 'Costs']];
+  const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['library', 'Library'], ['room', 'Team room'], ['costs', 'Costs']];
   // What an agent left undone after Agenity told it so.
   const UNDONE = { ticket: 'Work without a ticket', sent: 'Not sent yet', saved: 'Not saved yet' };
   const KEY = 'project-page';
@@ -64,7 +67,7 @@
   const c = $derived(data ? costs(data.agents, course ? linesAt(course, course.many - 1).proven : 0) : null);
   const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
   const works = $derived(place < 0 ? [] : ticketsAt(course, place).filter((t) => t.place === 'work'));
-  function shows(number) { part = 'board'; want({ agent: first?.name, repo: first?.repo_url, ticket: number }); }
+  function shows(number) { if (!isPast()) return openTicket({ project: team, number }); part = 'board'; want({ agent: first?.name, repo: first?.repo_url, ticket: number }); }
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
   const lead = $derived(sessions.find((s) => s.name === who?.lead));
   const first = $derived(lead || sessions.find((s) => s.team === team && s.repo_url));
@@ -98,7 +101,7 @@
         {/each}
       </div>
     </header>
-    <div class="body" class:full={part === 'board' || part === 'room'} id="project-part" role="tabpanel" aria-labelledby={`part-${part}`} tabindex="-1">
+    <div class="body" class:full={['board', 'library', 'room'].includes(part)} id="project-part" role="tabpanel" aria-labelledby={`part-${part}`} tabindex="-1">
       {#if error}<p class="bad" role="alert">{error}</p>{/if}
       {#if part === 'overview'}
         {#key team}<div class="head"><Hero {team} onticket={shows} /></div>{/key}
@@ -121,9 +124,11 @@
           {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
         {:else if !error}<p role="status">Loading…</p>{/if}
       {:else if part === 'board'}
-        {#if first?.repo_url}<WidgetKanban agent={first} {sessions} {team} titled={false} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
+        {#if first?.repo_url}<Board repo={first.repo_url} project={team} title="" onopen={(card) => openTicket({ project: team, number: card.number }, card.title)} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
       {:else if part === 'charts'}
         <Charts {team} agents={data?.agents ?? []} />
+      {:else if part === 'library'}
+        {#key team}<Library {team} />{/key}
       {:else if part === 'room'}
         {#key team}<TeamTranscript {team} known={teams} {sessions} />{/key}
       {:else}

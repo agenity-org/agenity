@@ -9,10 +9,10 @@
   import { momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { seen } from '../../lib/moment.svelte.js';
   import { want, wanted } from '../../lib/work.svelte.js';
-  import w from '../../words/state.js';
-  import './look.css';
+  import { w as words } from '../../words/index.js';
 
   let { team } = $props();
+  const w = words.state;
   const MOST = 60; // cards of a column. More nobody reads, and each costs time while the point moves
 
   $effect(() => follow(team));
@@ -32,17 +32,17 @@
 </script>
 
 <section class="then" aria-label={w.boardThen(seen())} data-testid="past-board">
-  {#if !team}<p class="alone">{w.noPast}</p>{:else if !course}<p class="alone" role="status">{courseOf(team)?.failed || w.looking}</p>{/if}
+  {#if !team}<p class="alone">{w.noPast}</p>{:else if !course}<p class="alone" role="status">{courseOf(team)?.failed || words.parts.loading(w.what)}</p>{/if}
   <div class="board" class:hides={!course} bind:this={board}>
     {#each columns as c (c.name)}
       <section class="col" aria-label={c.name}>
-        <h3>{c.name} <span class="many">{w.number(c.cards.length)}</span></h3>
+        <h3>{c.name} <span class="many">{w.number(c.cards.reduce((sum, t) => sum + t.points, 0))}</span></h3>
         <div class="cards">
           {#each shown(c.cards) as t (t.number)}
             <article class="card" class:meant={t.number === meant} data-ticket={t.number}>
               <h4>{t.title || `Ticket ${t.number}`}</h4>
-              <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'built'}<span class="strong">{w.notProven}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
-              {#if t.place !== 'ready' && t.place !== 'parked'}<p>{w.since(t.name ? (t.model ? `${t.name}, ${t.model}` : t.name) : '', seen() - sinceWhen(course, t, place))}</p>{/if}
+              <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'review'}<span class="strong">{w.handedIn}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
+              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? (t.model ? `${t.name}, ${t.model}` : t.name) : '', seen() - sinceWhen(course, t, place))}</p>{/if}
             </article>
           {:else}<p class="none">{w.nothingHere}</p>{/each}
           {#if c.cards.length > MOST}<p class="none">{w.others(c.cards.length - shown(c.cards).length)}</p>{/if}
@@ -56,12 +56,12 @@
   .then { height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
   .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 10px; height: 100%; padding: 14px 18px; overflow-x: auto; }
   .col { display: flex; flex-direction: column; min-height: 0; padding: 12px; background: var(--tint); }
-  h3 { display: flex; justify-content: space-between; margin: 0; font-size: 1.0625rem; font-weight: var(--w-head); }
+  h3 { display: flex; justify-content: space-between; }
   .many { font-variant-numeric: tabular-nums; }
   .cards { min-height: 0; overflow-y: auto; }
   .card { margin: 9px 1px 1px; padding: 10px 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); content-visibility: auto; contain-intrinsic-size: auto 84px; }
   .card.meant { box-shadow: 0 0 0 3px var(--ink); }
-  h4 { margin: 0; font-size: 1rem; font-weight: var(--w-strong); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  h4 { font-size: var(--text); font-weight: var(--w-strong); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   p { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 3px 0 0; font-size: var(--small); color: var(--soft); }
   .strong { color: var(--ink); font-weight: var(--w-strong); }
   .none { margin-top: 12px; }
