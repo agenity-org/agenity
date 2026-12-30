@@ -83,7 +83,8 @@ type Item struct {
 	From   string `json:"from"` // its name when it wrote this
 	Text   string `json:"text"`
 	Ticket int    `json:"ticket,omitempty"`
-	Repo   string `json:"repo,omitempty"` // of that ticket, and where something to look at can be kept
+	Repo   string `json:"repo,omitempty"`  // of that ticket, and where something to look at can be kept
+	Proof  bool   `json:"proof,omitempty"` // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
 
 	// Of a question: why nobody else can answer it, what there is to choose from, and what the
 	// agents do until the answer is there.
@@ -182,7 +183,7 @@ func (l *List) Ask(q Item) (Item, Was) {
 			l.kept.Items[i].Times++
 			l.saveLocked()
 			return l.kept.Items[i], Same
-		case o.How == Answered && q.At.Sub(o.Ended) < stillKnown:
+		case o.How == Answered && !q.Proof && q.At.Sub(o.Ended) < stillKnown: // what was repaired is looked at again
 			return o, Known
 		case o.How == InTheChat && q.At.Sub(o.Ended) < stillKnown:
 			// What the person wrote was no answer to it. So it has waited all the time.

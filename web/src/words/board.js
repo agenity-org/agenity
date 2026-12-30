@@ -18,6 +18,7 @@ const TYPES = {
 };
 const type = (t) => TYPES[t || 'story'] ?? t;
 const COLUMNS = { wishes: 'Wishes', ready: 'Ready', work: 'In work', built: 'Waits for proof', proven: 'Proven', parked: 'Set aside' };
+const STEPS = { wishes: 'Wish', ready: 'Ready', work: 'In work', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' };
 const named = (title, number) => (title ? `“${title}”` : `Ticket ${number}`);
 
 export default {
@@ -29,11 +30,13 @@ export default {
   board: 'Board',
   about: 'All types of work count. Points burn only when somebody else has proven it in use.',
   column: (id) => COLUMNS[id],
-  sums: (p, t) => `${points(p)} in ${many(t, 'ticket')}`,
+  sum: state.sum,
+  sums: (p, t, unsized) => `${points(p)} in ${many(t, 'ticket')}${unsized ? `, ${say(unsized)} of them without a size` : ''}`,
   empty: 'Empty',
   drop: 'Put it here',
   setAside: 'Set it aside: it does not count until somebody takes it up',
   waitsForYou: 'Waits for you',
+  waitsFor: (name) => `Waits for ${name}`,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
   handedIn: 'Handed in',
@@ -68,8 +71,8 @@ export default {
   },
 
   // The sheet
-  kicker: (n, t, size, guessed) => `Ticket ${n}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}`,
-  ticket: (n) => `Ticket ${n}`,
+  kicker: (n, project, t, size, guessed) => `Ticket ${n} of ${project}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}`,
+  ticket: (n, project) => (project ? `Ticket ${n} of ${project}` : `Ticket ${n}`),
   theTicket: 'the ticket',
   sheetFailed: 'The ticket could not be shown',
   sheetOld: (at) => `Agenity does not answer now. This is the ticket from ${when(at)}.`,
@@ -89,18 +92,23 @@ export default {
   whatNot: 'What did you see?',
   whatNotWhy: 'Whoever repairs it reads this.',
   sendNot: 'Send it back',
+  openIt: 'Open the ticket',
   cancel: 'Cancel',
 
   way: 'Way',
-  step: (s) => ({ wishes: 'Wish', ready: 'Ready', work: 'In work', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' })[s],
-  wayHeard: (seen, now) => `${seen.length ? `Done: ${seen.join(', ')}.` : ''}${now ? ` Now: ${now}.` : ''}`,
-  /** Where it is, in one or two sentences. `last` is the last proof that passed, `who` has it now. */
-  stands: (card, last, who) => {
+  step: (s) => STEPS[s],
+  /** Where it is, over all of its steps. */
+  isAt: (s) => ({ proven: 'Waits for proof' })[s] ?? STEPS[s],
+  then: (s) => `then ${STEPS[s]}`,
+  wayHeard: (seen, now, next) => [seen.length ? `Done: ${seen.join(', ')}.` : '', now ? `Now: ${now}.` : '', next ? `Next: ${next}.` : ''].filter(Boolean).join(' '),
+  /** Where it is, in one or two sentences. `last` is the last proof that passed, `who` has it now, `reads` says that this
+   *  project has second readers. */
+  stands: (card, last, who, reads) => {
     const back = card.back === 1 ? ' It came back once.' : card.back > 1 ? ` It came back ${say(card.back)} times.` : '';
     switch (card.column) {
       case 'wishes': return `It is a wish: it is ready when it says ${list([...(card.named ? [] : ['when it is proven']), ...(card.guessed ? ['how big it is'] : [])]) || 'more'}.${back}`;
       case 'ready': return `It is ready, and nobody has begun.${back}`;
-      case 'work': return `${card.handed ? `${who || 'Whoever built it'} has handed it in, and somebody else reads it.` : `${who || 'Somebody'} works on it.`}${back}`;
+      case 'work': return `${card.handed ? `${who || 'Whoever built it'} has handed it in${reads ? ', and somebody else reads it' : ''}.` : `${who || 'Somebody'} works on it.`}${back}`;
       case 'built': return `It is in. Nobody who did not build it has seen it work yet, so its points do not count.${back}`;
       case 'parked': return `It is set aside. It counts again when somebody takes it up.${back}`;
       default: return `${last ? `Proven on ${last}` : 'Proven'}${back ? `.${back} It was repaired.` : '.'}`;

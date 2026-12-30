@@ -45,11 +45,11 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
-	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/phones"
@@ -255,6 +255,7 @@ type Server struct {
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
 	courses     *transcriptBroadcaster // by the address of the repository, see course.go
+	moved       chan struct{}          // something is new in a project, see KeepsForYou
 	talks       talksAloud             // see speechBegins
 	read        readMarks              // of the first person, see chats.go
 	readMu      sync.Mutex             // for readOf
@@ -275,6 +276,7 @@ func New(rt *runtime.Runtime) *Server {
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
+		moved:       make(chan struct{}, 1),
 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,

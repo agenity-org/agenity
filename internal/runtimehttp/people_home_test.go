@@ -13,7 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -77,7 +80,7 @@ func (h *twoPeople) numberOf(token string) string {
 func (h *twoPeople) finds(token string, words ...string) (where []string) {
 	h.t.Helper()
 	all := []string{"/api/v1/home", "/api/v1/home?project=shop", "/api/v1/home?at=" + url.QueryEscape(time.Now().UTC().Format(time.RFC3339)), "/api/v1/for-you", "/api/v1/kept", "/api/v1/chats", "/api/v1/chats/ann/messages",
-		"/api/v1/chats/dora/messages", "/api/v1/chats/cat/messages", "/api/v1/chats/" + runtime.Itself + "/messages", "/api/v1/teams/shop/messages", "/api/v1/teams/bakery/messages", "/api/v1/transcript?teams=all", "/api/v1/inbox", "/api/v1/events?limit=500",
+		"/api/v1/chats/dora/messages", "/api/v1/chats/cat/messages", "/api/v1/chats/" + runtime.Itself + "/messages", "/api/v1/teams/shop/messages", "/api/v1/teams/bakery/messages", "/api/v1/transcript?teams=all", "/api/v1/teams/shop/course", "/api/v1/inbox", "/api/v1/events?limit=500",
 		"/api/v1/tasks", "/api/v1/tasks?to=ann", "/api/v1/tasks?to=" + runtime.Itself}
 	var tasks struct{ Tasks []struct{ ID string } }
 	answer(h.t, h.person, token, "GET", "/api/v1/tasks", "", 200, &tasks)
@@ -194,6 +197,149 @@ func TestAQuestionBelongsToOnePerson(t *testing.T) {
 			same(t, "for Grace, from her own project", waits(h.grace()), hers, cats)
 			h.nobodyElse("Ada", h.ada(), "sweet")
 		})
+	}
+}
+
+// Whether a ticket works is asked of one person as everything else. The others can say it too, on the Board, for the ticket
+// belongs to all of them: then the question is over, nobody has it that its person has answered, and whoever asked hears it.
+func TestWhetherATicketWorksIsAskedOfOnePerson(t *testing.T) {
+	h := theTwo(t, "link")
+	h.can.Store(true)
+	git, _ := h.sells()
+	git.Clock = time.Now
+	made := 3
+	reads := func() {
+		t.Helper()
+		h.works("the log", h.person.Scribe.Read(t.Context(), git.Repo()))
+	}
+	const why = "Look at the moonbeam in your shop."
+	asks := func(title string) (number int, id string) {
+		t.Helper()
+		made++
+		git.Add(boardtest.Issue{Title: title, Text: "Proven when: it is there", Labels: []string{"status/completed", "points/3"}})
+		h.works("the ticket", h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: made}))
+		reads()
+		_, err := h.person.Scribe.AsksForProof(t.Context(), git.Repo(), made, ledger.By{Agent: "ann"}, ledger.By{Person: true}, ledger.By{Agent: "bob"}, why, strings.TrimSpace)
+		h.works("to ask for its proof", err)
+		q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, %s: does it work?", made, title), Why: why, Choices: []string{board.Works, board.WorksNot}, Ticket: made, Repo: git.Repo(), Proof: true})
+		return made, q.ID
+	}
+	// What the Board and the sheet of a ticket say to somebody: whom it waits for, and "" for "you".
+	waitsFor := func(token string, number int) string {
+		t.Helper()
+		var table board.Table
+		var sheet board.Sheet
+		answer(t, h.person, token, "GET", "/api/v1/kanban?repo="+url.QueryEscape(git.Repo()), "", 200, &table)
+		answer(t, h.person, token, "GET", fmt.Sprint("/api/v1/teams/shop/tickets/", number), "", 200, &sheet)
+		for _, c := range table.Cards {
+			if c.Number == number && (c.Asked != ledger.Person || c.WaitsFor != sheet.Card.WaitsFor) {
+				t.Errorf("the Board says that #%d waits for %q %q, and its sheet %q", number, c.Asked, c.WaitsFor, sheet.Card.WaitsFor)
+			}
+		}
+		return sheet.Card.WaitsFor
+	}
+	column := func(number int) string {
+		t.Helper()
+		reads()
+		table, err := h.person.Scribe.Table(t.Context(), git.Repo(), true)
+		h.works("the Board", err)
+		for _, c := range table.Cards {
+			if c.Number == number {
+				return c.Column
+			}
+		}
+		return "nowhere"
+	}
+	puts := func(number int, to, said string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"repo": git.Repo(), "number": number, "to": to, "said": said})
+		answer(t, h.person, h.grace(), "POST", "/api/v1/kanban/move", string(body), 200, nil)
+	}
+	heard := func(who, words string) (times int) {
+		for _, row := range h.talk("shop") {
+			if strings.Contains(row, words) && strings.Contains(row, "delivered "+who) {
+				times++
+			}
+		}
+		return times
+	}
+	over := func(when, id string) {
+		t.Helper()
+		if a, g := h.numberOf(h.ada()), h.numberOf(h.grace()); a != "0 0" || g != "0 0" {
+			t.Errorf("%s the red number is %q for Ada and %q for Grace", when, a, g)
+		}
+		if is, _ := h.rt.ForYou().One(id); is.How != foryou.Closed || is.Said != fmt.Sprintf("Ticket #%d does not wait for its proof any more.", is.Ticket) {
+			t.Errorf("%s the question to Ada ends as %q: %q", when, is.How, is.Said)
+		}
+		for _, line := range h.sees(h.ada(), "ann") {
+			if strings.HasPrefix(line, "I: It ") {
+				t.Errorf("%s Ada has said %q", when, line)
+			}
+		}
+		h.nobodyElse("Grace", h.grace(), "moonbeam")
+	}
+
+	n, id := asks("Seats")
+	if a, g := h.numberOf(h.ada()), h.numberOf(h.grace()); a != "1 0" || g != "0 0" {
+		t.Errorf("the red number is %q for Ada and %q for Grace", a, g)
+	}
+	h.nobodyElse("Grace", h.grace(), "moonbeam")
+	if a, g := waitsFor(h.ada(), n), waitsFor(h.grace(), n); a != "" || g != "Ada" {
+		t.Errorf("on the Board it waits for %q as Ada reads it, and for %q as Grace does", a, g)
+	}
+
+	// Grace says it to ann, answers it by its name, and speaks with Agenity about it. It is not hers.
+	h.writes(h.grace(), "ann", "It works.")
+	answer(t, h.person, h.grace(), "POST", "/api/v1/chats/ann/messages", `{"body":"It works","answers":["`+id+`"]}`, 201, nil)
+	answer(t, h.person, h.grace(), "POST", "/api/v1/for-you/"+id+"/answer", `{"text":"It works"}`, 404, nil)
+	h.tells(h.grace(), "Tell ann that it works.")
+	h.above.Answers("ann", &[]string{id}, "It works")
+	h.above.Answers("ann", nil, "It works")
+	h.ends("Done.")
+	if is, _ := h.rt.ForYou().One(id); !is.Open() || column(n) != ledger.Unproven {
+		t.Errorf("Grace has answered for Ada: %+v, and the ticket is %s", is, column(n))
+	}
+
+	// On the Board she can say it. ann hears that it works, and nobody says that Ada has answered.
+	puts(n, ledger.Proven, "")
+	if got := column(n); got != ledger.Proven {
+		t.Errorf("Grace has seen it work, and it is %s", got)
+	}
+	over("when Grace has seen it work", id)
+	if got := heard("ann", fmt.Sprintf("Ticket #%d “Seats” works.", n)); got != 1 {
+		t.Errorf("ann hears %d times that it works: %q", got, h.talk("shop"))
+	}
+
+	// It does not work: whoever builds it hears what she saw, and whoever asked too.
+	n, id = asks("Lamps")
+	puts(n, ledger.InWork, "They are too dark.")
+	over("when Grace has seen that it does not work", id)
+	for _, who := range []string{"ann", "bob"} {
+		if got := heard(who, fmt.Sprintf("Ticket #%d “Lamps” does not work yet: They are too dark.", n)); got != 1 {
+			t.Errorf("%s hears it %d times: %q", who, got, h.talk("shop"))
+		}
+	}
+
+	// Both were asked. The answer of Grace is hers, and that of Ada is not needed any more.
+	n, id = asks("Doors")
+	_, info := h.rt.Get("ann")
+	by := runtime.Caller{ID: info.AgentID, Name: "ann"}
+	h.rt.HeardPerson(by)
+	h.rt.AnswersTo(by, "the message of Grace", h.graceID)
+	q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, Doors: does it work?", n), Choices: []string{board.Works, board.WorksNot}, Ticket: n, Repo: git.Repo(), Proof: true})
+	if a, g := h.numberOf(h.ada()), h.numberOf(h.grace()); a != "1 0" || g != "1 0" {
+		t.Errorf("both were asked, and the red number is %q for Ada and %q for Grace", a, g)
+	}
+	if a, g := waitsFor(h.ada(), n), waitsFor(h.grace(), n); a != "" || g != "" {
+		t.Errorf("both were asked, and it waits for %q as Ada reads it, and for %q as Grace does", a, g)
+	}
+	answer(t, h.person, h.grace(), "POST", "/api/v1/for-you/"+q.ID+"/answer", `{"text":"It works"}`, 201, nil)
+	if is, _ := h.rt.ForYou().One(q.ID); is.How != foryou.Answered || column(n) != ledger.Proven {
+		t.Errorf("the answer of Grace: %+v, and the ticket is %s", is, column(n))
+	}
+	over("when Grace has answered hers", id)
+	if got := heard("ann", fmt.Sprintf("Ticket #%d “Doors” works.", n)); got != 0 {
+		t.Errorf("ann has the answer of Grace, and hears it %d times more", got)
 	}
 }
 

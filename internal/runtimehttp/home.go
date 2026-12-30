@@ -501,7 +501,7 @@ func howItStands(p aProject, forYou int, forOthers []string, now time.Time) stri
 	case p.counted.Scope > 0 && p.counted.Left == 0:
 		return far + "."
 	}
-	if still := now.Sub(p.last); !p.last.IsZero() && still >= 10*time.Minute {
+	if still := now.Sub(p.last); !p.last.IsZero() && still >= aRest {
 		return fmt.Sprintf("%s, and nobody has been at work for %s.", far, howLong(still))
 	}
 	return far + ", and nobody is at work now."

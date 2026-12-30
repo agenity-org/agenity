@@ -6,6 +6,7 @@ import { go, more, openSettings, settings, show } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent, sheet } from './start';
+import { ticket } from './tickets';
 
 const person = (id: string, name: string, more: object = {}) => ({ id, name, shown: name, first: false, me: false, out: false, seen: new Date().toISOString(), ...more });
 const list = (page: Page, name = 'Who is here') => page.getByRole('list', { name }).getByRole('listitem');
@@ -300,6 +301,31 @@ test.describe('what each of them sees', () => {
     await expect(page.getByTestId('message')).toHaveCount(1);
     await show(page, 'Team room');
     await expect(page.getByTestId('team-transcript').getByTestId('shift-line')).toHaveText('A question to Grace. Nobody else reads it.');
+  });
+
+  test('a ticket that waits for somebody else says for whom, and is not red', async ({ page }) => {
+    const repo = 'https://github.com/example/shop', by = { agent: 'lead', id: 'lead-1' };
+    api.sessions = [agent('lead', { team: 'shop', repo_url: repo })];
+    const words = 'Look at the yellow of the first page.';
+    api.board = { server: 'GitHub', cards: [ticket(1, 'Seats', 'built', { asked: 'person' }), ticket(2, 'Lamps', 'built', { asked: 'person', waits_for: 'Grace' })] };
+    for (const n of [1, 2]) api.sheets[n] = { asked: { to: 'person', by, at: at(5), words } };
+    await page.goto(api.url + '/app/#/board');
+    const card = (n: number) => page.locator(`[data-ticket="${n}"]`);
+    const red = (n: number) => card(n).evaluate((e) => /rgb\(2\d\d, \d\d?, \d\d?\)/.test(getComputedStyle(e).boxShadow));
+    await expect(card(1)).toContainText('Waits for you');
+    await expect(card(2)).toContainText('Waits for Grace');
+    expect([await red(1), await red(2)]).toEqual([true, false]);
+
+    await card(2).click();
+    const it = page.getByRole('dialog', { name: 'Lamps' });
+    await expect(it).toContainText('Grace is asked to look whether it works, by lead.');
+    await expect(it).toContainText(words); // it stands in the ticket, where everybody reads it
+    await expect(it).not.toContainText('Waits for you');
+    await expect(it.getByRole('button', { name: 'It works', exact: true })).toBeVisible(); // whoever has seen it may say so
+    await expect.poll(() => paleTexts(page, '[data-testid="ticket"]')).toEqual([]); // it comes in from the side
+    await page.keyboard.press('Escape');
+    await card(1).click();
+    await expect(page.getByRole('dialog', { name: 'Seats' })).toContainText('Waits for you');
   });
 
   test('another browser has come in as me', async ({ page }) => {

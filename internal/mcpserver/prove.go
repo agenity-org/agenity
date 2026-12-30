@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -17,7 +18,7 @@ import (
 
 func proveTool() map[string]any {
 	text := map[string]any{"type": "string"}
-	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test or the watch that holds it from now on). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
+	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test or the watch that holds it from now on). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look; it stands in the ticket too, where others read it). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
 		"type": "object", "required": []string{"number"},
 		"properties": map[string]any{
 			"number": map[string]any{"type": "integer"}, "passed": map[string]any{"type": "boolean"},
@@ -100,6 +101,7 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		if holder.Agent != "" {
 			s.rt.HandedIn(holder.Agent, a.Number, true)
 		}
+		s.rt.TicketClosed(runtime.RepoAddress(repo), a.Number)
 		s.changed(w, "ticket_changed", "proven: ticket #%d in %s", a.Number, repo)
 		return answer, nil
 	}
@@ -125,6 +127,12 @@ func (s *Server) tells(w who, to, text string) *rpcErr {
 
 func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, repo string, number int, by, why string, holder ledger.By, sign func(string) string) (any, *rpcErr) {
 	to := ledger.By{Person: runtime.IsPerson(by)}
+	if to.Person && !w.agent {
+		return nil, &rpcErr{Code: -32602, Message: "You are the person: say whether it works with passed. Nobody was asked."}
+	}
+	if lead := s.rt.LeadFor(w.Name); to.Person && lead != "" { // docs/adr/0031
+		return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("A helper does not ask the person, its lead does. Tell %s what only the person can see in ticket #%d, with agenity.send_to_session. Nobody was asked.", lead, number)}
+	}
 	if !to.Person {
 		it, is := s.rt.Standing(by)
 		if !is || it.Off || s.rt.TicketRepo(it) != repo {
@@ -136,17 +144,20 @@ func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, r
 	if err != nil {
 		return nil, s.whoCan(err, me, repo)
 	}
-	text := fmt.Sprintf("[question] Ticket #%d “%s” is built. Only you can see whether it works: %s", number, issue.Title, strings.TrimSpace(why))
-	if !to.Person {
-		rule := ledger.RuleOf(issue.Type)
-		text = fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false), seen (what you did and what you saw) and picture, link or output. When it does not work, say so: that is worth as much.",
-			number, issue.Title, issue.Proven, rule.Says, number)
-		if rule.Holds {
-			text += " Name in check the test or the watch that holds it from now on."
-		}
-		if why = strings.TrimSpace(why); why != "" {
-			text += "\n" + why
-		}
+	why = strings.TrimSpace(why)
+	if to.Person {
+		s.rt.AsksPerson(w.Name, foryou.Item{Text: fmt.Sprintf("Ticket %d, %s: does it work?", number, issue.Title), Why: why, Choices: []string{board.Works, board.WorksNot}, Ticket: number, Repo: runtime.RepoAddress(repo), Proof: true})
+		s.changed(w, "ticket_changed", "the person is asked to look: ticket #%d in %s", number, repo)
+		return map[string]any{"number": number, "url": issue.URL, "did": "it waits for the person under what waits for them, with what you wrote. Their answer is the proof, and you get it as a message. Go on with what needs no answer"}, nil
+	}
+	rule := ledger.RuleOf(issue.Type)
+	text := fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false), seen (what you did and what you saw) and picture, link or output. When it does not work, say so: that is worth as much.",
+		number, issue.Title, issue.Proven, rule.Says, number)
+	if rule.Holds {
+		text += " Name in check the test or the watch that holds it from now on."
+	}
+	if why != "" {
+		text += "\n" + why
 	}
 	if no := s.tells(w, by, text); no != nil {
 		return nil, no

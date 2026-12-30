@@ -24,6 +24,7 @@ type Card struct {
 	Named     bool      `json:"named,omitempty"`   // its text says when it is proven
 	Handed    bool      `json:"handed,omitempty"`  // whoever built it says that it is done
 	Asked     string    `json:"asked,omitempty"`   // who is to look whether it works, see ledger.Ticket
+	WaitsFor  string    `json:"waits_for,omitempty"` // of several people whom it waits for, when that is not who reads this. The log knows no names
 	Back      int       `json:"back,omitempty"`    // how often it came back
 	Closed    bool      `json:"closed,omitempty"`
 	Free      bool      `json:"free,omitempty"`
@@ -105,7 +106,7 @@ func fewer(cards []Card) (some []Card, left int) {
 func (i Issue) card(is ledger.Ticket, agent string) Card {
 	size, guessed := is.Size()
 	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named,
-		Handed: is.Handed, Asked: is.Asked, Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
+		Handed: is.Handed, Asked: is.Looks(), Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
 		Assignees: i.Assignees, Comments: i.Comments, Created: i.Created, Updated: i.Updated, Agent: agent}
 	for _, l := range i.Labels {
 		if columnOf([]Label{l}) == Columns[0].ID && typeOf(l.Name) == "" && !saysPoints.MatchString(l.Name) && !strings.EqualFold(l.Name, Free) {

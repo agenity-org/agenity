@@ -320,7 +320,6 @@ func TestTheListShowsAMessageWithoutTheSignsOfMarkdown(t *testing.T) {
 // The phones with a closed app hear of what an agent writes to the person, unless the person reads
 // it on the page at once.
 func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
-	reads = 300 * time.Millisecond
 	h := newTalkers(t)
 	h.asked("ann", "one", "tech-lead")
 	hub := rooms.NewHub()
