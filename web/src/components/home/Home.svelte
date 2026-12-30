@@ -9,8 +9,9 @@
   Props:
     home              what GET /api/v1/home has said, null while there is nothing yet
     trouble           why there is nothing new, "" when there is
-    hero(home)        a snippet in place of the sentence at the top: with the burn-down of the project
-    state(home)       a snippet with the state of the project in six questions
+    hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
+                      its burn-down
+    state(name)       a snippet with the state of the project in six questions
     onproject(name)   another project, null for all of them
     onwork(name)      to see what an agent does
     onchat(name)      to talk with an agent, "" for Agenity itself
@@ -38,6 +39,9 @@
   const ALL = '/'; // no project has this name
   let top = $state();
   const past = $derived(!!home?.past);
+  const headed = $derived(!!hero && !!home && !home.all); // somebody else says how it stands
+  // Only the name goes there: a new answer with the same name is nothing new for a chart with 50,000 moments.
+  const name = $derived(home?.name ?? '');
   const now = $derived(past ? Date.parse(home.now) : undefined);
   const when = (at) => whenWas(at, now);
 
@@ -78,7 +82,7 @@
 
 <div class="home" bind:this={top} data-testid="home">
   <header data-on="sun">
-    <div class="in">
+    <div class="in" class:headed>
       {#if home?.names?.length > 1}
         <h1 class="heard">{home.all ? t.all : home.name || t.noProject}</h1>
         <select aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
@@ -86,17 +90,15 @@
           {#each home.names as name (name)}<option value={name}>{name || t.noProject}</option>{/each}
         </select>
       {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject}</h1>{/if}
-      {#if home}
-        {#if hero && !home.all}{@render hero(home)}
-        {:else}
-          {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
-          {#if !home.all || home.projects.length}<p class="says" data-testid="home-says">{home.says}</p>{/if}
-          {#if home.of > 0 && !home.all}<div class="far"><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
-        {/if}
+      {#if home && !headed}
+        {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
+        {#if !home.all || home.projects.length}<p class="says" data-testid="home-says">{home.says}</p>{/if}
+        {#if home.of > 0 && !home.all}<div class="far"><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
         {#if home.tickets === 'old'}<p data-testid="home-old">{home.tickets_read ? t.oldTickets(when(home.tickets_read)) : t.noServer}</p>{/if}
       {/if}
     </div>
   </header>
+  {#if headed}{@render hero(name)}{/if}
 
   <div class="in">
     {#if home}
@@ -158,7 +160,7 @@
         </div>
 
         <div class="right">
-          {#if charts && !home.all}<div class="charts">{@render charts(home)}</div>{/if}
+          {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
           <section class="news" aria-labelledby="home-news">
             <h2 id="home-news">{past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}</h2>
             <Rows>
@@ -198,6 +200,7 @@
   .far { max-width: 46rem; margin-top: var(--s2); }
   header p + p { margin-top: var(--s1); }
   header .in { padding-block: var(--s2) var(--s4); }
+  header .headed { padding-bottom: 0; }
   h2 { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
   .n { font-size: var(--name); font-weight: var(--w-text); color: var(--soft); }
   .soft { font-size: var(--small); color: var(--soft); }
