@@ -6,13 +6,16 @@ export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/$
 /** What is sent with a message: the words, and how many minutes this clock is ahead of UTC. */
 export const asMessage = (body) => JSON.stringify({ body, zone: -new Date().getTimezoneOffset() });
 
-let all = $state.raw(null), git = $state('');
+let all = $state.raw(null), git = $state(''), talks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */
 export const chats = () => all;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
 export const gitHere = () => git;
+
+/** When the person began the last conversation aloud, on whatever device: a number that the daemon gives. */
+export const talksSince = () => talks;
 
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
@@ -51,7 +54,7 @@ export async function loadChats() {
       last = Date.now();
       const r = await fetch(API).catch(() => null);
       const got = r?.ok ? await r.json().catch(() => null) : null;
-      if (got?.chats) { all = got.chats; git = got.git || ''; }
+      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; }
       for (const call of heard) call();
     } while (again);
   } finally { asks = false; }

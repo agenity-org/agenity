@@ -125,6 +125,38 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
   });
 }
 
+test("who begins a conversation on another device ends this one, and it can come back", async ({ page }, info) => {
+  await nobodySpeaks(page);
+  await opens(page, undefined, "Agenity");
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect.poll(() => api.talks, "the others hear of it").toBe(1);
+  api.news();
+  await hears(page, "How far is my shop");
+  await expect.poll(() => sent).toEqual(["Agenity: How far is my shop"]);
+  comes(from("Agenity", "It is half done."));
+  await expect.poll(() => read(page), "its own number ends nothing").toEqual(["It is half done."]);
+
+  // In the middle of an answer the person goes on at their phone.
+  api.talks++;
+  api.news();
+  await expect(wave(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(note(page)).toContainText("You speak on another device now, so this one is quiet.");
+  await page.screenshot({ path: info.outputPath("elsewhere.png") });
+  expect(await listening(page), "nobody listens here").toBe(0);
+  comes(from("Agenity", "And this is for the phone."));
+  await page.waitForTimeout(600);
+  expect(await read(page)).toHaveLength(1);
+  expect(sent).toHaveLength(1);
+
+  await wave(page).click();
+  await expect(note(page)).toHaveCount(0);
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect.poll(() => api.talks).toBe(3);
+  await page.waitForTimeout(400);
+  await expect(wave(page), "it stays").toHaveAttribute("aria-pressed", "true");
+});
+
 for (const theme of ["light", "dark"]) {
   test(`what a person says grows in the chat and becomes the message at the same place, ${theme}`, async ({ page }, info) => {
     await nobodySpeaks(page);

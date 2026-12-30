@@ -237,6 +237,7 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
+	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
 	steps       func() map[string]bool // for a test: who is in the middle of a step
@@ -339,6 +340,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
+	mux.HandleFunc("POST /api/v1/speech/begin", s.speechBegins)
 	mux.HandleFunc("GET /api/v1/speech/files/{sum}", s.speechFile)
 	mux.HandleFunc("GET /api/v1/voice", s.voiceNow)
 	mux.HandleFunc("PUT /api/v1/voice", s.voiceChoose)

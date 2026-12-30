@@ -108,6 +108,7 @@ setup or in the settings (`web/src/components/setup/SetupVoice.svelte`, `GET` an
 each other if they want. Until then it is a source of the register that has `speech`, and without one the browser. Such a source is not for
 agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to `POST /api/v1/speech/listen`;
 in a live conversation it sends what there is after 0.8 seconds of silence, all of it again when the person goes on, and hands the text on after two;
+`POST /api/v1/speech/begin` notes that a conversation aloud begins on some device, and the pages where another one goes on end that.
 `POST /api/v1/speech/say` gives the sound of a text while it is made, and the page plays a WAV of one channel while it arrives
 (`web/src/lib/arriving.js`). An mp3, and each voice at another speed than its own, is heard when a piece of it is all there.
 The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps

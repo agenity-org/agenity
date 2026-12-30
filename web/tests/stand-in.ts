@@ -44,6 +44,7 @@ export async function standIn() {
     accountInUse: '', // why the daemon does not remove a Claude account
     messages: [] as any[], // of the team, in the Team room, and with one agent in the Chat
     seen: {} as Record<string, string>, // until when the person has read, by agent
+    talks: 0, // the number of the last conversation aloud, on whatever device
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
     voices: [] as any[], // bodies of the calls that choose a voice
     voiceWaits: '', // why the chosen one cannot begin yet
@@ -212,6 +213,7 @@ export async function standIn() {
       return json(agent(body.name), 201);
     }
     if (path === '/api/v1/speech/say' && s.says) return s.says(body.text, res);
+    if (path === '/api/v1/speech/begin') return json({ since: ++s.talks });
     if (path === '/api/v1/speech') return json({ listen: s.voice.listen, speak: s.voice.speak });
     if (path === '/api/v1/voice/connect') {
       const place = s.voice.voices.find((v: any) => v.id === body.voice).at.find((p: any) => p.place === body.place);
@@ -333,7 +335,7 @@ export async function standIn() {
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/chats') {
-      return json({ chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
+      return json({ talks: s.talks, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
         return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });

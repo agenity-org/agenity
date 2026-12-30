@@ -77,7 +77,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	if s.keepsChats(w) {
 		// git: a link to the built-in Git server leads a person nowhere, so the page opens the same thing itself.
-		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit()})
+		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit(), "talks": s.talksSince.Load()})
 	}
 }
 

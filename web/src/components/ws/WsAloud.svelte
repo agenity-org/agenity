@@ -10,16 +10,17 @@
   happens to the microphone afterwards, and the end of the conversation finishes it too. Who presses Mute in
   the middle of one reads it, and can send it. What was not sent the person reads, also when that conversation
   is over: see misses. What they say stands in the chat from its first word on: see bubble. And a browser never listens while something is heard: see settle().
+  There is one conversation at a time: who begins it on another device ends this one, see givesWay().
 
   It has no place of its own on the page. The message box of the Chat has the buttons (TalkButtons), says in
   few words what happens (aloud.says), and above it stands what a person has to know (aloud.lines). Where no
   message box is, the two buttons stand alone at the lower right.
 -->
 <script>
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews } from "../../lib/chats.svelte.js";
+  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import TalkButtons from "./TalkButtons.svelte";
@@ -48,6 +49,8 @@
   let sent = Promise.resolve(); // what is said goes out in its order: this ends when all before it is written down
   let lost = $state.raw([]); // what nobody could write down, see misses(): { to, why }
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
+  let began = $state(Infinity), begins = 0; // when this one began, by the number of the daemon
+  let elsewhere = $state(false); // it ended because it goes on at another device
   let run = 0; // counts the conversations: what comes late belongs to an old one
   let stopEar = null, stopNotices = null, voice = null, line = [], known = null, since = null, quietNews = () => {}, poll;
   let talks = false; // the person is in the middle of a sentence: nobody speaks into it
@@ -99,6 +102,7 @@
     return () => clearTimeout(t);
   });
   const lines = $derived([
+    ...(elsewhere ? [{ text: "You speak on another device now, so this one is quiet.", close: () => { elsewhere = false; } }] : []),
     ...(aloud.agent ? [
       trouble || note,
       rests && !reads && !trouble ? "Nobody has spoken for a minute, so your microphone is off." : "",
@@ -117,7 +121,8 @@
     stop();
     if (!ways) return;
     aloud.agent = agent; aloud.title = title; aloud.live = live; aloud.muted = goesOn && wasMuted;
-    trouble = note = ""; spoke = rests = false;
+    trouble = note = ""; spoke = rests = elsewhere = false;
+    if (!goesOn) tells();
     known = messages && new Set(messages.map((m) => m.id));
     // Without them the list of the chats says up to when they are old: an answer can come before they are read.
     since = after ?? null;
@@ -133,6 +138,18 @@
       note = ""; deaf(); attend();
     });
   }
+  /** The other devices of the person hear of it, and give way. */
+  async function tells() {
+    const mine = ++begins;
+    began = Infinity;
+    const r = await fetch("/api/v1/speech/begin", { method: "POST" }).catch(() => null);
+    const since = r?.ok ? (await r.json().catch(() => null))?.since : 0;
+    if (since && mine === begins) began = since;
+  }
+  /** Two devices in one room would both read each answer, and take the voice of the other one for the person. */
+  function givesWay() { deaf(); stop(); elsewhere = true; }
+  $effect(() => { if (aloud.agent && talksSince() > began) untrack(givesWay); });
+
   /** What the person has said by now is still sent. A new conversation does not wait for it. */
   function stop() {
     release();
