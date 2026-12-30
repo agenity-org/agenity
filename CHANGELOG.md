@@ -4,6 +4,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-30
+
 **What to do:** nothing for the program. On an Android phone put the new app over the old one; it stays connected.
 
 ### Added
