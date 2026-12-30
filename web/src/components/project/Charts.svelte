@@ -25,14 +25,14 @@
   const usd = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en')}`;
 
   const days = $derived(course ? daysAt(course, at) : []);
-  const marks = $derived(days.map((d, i) => ({ at: d.at, to: d.to, value: Math.max(0, d.proven - (days[i - 1]?.proven ?? 0)), says: w.provenOn(w.day(d.at)) })));
+  const marks = $derived(days.map((d, i) => { const value = d.proven - (days[i - 1]?.proven ?? 0); return { at: d.at, value, says: (value < 0 ? w.lostOn : w.provenOn)(w.day(d.at)) }; }));
 </script>
 
 {#if course?.many && place >= 0}
   <section aria-labelledby="speed-title">
     <h3 id="speed-title">{w.daily(unit)}</h3>
     <p class="says">{w.dailySays(linesAt(course, place).proven, days.length, unit)}</p>
-    <Chart kind="columns" label={w.dailyLabel(unit)} {marks} begin={marks[0].at} end={marks.at(-1).to} unit={`${unit}s`} />
+    <Chart label={w.dailyLabel(unit)} {marks} unit={`${unit}s`} />
   </section>
   {#if !at}
     <section aria-labelledby="cost-title">

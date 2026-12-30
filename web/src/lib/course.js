@@ -85,24 +85,44 @@ export function sinceWhen(course, ticket, i) {
 /**
  * A line with at most a few points for each pixel, for one that has 50,000: of each pixel the first,
  * the lowest, the highest and the last, so it looks the same as with all of them.
- * Gives [[x, value]] in order, x from 0 to `wide`; the value holds until the next x.
+ * `px` is the pixel of each moment. Gives [[x, value]] in order; the value holds until the next x.
  */
-export function thinned(course, list, x, wide) {
-  const out = [];
-  let n = 0, value = 0, px = -1, low = 0, high = 0, lowFirst = true, from = 0;
-  const flush = () => {
-    if (px < 0) return;
-    out.push([px, from]);
-    if (low < Math.min(from, value) || high > Math.max(from, value)) out.push(...(lowFirst ? [[px, low], [px, high]] : [[px, high], [px, low]]));
-    if (value !== out.at(-1)[1]) out.push([px, value]);
-  };
-  for (; n < course.many; n++) {
-    const at = Math.max(0, Math.min(wide, Math.round(x(course.at[n]))));
-    if (at !== px) { flush(); px = at; from = low = high = list[n]; lowFirst = true; }
-    value = list[n];
-    if (value < low) { low = value; lowFirst = false; }
-    if (value > high) { high = value; lowFirst = true; }
+export function thinned(px, list) {
+  const out = [], many = px.length;
+  for (let n = 0; n < many;) {
+    const at = px[n], from = list[n];
+    let value = from, low = from, high = from, lowFirst = true;
+    for (n++; n < many && px[n] === at; n++) {
+      value = list[n];
+      if (value < low) { low = value; lowFirst = false; }
+      if (value > high) { high = value; lowFirst = true; }
+    }
+    out.push([at, from]);
+    if (low < Math.min(from, value) || high > Math.max(from, value)) out.push(...(lowFirst ? [[at, low], [at, high]] : [[at, high], [at, low]]));
+    if (value !== out.at(-1)[1]) out.push([at, value]);
   }
-  flush();
   return out;
 }
+
+/**
+ * What a picture of the course from its first moment until a time needs: { most, left, scope, unproven, marks }.
+ * It goes through all moments, so it is made once and kept with the course: whoever comes back to the picture has
+ * it already, and the time that goes on makes a new one only when that would move something by a quarter of a pixel.
+ */
+export function drawing(course, end, wide) {
+  const begin = course.at[0], grain = Math.max(1, (end - begin) / wide / 4), step = 2 ** Math.floor(Math.log2(grain)), until = Math.ceil(end / step) * step;
+  const old = drawn.get(course);
+  if (old?.until === until && old.wide === wide) return old.is;
+  const px = new Uint16Array(course.many), scale = wide / Math.max(until - begin, 60_000), { left, scope, built } = course.lines;
+  for (let i = 0; i < px.length; i++) px[i] = Math.max(0, Math.min(wide, Math.round((course.at[i] - begin) * scale)));
+  const marks = []; // where something happened, as many as can be told apart
+  let most = 1;
+  for (let i = 0; i < px.length; i++) {
+    if (!marks.length || px[i] - marks.at(-1) >= 8) marks.push(px[i]);
+    if (scope[i] > most) most = scope[i];
+  }
+  const is = { most, marks, left: thinned(px, left), scope: thinned(px, scope), unproven: thinned(px, left.map((n, i) => n - built[i])) };
+  drawn.set(course, { until, wide, is });
+  return is;
+}
+const drawn = new WeakMap();

@@ -266,6 +266,7 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	switch {
 	case err == nil:
 		s.discovery.Forget(p.ID)
+		s.newProject(ctx, repo.CloneURL)
 		return &repo, http.StatusCreated, nil
 	case errors.Is(err, discovery.ErrNameTaken):
 		return nil, http.StatusConflict, errors.New(p.Name() + " has a project " + name + " already. Choose it in the list, or take another name.")
@@ -275,6 +276,13 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	}
 	status, words := gitHostWords(p.Kind, p.RepoURL, err)
 	return nil, status, errors.New(words)
+}
+
+// newProject is for a repository that was made just now.
+func (s *Server) newProject(ctx context.Context, address string) {
+	if s.NewProject != nil {
+		s.NewProject(ctx, address)
+	}
 }
 
 // mostModels is how many models of an address of one's own a lead can choose from. A longer

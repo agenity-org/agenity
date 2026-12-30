@@ -11,7 +11,7 @@
     side      what stands beside the slider
 -->
 <script>
-  import { linesAt, momentAt, thinned } from '../../lib/course.js';
+  import { drawing, linesAt, momentAt } from '../../lib/course.js';
   import { ticksOfTime } from '../../lib/time.js';
   import { w as words } from '../../words/index.js';
 
@@ -27,20 +27,12 @@
   const width = $derived(Math.max(60, wide - RIGHT));
   const span = $derived(Math.max(end - begin, 60_000));
   const x = $derived((t) => (Math.min(Math.max(t - begin, 0), span) / span) * width);
-  const most = $derived(course.lines.scope.reduce((a, b) => Math.max(a, b), 1));
-  const y = $derived((n) => floor - (n / most) * (floor - TOP));
+  const drawn = $derived(drawing(course, end, width));
+  const y = $derived((n) => floor - (n / drawn.most) * (floor - TOP));
 
-  // The lines are made once for a width. While the point moves, only what is cut off and the point change.
+  // While the point moves, only what is cut off and the point change.
   const way = (points) => points.map(([px, n], i) => (i ? `H${px}V${y(n).toFixed(1)}` : `M${px} ${y(n).toFixed(1)}`)).join('') + `H${width}`;
-  const open = $derived(thinned(course, course.lines.left, x, width));
-  const left = $derived(way(open));
-  const scope = $derived(way(thinned(course, course.lines.scope, x, width)));
-  const unproven = $derived(way(thinned(course, course.lines.left.map((n, i) => n - course.lines.built[i]), x, width)));
-  const marks = $derived.by(() => { // where something happened, as many as can be told apart
-    const all = [];
-    for (let i = 0, before = -9; i < course.many; i++) { const px = x(course.at[i]); if (px - before >= 8) { all.push(px); before = px; } }
-    return all;
-  });
+  const left = $derived(way(drawn.left)), scope = $derived(way(drawn.scope)), unproven = $derived(way(drawn.unproven));
   const times = $derived(ticksOfTime(begin, end, Math.max(2, Math.floor(width / 74))));
 
   const place = $derived(momentAt(course, at));
@@ -117,7 +109,7 @@
     </g>
     <path class="all" d={scope} />
     <path class="floor" d={`M0 ${floor}H${wide}`} />
-    {#each marks as m (m)}<circle cx={m} cy={floor} r="3" />{/each}
+    {#each drawn.marks as m (m)}<circle cx={m} cy={floor} r="3" />{/each}
     {#each times as t (t.at)}
       <path class="tick" d={`M${x(t.at)} ${floor}v14`} />
       {#if !covered(t.at)}<text x={x(t.at) + 4} y={floor + 18}>{w[t.says](t.at)}</text>{/if}

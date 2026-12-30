@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -36,11 +37,16 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		Error   string              `json:"error,omitempty"`
 		Agents  []runtime.AgentCost `json:"agents"`
 		Undone  []string            `json:"undone,omitempty"` // see runtime.Undone
+		Checks  *checks.Shown       `json:"checks,omitempty"` // of the repository, after each push
 	}{Repo: repo, Tickets: []progressTicket{}, Agents: []runtime.AgentCost{}, Undone: s.rt.Undone(r.Context(), names)}
 	for _, a := range s.rt.Economy(runtime.Everybody()).Agents {
 		if in[a.Name] {
 			answer.Agents = append(answer.Agents, a)
 		}
+	}
+	if repo != "" && s.Rounds != nil {
+		its := s.Rounds.Show(repo)
+		answer.Checks = &its
 	}
 	if repo != "" {
 		if b, err := board.Open(s.rt.StateDir(), repo); err == nil {

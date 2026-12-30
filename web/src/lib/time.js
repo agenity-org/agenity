@@ -1,18 +1,23 @@
 // Round times for an axis, by the clock of the person: full hours, midnights, first days of a month.
-const HOUR = 3_600_000, DAY = 24 * HOUR;
-const midnight = (d) => d.setHours(0, 0, 0, 0);
+const midnight = (d) => { if (+d !== d.setHours(0, 0, 0, 0)) d.setDate(d.getDate() + 1); }; // the next one
 
-// Each with the word of words/state.js that says it.
+// The first round time at or after a moment and the one after it, each with the word of words/state.js that says it.
 const STEPS = [
-  ...[1, 2, 3, 6, 12].map((n) => ({ long: n * HOUR, says: 'hour', from: (d) => { d.setMinutes(0, 0, 0); d.setHours(Math.ceil(d.getHours() / n) * n); }, next: (d) => d.setHours(d.getHours() + n) })),
-  { long: DAY, says: 'day', from: midnight, next: (d) => d.setDate(d.getDate() + 1) },
-  ...[2, 7, 14].map((n) => ({ long: n * DAY, says: 'date', from: midnight, next: (d) => d.setDate(d.getDate() + n) })),
-  ...[1, 2, 3, 6, 12].map((n) => ({ long: 30.5 * n * DAY, says: 'month', from: (d) => { d.setDate(1); midnight(d); }, next: (d) => d.setMonth(d.getMonth() + n) })),
+  ...[1, 2, 3, 6, 12].map((n) => ({ says: 'hour', from: (d) => { if (+d !== d.setMinutes(0, 0, 0)) d.setHours(d.getHours() + 1); d.setHours(Math.ceil(d.getHours() / n) * n); }, next: (d) => d.setHours(d.getHours() + n) })),
+  { says: 'day', from: midnight, next: (d) => d.setDate(d.getDate() + 1) },
+  ...[2, 3, 4, 7, 14, 21].map((n) => ({ says: 'date', from: midnight, next: (d) => d.setDate(d.getDate() + n) })),
+  ...[1, 2, 3, 6, 12].map((n) => ({ says: 'month', from: (d) => { midnight(d); if (d.getDate() > 1) d.setMonth(d.getMonth() + 1, 1); }, next: (d) => d.setMonth(d.getMonth() + n) })),
 ];
 
 /** [{ at, says }]: at most `most` of them, none at a side where its word has no room. */
 export function ticksOfTime(begin, end, most) {
-  const span = end - begin, step = STEPS.find((s) => span / s.long <= most) ?? STEPS.at(-1), at = new Date(begin), all = [];
-  for (step.from(at); +at <= end - span * 0.04; step.next(at)) if (+at >= begin) all.push({ at: +at, says: step.says });
-  return all;
+  const until = end - (end - begin) * 0.04;
+  let all = [];
+  for (const step of STEPS) { // the closest ones that fit, counted as they really fall
+    const at = new Date(begin);
+    all = [];
+    for (step.from(at); +at <= until && all.length <= most; step.next(at)) all.push({ at: +at, says: step.says });
+    if (all.length <= most) break;
+  }
+  return all.slice(0, most);
 }

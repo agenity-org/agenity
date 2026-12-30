@@ -114,6 +114,40 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+for (const theme of ['light', 'dark']) {
+  test(`a project shows the checks after each push (${theme})`, async ({ page }, info) => {
+    team();
+    const round = (id: string, branch: string, state: string, extra: object = {}) => ({ id, repo: api.progress.shop.repo, branch, commit: id.repeat(40).slice(0, 40), agent: 'builder', tickets: [6], state, asked: NOW, ...extra });
+    api.progress.shop.checks = { rounds: [
+      round('6', 'feat/pay', 'waits'), round('5', 'feat/basket', 'runs', { step: 'check' }),
+      round('4', 'feat/search', 'red', { step: 'check', first_error: 'search.test.ts:14: <b>expected</b> 3, got 2' }), round('3', 'feat/search', 'green'),
+      round('2', 'main', 'green', { no_walk: true }), round('1', 'feat/old', 'ended', { words: 'A newer push took its place.' }),
+    ], open: ['the ports of Agenity', 'ending other programs of yours'] };
+    api.roundLogs['4'] = 'the whole story\n<img src=x onerror=alert(1)>';
+    await open(page, theme);
+    const rows = page.getByTestId('checks').getByRole('listitem');
+    await expect(rows).toHaveText([/waits feat\/pay 66666666, builder, #6/, /runs feat\/basket.*check/s, /red feat\/search.*check: search\.test\.ts:14: <b>expected<\/b> 3, got 2/s, /green main.*there is no walk yet/s]);
+    await expect(project(page)).toContainText('here it is not kept from: the ports of Agenity, ending other programs of yours.');
+    await rows.nth(2).getByText('The log').click();
+    await expect(rows.nth(2).locator('pre')).toHaveText('the whole story\n<img src=x onerror=alert(1)>');
+    expect(await page.getByTestId('checks').locator('img, code b').count()).toBe(0);
+    expect(await paleTexts(page, '.project')).toEqual([]);
+    await page.getByTestId('checks').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`project-checks-${theme}.png`) });
+  });
+}
+
+test('it says so when nothing is checked, and why', async ({ page }) => {
+  team();
+  await open(page);
+  await expect(project(page)).toContainText('In work now');
+  await expect(project(page)).not.toContainText('Checks after each push');
+  api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
+  await page.reload();
+  await page.getByRole('tab', { name: 'Project' }).click();
+  await expect(project(page)).toContainText('this computer cannot keep the code apart');
+});
+
 test('it counts who works and what is done, and the Board counts the same', async ({ page }, info) => {
   team();
   const [lead, builder, reader] = api.sessions;

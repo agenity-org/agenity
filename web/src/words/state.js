@@ -122,6 +122,8 @@ export default {
   dailySays: (n, days, unit) => `${many(n, unit)} on ${many(days, 'day')}.`,
   dailyLabel: (unit) => `What was proven on each day, in ${unit}s`,
   provenOn: (day) => `proven on ${day}`,
+  lostOn: (day) => `more came back on ${day} than was proven`,
+  arrows: 'The arrow keys go from one day to the next.',
   table: 'The numbers as a table',
   tableHead: ['Day', 'In all', 'Proven', 'Wait for proof', 'Left'],
 };

@@ -54,6 +54,7 @@ type Host struct {
 	Stuck  bool              // no pull request can be merged
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
+	Bare   bool              // the repository has no commit yet
 
 	held   atomic.Value // see Hold
 	mu     sync.Mutex
@@ -249,6 +250,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && token != h.Token {
 		a.no(403)
+		return
+	}
+	if strings.HasPrefix(rest, "/statuses/") && r.Method == http.MethodPost { // a status at a commit, the same path at all three
+		a.say(201, map[string]any{"id": 1})
 		return
 	}
 	if h.Off {

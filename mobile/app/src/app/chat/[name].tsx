@@ -134,15 +134,15 @@ const One = memo(function One({ m, title, onagain }: { m: Shown; title: string; 
   return (
     <View>
       <Day day={m.day} />
-      <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine]} testID="message">
+      <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine]} testID={m.says ? 'saying' : 'message'} aria-hidden={m.says}>
         {m.kind && KINDS[m.kind] ? <Text style={[s.kind, m.kind !== 'question' && s.bad]}>{KINDS[m.kind]}</Text> : null}
-        <Pressable onLongPress={copy} delayLongPress={350} aria-label={`${m.by_person ? 'You' : title}: ${m.body}`} accessibilityHint="Hold to copy" style={m.by_person ? [s.bubble, (m.waits || m.unsent) && { opacity: 0.65 }] : undefined}>
+        <Pressable onLongPress={copy} delayLongPress={350} aria-label={`${m.by_person ? 'You' : title}: ${m.body}`} accessibilityHint="Hold to copy" style={m.by_person ? [s.bubble, (m.waits || m.unsent || m.says) && { opacity: 0.65 }] : undefined}>
           {m.by_person ? <Text style={s.bubbleText}>{m.body}</Text> : <Words text={m.body} repo={m.repo} />}
         </Pressable>
         {m.unsent && m.waits ? <View style={s.under}><Icon name="clock" size={13} color={s.c.quiet} /><Text style={s.time}>{m.unsent}</Text></View>
           : m.unsent ? <Text style={s.wrong}>Not sent. {m.unsent} <Text style={s.again} role="button" onPress={onagain}>Send it again</Text></Text>
           : m.missed ? <Text style={s.wrong}>It did not get this message.</Text>
-          : m.last ? <View style={s.under}><Text style={s.time}>{clock(m.at)}</Text></View> : null}
+          : m.last && !m.says ? <View style={s.under}><Text style={s.time}>{clock(m.at)}</Text></View> : null}
       </View>
     </View>
   );
