@@ -97,7 +97,7 @@ func Fold(events []Event, until time.Time) State {
 	for _, e := range entries {
 		if e.Ticket > 0 {
 			f.add(e.Event, e.on.In(until.Location()))
-		} else if !f.date.IsZero() && e.Kind != TokensUsed {
+		} else if !f.date.IsZero() && told[e.Kind] {
 			f.tell(e.Event, e.on)
 		}
 	}

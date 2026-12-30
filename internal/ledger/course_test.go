@@ -151,7 +151,10 @@ func TestWhatIsToldWithoutATicket(t *testing.T) {
 	made := []Event{event("1", 1, TicketCreated, noon, Data{}), event("2", 1, TicketTyped, noon.Add(time.Minute), Data{Type: "task"})}
 	limit := event("3", 0, LimitReached, noon.Add(time.Hour), Data{})
 	tokens := event("4", 1, TokensUsed, noon.Add(2*time.Hour), Data{Activity: Build, Out: 5})
-	c := Fold(append(made, limit, tokens), noon.Add(day)).Course
+	free := event("5", 0, TokensUsed, noon.Add(3*time.Hour), Data{Activity: Planning, Out: 5})
+	round := event("6", 0, RoundRed, noon.Add(4*time.Hour), Data{How: "check"}) // each push has one, and they have a list of their own
+	green := event("7", 1, RoundGreen, noon.Add(5*time.Hour), Data{})
+	c := Fold(append(made, limit, tokens, free, round, green), noon.Add(day)).Course
 	if len(c.Moments) != 2 || c.Moments[1].Event.Kind != LimitReached || c.Moments[1].Scope != 2 || c.Ways[0].Type != "task" {
 		t.Errorf("%d moments: %+v", len(c.Moments), c.Moments)
 	}

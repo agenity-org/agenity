@@ -31,7 +31,8 @@ export function courseOf(name: 'shop' | 'year', until = COURSES[name].now) {
 export const nowOf = (name: 'shop' | 'year') => COURSES[name].now;
 export const countedOf = (name: 'shop' | 'year') => COURSES[name].moments;
 
-/** A course by hand: at each moment [minutes since the one before, kind, ticket, place, points, sized]. */
+/** A course by hand: at each moment [minutes since the one before, kind, ticket, place, points, sized].
+ *  One that nobody has sized has the points of the usual one, as Fold gives them, and 1 while none is sized. */
 export function small(from: number, steps: [number, string, number, string, number, boolean?][], extra: object = {}) {
   const places = ['', 'ready', 'work', 'review', 'built', 'proven', 'parked'], kinds = [...new Set(steps.map((s) => s[1]))];
   const names = ['scope', 'left', 'ready', 'work', 'review', 'built', 'proven', 'guessed', 'tickets', 'done'];
