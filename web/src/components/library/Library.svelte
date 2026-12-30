@@ -142,7 +142,7 @@
 {#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} />{/if}
 
 <style>
-  .library { width: 100%; max-width: 45rem; margin-inline: auto; padding: var(--s4) var(--size-side) var(--s6); color: var(--ink); }
+  .library { width: 100%; max-width: 45rem; padding: var(--s4) var(--side, var(--size-side)) var(--s6); color: var(--ink); }
   section { margin-top: var(--s5); }
   .answer h2 { overflow-wrap: anywhere; }
   .answer h3 { margin-top: var(--s4); }

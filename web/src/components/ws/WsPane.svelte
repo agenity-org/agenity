@@ -1,27 +1,23 @@
 <!--
   WsPane — recursive renderer for a workspace's split-tree.
 
-  A `leaf` renders a WsLeaf (any of the 7 pane types). A `split` renders
+  A `leaf` renders a WsLeaf (any of the pane types). A `split` renders
   two child WsPanes with a draggable divider between them (#7 — every
   split, H and V, resizes via its own splitter). <svelte:self> recurses so
   arbitrarily deep arrangements compose. Each leaf receives a `collapse`
   descriptor derived from its parent split for the chevron affordance (#1).
 
-  All live data (events/peers/tasks) + the focusedSession + the context-menu
+  All live data (events) + the focusedSession + the context-menu
   callback are threaded through the recursion unchanged.
 -->
 <script>
   import WsLeaf from './WsLeaf.svelte';
-  import * as T from './layoutWs.js';
 
   let {
     node,
     sessions = [],
     teams = [],
-    memberships = [],
     events = [],
-    peers = [],
-    tasks = [],
     focusedSession = null,
     selectedAgent = '',
     refused = '',
@@ -90,10 +86,7 @@
     {node}
     {sessions}
     {teams}
-    {memberships}
     {events}
-    {peers}
-    {tasks}
     {focusedSession}
     {selectedAgent}
     {refused}
@@ -117,7 +110,7 @@
     >
       <svelte:self
         node={node.a}
-        {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
+        {sessions} {teams} {events} {focusedSession} {selectedAgent} {refused}
         {focusedLeafId}
         {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
         canClose={true}
@@ -134,7 +127,7 @@
     >
       <svelte:self
         node={node.b}
-        {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
+        {sessions} {teams} {events} {focusedSession} {selectedAgent} {refused}
         {focusedLeafId}
         {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
         canClose={true}

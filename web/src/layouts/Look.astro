@@ -16,4 +16,9 @@ const { title } = Astro.props;
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content={LOOKS.dark.ground} />
 <link rel="preload" href={latin} as="font" type="font/woff2" crossorigin />
 <style is:inline set:html={css({ latin, more })}></style>
+<!-- Safari 15 reads the code of this page, but has neither of these. -->
+<script is:inline>
+  if (!Object.hasOwn) Object.hasOwn = (of, name) => Object.prototype.hasOwnProperty.call(of, name);
+  for (const { prototype: p } of [Array, String]) if (!p.at) Object.defineProperty(p, 'at', { configurable: true, writable: true, value(n) { n = Math.trunc(n) || 0; return this[n < 0 ? this.length + n : n]; } });
+</script>
 <script is:inline>try { const t = localStorage.getItem('chepherd-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
