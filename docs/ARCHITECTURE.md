@@ -107,6 +107,7 @@ a stored one. Where agents run without containers they share the daemon's user a
 setup or in the settings (`web/src/components/setup/SetupVoice.svelte`, `GET` and `PUT /api/v1/voice`), listening and speaking apart from
 each other if they want. Until then it is a source of the register that has `speech`, and without one the browser. Such a source is not for
 agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to `POST /api/v1/speech/listen`;
+in a live conversation it sends what there is after 0.8 seconds of silence, all of it again when the person goes on, and hands the text on after two;
 `POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.

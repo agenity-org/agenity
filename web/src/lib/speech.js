@@ -7,7 +7,10 @@ const API = "/api/v1/speech";
 const RATE = 16000;
 const PIECE = 0.064; // seconds, see public/ear.worklet.js
 const PAUSE = 1.3; // so long nobody speaks, then a sentence is finished
-const SOON = 0.8; // the same in a live conversation, which has to be quick
+const SOON = 0.8; // in a live conversation the service then writes down what there is, in case that was all
+const THOUGHT = 2; // and after so long it was all: who thinks aloud pauses for a second and more
+const ENOUGH = 10; // a sound of so many seconds is understood by itself, and is not heard again when somebody goes on
+const JUST = 200; // so many letters of what was said before it go with the next sound
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
 const SHORTEST = 0.25; // less is a click or a cough
 const LONGEST = 120; // the service takes no longer sound at once
@@ -100,16 +103,19 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
  * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
  * begins to speak, with the pieces of that so far, onPiece with each further one, and onSentence
  * with all samples after a pause, or null when it was too short. whole: a pause ends nothing, only
- * finish() does, a function of what is returned. pause is how long that is. While over() is true
- * something is read out: only who speaks clearly louder and longer than what is left of it counts.
+ * finish() does, a function of what is returned. pause is how long that is. onSoFar gets all samples
+ * already after the shorter pause soon, each time. While over() is true something is read out:
+ * only who speaks clearly louder and longer than what is left of it counts.
  */
-export function sentences({ onStart, onPiece = () => {}, onSentence, whole = false, pause = PAUSE, over = () => false }) {
+export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false }) {
   let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
   const seconds = (n) => Math.round(n / PIECE);
+  const enough = () => loud >= seconds(SHORTEST);
+  const soFar = () => kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE)));
   function ends(said) {
-    const enough = loud >= seconds(SHORTEST);
+    const all = enough() ? joined(said) : null;
     kept = []; speaks = false; loud = quiet = 0;
-    onSentence(enough ? joined(said) : null);
+    onSentence(all);
   }
   const take = (piece) => {
     const level = loudness(piece);
@@ -123,8 +129,9 @@ export function sentences({ onStart, onPiece = () => {}, onSentence, whole = fal
       return;
     }
     onPiece(piece);
+    if (onSoFar && quiet === seconds(soon) && enough()) onSoFar(joined(soFar()));
     if ((whole || quiet < seconds(pause)) && kept.length < seconds(LONGEST)) return;
-    ends(kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))));
+    ends(soFar());
   };
   take.finish = () => { if (speaks) ends(kept); };
   return take;
@@ -146,12 +153,35 @@ async function ask(path, init, signal) {
   }
 }
 
-/** Who writes down what is said: the service behind the daemon, which gets each sentence as a whole. */
+/**
+ * Who writes down what is said: the service behind the daemon, one call after the other. It understands a
+ * word by those around it, so it gets all that was said since the sentence began, each time that there is
+ * more (soFar), and the text of the last time counts. Only what is longer than ENOUGH stays as it was
+ * written down, and the next sound goes on after it, with the last words of it in a header: no address
+ * and no log has a word in it.
+ */
 function serviceFor(language, signal) {
   const l = language ? "?language=" + encodeURIComponent(language.split("-")[0].toLowerCase()) : "";
   let line = Promise.resolve();
-  const write = async (samples) => (await (await ask("/listen" + l, { headers: { "content-type": "audio/wav" }, body: wav(samples) }, signal)).json()).text;
-  return { sentence: () => ({ add() {}, drop() {}, end: (samples) => (line = line.then(() => write(samples))) }) };
+  const write = async (samples, before) => (await (await ask("/listen" + l, {
+    headers: { "content-type": "audio/wav", ...(before && { "x-said-before": encodeURIComponent([...before].slice(-JUST).join("")) }) }, body: wav(samples),
+  }, signal)).json()).text;
+  return { sentence() {
+    let settled = "", from = 0; // what is not heard again, and where the rest begins
+    let newest, text, heard = { to: 0, text: "" }; // the last sound, its text to come, and what is written down
+    const both = () => [settled, heard.text].filter(Boolean).join(" ");
+    const end = (samples) => {
+      if (newest?.length === samples.length) return text; // nobody has said more
+      newest = samples;
+      return text = line = line.then(async () => {
+        if (samples !== newest) return ""; // there is more by now, the next one hears this too
+        if (heard.to - from >= ENOUGH * RATE) { settled = both(); from = heard.to; heard.text = ""; }
+        heard = { to: samples.length, text: await write(samples.subarray(from), settled) };
+        return both();
+      });
+    };
+    return { add() {}, drop() {}, soFar: (samples) => void end(samples).catch(() => {}), end };
+  } };
 }
 
 /**
@@ -161,11 +191,13 @@ function serviceFor(language, signal) {
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
  * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
  * the microphone, and what it returns ends when everything that was said has been written down.
- * live: a shorter pause ends a sentence. over is that of sentences(). writer is who writes it down,
- * else the service; one that can (earFor) tells onWords what it has understood so far.
+ * live: the answer has to come soon. The service writes down what there is after a short pause, and
+ * who goes on speaking adds to the same sentence; another writer ends it after that short pause.
+ * over is that of sentences(). writer is who writes it down, else the service; one that can (earFor)
+ * tells onWords what it has understood so far.
  */
 export function listenHere({ language, whole = false, live = false, over: reads, writer, onWords = () => {}, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
-  const over = new AbortController();
+  const over = new AbortController(), early = live && !writer;
   writer ??= serviceFor(language, over.signal);
   let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   let now = null; // the sentence that somebody speaks
@@ -197,7 +229,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       from = c.createMediaStreamSource(stream);
       ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
       take = sentences({
-        whole, over: reads, pause: live ? SOON : PAUSE,
+        whole, over: reads, pause: early ? THOUGHT : live ? SOON : PAUSE,
         onStart: (pieces) => {
           speaks = true;
           const mine = now = writer.sentence((words) => { if (mine === now) onWords(words); });
@@ -205,6 +237,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
           still(); state();
         },
         onPiece: (piece) => now.add(piece),
+        onSoFar: early ? (samples) => now.soFar(samples) : undefined,
         onSentence: (samples) => {
           const mine = now;
           speaks = false; now = null;

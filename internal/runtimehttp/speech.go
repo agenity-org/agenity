@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -81,7 +80,6 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	came := time.Now()
 	sound, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mostSound))
 	if err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "The sound is too long."})
@@ -91,14 +89,12 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 	if !spokenLanguage.MatchString(language) {
 		language = ""
 	}
-	begun := came.Add(-lasts(sound))
-	v.Near = near(s.namesToSay(), s.saidBefore.just(begun))
+	v.Near = near(s.namesToSay(), saidBefore(r))
 	said, err := v.WriteDown(r.Context(), sound, language)
 	if err != nil {
 		speechFailed(w, r, v, err)
 		return
 	}
-	s.saidBefore.keep(said)
 	writeJSON(w, http.StatusOK, map[string]string{"text": said})
 }
 

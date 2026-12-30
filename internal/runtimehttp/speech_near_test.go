@@ -57,11 +57,14 @@ func TestTheNamesOfThePersonGoWithTheSound(t *testing.T) {
 	}
 	door := httptest.NewServer(h.person.Handler())
 	defer door.Close()
-	say := func() string {
+	say := func(before string) string {
 		t.Helper()
 		got = nil
 		req, _ := http.NewRequest("POST", door.URL+"/api/v1/speech/listen?language=en", strings.NewReader(string(speech.Silence)))
 		req.Header.Set("Authorization", "Bearer "+h.person.AuthToken)
+		if before != "" {
+			req.Header.Set("X-Said-Before", url.PathEscape(before)) // as encodeURIComponent
+		}
 		r, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -72,20 +75,20 @@ func TestTheNamesOfThePersonGoWithTheSound(t *testing.T) {
 	}
 	listens("whisper-small.en")
 	const names = "Nadezhda, Moonbase, tidePool, Agenity."
-	if answer := say(); answer != `200 {"text":"Ask the lead of Moonbase"}` || got.Get("prompt") != names {
+	if answer := say(""); answer != `200 {"text":"Ask the lead of Moonbase"}` || got.Get("prompt") != names {
 		t.Errorf("%s after the names %q", answer, got["prompt"])
 	}
 	says = "to wait until Monday."
-	if answer := say(); answer != `200 {"text":"to wait until Monday."}` || got.Get("prompt") != names+" Ask the lead of Moonbase" {
+	if answer := say("Ask the lead of Moonbase"); answer != `200 {"text":"to wait until Monday."}` || got.Get("prompt") != names+" Ask the lead of Moonbase" {
 		t.Errorf("who goes on is written down with what was said before: %s after %q", answer, got["prompt"])
 	}
 	fails = true
-	if answer := say(); answer != `502 {"error":"Our voice does not answer."}` || got.Get("prompt") != names+" to wait until Monday." {
+	if answer := say("until Monday."); answer != `502 {"error":"Our voice does not answer."}` || got.Get("prompt") != names+" until Monday." {
 		t.Errorf("it fails: %s after %q", answer, got["prompt"])
 	}
 	fails = false
 	listens("ear")
-	if answer := say(); answer != `200 {"text":"to wait until Monday."}` || got["prompt"] != nil {
+	if answer := say("until Monday."); answer != `200 {"text":"to wait until Monday."}` || got["prompt"] != nil {
 		t.Errorf("a model that is told what to do hears no names: %s after %q", answer, got["prompt"])
 	}
 	for _, word := range []string{"Nadezhda", "Moonbase", "tidePool", "Monday"} {
@@ -131,28 +134,24 @@ func TestWhatIsNearASound(t *testing.T) {
 	}
 }
 
-// Somebody who speaks again after a while speaks of something else.
 func TestWhatWasSaidJustBefore(t *testing.T) {
-	var b saidBefore
-	now := time.Now()
-	if got := b.just(now); got != "" {
-		t.Errorf("nothing was said yet: %q", got)
-	}
-	b.keep("Ask the lead")
-	b.keep("") // a noise in between
-	for after, want := range map[time.Duration]string{-10 * time.Second: "Ask the lead", 2 * time.Second: "Ask the lead", 10 * time.Second: ""} {
-		if got := b.just(now.Add(after)); got != want {
-			t.Errorf("a sound that begins %s later goes on with %q, want %q", after, got, want)
+	for _, c := range []struct{ what, header, want string }{
+		{"a sentence begins", "", ""},
+		{"it goes on", "Ask%20the%20lead", "Ask the lead"},
+		{"other letters", "%C3%BCber%20C%2B%2B", "über C++"},
+		{"a bare plus", "C++", "C++"},
+		{"no line is added", "one%0D%0Atwo", "one two"},
+		{"not from a page", "100%", ""},
+	} {
+		r := httptest.NewRequest("POST", "/api/v1/speech/listen", nil)
+		r.Header.Set("X-Said-Before", c.header)
+		if got := saidBefore(r); got != c.want {
+			t.Errorf("%s: %q, want %q", c.what, got, c.want)
 		}
 	}
-	b.keep(strings.Repeat("word ", 100) + "end")
-	if got := b.just(now); len(got) > mostBefore || !strings.HasPrefix(got, "word ") || !strings.HasSuffix(got, " end") {
+	r := httptest.NewRequest("POST", "/api/v1/speech/listen", nil)
+	r.Header.Set("X-Said-Before", url.PathEscape(strings.Repeat("word ", 100)+"end"))
+	if got := saidBefore(r); len(got) > mostBefore || !strings.HasPrefix(got, "word ") || !strings.HasSuffix(got, " end") {
 		t.Errorf("of a long text the end counts: %q", got)
-	}
-	if got := lasts(speech.Silence); got != time.Second {
-		t.Errorf("a second lasts %s", got)
-	}
-	if got := lasts([]byte("a sound")); got != 0 {
-		t.Errorf("nobody knows how long this lasts: %s", got)
 	}
 }

@@ -109,8 +109,6 @@ type Server struct {
 	// review catch).
 	HubURL string
 
-	saidBefore saidBefore // what the person said a moment ago (speech_near.go)
-
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
 	// Phones are those of the person, nil when they are off.
