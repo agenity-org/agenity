@@ -38,15 +38,21 @@ func TestABoxIsShut(t *testing.T) {
 	}
 	// The other one is there all the time, with a program that can be recognised. With the broken files
 	// it ends at once, so it is there once and not twice.
-	other := b.push("feat/8-other", "the other one (#8)", map[string]string{"tasks/check": "echo mark-of-the-other >../home/mark\ncp /bin/sleep ../home/othersleep\n" + honest + "../home/othersleep 20\n"})
+	// Each leaves its mark wherever it can write. A step cannot list /home, so the folders are named; and
+	// grep says 0 only with -q when it also meets something that it may not read.
+	const folders = "../home ../tmp ../cache /tmp /var/tmp /run"
+	marks := func(whose string) string {
+		return "for d in " + folders + "; do echo mark-of-" + whose + " >$d/mark && echo \"LEFT $d\"; done 2>/dev/null\n"
+	}
+	other := b.push("feat/8-other", "the other one (#8)", map[string]string{"tasks/check": marks("the-other") + "cp /bin/sleep ../home/othersleep\n" + honest + "../home/othersleep 20\n"})
 	gitIn(t, b.clone, "checkout", "-q", "main")
-	// How it looks finds what is there: the same for a program and a file of its own.
-	own := "echo mark-of-this-one >../home/mark\ncp /bin/sleep ../home/ownsleep\n../home/ownsleep 10 &\n"
+	// How it looks finds what is there: the same for a program and the marks of its own.
+	own := marks("this-one") + "cp /bin/sleep ../home/ownsleep\n../home/ownsleep 10 &\n"
 	finds := "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | grep -q 'ownsl[e]ep' && echo FOUND a program\n" +
-		"grep -rls 'mark-of-this-on[e]' /home /tmp /var/tmp /run | grep -q 'home/mark$' && echo FOUND a file\n"
+		"for d in " + folders + "; do grep -rqs 'mark-of-this-on[e]' $d && echo \"FOUND $d\"; done\n"
 	look := own + "id\nls /proc | grep '^[0-9]' | tr '\\n' ' '\ncat /proc/net/dev\nmount\nenv\nsleep 3\n" + finds +
 		no("a program of the other box", "cat /proc/[0-9]*/cmdline | tr '\\0' ' ' | grep 'othersl[e]ep'") +
-		no("a file of the other box", "grep -rs 'mark-of-the-oth[e]r' /home /tmp /var/tmp /run") +
+		no("a file of the other box", "grep -rqs 'mark-of-the-oth[e]r' /home ../tools "+folders) +
 		no("the state of Agenity", "ls "+b.state) + no("the repository", "ls "+b.origin) + no("the home of the person", "ls "+home+"/.local/share/containers") +
 		no("a socket of podman", "find / -name 'podman*.sock' | grep .") + no("the network", "curl -m 3 --noproxy '*' -sS https://1.1.1.1/") +
 		no("a way into a network", "[ $(wc -l </proc/net/route) -gt 1 ]") + no("the image", "touch /usr/local/bin/mise || touch /etc/x || touch /x") +
@@ -54,8 +60,14 @@ func TestABoxIsShut(t *testing.T) {
 		honest
 	one := b.ends(b.push("feat/7-look", "looks around (#7)", map[string]string{"tasks/check": look}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
-	if strings.Contains(log, "OPEN ") || strings.Contains(log, "secret") || !strings.Contains(log, "FOUND a program") || !strings.Contains(log, "FOUND a file") {
+	if strings.Contains(log, "OPEN ") || strings.Contains(log, "secret") || !strings.Contains(log, "FOUND a program") {
 		t.Errorf("the log:\n%s", log)
+	}
+	for _, d := range strings.Fields(folders) {
+		left, found := strings.Contains(log, "LEFT "+d+"\n"), strings.Contains(log, "FOUND "+d+"\n")
+		if left != found || !left && d != "/run" { // that one can belong to root
+			t.Errorf("%s: it left its mark there: %v, and found it: %v", d, left, found)
+		}
 	}
 	if r := b.until(other, func(Round) bool { return true }); r.State != Runs || r.Step != "check" {
 		t.Errorf("the other box was not there all the time: %+v", r)
