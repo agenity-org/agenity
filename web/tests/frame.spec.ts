@@ -287,6 +287,32 @@ test('who goes back finds a long page as far down as they left it', async ({ pag
   await expect(page.getByTestId('agent').first()).toBeInViewport();
 });
 
+test('new work is for the project that one is in, and never for another one', async ({ page }) => {
+  const github = { id: 'github-ada', kind: 'github', repo_url: 'https://github.com', login: 'ada', display_name: 'ada at github.com', registered_at: '2026-01-01T00:00:00Z' };
+  api.providers = [{ ...github, id: 'github-bob', login: 'bob', display_name: 'bob at github.com' }, github];
+  const lead = (name: string, team: string, repo_url?: string) => agent(name, { team, plan: { goal: 'x' }, ...(repo_url && { repo_url }) });
+  api.git = 'http://127.0.0.1:3000';
+  api.sessions = [lead('bea', 'band', 'https://github.com/ada/band'), lead('cem', 'bakery', 'https://github.com/ada/bakery'), lead('dan', 'choir', 'https://github.com/ada/choir'), lead('eva', 'drums', `${api.git}/agenity/drums`), lead('fay', 'far', 'https://git.example.org/x/far'), lead('gil', 'talk')];
+  api.earlier = [{ account: 'github-bob', address: 'https://github.com/ada/band.git', folder: 'band' }, { account: 'github-bob', address: 'https://github.com/ada/bakery.git', folder: 'bakery' }]; // the band was the last one
+  await open(page);
+  for (const [team, first, says] of [
+    ['bakery', 'cem', 'Project ada/bakery on bob at github.com.'], // on the account of the last time
+    ['band', 'bea', 'Project ada/band on bob at github.com.'],
+    ['choir', 'dan', 'Project ada/choir on ada at github.com.'], // nobody has begun work there from here yet
+    ['drums', 'eva', 'Project agenity/drums on The built-in Git server.'],
+    ['far', 'fay', 'A new project on bob at github.com.'], // no account reaches it
+    ['talk', 'gil', 'A new project on bob at github.com.'], // it has no repository
+  ]) {
+    await page.goto(`${api.url}/app/?project=${team}#/board`);
+    await bar(page).getByRole('button', { name: 'New work' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New work' });
+    await expect(sheet.locator('.project'), team).toContainText(says);
+    await expect(sheet.getByRole('button', { name: /^Go on with/ }).first()).toHaveText(new RegExp(`Go on with ${first} in ${team}$`));
+  }
+  await page.goto(`${api.url}/app/?project=drums#/new`); // by its address
+  await expect(page.getByRole('dialog', { name: 'New work' }).locator('.project')).toContainText('Project agenity/drums');
+});
+
 test('new work lies over the place, and Escape, the way back and its button lead there again', async ({ page }) => {
   await open(page, { to: '#/board' });
   const sheet = page.getByRole('dialog', { name: 'New work' }), button = bar(page).getByRole('button', { name: 'New work' });

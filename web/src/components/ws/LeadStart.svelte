@@ -4,8 +4,9 @@
   button in the top bar opens it.
 
   What the lead runs on, its account and the project have defaults. A person sees them in two
-  lines and can change them. The project is a repository on one of the Git accounts, or a new
-  one that is made there when the message is sent.
+  lines and can change them. The project is the one that the page is about, never another one; while there
+  is none, the one of their last work. It is a repository on one of the Git accounts, or a new one that is
+  made there when the message is sent.
 
   Props:
     sessions              as the workspace told them last
@@ -20,7 +21,8 @@
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { free, startLead, there, trustFolder } from '../../lib/lead.js';
-  import { EMBEDDED, pathOf, repositoriesOf } from '../../lib/git.js';
+  import { EMBEDDED, choiceOf, pathOf, repositoriesOf } from '../../lib/git.js';
+  import { project as standing } from '../../lib/project.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
   import { spokenLanguage } from '../../lib/talk.js';
@@ -60,7 +62,8 @@
         const full_name = pathOf(p.address);
         return { account: p.account, on: on(p.account).name, full_name, name: full_name.split('/').at(-1), clone_url: p.address };
       });
-      if (!project || !on(project.account)) project = recent[0] ? { ...recent[0] } : { create: true, account: git.default, name: '', private: true };
+      const its = standing.first, there = standing.now ? its && choiceOf(its.repo_url || its.github_url, recent, git.accounts) : recent[0] && { ...recent[0] };
+      if (!project || !on(project.account)) project = there || { create: true, account: git.default, name: '', private: true };
       gitError = '';
     } catch (e) { gitError = e?.message || String(e); }
   }
@@ -73,7 +76,7 @@
   const named = $derived(!!project && (!project.create || NAME.test(newName)));
   const ready = $derived(runs && !!says.trim() && named);
 
-  const mine = $derived(sessions.filter((s) => s.plan));
+  const mine = $derived(sessions.filter((s) => s.plan).sort((a, b) => (b.team === standing.now) - (a.team === standing.now)));
 
   // The name of the new folder and of the team, out of the first words that say something.
   const EMPTY_WORDS = new Set('a an and are as at be can could do for from help i in is it me my of on our please so some that the this to us want we with would you your build create make need new'.split(' '));
