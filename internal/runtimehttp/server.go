@@ -243,6 +243,7 @@ type Server struct {
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
 	steps       func() map[string]bool // for a test: who is in the middle of a step
+	tickets     sync.Map               // repository → *ticketRead, see home.go
 }
 
 // New constructs a Server bound to the runtime.
@@ -315,6 +316,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
 	s.forYouRoutes(mux)
+	s.homeRoutes(mux)
 	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)

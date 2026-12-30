@@ -27,6 +27,7 @@ export async function standIn() {
   const s = {
     url: '',
     calls: [] as string[], // "METHOD /path" of every call to the API
+    sent: [] as any[], // what the person has sent to an agent, as it came
     asked: [] as string[], // the full address of every request, terminals too
     tokens: [] as string[], // what came with them as a token, in a header or in the address
     auth: 'local', // CHEPHERD_AUTH_MODE: "local" takes the token below, "none" checks nobody
@@ -94,6 +95,10 @@ export async function standIn() {
     continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
+    items: [] as any[], // what waits for the person and what was done for them, as the daemon keeps it (docs/adr/0031)
+    home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them
+    visits: [] as any[], // the projects at whose first page somebody was
+    forYouNo: '', // why an answer does not go out
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -126,7 +131,23 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, answers: m.answers, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
+    },
+    /** An agent tells the person something of a kind. */
+    tells(from: string, kind: string, text: string, more: object = {}) {
+      const id = `msg-${s.items.length + 1}`, at = new Date().toISOString(), team = s.sessions.find((x) => x.name === from)?.team ?? '';
+      const item = { id, kind, team, by: from, from, text, at, asked: at, ...more };
+      s.items.push(item);
+      s.messages.push({ id, author: from, body: text, created_at: item.at, kind: `alert:${kind}` });
+      return item;
+    },
+    openOnes: (kind: string, team?: string) => s.items.filter((i) => i.kind === kind && !i.ended && (team === undefined || i.team === team)),
+    /** The person has answered it, on whatever way. */
+    answered(id: string, words: string, how = 'answered') {
+      const item = s.items.find((i) => i.id === id);
+      Object.assign(item, { ended: new Date().toISOString(), how, said: words });
+      s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: words, created_at: new Date().toISOString(), delivered: [item.from], answers: id });
+      s.news();
     },
     /** Says to every open page that there is something new. */
     news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\nevent: chats\ndata: {}\n\n')),
@@ -350,10 +371,32 @@ export async function standIn() {
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/chats') {
-      return json({ talks: s.talks, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
+      return json({ talks: s.talks, for_you: s.openOnes('question').length, to_look_at: s.openOnes('look').length, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
-        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
+        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });
+    }
+    if (path === '/api/v1/home/visit') { s.visits.push(body.project); return json({ ok: true }); }
+    if (path === '/api/v1/home') {
+      const names = [...new Set(s.sessions.map((x) => x.team).filter(Boolean))].sort() as string[];
+      const all = !query.has('project') && names.length !== 1, of = query.get('project') ?? names[0] ?? '', mine = all ? undefined : of;
+      if (query.has('project') && !names.includes(of)) return json({ error: `There is no project "${of}" any more.` }, 404);
+      const line = (name: string) => ({ name, says: 'Nobody is at work now.', proven: 0, of: 0, ...s.home[name], for_you: s.openOnes('question', name).length, at_work: s.home[name]?.work?.length ?? 0, to_look_at: s.openOnes('look', name).length });
+      const work = all ? names.flatMap((t) => s.home[t]?.work ?? []) : s.home[of]?.work ?? [];
+      return json({
+        all: all || undefined, names, waited: [], news: [], more_news: 0, since: new Date(Date.now() - 864e5).toISOString(), first: false, tickets: '', now: new Date().toISOString(), ...line(all ? '' : of),
+        work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}),
+      });
+    }
+    const [, thing, does] = path.match(/^\/api\/v1\/for-you\/([^/]+)\/(answer|take-back)$/) ?? [];
+    if (thing) {
+      const item = s.items.find((i) => i.id === thing);
+      if (s.forYouNo) return json({ error: s.forYouNo }, 500);
+      if (!item) return json({ error: 'This is not there any more.' }, 404);
+      if (item.ended) return json({ error: `This is answered already: “${item.said}”`, item }, 409);
+      s.sent.push(body);
+      s.answered(thing, body.text || 'I take this back.', does === 'answer' ? 'answered' : 'taken back');
+      return json({ id: s.messages.at(-1).id, at: s.messages.at(-1).created_at, to: item.from }, 201);
     }
     const [, talker, asked] = path.match(/^\/api\/v1\/chats\/([^/]+)\/(messages|read)$/) ?? [];
     if (talker) {
@@ -361,7 +404,10 @@ export async function standIn() {
       if (!s.sessions.some((x) => x.name === name) && !(s.itself && name === 'Agenity')) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
       if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
       if (method === 'GET') return json({ messages: s.chat(name) });
-      s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [name] });
+      s.sent.push(body);
+      const ended = s.openOnes('question').filter((q) => body.answers?.includes(q.id));
+      if (ended.length) for (const q of ended) s.answered(q.id, body.body);
+      else s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [name] });
       return json({ id: s.messages.at(-1).id, at: s.messages.at(-1).created_at }, 201);
     }
     if (/^\/api\/v1\/teams\/[^/]+\/stream$/.test(path)) { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); ticks.push(res); return; }

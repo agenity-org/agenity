@@ -291,6 +291,9 @@ More about messages:
   done for them, in one file. The red number is the count of its open questions, on the page, the phone and the icon, and only they and an unread answer ring a phone
   (`internal/runtimehttp/for_you.go`). A question ends with its answer on the page, in the chat, by voice or on the phone, when its ticket is closed, and with
   `agenity.close_question`. A message without a kind stands in the chat and raises nothing.
+- The page opens on Home ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md), `GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`): how
+  a project stands, what waits for the person, who is at work and what is new, with one such page above all projects. The points come from the log
+  (`board.Scribe.At`), which can also say how it was at an earlier moment (`?at=`). `Home.svelte` only shows what it is given; `HomeView.svelte` reads it.
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in

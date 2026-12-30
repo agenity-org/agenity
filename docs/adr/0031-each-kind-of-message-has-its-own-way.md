@@ -53,6 +53,15 @@ answer (`agenity.close_question`), or the agent is gone.
 **7. Agenity itself passes on questions and answers, not the rest.** To somebody who speaks with it, it tells what a lead asks and answers, and the first word about what
 they wanted, whatever kind that has. What it says about a question is not a second one and does not ring.
 
+**8. The first page of the app is Home** (`GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`), for each project and above all of them. In this
+order: how it stands, in one sentence; the open questions; what there is to look at; who is at work, on which ticket, with the last thing that they said; what is new since the
+person was here last (a pause of half an hour ends a visit). No model writes any of it. Each number is taken from where it is counted: the points from the log of
+[0032](0032-one-log-and-the-rules-of-counting.md), the questions from the list of point 2. `?at=` gives a moment that is over: what was proven, asked and in work then. The
+component `Home.svelte` gets all of it from outside and asks nobody, so that whoever shows an earlier moment gives it that one, and then nothing can be pressed there.
+
+**9. The page does not wait for the Git server.** It gets what was read last at once, a third of a second later at most, and an event when there is something newer. When the
+server is silent for more than two minutes the page says of when the tickets are.
+
 ## What we did not take
 
 - **A model that sorts the messages.** It costs for each one, it can be wrong, and then nobody knows why a question did not come. The agent knows what it wants.

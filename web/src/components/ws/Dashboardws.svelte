@@ -35,7 +35,7 @@
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { choose, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
+  import { choose, forYou, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
   import { theseAreHere, want } from '../../lib/work.svelte.js';
 
   let version = $state(''); // of the daemon
@@ -211,8 +211,9 @@
       sessions = s.sessions || [];
       memoryLow = s.memory_is_low || '';
       if (opensOn) {
-        // The Chat is where a person goes on when there is nothing in the view of last time.
-        const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
+        // The Chat is where a person goes on when there is nothing in the view of last time, and where they
+        // begin while there is no project that could stand on the first page.
+        const chat = activeId === opensOn && nothingIn(phoneLeaf || T.leaves(activeWs?.layout)[0]) && workspaces.find((w) => T.hasPane(w, 'chat'));
         opensOn = '';
         if (chat) selectWorkspace(chat.id);
       }
@@ -679,7 +680,17 @@
   }
 
   // What was said aloud and did not go out waits in the Chat too.
-  const news = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length));
+  const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
+  const having = (pane) => workspaces.filter((w) => T.hasPane(w, pane)).map((w) => w.id);
+  // The number stands at Home, or at the Chat for a person who has taken Home away.
+  const news = $derived(forYou() ? Object.fromEntries((having('home').length ? having('home') : having('chat')).map((id) => [id, forYou()])) : {});
+  // The tab of the browser and the icon of an installed page say it too.
+  let plainTitle = '';
+  $effect(() => {
+    plainTitle ||= document.title;
+    document.title = forYou() ? `(${forYou()}) ${plainTitle}` : plainTitle;
+    (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {});
+  });
 
   let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 
@@ -1228,16 +1239,17 @@
   });
   // Without agents the panes for them are empty: then the page says how to begin.
   // Agenity itself is there to speak with also then.
-  let nobody = $derived(none && !!activeWs && !(seenItself() && showsItself(activeWs.layout)) && !(itself() && T.leaves(activeWs.layout).every((l) => l.widget === 'chat'))
-    && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
+  let nobody = $derived(none && !!activeWs && !(seenItself() && showsItself(activeWs.layout)) && !(itself() && T.leaves(activeWs.layout).every((l) => ['home', 'chat'].includes(l.widget)))
+    && T.leaves(activeWs.layout).some((l) => ['home', 'chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });
-  let opensOn = ''; // the view with which a phone opens, until it is known which agents there are
+  let opensOn = ''; // the view with which the page opens, until it is known which agents there are
   // nothingIn says that a pane would be empty, for want of the agents that it needs.
   function nothingIn(pane) {
     const here = sessions.filter((s) => !s.exited);
     switch (pane?.widget) {
       case 'terminal': case 'changes': return !T.paneAgents(sessions).length;
+      case 'home': return !sessions.length;
       case 'project': return !here.some((s) => s.team && s.team !== 'skill-check' && s.role !== 'shepherd');
       case 'kanban': return !here.some((s) => s.repo_url || s.github_url);
       case 'sessions': case 'inspector': case 'transcript': return !sessions.length;
@@ -1348,8 +1360,8 @@
     // Load persisted workspaces, else seed the 3 defaults.
     const loaded = T.loadWorkspaces();
     workspaces = T.withNewTabs(loaded && loaded.length ? loaded : T.seedWorkspaces());
-    // The first time that there is a Chat the page opens on it.
-    const savedActive = loaded?.some((w) => T.hasPane(w, 'chat')) || !T.hasPane(workspaces[0], 'chat') ? T.loadActiveId() : '';
+    // The first time that there is a Home the page opens on it.
+    const savedActive = loaded?.some((w) => T.hasPane(w, 'home')) || !T.hasPane(workspaces[0], 'home') ? T.loadActiveId() : '';
     activeId = (savedActive && workspaces.find((w) => w.id === savedActive)) ? savedActive : workspaces[0].id;
     // An address can name the one to open: /app/#work, /app/#team-room. It counts once.
     const asked = { '#work': '#agents', '#talk': '#team-room' }[location.hash.toLowerCase()] ?? location.hash.toLowerCase(); // the names they had before
@@ -1378,7 +1390,7 @@
     }
 
     applyResponsive();
-    if (tight && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
+    if ((tight || T.hasPane(activeWs, 'home')) && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
     window.addEventListener('resize', applyResponsive);
     window.visualViewport?.addEventListener('resize', fitPhone);
     window.visualViewport?.addEventListener('scroll', fitPhone);
@@ -1474,7 +1486,7 @@
     {#snippet rail()}
       <WsRail
         {workspaces}
-        news={news ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, news])) : {}}
+        {news} fresh={fresh ? Object.fromEntries(having('chat').map((id) => [id, true])) : {}}
         {activeId} {renamingId} bind:renameVal
         phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
         bare={nobody && setsUp && !itself()} {menuOpen} {menu}

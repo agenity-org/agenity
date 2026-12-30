@@ -121,6 +121,7 @@ func (s *Server) ForPhones() http.Handler {
 	mux.HandleFunc("POST /api/v1/chats/{name}/messages", s.chatWrite)
 	mux.HandleFunc("POST /api/v1/chats/{name}/read", s.chatRead)
 	s.forYouRoutes(mux)
+	s.homeRoutes(mux)
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
 	for _, part := range []string{"messages", "progress", "raci"} {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)

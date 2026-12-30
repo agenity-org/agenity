@@ -42,6 +42,12 @@ func (r *Runtime) TellsPerson(from string, kind foryou.Kind, i foryou.Item) fory
 	return i
 }
 
+// LastStep is what an agent has said last about its work.
+func (r *Runtime) LastStep(agent string) foryou.Step {
+	is, _ := r.Standing(agent)
+	return r.forYou.LastStep(is.id)
+}
+
 func (r *Runtime) itemFrom(from string, kind foryou.Kind, i foryou.Item) foryou.Item {
 	is, _ := r.Standing(from)
 	i.Kind, i.From, i.By, i.Team, i.At = kind, from, is.id, is.Team, time.Now()

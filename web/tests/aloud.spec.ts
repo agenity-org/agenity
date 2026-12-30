@@ -50,7 +50,7 @@ async function talk(page: Page, can: { hears?: boolean; speaks?: boolean } = {})
 }
 async function opens(page: Page, { hears = true, speaks = true } = {}) {
   await withVoice(page, { hears, speaks });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
 }
 const button = (page: Page) => page.getByTestId("talk-aloud");
 const state = (page: Page) => page.getByTestId("talk-state");

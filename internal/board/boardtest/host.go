@@ -53,6 +53,7 @@ type Host struct {
 	Stuck  bool              // no pull request can be merged
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
+	Wait   func()            // each answer begins after it
 
 	mu     sync.Mutex
 	issues []*Issue
@@ -187,6 +188,9 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.Wait != nil {
+		h.Wait()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.came++

@@ -10,6 +10,7 @@
   import Chat from '../chat/Chat.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
   import WsChanges from './WsChanges.svelte';
+  import HomeView from '../home/HomeView.svelte';
   import ProjectPage from '../project/ProjectPage.svelte';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import { isStopped } from '../../lib/lifecycle.js';
@@ -319,6 +320,8 @@
       {#key node.id + '|' + (boundName || '')}
         {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WsAgentWork name={boundName} session={boundSession} {sessions} {node} {refused} />{/if}
       {/key}
+    {:else if node.widget === 'home'}
+      <div class="full-host"><HomeView onwork={onpickagent} /></div>
     {:else if node.widget === 'project'}
       <div class="full-host"><ProjectPage {sessions} {teams} {onpickagent} /></div>
     {:else if node.widget === 'kanban'}

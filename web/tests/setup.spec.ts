@@ -469,7 +469,7 @@ test('an installation with agents and no Git account is asked for one with the n
   api.claude = [CLAUDE];
   api.sessions = [agent('one')];
   await open(page);
-  await expect(page.getByTestId('chat-row').first()).toBeVisible();
+  await expect(page.getByTestId('home')).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'New work', exact: true }).click();
   await isOpen(page, 'Git accounts');
@@ -479,7 +479,7 @@ test('an installation with agents and no Git account is asked for one with the n
   await expect(setup(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/setup=/);
   await page.reload();
-  await expect(page.getByTestId('chat-row').first()).toBeVisible();
+  await expect(page.getByTestId('home')).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await page.getByRole('tab', { name: 'Agents' }).click();
   await addAgent(page);

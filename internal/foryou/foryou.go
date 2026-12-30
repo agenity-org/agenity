@@ -350,6 +350,18 @@ func (l *List) Visits(project string, now time.Time) time.Time {
 	return v.Before
 }
 
+// Since is what Visits would return now, and notes nothing.
+func (l *List) Since(project string, now time.Time) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	v := l.kept.Visits[project]
+	if now.Sub(v.Last) > aVisit {
+		return v.Last
+	}
+	return v.Before
+}
+
 // Day is how much the person was needed on one day.
 type Day struct {
 	Day   string  `json:"day"` // 2026-12-31

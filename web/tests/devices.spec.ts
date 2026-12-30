@@ -43,7 +43,7 @@ const from = (page: Page) => page.evaluate(() => (window as any).ears.filter((e:
 const begins = (page: Page) => page.evaluate(() => (window as any).ears.at(-1).onaudiostart());
 async function talks(page: Page, can = {}) {
   await withVoice(page, can);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByRole("tab", { name: "Chat" }).first().click();
   await page.getByTestId("talk-aloud").click();
 }
@@ -106,7 +106,7 @@ test("the settings of a voice stand in one row each, and count at once", async (
   const small = { voice: "small", place: "here", name: "Private voice", languages: ["en"], state: "ready" };
   api.voice.listen = small; api.voice.speak = { ...small, voices: ["anna", "ben"] };
   await withVoice(page);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await settings(page);
   await expect(rows(page).locator(".row > label > span, .row > .label > span:first-child")).toHaveText(["Microphone", "Speakers", "Spoken language", "Listening", "Hold to record", "Style", "Speed"]);
   await row(page, "Microphone").selectOption(ONE);
@@ -140,7 +140,7 @@ test("a browser names its microphones only once it may use one: a click asks for
     m.getUserMedia = async (c) => { const s = await open(c); may = true; return s; };
   });
   await withVoice(page);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await settings(page);
   await expect(row(page, "Microphone")).toHaveCount(0);
   await rows(page).getByRole("button", { name: "Choose a microphone" }).click();
@@ -153,7 +153,7 @@ test("a browser names its microphones only once it may use one: a click asks for
 test("the browser's own voice: another language, one of its voices, faster", async ({ page }) => {
   await withVoice(page);
   await page.addInitScript(() => { (window as any).voices = [["Daniel", "en-GB"], ["Tolga", "tr-TR"], ["Emel", "tr-TR"]].map(([name, lang]) => ({ name, lang })); });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await settings(page);
   await expect(row(page, "Style"), "one voice is no choice").toHaveCount(0);
   await expect(rows(page)).toContainText("Your browser's voice always uses the ones that are set in your computer.");
@@ -191,6 +191,6 @@ test("which browsers take another microphone", async ({ page }) => {
     ["Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/148.0 Mobile/15E148 Safari/604.1", false],
   ] as const) expect(canHearChosen(agent), agent).toBe(can);
   // This real browser looks at what start() gets, so it takes a microphone there.
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   expect(await page.evaluate(() => { try { new (window as any).webkitSpeechRecognition().start({}); return "it did not look"; } catch (e) { return (e as Error).name; } })).toBe("TypeError");
 });
