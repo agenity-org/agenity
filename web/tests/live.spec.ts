@@ -133,6 +133,22 @@ test("the microphone can be turned off in the middle, and Agenity is still heard
   await expect(state(page), "a new conversation listens").toHaveText(LISTENS);
 });
 
+// A browser can report the end of a scroll when the chat is not on the page any more.
+test("a chat that closes while it scrolls is no error", async ({ page }) => {
+  await opens(page);
+  await page.evaluate(() => {
+    const paper = [...document.querySelectorAll("*")].find((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.querySelector(".column"))!;
+    (window as any).late = () => paper.dispatchEvent(new Event("scroll"));
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.getByTestId("chat-row").filter({ hasText: "Agenity" }).click(); // another chat is another conversation
+  await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
+  await page.evaluate(() => (window as any).late());
+  await page.waitForTimeout(100);
+  expect(errors).toEqual([]);
+});
+
 test("the page says on what Agenity runs, in its chat and among the agents", async ({ page }, info) => {
   api.itself = { program: "Claude Code", model: "claude-sonnet-5-6", account: "my plan" };
   api.sessions = [];

@@ -39,6 +39,7 @@
     register,
     changed = async () => {}, // a key was added, so the register has one more account
     bare = false, // only what has to be chosen, where another part says the rest
+    chooses = false, // of several subscriptions it takes the roomiest one, and does not ask first
     accounts = $bindable({}),
     loading = $bindable(false),
     ended = $bindable(false), // an account that is chosen needs a new sign-in
@@ -174,7 +175,7 @@
       const added = works.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
       const best = [added, works, fit].find((some) => some.length) ?? [];
       const entry = fit.find((v) => v.id === accounts[a.label])
-        || (best.length && (best.length === 1 || bare || agentModelOverrides[a.label]?.includes('/')) && roomiest(best));
+        || (best.length && (best.length === 1 || chooses || agentModelOverrides[a.label]?.includes('/')) && roomiest(best));
       if (entry) next[a.label] = entry.id;
     }
     accounts = next;

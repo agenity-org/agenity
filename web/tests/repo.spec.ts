@@ -54,6 +54,23 @@ test('an address that cannot be used says why, and what was typed stays', async 
   expect(api.launched[0]).toMatchObject({ provider_id: 'github-1', clone_url: 'https://github.com/example/mine.git' });
 });
 
+// The first words of a person must not wait behind a question that the program can answer itself.
+test('new work takes the subscription with the most room, and the person can change it', async ({ page }) => {
+  api.claude = [
+    { id: 'full', label: 'Full', use: '', five_hours: { used: 91 }, week: { used: 40 } },
+    { id: 'free', label: 'Free', use: '', five_hours: { used: 12 }, week: { used: 30 } },
+    { id: 'mine', label: 'Of Agenity itself', use: 'itself', five_hours: { used: 1 }, week: { used: 1 } },
+  ] as any;
+  await open(page);
+  const start = page.getByTestId('ws-start');
+  await expect(start.locator('.runs')).toContainText('Your lead is Claude Code');
+  await expect(start.getByText('First connect your account')).toBeHidden();
+  await start.getByRole('textbox').first().fill('A shop for socks');
+  await start.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => api.launched.length).toBe(1);
+  expect(api.launched[0]).toMatchObject({ account_id: 'free' });
+});
+
 test('the Board shows the issues, or what to connect', async ({ page }) => {
   api.sessions = [agent('dev', { github_url: 'https://github.com/example/one' })];
   api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'kanban', config: {} } }] };

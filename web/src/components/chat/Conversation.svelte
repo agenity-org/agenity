@@ -91,7 +91,11 @@
   $effect(() => { text; if (box) { box.style.height = 'auto'; box.style.height = `${box.scrollHeight}px`; } });
 
   function toEnd() { below = true; fresh = false; tick().then(() => { if (paper) paper.scrollTop = paper.scrollHeight; }); }
-  function onscroll() { below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60; if (below) fresh = false; }
+  function onscroll() {
+    if (!paper) return; // the chat has just been closed
+    below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60;
+    if (below) fresh = false;
+  }
   // The news can bring a message before its own answer is here. Then it is in the rows already.
   const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before.has(r.id)));
   const all = $derived([...(rows || []), ...mine.filter((m) => !arrived(m))]);
