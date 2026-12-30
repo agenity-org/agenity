@@ -34,6 +34,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
@@ -735,6 +736,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
+	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}

@@ -20,10 +20,11 @@ const mostWords = 64 << 10
 
 // HeardPerson notes that an agent has read a message of the person.
 func (r *Runtime) HeardPerson(by Caller) {
+	r.Heard(by)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if d := r.desired[by.ID]; d != nil {
-		d.owes = true
+		d.owes, d.asked = true, time.Time{}
 	}
 }
 

@@ -418,6 +418,7 @@ type Runtime struct {
 	humanInbox []HumanInboxEntry
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
+	covers     Covers                     // see HoldMethod
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -1948,6 +1949,9 @@ func (r *Runtime) HumanInbox(from, body string) {
 	is, _ := r.standingLocked(from)
 	if d := r.desired[is.id]; d != nil {
 		d.owes = false
+		if isQuestion(body) {
+			d.asked = now
+		}
 	}
 	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
 	if from == Itself && e.By == "" { // a model that is paid by use answers, and no program of it has ever run

@@ -864,6 +864,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
+		} else if s.rt != nil {
+			s.rt.Heard(w.Caller)
 		}
 		// Return the canonical A2A task envelope. OutputBlob already
 		// carries it (runnerDeliverer marshals task there on Save).
@@ -1078,14 +1080,18 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct{ Text, Talk, Refused, Turn string }
 		_ = json.Unmarshal(args, &a)
 		s.rt.NotesTalk(w.Caller, a.Talk)
+		answer := map[string]any{}
 		switch {
 		case a.Turn == "begins": // it has only waited for this server, see hearsHook
 		case a.Refused != "":
 			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
 		default:
 			s.rt.EndsTurn(w.Caller, a.Text)
+			if missing := s.rt.StepEnds(context.Background(), w.Caller); missing != "" { // then both go on with that
+				answer["decision"], answer["reason"] = "block", missing
+			}
 		}
-		resp.Result = map[string]any{}
+		resp.Result = answer
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }
 		_ = json.Unmarshal(args, &a)

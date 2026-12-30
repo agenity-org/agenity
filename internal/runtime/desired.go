@@ -94,6 +94,11 @@ type desired struct {
 
 	owes bool // it has read a message of the person and has told them nothing since, see last_words.go
 
+	method *method   // what is known of its work, see method.go. Not saved are the next three
+	asked  time.Time // it has asked the person something then, and they have not answered
+	seen   int64     // so much had its screen printed when the end of its last step was looked at
+	looked bool      // that is being done
+
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
 	madeTeam *Team    // the team that it made
@@ -156,6 +161,7 @@ type savedSpec struct {
 	Where         string          `json:"where,omitempty"`
 	Far           *farRun         `json:"far,omitempty"`
 	ClaudeHome    string          `json:"claude_home,omitempty"`
+	Method        *method         `json:"method,omitempty"`
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -213,7 +219,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Missing: d.missing, Home: d.home, ClaudeHome: d.claudeHome,
-		TicketRepo: d.repo, Tickets: d.tickets,
+		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
 		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume, WorthSaid: d.worthSaid,
 	}
@@ -286,7 +292,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	return &desired{
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
-		repo: s.TicketRepo, tickets: s.Tickets,
+		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method,
 		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
