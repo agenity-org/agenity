@@ -1,19 +1,23 @@
-// The voice that Agenity has. It makes each sentence and this phone plays it. Where Agenity has none,
-// and for a sentence that does not come, the phone speaks with its own. The page does the same
+// The voice that Agenity has, and its ear. It makes each sentence and this phone plays it, and it writes down
+// what the phone has recorded. Where Agenity has none, and for a sentence that does not come, the phone does it
+// with what it has itself. The page does the same
 // (web/src/lib/voice.js and speech.js), and what they work out alike is in web/src/lib.
 import { useSyncExternalStore } from 'react';
-import { headOf, louder, secondsOf, sized } from '../../../../web/src/lib/arriving.js';
+import { headOf, louder, secondsOf, sized, wav } from '../../../../web/src/lib/arriving.js';
 import { breaths, spoken, voiceOf } from '../../../../web/src/lib/spoken.js';
 import { liked } from '../liked';
 import { line } from '../line/line';
 import { languageName, phoneLanguage } from '../names';
 import { ask, Refusal, state as app } from '../store';
-import { phoneVoice } from './phone';
+import { beginning } from './beginning';
+import { phoneEar, phoneVoice } from './phone';
 import { play } from './sound';
+import type { Recording } from './talk';
 
 /** Who listens or who speaks for Agenity: "" for nobody, then this phone does it. */
 type Half = { name: string; place?: string; state: string; languages: string[]; voices?: string[]; files?: unknown[] };
 type Service = { listen: Half; speak: Half };
+type Does = keyof Service;
 /** A sound as the phone can play it. */
 export type Sound = { bytes: Uint8Array; kind: 'wav' | 'mp3'; seconds: number };
 /** heard is false when the phone could not play it. */
@@ -25,11 +29,15 @@ const NEAR = ['here', 'kubernetes']; // the places of such a voice
 const AGAIN = 1000; // one that is busy is asked once more after this
 const REST = 20_000; // one that did not answer is left alone for so long: nobody waits in vain for each sentence
 const KNOWN = 1500; // so long the first sentence waits to know who speaks
+const JUST = 200; // so many letters of what was said before go with a sound, see web/src/lib/speech.js
+const WENT_ON = 10_000; // who speaks again so soon goes on with what they said
+const LONGEST = 120; // seconds of sound that a service takes at once
 const wait = (long: number) => new Promise<void>((done) => { setTimeout(done, long); });
 
-let service: Service | null = null, asking: Promise<void> = Promise.resolve(), rests = 0;
+let service: Service | null | undefined, asking: Promise<void> = Promise.resolve(); // undefined: nobody knows yet
+const rests = { listen: 0, speak: 0 };
 const ears = new Set<() => void>();
-export const useService = () => useSyncExternalStore((ear) => { ears.add(ear); return () => { ears.delete(ear); }; }, () => service, () => service);
+export const useService = () => useSyncExternalStore((ear) => { ears.add(ear); return () => { ears.delete(ear); }; }, () => service ?? null, () => service ?? null);
 /** Asks Agenity who listens and who speaks. A person can choose that on the page at any time. */
 export function askService() {
   const now = (s: Service | null) => { service = s; for (const ear of ears) ear(); };
@@ -39,23 +47,30 @@ export function askService() {
 const mine = () => liked.get().language || phoneLanguage();
 const knows = (half: Half) => !half.languages?.length || half.languages.includes(mine().split('-')[0].toLowerCase());
 const called = (name: string) => (/voice/i.test(name) ? `Agenity’s ${name[0].toLowerCase()}${name.slice(1)}` : name);
-/** Whether Agenity's voice speaks now. */
-function speaks() {
-  const half = service?.speak;
-  return half?.name && half.state === 'ready' && knows(half) && Date.now() >= rests && app().line.state === 'up' ? half : null;
+/** Agenity's half, when it does it now. One with files works only in a browser. */
+function does(what: Does) {
+  const half = service?.[what];
+  return half?.name && half.state === 'ready' && !half.files && knows(half) && Date.now() >= rests[what] && app().line.state === 'up' ? half : null;
 }
-const instead = (half: Half) => `${called(half.name)} ${half.state === 'starting' ? 'is still starting' : half.state === 'ready' ? 'does not answer' : 'does not work now'}, so this phone speaks for now.`;
-/** Who speaks, for the settings. voices is null when it is this phone, and why says why it is not Agenity. */
-export function whoSpeaks(s: Service | null): { name: string; voices: string[] | null; why: string } {
-  const half = s?.speak, phone = { name: 'The voice of this phone', voices: null };
-  if (!half?.name) return { ...phone, why: '' };
-  if (!knows(half)) return { ...phone, why: `${called(half.name)} does not speak ${languageName(mine())}, so this phone does.` };
-  return half.state === 'ready' ? { name: called(half.name), voices: half.voices ?? [], why: '' } : { ...phone, why: instead(half) };
+const instead = (what: Does, half: Half) => `${called(half.name)} ${half.state === 'starting' ? 'is still starting' : half.state === 'ready' ? 'does not answer' : 'does not work now'}, so this phone ${what}s for now.`;
+/** Why this phone does it itself, where Agenity should. What does not work may do so again. */
+function why(what: Does) {
+  const half = service?.[what];
+  if (!half?.name || half.files || !knows(half)) return '';
+  if (half.state !== 'ready') askService();
+  return instead(what, half);
+}
+/** Who listens or speaks, for the settings. voices is null when it is this phone, and why says why it is not Agenity. */
+export function who(what: Does, s: Service | null): { name: string; voices: string[] | null; why: string } {
+  const half = s?.[what], phone = { name: what === 'speak' ? 'The voice of this phone' : 'This phone', voices: null };
+  if (!half?.name || half.files || (what === 'listen' && !phoneEar.records)) return { ...phone, why: '' };
+  if (!knows(half)) return { ...phone, why: `${called(half.name)} does not ${what === 'speak' ? 'speak' : 'understand'} ${languageName(mine())}, so this phone does.` };
+  return half.state === 'ready' ? { name: called(half.name), voices: half.voices ?? [], why: '' } : { ...phone, why: instead(what, half) };
 }
 export const voiceName = (voice = '') => voice && voice[0].toUpperCase() + voice.slice(1);
 
 /** A text in the pieces in which it is read. The first one is short, because somebody waits for it. */
-export const pieces = (text: string): string[] => (speaks() ? breaths(spoken(text)) : spoken(text));
+export const pieces = (text: string): string[] => (does('speak') ? breaths(spoken(text)) : spoken(text));
 
 const loud = new Map<string, { peak: number; sum: number; n: number }>(); // what is known of how loud each voice is
 /** The sound with its true size in the head, and as loud as people expect a voice. */
@@ -94,11 +109,11 @@ export function say(text: string, by: string, next?: string, { onSound = () => {
   let over = false, now: { stop(): void } | null = null, go = () => {};
   const stopped = new Promise<void>((done) => { go = done; });
   async function run() {
-    if (!service) await Promise.race([asking, wait(KNOWN)]);
+    if (service === undefined) await Promise.race([asking, wait(KNOWN)]);
     if (over) return;
-    const { language, voice: its, natural, rate } = liked.get(), who = speaks();
-    if (who) {
-      const all = who.voices ?? [], voice = voiceOf(by, all, all.includes(natural) ? natural : all[0] ?? ''), near = NEAR.includes(who.place ?? '');
+    const { language, voice: its, natural, rate } = liked.get(), half = does('speak');
+    if (half) {
+      const all = half.voices ?? [], voice = voiceOf(by, all, all.includes(natural) ? natural : all[0] ?? ''), near = NEAR.includes(half.place ?? '');
       const sound = await (ahead?.text === text && ahead.voice === voice ? ahead.sound : make(text, voice, near));
       if (over) return;
       ahead = null;
@@ -109,16 +124,55 @@ export function say(text: string, by: string, next?: string, { onSound = () => {
         onSound(); onNote('');
         if (await one.heard || over) return;
       }
-      rests = Date.now() + REST;
+      rests.speak = Date.now() + REST;
     }
-    if (service?.speak.name && !over) {
-      onNote(knows(service.speak) ? instead(service.speak) : '');
-      if (service.speak.state !== 'ready') askService(); // it may work again
-    }
+    if (over) return;
+    onNote(why('speak'));
     const one = phoneVoice.say(text, { language, voice: its, rate, deeper: !!by });
     now = one;
     onSound();
     await one.done;
   }
   return { done: Promise.race([run(), stopped]), stop() { over = true; ahead = null; now?.stop(); go(); } };
+}
+
+/** Whether the phone shall keep the sound of what it hears: Agenity may understand it better. */
+export const records = () => phoneEar.records && (service === undefined || !!does('listen'));
+let last = { text: '', at: 0 }; // what the person said before
+/**
+ * The text of a sentence, as Agenity understands it, or else the words of this phone. sounds are the recordings in
+ * which it lies, and first is when the phone knew its first word. onNote is that of say().
+ */
+export async function understood(words: string, sounds: (Recording | null)[], first: number, onNote: (note: string) => void) {
+  const half = does('listen'), before = Date.now() - last.at < WENT_ON ? last.text : '';
+  let text = '';
+  if (half && phoneEar.records) {
+    const sound = sentence(sounds, first), near = NEAR.includes(half.place ?? '');
+    if (sound) {
+      const a = await line.sound(`/api/v1/speech/listen?language=${mine().split('-')[0].toLowerCase()}`, 'audio/wav', new Uint8Array(wav(sound.samples, sound.rate)),
+        Math.max(SILENT, (sound.samples.length / sound.rate) * (near ? 1500 : 300)), encodeURIComponent([...before].slice(-JUST).join(''))).catch(() => null);
+      if (a?.status === 200) { try { text = JSON.parse(new TextDecoder().decode(a.body)).text.trim(); } catch { /* it has understood nothing */ } } else rests.listen = Date.now() + REST;
+    } else onNote(`${called(half.name)} got no recording of that, so this phone listened.`);
+  }
+  if (phoneEar.records && service && !does('listen')) onNote(why('listen'));
+  last = { text: text || words, at: Date.now() };
+  return last.text;
+}
+/** One sound of all the recordings, from where the person began to speak. null when there is none, or it is too long. */
+function sentence(sounds: (Recording | null)[], first: number) {
+  const parts: Int16Array[] = [];
+  let rate = 0;
+  for (const [i, sound] of sounds.entries()) {
+    if (!sound) return null;
+    const bytes = sound.bytes.byteOffset % 2 ? sound.bytes.slice() : sound.bytes, head = headOf(bytes);
+    if (!head) return null;
+    const samples = new Int16Array(bytes.buffer, bytes.byteOffset + head.at, Math.floor(Math.min(head.size, bytes.length - head.at) / 2));
+    rate = head.rate;
+    parts.push(i ? samples : samples.subarray(beginning(samples, rate, ((first - sound.since) / 1000) * rate)));
+  }
+  const long = parts.reduce((n, p) => n + p.length, 0), samples = new Float32Array(long);
+  if (!long || long > LONGEST * rate) return null;
+  let at = 0;
+  for (const part of parts) for (const v of part) samples[at++] = v / 32767;
+  return { samples, rate };
 }

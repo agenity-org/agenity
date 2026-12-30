@@ -18,7 +18,7 @@ const useStyles = styles((c) => ({
   middle: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }, orbBox: { width: 220, height: 220, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', width: 160, height: 160, borderRadius: 80, backgroundColor: c.blue }, orb: { width: 160, height: 160, borderRadius: 80, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' }, still: { backgroundColor: c.line2 },
   words: { alignSelf: 'stretch', height: 180, flexGrow: 0 }, wordsIn: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 28, gap: 10 },
-  heard: { color: c.quiet, fontSize: 17, lineHeight: 24, textAlign: 'center' }, says: { color: c.text, fontSize: 21, lineHeight: 29, fontWeight: '600', textAlign: 'center' }, note: { color: c.quiet, fontSize: 14, lineHeight: 20, textAlign: 'center' }, trouble: { color: c.bad, fontSize: 16, lineHeight: 22, textAlign: 'center' },
+  bubble: { alignSelf: 'center', maxWidth: '100%', backgroundColor: c.mine, borderRadius: 20, paddingHorizontal: 15, paddingVertical: 9 }, open: { opacity: 0.65 }, heard: { color: c.text, fontSize: 17, lineHeight: 24 }, says: { color: c.text, fontSize: 21, lineHeight: 29, fontWeight: '600', textAlign: 'center' }, note: { color: c.quiet, fontSize: 14, lineHeight: 20, textAlign: 'center' }, trouble: { color: c.bad, fontSize: 16, lineHeight: 22, textAlign: 'center' },
   back: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }, backText: { color: c.link, fontSize: 16, fontWeight: '600' },
   foot: { flexDirection: 'row', justifyContent: 'center', gap: 40, paddingTop: 14 }, one: { alignItems: 'center', gap: 6 }, label: { color: c.quiet, fontSize: 13 },
 }));
@@ -41,7 +41,7 @@ export default function Live() {
         <Pressable role="button" aria-label={t.does === 'speaks' ? 'Interrupt' : 'Listen again'} onPress={() => { feel.tap(); tap(); }} testID="live-orb"><Orb t={t} /></Pressable>
       </View>
       <ScrollView style={s.words} contentContainerStyle={s.wordsIn}>
-        {t.heard ? <Text style={s.heard}>{t.heard}</Text> : null}
+        {t.heard ? <View style={[s.bubble, t.open && s.open]} testID="live-heard"><Text style={s.heard}>{t.heard}</Text></View> : null}
         {t.says ? <Text style={s.says}>{t.says}</Text> : null}
         {t.note ? <Text style={s.note} testID="live-note">{t.note}</Text> : null}
         {t.trouble ? <Text style={s.trouble} role="alert">{t.trouble}</Text> : null}
@@ -49,7 +49,7 @@ export default function Live() {
       {t.live && above && t.agent !== above ? <Pressable role="button" style={s.back} onPress={backToAgenity}><Text style={s.backText}>Back to Agenity</Text></Pressable> : null}
       <View style={s.foot}>
         <View style={s.one}><Round icon={t.muted ? 'mute' : 'mic'} label={t.muted ? 'Switch the microphone on' : 'Switch the microphone off'} size={64} ground={t.muted ? s.c.text : s.c.chip} color={t.muted ? s.c.ground : s.c.text} onPress={() => mute(!t.muted)} /><Text style={s.label}>{t.muted ? 'Off' : 'Mute'}</Text></View>
-        <View style={s.one}><Round icon="close" label="End the conversation" size={64} ground={s.c.bad} color={s.c.dark ? '#1b0b0b' : '#ffffff'} onPress={stopTalk} /><Text style={s.label}>End</Text></View>
+        <View style={s.one}><Round icon="close" label="End the conversation" size={64} ground={s.c.bad} color={s.c.dark ? '#1b0b0b' : '#ffffff'} onPress={() => stopTalk()} /><Text style={s.label}>End</Text></View>
       </View>
     </View>
   );

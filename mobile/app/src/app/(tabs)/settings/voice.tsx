@@ -3,11 +3,11 @@ import { liked, useLiked } from '../../../liked';
 import { languageName, phoneLanguage } from '../../../names';
 import { Pick, type Choice } from '../../../parts/Pick';
 import { phoneVoice } from '../../../voice/phone';
-import { say, useService, voiceName, whoSpeaks } from '../../../voice/service';
+import { say, useService, voiceName, who } from '../../../voice/service';
 
 export default function Voice() {
   const is = useLiked();
-  const [all, setAll] = useState<Choice[] | null>(null), natural = whoSpeaks(useService()).voices;
+  const [all, setAll] = useState<Choice[] | null>(null), natural = who('speak', useService()).voices;
   useEffect(() => {
     const mine = (is.language || phoneLanguage()).slice(0, 2).toLowerCase();
     phoneVoice.voices().then((voices) => setAll([{ id: '', name: 'As this phone' },

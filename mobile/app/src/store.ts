@@ -15,6 +15,7 @@ export type Chat = {
 export type Message = {
   id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; repo?: string;
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
+  says?: boolean; // the person is still saying it
 };
 export type Raci = { team: string; lead?: string; goal?: string; who: { name: string; program?: string; model?: string; leads?: boolean }[]; rows: { role: string; name: string; what?: string; parts: Record<string, string> }[] };
 export type Ticket = { number: number; title: string; url?: string; points?: number; column: string; created: string; closed_at?: string; dropped?: boolean };
@@ -166,7 +167,7 @@ export function loadChat(name: string) {
     load = paced(async () => {
       try {
         const got = (await ask<{ messages: Message[] }>('GET', at(name, 'messages'))).messages ?? [];
-        const mine = (now.mine[name] ?? []).filter((m) => !arrived(m, got));
+        const mine = (now.mine[name] ?? []).filter((m) => m.says || !arrived(m, got));
         change({ said: { ...now.said, [name]: got }, mine: { ...now.mine, [name]: mine } });
         keep(); read(name);
         for (const hear of hears) hear(name, got);
@@ -202,21 +203,31 @@ function read(name: string) {
 }
 
 let n = 0;
+const put = (name: string, what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
+const written = (name: string, body: string): Message => ({ id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), before: new Set(now.said[name]?.map((r) => r.id)) });
+/** What the person says stands in the chat from its first word on. send() makes the message of the same bubble. */
+export function saying(name: string, body: string, bubble?: Message): Message {
+  const m = bubble ? { ...bubble, body } : { ...written(name, body), says: true };
+  put(name, (all) => (bubble ? all.map((x) => (x.id === m.id ? m : x)) : [...all, m]));
+  return m;
+}
+/** It is not sent, and stays there with a way to do that. */
+export const unsaid = (name: string, bubble: Message, why: string) => put(name, (all) => all.map((x) => (x.id === bubble.id ? { ...x, says: undefined, unsent: why } : x)));
+
 const NEVER = 'It waits for the line';
 export async function send(name: string, body: string, instead?: Message) {
   body = body.trim();
   if (!body) return;
-  const m: Message = { id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), waits: true, before: new Set(now.said[name]?.map((r) => r.id)) };
-  const put = (what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
-  put((all) => [...all.filter((x) => x !== instead), m]);
+  const m: Message = { ...(instead?.says ? { ...instead, body, says: undefined } : written(name, body)), waits: true };
+  put(name, (all) => (all.some((x) => x.id === m.id) ? all.map((x) => (x.id === m.id ? m : x)) : [...all.filter((x) => x !== instead), m]));
   try {
     const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body, zone: -new Date().getTimezoneOffset() }); // its clock is so many minutes ahead of UTC
-    put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
+    put(name, (all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
     loadChat(name);
     return a;
   } catch (e) {
     const refused = e instanceof Refusal;
-    put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: !refused, unsent: refused ? words(e) : NEVER } : x)));
+    put(name, (all) => all.map((x) => (x.id === m.id ? { ...x, waits: !refused, unsent: refused ? words(e) : NEVER } : x)));
     throw e;
   }
 }

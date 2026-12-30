@@ -27,6 +27,7 @@ export function usual() {
   return {
     up: true, refuses: '', held: null as null | (() => void)[], // the answers to a phone that comes in, while they are held back
     speech: { listen: NOBODY, speak: NOBODY }, made: [] as { text: string; voice?: string }[], fails: null as null | 'busy' | 'silent', // what its voice had to say
+    sounds: [] as { language: string | null; before: string; kind?: string; seconds: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
     talks: 0, // when the last conversation aloud began, on whatever device
     asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
@@ -101,7 +102,14 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
       state.asked.push(`${q.method} ${path}`);
       const got: Buffer[] = [];
       q.on('data', (d) => got.push(d)).on('end', () => {
-        const body = Buffer.concat(got), [, , , what, name, part] = path.split('/'), given = body.length ? JSON.parse(body.toString()) : {};
+        const body = Buffer.concat(got), [, , , what, name, part] = path.split('/');
+        if (path === '/api/v1/speech/listen') {
+          state.sounds.push({ language: url.searchParams.get('language'), before: decodeURIComponent(String(q.headers['x-said-before'] ?? '')), kind: q.headers['content-type'], seconds: body.readUInt32LE(40) / 32000 });
+          if (state.fails === 'silent') return;
+          if (state.fails) return json(r, 502, { error: `${state.speech.listen.name} does not answer.` });
+          return void Promise.resolve(state.understands.shift() ?? '').then((text) => json(r, 200, { text }));
+        }
+        const given = body.length ? JSON.parse(body.toString()) : {};
         if (path === '/api/v1/events/stream') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': hello\n\n'); ears.add(r); r.on('close', () => ears.delete(r)); return; }
         if (what === 'phone' && q.method === 'PUT' && state.held) { const answer = () => { state.named = given.name; json(r, 200, { ok: true }); }; state.held.push(answer); return; }
         if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); if (given.name) state.named = given.name; if ('rings' in given) state.rings = given.rings; return json(r, 200, { ok: true, ...(state.old ? {} : { rings: given.rings }) }); } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
