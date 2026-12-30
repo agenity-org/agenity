@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -409,6 +410,20 @@ func TestTheStockIsOfTheMainBranch(t *testing.T) {
 
 func (b *bench) foreignFirst(branch, message string, files map[string]string) {
 	b.pushes(false, branch, message, files)
+}
+
+// Two blocks of zstd: the first fills the decoder's table, the second has one that does not fit into
+// it. Before github.com/klauspost/compress v1.20.2 that was a panic in a goroutine of the decoder,
+// which nobody can catch, and it ended the first process of the box (GO-2026-6865).
+func TestAStockThatIsBroken(t *testing.T) {
+	const broken = "28b52ffd0000a40000a200040d1a00000090affaff030080ff7fdf82001501001280071c1a00e0ff1f0fb19c5acf4de41d7bab995e0151a473d8b1f3394b67f60100"
+	stock, err := hex.DecodeString(broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(t.TempDir(), bytes.NewReader(stock)); err == nil || errors.Is(err, io.EOF) {
+		t.Errorf("unpack says %v", err)
+	}
 }
 
 func TestPack(t *testing.T) {
