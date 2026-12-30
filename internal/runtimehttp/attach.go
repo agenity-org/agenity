@@ -48,7 +48,11 @@ func (s *Server) endOf(stream http.ResponseWriter) *time.Timer {
 // An agent has one terminal with one size, whoever looks at it. Whoever asked last has the
 // one that fits, and all others draw it in that size too: lines made for a wide terminal
 // lie over each other in a narrow one.
-func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+//
+// With looks, whoever connects sees the output and types nothing. So it is with Agenity itself: the
+// daemon types to it, and says each time on whose word (docs/adr/0019). A key has no such mark, so
+// what is typed there could be done on the word of whoever has spoken last.
+func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *session.Session, looks bool) {
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -110,7 +114,7 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		typeInto(sess, conn, func() { s.rt.PersonSaid(sess.ID) })
+		typeInto(sess, conn, looks, func() { s.rt.PersonSaid(sess.ID) })
 	}()
 	for {
 		if send() != nil {
@@ -145,7 +149,8 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 // control protocol; today only {"type":"resize","rows":N,"cols":N}
 // is honored — the page of whoever uses the terminal sends one, so the
 // PTY child gets a SIGWINCH and the size that fits there. said is called at each Enter.
-func typeInto(sess *session.Session, conn *websocket.Conn, said func()) {
+// With looks only the size counts.
+func typeInto(sess *session.Session, conn *websocket.Conn, looks bool, said func()) {
 	for {
 		mt, msg, err := conn.ReadMessage()
 		if err != nil {
@@ -162,6 +167,9 @@ func typeInto(sess *session.Session, conn *websocket.Conn, said func()) {
 			}
 			// Unknown text frame — fall through to PTY stdin so legacy
 			// clients sending plain text still work.
+		}
+		if looks {
+			continue
 		}
 		if bytes.ContainsRune(msg, '\r') {
 			said()

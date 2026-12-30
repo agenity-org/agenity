@@ -311,6 +311,7 @@ func (s *Server) Handler() http.Handler {
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
+	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)
 	mux.HandleFunc("/api/v1/workspaces", s.workspacesHandler)
@@ -1410,7 +1411,11 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"sessions": s.listSessionsMerged(r.Context())})
+		all := map[string]any{"sessions": s.listSessionsMerged(r.Context())}
+		if is := s.seenItself(); is != nil {
+			all["itself"] = is
+		}
+		writeJSON(w, http.StatusOK, all)
 	case http.MethodPost:
 		var req beginAgent
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1570,6 +1575,11 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if name == runtime.Itself {
+		s.itselfByName(w, r, sub)
+		return
+	}
+
 	// #694 — identity icon PATCH must work for any KNOWN agent, not just
 	// live-PTY ones: external/hub peers have no PTY session (sess==nil
 	// below would 404 them) but absolutely have an identity to decorate.
@@ -1718,7 +1728,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		_ = s.rt.Pause(name, req.Paused)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "paused": req.Paused})
 	case sub == "attach" && r.Method == http.MethodGet:
-		s.handleAttach(w, r, sess)
+		s.handleAttach(w, r, sess, false)
 	case sub == "stat-sheet" && r.Method == http.MethodPatch:
 		var patch runtime.AgentStatSheet
 		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {

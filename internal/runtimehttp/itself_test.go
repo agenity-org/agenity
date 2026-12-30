@@ -24,9 +24,12 @@ type aboveAll struct {
 	can   atomic.Bool // there is an account that it can run on
 }
 
-func newAboveAll(t *testing.T) *aboveAll {
+func newAboveAll(t *testing.T, first ...func(*Server)) *aboveAll {
 	h := &aboveAll{talkers: newTalkers(t)}
 	h.above = above{h.person}
+	for _, do := range first {
+		do(h.person)
+	}
 	h.person.steps = func() map[string]bool { return nil } // a shell that has just echoed is at no work
 	hooks := h.person.itsHooks(t.Context())
 	hooks.Runs = func() (string, string, bool) { return "sovereign-shell", "", h.can.Load() }

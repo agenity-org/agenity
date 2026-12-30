@@ -104,6 +104,19 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 		t.Errorf("another agent sees the tools %v", got)
 	}
 
+	// The page shows it to the person beside the agents. An agent has it in no list, does not see its
+	// screen, and cannot stop it.
+	for _, tool := range []string{"list", "list_peers", "list_teams", "list_memberships", "economy"} {
+		if a, err := ann(tool, map[string]any{}); err != nil || a.IsError || strings.Contains(a.Text, runtime.Itself) {
+			t.Errorf("an agent uses %s: %+v %v", tool, a, err)
+		}
+	}
+	for _, tool := range []string{"read_pane", "peer_status", "get_peer_card", "stop_session", "pause"} {
+		if a, err := ann(tool, map[string]any{"name": runtime.Itself, "agent": runtime.Itself, "peer": runtime.Itself}); err != nil || !a.IsError {
+			t.Errorf("an agent uses %s on Agenity itself: %+v %v", tool, a, err)
+		}
+	}
+
 	// Another project is reached through Agenity, and the refusal says so.
 	asCat := t.TempDir()
 	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "cat", AgentSlug: "telling", Team: "cats", Role: runtime.RoleWorker, Cwd: asCat}); err != nil {

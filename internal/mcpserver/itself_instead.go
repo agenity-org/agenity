@@ -64,7 +64,10 @@ func (s *Server) AnswersInstead(ctx context.Context, instructions, heard string)
 			if err := ctx.Err(); err != nil { // the next message could have the word of somebody else
 				return "", err
 			}
-			talk = append(talk, map[string]string{"role": "tool", "tool_call_id": c.ID, "content": s.toolInstead(c.Function.Name, c.Function.Arguments)})
+			s.rt.ItselfDid("uses", strings.TrimPrefix(c.Function.Name, "agenity.")+" "+c.Function.Arguments)
+			got := s.toolInstead(c.Function.Name, c.Function.Arguments)
+			s.rt.ItselfDid("gets", got)
+			talk = append(talk, map[string]string{"role": "tool", "tool_call_id": c.ID, "content": got})
 		}
 	}
 	return "", fmt.Errorf("it has used its tools %d times and said nothing", mostInsteadSteps)

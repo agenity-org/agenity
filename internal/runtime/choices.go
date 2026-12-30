@@ -190,20 +190,16 @@ func (c Choices) ForAgents() Choices {
 }
 
 // Choice is a program with a model, and there is an account for it.
-type Choice struct{ Program, Model string }
+type Choice struct {
+	Program string `json:"program,omitempty"` // "" where the daemon asks the model itself, see itself_choice.go
+	Model   string `json:"model"`
+}
 
 // WhoLeads is on what a lead begins when nobody chose: the page has the same rule (leadOn in
 // web/src/lib/register.js).
 func (c Choices) WhoLeads() (Choice, bool) {
 	return c.best(func(_ ProgramChoice, m register.Model) (bool, []float64) {
 		return true, []float64{asNumber(m.Leads), m.Measured["lead"]}
-	})
-}
-
-// WhoSpeaks is on what Agenity itself runs. Only Claude Code gives it the end of each turn.
-func (c Choices) WhoSpeaks() (Choice, bool) {
-	return c.best(func(p ProgramChoice, m register.Model) (bool, []float64) {
-		return register.IsClaude(p.ID), []float64{asNumber(m.Speaks)}
 	})
 }
 
@@ -233,15 +229,19 @@ func (c Choices) best(rank func(ProgramChoice, register.Model) (bool, []float64)
 				if ok && slices.Compare(points, most) <= 0 {
 					continue
 				}
-				model := m.ID
-				if via != register.Own {
-					model = s.ID + "/" + m.ID
-				}
-				first, most, ok = Choice{p.ID, model}, points, true
+				first, most, ok = Choice{p.ID, modelFor(via, s.ID, m.ID)}, points, true
 			}
 		}
 	}
 	return first, ok
+}
+
+// modelFor is the name of a model for a program that gets it over this interface.
+func modelFor(via, source, model string) string {
+	if via == register.Own {
+		return model
+	}
+	return source + "/" + model
 }
 
 func asNumber(is bool) float64 {

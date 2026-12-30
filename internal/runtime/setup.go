@@ -26,6 +26,8 @@ type Setup struct {
 	About      string   `json:"about,omitempty"`    // what every agent has to know about this place, see environment.go
 	// NoSkillChecks: a person does not want that a new model is measured by itself, see skill_fit.go.
 	NoSkillChecks bool `json:"no_skill_checks,omitempty"`
+	// Itself is on what Agenity itself answers, nil while nobody has chosen. See itself_choice.go.
+	Itself *Choice `json:"itself,omitempty"`
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.
