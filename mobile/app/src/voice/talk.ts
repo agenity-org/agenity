@@ -45,7 +45,11 @@ const ears = new Set<() => void>();
 const change = (part: Partial<Talk>) => { now = { ...now, ...part }; for (const ear of ears) ear(); };
 export const useTalk = () => useSyncExternalStore((ear) => { ears.add(ear); return () => { ears.delete(ear); }; }, () => now, () => now);
 
-const PAUSE = 1400, SOON = [1000, 600]; // so long nobody speaks, then a sentence is finished
+const THOUGHT = 2000; // so long nobody speaks, then it was all: who thinks aloud pauses for a second and more, as in web/src/lib/speech.js
+const STILL = 3000; // and where it is never quiet, when so long no new word has come
+const KNOWN = 500; // so long after its sound the phone knows a word
+const FAINT = 1 / 3; // what is so much below the loudest, 20 dB, is not the person
+const FADES = 0.002; // before a sentence the loudest counts a little less with each level, ten in a second: a door slams only once
 const QUIET = 90_000; // so long nobody speaks, then it does not listen any more
 const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
 
@@ -58,7 +62,8 @@ let ends: (() => void)[] = [];
 let pause: ReturnType<typeof setTimeout> | undefined, quiet: ReturnType<typeof setTimeout> | undefined, goes: ReturnType<typeof setTimeout> | undefined;
 let next = '';
 let talks = false; // the person is in the middle of a sentence: nobody speaks into it
-let sentence: { to: string; bubble: Message; first: number; sounds: Promise<Recording | null>[] } | null = null; // that one, and when its first word was known
+/** That one: when its first word was known, its recordings, and the one before them, in which it may have begun. */
+let sentence: { to: string; bubble: Message; first: number; early: Promise<Recording | null> | null; sounds: Promise<Recording | null>[] } | null = null;
 let order: Promise<unknown> = Promise.resolve(); // what is said goes out in its order
 let began = Infinity, begins = 0; // when this conversation began, by the number of Agenity
 let elsewhere = false; // it has ended here, because it goes on at another device
@@ -125,12 +130,13 @@ function deaf() { ear?.stop(); ear = null; change({ level: 0 }); }
 /** The person has said all of a sentence. */
 function said() {
   if (!sentence) return;
-  const mine = run, { to, bubble, first, sounds } = sentence;
+  const mine = run, { to, bubble, first, early, sounds } = sentence;
   if (ear) sounds.push(ear.finish());
   sentence = null; ear = null; talks = false;
   change({ does: 'thinks', says: '', level: 0 });
   order = order.then(async () => {
-    const words = await understood(bubble.body, await Promise.all(sounds), first, (note) => { if (mine === run) change({ note }); })
+    const start = await early, all = await Promise.all(sounds);
+    const words = await understood(bubble.body, start ? [start, ...all] : all, first, (note) => { if (mine === run) change({ note }); })
       .catch(() => bubble.body); // whatever happens, what was said is sent
     if (mine === run && !sentence) change({ heard: words, open: false });
     say(to, words, bubble, mine);
@@ -144,9 +150,15 @@ function hear() {
   if (!now.agent || ear || now.muted || (voice && !phoneEar.whileSpeaking)) return;
   const mine = run;
   let before = '', words = '', whole = false, empty = 0;
+  let early: Promise<Recording | null> | null = null; // an iPhone ends after six quiet seconds, also when somebody just begins to speak
+  let loudest = 0, loud = 0, news = 0; // when somebody was loud, and when a word was new
   if (!voice) change({ does: now.does === 'thinks' ? 'thinks' : 'listens', trouble: '' });
   const rest = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (mine === run && !voice) { deaf(); change({ does: 'rests' }); } }, QUIET); };
   const all = () => `${before} ${words}`.replace(/\s+/g, ' ').trim();
+  const waits = () => {
+    clearTimeout(pause);
+    pause = setTimeout(() => { if (mine === run) { said(); hear(); } }, Math.min(news + STILL, Math.max(loud, news - KNOWN) + THOUGHT) - Date.now());
+  };
   const begin = () => {
     const at = Date.now();
     const one = ear = phoneEar.listen({
@@ -155,17 +167,23 @@ function hear() {
       onWords(w, final) {
         if (mine !== run) return;
         if (voice) { if (w.length < 3) return; hush(); }
+        const was = plain(all());
         if (whole && !same(words, w)) before = all(); // an iPhone begins its words anew after a short pause
         words = w; whole = final; talks = true; empty = 0;
-        sentence = { to: now.agent, first: Date.now(), sounds: [], ...sentence, bubble: saying(now.agent, all(), sentence?.bubble) };
+        sentence = { to: now.agent, first: Date.now(), early, sounds: [], ...sentence, bubble: saying(now.agent, all(), sentence?.bubble) };
         change({ heard: all(), open: true, does: 'listens' });
-        rest(); clearTimeout(pause);
-        pause = setTimeout(() => { if (mine === run) { said(); hear(); } }, now.live ? SOON[final ? 1 : 0] : PAUSE);
+        if (!news || plain(all()) !== was) news = Date.now(); // an iPhone says the last words once more when it is quiet
+        rest(); waits();
       },
-      onLevel(level) { if (mine === run) change({ level }); },
+      onLevel(level) {
+        if (mine !== run) return;
+        change({ level });
+        loudest = Math.max(level, sentence ? loudest : loudest - FADES);
+        if (level > loudest - FAINT) { loud = Date.now(); if (sentence) waits(); }
+      },
       onEnd() { // some phones end after each sentence, or when it is quiet
         ear = null;
-        if (sentence) sentence.sounds.push(one.finish()); else one.stop();
+        if (sentence) sentence.sounds.push(one.finish()); else early = one.finish();
         if (mine !== run || now.muted) return;
         before = all(); words = ''; whole = false;
         if (Date.now() - at < 700 && ++empty > 5) { change({ does: 'rests' }); return; }
@@ -177,9 +195,10 @@ function hear() {
   rest(); begin();
 }
 
+const plain = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, '');
 /** Whether the phone says the same once more, and does not go on with the next words. */
 const same = (was: string, is: string) => {
-  const [a, b] = [was, is].map((w) => w.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, '').split(' '));
+  const [a, b] = [was, is].map((w) => plain(w).split(' '));
   return b.length >= a.length * 0.6 && a[0] === b[0] && a[1] === b[1];
 };
 

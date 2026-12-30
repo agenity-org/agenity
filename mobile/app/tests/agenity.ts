@@ -12,6 +12,12 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 /** Half of a conversation aloud, as Agenity has it: nobody there does it, or its natural voice. */
 const NOBODY = { name: '', languages: [] as string[], voices: [] as string[], state: 'ready' };
 export const NATURAL = { voice: 'better', place: 'iogrid', name: 'Natural voice', languages: ['en', 'de'], voices: ['savannah', 'wyatt'], state: 'ready' };
+/** Of a WAV that the phone has sent: its seconds, those before somebody speaks in it, and those in which somebody does. */
+function measured(wav: Buffer) {
+  const loud: number[] = [];
+  for (let at = 44; at + 640 <= wav.length; at += 640) for (let i = at; i < at + 640; i += 2) if (Math.abs(wav.readInt16LE(i)) > 3000) { loud.push((at - 44) / 32000); break; } // in pieces of 20 ms
+  return { seconds: wav.readUInt32LE(40) / 32000, quiet: loud[0] ?? -1, loud: loud.length * 0.02 };
+}
 /** A quiet WAV of a tenth of a second, whose maker did not know its size when it began. The words stand in it, so that a test can read what is heard. */
 function sound(text: string) {
   const words = Buffer.from(text), pad = words.length % 2, head = Buffer.alloc(44 + words.length + pad + 8), samples = Buffer.alloc(4800);
@@ -27,7 +33,7 @@ export function usual() {
   return {
     up: true, refuses: '', held: null as null | (() => void)[], // the answers to a phone that comes in, while they are held back
     speech: { listen: NOBODY, speak: NOBODY }, made: [] as { text: string; voice?: string }[], fails: null as null | 'busy' | 'silent', // what its voice had to say
-    sounds: [] as { language: string | null; before: string; kind?: string; seconds: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
+    sounds: [] as { language: string | null; before: string; kind?: string; seconds: number; quiet: number; loud: number; at: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
     talks: 0, // when the last conversation aloud began, on whatever device
     asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
@@ -104,7 +110,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
       q.on('data', (d) => got.push(d)).on('end', () => {
         const body = Buffer.concat(got), [, , , what, name, part] = path.split('/');
         if (path === '/api/v1/speech/listen') {
-          state.sounds.push({ language: url.searchParams.get('language'), before: decodeURIComponent(String(q.headers['x-said-before'] ?? '')), kind: q.headers['content-type'], seconds: body.readUInt32LE(40) / 32000 });
+          state.sounds.push({ language: url.searchParams.get('language'), before: decodeURIComponent(String(q.headers['x-said-before'] ?? '')), kind: q.headers['content-type'], ...measured(body), at: Date.now() });
           if (state.fails === 'silent') return;
           if (state.fails) return json(r, 502, { error: `${state.speech.listen.name} does not answer.` });
           return void Promise.resolve(state.understands.shift() ?? '').then((text) => json(r, 200, { text }));

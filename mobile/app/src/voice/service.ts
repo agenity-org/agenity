@@ -180,18 +180,20 @@ export async function understood(words: string, sounds: (Recording | null)[], fi
 /** One sound of all the recordings, from where the person began to speak. null when there is none, or it is too long. */
 function sentence(sounds: (Recording | null)[], first: number) {
   const parts: Int16Array[] = [];
-  let rate = 0;
-  for (const [i, sound] of sounds.entries()) {
+  let rate = 0, long = 0, known = 0; // known: where in all of them the phone knew the first word
+  for (const sound of sounds) {
     if (!sound) return null;
     const bytes = sound.bytes.byteOffset % 2 ? sound.bytes.slice() : sound.bytes, head = headOf(bytes);
     if (!head) return null;
     const samples = new Int16Array(bytes.buffer, bytes.byteOffset + head.at, Math.floor(Math.min(head.size, bytes.length - head.at) / 2));
     rate = head.rate;
-    parts.push(i ? samples : samples.subarray(beginning(samples, rate, ((first - sound.since) / 1000) * rate)));
+    if (sound.since <= first) known = long + ((first - sound.since) / 1000) * rate;
+    parts.push(samples); long += samples.length;
   }
-  const long = parts.reduce((n, p) => n + p.length, 0), samples = new Float32Array(long);
-  if (!long || long > LONGEST * rate) return null;
+  if (!long) return null;
+  const all = new Int16Array(long);
   let at = 0;
-  for (const part of parts) for (const v of part) samples[at++] = v / 32767;
-  return { samples, rate };
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  const said = all.subarray(beginning(all, rate, known));
+  return said.length > LONGEST * rate ? null : { samples: Float32Array.from(said, (v) => v / 32767), rate };
 }

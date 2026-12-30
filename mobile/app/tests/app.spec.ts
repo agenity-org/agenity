@@ -467,16 +467,17 @@ test.describe('aloud', () => {
     const page = await app(), live = page.getByTestId('live-heard');
     await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
     await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    await page.waitForTimeout(1500); // nobody speaks yet
     await hears(page, 'What does');
     await expect(live).toHaveText('What does');
     await expect(live, 'paler, because it is not sent yet').toHaveCSS('opacity', '0.65');
     await hears(page, 'What does the book chop need');
     await expect(live).toHaveText('What does the book chop need');
     await expect.poll(() => agenity.state.sounds).toHaveLength(1);
-    const { seconds, ...sound } = agenity.state.sounds[0];
-    expect(sound).toEqual({ language: 'en', before: '', kind: 'audio/wav' });
-    expect(seconds, 'the silence before the sentence is not sent').toBeLessThan(2);
-    expect(seconds, 'and the sentence is').toBeGreaterThan(1);
+    const { language, before, kind, quiet, loud } = agenity.state.sounds[0];
+    expect({ language, before, kind }).toEqual({ language: 'en', before: '', kind: 'audio/wav' });
+    expect(quiet, 'the silence before the sentence is not sent').toBeLessThan(0.5);
+    expect(loud, 'and the sentence is').toBeGreaterThan(0.5);
     expect(sent(agenity), 'nothing goes out before it is understood').toEqual([]);
     await expect(live).toHaveCSS('opacity', '0.65');
 
@@ -533,6 +534,68 @@ test.describe('aloud', () => {
       expect(sent(agenity)).toEqual([stays]);
     });
   }
+
+  // An iPhone ends after six quiet seconds, also when somebody just begins to speak, and its recognizer begins anew.
+  const MOMENTS: [string, number, number, boolean, number, number][] = [ // from when somebody speaks and for how long, whether what the phone heard before is there, and the seconds of voice that go out
+    ['half a second before it', -500, 1100, true, 1.05, 1.2],
+    ['just before it', -120, 900, true, 0.85, 1],
+    ['just after it', 60, 900, true, 0.85, 1],
+    ['a while after it', 1200, 900, true, 0.85, 1],
+    ['before it, and the phone has lost that recording', -500, 1100, false, 0.55, 0.7],
+  ];
+  for (const [when, from, long, is, least, most] of MOMENTS) test(`no sound of a sentence is lost when the phone begins to listen anew: somebody speaks ${when}`, async ({ app, agenity }) => {
+    agenity.state.speech.listen = NATURAL;
+    agenity.state.understands = ['Hello, how far is the shop?'];
+    const page = await app();
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    await page.waitForTimeout(1500);
+    await page.evaluate(async ([from, long, is]: [number, number, boolean]) => {
+      const t = (globalThis as any).phoneTest, wait = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
+      const anew = Date.now() + 700;
+      t.voice.push([anew + from, anew + from + long]);
+      await wait(anew - Date.now());
+      t.records = is; t.over(); t.records = true;
+      await wait(anew + from + long - Date.now());
+      t.words('how far is the shop', false); // the words of the phone begin where it has begun anew
+    }, [from, long, is] as [number, number, boolean]);
+    await expect.poll(() => sent(agenity)).toEqual(['Hello, how far is the shop?']);
+    expect(agenity.state.sounds).toHaveLength(1);
+    const { loud, quiet } = agenity.state.sounds[0];
+    expect(loud, 'all that was said, from its beginning').toBeGreaterThan(least);
+    expect(loud).toBeLessThan(most);
+    expect(quiet, 'and not the silence before it').toBeLessThan(0.5);
+    await expect(page.getByText('got no recording')).toHaveCount(0);
+  });
+
+  // What somebody says, by the seconds: [when a word is known, the words so far] and [from, to] when they are loud. Then how many messages it
+  // is, and how long after the last sound the last one goes out.
+  const SPOKEN: [string, [number, string][], [number, number][], number, number, number, number][] = [
+    ['the phone says the last words once more', [[0.5, 'Put it online'], [1.5, 'Put it online.'], [2.3, 'Put it online.']], [[0, 0.5]], 0.1, 1, 1.8, 2.3],
+    ['a pause to think of one and a half seconds', [[0.5, 'Put it online'], [2.9, 'Put it online this afternoon']], [[0, 0.5], [2, 2.9]], 0.1, 1, 1.8, 2.3],
+    ['who goes on just before the two seconds are over', [[0.5, 'Put it online'], [3.2, 'Put it online this afternoon']], [[0, 0.5], [2.3, 3.2]], 0.1, 1, 1.8, 2.3],
+    ['a room that is never quiet', [[0.5, 'Put it online']], [[0, 0.5]], 0.6, 1, 2.8, 3.4],
+    ['somebody who has said all', [[0.5, 'Put it online'], [3.6, 'Thank you']], [[0, 0.5], [3.2, 3.6]], 0.1, 2, 1.8, 2.3],
+  ];
+  for (const [who, words, loud, room, messages, least, most] of SPOKEN) test(`a sentence goes out when it was all, and not in a pause: ${who}`, async ({ app, agenity }) => {
+    agenity.state.speech.listen = NATURAL; // it finds nothing, so the words of the phone go out
+    const page = await app();
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    const from = await page.evaluate(async ([words, loud, room]: [[number, string][], [number, number][], number]) => {
+      const t = (globalThis as any).phoneTest, from = Date.now() + 100;
+      t.room = room;
+      t.voice.push(...loud.map(([a, b]) => [from + a * 1000, from + b * 1000]));
+      for (const [at, w] of words) { await new Promise((done) => { setTimeout(done, from + at * 1000 - Date.now()); }); t.words(w, false); }
+      return from;
+    }, [words, loud, room] as [[number, string][], [number, number][], number]);
+    await page.waitForTimeout(3800);
+    expect(sent(agenity)).toHaveLength(messages);
+    expect(agenity.state.sounds).toHaveLength(messages);
+    const after = (agenity.state.sounds.at(-1)!.at - from) / 1000 - loud.at(-1)![1];
+    expect(after, 'seconds after the last sound').toBeGreaterThan(least);
+    expect(after).toBeLessThan(most);
+  });
 
   test('a phone that keeps no recording says that it has listened itself', async ({ app, agenity }) => {
     agenity.state.speech.listen = NATURAL;
