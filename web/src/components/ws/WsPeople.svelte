@@ -115,6 +115,7 @@
     <label for="the-link">{link.mine ? 'Open this on your other device' : link.name ? `Send this to ${link.name}` : 'Send this to the person whom you let in'}</label>
     <input id="the-link" type="text" readonly value={link.link} onfocus={(e) => e.currentTarget.select()} />
     <p class="aaa">It works once, until {until(link.until)}. Whoever opens it first comes in{link.mine ? ' as you' : link.name ? ` as ${link.name}` : ''}, so send it to nobody else. Agenity does not show it again.</p>
+    {#if !link.mine}<p class="aaa">Who is in can give work to all agents here, and the agents have your files and accounts. So let in only whom you trust with that.</p>{/if}
     {#if link.onlyHere}<p class="aaa">This address works only on this computer. For another one start Agenity with <code>--public-url</code> and the address at which others reach it.</p>{/if}
     <div class="acts">
       <button class="btn primary" onclick={copy}>{copied ? 'Copied' : 'Copy the link'}</button>
@@ -154,7 +155,7 @@
   .mine input { flex: 1; min-width: 10rem; max-width: 22rem; }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .link { display: grid; gap: 0.6rem; margin: 1rem 0; padding: 1.1rem; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
-  .link p { margin: 0; }
+  .aaa { margin: 0; color: var(--calm-fg-muted); font-size: 0.86rem; line-height: 1.5; }
   .link input { width: 100%; font-family: ui-monospace, monospace; font-size: 0.82rem; }
   ul { margin: 0.6rem 0 1rem; padding: 0; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; overflow: hidden; }
   li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.7rem 1rem; }

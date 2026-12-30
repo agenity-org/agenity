@@ -76,6 +76,9 @@ the time, and that is what small machines do not have ([0019](0019-agenity-is-an
   `AGENITY_OIDC_AUDIENCE` (the client of the gate at the issuer), where the issuer is not reached from inside `AGENITY_OIDC_KEYS_URL`, and best
   `AGENITY_FIRST_PERSON`. The gate, for oauth2-proxy: `--pass-authorization-header=true`, which passes the ID token on as `Authorization: Bearer`; a
   `--cookie-refresh` that is shorter than an ID token lives; and a client for this Agenity alone. Who may come in at all stays with the gate (its groups).
+- **Between the people of one Agenity stands the program, not the machine.** Whoever is let in may give work to every agent. Without containers an agent
+  runs as the user of the machine and can read the state folder: the sign-in token of the first person, and what the others have said to Agenity. So
+  there the first person lets in only whom they trust with their computer, and the page says so. In a container an agent does not have that folder.
 - A program inside a cluster that called Agenity past the gate is refused from then on.
 - To go back, set `AGENITY_AUTH_MODE=none`, or start the version before: it reads everything, knows one person again, and leaves the list as it is.
 - A subscription of somebody who was taken out stays connected until the first person takes it away: agents may be working on it.

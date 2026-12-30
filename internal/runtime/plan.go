@@ -214,12 +214,17 @@ func (r *Runtime) PersonSaid(agent, person string) {
 		d.through = without(d.through, person) // they speak with it directly again
 		_ = r.saveLocked(d)
 	}
-	if d == nil || d.plan == nil || d.plan.State != PlanWaits || slices.Contains(d.plan.Voices, person) {
+	if d == nil || d.plan == nil || d.plan.State != PlanWaits {
 		return
 	}
 	p := *d.plan
 	if p.Heard.IsZero() {
 		p.Heard = time.Now().UTC()
+	} else if len(p.Voices) == 0 {
+		p.Voices = []string{""} // a version before has heard the first person, and there was no other
+	}
+	if slices.Contains(p.Voices, person) {
+		return
 	}
 	p.Voices = append(slices.Clone(p.Voices), person)
 	if err := r.planLocked(d, &p); err != nil {

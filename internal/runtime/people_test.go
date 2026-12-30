@@ -65,6 +65,19 @@ func TestAYesHasAName(t *testing.T) {
 		t.Errorf("the page reads %s", b)
 	}
 
+	// The version before has noted that the person wrote, and not who. Then somebody else writes too.
+	proposes()
+	r.mu.Lock()
+	r.wantedLocked("lead").plan.Heard = time.Now()
+	r.mu.Unlock()
+	r.PersonSaid("lead", "p-1")
+	if p, err := says(true, ""); err == nil {
+		t.Errorf("two have written, and Agenity takes it for the yes of %q", p.By)
+	}
+	if p, err := says(true, "Ada"); err != nil || p.By != "" {
+		t.Errorf("the yes of Ada, who wrote before the update: %+v, %v", p, err)
+	}
+
 	// Of those who wrote, all but one were taken out.
 	proposes()
 	r.PersonSaid("lead", "p-1")
@@ -89,9 +102,10 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	asked := make(chan string, 9)
+	asked, all := make(chan string, 9), make(chan struct{})
 	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(to, text string) { asked <- "to " + to + ": " + text },
 		Instead: func(_ context.Context, person, heard string) (string, error) {
+			<-all // of them have written
 			by, words, _ := r.PassesOn()
 			asked <- strings.Join([]string{person, by.Person, r.ItselfSpeaksFor(), strings.Join(words, "+"), heard}, "|")
 			return "Hello " + person, nil
@@ -100,6 +114,7 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 	r.HearsItself(Heard{Text: "two", Person: "p-1"})
 	r.HearsItself(Heard{Text: "three"})
 	r.HearsItself(Heard{Text: "four", From: "ann", Team: "shop"})
+	close(all)
 	var got []string
 	for limit := time.Now().Add(20 * time.Second); len(got) < 5; r.keepItself() {
 		select {

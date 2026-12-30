@@ -35,6 +35,7 @@ test.describe('with the real program', () => {
     await ada.getByRole('button', { name: 'Let somebody in' }).click();
     const box = ada.getByTestId('people-link');
     await expect(box).toContainText('works only on this computer');
+    await expect(box).toContainText('let in only whom you trust');
     const link = await box.getByRole('textbox').inputValue();
     expect(link).toMatch(new RegExp(`^${address}/app/#come-in=[\\w-]{43}$`));
 
