@@ -101,6 +101,10 @@ installation. Who was moved back by a person stays.
   then counts as its tools. All others are looked for twice, before the computer is ordered and right before the move.
 - After a move that failed, its commits stay on their branch. When the agent changes what it had committed, the next try takes the next number.
 - The old folder here is not removed. It is the way back, and other agents can work in it.
+- An older version of Agenity knows no moves. When somebody sets it back to 0.36.0, an agent that is on its way goes on where it is: the move stands in a field of the row (`move`) that this version
+  leaves out, and it takes away the container that nobody knows. One that has moved stays in its container. But when that ends, its new one begins on `agenity/<name>` and without what was in no commit,
+  because 0.36.0 knows neither the branch (`moves.branch`) nor the archive (`moves.kept`). The branch stays at the Git server, and the archive in `luggage/` until a newer version starts again. So before you set it back, move the agents back
+  into this installation, or let them commit what they have.
 - It says nothing about an agent on a computer of somebody else ([0008](0008-programs-run-in-places.md)): nobody is sent there by itself.
 
 ## What was rejected

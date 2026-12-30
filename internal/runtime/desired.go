@@ -168,6 +168,7 @@ type savedSpec struct {
 	Below         *Spent          `json:"below,omitempty"`
 	WorthSaid     float64         `json:"worth_said,omitempty"`
 	Shift         *shift          `json:"shift,omitempty"`
+	Move          *shift          `json:"move,omitempty"` // the same to another place: 0.36.0 would take it for a hand-over to the next subscription
 	Took          *took           `json:"took,omitempty"`
 	Before        []earlier       `json:"before,omitempty"`
 	Led           string          `json:"led,omitempty"`
@@ -259,6 +260,9 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	if d.moves != (moves{}) {
 		s.Moves = new(d.moves)
 	}
+	if s.Shift != nil && s.Shift.To.moves() {
+		s.Shift, s.Move = nil, s.Shift
+	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
 	}
@@ -331,7 +335,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
-		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
+		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,

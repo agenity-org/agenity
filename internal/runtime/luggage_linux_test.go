@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -503,4 +504,36 @@ func TestAnAgentOnTrialGetsNoSecondContainer(t *testing.T) {
 	}
 	m.looks("it is back", m.settled("ada", ""))
 	m.says("ada", "what do you know", "ada knows [pear]")
+}
+
+// Somebody sets Agenity back to a version that knows no moves, while an agent is on its way. That version
+// finds nothing that it takes for a hand-over to the next subscription, so the agent goes on where it is.
+func TestAnOlderAgenityFindsNoHandOver(t *testing.T) {
+	m := newMovers(t)
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	room := make(chan struct{})
+	m.there.waits = room
+	m.look()
+	m.r.mu.Lock()
+	d := m.r.wantedLocked("ada")
+	ordered := d.shift != nil && d.shift.Run != nil
+	row, err := m.r.rowLocked(d)
+	m.r.mu.Unlock()
+	if err != nil || !ordered {
+		t.Fatal("no container is ordered", err)
+	}
+	var saved map[string]json.RawMessage
+	if err := json.Unmarshal(row.Spec, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved["shift"] != nil || saved["move"] == nil {
+		t.Errorf("the row has a hand-over %s and a move %s", saved["shift"], saved["move"])
+	}
+	if again, err := desiredOf(row); err != nil || again.shift == nil || again.shift.Run == nil || !again.shift.To.moves() {
+		t.Errorf("this version does not find it again: %v", err)
+	}
+	close(room)
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
 }
