@@ -7,6 +7,7 @@ import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, voice, withVoice } from "./browser-voice";
 import { itself, readBetween, withoutOwn } from "../src/lib/own-words.js";
 import { sentences, wav } from "../src/lib/speech.js";
+import { show } from './page';
 
 const RATE = 16000;
 /** Without the silence before and after it, and so loud on the average of what is not silent. */
@@ -89,7 +90,7 @@ async function opens(page: Page, { db, ms, way = "while it arrives" }: { db: num
     };
   }, { gain: db === null ? 0 : 10 ** (db / 20), ms, faster: way === "faster" });
   await page.goto(api.url + "/app/#chat");
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);
 }

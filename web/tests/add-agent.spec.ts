@@ -334,7 +334,7 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
   await expect(page.getByRole('row', { name: /^helper/ })).toContainText('$0.40 of $2.00');
   await expect(page.getByRole('row', { name: /^lead/ })).toContainText(/Tech lead.*\$3\.50/);
   await page.screenshot({ path: info.outputPath('costs.png') });
-  expect(await paleTexts(page, '.settings-overlay')).toEqual([]);
+  expect(await paleTexts(page, '.settings')).toEqual([]);
 });
 
 test('the person writes what every agent has to know about the place', async ({ page }, info) => {
@@ -349,7 +349,7 @@ test('the person writes what every agent has to know about the place', async ({ 
   await expect(page.getByText('Saved. An agent hears it from its next start on.')).toBeVisible();
   expect(api.chosen).toMatchObject({ about: 'The test server is staging.example.org.' });
   await page.screenshot({ path: info.outputPath('about.png') });
-  expect(await paleTexts(page, '.settings-overlay')).toEqual([]);
+  expect(await paleTexts(page, '.settings')).toEqual([]);
 });
 
 test.describe('on a phone', () => {
@@ -381,7 +381,7 @@ test.describe('on a phone', () => {
       await sees(640);
       await start(page).tap();
       await expect(sheet(page)).toHaveCount(0);
-      await expect(page.getByTestId('phone-tabs').getByRole('tab', { name: 'tester' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('agents-strip').getByRole('link', { name: 'tester' })).toHaveAttribute('aria-current', 'page');
       await expect(page.locator('.xterm')).toBeVisible();
     });
   }

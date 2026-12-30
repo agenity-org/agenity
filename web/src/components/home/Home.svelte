@@ -12,12 +12,15 @@
     hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
                       its burn-down
     state(name)       a snippet with the state of the project in six questions
+    corner            a snippet at the end of the first line: where a phone goes on to all else
     onproject(name)   another project, null for all of them
     onwork(name)      to see what an agent does
     onchat(name)      to talk with an agent, "" for Agenity itself
+    sheetOf(ticket, team, agent)  what a link to the sheet of this ticket needs, null where there is none; without it the link leads to the Git server
     onsent()          an answer has gone out, or they want to try again
 -->
 <script>
+  import { stays } from '../../lib/here.svelte.js';
   import { inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
   import Badge from '../../parts/Badge.svelte';
   import Bar from '../../parts/Bar.svelte';
@@ -33,7 +36,7 @@
   import Look from './Look.svelte';
   import Question from './Question.svelte';
 
-  let { home = null, trouble = '', hero = null, state: charts = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {} } = $props();
+  let { home = null, trouble = '', hero = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
 
   const t = w.home;
   const ALL = '/'; // no project has this name
@@ -53,6 +56,7 @@
   }
   const faceOf = (one) => ({ name: one.name, team: one.team, lead: one.lead });
   const numberOf = (ticket) => (ticket ? t.ticket(ticket.number) : '');
+  const linkOf = (ticket, team, agent) => (ticket?.number && sheetOf(ticket, team, agent)) || (ticket?.url ? { href: ticket.url, target: '_blank', rel: 'noopener noreferrer' } : null);
   const inLine = (...parts) => parts.filter(Boolean).join(' · ');
 
   let back = $state({}); // the decision that was taken back → what came of it
@@ -80,9 +84,10 @@
   {:else}<Button busy={!!back[id]} onclick={() => undo(id)}>{back[id] ? t.takesBack : t.takeBack}</Button>{/if}
 {/snippet}
 
-<div class="home" bind:this={top} data-testid="home">
+<div class="home" bind:this={top} {@attach stays('home')} data-testid="home">
   <header data-on="sun">
-    <div class="in" class:headed>
+    <div class="in" class:headed class:cornered={!!corner}>
+      {@render corner?.()}
       {#if home?.names?.length > 1}
         <h1 class="heard">{home.all ? t.all : home.name || t.noProject}</h1>
         <select aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
@@ -149,7 +154,7 @@
                 <Row title={whoIs(one.name, one.team)} more={one.model} onclick={() => onwork(one.name)} data-testid="home-works">
                   {#snippet lead()}<Face chat={faceOf(one)} size={44} />{/snippet}
                   <div class="does" data-testid="home-does">
-                    {#if one.ticket}<p>{#if one.ticket.url}<a href={one.ticket.url} target="_blank" rel="noopener noreferrer">{numberOf(one.ticket)} {one.ticket.title}</a>{:else}{numberOf(one.ticket)} {one.ticket.title}{/if}</p>{/if}
+                    {#if one.ticket}{@const link = linkOf(one.ticket, one.team, one.name)}<p>{#if link}<a {...link}>{numberOf(one.ticket)} {one.ticket.title}</a>{:else}{numberOf(one.ticket)} {one.ticket.title}{/if}</p>{/if}
                     {#if past && one.since}<p class="soft">{t.since(when(one.since))}</p>
                     {:else if one.step}<p class="soft">{inLine(inOneLine(one.step, 160), when(one.at))}</p>{/if}
                   </div>
@@ -166,7 +171,7 @@
             <Rows>
               {#each home.news as n (n.id)}
                 <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), numberOf(n.ticket))} data-testid="home-news"
-                  {...(n.by ? { onclick: () => onchat(n.by) } : n.ticket?.url ? { href: n.ticket.url, target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                  {...(n.by ? { onclick: () => onchat(n.by) } : linkOf(n.ticket, n.team))}>
                   {#if n.kind === 'decision' && !past}{@render undoes(n.id)}{/if}
                 </Row>
               {:else}<li class="soft">{t.unchanged}</li>{/each}
@@ -195,12 +200,14 @@
   .in { max-width: 74rem; margin: 0 auto; padding: var(--s4) var(--size-side) var(--s5); }
   .in > :global(.trouble), .in > :global(.empty) { margin-bottom: var(--s5); }
   h1 { font-size: var(--name); min-height: var(--size-tap); line-height: var(--size-tap); overflow-wrap: anywhere; }
-  select { max-width: 100%; min-height: var(--size-tap); margin-inline-start: -4px; border: 0; background: var(--ground); font-size: var(--name); font-weight: var(--w-head); text-overflow: ellipsis; cursor: pointer; }
+  select { max-width: 100%; min-height: var(--size-tap); margin-inline-start: -4px; border: 0; background: var(--ground); font-size: var(--name); font-weight: var(--w-head); text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
   .says { max-width: 46rem; font-size: clamp(var(--title), 3.4cqi, 2rem); font-weight: var(--w-head); line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
   .far { max-width: 46rem; margin-top: var(--s2); }
   header p + p { margin-top: var(--s1); }
   header .in { padding-block: var(--s2) var(--s4); }
   header .headed { padding-bottom: 0; }
+  header .cornered { position: relative; }
+  .cornered :is(h1, select) { max-width: calc(100% - var(--size-tap)); }
   h2 { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
   .n { font-size: var(--name); font-weight: var(--w-text); color: var(--soft); }
   .soft { font-size: var(--small); color: var(--soft); }

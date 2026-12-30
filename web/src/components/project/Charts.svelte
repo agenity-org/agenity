@@ -32,7 +32,7 @@
   <section aria-labelledby="speed-title">
     <h3 id="speed-title">{w.daily(unit)}</h3>
     <p class="says">{w.dailySays(linesAt(course, place).proven, days.length, unit)}</p>
-    <Chart label={w.dailyLabel(unit)} {marks} unit={`${unit}s`} />
+    {#if marks.length}<Chart label={w.dailyLabel(unit)} {marks} unit={`${unit}s`} />{/if}
   </section>
   {#if !at}
     <section aria-labelledby="cost-title">
