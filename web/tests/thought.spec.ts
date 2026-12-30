@@ -218,8 +218,8 @@ test.describe("without a browser", () => {
   const room = (seconds: number, loud: number) => voice(seconds, loud).map((v, i) => v * (1 + 0.6 * Math.sin(i / 3000)) + loud * 0.2 * Math.sin(i / 5));
 
   test("a room that is never even does not hold a sentence open, and no answer waits for it", async () => {
-    const states: string[] = [], one = await speaks({ onState: (s: string) => states.push(s) });
-    await one.hears(room(2, 0.02), joined(voice(2)).map((v, i) => v + room(2, 0.02)[i]));
+    const states: string[] = [], one = await speaks({ onState: (s: string) => states.push(s) }), beside = room(2, 0.02);
+    await one.hears(beside, voice(2).map((v, i) => v + beside[i]));
     expect(states.at(-1)).toBe("hears");
     await one.hears(room(2.5, 0.02));
     for (let i = 0; i < 3; i++) await one.answers("Ask the lead.");
@@ -276,7 +276,7 @@ test.describe("without a browser", () => {
 test("a sound so far comes once for each pause", () => {
   const far: number[] = [], all: number[] = [];
   const take = sentences({ pause: 2, onStart() {}, onSoFar: (s: Float32Array) => far.push(s.length), onSentence: (s: Float32Array | null) => all.push(s!.length) });
-  const x = joined(silence(1), voice(1), silence(1.2), voice(1), silence(0.5), voice(1), silence(2.5));
+  const x = joined(silence(1), voice(1), silence(1.2), voice(1), silence(0.4), voice(1), silence(2.5));
   for (let i = 0; i + 1024 <= x.length; i += 1024) take(x.slice(i, i + 1024));
   expect(far.length).toBe(2);
   expect(all, "the whole is what was there after the last pause").toEqual([far[1]]);
