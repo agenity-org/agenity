@@ -45,6 +45,7 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("Canon", func(t *testing.T) { canon(t, store.Canon()) })
 	t.Run("DesiredAgents", func(t *testing.T) { desiredAgents(t, store.DesiredAgents()) })
 	t.Run("Answers", func(t *testing.T) { answers(t, store.Channels()) })
+	t.Run("Ledger", func(t *testing.T) { ledger(t, store.Ledger()) })
 }
 
 func sessions(t *testing.T, r persistence.SessionRepository) {
@@ -549,4 +550,64 @@ func answers(t *testing.T, r persistence.ChannelRepository) {
 	}
 	is("c1", "ann7 f;operator e;bob8 d;operator a;")
 	is("c2", "ann7 c;")
+}
+
+func ledger(t *testing.T, r persistence.LedgerRepository) {
+	ctx := context.Background()
+	at := time.Date(2027, 1, 10, 16, 0, 0, 123456000, time.UTC)
+	row := func(id, project string, learned time.Time) persistence.LedgerRow {
+		return persistence.LedgerRow{ID: id, At: at, Learned: learned, Project: project, Ticket: 3, Kind: "ticket.sized",
+			Who: []byte(`{"agent": "ada"}`), Data: []byte(`{"points": 5}`), Origin: "github"}
+	}
+	add := func(rows ...persistence.LedgerRow) {
+		t.Helper()
+		if err := r.Append(ctx, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(since time.Time) (ids []string) {
+		t.Helper()
+		rows, err := r.Read(ctx, "shop", since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range rows {
+			ids = append(ids, e.ID)
+		}
+		return ids
+	}
+	add(row("b", "shop", at.Add(time.Hour)), row("a", "shop", at.In(time.FixedZone("", 4*3600))), row("c", "other", at))
+	if got := read(time.Time{}); !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("the log of a project, the oldest first: %v", got)
+	}
+	if got := read(at.Add(time.Microsecond)); !reflect.DeepEqual(got, []string{"b"}) {
+		t.Errorf("what was learned since: %v", got)
+	}
+	rows, _ := r.Read(ctx, "shop", time.Time{})
+	want := row("a", "shop", at)
+	if len(rows) == 0 || rows[0].At != want.At || rows[0].Learned != want.Learned || rows[0].Ticket != 3 || rows[0].Kind != want.Kind || rows[0].Origin != want.Origin {
+		t.Fatalf("a row that comes back: %+v", rows)
+	}
+	assertJSONEqual(t, rows[0].Who, want.Who, "who")
+	assertJSONEqual(t, rows[0].Data, want.Data, "data")
+
+	again := row("a", "shop", at.Add(5*time.Hour))
+	again.Data = []byte(`{"points": 8}`)
+	add(again, row("d", "shop", at.Add(2*time.Hour))) // the new one beside it is added all the same
+	rows, _ = r.Read(ctx, "shop", time.Time{})
+	if len(rows) != 3 {
+		t.Fatalf("after the same id a second time: %+v", rows)
+	}
+	assertJSONEqual(t, rows[0].Data, want.Data, "data of the first one")
+	broken := row("f", "shop", at)
+	broken.Data = nil
+	add(broken)
+	if rows, _ = r.Read(ctx, "shop", time.Time{}); len(rows) != 4 {
+		t.Errorf("a row without data: %+v", rows)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := r.Append(canceled, []persistence.LedgerRow{row("e", "shop", at)}); err == nil {
+		t.Error("nothing was added, and nobody says so")
+	}
 }

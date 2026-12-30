@@ -7,7 +7,7 @@ export function TabBar() {
   const c = useLook();
   const unread = useApp((a) => (a.chats ?? []).reduce((n, x) => n + x.unread, 0));
   return (
-    <NativeTabs tintColor={c.blue} minimizeBehavior="onScrollDown">
+    <NativeTabs tintColor={c.blue}>
       <NativeTabs.Trigger name="chats">
         <NativeTabs.Trigger.Icon sf={{ default: 'bubble.left', selected: 'bubble.left.fill' }} md="chat" />
         <NativeTabs.Trigger.Label>Chats</NativeTabs.Trigger.Label>

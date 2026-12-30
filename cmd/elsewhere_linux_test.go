@@ -26,7 +26,7 @@ import (
 // This test program is the container too: with asContainer it does what `agenity elsewhere`
 // does, and with asFirst what that does as the first process of a container. The git of an
 // agent runs it as `agenity git-login`.
-const asContainer, asFirst = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS"
+const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS", "TEST_IS_AGENITY"
 
 func TestMain(m *testing.M) {
 	switch {
@@ -35,6 +35,11 @@ func TestMain(m *testing.M) {
 	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
 		if err := Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case os.Getenv(asAgenity) != "":
+		if err := Execute(); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)

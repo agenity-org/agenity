@@ -169,12 +169,17 @@ func (r hubRepo) way() string {
 }
 
 type hubPull struct {
-	Number  int     `json:"number"`
-	HTMLURL string  `json:"html_url"`
-	State   string  `json:"state"`
-	Merged  bool    `json:"merged"`
-	User    hubUser `json:"user"`
-	Head    struct {
+	Number    int        `json:"number"`
+	HTMLURL   string     `json:"html_url"`
+	State     string     `json:"state"`
+	Merged    bool       `json:"merged"`
+	User      hubUser    `json:"user"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	MergedAt  *time.Time `json:"merged_at"`
+	Head      struct {
 		SHA  string  `json:"sha"`
 		Ref  string  `json:"ref"`
 		User hubUser `json:"user"`
@@ -365,13 +370,19 @@ func (g gitlab) fork(ctx context.Context) (Fork, error) {
 
 // labPull is a merge request. https://docs.gitlab.com/api/merge_requests/
 type labPull struct {
-	IID    int     `json:"iid"`
-	WebURL string  `json:"web_url"`
-	State  string  `json:"state"`
-	SHA    string  `json:"sha"`
-	Target string  `json:"target_branch"`
-	Author labUser `json:"author"`
-	From   int64   `json:"source_project_id"`
+	IID         int        `json:"iid"`
+	WebURL      string     `json:"web_url"`
+	State       string     `json:"state"`
+	SHA         string     `json:"sha"`
+	Target      string     `json:"target_branch"`
+	Author      labUser    `json:"author"`
+	From        int64      `json:"source_project_id"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Branch      string     `json:"source_branch"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	MergedAt    *time.Time `json:"merged_at"`
 }
 
 func (p labPull) pull() Pull {

@@ -3,10 +3,12 @@ package runtimehttp
 import (
 	"cmp"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
 	checks "github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -24,7 +26,8 @@ type progressTicket struct {
 
 // teamProgress answers GET /api/v1/teams/{name}/progress: the tickets of the project's
 // repository with their points and times, and what the work has cost. The page draws the
-// burn-down and the velocity from that, so both are what stands at the Git server.
+// burn-down and the velocity from that, so both are what stands at the Git server. Beside it are
+// the days out of the log, where yesterday stays as it was; ?zone= says where a day ends.
 func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team string) {
 	who := s.rt.Raci(team)
 	in, repo := map[string]bool{}, ""
@@ -45,6 +48,7 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		Agents  []runtime.AgentCost `json:"agents"`
 		Undone  []string            `json:"undone,omitempty"` // see runtime.Undone
 		Checks  *checks.Shown       `json:"checks,omitempty"` // of the repository, after each push
+		Series  *ledger.State       `json:"series,omitempty"` // each day as it was, out of the log
 	}{Repo: repo, Tickets: []progressTicket{}, Agents: []runtime.AgentCost{}, Undone: s.rt.Undone(r.Context(), names)}
 	for _, a := range s.rt.Economy(runtime.Everybody()).Agents {
 		if in[a.Name] {
@@ -56,6 +60,16 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		answer.Checks = &its
 	}
 	if repo != "" {
+		var both sync.WaitGroup
+		defer func() { // the log beside it, which asks the same server
+			both.Wait()
+			writeJSON(w, http.StatusOK, answer)
+		}()
+		both.Go(func() {
+			if is, err := s.Scribe.State(r.Context(), repo, time.Now().In(zone(r))); err == nil && len(is.Days) > 0 {
+				answer.Series = &is
+			}
+		})
 		b, err := board.Open(s.rt.StateDir(), repo)
 		if err == nil {
 			var found []board.Issue
@@ -68,6 +82,17 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		if err != nil { // the costs are there all the same
 			answer.Error = cmp.Or(err.Error(), "The tickets cannot be read now.")
 		}
+		return
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// zone is where the person is whose days the page shows ("Europe/Paris"), else where the daemon is.
+func zone(r *http.Request) *time.Location {
+	if name := r.URL.Query().Get("zone"); name != "" {
+		if at, err := time.LoadLocation(name); err == nil {
+			return at
+		}
+	}
+	return time.Local
 }

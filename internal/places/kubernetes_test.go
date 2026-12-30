@@ -13,3 +13,14 @@ func TestKubernetesThatIsNotSwitchedOn(t *testing.T) {
 		t.Errorf("an order: %v", err)
 	}
 }
+
+// The daemon hears it before it orders anything, and does not ask the cluster for it.
+func TestKubernetesSaysWhatItCannotDo(t *testing.T) {
+	k := &Kubernetes{Address: "http://127.0.0.1:1"} // nobody is there
+	if err := k.Offers(t.Context(), Order{CardMemoryMiB: 8192}); CodeOf(err) != NotPossible {
+		t.Errorf("a graphics card: %v", err)
+	}
+	if err := k.Offers(t.Context(), Order{Level: Sealed}); CodeOf(err) != NoLevel {
+		t.Errorf("hidden from the owner: %v", err)
+	}
+}

@@ -51,6 +51,8 @@ const config: ExpoConfig = {
     // With false here the text of the next line goes too, and iOS ends an app that opens the microphone without one.
     ['expo-camera', { cameraPermission: CAMERA, recordAudioAndroid: false, microphonePermission: MICROPHONE }],
     ['expo-speech-recognition', { microphonePermission: MICROPHONE, speechRecognitionPermission: SPEECH }],
+    // It plays only while one talks, and never records: so nothing goes on in the background.
+    ['expo-audio', { microphonePermission: MICROPHONE, recordAudioAndroid: false, enableBackgroundPlayback: false }],
     ['expo-local-authentication', { faceIDPermission: FACE }],
     ['expo-secure-store', { configureAndroidBackup: false, faceIDPermission: FACE }],
     ['expo-build-properties', { android: { minSdkVersion: 26 }, ios: { deploymentTarget: '17.0' } }],

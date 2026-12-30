@@ -125,7 +125,7 @@ func ago(at time.Time) string {
 // Above does what Agenity itself asks for with its tools, see mcpserver.Above.
 func (s *Server) Above() interface {
 	Projects(context.Context) (any, error)
-	PassOn(ctx context.Context, to, text, quote string, now bool) (any, error)
+	PassOn(ctx context.Context, to, text string, quote *string, now bool) (any, error)
 	NewProject(ctx context.Context, wanted runtime.NewProject) (any, error)
 	Connect(ctx context.Context, agent string) (any, error)
 } {
@@ -360,7 +360,7 @@ func inTheirWords(words []string, short string) string {
 // PassOn gives a message to an agent. On whose word that is says the daemon, not the model: it
 // knows what Agenity is answering at this moment. What the person said about it goes along in their
 // own words, so that a lead sees when Agenity has understood something wrongly.
-func (a above) PassOn(ctx context.Context, to, text, quote string, now bool) (any, error) {
+func (a above) PassOn(ctx context.Context, to, text string, quote *string, now bool) (any, error) {
 	s := a.s
 	is, known := s.rt.Standing(to)
 	switch {

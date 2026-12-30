@@ -62,11 +62,22 @@ An image with a tag that stays the same, else the chart does not render.
 {{- end }}
 
 {{/*
-The claim with the sign-ins of Claude. Empty when there is none.
+Whether each account of Claude has a claim of its own. Empty when not.
+*/}}
+{{- define "chepherd.accountClaims" -}}
+{{- $k := .Values.elsewhere.kubernetes -}}
+{{- if not (has $k.signIns.volume (list "account" "shared")) -}}
+{{- fail (printf "elsewhere.kubernetes.signIns.volume is account or shared, and not %q" (toString $k.signIns.volume)) -}}
+{{- end -}}
+{{- if and $k.enabled $k.signIns.enabled (eq $k.signIns.volume "account") -}}yes{{- end -}}
+{{- end }}
+
+{{/*
+The one claim with the sign-ins of all accounts. Empty when there is none.
 */}}
 {{- define "chepherd.signIns" -}}
 {{- $k := .Values.elsewhere.kubernetes -}}
-{{- if and $k.enabled $k.signIns.enabled -}}
+{{- if and $k.enabled $k.signIns.enabled (not (include "chepherd.accountClaims" .)) -}}
 {{- if and $k.namespace (ne $k.namespace .Release.Namespace) -}}
 {{- fail "elsewhere.kubernetes.signIns: a volume belongs to one namespace, so the Pods of agents have to be in the namespace of this release" -}}
 {{- end -}}

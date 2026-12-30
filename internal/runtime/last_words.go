@@ -77,6 +77,7 @@ func (r *Runtime) Worked(by Caller, ago time.Duration) {
 // EndsTurn takes the last words of a turn and says whether they went to the person.
 func (r *Runtime) EndsTurn(by Caller, words string) bool {
 	r.turnEnds(by)
+	r.hearsTurn(by)
 	if len(words) > mostWords {
 		words = words[:mostWords] + " …"
 	}

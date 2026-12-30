@@ -701,9 +701,9 @@
   .expand { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--calm-accent-text); font: inherit; font-size: 0.84rem; cursor: pointer; }
   .expand:hover { text-decoration: underline; }
   .kind-label, .badge.multi { display: inline-block; margin-right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 7px; font-size: 0.76rem; font-weight: 600; background: var(--calm-chip); color: var(--calm-fg-muted); }
-  .kind-label.kind-failure { background: color-mix(in srgb, var(--calm-danger) 13%, transparent); color: var(--calm-danger-text); }
-  .kind-label.kind-stuck, .kind-label.kind-question { background: color-mix(in srgb, var(--calm-warn) 15%, transparent); color: var(--calm-warn-text); }
-  .kind-label.kind-accomplishment { background: color-mix(in srgb, var(--calm-ok) 15%, transparent); color: var(--calm-ok-text); }
+  .kind-label.kind-failure { background: var(--red-wash); color: var(--calm-danger-text); }
+  .kind-label.kind-stuck, .kind-label.kind-question { background: var(--sun-wash); color: var(--calm-warn-text); }
+  .kind-label.kind-accomplishment { background: var(--sea-wash); color: var(--calm-ok-text); }
   .routed-sub { font-size: 0.82rem; color: var(--calm-fg-muted); margin-right: 0.3rem; }
   .became { display: block; margin-top: 0.05rem; font-size: 0.76rem; color: var(--calm-fg-muted); }
   .became.bad { color: var(--calm-danger-text); font-weight: 600; }

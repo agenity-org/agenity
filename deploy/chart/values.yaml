@@ -111,20 +111,27 @@ elsewhere:
       memoryMiB: 8192
       disk: 10Gi
       pods: 20
-    # The sign-ins of Claude on a volume of their own, so that an agent in a Pod uses the
-    # subscription that is signed in in Agenity. Without it somebody signs in in the terminal of
-    # each new Pod. The volume has one folder for each account and nothing else, a Pod sees the
-    # folder of its own account only, and Claude Code reads and renews the sign-in there itself.
-    # Whoever turns this on later signs in once more for each account.
+    # A place for the sign-ins of Claude, so that nobody signs in in the terminal of each new Pod.
+    # A Pod sees the folder of its own account only, and Claude Code reads and renews the sign-in
+    # there itself. Whoever turns this on later signs in once more for each account.
     signIns:
       enabled: false
-      # A class whose volumes several nodes can use at the same time. Empty: that of the cluster.
+      # account: each Claude account has a disk of its own, which the program that creates Pods
+      #   makes when it is needed. A disk of any cloud does (ReadWriteOnce). All agents of one account
+      #   run on one node, two accounts can be on two. Somebody signs in once for each account, in the
+      #   terminal of its first agent; an agent beside Agenity needs a sign-in of its own. Nothing
+      #   removes such a disk: kubectl delete pvc -l agenity.org/pods-of=<name of the installation>
+      # shared: one volume for all accounts, which Agenity has too. An agent in a Pod uses what is
+      #   signed in in Agenity.
+      volume: account
+      # Empty: the class of the cluster.
       storageClass: ""
-      # With ReadWriteOnce, as disks of a cloud are, all Pods with a sign-in of Claude run on the
-      # node of Agenity: each has its own memory, but the cluster cannot spread them.
-      accessMode: ReadWriteMany
       size: 1Gi
-      # A claim that is there already, in this namespace. Then the class and the size do not count.
+      # Only for shared. With ReadWriteOnce all Pods with a sign-in run on the node of Agenity. For
+      # ReadWriteMany the class has to have volumes that several nodes can use at the same time.
+      accessMode: ReadWriteMany
+      # Only for shared: a claim that is there already, in this namespace. Then the class and the
+      # size do not count.
       existingClaim: ""
     # A Pod always reaches Agenity and the DNS of the cluster.
     network:

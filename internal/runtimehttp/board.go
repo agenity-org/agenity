@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/ledger"
 )
 
 // boardSays answers with the sentence of a refusal. It is never a 401: at that the page
@@ -72,12 +73,14 @@ func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := board.Open(s.rt.StateDir(), req.Repo)
 	if err == nil {
+		s.Scribe.Moves(req.Repo, req.IssueNumber, req.StatusLabel, ledger.By{Person: true})
 		err = b.Move(r.Context(), req.IssueNumber, req.StatusLabel)
 	}
 	if err == nil {
 		var is board.Issue
 		done := strings.EqualFold(req.StatusLabel, board.Done.Label)
 		if is, err = b.Read(r.Context(), req.IssueNumber); err == nil && is.Closed != done {
+			s.Scribe.Closes(req.Repo, req.IssueNumber, done, ledger.By{Person: true})
 			err = b.Change(r.Context(), req.IssueNumber, board.Change{Closed: &done})
 		}
 	}

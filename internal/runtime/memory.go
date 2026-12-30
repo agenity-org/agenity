@@ -17,7 +17,7 @@ import (
 //
 // This is the net for an installation where the agents run beside the daemon. The usual way in a
 // cluster is a container for each agent, with memory of its own (internal/places): those are not
-// counted here and never refused here.
+// counted here and never refused here. Nor is Agenity itself: see needsRoom.
 //
 // Beside the daemon all share one limit. Whoever goes over it ends all of them at once, in the
 // middle of their work. So before each start Agenity looks whether there is memory for one more,
@@ -36,6 +36,12 @@ const (
 	// spareMemory stays free for what all of them run for a moment, as git or a small test.
 	spareMemory = 150 << 20
 )
+
+// needsRoom is whether an agent starts only when there is memory for it. One in a container of
+// its own has some there. Agenity itself starts always: it ends and begins anew in normal use, as
+// when the person chooses another model, and takes what it had just given back. Without it nobody
+// answers them, above all when everything is full. What it takes is counted before others start.
+func (s SpawnSpec) needsRoom() bool { return s.Where == "" && !s.itself }
 
 func memoryOf(program string) int64 {
 	if p, _ := register.Current().Program(program); p.MemoryMiB > 0 {

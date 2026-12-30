@@ -42,12 +42,13 @@ type method struct {
 
 // stepEnd is what can be read when an agent has ended its turn.
 type stepEnd struct {
-	Worked bool // files or commits changed since the last look
-	Files  int  // that are in no commit
-	Unsent int  // commits
-	Remote bool // there is a place to send them to
-	Copy   bool // the folder is a copy that belongs to another one (git worktree)
-	Ticket bool // one belongs to the work, or there can be none
+	Worked  bool // files or commits changed since the last look
+	Commits bool // commits did
+	Files   int  // that are in no commit
+	Unsent  int  // commits
+	Remote  bool // there is a place to send them to
+	Copy    bool // the folder is a copy that belongs to another one (git worktree)
+	Ticket  bool // one belongs to the work, or there can be none
 }
 
 // of is the same for one that leads or a helper: the commits of a helper in a copy of its lead's
@@ -514,7 +515,8 @@ func (r *Runtime) workSince(ctx context.Context, info *SessionInfo, since time.T
 	for _, move := range ownMove.FindAllStringSubmatch(string(answer["moves"].bytes), -1) {
 		at, _ := strconv.ParseInt(move[1], 10, 64)
 		theirs := strings.Contains(move[0], "\tmerge origin/") || strings.Contains(move[0], "\tmerge FETCH_HEAD")
-		s.Worked = s.Worked || at >= from.Unix() && !theirs
+		s.Commits = s.Commits || at >= from.Unix() && !theirs
 	}
+	s.Worked = s.Worked || s.Commits
 	return s, nil
 }

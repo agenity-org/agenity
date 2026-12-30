@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -138,6 +139,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	var rows []*desired
 	if d := r.desired[c.agent]; d != nil {
 		d.spent, d.answered = d.spent.plus(used), true
+		r.usesLocked(d, c.Model.ID, ledger.Tokens{Calls: 1, In: used.In, Cached: used.Cached, Out: used.Out})
 		rows = append(rows, d)
 	}
 	for _, id := range c.above {

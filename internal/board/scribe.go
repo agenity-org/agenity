@@ -1,0 +1,325 @@
+package board
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// Scribe writes into the log what happens to the tickets of repositories. It takes that from
+// their Git servers, whoever did it and with what: a person there, or an agent of any program.
+// Reading twice adds nothing.
+type Scribe struct {
+	stateDir string
+	log      ledger.Log
+	holders  func(repo string) map[int]string // who has which ticket
+
+	mu    sync.Mutex
+	repos map[string]*kept
+}
+
+// kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
+type kept struct {
+	reading sync.Mutex // held while the server is asked
+	asked   time.Time  // when that was the last time
+	did     []ledger.Event
+	soon    *time.Timer
+	whole   time.Time // when each ticket was looked at; reading guards it
+	said    string    // what went wrong
+
+	book   sync.Mutex
+	events []ledger.Event // the log
+	has    map[string]bool
+	newest time.Time // learned
+}
+
+const (
+	eachTime   = 5 * time.Minute // the servers are asked again
+	atOnce     = 3 * time.Second // after somebody did something here
+	wholeAgain = 6 * time.Hour   // also what nobody has changed is looked at, so what is gone is found
+	overlap    = time.Hour       // that is read twice: a list can be behind, and a clock
+	settles    = 2 * time.Minute // until then the history of a server can miss what its list shows
+	sameTime   = 2 * time.Minute // what was done here and what the server tells are one thing
+	mostGone   = 20              // tickets that are looked for one by one
+	longest    = 3 * time.Minute // for one repository
+)
+
+// NewScribe is one for the accounts in a state folder.
+func NewScribe(stateDir string, log ledger.Log, holders func(repo string) map[int]string) *Scribe {
+	return &Scribe{stateDir: stateDir, log: log, holders: holders, repos: map[string]*kept{}}
+}
+
+func (s *Scribe) of(project string) *kept {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.repos[project] == nil {
+		s.repos[project] = &kept{has: map[string]bool{}}
+	}
+	return s.repos[project]
+}
+
+// Did says who does something to a ticket here at this moment: at the Git server all of them
+// write with the account of the person. It is no event yet, because the server can refuse it.
+// The Scribe then looks there soon.
+func (s *Scribe) Did(repo string, e ledger.Event) {
+	if s == nil {
+		return
+	}
+	project := runtime.RepoAddress(repo)
+	k := s.of(project)
+	e.At = time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k.did = append(slices.DeleteFunc(k.did, func(d ledger.Event) bool { return e.At.Sub(d.At) > overlap }), e)
+	if k.soon != nil {
+		k.soon.Reset(atOnce)
+		return
+	}
+	k.soon = time.AfterFunc(atOnce, func() { _ = s.readNow(project) })
+}
+
+// Moves is Did for an issue that gets the label of a column.
+func (s *Scribe) Moves(repo string, number int, label string, by ledger.By) {
+	kind, d := labelled(label, false)
+	s.Did(repo, ledger.Event{Ticket: number, Kind: kind, By: by, Data: d})
+}
+
+// Closes is Did for one that is closed, or opened again.
+func (s *Scribe) Closes(repo string, number int, is bool, by ledger.By) {
+	kind := ledger.TicketReopened
+	if is {
+		kind = ledger.ProofPassed
+	}
+	s.Did(repo, ledger.Event{Ticket: number, Kind: kind, By: by})
+}
+
+func (s *Scribe) readNow(project string) error {
+	ctx, end := context.WithTimeout(context.Background(), longest)
+	defer end()
+	return s.Read(ctx, project)
+}
+
+// Follow reads the repositories again and again until ctx ends.
+func (s *Scribe) Follow(ctx context.Context, repos func() []string) {
+	for {
+		for _, repo := range repos() {
+			one, end := context.WithTimeout(ctx, longest)
+			_ = s.Read(one, repo) // it says so itself
+			end()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(eachTime):
+		}
+	}
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// events returns the log of a project. What was read of it before is not read again.
+func (s *Scribe) events(ctx context.Context, project string, k *kept) ([]ledger.Event, error) {
+	k.book.Lock()
+	defer k.book.Unlock()
+	since := k.newest
+	if !since.IsZero() {
+		since = since.Add(-time.Minute) // somebody else can have added one a moment later
+	}
+	news, err := s.log.Read(ctx, project, since)
+	for _, e := range news {
+		if !k.has[e.ID] {
+			k.has[e.ID] = true
+			k.events = append(k.events, e)
+			k.newest = later(k.newest, e.Learned)
+		}
+	}
+	return k.events, err
+}
+
+// Read asks the Git server of a repository what happened to its tickets, and adds what the log
+// does not have. It adds all or nothing.
+func (s *Scribe) Read(ctx context.Context, repo string) error {
+	project := runtime.RepoAddress(repo)
+	k := s.of(project)
+	k.reading.Lock()
+	defer k.reading.Unlock()
+	s.mu.Lock()
+	k.asked = time.Now()
+	did := slices.Clone(k.did)
+	s.mu.Unlock()
+
+	err := s.read(ctx, project, k, did)
+	said := ""
+	if err != nil {
+		said = err.Error()
+	}
+	if said != "" && said != k.said {
+		fmt.Fprintf(os.Stderr, "ledger: what happened in %s could not be read: %v\n", project, err)
+	}
+	k.said = said
+	return err
+}
+
+func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger.Event) error {
+	b, err := Open(s.stateDir, project)
+	if err != nil {
+		return err
+	}
+	log, err := s.events(ctx, project, k)
+	if err != nil {
+		return err
+	}
+	at, from, now := b.issues.(history), string(b.at.kind), time.Now()
+
+	// All that the server had until the newest event of it was read together with that one.
+	var since time.Time
+	last := map[int]time.Time{} // when something was done to a ticket itself
+	note := func(e ledger.Event) {
+		if e.Data.Pull == 0 {
+			last[e.Ticket] = later(last[e.Ticket], e.At)
+		}
+	}
+	has := map[string]bool{}
+	for _, e := range log {
+		has[e.ID] = true
+		if e.From == from {
+			since = later(since, e.At)
+			note(e)
+		}
+	}
+	if !since.IsZero() {
+		since = since.Add(-overlap)
+	}
+	asks, whole := since, now.Sub(k.whole) > wholeAgain
+	if whole {
+		asks = time.Time{}
+	}
+	issues, err := at.changed(ctx, asks)
+	if err != nil {
+		return b.explain(ctx, err, 0, false)
+	}
+
+	var news []ledger.Event
+	holders := s.holders(project)
+	add := func(e ledger.Event, id string) {
+		if has[id] {
+			return
+		}
+		has[id] = true
+		e.ID, e.Project, e.From = id, project, from
+		attribute(&e, did, holders)
+		news = append(news, e)
+		note(e)
+	}
+	there := map[int]bool{}
+	for _, i := range issues {
+		there[i.Number] = true
+		by := ledger.By{Person: true}
+		if name := WrittenBy(i.Text); name != "" {
+			by = ledger.By{Agent: name}
+		}
+		add(ledger.Event{Ticket: i.Number, At: i.Created, By: by, Kind: ledger.TicketCreated}, ledger.ServerID(project, "issue", i.Number, "created"))
+	}
+	tickets := ledger.Tickets(log)
+	isTicket := func(n int) bool { return there[n] || tickets[n].Come }
+
+	happened, err := at.happened(ctx, issues, since)
+	if err != nil {
+		return b.explain(ctx, err, 0, false)
+	}
+	for _, e := range happened {
+		if isTicket(e.Ticket) {
+			add(e, ledger.ServerID(project, "event", e.Data.Nr))
+		}
+	}
+	// Who may not see the pull requests still gets the log of the tickets.
+	if works, err := at.works(ctx, since); err != nil {
+		fmt.Fprintf(os.Stderr, "ledger: the pull requests of %s could not be read: %v\n", project, err)
+	} else {
+		for _, w := range works {
+			for _, n := range w.tickets() {
+				if !isTicket(n) {
+					continue
+				}
+				add(ledger.Event{Ticket: n, At: w.opened, Kind: ledger.WorkSubmitted, Data: ledger.Data{Pull: w.number}}, ledger.ServerID(project, "pull", w.number, "opened", n))
+				if w.merged != nil {
+					add(ledger.Event{Ticket: n, At: *w.merged, Kind: ledger.WorkBuilt, Data: ledger.Data{Pull: w.number}}, ledger.ServerID(project, "pull", w.number, "merged", n))
+				}
+			}
+		}
+	}
+
+	tickets = ledger.Tickets(slices.Concat(log, news))
+	before := ledger.Tickets(log)
+	for _, i := range issues {
+		is := tickets[i.Number]
+		is.Come = before[i.Number].Come
+		// The list and the history of a server are two answers, and the older one says nothing new.
+		if is.Come && last[i.Number].After(i.Updated) || b.at.dated() && now.Sub(i.Updated) < settles {
+			continue
+		}
+		for _, e := range i.differs(is) {
+			d := e.Data
+			add(e, ledger.ServerID(project, "seen", i.Number, e.Kind, d.Points, d.Type, d.Back, e.At.UnixMilli()))
+		}
+	}
+	if whole {
+		looked := 0
+		for n, is := range before {
+			if !is.Come || is.Shut || there[n] || looked >= mostGone {
+				continue
+			}
+			looked++
+			if i, err := b.read(ctx, n); err == nil && i.Number == n || err != nil && status(err) != http.StatusNotFound && status(err) != http.StatusGone {
+				continue
+			}
+			add(ledger.Event{Ticket: n, At: now, Kind: ledger.TicketDropped, Data: ledger.Data{Why: "gone", Estimated: true}}, ledger.ServerID(project, "gone", n, last[n].UnixMilli()))
+		}
+	}
+	if err := s.log.Append(ctx, news...); err != nil {
+		return err
+	}
+	if whole {
+		k.whole = now
+	}
+	return nil
+}
+
+// attribute says who did what a server tells: whoever did it here at that time, and of work the
+// agent that has the ticket.
+func attribute(e *ledger.Event, did []ledger.Event, holders map[int]string) {
+	for _, d := range did {
+		if d.Ticket == e.Ticket && d.Kind == e.Kind && d.Data.Points == e.Data.Points && d.At.Sub(e.At).Abs() <= sameTime {
+			e.By, e.Data.Why = d.By, cmp.Or(d.Data.Why, e.Data.Why)
+			return
+		}
+	}
+	if e.Kind == ledger.WorkStarted || e.Kind == ledger.WorkSubmitted {
+		e.By.Agent = holders[e.Ticket]
+	}
+}
+
+// Signature is the line that Agenity puts under what an agent writes at a Git server.
+var Signature = regexp.MustCompile("(?:\n|^)Written by the agent `([^`\n]*)` in Agenity\\.\\s*$")
+
+// WrittenBy is the agent that wrote a text, "" when it was a person.
+func WrittenBy(text string) string {
+	if found := Signature.FindStringSubmatch(text); found != nil {
+		return found[1]
+	}
+	return ""
+}

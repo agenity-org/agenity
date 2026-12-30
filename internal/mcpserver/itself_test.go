@@ -25,11 +25,17 @@ func (n notes) note(words ...string) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 func (n notes) Projects(context.Context) (any, error) { return n.note("projects") }
-func (n notes) PassOn(_ context.Context, to, text, quote string, _ bool) (any, error) {
-	return n.note("pass_on", to, text, quote)
+func (n notes) PassOn(_ context.Context, to, text string, quote *string, _ bool) (any, error) {
+	return n.note("pass_on", to, text, quoteOf(quote))
+}
+func quoteOf(quote *string) string {
+	if quote == nil {
+		return "(forgotten)"
+	}
+	return *quote
 }
 func (n notes) NewProject(_ context.Context, p runtime.NewProject) (any, error) {
-	return n.note("new_project", p.Name, p.Goal, p.Quote, p.Repository, p.Git)
+	return n.note("new_project", p.Name, p.Goal, quoteOf(p.Quote), p.Repository, p.Git)
 }
 func (n notes) Connect(_ context.Context, agent string) (any, error) { return n.note("connect", agent) }
 
@@ -82,6 +88,19 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	}
 	if len(n.asked) > 0 {
 		t.Errorf("somebody else has asked for %s", <-n.asked)
+	}
+	// A quote that is empty is on purpose, and one that is not there is forgotten.
+	for _, tool := range []string{"pass_on", "new_project"} {
+		without := map[string]any{"name": "bob", "to": "bob", "text": "hello", "goal": "g"}
+		for _, want := range []string{"(forgotten)", "||"} {
+			if a, err := itself(tool, without); err != nil || a.IsError {
+				t.Fatalf("%s: %+v %v", tool, a, err)
+			}
+			if asked := <-n.asked + "|"; !strings.Contains(asked, want) {
+				t.Errorf("%s has asked for %s, want %s", tool, asked, want)
+			}
+			without["quote"] = ""
+		}
 	}
 
 	lists := func(credential string) (names []string) {

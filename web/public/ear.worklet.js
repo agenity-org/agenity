@@ -1,5 +1,5 @@
-// Hands the microphone to the page as sound of 16 kHz, in pieces of 64 ms (see src/lib/speech.js). With each piece goes how
-// loud the page itself was in that time: what it plays is the second input. A page of before has none, and gets the piece alone.
+// Hands the microphone to the page as sound of 16 kHz, in pieces of 64 ms (see src/lib/speech.js). With each piece goes what
+// the page itself played in that time, and how loud: that is the second input. A page of before has none, and gets the piece alone.
 const RATE = 16000, PIECE = 1024;
 // 16 kHz hold tones up to 8 kHz. What is higher has to go first, or it comes back as a low tone that nobody
 // made, just where s, sh, f and t are. So each new sample is a weighted sum of the samples 1.5 ms before and
@@ -21,8 +21,10 @@ function weightsFor(late) { // late: how long before the newest sample the momen
 
 class Ear extends AudioWorkletProcessor {
   piece = new Float32Array(PIECE);
+  plays = new Float32Array(PIECE);
   length = 0;
   heard = new Float32Array(2 * TAPS); // the last samples, twice, so that they always lie in a row
+  given = new Float32Array(2 * TAPS); // and those that the page played
   at = 0;
   due = 0;
   weights = new Map(); // one entry with 48 kHz, 160 with 44.1 kHz
@@ -32,21 +34,26 @@ class Ear extends AudioWorkletProcessor {
   process([input, played]) {
     this.samples += input?.[0]?.length ?? 0;
     for (const v of played?.[0] ?? []) this.own += v * v;
-    for (const v of input?.[0] ?? []) {
+    const sound = input?.[0] ?? [];
+    for (let n = 0; n < sound.length; n++) {
       this.at = (this.at || TAPS) - 1; // the newest comes first
-      this.heard[this.at] = this.heard[this.at + TAPS] = v;
+      this.heard[this.at] = this.heard[this.at + TAPS] = sound[n];
+      this.given[this.at] = this.given[this.at + TAPS] = played?.[0]?.[n] ?? 0;
       this.due += RATE;
       if (this.due < sampleRate) continue;
       this.due -= sampleRate;
-      let w = this.weights.get(this.due), sum = 0;
+      let w = this.weights.get(this.due), sum = 0, own = 0;
       if (!w) this.weights.set(this.due, w = weightsFor(this.due / RATE));
-      for (let i = 0; i < TAPS; i++) sum += w[i] * this.heard[this.at + i];
+      for (let i = 0; i < TAPS; i++) { sum += w[i] * this.heard[this.at + i]; own += w[i] * this.given[this.at + i]; }
+      this.plays[this.length] = own;
       this.piece[this.length++] = sum;
       if (this.length < PIECE) continue;
-      const { piece } = this;
-      this.port.postMessage(played ? { piece, own: Math.sqrt(this.own / this.samples) } : piece, [piece.buffer]);
+      const { piece, plays } = this;
+      if (played) this.port.postMessage({ piece, own: Math.sqrt(this.own / this.samples), played: plays }, [piece.buffer, plays.buffer]);
+      else this.port.postMessage(piece, [piece.buffer]);
       this.own = this.samples = 0;
       this.piece = new Float32Array(PIECE);
+      this.plays = new Float32Array(PIECE);
       this.length = 0;
     }
     return true;

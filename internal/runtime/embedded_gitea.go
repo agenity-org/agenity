@@ -40,7 +40,7 @@ const (
 	giteaDigest  = "sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d" // of the index: amd64, arm64
 	giteaBefore  = "1.21"                                                                    // wrote each folder that names no version
 
-	giteaImageLabel    = "agenity.git-server" // of the container: the image that it was made from
+	giteaImageLabel    = "agenity-git-server" // of the container: the image that it was made from
 	giteaContainerName = "chepherd-gitea"
 	giteaInternalPort  = 3000
 	giteaAdminUser     = "chepherd-admin"
