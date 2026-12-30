@@ -459,8 +459,6 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "shepherd Run: %v\n", err)
 		}
 	}()
-	go rt.FollowClaudeAccounts(shepCtx)
-	go rt.FollowShifts(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -672,6 +670,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
+	// They look into the vault, which is there only now.
+	go rt.FollowClaudeAccounts(shepCtx)
+	go rt.FollowShifts(shepCtx)
 
 	if err := comeStraight(shepCtx, runFlagDirectListen, front); err != nil {
 		return err

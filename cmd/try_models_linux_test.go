@@ -81,6 +81,7 @@ func TestAnAgenityOfItsOwnIsTried(t *testing.T) {
 	folder := t.TempDir()
 	t.Setenv("TMPDIR", folder)
 	t.Setenv(asAgenity, "1")
+	t.Setenv("GORACE", "log_path="+folder+"/race") // under -race a race in that Agenity stays there as a file
 	var out bytes.Buffer
 	err := tryModels(t.Context(), &out, os.Args[0], []string{"nobody/nothing"}, time.Second)
 	if err == nil || err.Error() != "1 of 1 models do not answer" || !regexp.MustCompile(`^NO   nobody/nothing: .+\n----`).Match(out.Bytes()) || !strings.Contains(out.String(), "---- the last lines of Agenity\n") {
