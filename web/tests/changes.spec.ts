@@ -38,7 +38,7 @@ const files = {
 };
 
 async function open(page: Page, theme = 'dark') {
-  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
+  await page.addInitScript((t) => { if (window !== top) return; localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/#agents');
   await bar(page).waitFor();
   await show(page, 'Changes');
@@ -231,7 +231,7 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
     [LINK.id]: { link: true, parts: [{ from: 1, lines: ['+/etc/passwd'] }] }, [BIG.id]: { binary: true },
   };
   api.sessions = [agent('one')];
-  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big' } };
+  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big', [PICTURE.id]: 'a picture' } };
   await open(page);
   await shows(page, 'Nothing changed since the last saved version.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
   const file1 = page.getByRole('region', { name: 'What stands in the file' });
@@ -255,7 +255,9 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
   await file1.getByRole('button', { name: 'Download' }).click();
   await expect(pane(page).getByRole('alert')).toHaveText('It could not be downloaded: this file is too big to download here.');
   await page.getByRole('button', { name: PICTURE.path }).click();
+  await expect(file1.locator('iframe')).toBeVisible(); // its preview is there, so only the download finds nothing
   await expect(pane(page).getByRole('alert')).toHaveCount(0);
+  delete api.changes.one.saved![PICTURE.id];
   await file1.getByRole('button', { name: 'Download' }).click();
   await expect(pane(page).getByRole('alert')).toHaveText('This file is not there any more. Refresh the list.');
   expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();

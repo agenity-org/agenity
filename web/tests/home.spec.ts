@@ -173,7 +173,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await cards(page).getByRole('button', { name: 'It does not work' }).click();
       const field = cards(page).getByLabel('What did you see?');
       await expect(field).toBeFocused();
-      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="question"]');
+      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="home"] [data-testid="question"]'); // the conversation beside Home has it too
       api.forYouNo = 'The Git server does not answer now.';
       await field.fill('The hour is wrong.');
       await field.press('Enter');
