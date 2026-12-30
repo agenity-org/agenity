@@ -642,6 +642,9 @@
     setCurLayout(T.collapseLeaf(layout, leafId, !isCollapsed));
   }
 
+  // What was said aloud and did not go out waits in the Chat too.
+  const news = $derived(unread() + (aloud.boxes ? 0 : aloud.lines.filter((l) => l.close).length));
+
   let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 
   // ---------------- workspace operations ----------------
@@ -650,6 +653,7 @@
     const view = workspaces.find((w) => T.hasPane(w, 'chat'));
     if (view) selectWorkspace(view.id);
     choose(name);
+    aloud.opens(name);
   };
   function selectWorkspaceByIndex(i) { if (i >= 0 && i < workspaces.length) activeId = workspaces[i].id; }
   function cycleWorkspace(delta) {
@@ -1050,6 +1054,7 @@
     if (showSettings) { showSettings = ''; return; }
     if (savingView) { cancelSaveView(); return; }
     if (menuOpen) { closeAllMenus(); return; }
+    if (aloud.speaks) { aloud.quiet(); return; }
     if (renamingId) { cancelRename(); return; }
     if (maximizedLeafId) { setMaxLeaf(''); return; }
   }
@@ -1393,7 +1398,7 @@
     {#snippet rail()}
       <WsRail
         {workspaces}
-        news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
+        news={news ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, news])) : {}}
         {activeId} {renamingId} bind:renameVal
         phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
         bare={nobody && setsUp && !itself()} {menuOpen} {menu}
@@ -1474,7 +1479,7 @@
         {/if}
       </div>
     </main>
-    <WsAloud onsettings={() => (showSettings = 'voice')} />
+    <WsAloud />
     </div>
     {#if tight}{@render rail()}{/if}
 

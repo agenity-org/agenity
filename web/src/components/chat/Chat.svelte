@@ -8,6 +8,7 @@
     onwork(name)    the person wants to see what an agent does
 -->
 <script>
+  import { aloud } from '../../lib/aloud.svelte.js';
   import { chats, choose, openChat, showsOne, titleOf } from '../../lib/chats.svelte.js';
   import Conversation from './Conversation.svelte';
   import Face from './Face.svelte';
@@ -48,7 +49,7 @@
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
             <li>
-              <button type="button" aria-current={!narrow && now === c ? 'true' : undefined} onclick={() => choose(c.name)} data-testid="chat-row">
+              <button type="button" aria-current={!narrow && now === c ? 'true' : undefined} onclick={() => { choose(c.name); aloud.opens(c.name); }} data-testid="chat-row">
                 <Face chat={c} />
                 <span class="text">
                   <span class="top"><strong>{titleOf(c)}</strong>{#if c.last}<time datetime={c.last.at}>{when(c.last.at)}</time>{/if}</span>

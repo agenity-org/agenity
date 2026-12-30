@@ -18,10 +18,9 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, choose, fullTitle, itself, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
-  import Icon from '../Icon.svelte';
-  import MicButton from '../ws/MicButton.svelte';
+  import TalkButtons from '../ws/TalkButtons.svelte';
   import Face from './Face.svelte';
   import Words from './Words.svelte';
 
@@ -54,8 +53,9 @@
     const seen = () => read();
     document.addEventListener('visibilitychange', seen);
     const quiet = onNews(load);
-    if (matchMedia('(pointer: fine)').matches) box?.focus();
-    return () => { quiet(); document.removeEventListener('visibilitychange', seen); };
+    aloud.boxes++;
+    if (matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
+    return () => { aloud.boxes--; quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
   // What the person has in front of them is read, on every device of theirs.
@@ -123,15 +123,9 @@
 
   const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
   const speaks = $derived(aloud.agent === name && !aloud.live);
-  /** In the click: some browsers listen only then. */
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
-  /** The live conversation begins with Agenity itself, whatever chat is open. */
-  function live() {
-    if (aloud.live) return aloud.stop();
-    const { name } = itself();
-    aloud.start(name, null, name, { live: true });
-    choose(name);
-  }
+  // Agenity is heard: then the button that sends makes it silent, unless something is written.
+  const silences = $derived(aloud.speaks && !text.trim());
 </script>
 
 <section class="conversation" aria-label={`Your conversation with ${chat.itself ? 'Agenity' : chat.lead ? `the Tech Lead of ${chat.team}` : name}`} data-testid="conversation">
@@ -191,17 +185,17 @@
       <p class="note">{title} is stopped and gets no messages. <button type="button" onclick={start}>Start it</button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
     {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
+    {#if aloud.agent && aloud.agent !== name}
+      <p class="note" role="status">You are speaking with {fullTitle(chatOf(aloud.agent) ?? { name: aloud.agent })}. {#if aloud.live}<button type="button" onclick={() => aloud.start(name, rows, fullTitle(chat), { live: true, goesOn: true })}>Speak here instead</button>{:else}<button type="button" onclick={() => aloud.stop()}>Stop</button>{/if}</p>
+    {/if}
+    {#each aloud.lines as l (l.text)}
+      <p class="note" role="status" data-testid="talk-line">{l.text}{#if l.said}<q>{l.said}</q>{/if} {#if l.again}<button type="button" onclick={l.again.does}>{l.again.label}</button>{/if} {#if l.close}<button type="button" onclick={l.close}>Close</button>{/if}</p>
+    {/each}
     <div class="box">
-      <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={`Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
-      {#if aloud.listens && !(chat.itself && itself())}
-        <MicButton label={`${speaks ? 'Stop speaking' : 'Speak'} with ${chat.lead ? 'your lead' : name}`} pressed={speaks} onclick={talk} data-testid="talk-aloud" />
-      {/if}
-      {#if aloud.listens && itself()}
-        {#if aloud.live}<button class="mute" type="button" aria-pressed={aloud.muted} aria-label={aloud.muted ? 'Turn your microphone on' : 'Turn your microphone off'} title={aloud.muted ? 'Turn your microphone on' : 'Turn your microphone off'} onclick={() => aloud.mute()} data-testid="chat-mute"><Icon name={aloud.muted ? 'muted' : 'mic'} size={22} /></button>{/if}
-        <MicButton wave label={aloud.live ? 'End the live conversation' : 'Talk with Agenity live'} pressed={aloud.live} onclick={live} data-testid="talk-live" />
-      {/if}
-      <button class="send" type="button" aria-label="Send" disabled={!text.trim()} onclick={write} data-testid="chat-send">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
+      <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={(aloud.agent === name && aloud.says) || `Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
+      {#if aloud.listens}<TalkButtons {chat} {rows} />{/if}
+      <button class="send" type="button" aria-label={silences ? 'Stop reading' : 'Send'} title={silences ? 'Stop reading (Esc)' : undefined} disabled={!silences && !text.trim()} onclick={() => (silences ? aloud.quiet() : write())} data-testid="chat-send">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{#if silences}<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />{:else}<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />{/if}</svg>
       </button>
     </div>
     {#if !aloud.listens && aloud.reads}<button type="button" class="reads" aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">Read answers aloud</button>{/if}
@@ -256,14 +250,13 @@
   .newer { position: absolute; left: 50%; bottom: 6.5rem; transform: translateX(-50%); min-height: 36px; padding: 0 1rem; font-size: 0.85rem; font-weight: 600; border: 1px solid var(--calm-border-strong); border-radius: 18px; background: var(--calm-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
   footer { flex: 0 0 auto; box-sizing: border-box; width: 100%; max-width: 47rem; margin: 0 auto; padding: 0 1.25rem 1.1rem; }
   .note { margin: 0 0 0.6rem; padding: 0.55rem 0.9rem; font-size: 0.87rem; border-radius: 12px; background: var(--calm-chip); }
+  .note q { display: block; margin: 0.25rem 0; max-height: 6em; overflow: auto; }
+  .note button + button { margin-left: 0.8rem; }
   .box { display: flex; align-items: flex-end; gap: 0.3rem; padding: 0.4rem 0.45rem 0.4rem 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 26px; background: var(--calm-input); }
   .box:focus-within { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
   textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }
   textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
   .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-on-primary); background: var(--calm-primary); }
-  .mute { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
-  .mute:hover { background: color-mix(in srgb, var(--calm-fg) 10%, transparent); }
-  .mute[aria-pressed="true"] { color: var(--calm-danger-text); background: color-mix(in srgb, var(--calm-danger-text) 14%, transparent); }
   .send:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); cursor: default; }
   .reads { margin-top: 0.4rem; border: 0; padding: 0.3rem 0; background: none; font-size: 0.84rem; color: var(--calm-fg-muted); text-decoration: underline; }
   @media (max-width: 719px) {
@@ -271,7 +264,7 @@
     .column { padding: 0.9rem 0.95rem 1.2rem; font-size: 1rem; }
     footer { padding: 0 0.6rem 0.6rem; }
     textarea { font-size: 16px; }
-    .send, .mute { width: 44px; height: 44px; }
+    .send { width: 44px; height: 44px; }
     .look { min-height: 40px; }
   }
 </style>

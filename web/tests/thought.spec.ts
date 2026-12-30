@@ -54,8 +54,7 @@ test("an answer that waits does not cut off who has begun the next sentence", as
   await page.goto(api.url + "/app/");
   await page.getByTestId("talk-aloud").click(); // here a pause of 1.3 seconds ends a sentence
   await expect.poll(() => asked, { timeout: 10_000, intervals: [20] }).toBe(1);
-  const state = page.getByTestId("talk-aloud-state").getByRole("status");
-  await expect(state).toHaveText("You are speaking.");
+  await expect(page.locator("[data-hears]")).toHaveCount(1);
   const comes = page.waitForResponse((r) => r.url().endsWith("/chats/lead/messages"));
   api.messages.push({ id: "a1", author: "lead", body: "The shop is ready.", created_at: new Date().toISOString() } as any); api.news();
   await comes;

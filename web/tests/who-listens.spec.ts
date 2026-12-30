@@ -11,7 +11,7 @@ import { openSettings } from "./page";
 const IOGRID = { voice: "better", place: "iogrid" }, BROWSER = { voice: "browser", place: "browser" }, SMALL = { voice: "small", place: "here" };
 const NATURAL = "Natural voice", MINE = "This browser", GOES = "What you say goes to ioGrid";
 const MAKER = "Some browsers send what you say to their maker. Chrome, for example, sends it to Google.";
-const LISTENS = "Listening. A short pause sends what you said.", SPEAKS = "Agenity speaks. You can interrupt.";
+const LISTENS = "Listening", SPEAKS = "Agenity speaks", OFF = "Your microphone is off";
 const SECONDS = 2.5; // so long each sentence of the natural voice is
 
 let api: StandIn;
@@ -88,8 +88,8 @@ async function settings(page: Page) {
   await openSettings(page, "Voice");
   await expect(chosen(page, "No voice")).toBeVisible();
 }
-const line = (page: Page) => page.getByTestId("talk-aloud-state");
-const state = (page: Page) => line(page).getByRole("status");
+const state = (page: Page) => page.getByTestId("talk-state");
+const mute = (page: Page) => page.getByTestId("chat-mute");
 const comes = (body: string) => { api.messages.push({ id: "a" + body, author: "Agenity", body, created_at: new Date().toISOString() } as any); api.news(); };
 const hears = (page: Page, words: string) => page.evaluate((w) => (window as any).ears.at(-1).hears(w), words);
 /** How many of the browser's own listeners are on, and how many microphones the page holds. */
@@ -255,10 +255,9 @@ test("a live conversation goes on with the browser that listens and the natural 
   await live(page);
   expect(await browserEars(page), "so far the natural voice listens").toBe(0);
   await expect.poll(() => microphones(page)).toBe(1);
-  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await openSettings(page, "Voice");
   await row(page).selectOption(MINE);
   await expect.poll(() => browserEars(page), "without a reload").toBe(1);
-  await expect(line(page)).toContainText("Your browser turns your speech into text.");
   await page.keyboard.press("Escape");
   await somebodySpeaks(page, 1);
   await hears(page, "How far is my shop");
@@ -303,29 +302,29 @@ test("who mutes it while it speaks is not heard, and it speaks to its end", asyn
   await opens(page);
   await live(page);
   await hears(page, "Half a sen");
-  await line(page).getByTestId("talk-mute").click();
-  await expect(state(page)).toHaveText("Your microphone is off.");
+  await mute(page).click();
+  await expect(state(page)).toHaveText(OFF);
   expect([await browserEars(page), await microphones(page)], "nobody listens").toEqual([0, 0]);
   await page.waitForTimeout(1200);
   expect(sent, "what was half said is not sent").toEqual([]);
-  await expect(page.getByTestId("talk-lost").getByRole("alert")).toHaveText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
-  await expect(page.getByTestId("talk-lost").locator("q")).toHaveText("Half a sen");
-  await page.getByTestId("talk-lost").getByRole("button", { name: "Close" }).click();
-  await line(page).getByTestId("talk-mute").click();
+  await expect(page.getByTestId("talk-line")).toContainText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
+  await expect(page.getByTestId("talk-line").locator("q")).toHaveText("Half a sen");
+  await page.getByTestId("talk-line").getByRole("button", { name: "Close" }).click();
+  await mute(page).click();
   await expect.poll(() => browserEars(page)).toBe(1);
 
   comes("The shop is ready. You can look at it.");
   await expect.poll(() => said.length).toBe(2);
   await expect.poll(() => microphones(page), "it notices who interrupts").toBe(1);
-  await line(page).getByTestId("talk-mute").click();
+  await mute(page).click();
   expect([await browserEars(page), await microphones(page)], "the microphone is off at once").toEqual([0, 0]);
   await somebodySpeaks(page, 1);
   await page.waitForTimeout(1200);
-  await expect(line(page).getByRole("button", { name: "Stop reading" }), "it speaks on").toBeVisible();
-  await expect(state(page)).toHaveText("Your microphone is off.", { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Stop reading" }), "it speaks on").toBeVisible();
+  await expect(state(page)).toHaveText(OFF, { timeout: 15_000 });
   expect([await browserEars(page), await microphones(page)]).toEqual([0, 0]);
   expect(sent).toEqual([]);
-  await line(page).getByTestId("talk-mute").click();
+  await mute(page).click();
   await expect(state(page)).toHaveText(LISTENS);
   await hears(page, "Thank you");
   await expect.poll(() => sent).toEqual(["Thank you"]);
@@ -335,14 +334,14 @@ test("a choice while it speaks counts from the next sentence of the person on", 
   natural();
   await opens(page);
   await live(page);
-  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await openSettings(page, "Voice");
   await expect(row(page)).toBeVisible();
   await page.evaluate(() => { (window as any).leak = 0; }); // the natural voice listens on while it speaks
   comes("This is long. And there is more.");
   await expect.poll(() => said.length).toBe(2);
   await row(page).selectOption(MINE);
   await expect.poll(() => api.voices).toHaveLength(1);
-  await expect(line(page).getByRole("button", { name: "Stop reading" })).toBeVisible();
+  await expect(page.getByTestId("chat-send")).toHaveAccessibleName("Stop reading");
   await expect(state(page)).toHaveText(LISTENS, { timeout: 15_000 });
   expect(said).toHaveLength(2);
   expect(await browserEars(page)).toBe(1);

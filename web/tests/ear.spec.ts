@@ -25,7 +25,7 @@ writeFileSync(FILE, Buffer.from(wav(Float32Array.from([...silence(1), ...sentenc
 test.use({ locale: "en-GB", launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${FILE}`] } });
 
 const DEVICE = { voice: "device", place: "device" }, BROWSER = { voice: "browser", place: "browser" };
-const LISTENS = "Listening. A short pause sends what you said.";
+const LISTENS = "Listening";
 let api: StandIn;
 let pageErrors: string[];
 let sent: string[], asked: string[], others: string[];
@@ -88,7 +88,8 @@ async function tries(page: Page) {
     return page.getByTestId("voice-try").textContent();
   }).not.toContain("You hear: ");
 }
-const line = (page: Page) => page.getByTestId("talk-aloud-state");
+const state = (page: Page) => page.getByTestId("talk-state");
+const note = (page: Page) => page.getByTestId("talk-line");
 async function opens(page: Page, can = {}) {
   await withVoice(page, can);
   await page.goto(api.url + "/app/");
@@ -154,7 +155,7 @@ test("when it cannot be fetched one sentence says so, and all stays as it was", 
   expect(api.voices).toEqual([]);
   await page.keyboard.press("Escape");
   await talks(page);
-  await expect(line(page)).toContainText("Your browser turns your speech into text.");
+  expect(await page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length), "the browser listens").toBe(1);
 });
 
 test("the program starts in this browser, and a model that is none is not taken", async ({ page }) => {
@@ -176,18 +177,16 @@ test("the words stand there while somebody speaks, and a pause sends them", asyn
   await worker(page, "Make a page for my shop.");
   await opens(page, { hears: false }); // Firefox, for example
   await talks(page);
-  await expect(line(page)).toContainText("This device turns your speech into text.");
-  await expect(line(page)).toContainText("about 35 MB. That is only once.");
-  await expect(line(page)).toContainText("You are speaking.");
-  await expect(line(page).locator("q")).toHaveText("Make a page");
+  await expect(note(page)).toContainText("about 35 MB. That is only once.");
+  await expect(page.locator("[data-hears]")).toHaveCount(1);
   expect(sent, "nobody has paused yet").toEqual([]);
   await expect.poll(() => sent, { timeout: 15_000 }).toEqual(["Make a page for my shop."]);
-  await expect(line(page).getByRole("status")).toHaveText(LISTENS);
+  await expect(state(page)).toHaveText(LISTENS);
   expect(await works(page)).toBe(1);
-  await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(line(page)).toHaveCount(0);
+  await page.getByTestId("talk-aloud").click();
+  await expect(state(page)).toHaveText("");
   await talks(page);
-  await expect(line(page).getByRole("status")).toHaveText(LISTENS);
+  await expect(state(page)).toHaveText(LISTENS);
   expect(await works(page), "the model is still in the memory").toBe(1);
 });
 
@@ -202,15 +201,15 @@ test("another microphone in the middle of it, and only one listens", async ({ pa
   const from = () => page.evaluate(() => (window as any).tracks.filter((t: any) => t.readyState === "live").map((t: any) => t.label));
   await opens(page, { hears: false });
   await talks(page);
-  await expect(line(page).getByRole("status")).toHaveText(/Listening|You are speaking/);
-  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await openSettings(page, "Voice");
   await page.getByTestId("voice-rows").getByLabel("Microphone", { exact: true }).selectOption("Fake Audio Input 2");
   await page.keyboard.press("Escape"); // the settings listen too, for the bar that shows how loud it is
   await expect(page.getByTestId("voice-rows")).toHaveCount(0);
   await expect.poll(from).toEqual(["Fake Audio Input 2"]);
   await expect.poll(() => sent, { timeout: 15_000 }).toEqual(["Make a page for my shop."]);
   expect(await works(page)).toBe(1);
-  await line(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await page.getByTestId("talk-aloud").click();
   await expect.poll(from, "the microphone is free again").toEqual([]);
 });
 
@@ -219,8 +218,8 @@ test("while it cannot listen the browser does it, and the page says so", async (
   await worker(page, "", { fails: true });
   await opens(page);
   await talks(page);
-  await expect(line(page)).toContainText("This device cannot do it at the moment, so your browser listens now. Please say that again. " + LISTENS);
-  await expect(line(page)).toContainText("Your browser turns your speech into text.");
+  await expect(note(page)).toHaveText("This device cannot do it at the moment, so your browser listens now. Please say that again.");
+  await expect(state(page)).toHaveText(LISTENS);
   await page.evaluate(() => (window as any).ears.at(-1).hears("Make a page"));
   await expect.poll(() => sent).toEqual(["Make a page"]);
 });
@@ -230,9 +229,9 @@ test("it stops in the middle of a sentence: the browser goes on", async ({ page 
   await worker(page, "Make a page for my shop.");
   await opens(page);
   await talks(page);
-  await expect(line(page).locator("q")).toHaveText("Make a page");
+  await expect(page.locator("[data-hears]")).toHaveCount(1);
   await page.evaluate(() => (window as any).workers.at(-1).says({ failed: "out of memory" }));
-  await expect(line(page)).toContainText("This device cannot do it at the moment, so your browser listens now.", { timeout: 15_000 });
+  await expect(note(page)).toContainText("This device cannot do it at the moment, so your browser listens now.", { timeout: 15_000 });
   expect(sent).toEqual([]);
 });
 
@@ -243,7 +242,7 @@ for (const [why, words] of [["NotAllowedError", "The browser may not use the mic
     await page.addInitScript((why) => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("no", why)); }, why);
     await opens(page);
     await talks(page);
-    await expect(line(page)).toContainText(words);
+    await expect(note(page)).toContainText(words);
   });
 }
 
