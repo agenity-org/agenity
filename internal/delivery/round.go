@@ -108,9 +108,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 
 	at(stepTools)
-	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
-	defer end()
-	b, err := r.open(tools, job, w, where, main, r.stockOf(job.Repo), log)
+	b, err := r.open(ctx, job, w, where, main, r.stockOf(job.Repo), log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
 		return did{state: Waits, words: wait.words}
 	} else if err != nil {
@@ -124,6 +122,8 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		_, _ = fmt.Fprintf(log, "[%s took %s]\n", step, inWords(time.Since(began)))
 		return e, said, err
 	}
+	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
+	defer end()
 	e, said, err := run(tools, stepTools, stepTools, "install")
 	if d := r.came(ctx, job, where, b, stepTools, e, said, err); d != nil {
 		return *d
@@ -179,7 +179,10 @@ const atWork = "at-"
 // open makes the box of a round, with the files of its commit in it, and what lies in the file stock.
 func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main, stock string, log io.Writer) (box, error) {
 	locked := r.has(ctx, w.tree, lockFile)
+	began := func() (context.Context, context.CancelFunc) { return context.WithTimeoutCause(ctx, r.Limit, errLimit) }
 	if where.Place != InBox {
+		ctx, end := began()
+		defer end()
 		mise, err := r.Mise.Program(ctx)
 		if err != nil {
 			return nil, err
@@ -199,6 +202,8 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	} else if err != nil {
 		return nil, err
 	}
+	ctx, end := began() // it can have waited for its box for longer than a round lasts
+	defer end()
 	c.locked = locked
 	if err := c.fill(ctx, bundle, commit, main); err != nil {
 		c.close()

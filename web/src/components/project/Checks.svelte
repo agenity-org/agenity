@@ -44,7 +44,7 @@
   <h3>{t.title}</h3>
   {#if checks.off}<p class="hint">{checks.off}</p>{:else if checks.where?.words}<p class="hint">{checks.where.words}</p>{/if}
   {#if mute}<p class="hint">{t.mute(mute)}</p>{/if}
-  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open) : t.open(checks.open)}</p>{/if}
+  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open, checks.where.kind === 'cluster') : t.open(checks.open)}</p>{/if}
   <ul data-testid="checks">
     {#each rows as r (r.id)}
       <li>
@@ -52,7 +52,7 @@
         {#if r.state === 'waits'}
           <div class="hint">{[r.waiting?.why, r.waiting && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
         {:else if r.state === 'runs'}
-          <div class="hint">{r.step}</div>
+          <div class="hint">{r.waiting?.why || r.step}</div>
         {:else if r.state === 'green'}
           <div class="hint">{r.words || t.passed(r.no_walk)}</div>
         {:else}

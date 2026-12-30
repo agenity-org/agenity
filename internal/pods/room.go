@@ -35,9 +35,10 @@ func (s *Settings) keeps(o places.Order) string {
 		inWords(fmt.Sprintf("%dMi", memory)), processors(fmt.Sprintf("%dm", cpu)), inWords(fmt.Sprintf("%dMi", o.MemoryMiB)), processors(strconv.Itoa(o.CPUs)))
 }
 
-// most is what one job can have.
+// most is what one job can have. How many processes a Pod may start is a setting of each computer of
+// the cluster (podPidsLimit), which no Pod can ask for and nobody can read.
 func (s *Settings) most() places.Facts {
-	return places.Facts{Cores: s.CPUs, MemoryMiB: s.MemoryMiB, DiskMiB: mebibytes(s.disk()), Each: true}
+	return places.Facts{Cores: s.CPUs, MemoryMiB: s.MemoryMiB, DiskMiB: mebibytes(s.disk()), Each: true, NotLimited: []string{"pids"}}
 }
 
 // mebibytes reads an amount of bytes as Kubernetes writes it, 0 when it is none or less than one.

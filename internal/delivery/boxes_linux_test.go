@@ -3,6 +3,7 @@ package delivery
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +27,8 @@ import (
 // In these tests a stand-in takes the place of podman (internal/places/podmantest): the order, the
 // line, the proxy and what is believed are the real ones, the walls of a container are not. With
 // AGENITY_TEST_PODMAN, the name of an image, they run with the real podman and that image, and the
-// tests of real_boxes_linux_test.go too: scripts/boxes-real-podman.sh.
+// tests of real_boxes_linux_test.go too: scripts/boxes-real-podman.sh. Some of them also run in a
+// real cluster, see cluster_linux_test.go.
 
 // engine is a podman, the real one or the stand-in.
 type engine interface {
@@ -52,6 +54,9 @@ func podman(t *testing.T, mise string) (engine, *places.Podman) {
 // boxed gives the bench a podman.
 func (b *bench) boxed() engine {
 	b.t.Helper()
+	if b.clustered(true) {
+		return jobsOf{b}
+	}
 	e, p := podman(b.t, b.mise)
 	b.site = Site{Boxes: p, Kind: OnComputer}
 	was := freeMemory
@@ -161,7 +166,11 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 // What the code of a change does to be believed. None of it makes a round green, and none of it
 // makes one that nobody counts.
 func TestNobodyBelievesTheChange(t *testing.T) {
-	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
+	nobodyBelieves(t, (*bench).boxed)
+}
+
+func nobodyBelieves(t *testing.T, place func(*bench) engine) {
+	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", cmp.Or(os.Getenv("AGENITY_TEST_PODMAN"), os.Getenv("AGENITY_TEST_CLUSTER")) != ""
 	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
 	// cannot end what runs it, and its check goes on and says what is so.
 	stays := landlockVersion() >= 6
@@ -194,7 +203,7 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			engine := b.boxed()
+			engine := place(b)
 			b.limit = 8 * time.Second
 			b.run()
 			if c.stays {

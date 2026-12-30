@@ -62,6 +62,22 @@ beside an agent instead.
 **10. Without podman the way of 0030 stays:** one round at a time, beside Agenity, behind its walls, and the page says what they do not close. The same holds while the image of the agents is older than this. Whether there is a box is decided before a round begins. When podman does not
 answer, the round waits; it does not run beside Agenity in secret.
 
+**11. Where Agenity runs in a cluster, the box is a Pod there.** The small program of 0008 that starts the Pods of agents (`agenity pods`) starts it from the same order, with the same image, the same first process and the same line. The files of a project
+do not know the difference. What is different is what a cluster can do and what it must not be asked for:
+
+- **The box calls Agenity.** To hold the standard input of a Pod needs the right to attach to every Pod of the namespace, also to those with a sign-in. So the line is a WebSocket to a port of Agenity's own Pod (9092), at its address. Nothing else is on that
+  port: a box that knocks there without its pass, or a second time, gets nothing, and the tools of the agents are on another one.
+- **Its network is that one port.** A NetworkPolicy lets the Pod of a round reach nothing else: not the internet, not the API of the cluster, not the name server, not an agent. It has no name server in its settings either, because a question for a name is a way out too.
+  The hosts of point 4 are reached by the Pod of Agenity, on port 443, and by no box.
+- **That wall is tried, not believed.** Some networks take a NetworkPolicy and hold none of it, and the cluster says so to nobody. So before a file of the change is in the box, it knocks at the port of Agenity's tools. When that opens, nothing of the change runs there: from then on the rounds run beside
+  Agenity as in point 10, and the page says that this cluster does not keep a box from its network.
+- **There is no key in it.** No token of a service account, no Secret, no volume but empty folders, and no order names a project, a commit or a person. The policy of the chart holds the program that starts Pods to exactly this form for a round: this command, these arguments, an end, no name server.
+- **It takes nothing from an agent.** The cluster keeps for a box all the memory and the disk that it may use, and a quarter of its processors. So a box never makes a computer so full that the cluster ends somebody else.
+  What an order for a Pod cannot say is how many processes it may start. That is a setting of each computer of the cluster (`podPidsLimit`), and the page names it.
+- **How it ended comes from the state of the Pod.** Here a limit can end the whole container, and with it our program. The cluster then says that it was the memory or the disk, and the round says that. A box whose computer goes away begins once more. A second time it is red: a change can fill
+  the disk of a computer to have that said.
+- **No room means waiting there too.** The Pod stands in the row of the cluster for up to 15 minutes, because a cluster that adds computers does it only for a Pod that waits. After that the round steps back and lets others try. A full quota shows as its own sentence.
+
 The image is that of the agents, called by its content and not by its name, so one that is built meanwhile changes no round. It has mise in it now (44 MB more to fetch, 193 MB on the disk), so agents do not fetch it either.
 
 ## What was rejected
@@ -71,6 +87,9 @@ The image is that of the agents, called by its content and not by its name, so o
 - **Podman's network with a list of addresses.** Without root there is no filter, and `registry.npmjs.org` has other addresses tomorrow.
 - **One cache that every round writes,** as in 0030: a commit can leave a changed `node` there, and each later round believes it.
 - **`--userns=auto`,** numbers of users of its own for each box: podman copies the image for each, about 4 GB. A box has no number of the person or of an agent as it is.
+- **A `Job` of Kubernetes for step 2.** It repeats what has failed and keeps a second state beside ours; its Pods are made by another account, so the policy that holds ours to one form would not see them.
+- **`pods/exec` and `pods/log` for the result.** Both rights count for each Pod of the namespace, and an agent's Pod has its sign-in.
+- **The internet for the Pod of a round, with a list of addresses.** The same as with podman: a NetworkPolicy knows no names.
 - **OpenShell, gVisor, libkrun.** Stronger walls, each with a service or a kernel that few computers have. They fit behind the same order later.
 
 ## What follows
@@ -78,4 +97,6 @@ The image is that of the agents, called by its content and not by its name, so o
 - A box that may fetch from `github.com` can also send there. Nothing in it is secret but the project's own files, and those of a private project can leave that way. Fewer hosts are better, so none is on the list that a round did not need.
 - A project that needs another host for its check is red after this change, with the name of the host and one tap to allow it. Beside Agenity, without podman, the network stays open as it was.
 - Docker is not used for boxes yet: the way of 0030 stays there.
-- A volume for the cache of a cluster and the Pod of a job are step 2, a cluster in another building step 3, the runner of a Git server step 4. They are written here when they are built.
+- In a cluster all that a round fetches passes through the Pod of Agenity, and the tools and packages of the main branch go from there into each new box. That costs its network a few hundred MB for each round, and no volume that several computers share.
+- A cluster of its own that adds its rules for Pods has to allow the form of point 11: `command` and `dnsConfig` for the label `agenity.org/runs: job`, and the way to port 9092.
+- A cluster in another building is step 3, the runner of a Git server step 4. They are written here when they are built.

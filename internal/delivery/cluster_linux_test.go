@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,21 +23,68 @@ import (
 
 // In these tests a round has a Pod. The order, the program that starts Pods, its form, the line and
 // what is believed are the real ones, the cluster is a stand-in (internal/pods/podstest). With
-// AGENITY_TEST_CLUSTER, the address of that program in a real cluster, they run in that one, in the
-// place of Agenity: scripts/boxes-real-cluster.sh.
+// AGENITY_TEST_CLUSTER, the address of that program in a real cluster, they run there, in the Pod of
+// Agenity, and those of a box on a computer too: scripts/boxes-real-cluster.sh.
 
 const inTheCluster = "in a box of its own in the cluster, because Agenity itself runs there"
 
-// clustered gives the bench a cluster. The stand-in is nil when it is a real one.
-func (b *bench) clustered() *podstest.Cluster {
-	b.t.Helper()
-	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute}
-	if address := os.Getenv("AGENITY_TEST_CLUSTER"); address != "" {
-		own := os.Getenv("AGENITY_POD_IP")
-		b.site.Boxes = &places.Kubernetes{Address: address, TokenFile: os.Getenv("AGENITY_PODS_TOKEN_FILE")}
-		b.site.Door, b.site.Wall, b.door = "ws://"+net.JoinHostPort(own, "9092")+DoorPath, net.JoinHostPort(own, "9090"), ":9092"
-		return nil
+// tools stands for the tools of Agenity in a real cluster: open for everybody whom no rule keeps away.
+var tools = sync.OnceValue(func() error {
+	l, err := net.Listen("tcp", ":9090")
+	if err == nil {
+		go func() { _ = http.Serve(l, http.NotFoundHandler()) }()
 	}
+	return err
+})
+
+// clustered gives the bench the real cluster, when there is one.
+func (b *bench) clustered(real bool) bool {
+	b.t.Helper()
+	address, own := os.Getenv("AGENITY_TEST_CLUSTER"), os.Getenv("AGENITY_POD_IP")
+	if address == "" || !real {
+		return false
+	}
+	if err := tools(); err != nil {
+		b.t.Fatal(err)
+	}
+	b.door = ":9092"
+	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute, Boxes: &places.Kubernetes{Address: address, TokenFile: os.Getenv("AGENITY_PODS_TOKEN_FILE")},
+		Door: "ws://" + net.JoinHostPort(own, "9092") + DoorPath, Wall: net.JoinHostPort(own, "9090")}
+	return true
+}
+
+// jobsOf are the Pods of rounds in a real cluster.
+type jobsOf struct{ b *bench }
+
+func (j jobsOf) Left() (left []string) {
+	all, err := j.b.site.List(j.b.t.Context())
+	if err != nil {
+		return []string{err.Error()}
+	}
+	for _, one := range all {
+		if one.Job {
+			left = append(left, one.ID)
+		}
+	}
+	return left
+}
+
+// inCluster gives the bench a cluster, the real one or the stand-in.
+func (b *bench) inCluster() engine {
+	b.t.Helper()
+	if b.clustered(true) {
+		return jobsOf{b}
+	}
+	return b.standInCluster()
+}
+
+// standInCluster is for what only the stand-in can do.
+func (b *bench) standInCluster() *podstest.Cluster {
+	b.t.Helper()
+	if os.Getenv("AGENITY_TEST_CLUSTER") != "" {
+		b.t.Skip("this one changes what the cluster does")
+	}
+	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute}
 	c := podstest.New(b.t, pods.Audience, "CHEPHERD_MISE="+b.mise)
 	p := pods.New(&pods.Cluster{Address: c.URL, TokenFile: c.TokenOfPods, Client: c.Client}, pods.Settings{
 		Namespace: podstest.Namespace, Owner: "agenity", AgentImage: "example.org/agent:1", CPUs: 4, MemoryMiB: 8192, Disk: "10Gi", Pods: 20, Say: b.t.Logf})
@@ -57,16 +105,6 @@ func (b *bench) clustered() *podstest.Cluster {
 	return c
 }
 
-// standInCluster is clustered for what only the stand-in can do.
-func (b *bench) standInCluster() *podstest.Cluster {
-	b.t.Helper()
-	c := b.clustered()
-	if c == nil {
-		b.t.Skip("this one changes what the cluster does")
-	}
-	return c
-}
-
 // serves opens the door of the boxes, as cmd/rounds.go does.
 func (b *bench) serves() {
 	b.t.Helper()
@@ -83,36 +121,10 @@ func (b *bench) serves() {
 	b.t.Cleanup(b.shut)
 }
 
-// noPodLeft waits until no Pod is there any more.
-func (b *bench) noPodLeft(c *podstest.Cluster) {
-	b.t.Helper()
-	var left []string
-	for range 3000 {
-		if c != nil {
-			left = c.Left()
-		} else if all, err := b.site.List(b.t.Context()); err == nil {
-			left = left[:0]
-			for _, one := range all {
-				if one.Job {
-					left = append(left, one.ID)
-				}
-			}
-		}
-		b.rounds.mu.Lock()
-		quiet := len(b.rounds.running)+len(b.rounds.stock)+len(b.rounds.due) == 0
-		b.rounds.mu.Unlock()
-		if quiet && len(left) == 0 {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	b.t.Errorf("%q are left", left)
-}
-
 // The same files as in a box on a computer, and what comes out of them is the same.
 func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 	b := newBench(t)
-	c := b.clustered()
+	c := b.inCluster()
 	b.run()
 	check := func(me, other string) string {
 		return "echo " + me + " | tee ../home/mark ../tmp/mark ../cache/mark >/dev/null\nsleep 2\n" +
@@ -153,12 +165,13 @@ func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 	if red.Step != "check" || red.First != "main.go:1:1: it does not say Hello" {
 		t.Errorf("%+v", red)
 	}
-	b.noPodLeft(c)
-	if c == nil {
+	b.nothingLeft(c)
+	stand, is := c.(*podstest.Cluster)
+	if !is {
 		return
 	}
 	// Of all this Agenity tells the cluster nothing: not the commit, not the project, not who made it.
-	for _, pod := range c.Made() {
+	for _, pod := range stand.Made() {
 		text, _ := json.Marshal(pod)
 		for _, never := range []string{one, two, "shop", "feat/", "ben", "example.org/ada"} {
 			if strings.Contains(string(text), never) {
@@ -168,15 +181,22 @@ func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 	}
 }
 
+// What a change does to be believed, in a Pod.
+func TestNobodyBelievesTheChangeInACluster(t *testing.T) {
+	if os.Getenv("AGENITY_TEST_CLUSTER") != "" {
+		t.Skip("TestNobodyBelievesTheChange has the real cluster")
+	}
+	nobodyBelieves(t, (*bench).inCluster)
+}
+
 // The code of a change looks for a key of the cluster, and for a way out.
 func TestAPodHasNoKeyAndNoWayOut(t *testing.T) {
 	b := newBench(t)
-	c := b.clustered()
+	c := b.inCluster()
 	b.run()
 	look := "env | sort\nls -la /var/run/secrets /run/secrets 2>&1\nfirst=$(cut -d' ' -f4 /proc/$PPID/stat)\n" +
 		"for p in $PPID $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; done\n"
-	real := c == nil
-	if real {
+	if _, real := c.(jobsOf); real {
 		// In a real cluster also: its API, its name server, the tools of Agenity, the internet.
 		look += "for at in https://kubernetes.default.svc https://10.96.0.1 http://10.96.0.10:53 http://" + b.site.Wall + " https://1.1.1.1; do\n" +
 			"  curl -sk --noproxy '*' -m 4 -o /dev/null $at && echo \"REACHED $at\"\ndone\ngetent hosts example.org && echo REACHED a name\n"
@@ -191,7 +211,7 @@ func TestAPodHasNoKeyAndNoWayOut(t *testing.T) {
 	if !strings.Contains(log, "ermission denied") {
 		t.Errorf("it did not look:\n%s", log)
 	}
-	b.noPodLeft(c)
+	b.nothingLeft(c)
 }
 
 // calls knocks at the door of the boxes.
@@ -270,7 +290,7 @@ func TestHowAClusterEndsAPod(t *testing.T) {
 			if one.First != c.first || one.Limit != c.limit || (one.Tries == 2) != c.twice {
 				t.Errorf("%+v", one)
 			}
-			b.noPodLeft(cluster)
+			b.nothingLeft(cluster)
 		})
 	}
 }
@@ -280,12 +300,14 @@ func TestARoundWaitsForTheCluster(t *testing.T) {
 	b := newBench(t)
 	c := b.standInCluster()
 	c.Fill(true)
+	b.limit = 3 * time.Second // the wait is no part of it
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
 	if one.State != Runs || !strings.HasPrefix(one.Waiting.Why, "No computer of the cluster has") || len(c.Left()) != 1 {
 		t.Errorf("%+v %+v, and %q are there", one, one.Waiting, c.Left())
 	}
+	time.Sleep(b.limit + time.Second)
 	c.Fill(false)
 	if one = b.ends(commit, Green); one.Tries != 1 || one.Waiting != nil {
 		t.Errorf("%+v", one)
@@ -350,7 +372,7 @@ func TestNoPodOutlivesItsAgenity(t *testing.T) {
 	if one := b.ends(commit, Green); one.Tries != 2 {
 		t.Errorf("%+v", one)
 	}
-	b.noPodLeft(c)
+	b.nothingLeft(c)
 }
 
 // What a person can set follows what the cluster gives.
