@@ -19,19 +19,25 @@ import (
 
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // This test program is the container too: with asContainer it does what `agenity elsewhere`
 // does, and with asFirst what that does as the first process of a container. The git of an
 // agent runs it as `agenity git-login`.
-const asContainer, asFirst = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS"
+const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS", "TEST_IS_AGENITY"
 
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
 		if err := Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case os.Getenv(asAgenity) != "":
+		if err := Execute(); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -124,7 +130,7 @@ func TestAnAgentElsewhereFindsNoToken(t *testing.T) {
 }
 
 // The container of a computer in the open internet finds the hub by its door, and ends when
-// Agenity does not want it any more.
+// Agenity does not want it any more. Its last line says why.
 func TestAContainerWithItsDoorOnAHub(t *testing.T) {
 	h := newHomeOnAHub(t)
 	door := h.invites("ada")
@@ -134,7 +140,7 @@ func TestAContainerWithItsDoorOnAHub(t *testing.T) {
 	p := exec.CommandContext(ctx, os.Args[0], "elsewhere")
 	p.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), asContainer + "=1", line.Variable + "=" + door.String()}
 	out, err := p.CombinedOutput()
-	if err == nil || ctx.Err() != nil || !strings.Contains(string(out), line.ErrRefused.Error()+"\n") {
+	if err == nil || ctx.Err() != nil || !strings.HasSuffix(string(out), "\n"+line.ErrRefused.Error()+" ("+rooms.ErrFarewell.Error()+")\n") {
 		t.Errorf("it ended with %v and said %s", err, out)
 	}
 }
@@ -156,5 +162,21 @@ func TestTheFirstProcessOfAContainer(t *testing.T) {
 	}
 	if err := p.Wait(); err != nil {
 		t.Errorf("it ends with %v after a SIGTERM", err)
+	}
+}
+
+// The last line of a container that has ended is all that its place knows of the reason. So it is
+// that reason alone.
+func TestTheLastLineOfAContainerSaysWhy(t *testing.T) {
+	h, _, _, p := containerProcess(t)
+	h.Drop("ada")
+	said := p.Stderr.(*bytes.Buffer)
+	err := p.Wait()
+	if p.ProcessState.ExitCode() != 1 {
+		t.Errorf("it ended with %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(said.String()), "\n")
+	if last := lines[len(lines)-1]; last != "Agenity does not let this computer in: Agenity does not expect this computer (any more)" {
+		t.Errorf("its last line is %q", last)
 	}
 }

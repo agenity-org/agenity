@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -256,6 +257,16 @@ func (m *movers) heard() (all []string) {
 		all = append(all, e.Body)
 	}
 	return all
+}
+
+// run is the container of an agent whose program runs in it, nothing for any other one.
+func (m *movers) run(name string) (is struct{ agent, id, at, branch string }) {
+	m.r.mu.Lock()
+	defer m.r.mu.Unlock()
+	if d := m.r.wantedLocked(name); d != nil && d.state == stateRuns && d.far != nil && d.far.Begun {
+		is.agent, is.id, is.at, is.branch = d.id, d.far.ID, d.far.At, d.far.Branch
+	}
+	return is
 }
 
 // container is the run of an agent, and what a script says in it.
@@ -589,6 +600,103 @@ func TestAMoveThatDoesNotWork(t *testing.T) {
 	m.looks("it has moved", m.settled("ada", "kubernetes"))
 	if m.chat("ada runs in a container of its own now.") != 1 {
 		t.Error("the person does not read that it has moved")
+	}
+}
+
+// told is what the agents are told to go on with, each after the name of the agent.
+type told struct {
+	mu  sync.Mutex
+	all []string
+}
+
+func (h *told) tell(name, text string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.all = append(h.all, name+": "+text)
+	return nil
+}
+
+func (h *told) of(name string) (all []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, text := range h.all {
+		if strings.HasPrefix(text, name+": ") {
+			all = append(all, text)
+		}
+	}
+	return all
+}
+
+// The memory of the new container is used up before the move has worked. The agent goes on where it was
+// and what it was at there: nothing of its work was in the container alone. Nobody is told to start another
+// one, and it gets no second container for that.
+func TestTheContainerEndsWhileAMoveIsTried(t *testing.T) {
+	m := newMovers(t)
+	m.lead()
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	var goOn told
+	m.r.KeepWork(WorkHooks{Tell: goOn.tell})
+	if err := m.r.MoveTo("boss", "here"); err != nil {
+		t.Fatal(err)
+	}
+	m.signsIn(m.r, "work", "max")
+	orders := m.ordered()
+	m.ahead = 50 * time.Second // it has not worked for a minute
+	m.looks("it runs in its container", func() bool { return m.run("ada").id != "" })
+	run := m.run("ada")
+	m.r.TurnBegins(Caller{ID: run.agent, Name: "ada"})
+	m.there.usesUp(run.at)
+	m.looks("it is back", func() bool { return m.settled("ada", "")() && m.one("ada").moves.Failed == 1 })
+	m.says("ada", "what do you know", "ada knows [pear]")
+	until(t, "it hears that it was cut off", func() bool { return len(goOn.of("ada")) > 0 })
+	if got := goOn.of("ada"); len(got) != 1 || !strings.Contains(got[0], "Go on where you stopped.") || strings.Contains(got[0], "Your container ended") || strings.Contains(got[0], "what you had not pushed is gone") || strings.Contains(got[0], "do not run that step again") {
+		t.Errorf("it is told %q", got)
+	}
+	if n := m.ordered() - orders; n != 1 {
+		t.Errorf("%d containers were ordered", n)
+	}
+	s, _ := m.r.Get("boss")
+	if screen := string(s.RingSnapshot()); strings.Contains(screen, "does not run any more") || strings.Contains(screen, "has lost its container") {
+		t.Errorf("the lead is told to do something: %s", screen)
+	}
+	if m.chat("[failure]") != 0 {
+		t.Errorf("the chat has %q", m.heard())
+	}
+}
+
+// Once a move has worked, the container is like that of any other agent in the cluster: when it ends, the
+// agent gets a new one, on the branch with all that it had, and does not come back to the others.
+func TestTheContainerOfOneThatHasMovedEnds(t *testing.T) {
+	m := newMovers(t)
+	own := m.clones("ada")
+	m.works("ada", own)
+	m.says("ada", "remember pear", "noted")
+	write(t, filepath.Join(own, "late.go"), "package late\n")
+	var goOn told
+	m.r.KeepWork(WorkHooks{Tell: goOn.tell})
+	m.signsIn(m.r, "work", "max")
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
+	m.r.pace.pauses = []time.Duration{time.Millisecond}
+	was, orders := m.run("ada"), m.ordered()
+	m.r.TurnBegins(Caller{ID: was.agent, Name: "ada"})
+	m.there.usesUp(was.at)
+	until(t, "it has a new container", func() bool { now := m.run("ada"); return now.id != "" && now.id != was.id })
+	until(t, "it hears why", func() bool { return len(goOn.of("ada")) > 0 })
+	if got := goOn.of("ada"); len(got) != 1 || !strings.Contains(got[0], usedUp) || !strings.Contains(got[0], "do not run that step again as it was") {
+		t.Errorf("it is told %q", got)
+	}
+	if now := m.run("ada"); now.agent != was.agent || now.branch != was.branch || m.ordered() != orders+1 {
+		t.Errorf("it was %+v and is %+v after %d orders", was, now, m.ordered()-orders)
+	}
+	if got := m.container("ada", "cat late.go; git branch --show-current"); !strings.Contains(got, "package late\n"+was.branch) {
+		t.Errorf("in its new container is %s", got)
+	}
+	for range 5 {
+		m.look()
+	}
+	if d := m.one("ada"); d.shift != nil || d.spec.Where != "kubernetes" {
+		t.Errorf("it goes on moving: %+v in %q", d.shift, d.spec.Where)
 	}
 }
 

@@ -63,6 +63,9 @@ a hand-over inside the cluster to a subscription that is not signed in there com
 its sign-in is gone, the old one starts again with its conversation. By itself it is tried once more after half an hour. After the second time one sentence says why it stays. When a person wants it
 the count begins anew, and each time they read what became of it.
 
+An agent whose container ends gets a new one by itself, up to three times within an hour (`stands_still.go`). That holds for one that has moved too, but only from the moment its move has worked. In the
+minute before, its old place stands ready with all that it had, so it goes back there: a new container would begin from the branch. Its lead is told nothing then, because there is nothing to do.
+
 **8. The way back is the same way.** From the cluster the work goes to the Git server, the conversation is fetched over the line, and the agent goes on in a clone of its own. It needs room in the memory of this
 installation. Who was moved back by a person stays.
 

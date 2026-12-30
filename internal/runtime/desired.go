@@ -626,7 +626,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 		if err := r.planAllowsLocked(spec); err != nil {
 			return nil, err
 		}
-		if spec.Where == "" {
+		if spec.needsRoom() {
 			if no := r.noMemoryLocked(m, spec.AgentSlug, 1, nil); no != nil && !(spec.Anyway && no.Anyway) {
 				return nil, no
 			}

@@ -103,6 +103,7 @@ type Status struct {
 	State    State  `json:"state"`
 	Reason   string `json:"reason,omitempty"` // for people
 	ExitCode *int   `json:"exit_code,omitempty"`
+	Memory   bool   `json:"memory,omitempty"` // it ended because it had used up its memory
 	// Runs is how often it was begun. Where a computer goes away, the program begins anew on
 	// another one, and what was on the first one is gone.
 	Runs int `json:"runs,omitempty"`

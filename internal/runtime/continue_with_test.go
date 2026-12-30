@@ -288,6 +288,35 @@ func TestAChoiceGoesOnAfterARestart(t *testing.T) {
 	}
 }
 
+// The daemon ends when the lead has written its note, and Agenity looks before that lead is back. Then
+// the next one takes its place at once, and is the next one all the same: with the next number, the plan
+// and the helper.
+func TestTheNextLeadDoesNotWaitForOneThatHasNotComeBack(t *testing.T) {
+	h := newShiftHouse(t)
+	h.connects()
+	was, to := h.one("lead"), onto("claude-code", haiku, "newest")
+	h.continues("lead", to)
+	until(t, "the lead hands over", func() bool { h.look(aLook); return h.act() == "lead hands over" })
+	h.r = h.daemon()
+	h.connects()
+	if err := h.r.LoadAgents(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	h.look(aLook)
+	now := h.one("lead")
+	if now.id == was.id || now.plan == nil || now.plan.Term != was.plan.Term+1 || now.plan.How != was.plan.How || h.one("helper").spec.startedBy != now.id || now.runsOnto() != to {
+		t.Errorf("the next lead: %+v", now)
+	}
+	bring(t, h.r)
+	h.goesOn("lead", to)
+	if got := h.leads(); !slices.Equal(got, []string{"lead"}) || h.one("lead").plan.Term != 1 {
+		t.Errorf("%v lead, with the number %d", got, h.one("lead").plan.Term)
+	}
+	if text := h.briefing("lead"); !strings.Contains(text, "One writes, I look.") {
+		t.Errorf("it does not read the plan: %s", text)
+	}
+}
+
 // The new one does not start, or gets no answer. Then the old one goes on in its conversation, on
 // what it ran, and one sentence says why. The same when the daemon was killed right after the change.
 func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {

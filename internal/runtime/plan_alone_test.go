@@ -188,6 +188,41 @@ func TestALeadWithoutAPlanIsNotStuck(t *testing.T) {
 	}
 }
 
+// A lead on a subscription has a plan without a sum. Then a person lets it continue with a model that
+// takes money: it goes on as one without a plan does, and stops where that one stops.
+func TestALeadThatGoesOnWithAModelThatTakesMoney(t *testing.T) {
+	for what, c := range map[string]struct {
+		set  func(t *testing.T, r *Runtime)
+		plan Plan
+		most float64
+	}{
+		"no limit is set":           {func(*testing.T, *Runtime) {}, Plan{State: PlanApproved}, 20},
+		"the day of a source":       {func(t *testing.T, _ *Runtime) { aDay(t, 5) }, Plan{State: PlanApproved}, 7},
+		"a part of the plan holds":  {func(*testing.T, *Runtime) {}, Plan{State: PlanWaits, Before: &Plan{State: PlanApproved}}, 20},
+		"the person has named less": {func(t *testing.T, r *Runtime) { _ = r.GiveMoney("lead", 2) }, Plan{State: PlanApproved}, 2},
+		"the person said no":        {func(*testing.T, *Runtime) {}, Plan{State: PlanStopped}, 2},
+		"its plan names a sum":      {func(*testing.T, *Runtime) {}, Plan{State: PlanApproved, USD: 2}, 2},
+		"it has to ask first":       {waitsForAYes, Plan{State: PlanApproved}, 2},
+	} {
+		t.Run(what, func(t *testing.T) {
+			r := planHouse(t)
+			lead := someLead(t, r)
+			r.mu.Lock()
+			d := r.desired[lead.ID]
+			c.plan.How = "I do it."
+			d.plan = &c.plan // as it was noted on the subscription
+			r.mu.Unlock()
+			c.set(t, r)
+			costs(t, r, lead, 2)
+			_, err := r.ModelFor(lead, "house")
+			if stops := c.most == 2; stops != errors.Is(err, ErrSpent) {
+				t.Errorf("after two dollars: %v", err)
+			}
+			moneyIs(t, r, "lead", c.most)
+		})
+	}
+}
+
 // The person names a sum when they give a goal: that is the limit from the beginning.
 func TestTheSumThatComesWithTheGoal(t *testing.T) {
 	r := planHouse(t)
@@ -299,6 +334,51 @@ func TestANoStopsAPlanThatHolds(t *testing.T) {
 	}
 	if _, err := startsOne(t, r, lead, "eve", "house/small"); err != nil {
 		t.Error(err)
+	}
+}
+
+// Who wants to be asked first has said no to a plan that held. The next one waits for their yes, and
+// until then nobody new starts: not the few either that need no plan otherwise.
+func TestAfterANoNobodyStartsWithoutAYes(t *testing.T) {
+	r := planHouse(t)
+	waitsForAYes(t, r)
+	lead := someLead(t, r)
+	says := func(yes bool) Plan {
+		t.Helper()
+		p, err := answers(r, yes, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	refused := func(when, why string) {
+		t.Helper()
+		if _, err := startsOne(t, r, lead, "dan", "house/small"); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	proposes(t, r, lead, aPlan(4, 10))
+	says(true)
+	says(false)
+	refused("after the no", "said no")
+	for range 2 {
+		if p := proposes(t, r, lead, aPlan(2, 5)); p.State != PlanWaits {
+			t.Fatalf("the next one: %+v", p)
+		}
+		refused("while the next one waits", "waits for their yes")
+	}
+	outOfARow(t, r, "lead", false)
+	refused("after a restart", "waits for their yes")
+	if p := says(false); p.State != PlanStopped {
+		t.Errorf("a no to that one too: %+v", p)
+	}
+	refused("after the second no", "said no")
+	proposes(t, r, lead, aPlan(1, 5))
+	if p := says(true); p.State != PlanApproved || p.AfterNo {
+		t.Errorf("a yes: %+v", p)
+	}
+	if _, err := startsOne(t, r, lead, "eve", "house/small"); err != nil {
+		t.Errorf("after the yes: %v", err)
 	}
 }
 

@@ -273,7 +273,7 @@ func (r *Runtime) MoveTo(name, place string) error {
 	}
 	r.mu.Unlock()
 	if told {
-		r.sayTo(d, staysText)
+		r.saysItStays(d, true)
 	}
 	r.broadcast()
 	return err
@@ -735,7 +735,7 @@ func (r *Runtime) doesNotMove(d *desired, err error, now time.Time) {
 	_ = r.saveLocked(d)
 	r.mu.Unlock()
 	if told {
-		r.sayTo(d, staysText)
+		r.saysItStays(d, false)
 	}
 	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s does not move now: %s", name, why), Meta: map[string]any{"name": name}})
 	if says != "" {
@@ -1218,6 +1218,12 @@ func (d *desired) movedLine() string {
 	return line
 }
 
+// onTrial says whether d has moved and has not worked there for long enough. Until then its old place
+// stands ready with all that it had, so it goes back there when its container ends, and gets no new one.
+func (d *desired) onTrial() bool {
+	return d != nil && d.took != nil && d.took.Back != nil && d.took.Back.Moved
+}
+
 // movedOrGoesBack looks after an agent that has moved, until it runs in its new place.
 func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 	r.mu.Lock()
@@ -1268,6 +1274,11 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 	d.took.Begin, d.took.Text = false, ""
 	d.took.Moved = &moved{Back: true, ByItself: mv.ByItself}
 	d.moves.Branch = b.Branch
+	if c := d.work.Cut; c != nil { // what ended there took nothing of its work along: that is here
+		back := *c
+		back.Why, back.Memory = "", false
+		d.work.Cut = &back
+	}
 	if b.Where != "" { // its container is gone, but its work and its conversation are here
 		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Knows, mv.Folder
 		d.moves.Branch = was.moves.Branch

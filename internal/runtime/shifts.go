@@ -655,10 +655,6 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 		}
 		return
 	}
-	if lead && !runs && d.shift.To != nil && d.shift.Next == "" && (d.state == stateQueued || d.state == stateStarting) {
-		r.mu.Unlock()
-		return // it comes back after a restart, and then the next one reads beside it
-	}
 	// Beside one that runs no other one is needed: a person can choose for a lead that is stopped.
 	// One that has a container of its own ends first: only one of the two could go on with its branch.
 	beside := lead && d.spec.Where == "" && !d.shift.To.moves() && (d.shift.To == nil || runs || d.shift.Next != "")
@@ -970,8 +966,13 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		n.movesLocked(d, along)
 	}
 	n.took.Text = r.helperText(n)
-	if n.plan = d.plan; n.plan != nil && !n.took.knows() { // a lead that did not run
-		n.took.Text += r.leadStands(d)
+	if d.plan != nil { // a lead that does not run, or has not come back yet: this one is the next all the same
+		plan := *d.plan
+		plan.Term++
+		n.plan = &plan
+		if !n.took.knows() {
+			n.took.Text += r.leadStands(d)
+		}
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
 	r.desired[n.id] = n
