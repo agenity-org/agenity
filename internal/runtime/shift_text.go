@@ -20,16 +20,21 @@ const mostNote = 3000
 // stateIs is what has to be known outside of a head, in a ticket and in a note.
 const stateIs = "what is done, what comes next, what was decided and why, what you tried that did not work, and how to check it"
 
-// askText tells an agent to hand over. takes is the time that is kept free for it.
-func askText(lead bool, takes time.Duration) string {
+// askText tells an agent to hand over. takes is the time that is kept free for it, and with the
+// model that a person chose, "" when it is because of the subscription.
+func askText(lead bool, takes time.Duration, with string) string {
 	minutes := max(int(takes.Minutes()/2), 1)
+	why := "The subscription that you work on is nearly used up. An agent on another one "
+	if with != "" {
+		why = "The person wants this work to go on with " + with + ". A new agent on that "
+	}
 	if lead {
-		return "The subscription that you work on is nearly used up. An agent on another one becomes the lead in your place, and it knows nothing of this conversation. " +
+		return why + "becomes the lead in your place, and it knows nothing of this conversation. " +
 			"Start nothing new and give out no more pieces. Write into the tickets what is not in them yet. " +
 			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) +
 			"Then end your turn. Until the next one leads, you still answer the person, and it may ask you something."
 	}
-	return "The subscription that you work on is nearly used up. An agent on another one goes on with your work, in the same folder and on the same branch, and it knows nothing of this conversation. " +
+	return why + "goes on with your work, in the same folder and on the same branch, and it knows nothing of this conversation. " +
 		fmt.Sprintf("When you can finish your piece within %d minutes, finish it and hand it in as always. Else stop at the next good point: commit what you have, also when it is not finished, and write into your ticket with `agenity.write_ticket` %s. ", minutes, stateIs) +
 		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. Then end your turn, and start nothing new."
 }
@@ -38,10 +43,12 @@ const (
 	pauseText = "The subscription that you work on is nearly used up, and no other one takes over now. Stop at the next good point: commit what you have, write into your ticket where you are, and end your turn. You are told when the subscription is fresh again."
 	goOnText  = "Your subscription is fresh again. Go on with your work where you stopped."
 	noNote    = "It could not write a note any more. What is certain stands in the ticket, in the commits and in the folder."
+	stoodNote = "It did not run when the person gave you its work, so it wrote no note. What is certain stands in the ticket, in the commits and in the folder."
 	quietNote = "It ended its turn and wrote no note. What is certain stands in the ticket, in the commits and in the folder."
 
 	beginText     = "Your briefing says what you go on with. Begin with it now."
 	beginLeadText = "You take over the lead of this work. Your briefing says how. Begin with it now."
+	staysText     = "The change does not happen, and you stay. Go on with your work where you stopped."
 	stillText     = "Agenity was started again. Go on where you stopped."
 )
 
@@ -53,13 +60,29 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 		r.mu.Unlock()
 		return
 	}
-	t := *d.took
+	t, on, asRole := *d.took, d.runsOnto(), d.chosen == nil
+	tells := t.Back != nil && !t.Told
 	r.mu.Unlock()
+	if tells { // before its own first sentence, and once also when it is started again
+		r.tellPerson(d, r.begun(on, t.Back.Program, t.Wrote, asRole))
+		r.mu.Lock()
+		if d.took != nil && d.took.Back != nil {
+			d.took.Told = true
+			_ = r.saveLocked(d)
+		}
+		r.mu.Unlock()
+	}
 	text := ""
 	switch {
+	case t.Again:
+		text = againBegins + r.cameSince(info.Name, t.Since, "")
 	case t.From == "":
+		first := beginText
+		if t.Told && info.Resumed { // it knows its work, and is not to say its first sentence again
+			first = stillText
+		}
 		if text = r.cameSince(info.Name, t.Since, ""); text != "" || t.Begin {
-			text = beginText + text
+			text = first + text
 		}
 	case info.Resumed:
 		text = stillText
@@ -92,21 +115,57 @@ func (r *Runtime) helperText(n *desired) string {
 	if len(n.tickets) > 0 {
 		first = "Read your ticket " + ticketsText(n.tickets) + " with `agenity.ticket`, then `git status` and `git log`."
 	}
+	why, says := fmt.Sprintf("worked in this folder, on the subscription %s. That one is nearly used up, so you go on. ", n.took.On), ""
+	if n.took.Back != nil {
+		why, says = "worked in this folder. The person gave its work to you. ", tellFirst
+	}
 	return "## You go on with the work of another agent\n\n" +
-		fmt.Sprintf("Another agent had your name until now and worked in this folder, on the subscription %s. That one is nearly used up, so you go on. The folder, the branch and the ticket are as it left them. ", n.took.On) +
-		first + " Do not do again what is done. This is its note:\n\n" + inQuotes(n.took.Note) + lookBackText
+		"Another agent had your name until now and " + why + "The folder, the branch and the ticket are as it left them. " +
+		first + " Do not do again what is done." + says + " This is its note:\n\n" + inQuotes(n.took.Note) + lookBackText
 }
+
+// tellFirst is for an agent that a person chose: they want to see that it knows the work.
+const tellFirst = " Then tell the person with `agenity.send_to_session` and the name `operator`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
+
+// againText is what the briefing says of an agent that goes on with its own work, because the one
+// after it did not start.
+func againText(with, why, note string) string {
+	return "## You go on with your own work\n\n" +
+		fmt.Sprintf("The person wanted %s to go on in your place, but that did not start: %s. Nothing has changed meanwhile, so go on where you stopped. The note that you left, or what Agenity wrote in its place:\n\n", with, why) + inQuotes(note)
+}
+
+const againBegins = "The one that was to go on in your place did not start, so you stay. Go on with your work where you stopped."
 
 // leadText is what the briefing of the next lead says. The caller holds mu.
 func (r *Runtime) leadText(n, old *desired) string {
 	var b strings.Builder
 	name := old.spec.Name
-	b.WriteString("## You take over the lead\n\n")
-	fmt.Fprintf(&b, "`%s` leads this work, on the subscription %s, which is nearly used up. You become the lead in its place and get its name. What counts is in the tickets, in the plan and in its note.\n\n", name, n.took.On)
+	byPerson := old.shift != nil && old.shift.To != nil
+	b.WriteString(leadHead)
+	if byPerson {
+		fmt.Fprintf(&b, "`%s` leads this work, and the person wants you to lead it.", name)
+	} else {
+		fmt.Fprintf(&b, "`%s` leads this work, on the subscription %s, which is nearly used up.", name, n.took.On)
+	}
+	b.WriteString(" You become the lead in its place and get its name. What counts is in the tickets, in the plan and in its note.\n\n")
 	b.WriteString("1. Read the open tickets with `agenity.tickets`, and those that the note names. Where there are none, read `.agenity/state.md` in your folder.\n")
 	fmt.Fprintf(&b, "2. What is still open, ask `%s` with `agenity.send_to_session`. It answers as long as it can.\n", name)
 	b.WriteString("3. Call `agenity.take_over`. From then on you are the lead. Before that you start nobody, tell the person nothing and change no ticket.\n")
-	b.WriteString("4. The person goes on in the same conversation, which says already that a new lead goes on. So do not introduce yourself. Answer what is open, look after the helpers, and go on.\n\n")
+	if byPerson {
+		b.WriteString("4. The person goes on in the same conversation. Tell them there first, in one or two short sentences, what is done and what is next. Then answer what is open, look after the helpers, and go on.\n\n")
+	} else {
+		b.WriteString("4. The person goes on in the same conversation, which says already that a new lead goes on. So do not introduce yourself. Answer what is open, look after the helpers, and go on.\n\n")
+	}
+	b.WriteString(r.leadStands(old))
+	b.WriteString("Its note:\n\n" + inQuotes(n.took.Note) + lookBackText)
+	return b.String()
+}
+
+const leadHead = "## You take over the lead\n\n"
+
+// leadStands is the plan of a lead and who works for it, for the next one. The caller holds mu.
+func (r *Runtime) leadStands(old *desired) string {
+	var b strings.Builder
 	if p := old.plan.holds(); p != nil {
 		fmt.Fprintf(&b, "The person agreed to this plan, and it holds for you too: %s\n", strings.TrimSpace(p.How))
 		for _, a := range p.Agents {
@@ -138,7 +197,6 @@ func (r *Runtime) leadText(n, old *desired) string {
 	if slices.Sort(helpers); len(helpers) > 0 {
 		b.WriteString("The helpers: " + strings.Join(helpers, ", ") + ".\n\n")
 	}
-	b.WriteString("Its note:\n\n" + inQuotes(n.took.Note) + lookBackText)
 	return b.String()
 }
 

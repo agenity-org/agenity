@@ -167,6 +167,7 @@ type SessionInfo struct {
 	// scan the last ~50 lines of one file). Zero values when not applicable
 	// (non-claude-code agents) or when no JSONL has been written yet.
 	Model         string `json:"model,omitempty"`          // e.g. "claude-opus-4-7"
+	ModelName     string `json:"model_name,omitempty"`     // the same for a person, of every program: "Kimi K2.5"
 	ContextSize   int    `json:"context_size,omitempty"`   // model context window (e.g. 200_000 or 1_000_000)
 	ContextTokens int    `json:"context_tokens,omitempty"` // tokens currently held in the window (last usage block)
 	ClaudeUUID    string `json:"claude_uuid,omitempty"`    // sessionId of the JSONL Claude is appending to
@@ -197,6 +198,10 @@ type SessionInfo struct {
 	// ("before"), and Rests until when it pauses; see shifts.go.
 	Shift string     `json:"shift,omitempty"`
 	Rests *time.Time `json:"rests,omitempty"`
+	// Continues is set while a person's choice of another model for it is on its way, and Chosen
+	// when a person chose on what it runs; see continue_with.go.
+	Continues *Continues `json:"continues,omitempty"`
+	Chosen    bool       `json:"chosen,omitempty"`
 
 	container string // the name it was started with; a rename does not reach its container
 	goesOn    bool   // as in SpawnSpec
@@ -2142,7 +2147,7 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 			c.Halt = r.codexHalt(c.ClaudeAccount)
 		}
 		if extras.Model != "" {
-			c.Model = extras.Model
+			c.Model, c.ModelName = extras.Model, modelName(c.AgentSlug, extras.Model)
 		}
 		if extras.ContextSize != 0 {
 			c.ContextSize = extras.ContextSize

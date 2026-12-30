@@ -32,10 +32,11 @@ type Raci struct {
 
 // RaciAgent is a column: the person first, then the lead, then the others by age.
 type RaciAgent struct {
-	Name    string `json:"name"` // "person" for the person
-	Program string `json:"program,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Leads   bool   `json:"leads,omitempty"`
+	Name      string `json:"name"` // "person" for the person
+	Program   string `json:"program,omitempty"`
+	Model     string `json:"model,omitempty"`
+	ModelName string `json:"model_name,omitempty"` // for a person
+	Leads     bool   `json:"leads,omitempty"`
 }
 
 // RaciRow is a role: the part of each one, by its name. Who has none is not there.
@@ -86,7 +87,8 @@ func (r *Runtime) Raci(team string) Raci {
 		if leads {
 			m.Lead, m.Goal = d.spec.Name, d.plan.Goal
 		}
-		m.Who = append(m.Who, RaciAgent{Name: d.spec.Name, Program: d.spec.AgentSlug, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier), Leads: leads})
+		model := cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)
+		m.Who = append(m.Who, RaciAgent{Name: d.spec.Name, Program: d.spec.AgentSlug, Model: model, ModelName: modelName(d.spec.AgentSlug, model), Leads: leads})
 	}
 	r.mu.Unlock()
 	for _, role := range library {

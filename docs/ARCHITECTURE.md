@@ -48,6 +48,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | The address where phones and the Agenities of others come straight to this one | `internal/rooms/front.go`, `cmd/direct.go` | Built, tried on one machine ([ADR 0023](adr/0023-phones-come-straight-to-an-agenity-with-an-address.md), [ADR 0024](adr/0024-others-come-straight-to-a-project.md)) |
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
+| "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
@@ -542,10 +543,17 @@ When a subscription is nearly used up, other agents on the person's next one go 
   and helpers go to it. The one before is `<name>-before` for ten minutes and may only read and answer (`notTheLead` in
   `internal/mcpserver/shifts.go`). It is not started again after a restart.
 - **A message to the lead** goes to whoever has the name after the message is stored. Those that came during the hand-over are named to the next lead.
-- **Where it stands** is saved with the agents (`shift`, `took`, `before`, `led` and `rests` in `desired_agents`). After a restart it goes on from there.
+- **Where it stands** is saved with the agents (`shift`, `took`, `before`, `led`, `rests` and `chosen` in `desired_agents`). After a restart it goes on from there.
 - **When the next one does not start,** that account is left out for half an hour and another one is tried, three times in all. When no account has
   room, or the person switched the hand-over off, the agents pause, the person is told once, and at the reset Agenity types that they go on.
 - `POST /api/v1/claude-accounts/<id>/hand-over` begins it by hand.
+- **A person can choose where one agent goes on** (`continue_with.go`): another model, another subscription, a model that costs per use, another program.
+  `GET /api/v1/sessions/<name>/continue` lists what there is, with the reason where something cannot be used now, and `POST` there with
+  `{program, model, account}`, or `{as_role: true}` for what its role says, begins it. It is the same course with a target (`shift.to`), also for an agent that is stopped.
+  The list of the agents says in `continues` which step it is at: `waits`, `note`, `starts`, `reads`. The choice stays in `chosen`, and a later shift begins from it.
+- **When what a person chose does not start,** no other one is tried. The row of the new agent keeps on what the one before ran (`took.back`), its
+  conversation too, until its model has answered, or until it has run for a minute where the program has a sign-in of its own. When it ends before that, or the source refuses it
+  (`RefusedModel`), one change of the row puts that back, the one before goes on in its conversation, and the person reads why. The old lead leads until the next one has taken over.
 
 ## 7. Ports, outside connections, settings
 

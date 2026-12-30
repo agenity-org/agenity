@@ -136,7 +136,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	defer r.mu.Unlock()
 	var rows []*desired
 	if d := r.desired[c.agent]; d != nil {
-		d.spent = d.spent.plus(used)
+		d.spent, d.answered = d.spent.plus(used), true
 		rows = append(rows, d)
 	}
 	for _, id := range c.above {

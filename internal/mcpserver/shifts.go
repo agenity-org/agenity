@@ -17,7 +17,7 @@ func shiftTools() []map[string]any {
 		return map[string]any{"type": "object", "required": []string{name}, "properties": map[string]any{name: map[string]any{"type": "string"}}}
 	}
 	return []map[string]any{
-		{"name": "agenity.hand_over", "description": "Give your work to the agent that goes on with it, when you were told that your subscription is nearly used up. Args: note (at most one page, for somebody who knows nothing: what stands in no ticket and in no commit).", "inputSchema": one("note")},
+		{"name": "agenity.hand_over", "description": "Give your work to the agent that goes on with it, when Agenity told you to hand over. Args: note (at most one page, for somebody who knows nothing: what stands in no ticket and in no commit).", "inputSchema": one("note")},
 		{"name": "agenity.take_over", "description": "Become the lead, when your briefing says that you take over from one. Call it once you know enough. The answer says what came meanwhile.", "inputSchema": none},
 		{"name": "agenity.look_back", "description": "Look for words in the conversation of the agent whose work you go on with. It returns at most eight short parts, the newest first. Args: find (a few words that stand together in one message).", "inputSchema": one("find")},
 	}
@@ -66,7 +66,7 @@ func notTheLead(tool string, args json.RawMessage, me runtime.Standing) string {
 		if tool == "get_task" || tool == "send_to_session" && a.Name == me.Led {
 			return ""
 		}
-		return fmt.Sprintf("%s leads this work now, on another subscription. You only answer what it asks you, with agenity.send_to_session. Everything else is its work, so end your turn", me.Led)
+		return fmt.Sprintf("%s leads this work now, in your place. You only answer what it asks you, with agenity.send_to_session. Everything else is its work, so end your turn", me.Led)
 	case me.Takes != "":
 		if slices.Contains(beforeItLeads, tool) && (tool != "send_to_session" || !runtime.IsPerson(a.Name)) {
 			return ""

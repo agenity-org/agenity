@@ -40,9 +40,10 @@ type computers struct {
 	ends    map[string]func()
 	changed chan struct{}
 
-	usd  float64
-	says error // to an order
-	none bool  // it takes orders, and no container ever comes
+	usd   float64
+	fresh bool  // each order gets an empty computer; without it, the one of before
+	says  error // to an order
+	none  bool  // it takes orders, and no container ever comes
 }
 
 func (c *computers) set(s places.Status) {
@@ -62,6 +63,11 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 	c.mu.Unlock()
 	if c.says != nil {
 		return places.Status{}, c.says
+	}
+	if c.fresh {
+		if err := errors.Join(os.RemoveAll(farHome), os.Mkdir(farHome, 0o700)); err != nil {
+			c.t.Error(err)
+		}
 	}
 	s := places.Status{ID: "at-" + o.ID, Name: o.Name, State: places.Ready, Runs: 1}
 	var door line.Door

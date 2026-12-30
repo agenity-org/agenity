@@ -1606,7 +1606,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.stopOrStart(w, r, name, sub) {
+	if s.stopOrStart(w, r, name, sub) || s.continueWith(w, r, name, sub) {
 		return
 	}
 

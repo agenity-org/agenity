@@ -150,7 +150,7 @@ func (r *Runtime) sayWhoHasNoModel(halted map[string]*Halt) {
 	r.mu.Lock()
 	for id, h := range halted {
 		d := r.desired[id]
-		if d == nil || h.Kind != HaltModel || d.saidNoModel == r.byName[d.spec.Name] {
+		if d == nil || h.Kind != HaltModel || d.saidNoModel == r.byName[d.spec.Name] || d.took != nil && d.took.Back != nil { // that one goes back by itself
 			continue
 		}
 		d.saidNoModel = r.byName[d.spec.Name]
