@@ -48,12 +48,12 @@ func joins(t *testing.T, r *Runtime, name string, role Role, dir, by string) {
 func the(name string) Caller { return Caller{ID: name, Name: name} }
 
 // The commits of a test are made in the same second as the look before them, which counts from the
-// next second on. So the look is moved back.
-func (r *Runtime) before(name string) {
+// next second on. So the look is moved.
+func movesLook(r *Runtime, name string, by time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if m := r.desired[name].method; m != nil {
-		m.At = m.At.Add(-2 * time.Second)
+		m.At = m.At.Add(by)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestAStepIsNotOverWithoutTicketAndCommit(t *testing.T) {
 	}
 
 	// The next wish is a new step, also for the ticket.
-	r.before("mine")
+	movesLook(r, "mine", -2*time.Second)
 	*tickets = nil
 	r.HeardPerson(the("mine"))
 	write(t, filepath.Join(dir, "a.txt"), "x")
@@ -206,13 +206,11 @@ func TestAReminderComesOnce(t *testing.T) {
 	if left := r.Undone(t.Context(), []string{"mine"}); !slices.Equal(left, []string{LacksTicket, LacksSent}) {
 		t.Errorf("the project shows %v", left)
 	}
-	r.before("mine")
+	movesLook(r, "mine", -2*time.Second)
 	write(t, filepath.Join(dir, "more.html"), "x")
 	wants(t, "it goes on by itself", r.StepEnds(t.Context(), the("mine")))
 	r.HeardPerson(the("mine"))
-	r.mu.Lock()
-	r.desired["mine"].method.At = time.Now().Add(time.Second)
-	r.mu.Unlock()
+	movesLook(r, "mine", 4*time.Second)
 	wants(t, "a question after that", r.StepEnds(t.Context(), the("mine")))
 
 	// A person saves it by hand: the project says so without a step of an agent.
@@ -236,11 +234,11 @@ func TestWhatCouldNotBeSentIsNotAskedForAgain(t *testing.T) {
 	commits()
 	wants(t, "a commit", r.StepEnds(t.Context(), the("mine")), "1 commit is not sent", "push")
 	wants(t, "it could not", r.StepEnds(t.Context(), the("mine")))
-	r.before("mine")
+	movesLook(r, "mine", -2*time.Second)
 	r.Heard(the("mine"))
 	commits()
 	wants(t, "the next step", r.StepEnds(t.Context(), the("mine")))
-	r.before("mine")
+	movesLook(r, "mine", -2*time.Second)
 	r.Heard(the("mine"))
 	write(t, filepath.Join(dir, "a.txt"), "again")
 	wants(t, "a file", r.StepEnds(t.Context(), the("mine")), "1 file is in no commit")
