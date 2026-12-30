@@ -79,12 +79,16 @@ async function open(page: Page, { theme = 'light', where = '' } = {}) {
 const board = (page: Page) => page.getByTestId('board');
 const column = (page: Page, id: string) => page.locator(`[data-column="${id}"]`);
 const card = (page: Page, number: number) => page.locator(`[data-ticket="${number}"]`);
+/** What stands under the name of a column. */
+const head = (page: Page, id = '') => page.locator(`[data-column${id && `="${id}"`}] .head p`);
 const sheet = (page: Page, name?: string) => page.getByRole('dialog', name ? { name } : {});
 
 test('each column says what is in it and how many points that is, and what waits for the person stands out', async ({ page }) => {
   bakery();
   await open(page);
-  await expect(board(page).getByRole('heading', { level: 3 })).toHaveText(['Wishes 5', 'Ready 10', 'In work 8', 'Waits for proof 11', 'Proven 8']); // nothing is set aside, so nothing says so
+  await expect(board(page).getByRole('heading', { level: 3 })).toHaveText(['Wishes', 'Ready', 'In work', 'Waits for proof', 'Proven']); // nothing is set aside, so nothing says so
+  // A number says what it counts, and a ticket without a size has none that looks like one.
+  await expect(head(page)).toHaveText(['1 without a size', '10 points', '8 points', '11 points', '8 points']);
   await expect(board(page).getByRole('region', { name: 'Waits for proof, 11 points in 2 tickets' })).toBeVisible();
   await expect(card(page, 7)).toContainText('Waits for you');
   await expect(card(page, 6)).toContainText('eyes looks whether it works');
@@ -107,7 +111,7 @@ test('news of the daemon stands on the board without a hand', async ({ page }) =
   Object.assign(api.board.cards.find((c: any) => c.number === 9), { column: 'built', agent: undefined });
   for (let i = 0; i < 20; i++) api.courseNews(); // news comes in heaps
   await expect(column(page, 'built').locator('[data-ticket="9"]')).toBeVisible();
-  await expect(column(page, 'work').getByRole('heading')).toHaveText('In work 3');
+  await expect(head(page, 'work')).toHaveText('3 points');
   await page.waitForTimeout(700);
   expect(api.calls.filter((c) => c === 'GET /api/v1/kanban').length - before).toBeLessThanOrEqual(2);
 });
@@ -120,8 +124,8 @@ test('a ticket is moved by hand: it lies there at once, and a refusal brings it 
   await open(page);
   await card(page, 11).dragTo(column(page, 'work'));
   await expect(column(page, 'work').locator('[data-ticket="11"]')).toContainText('Is being moved'); // the daemon has not answered yet
-  await expect(column(page, 'work').getByRole('heading')).toHaveText('In work 16');
-  await expect(column(page, 'ready').getByRole('heading')).toHaveText('Ready 2');
+  await expect(head(page, 'work')).toHaveText('16 points');
+  await expect(head(page, 'ready')).toHaveText('2 points');
   go();
   await expect(page.getByRole('status').filter({ hasText: '“Pay with a card” lies under “In work” now.' })).toBeVisible();
   await expect(card(page, 11)).not.toContainText('Is being moved');
@@ -179,14 +183,14 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await open(page);
   await card(page, 7).click();
   const it = sheet(page, 'Order bread and choose a time');
-  await expect(it).toContainText('Ticket 7, story, 8 points');
+  await expect(it).toContainText('Ticket 7 of bakery, story, 8 points');
   await expect(it).toContainText('Proven when: A guest orders a bread on their phone, and the bakery sees the order with its time.');
   await expect(it).toContainText('What proves a story: Somebody has used it as the one it is made for, and it worked.');
   await expect(it.getByTestId('ticket-ask')).toContainText('lead asks you to look whether it works.');
   await expect(it.getByTestId('ticket-ask').locator('strong, b').filter({ hasText: 'on your phone' })).toBeVisible();
   await expect(it).toContainText('It is in. Nobody who did not build it has seen it work yet, so its points do not count. It came back once.');
   // What is drawn is also said, for who does not see it.
-  await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Proven.');
+  await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Waits for proof.');
   await it.getByText('Each step with its time').click();
   await expect(it.getByRole('listitem').filter({ hasText: 'It came back from its review' })).toContainText('28 Dec');
   await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('lead, Some Model');
@@ -203,6 +207,37 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await it.getByRole('button', { name: '4 messages in the team room name it' }).click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByText('Only what names #7')).toBeVisible();
+});
+
+// Seven boxes without a name say nothing to who sees them for the first time.
+test('the sheet names the step where a ticket is and the next one, and only steps that its project has', async ({ page }) => {
+  bakery();
+  const names = async (number: number) => {
+    await open(page, { where: `?project=bakery#/ticket/${number}` });
+    const it = sheet(page), way = it.locator('.way');
+    await expect(way.locator('p')).toBeVisible();
+    const words = (await way.locator('p').innerText()).replace(/\s+/g, ' ');
+    // The name stands under the box that it belongs to.
+    const [box, name, whole] = await Promise.all([way.locator('i').nth(await way.evaluate((w) => Math.max(0, [...w.querySelectorAll('i')].findIndex((i) => i.classList.contains('now'))))).boundingBox(), way.locator('b').boundingBox(), way.boundingBox()]);
+    expect(name!.x + name!.width).toBeLessThanOrEqual(whole!.x + whole!.width + 1);
+    if (await way.locator('.now').count()) expect(name!.x).toBeLessThan(box!.x + box!.width), expect(name!.x + name!.width).toBeGreaterThan(box!.x);
+    return [words, await way.locator('i').count()];
+  };
+  for (const width of [390, 1360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => names(12)).toEqual(['Wish then Ready', 7]);
+    await expect.poll(() => names(9)).toEqual(['In work then Checks', 7]);
+    await expect.poll(() => names(8)).toEqual(['Second reader then Merged', 7]);
+    await expect.poll(() => names(7)).toEqual(['Waits for proof', 7]);
+    await expect.poll(() => names(2)).toEqual(['Proven', 7]);
+  }
+  // A project in which nobody runs checks and nobody merges.
+  for (const n of [8, 9]) api.sheets[n] = { ...api.sheets[n], steps: ['wishes', 'ready', 'work', 'proven'] };
+  await expect.poll(() => names(9)).toEqual(['In work then Proven', 4]);
+  await expect(sheet(page).locator('.heard').first()).toHaveText('Done: Wish, Ready. Now: In work. Next: Proven.');
+  await expect.poll(() => names(8)).toEqual(['Waits for proof', 4]);
+  await expect(sheet(page)).toContainText('Whoever built it has handed it in. ');
+  await expect(sheet(page)).not.toContainText('somebody else reads it');
 });
 
 test('the proofs stand there with who saw what, and the picture', async ({ page }) => {
@@ -412,7 +447,7 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
     return performance.now() - from;
   });
   await expect(column(page, 'proven')).toContainText('150 older ones are not shown.');
-  await expect(column(page, 'proven').getByRole('heading')).toHaveText(/^Proven \d+$/);
+  await expect(head(page, 'proven')).toHaveText('950 points');
 
   // A card in the hand, over one column after the other.
   const from = (await card(page, 4).boundingBox())!;

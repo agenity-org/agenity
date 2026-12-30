@@ -15,6 +15,7 @@
   import { STEPS, ask, setupChanged } from '../../lib/setup.js';
   import WsPhones from './WsPhones.svelte';
   import WsRoles from './WsRoles.svelte';
+  import WsChecks from './WsChecks.svelte';
   import WsTeamText from './WsTeamText.svelte';
   import Icon from '../Icon.svelte';
   import Head from '../../frame/Head.svelte';
@@ -45,6 +46,7 @@
       { id: 'roles', label: 'Roles', icon: 'role' },
       { id: 'skills', label: 'Skills', icon: 'skill' },
       { id: 'rules', label: 'Project rules', icon: 'text' },
+      { id: 'checks', label: 'Checks', icon: 'check' },
     ] },
     { title: '', items: [{ id: 'about', label: 'About', icon: 'info' }] },
   ];
@@ -230,6 +232,8 @@
       <WsRoles />
     {:else if section === 'skills'}
       <WsSkills />
+    {:else if section === 'checks'}
+      <WsChecks />
     {:else if section === 'rules'}
       <WsTeamText teams={live.teams} {team} />
     {/if}

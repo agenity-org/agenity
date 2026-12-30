@@ -113,6 +113,8 @@ export async function standIn() {
     shown: {} as Record<string, Record<string, string | Buffer>>, // the files of what there is to look at, by its ID
     kept: [] as any[], // for the person themselves
     roundLogs: {} as Record<string, string>, // of the checks after each push
+    rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
+    again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
@@ -480,6 +482,17 @@ export async function standIn() {
     if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (path === '/api/v1/rounds') return json(s.rounds);
+    if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
+      const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
+      if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
+      const { hosts, ...sizes } = body;
+      s.rounds.settings = body;
+      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2 });
+      return json({ ...s.rounds, rounds: [] });
+    }
+    const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
+    if (once) { s.again.push(once); return json({ ok: true }); }
     const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
     if (knows) {
       const is = s.library[decodeURIComponent(knows)];

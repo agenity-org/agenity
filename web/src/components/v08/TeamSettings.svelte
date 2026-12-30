@@ -217,7 +217,7 @@
   label { display: block; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.04em; }
   input, select { width: 100%; padding: 0.4rem 0.55rem; background: var(--bg-input); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 4px; font-family: ui-monospace, monospace; margin-top: 0.15rem; box-sizing: border-box; }
   .row { margin-top: 0.9rem; display: flex; gap: 0.55rem; align-items: center; }
-  button.primary { background: var(--accent); color: #000; border: none; border-radius: 6px; padding: 0.45rem 1rem; font-weight: 600; cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--ground); border: none; border-radius: 6px; padding: 0.45rem 1rem; font-weight: 600; cursor: pointer; }
   button.ghost { background: transparent; color: var(--fg-muted); border: 1px solid var(--border-strong); border-radius: 6px; padding: 0.45rem 0.95rem; cursor: pointer; }
   button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 6px; padding: 0.45rem 0.95rem; cursor: pointer; }
   .confirm-row { background: color-mix(in srgb, var(--danger) 8%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); border-radius: 6px; padding: 0.5rem 0.7rem; gap: 0.6rem; }

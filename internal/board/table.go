@@ -106,7 +106,7 @@ func fewer(cards []Card) (some []Card, left int) {
 func (i Issue) card(is ledger.Ticket, agent string) Card {
 	size, guessed := is.Size()
 	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named,
-		Handed: is.Handed, Asked: is.Asked, Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
+		Handed: is.Handed, Asked: is.Looks(), Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
 		Assignees: i.Assignees, Comments: i.Comments, Created: i.Created, Updated: i.Updated, Agent: agent}
 	for _, l := range i.Labels {
 		if columnOf([]Label{l}) == Columns[0].ID && typeOf(l.Name) == "" && !saysPoints.MatchString(l.Name) && !strings.EqualFold(l.Name, Free) {

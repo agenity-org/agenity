@@ -18,12 +18,14 @@ const key = (repo, number) => `${repo} ${number}`;
 /** The cards and the sums of the columns, with what the person has just moved at its new place. */
 export function shown(repo, table) {
   if (!table) return { cards: [], sums: {} };
-  const sums = Object.fromEntries(table.columns.map((c) => [c.id, { tickets: c.tickets, points: c.points }]));
+  const sums = Object.fromEntries(table.columns.map((c) => [c.id, { tickets: c.tickets, points: c.points, unsized: c.unsized ?? 0 }]));
   const cards = table.cards.map((c) => {
     const to = moving[key(repo, c.number)];
     if (!to || to === c.column) return c;
-    sums[c.column].tickets--; sums[c.column].points -= c.points;
-    sums[to].tickets++; sums[to].points += c.points;
+    for (const [sum, by] of [[sums[c.column], -1], [sums[to], 1]]) {
+      sum.tickets += by;
+      if (c.guessed) sum.unsized += by; else sum.points += by * c.points;
+    }
     return { ...c, column: to, moves: true };
   });
   return { cards, sums };
@@ -59,9 +61,6 @@ export async function pictureOf(sheet, proof) {
   return URL.createObjectURL(await r.blob());
 }
 
-// The parts of the way of a ticket, in their order. A new version is one only where the log knows of it.
-const STEPS = ['wishes', 'ready', 'work', 'checked', 'read', 'merged', 'rolled_out', 'proven'];
-
 /**
  * The way of a ticket for the eye: [{ step, seen, now }]. `seen` is what somebody has seen happen since it
  * came back the last time, and `now` is where it is; nothing is filled in that nobody saw.
@@ -71,6 +70,7 @@ export function wayOf(sheet) {
   const seen = new Set([...marks.slice(0, Math.max(0, since)).map((m) => m.step).filter((s) => ['wishes', 'ready', 'work'].includes(s)), ...marks.slice(since + 1).map((m) => m.step)]);
   if (marks.findLastIndex((m) => m.step === 'checks_failed') > marks.findLastIndex((m) => m.step === 'checked')) seen.delete('checked');
   const { column, handed } = sheet.card;
-  const now = { wishes: 'wishes', ready: 'ready', work: handed ? 'read' : 'work', built: 'proven' }[column] ?? '';
-  return STEPS.filter((s) => s !== 'rolled_out' || seen.has(s)).map((step) => ({ step, seen: column === 'proven' && step === 'proven' || (seen.has(step) && step !== now), now: step === now }));
+  const after = ['read', 'merged', 'proven'].find((s) => sheet.steps.includes(s)); // who has handed it in waits for that
+  const now = { wishes: 'wishes', ready: 'ready', work: handed ? after : 'work', built: 'proven' }[column] ?? '';
+  return sheet.steps.map((step) => ({ step, seen: column === 'proven' && step === 'proven' || (seen.has(step) && step !== now), now: step === now }));
 }

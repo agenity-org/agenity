@@ -100,6 +100,9 @@ func (g *IoGrid) fits(o Order) error {
 	if g.Key() == "" {
 		return &Refusal{Code: NoAccount, Message: "Connect your ioGrid workspace first: paste its key."}
 	}
+	if o.Job {
+		return &Refusal{Code: NotPossible, Field: "job", Message: "Agenity runs no checks on ioGrid: they have the files of your project."}
+	}
 	covered := false
 	for _, l := range g.Levels {
 		covered = covered || l.Covers(o.Level)

@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -410,9 +411,10 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 
 	fails(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "please check"}, "what only the person can see")
 	ok(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "whether the red of the door is the red of your shop, on the first page"}, nil)
-	in := p.rt.Inbox()
-	if is := p.is(n); is.Asked != ledger.Person || len(in) != 1 || !strings.Contains(in[0].Body, "the red of your shop") || !strings.HasPrefix(in[0].Body, "[question] Ticket #1") {
-		t.Errorf("the person was asked: %+v, %+v", is, in)
+	waits := p.rt.ForYou().Waiting(foryou.Question)
+	if is := p.is(n); is.Asked != ledger.Person || len(waits) != 1 || !waits[0].Proof || waits[0].Ticket != n || waits[0].Repo != p.h.Repo() || waits[0].From != "lead" ||
+		!strings.HasPrefix(waits[0].Text, "Ticket 1, ") || !strings.Contains(waits[0].Why, "the red of your shop") || !slices.Equal(waits[0].Choices, []string{"It works", "It does not work"}) {
+		t.Errorf("the person was asked: %+v, %+v", is, waits)
 	}
 	if c := p.h.See(n).Comments; len(c) != 1 || !strings.HasPrefix(c[0], "**The person is asked to look.** whether the red") {
 		t.Errorf("the ticket says %q", c)
@@ -420,6 +422,9 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 	ok(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open", "check": "TestTheDoor"}, nil)
 	if c := p.h.See(n).Comments; !strings.Contains(c[len(c)-1], "The check that holds it: TestTheDoor") {
 		t.Errorf("the ticket says %q", c)
+	}
+	if waits := p.rt.ForYou().Waiting(foryou.Question); len(waits) != 0 {
+		t.Errorf("it is proven, and the person is still asked: %+v", waits)
 	}
 	fails(t, p.lead, "prove", map[string]any{"number": n, "by": "eyes"}, "is proven already")
 }

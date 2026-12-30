@@ -45,11 +45,11 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
-	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -247,6 +247,7 @@ type Server struct {
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
 	courses     *transcriptBroadcaster // by the address of the repository, see course.go
+	moved       chan struct{}          // something is new in a project, see KeepsForYou
 	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
@@ -265,6 +266,7 @@ func New(rt *runtime.Runtime) *Server {
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
+		moved:       make(chan struct{}, 1),
 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
@@ -359,6 +361,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
 	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
+	mux.HandleFunc("PUT /api/v1/rounds/settings", s.setRounds)
+	mux.HandleFunc("POST /api/v1/rounds/{id}/again", s.roundAgain)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)

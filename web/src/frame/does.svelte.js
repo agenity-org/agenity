@@ -12,6 +12,7 @@ import { choose as chooseProject } from '../lib/project.svelte.js';
 import { flash } from '../lib/says.svelte.js';
 import { openTicket } from '../lib/ticket.svelte.js';
 import { want } from '../lib/work.svelte.js';
+import { w } from '../words/index.js';
 
 let menu = $state.raw(null); // { label, x, y, items }
 let asking = $state.raw(null); // { title, text, yes, danger?, onyes }: a question that stands open
@@ -84,6 +85,7 @@ export function agentMenu(name, x, y) {
     else lifecycleOf(name, kind);
   };
   showMenu(name, x, y, [
+    ...(here.under.place === 'team' ? [{ label: w.frame.watch, onpick: () => showAgent(name) }] : []), // elsewhere its terminal is in front already
     { label: 'Continue with …', disabled: !canContinue(s), onpick: () => askOnto(name) },
     ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
     { label: 'Agent settings', onpick: () => agentSettings(name) },

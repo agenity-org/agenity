@@ -163,6 +163,32 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       expect(api.sent).toMatchObject([{ text: 'That of my wife.' }]);
     });
 
+    // The answer is the proof, so it is asked with what they saw when it does not work.
+    test('question: whether a ticket works', async ({ page }, info) => {
+      const proof = (number: number) => api.tells('ann', 'question', `Ticket ${number}, Order bread and choose a time: does it work?`, { proof: true, ticket: number, repo: 'https://git.example.org/ada/shop', why: 'Order a bread on your own phone, and look whether the bakery has it.', choices: ['It works', 'It does not work'], at: ago(20) });
+      proof(7);
+      await open(page);
+      await expect(cards(page).getByRole('button')).toHaveText(['It works', 'It does not work', 'You decide']);
+      await expect(cards(page).getByRole('link', { name: 'Open the ticket' })).toHaveAttribute('href', '/app/?project=shop#/ticket/7');
+      await cards(page).getByRole('button', { name: 'It does not work' }).click();
+      const field = cards(page).getByLabel('What did you see?');
+      await expect(field).toBeFocused();
+      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="home"] [data-testid="question"]'); // the conversation beside Home has it too
+      api.forYouNo = 'The Git server does not answer now.';
+      await field.fill('The hour is wrong.');
+      await field.press('Enter');
+      await expect(cards(page).getByRole('alert')).toHaveText(api.forYouNo);
+      await expect(field).toHaveValue('The hour is wrong.');
+      api.forYouNo = '';
+      await field.press('Enter');
+      await expect(cards(page)).toHaveCount(0);
+      proof(8);
+      api.news();
+      await cards(page).getByRole('button', { name: 'It works', exact: true }).click();
+      await expect(cards(page)).toHaveCount(0);
+      expect(api.sent.map((s: any) => s.text)).toEqual(['It does not work: The hour is wrong.', 'It works']);
+    });
+
     test('question: somebody else was faster', async ({ page }) => {
       const q = asks();
       await open(page);
@@ -293,7 +319,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     test('decision: an older one can be taken back too', async ({ page }) => {
       const d = api.tells('ann', 'decision', 'The shop has no sign-in.', { at: ago(60 * 24 * 3) });
       await open(page);
-      await expect(home(page)).toContainText('Nothing has changed.');
+      await expect(home(page)).toContainText(/Nothing has changed since .+\./);
       await home(page).getByText('Decided for you before that: 1').click();
       await home(page).getByRole('button', { name: 'Take back' }).click();
       await expect.poll(() => d).toMatchObject({ how: 'taken back' });
@@ -507,6 +533,31 @@ test('a ticket on Home opens over it, also over that of all projects, and the wa
   await page.goBack();
   await expect(sheet('The list of cakes')).toHaveCount(0);
   await expect(says).toHaveValue('shop');
+});
+
+test('where nothing is new one line says so, and who is at work has the place', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await open(page);
+  const says = home(page).getByText(/^Nothing has changed since .+\.$/);
+  await expect(says).toBeVisible();
+  await expect(home(page).getByRole('heading', { name: /^New/ })).toHaveCount(0);
+  const line = (await says.boundingBox())!, you = (await part(page, /^For you/).boundingBox())!, work = (await part(page, /^At work/).boundingBox())!;
+  expect(line.height, 'one line').toBeLessThan(26);
+  expect(line.y + line.height, 'under the head').toBeLessThanOrEqual(you.y);
+  expect(work.x, 'beside what waits, not under it').toBeGreaterThan(you.x + you.width);
+  expect(Math.abs(work.y - you.y)).toBeLessThan(2);
+  // Something comes: it stands under who is at work, and that stays where it is.
+  api.home.shop.news = [{ id: 'ticket 9 shop', kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(1), ticket: { number: 9, title: 'The list of cakes' } }];
+  api.news();
+  await expect(home(page).getByRole('heading', { name: /^New since/ })).toBeVisible();
+  await expect(says).toHaveCount(0);
+  expect((await part(page, /^At work/).boundingBox())!.x).toBe(work.x);
+  // On a phone it does not push the question down.
+  await page.setViewportSize({ width: 390, height: 844 });
+  api.home.shop.news = [];
+  await page.reload();
+  await expect(says).toBeVisible();
+  expect((await says.boundingBox())!.y).toBeGreaterThan((await part(page, /^At work/).boundingBox())!.y);
 });
 
 test('a Git server that is silent and a project without a ticket are said', async ({ page }, info) => {

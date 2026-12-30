@@ -1,0 +1,87 @@
+<!--
+  Checks: the checks after each push of one project (docs/adr/0030 and 0039). What waits and runs, then the newest of each
+  branch: how it ended, where it ran and why there. One that waits says what for and for how long.
+
+    checks     what the daemon says of them (delivery.Shown)
+    onchange   something was asked for: look again
+-->
+<script>
+  import Button from '../../parts/Button.svelte';
+  import { ask } from '../../lib/setup.js';
+  import { w } from '../../words/index.js';
+
+  let { checks, onchange = () => {} } = $props();
+  const t = w.checks;
+
+  const rows = $derived.by(() => {
+    const seen = new Set(), all = (checks?.rounds || []).filter((r) => r.state !== 'ended');
+    return all.filter((r) => ['waits', 'runs'].includes(r.state) || (!seen.has(r.branch) && seen.add(r.branch))).slice(0, 8);
+  });
+  const mute = $derived(Object.values(checks?.mute || {})[0] || '');
+  const box = $derived(checks?.where?.place === 'box');
+
+  let logs = $state({});
+  async function log(id) {
+    try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
+  }
+  const waited = (r) => (Date.now() - new Date(r.asked).getTime()) / 1000;
+
+  let at = $state(''); // the round that is asked for again now
+  let trouble = $state({});
+  /** Checks the same commit again, and lets the boxes reach some hosts before that. */
+  async function again(r, hosts = []) {
+    at = r.id; trouble = {};
+    try {
+      if (hosts.length) await ask('/rounds/settings', 'PUT', { ...checks.settings, hosts: [...(checks.settings?.hosts || []), ...hosts] });
+      await ask(`/rounds/${r.id}/again`, 'POST');
+      await onchange();
+    } catch (e) { trouble = { [r.id]: e?.message || String(e) }; }
+    at = '';
+  }
+</script>
+
+{#if rows.length || checks?.off}
+  <h3>{t.title}</h3>
+  {#if checks.off}<p class="hint">{checks.off}</p>{:else if checks.where?.words}<p class="hint">{checks.where.words}</p>{/if}
+  {#if mute}<p class="hint">{t.mute(mute)}</p>{/if}
+  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open) : t.open(checks.open)}</p>{/if}
+  <ul data-testid="checks">
+    {#each rows as r (r.id)}
+      <li>
+        <b class={r.state}>{t.state[r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>
+        {#if r.state === 'waits'}
+          <div class="hint">{[r.waiting?.why, r.waiting && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
+        {:else if r.state === 'runs'}
+          <div class="hint">{r.step}</div>
+        {:else if r.state === 'green'}
+          <div class="hint">{r.words || t.passed(r.no_walk)}</div>
+        {:else}
+          {#if r.state === 'red' && !(r.limit || r.refused?.length)}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div>{r.words}</div>{/if}
+          <div class="acts">
+            {#if r.refused?.length}<Button busy={at === r.id} onclick={() => again(r, r.refused)}>{t.allow(r.refused)}</Button>
+            {:else if r.state === 'broke'}<Button busy={at === r.id} onclick={() => again(r)}>{t.again}</Button>{/if}
+          </div>
+          {#if trouble[r.id]}<p role="alert">{trouble[r.id]}</p>{/if}
+        {/if}
+        {#if !['waits', 'runs'].includes(r.state)}
+          {#if r.where && r.where !== checks.where?.ran}<div class="hint">{r.where}</div>{/if}
+          <details ontoggle={(e) => e.currentTarget.open && !logs[r.id] && log(r.id)}><summary>{t.log}</summary><pre>{logs[r.id] ?? t.loading}</pre></details>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/if}
+
+<style>
+  h3 { margin: 1.4rem 0 0.4rem; font-size: 1rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: var(--s2) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  li:first-child { border-top: 0; }
+  b { display: inline-block; min-width: 3.2rem; }
+  .red { color: var(--red); }
+  .hint { margin: 0; color: var(--soft); font-size: var(--small); }
+  .acts:not(:empty) { margin: var(--s2) 0; }
+  p[role='alert'] { color: var(--red); }
+  summary { display: flex; align-items: center; width: fit-content; min-height: var(--size-tap); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  pre { max-height: 24rem; overflow: auto; margin: 0 0 var(--s2); padding: var(--s3); background: var(--tint); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

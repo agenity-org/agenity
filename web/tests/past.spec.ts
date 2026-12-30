@@ -99,7 +99,8 @@ const HOME = {
   'home-work': 'In work then 1',
   'home-works': 'B bob',
   'home-does': `#9 Work of ${T} since 21:00`,
-  'home-news': `What was new then Decided: Decision of ${T} Tech Lead · 21:00`,
+  'home-is-new': 'What was new then What was new then',
+  'home-news': `Decided: Decision of ${T} Tech Lead · 21:00`,
 };
 const PAGES: Record<string, { place: string; others?: boolean; says: Record<string, string | RegExp | null>; leads: string[] }> = {
   'Home of a project': {
@@ -108,7 +109,7 @@ const PAGES: Record<string, { place: string; others?: boolean; says: Record<stri
   },
   'Home of all projects': {
     place: 'Home', others: true, says: {
-      home: 'All projects Project How it was: Thursday, 22:00', 'home-says': `Stood so at ${T}.`, ...HOME, 'home-news': `What was new then Decided: Decision of ${T} Tech Lead · shop · 21:00`,
+      home: 'All projects Project How it was: Thursday, 22:00', 'home-says': `Stood so at ${T}.`, ...HOME, 'home-news': `Decided: Decision of ${T} Tech Lead · shop · 21:00`,
       question: `Tech Lead · shop · 21:00 Question of ${T} Why then`, look: `Drawing of ${T} · 21:00 bob · shop`, 'home-works': 'B bob · shop', 'home-projects': 'Your projects', 'home-project': `S shop Project of ${T}`,
     },
     leads: ['Project', 'bob · shop', `S shop Project of ${T}`, 'B bob · shop', `#9 Work of ${T}`, `Decided: Decision of ${T} Tech Lead · shop · 21:00`],
