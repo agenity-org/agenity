@@ -1,8 +1,9 @@
-# 0032: One log of what happened
+# 0032: One log of what happened, and one place that counts
 
-- Status: accepted, 31 December 2026. It builds on [0015](0015-who-does-what-and-how-far-it-is.md) and [0026](0026-agenity-holds-the-method.md)
+- Status: accepted, 31 December 2026. It builds on [0015](0015-who-does-what-and-how-far-it-is.md) and [0026](0026-agenity-holds-the-method.md). Of 0015 it
+  replaces that the charts come from the tickets as they are now; "closed is done" stays until each ticket has a proof, see 7
 - Patterns: an append-only event log with two times for each event (when it happened, when it was learned); at-least-once reading, idempotent by ID;
-  one adapter for each kind of Git server; one door for all programs
+  one adapter for each kind of Git server; counting as a pure function; one door for all programs
 
 ## The problem
 
@@ -37,9 +38,30 @@ nothing. What only this Agenity saw gets a new one.
 only: what is different from the log becomes an event with the time of the last change, marked `estimated`. The same closes a hole in the history of the
 other two, for example of tickets that were imported.
 
+**5. One place counts.** `ledger.Fold(events, until)` has all rules. It asks no network and no model. `GET /api/v1/teams/<name>/progress` gives its days
+as `series`, beside what it gave before; `zone` says where a day ends. Until the page draws them, `web/src/lib/progress.js` still counts from the tickets.
+
+- What is left is the size of all tickets without those that are proven. A ticket burns all its points when it is proven, and none before. What is merged and not
+  proven stands beside it as `built`.
+- A size that an agent changes after the work has begun counts only with a reason (`why` of `agenity.write_ticket`): something else is asked for now. That it was more
+  work than somebody thought is none. A person needs no reason.
+- A ticket without a size counts as the middle one of those that are proven, 2 at the beginning, and `guessed` says how much of the scope that is.
+- What is opened again comes back on that day. What is dropped or parked leaves on that day.
+- Each day names its movements with their cause, and they add up to the change of the lines. The tests hold every project to that.
+
+**6. The past does not move, and there is still one truth.** An event counts on the day on which it was **learned**, not on the day on which it happened. So
+news that come late move today and no day that was drawn, and `happened` beside the movement names the real day. What is known of a ticket is always put into
+the order in which it happened, so late news end in the same state as news in time. One exception: what the log learns when it reads a project for the first time
+stands on the day on which it happened, because nothing had been drawn before.
+
+**7. Until a ticket has a proof, closing it is the proof.** Such an event says `how: closed`, and `from_before` says how many points count that way. When proofs come,
+a project gets the date of its switch. A ticket that is closed after that date is only `built` until its proof is there; one that was closed before stays proven, "from
+before". No event is changed for that, so no day of the past changes.
+
 ## What we did not take
 
 - **To count from the tickets and store a picture of each day.** A picture says that the line moved, not why, and one missed day is lost.
+- **To put late news on the day on which they happened.** Then a chart that a person has shown to somebody is another one tomorrow.
 - **To ask the agents what they did.** They forget it, each in its own way (0026), and a small model more often.
 - **Webhooks of the Git server.** Most Agenities have no address that a server can reach. Reading works everywhere, and what is missed is read the next time.
 - **A broker for events.** One daemon writes and reads. The log is behind an interface of two functions, so that can change.
@@ -47,6 +69,8 @@ other two, for example of tickets that were imported.
 
 ## What follows
 
+- When Agenity was away for three days, what was done meanwhile stands on the day on which it came back. The line is flat for three days and then falls. That is what
+  this Agenity knew, and `happened` says the rest.
 - Who works past Agenity, with `gh` in a shell for example, is in the log without a name.
 - Tokens are not known of a program that tells nobody: Codex and others with a sign-in of their own, and agents on another computer. Then the log has no event,
   and that means "not known", never 0.
