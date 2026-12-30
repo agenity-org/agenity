@@ -200,9 +200,8 @@ func TestAPhoneWaitsForASignInOfTheCompany(t *testing.T) {
 	answer(t, h.person, comes("grace"), "GET", "/api/v1/people", "", 200, nil)
 	asks("GET", "/api/v1/chats", "", 200)
 
-	h.person.PhoneLasts = 0
-	if h.person.phoneLasts() != 72*time.Hour || !strings.Contains(h.person.openThePage(), "for 3 days") {
-		t.Errorf("%v: %s", h.person.phoneLasts(), h.person.openThePage())
+	if usual := (&Server{}); usual.phoneLasts() != 72*time.Hour || !strings.Contains(usual.openThePage(), "for 3 days") {
+		t.Errorf("%v: %s", usual.phoneLasts(), usual.openThePage())
 	}
 }
 
