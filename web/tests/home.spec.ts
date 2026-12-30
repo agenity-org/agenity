@@ -211,14 +211,14 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       const closes = async () => { await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); };
       await sheetOf(7);
       await works('It works').click();
-      await expect(states).toHaveText(['Your answer: It works']);
       await closes();
+      await expect(states).toHaveText(['Your answer: It works']);
       await sheetOf(8);
       await works('It does not work').click();
       await page.getByRole('dialog').getByLabel('What did you see?').fill('It says goodbye.');
       await page.getByRole('dialog').getByRole('button', { name: 'Send it back' }).click();
-      await expect(states).toHaveText(['Your answer: It works', 'Your answer: It does not work: It says goodbye.']);
       await closes();
+      await expect(states).toHaveText(['Your answer: It works', 'Your answer: It does not work: It says goodbye.']);
       await expect(buttons.filter({ hasText: 'You decide' })).toHaveCount(1);
       await expect(number(page)).toHaveText('1');
 
