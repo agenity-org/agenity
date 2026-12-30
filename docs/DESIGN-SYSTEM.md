@@ -1,6 +1,6 @@
-# chepherd Design System
+# Design system of the command line
 
-**Status:** Canon. Source of truth for every chepherd surface — command line, web, iOS, Android, landing page. When a client implementation drifts from this doc, the client is wrong.
+**Status:** It holds for the command line only (`internal/style`). The page has its look in `web/src/lib/look.js` and its parts in `web/src/parts/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md); every part in every state is at `/parts/`. What stands below about the web and the phones is the design of June 2026 and is not built.
 
 **Why one doc:** three client teams (web/iOS/Android) must produce the SAME visual language. Operators recognise chepherd in any surface within 100ms. Drift between platforms makes the product feel cheap. This doc is the contract.
 

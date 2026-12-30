@@ -233,7 +233,7 @@ Good for demos and internal use. Known limits:
 | `mobile/` | The phone app, and the Go code of its line |
 | `relay/` | A relay for `agenity rc` |
 | `deploy/chart/` | A Helm chart |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) and the [design of June 2026](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) and the [design of June 2026](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [look of the page](docs/adr/0034-one-look-and-one-frame.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
 
 Run the tests with `go test -count=1 ./...`. The end-to-end tests also need podman and the agent image.
 

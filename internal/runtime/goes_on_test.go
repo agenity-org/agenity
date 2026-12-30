@@ -241,7 +241,7 @@ func (h *workHouse) settled(quiet ...string) {
 		h.r.mu.Lock()
 		defer h.r.mu.Unlock()
 		for _, d := range h.r.desired {
-			if !d.stopped && !d.work.Stands && !slices.Contains(quiet, d.spec.Name) && (d.state != stateRuns || d.work.Cut != nil || h.r.toldNowLocked(d) && !told[d.spec.Name]) {
+			if !d.stopped && !slices.Contains(quiet, d.spec.Name) && (d.state != stateRuns || !d.work.Stands && (d.work.Cut != nil || h.r.toldNowLocked(d) && !told[d.spec.Name])) {
 				return false
 			}
 		}
