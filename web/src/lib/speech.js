@@ -15,6 +15,7 @@ const AGAIN = 0.8; // so much new sound is worth another call while somebody spe
 const STILL = 2; // and when so much of it has brought no new word, the person has said all
 const CLEAR = 0.3; // so long after a word a sound has all of it
 const HALF = 0.5; // a word that began so shortly before the end of a sound may not be in its text
+const EDGE = 0.2; // the soft beginning and end of a word are no longer than this
 const GAP = 1.5; // the quietest place in so many seconds lies between two words
 const JUST = 200; // so many letters of what was said before it go with the next sound
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
@@ -33,6 +34,7 @@ const FADES = 0.2; // but what is so much quieter than the person has just been 
 const KNOWN = 0.15; // nor does it begin a sentence once they have said one
 const SURELY = 0.35; // and what is not at least so loud may be somebody else: it is written down, but no answer waits for its end
 const LASTS = 0.998; // in each piece: how loud the person was in this sentence counts for half a minute
+const OTHERS = 1; // somebody else was heard for so many seconds before the person began: then what is not surely theirs is left out
 const FORGETS = 0.999; // in each piece: after a minute they may be a third as loud, for they have gone away from the microphone
 const ECHO = 0.5; // so many seconds after the page has read something out its sound may still be in the room
 // Where the browser does not take that sound out of the microphone, see apart().
@@ -218,8 +220,12 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
  * the sentence is by now, up to where somebody was heard in it and up to where it was surely the person; sound(to)
  * is its sound up to there and gap() the quietest place of the last seconds, all in samples. cut(to) ends it there
  * without onSentence, and what came after that is looked at as if it came now.
+ * only: when somebody else is heard before the person begins, a television or people who talk, what is not surely the
+ * person becomes silence, and only somebody who is nearly as loud begins the next sentence, until that other voice has been
+ * silent for ROOM seconds. others() says whether it is so, and begins() then drops what came before the person. Without
+ * another voice nothing is left out: who becomes quieter is still heard.
  */
-export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false, hush = () => {}, back = [] }) {
+export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false, hush = () => {}, back = [], only = false }) {
   let kept = [], speaks = false, loud = 0, quiet = 0;
   let loudest = 0, away = 0; // of this sentence, and so many pieces since somebody was nearly so loud: that is surely the person
   let known = 0; // how loud the person was in the sentences before
@@ -228,18 +234,37 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
   let usual = LOUD, near = true; // for apart()
   let newest = []; // whether somebody spoke in each of the last pieces
   const isPerson = apart(hush, back);
+  let earlier = [], begun = 0, beside = false; // how loud it was until this sentence began, so many of its pieces are in that, and whether somebody else is heard
   const seconds = (n) => Math.round(n / PIECE);
   const above = (times, least) => Math.max(least, Math.min(...last) * times);
   // Against the room as it is by now: a fan that began was loud only against the silence before it.
   const enough = () => levels.filter((l) => l > above(GOES_ON, HEARD)).length >= seconds(SHORTEST);
   const soFar = () => kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE)));
   const SAMPLES = Math.round(PIECE * RATE);
+  const voiced = (l) => l > above(GOES_ON, HEARD);
+  /** How loud a piece has to be that is surely the person. Half a second of the sentence was louder than what this goes by: a cough or a door is over before that. */
+  const theirs = () => Math.max([...levels].sort((a, b) => b - a)[seconds(ENDED)] ?? 0, beside ? known : 0) * SURELY;
+  /** For each piece whether the person is heard in it, or so shortly before or after it that it may be a part of their word. */
+  const around = (all, least) => all.map((_, i) => all.slice(Math.max(0, i - seconds(EDGE)), i + seconds(EDGE) + 1).some((l) => l >= least));
+  function others() {
+    if (!only || !speaks || beside) return only && beside;
+    const least = theirs(), first = levels.findIndex((l) => l >= least), before = [...earlier, ...levels.slice(begun, first + 1)];
+    if (!least || first < 0) return false;
+    const own = around(before, least);
+    return beside = before.filter((l, i) => !own[i] && voiced(l)).length >= seconds(OTHERS);
+  }
+  /** The sound of these first pieces of the sentence. */
+  function theirSound(pieces) {
+    if (!others()) return joined(pieces);
+    const own = around(levels, theirs());
+    return joined(pieces.map((p, i) => (own[i] ? p : new Float32Array(p.length))));
+  }
   function anew(said) {
-    if (said) known = Math.max(known, person);
+    if (said) known = Math.max(known, person, beside ? theirs() / SURELY : 0);
     kept = []; levels = []; speaks = false; loud = quiet = away = loudest = person = 0;
   }
   function ends(said) {
-    const all = enough() ? joined(said) : null;
+    const all = enough() ? theirSound(said) : null;
     anew(all);
     onSentence(all);
   }
@@ -249,15 +274,16 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     floor = Math.min(level, floor * 1.01 + 1e-6);
     if (!again) last = [...last, voice].slice(-seconds(ROOM));
     levels.push(voice);
+    if (!speaks) { earlier = last; begun = levels.length; beside &&= last.some(voiced); }
     person = Math.max(voice, speaks ? person * 0.99 : 0);
     loudest = Math.max(voice, speaks ? loudest * LASTS : 0);
     away = voice >= loudest * SURELY ? 0 : away + 1;
-    known *= FORGETS;
+    if (!beside) known *= FORGETS; // else that other voice would count as the person after a while
     echo = reads ? seconds(ECHO) : echo - 1;
     usual = Math.max(LOUD, floor * 3);
     near = voice >= known * (reads ? SURELY : KNOWN);
     if (echo > 0) return speaks ? level > usual : near && level > usual * (reads ? 3 : 1);
-    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), person * FADES) : Math.max(above(BEGINS, HEARD), known * KNOWN));
+    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), person * FADES) : Math.max(above(BEGINS, HEARD), known * (beside ? SURELY : KNOWN)));
   }
   const take = (piece, own = 0, again = false) => {
     // What somebody farther away says ends where the page begins to read, or its own sound would go on with it.
@@ -286,8 +312,13 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     ends(soFar());
   };
   take.finish = () => { if (speaks) ends(whole ? kept : soFar()); };
-  take.far = () => ({ to: kept.length * SAMPLES, voice: (kept.length - quiet) * SAMPLES, sure: (kept.length - away) * SAMPLES });
-  take.sound = (to) => joined(kept.slice(0, to / SAMPLES));
+  take.far = () => {
+    const to = kept.length * SAMPLES, sure = Math.max(0, kept.length - away) * SAMPLES;
+    return { to, sure, voice: others() ? sure : (kept.length - quiet) * SAMPLES };
+  };
+  take.sound = (to) => theirSound(kept.slice(0, to / SAMPLES));
+  take.others = others;
+  take.begins = () => { const n = Math.max(0, levels.findIndex((l) => l >= theirs()) - seconds(BEFORE)); kept = kept.slice(n); levels = levels.slice(n); };
   take.gap = () => {
     let at = Math.max(0, levels.length - seconds(GAP));
     levels.forEach((l, i) => { if (i > at && l <= levels[at]) at = i; });
@@ -351,6 +382,7 @@ function serviceFor(language, signal) {
     let most = 0, since = 0; // so many words there were, and where the last one of them had ended
     let fresh = true; // the last answer had a new one
     let shown = "", last = null, over = false; // last: the newest answer, { to, part, text }
+    let alone = true; // nobody else is heard, see others()
     const both = () => [settled, heard.text].filter(Boolean).join(" ");
 
     /** meanwhile: the person may be in the middle of it. part: some of the sound that there is by now is left out. */
@@ -389,10 +421,11 @@ function serviceFor(language, signal) {
     function looks() {
       if (over || !all || !last || last.part) return;
       const still = STILL * RATE * (most ? 1 : 2), { to, sure } = take.far(), from = Math.max(since, sure);
-      if (last.to - since < still && !(to - from >= still && last.to - from >= AGAIN * RATE)) return;
+      const silent = to - from >= still && last.to - from >= (alone ? AGAIN : CLEAR) * RATE;
+      if (!silent && last.to - since < still) return;
       over = true;
       if (newest?.meanwhile) newest.stop.abort();
-      all(last.to - HALF * RATE, letters(last.text) === letters(shown) ? last.text : shown); // what the person has read
+      all(Math.max(silent ? from + EDGE * RATE : 0, last.to - HALF * RATE), letters(last.text) === letters(shown) ? last.text : shown); // what the person has read
     }
 
     /** The last call has all that was said. */
@@ -409,6 +442,13 @@ function serviceFor(language, signal) {
       /** After each piece of the sound. */
       goesOn() {
         if (!take || over) return;
+        if (alone && take.others()) { // what is written down by now has words of that other voice
+          alone = false;
+          newest?.stop.abort();
+          take.begins();
+          settled = ""; from = had = nothing = most = since = 0; newest = last = null; fresh = true; stopped = undefined;
+          heard = { to: 0, text: "", rests: true };
+        }
         queueMicrotask(looks); // a pause that ends it with this piece comes first
         const { to, voice, sure } = person = take.far();
         if (open || has() || to - had < AGAIN * RATE * (take.surely() ? 1 : 4) * 2 ** Math.min(nothing, 2)) return;
@@ -506,7 +546,7 @@ export function listenHere({ language, whole = false, live = false, shows = fals
       ear = new AudioWorkletNode(c, "ear", { numberOfInputs: 2, numberOfOutputs: 0 });
       own = speaker(c);
       take = sentences({
-        whole, over: reads, hush: own.hush, back: own.back, pause: early ? THOUGHT : live ? SOON : PAUSE,
+        whole, only: shows && !whole, over: reads, hush: own.hush, back: own.back, pause: early ? THOUGHT : live ? SOON : PAUSE,
         onStart: (pieces) => {
           speaks = true; surely = take.surely();
           const mine = now = writer.sentence((words) => { if (mine === now) onWords(words); }, shows ? take : null, whole ? null : (to, text) => allSaid(mine, to, text));
