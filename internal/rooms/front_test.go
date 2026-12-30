@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -93,6 +94,17 @@ func TestAFrontIsForItsOwnGuestsAlone(t *testing.T) {
 		if f.ServeHTTP(w, r); w.Code != http.StatusNotFound {
 			t.Errorf("the owner from outside, %+v: %d %s", one, w.Code, w.Body)
 		}
+	}
+	// Nobody learns from the answer whose room is here.
+	seen := func(key ed25519.PrivateKey) string {
+		r := httptest.NewRequest("GET", "/v2/rooms/"+room+"/relay", nil)
+		sign(r, key, nil)
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return fmt.Sprint(w.Code, w.Header(), w.Body)
+	}
+	if a, b := seen(owner), seen(stranger); a != b {
+		t.Errorf("the key of the owner gets %s, one that nobody knows gets %s", a, b)
 	}
 	if rooms, bytes := holds(h); rooms != 1 || bytes != before {
 		t.Errorf("strangers left %d rooms and %d bytes, before that it was %d", rooms, bytes, before)

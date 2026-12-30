@@ -793,6 +793,8 @@ func (p *Projects) hear(l *led, id string, m Message) error {
 		return nil
 	case len(m.Text) > mostText:
 		return no(http.StatusRequestEntityTooLarge, "The message is too long.")
+	case m.To != "" && m.To != l.Me && checkName(m.To) != nil:
+		return no(http.StatusBadRequest, "Nobody in the project can have this name.")
 	case !text && m.Step == nil:
 		return no(http.StatusBadRequest, "The message is empty.")
 	}

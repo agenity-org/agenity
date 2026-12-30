@@ -36,8 +36,8 @@ func NewFront() *Front {
 // its name from here was signed for another hub, whose keeper still has it.
 func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if b, err := base64.RawURLEncoding.DecodeString(r.Header.Get(headKey)); err != nil || f.of(Name(b)) != nil {
-		no(w, http.StatusNotFound, notHere)
-		return
+		r = r.Clone(r.Context())
+		r.Header.Del(headKey) // as one that nobody knows
 	}
 	f.hub.ServeHTTP(w, r)
 }

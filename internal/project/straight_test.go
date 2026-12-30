@@ -18,6 +18,54 @@ import (
 	"github.com/agenity-org/agenity/internal/rooms"
 )
 
+// What a member sends is kept only as far as it can mean something.
+func TestAMemberCannotFillTheMemory(t *testing.T) {
+	_, git, ada, id := straight(t)
+	joins(t, ada, id, newHome(t, "", "token-ben", git), "ben", true)
+	ada.now.mu.Lock()
+	l := ada.now.led[id]
+	ben := l.Members[0].ID
+	ada.now.mu.Unlock()
+	for n, to := range []string{strings.Repeat("<", 255000), strings.Repeat("a", 200), "no name"} {
+		if err := ada.now.hear(l, ben, Message{N: int64(n + 1), To: to, Text: "x"}); err == nil {
+			t.Errorf("a name of %d letters is kept", len(to))
+		}
+	}
+	ok(t, ada.now.hear(l, ben, Message{N: 9, To: "nobody", Text: "x"})) // it could be somebody
+}
+
+// A ticket is done when its lead says so, also when the work was merged before.
+func TestWhatIsMergedAlreadyNeedsTheYesToo(t *testing.T) {
+	_, git, ada, id := straight(t)
+	who := newHome(t, "", "token-ben", git)
+	joins(t, ada, id, who, "ben", true)
+	ada.free(1)
+	must[Taken](t)(who.now.Take(ctx, boss, "", 1))
+	until(t, "Ben sees it", func() bool { return len(who.only().Work) == 1 })
+	commit := git.Push("ben", "ticket-1")
+	pull, err := who.now.HandIn(ctx, boss, "", 1, "", "Oiled.")
+	ok(t, err)
+	ada.hears("has handed in ticket #1")
+	ok(t, ada.now.Accept(ctx, boss, "shop", 1, commit, "main", ""))
+	until(t, "1 is closed", func() bool { return git.See(1).Closed })
+
+	two := git.Add(boardtest.Issue{Title: "Pay the taxes", Text: "All of them."}).Number
+	ada.free(two)
+	ada.now.mu.Lock()
+	l := ada.now.led[id]
+	ben, last := l.Members[0].ID, l.Members[0].Heard
+	ada.now.mu.Unlock()
+	_, err = ada.now.give(ctx, l, ben, two)
+	ok(t, err)
+	ok(t, ada.now.hear(l, ben, Message{N: last + 1, Step: &Step{Do: handIn, Number: two, Pull: pull.Number}}))
+	ada.hears("is merged into “main” already")
+	if git.See(two).Closed {
+		t.Fatal("it is closed without the yes of the lead")
+	}
+	ok(t, ada.now.Accept(ctx, boss, "shop", two, commit, "main", ""))
+	until(t, "it is closed", func() bool { return git.See(two).Closed })
+}
+
 // address is one of an Agenity, where others come straight to it.
 type address struct {
 	*httptest.Server

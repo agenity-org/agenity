@@ -210,6 +210,8 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 		err = errMany
 	case theirs >= mostTaken:
 		err = no(http.StatusConflict, "You have %d tickets. Hand one in or give one back first.", theirs)
+	case !l.now.asks.allow("git "+id, 20, 30*time.Second):
+		err = no(http.StatusTooManyRequests, "You ask for tickets too often. Wait a minute.")
 	case p.o.Here.Holder(l.Repo, number) != "":
 		err = no(http.StatusConflict, "An agent of the lead works on ticket #%d.", number)
 	}
@@ -406,15 +408,16 @@ func (p *Projects) settle(l *led, c claim) {
 		}
 	case c.State == back || c.State == done:
 		l.dropClaim(c.Number)
-	case pull.Merged:
-		is.State = done
-		who.tell(Step{Do: accepted, Number: c.Number, Pull: c.Pull})
-		l.In.newsOf(is.Name, "Pull request #%d for ticket #%d is merged already. The ticket is done.", c.Pull, c.Number)
-	case !pull.Open:
+	case !pull.Open && !pull.Merged:
 		is.State = has
 		who.tell(Step{Do: notOpen, Number: c.Number, Pull: c.Pull})
 	default:
 		is.Shown, is.URL, is.Commit = true, pull.URL, pull.Commit
+		if pull.Merged { // perhaps long ago, and for something else
+			l.In.newsOf(is.Name, "“%s” has handed in ticket #%d: pull request #%d, %s, at commit %s, which is merged into “%s” already. Look whether it is the work of this ticket. Then answer with agenity.project_ticket: do accept with this commit (commit) and this branch (into) closes the ticket, do send_back with a text says what is missing.",
+				is.Name, c.Number, c.Pull, pull.URL, pull.Commit, oneLine(pull.Into, 300))
+			break
+		}
 		l.In.newsOf(is.Name, "“%s” has handed in ticket #%d: pull request #%d by “%s” into “%s”, %s, at commit %s. The work comes from another Agenity, so read all of it before you run any of it, and run it only where it can do no harm. Then answer with agenity.project_ticket: do accept with this commit (commit) and this branch (into) merges it and closes the ticket, do send_back with a text says what is missing.",
 			is.Name, c.Number, c.Pull, oneLine(pull.Author, 60), oneLine(pull.Into, 300), pull.URL, pull.Commit)
 	}
