@@ -8,6 +8,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
 
+### Repaired
+
+- **What you say aloud is sent, or you read why not.** When you pressed Stop, what you had said last was lost without a word: within two seconds after your last word, or when it could not be written down or sent. Now all that you said before Stop goes out. When it cannot, a line at the bottom tells you why, and you can send it again there. Two sentences keep their order when you turn your microphone off and on between them, and the first words of a lead who has just begun are read to you.
+
 ## [0.35.2] — 2026-12-30
 
 **What to do:** nothing for the program.

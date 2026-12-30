@@ -51,11 +51,12 @@ function together(results) {
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1, in a
  * browser that lets the page open it at the same time. whole: a pause ends no sentence, only
  * finish() does, as in listenHere. live: a shorter pause does. leave() too is that of listenHere: here
- * a finished sentence is said at once, so nothing comes after it.
+ * a finished sentence is said at once, so only after leave(true) something comes.
  */
 function listenBrowser({ language, whole = false, live = false, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
   let closing = null; // what comes after the last words, once finish() was called
+  let left = false; // by leave(true): only onSaid still comes
   let track = null, blind = null; // blind lets go of the microphone that the page itself has opened
   const sees = canRecord() && canHearChosen();
   const silent = () => { const all = whole ? words() : ""; end(); if (all) onSaid(all); onQuiet(); };
@@ -83,12 +84,12 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
       if (ear !== me) return;
       now = together(e.results);
       if (!words()) return;
-      onWords(words());
+      if (!left) onWords(words());
       clearTimeout(quiet); quiet = setTimeout(silent, QUIET);
       clearTimeout(pause);
       if (!whole && !closing) pause = setTimeout(said, live ? SOON[[...e.results].every((r) => r.isFinal) ? 1 : 0] : PAUSE);
     };
-    me.onerror = (e) => { if (ear === me && WHY[e.error]) end(WHY[e.error]); };
+    me.onerror = (e) => { if (ear === me && WHY[e.error]) { if (left) closing(); else end(WHY[e.error]); } };
     // A browser ends by itself after a silence. The sentence goes on in the next one.
     me.onend = () => {
       if (ear !== me) return;
@@ -104,20 +105,27 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
   }
   if (sees && chosen("audioinput").id) blind = lookAt({ onMicrophone, onLevel, onTrouble: end, onStream: (t) => { track = t; if (!over) begin(); } });
   else begin(); // in the click: some browsers listen only then
-  return Object.assign(() => end(), { leave: () => end(), finish: () => new Promise((done) => {
+  const finish = () => new Promise((done) => {
     if (over) return done();
-    clearTimeout(pause);
+    clearTimeout(pause); clearTimeout(quiet);
     closing = () => {
       const all = words();
       before = now = ""; closing = () => {};
       end();
-      if (all) onSaid(all);
+      if (all) onSaid(all, left);
       done();
     };
     if (!ear) return closing();
     setTimeout(() => closing(), LAST);
     try { ear.stop(); } catch { closing(); } // it still says the last words, and ends
-  }) });
+  });
+  return Object.assign(() => end(), { finish, leave(says) {
+    if (!says) return end();
+    left = true;
+    const done = finish();
+    blind?.(); // they come from what it has heard
+    return done;
+  } });
 }
 
 /**
@@ -231,14 +239,15 @@ export function waysOf(now, anew = false) {
       let stop = listenHere({ ...o, writer: files && earFor(files, o.language), onGone: () => {
         rests.set(name, Date.now() + REST);
         const again = " Please say that again.";
-        if (!Listener()) return left ? o.onNote(`${name} ${silent("listen")}.${again}`) : gone();
-        if (!left) o.onListener("");
+        if (left) return o.onNote(`${name} ${silent("listen")}.${again}`);
+        if (!Listener()) return gone();
+        o.onListener("");
         tell("listen", o.language, o.onNote, again);
         if (!finished) stop = listenBrowser(o);
       } });
       return Object.assign(() => { finished = true; stop(); }, {
         finish: () => { finished = true; return stop.finish(); },
-        leave: () => { finished = left = true; stop.leave(); },
+        leave: (says) => { finished = left = true; return stop.leave(says); },
       });
     },
     /** Calls onVoice once when somebody speaks while this page reads out. Not every browser can. */

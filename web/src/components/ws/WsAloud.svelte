@@ -7,9 +7,10 @@
   The live conversation (the sound wave) is the quick one with Agenity itself: a shorter pause
   sends, the person can speak into what is read, and when Agenity connects them with somebody
   else it goes on there. Muted, the microphone is off, and the answers are still read out.
-  Two rules hold everywhere. A sentence that somebody finished is sent to whom it was said, whatever
-  happens to the microphone afterwards: deaf() turns it off, and only what is still being said is lost.
-  And a browser never listens while something is heard: see settle().
+  Three rules hold everywhere. A sentence that somebody finished is sent to whom it was said, whatever
+  happens to the microphone afterwards, and Stop finishes it too: only Mute drops what is still being
+  said. What was not sent the person reads, also when that conversation is over: see lost. And a
+  browser never listens while something is heard: see settle().
 
   Props:
     onsettings()   the person wants another microphone, language or voice
@@ -45,7 +46,8 @@
   let held = $state.raw(null); // while the person holds the button: { parts }, what was said so far
   let thinks = $state(false); // Agenity has what the person said, and has not answered yet
   let writes = $state(0); // how many of them are still being written down
-  let sent = Promise.resolve(); // they go to the lead in their order
+  let sent = Promise.resolve(); // what is said goes out in its order: this ends when all before it is written down
+  let lost = $state.raw([]); // what did not arrive from a conversation that is over: { to, why, said }
   let button = $state();
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let run = 0; // counts the conversations: what comes late belongs to an old one
@@ -101,16 +103,18 @@
       note = ""; deaf(); attend();
     });
   }
+  /** What the person has said by now is still sent. A new conversation does not wait for it. */
   function stop() {
+    release();
     run++;
-    aloud.agent = reads = microphone = ""; line = []; held = null; sounds = false;
+    aloud.agent = reads = microphone = ""; line = []; sounds = false;
     aloud.live = aloud.muted = thinks = false; next = ""; clearTimeout(goes);
     quietNews(); clearInterval(poll);
-    deaf(); voice?.stop(); voice = null;
+    deaf(true); sent = Promise.resolve(); voice?.stop(); voice = null;
   }
 
   function goesTo(agent) {
-    next = agent; nextSince = lastOf(agent);
+    next = agent; nextSince = lastOf(agent) ?? lastOf(aloud.agent); // whom the list does not have yet has said nothing before that
     clearTimeout(goes); goes = setTimeout(goOn, LAST_WORDS);
   }
   function goOn() {
@@ -134,6 +138,7 @@
   function hear() {
     if (!aloud.agent || !can.listen || stopEar || aloud.muted || (hold && !held) || (voice && !listensOn())) return;
     const mine = held, to = aloud.agent, now = run; // mine is null when nothing is held
+    let before = sent.then(() => { before = null; }); // while something that was said earlier is still being written down
     rests = false; hearing = "";
     stopEar = ways.listen({
       language,
@@ -144,7 +149,9 @@
       // left: the microphone went off after that, and another one may be open now.
       onSaid: (w, left) => {
         if (!left) { talks = hearing === "hears"; note = ""; } // they may be in the middle of the next one
-        if (mine) mine.parts.push(w); else { send(w, to, now); readOut(); }
+        if (mine) return mine.parts.push(w);
+        if (before) { writes++; before.then(() => { writes--; send(w, to, now); }); } else send(w, to, now);
+        readOut();
       },
       // When another one takes over, what the person was saying is lost, and nobody waits for its end.
       onListener: (name) => { listener = name; hearing = ""; if (stopEar) { talks = false; queueMicrotask(settle); } },
@@ -154,9 +161,9 @@
       },
       onMicrophone: (name) => { microphone = name || "the microphone"; },
       onLevel: (l) => { level = l; },
-      onNote: (w) => { note = w; },
+      onNote: (w) => { if (now === run) note = w; else misses(to, w); },
       onQuiet: () => { talks = false; if (mine) release(); else { stopEar = null; rests = true; } },
-      onTrouble: (why) => { talks = false; trouble = why; if (mine) release(); else { stopEar = null; queueMicrotask(readOut); } },
+      onTrouble: (why) => { if (now !== run) return misses(to, why); talks = false; trouble = why; if (mine) release(); else { stopEar = null; queueMicrotask(readOut); } },
     });
   }
   /** The first of what is read is heard now, so a browser does not listen any more. It only notices that somebody speaks. */
@@ -205,18 +212,26 @@
   function onkeyup(e) { if (mySpace(e) || (held && e.code === "Space")) { e.preventDefault(); release(); } }
   // Enter, or a program that presses buttons for the person, cannot hold it: once begins, once more ends.
   function onclick(e) { if (e.detail === 0) { if (held) release(); else press(); } }
-  function deaf() { stopEar?.leave(); stopNotices?.(); stopEar = stopNotices = null; talks = false; }
+  /** Turns the microphone off. says: what the person is saying ends there, else it is dropped. */
+  function deaf(says) {
+    if (stopEar) sent = Promise.all([sent, stopEar.leave(says)]);
+    stopNotices?.(); stopEar = stopNotices = null; talks = false;
+  }
 
   /** To whom it was said, in which conversation: when that is over, the line shows nothing of it. */
   async function send(said, to = aloud.agent, mine = run) {
     if (mine === run) { words = said; unsent = ""; }
     const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: said }) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
-    if (mine !== run) return;
-    if (!r?.ok) { unsent = said; note = `That was not sent. ${answer?.error || NO_ANSWER}`; return; }
+    const why = r?.ok ? "" : answer?.error || NO_ANSWER;
+    if (mine !== run) return why && misses(to, why, said);
+    if (why) { unsent = said; note = `That was not sent. ${why}`; return; }
     thinks = aloud.live && aloud.agent === above;
     if (answer?.stopped) note = `${aloud.agent} is stopped. Start it, then speak again.`;
   }
+  /** That conversation is over, and its line is gone. */
+  function misses(to, why, said = "") { lost = [...lost, { to, why, said }]; }
+  const forget = (it) => { lost = lost.filter((l) => l !== it); };
 
   let loads = false, again = false;
   /** While it runs, further calls lead to one more. */
@@ -273,9 +288,9 @@
   /** Another microphone or language, or how to speak, was chosen. */
   function anew() {
     language = spokenLanguage().now;
-    hold = holds(); held = null;
+    hold = holds(); release();
     microphone = trouble = note = "";
-    if (aloud.agent) { deaf(); attend(); }
+    if (aloud.agent) { deaf(true); attend(); }
   }
 </script>
 
@@ -306,6 +321,16 @@
     {/if}
   </section>
 {/if}
+{#each lost as it (it)}
+  <section class="aloud" aria-label="What did not arrive" data-testid="talk-lost">
+    <span role="alert">What you said to {fullTitle(chatOf(it.to) ?? { name: it.to })} was not {it.said ? "sent" : "written down"}. {it.why}</span>
+    {#if it.said}
+      <q>{it.said}</q>
+      <button type="button" onclick={() => { forget(it); send(it.said, it.to, null); }}>Send it again</button>
+    {/if}
+    <button type="button" onclick={() => forget(it)}>Close</button>
+  </section>
+{/each}
 
 <style>
   .aloud {
