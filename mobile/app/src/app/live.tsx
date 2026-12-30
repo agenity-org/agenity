@@ -28,7 +28,7 @@ function Screen() {
   const t = useTalk();
   const above = useApp((a) => itself(a.chats)?.name);
   const gone = useRef(false);
-  const close = () => { if (gone.current) return; gone.current = true; if (router.canGoBack()) router.back(); else router.replace('/chats'); };
+  const close = () => { if (gone.current) return; gone.current = true; if (router.canGoBack()) router.back(); else router.replace('/home'); };
   /** Ends it, and goes on at another place. */
   const goTo = (where: Href) => { close(); stopTalk(); router.navigate(where); };
   useEffect(() => { if (!t.agent) close(); }, [t.agent]);

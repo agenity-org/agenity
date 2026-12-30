@@ -1,4 +1,5 @@
-// One project: how far it is, what is in work, who does what, and what it has cost.
+// The team of a project: who does what, on which model, and what it has cost. How far the project is stands on State and Board;
+// an Agenity from before that does not count it, and then the app shows it here as it always did (progress.js).
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
@@ -15,11 +16,12 @@ import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
 import { Waiting } from '../../parts/Waiting';
 import { Way } from '../../parts/Way';
+import { useCourse } from '../../course';
 import { runsOn } from '../../names';
 import { loadProgress, loadRaci, titleOf, useApp, type Raci, type Ticket } from '../../store';
 import { SIZE, SPACE, styles } from '../../theme';
 import { does, w } from '../../words';
-import { COLUMNS, isIn, size, worked } from '../../work';
+import { COLUMNS, isIn, paceOf, size, worked } from '../../work';
 
 const useStyles = styles((c) => ({
   paper: { flex: 1, backgroundColor: c.ground }, all: { paddingBottom: SPACE[6] }, goal: { marginHorizontal: SIZE.side, marginTop: SPACE[4] },
@@ -35,14 +37,13 @@ export default function Project() {
   const load = useCallback(() => Promise.all([loadProgress(name), loadRaci(name)]), [name]);
   useFocusEffect(useCallback(() => { load(); }, [load, up])); // also when the line comes later than the screen
 
+  const old = !!useCourse(name)?.old;
   const team = (chats ?? []).filter((c) => c.team === name).sort((a, b) => Number(!!b.lead) - Number(!!a.lead)), lead = team.find((c) => c.lead);
   const p = useMemo(() => worked(data), [data]);
   const spent = useMemo(() => (data?.agents ? costs(data.agents, 0) : null), [data]);
   const columns = COLUMNS.map(([id, title]) => ({ id, title, tickets: (data?.tickets ?? []).filter((t) => isIn(t, id)) })).filter((c) => c.tickets.length);
   const column = columns.find((c) => c.id === picked) ?? columns[0];
   const chat = (to: string) => router.push({ pathname: '/chat/[name]', params: { name: to } });
-  const pace = !p?.all ? '' : !p.open ? w.project.all : !p.pace ? w.project.early
-    : `${w.project.pace(String(p.pace < 10 ? Math.round(p.pace * 10) / 10 : Math.round(p.pace)), p.unit, /^\d/.test(p.each) ? p.each : w.project.one(p.each))}${p.ends ? ` ${w.project.ends(new Date(p.ends).toLocaleDateString([], { day: 'numeric', month: 'long' }))}` : ''}`;
 
   return (
     <View style={s.paper}>
@@ -50,12 +51,12 @@ export default function Project() {
       <LineNote />
       <ScrollView contentContainerStyle={s.all} refreshControl={<RefreshControl refreshing={pulls} onRefresh={async () => { pull(true); await load(); pull(false); }} />}>
         {raci?.goal ? <Text style={s.goal}>{raci.goal}</Text> : null}
-        <Group>
-          {p?.all ? <><Bar label={w.project.how} part={p.done / p.all} says={w.projects.done(p.done, p.all, p.unit)} more={pace} />{p.left.length > 1 ? <Way p={p} /> : null}</>
+        {old ? <Group>
+          {p?.all ? <><Bar label={w.project.how} part={p.done / p.all} says={w.projects.done(p.done, p.all, p.unit)} more={paceOf(p)} />{p.left.length > 1 ? <Way p={p} /> : null}</>
             : data?.error ? <Trouble title={w.projects.unread} why={data.error} onagain={load} /> : data ? <Empty title={w.projects.noTickets}>{w.project.noTickets}</Empty> : up ? <Waiting what={w.projects.what} /> : null}
-        </Group>
+        </Group> : null}
 
-        {column ? (
+        {old && column ? (
           <Group title={w.project.tickets}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} role="tablist">
               {columns.map((c) => <Pressable key={c.id} role="tab" aria-selected={c === column} style={[s.tab, c === column && s.tabOn]} onPress={() => { pick(c.id); setWhole(false); }}><Text of="strong" style={c === column && s.onWords}>{`${c.title} ${c.tickets.length}`}</Text></Pressable>)}

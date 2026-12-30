@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { liked, useLiked } from '../../../liked';
-import { languageName, phoneLanguage } from '../../../names';
-import { Pick, type Choice } from '../../../parts/Pick';
-import { phoneVoice } from '../../../voice/phone';
-import { say, useService, voiceName, who } from '../../../voice/service';
-import { w } from '../../../words';
+import { liked, useLiked } from '../../liked';
+import { languageName, phoneLanguage } from '../../names';
+import { Pick, type Choice } from '../../parts/Pick';
+import { phoneVoice } from '../../voice/phone';
+import { say, useService, voiceName, who } from '../../voice/service';
+import { w } from '../../words';
 
 export default function Voice() {
   const is = useLiked();

@@ -60,7 +60,7 @@ export default function Phone() {
   if (scans) return <On surface="night"><Camera wrong={wrong} onshut={shut} /></On>;
   return (
     <ScrollView contentContainerStyle={[s.all, { paddingTop: edge.top, paddingBottom: edge.bottom + SPACE[4] }]}>
-      {state().phase === 'ready' ? <View style={s.shutFirst}><Button sign="close" label={w.phone.close} onPress={() => (router.canGoBack() ? router.back() : router.replace('/chats'))} /></View> : null}
+      {state().phase === 'ready' ? <View style={s.shutFirst}><Button sign="close" label={w.phone.close} onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))} /></View> : null}
       <View style={s.top}>
         <View style={s.mark}><Icon name="wave" size={42} color={s.c.onSun} /></View>
         <Text of="display" role="heading">{w.phone.title}</Text>
