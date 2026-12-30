@@ -456,18 +456,19 @@ func TestWhoWorksAtWhat(t *testing.T) {
 // A page that waits longer than a moment for its chart is not looked at.
 func TestAHundredThousandEvents(t *testing.T) {
 	events := aBigProject()
-	best := time.Hour
+	best := work{time: time.Hour}
 	for range 3 {
-		begin := time.Now()
-		if s := Fold(events, noon.Add(400*day)); len(s.Days) != 401 || len(s.Tickets) != 5000 {
-			t.Fatalf("%d days, %d tickets", len(s.Days), len(s.Tickets))
+		is := works(func() {
+			if s := Fold(events, noon.Add(400*day)); len(s.Days) != 401 || len(s.Tickets) != 5000 {
+				t.Fatalf("%d days, %d tickets", len(s.Days), len(s.Tickets))
+			}
+		})
+		if is.time < best.time {
+			best = is
 		}
-		best = min(best, time.Since(begin))
 	}
-	t.Logf("%d events in %s", len(events), best)
-	if best > time.Second {
-		t.Errorf("%d events take %s", len(events), best)
-	}
+	t.Logf("%d events with %s", len(events), best)
+	best.within(t, "to fold", 8*len(events), 160<<20, time.Second)
 }
 
 func BenchmarkFold(b *testing.B) {
