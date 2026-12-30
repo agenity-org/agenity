@@ -173,8 +173,9 @@ const WORD = 0.25; // seconds, see voice()
  * A conversation on a clock of its own: words at their second, in a room whose noise is so many dB below them, and a
  * service that writes down after so many seconds which of them were in the sound. beside: so many dB below them
  * somebody else is heard a moment in each second, so there are short pauses and never one of two seconds.
+ * others: words of somebody else, so many dB below them, that the service writes down like theirs.
  */
-async function talks(words: Word[], seconds: number, { room = -60, beside = 0, takes = 0.9, shows = true } = {}) {
+async function talks(words: Word[], seconds: number, { room = -60, beside = 0, takes = 0.9, shows = true, others = [] as Word[], below = -15 } = {}) {
   const x = new Float32Array(seconds * 16000), word = voice(WORD);
   let seed = 7, slow = 0;
   const loud = Math.sqrt(word.reduce((n, v) => n + v * v, 0) / word.length) * 10 ** (room / 20);
@@ -184,6 +185,7 @@ async function talks(words: Word[], seconds: number, { room = -60, beside = 0, t
     x[i] = loud * slow * Math.sqrt(3) * ((seed / 2147483647) * 2 - 1);
   }
   if (beside) for (let at = 0.4; at < seconds - 1; at += 0.95) word.forEach((v, i) => { x[Math.round(at * 16000) + i] += v * 10 ** (beside / 20); });
+  others.forEach(([at], n) => word.forEach((v, i) => { x[Math.round(at * 16000) + i] += v * 10 ** ((below + [0, 2, -2][n % 3]) / 20); }));
   for (const [at] of words) word.forEach((v, i) => { x[Math.round(at * 16000) + i] += v; });
   const name = (s: Int16Array) => s.slice(0, 12).join(), places = new Map<string, number>(), all = new Int16Array(wav(x), 44);
   for (let i = 0; i + 1024 <= all.length; i += 1024) places.set(name(all.subarray(i)), i / 16000);
@@ -199,9 +201,12 @@ async function talks(words: Word[], seconds: number, { room = -60, beside = 0, t
       while (at.length < one.calls.length) { if (at.length) over.add(at.length - 1); at.push(now); } // it asks again only when the last one is over
       const last = at.length - 1;
       if (last < 0 || over.has(last) || now < at[last] + takes) continue;
-      const { sound } = one.calls[last], from = places.get(name(sound))!, to = from + sound.length / 16000;
+      // Where this sound begins in all that there was. A part of it can be silenced.
+      const { sound } = one.calls[last], first = Math.max(0, sound.findIndex((v) => v !== 0) >> 10), from = (places.get(name(sound.subarray(first * 1024))) ?? now) - first * 0.064, to = from + sound.length / 16000;
+      const heard = ([t]: Word) => t >= from - 0.1 && t + WORD <= to + 0.05 && [0.06, 0.12, 0.18].every((d) => sound.subarray(Math.round((t + d - from) * 16000)).slice(0, 160).some((v) => v !== 0));
       over.add(last);
-      await one.answers(words.filter(([t]) => t >= from - 0.1 && t + WORD <= to + 0.05).map(([, w]) => w).join(" "));
+      const mine = words.filter(heard), theirs = others.filter((o) => heard(o) && !words.some(([t]) => Math.abs(t - o[0]) < WORD)); // the louder one counts
+      await one.answers([...mine, ...theirs].sort((a, b) => a[0] - b[0]).map(([, w]) => w).join(" "));
     }
   } finally { performance.now = was; one.ends(); }
   most = one.calls.length;
@@ -241,6 +246,41 @@ test.describe("without a browser", () => {
       }
     });
   }
+
+  // The user's room: a television, or people who talk. Their words are understood too, and there is always a next one.
+  for (const takes of [0.4, 0.9, 1.5]) test(`a second voice 15 dB below the person goes on without an end: their message goes out, without its words, with a service that needs ${takes} s`, async () => {
+    for (let begins = 3; begins < 3.6; begins += 0.1) {
+      const first = spoken("Please ask the lead", begins), words = [...first, ...spoken("whether the shop is ready", ending(first) + 1.5)];
+      const next = spoken("and then tell me about it", ending(words) + (begins > 3.45 ? 40 : 7)), end = ending(next) + 9;
+      const others = spoken(Array.from({ length: Math.floor((end - 1) / 0.45) }, (_, i) => `x${i}`).join(" "), 0.3);
+      const one = await talks([...words, ...next], end, { takes, others }), mine = (text: string) => text.split(" ").filter((w) => !/^x\d/.test(w)).join(" ");
+      // One that touches a word of theirs nobody can take out of the sound.
+      const away = others.filter(([t]) => [...words, ...next].every(([w]) => t > w + WORD + 0.1 || t + WORD < w - 0.1)).map(([, w]) => w);
+      const alien = (text: string) => text.split(" ").filter((w) => away.includes(w));
+      expect(one.said.map((s) => mine(s.text)), `the second voice alone is no message, begun at ${begins.toFixed(1)}`).toEqual(["Please ask the lead whether the shop is ready", "and then tell me about it"]);
+      expect(one.said.flatMap((s) => alien(s.text)), "its words are not sent").toEqual([]);
+      expect(one.shown.filter((s) => s.at > ending(words)).flatMap((s) => alien(s.text)), "nor shown, once the person was heard").toEqual([]);
+      for (const [i, last] of [words, next].entries()) expect(one.said[i].at - ending(last), "within about three seconds").toBeLessThan(2.4 + takes);
+    }
+  });
+
+  // Whether somebody else is heard can turn out in the middle of a sentence, also while a call is on its way.
+  for (const takes of [0.9, 1.5, 2]) test(`no word is lost where somebody makes a noise each second, whenever the person begins, with a service that needs ${takes} s`, async () => {
+    for (const beside of [-10, -14]) for (const pause of [1, 1.5]) for (let begins = 3.5; begins < 3.98; begins += 0.05) {
+      const first = spoken("Please ask the lead", begins), words = [...first, ...spoken("whether the shop is ready", ending(first) + pause)];
+      const one = await talks(words, ending(words) + 9, { takes, beside });
+      expect(one.said.map((s) => s.text).join(" "), `${beside} dB, a pause of ${pause} s, begun at ${begins.toFixed(2)}`).toBe("Please ask the lead whether the shop is ready");
+    }
+  });
+
+  test("who alone goes on more quietly loses no word", async () => {
+    const one = await speaks({ shows: true, onWords() {} }), quiet = voice(1, 0.3 / 5), sound = () => one.calls.at(-1)!.sound;
+    await one.hears(silence(1), voice(2), quiet, quiet, quiet);
+    for (let i = 0; i < 4; i++) { await one.answers(`Ask the lead ${"please ".repeat(i)}`); await one.hears(quiet); }
+    const tail = sound().slice(-8000);
+    expect(tail.some((v) => Math.abs(v) > 300), "the service gets what they said more quietly").toBe(true);
+    one.ends();
+  });
 
   test("who speaks for long without a pause reads all of it, and nothing is heard again and again", async () => {
     const text = Array.from({ length: 90 }, (_, i) => `w${i}`).join(" "), words = spoken(text);
