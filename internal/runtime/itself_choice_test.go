@@ -27,7 +27,7 @@ func choosing(t *testing.T, p *place, instead func(ctx context.Context, heard st
 		t.Fatal(err)
 	}
 	r.itself.hooks = ItselfHooks{Answer: func(string, string) {}, Briefing: func() string { begun.Add(1); return "x" }, Instead: instead,
-		Runs: func() (string, string, bool) { c, ok := r.Choices().WhoSpeaks(); return c.Program, c.Model, ok }}
+		Runs: r.ItselfRuns}
 	t.Cleanup(func() { _ = r.Stop(Itself) })
 	return r, begun
 }

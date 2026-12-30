@@ -6,9 +6,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Added
 
-- **You see Agenity itself among your agents, and choose its model.** It stands first under "Agents", with what it runs on and how much of that subscription is used. A click shows its terminal, and what you type there reaches it as your message. "Change the model" offers the models of your Claude subscription and those that cost per use, with about what an answer costs. Your choice counts from your next message on, and the conversation goes on.
+- **You see Agenity itself among your agents, and choose its model.** It stands first under "Agents", with what it runs on and how much of that subscription is used. A click shows its terminal, and what you type there reaches it as your message. "Change the model" offers the models of your subscriptions, from Claude to ChatGPT, GLM and Kimi, and those that cost per use, with about what an answer costs. Your choice counts from your next message on, and the conversation goes on.
 
 - **Agenity itself is there with any model that you connect.** Until now it needed a Claude subscription or a model that its source had marked for it. Now, without a subscription, the first model that you have connected answers, and you can choose another one. Beside a model that we have not tested with Agenity you read "not tried yet for this".
+
+- **Agenity itself can run on ChatGPT, GLM or Kimi.** Each brings its program, Codex or OpenCode, and there too Agenity has only its four tools: no file, no shell, no web. When the one that you have chosen has no room left, your other subscription answers, and you read which one.
 
 ### Changed
 

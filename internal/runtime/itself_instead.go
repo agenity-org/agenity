@@ -67,7 +67,7 @@ func (r *Runtime) nobodysChoice(fails Choice) (best modelSource, ok bool) {
 // marks for Agenity itself (speaks). Where none is marked and no subscription is connected, it is the
 // first one that can be asked, for else the person has nobody to speak with.
 func (r *Runtime) unasked() []modelSource {
-	if all := r.paidSpeakers(func(_ register.Provider, m register.Model) bool { return m.Speaks }); len(all) > 0 {
+	if all := r.paidSpeakers(isMarked); len(all) > 0 {
 		return all
 	}
 	r.itself.mu.Lock()
@@ -344,9 +344,7 @@ func (r *Runtime) programCould() (program, model string, ok bool) {
 	if program, model, ok = runs(); !ok {
 		return "", "", false
 	}
-	if p, known := register.Current().Program(program); known {
-		program = cmp.Or(p.Name, program)
-	}
+	program, model = r.shown(Choice{program, model})
 	mine := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.maker != "" })
 	return program, model, len(mine) == 0 || slices.ContainsFunc(mine, func(s room) bool { return s.works && !s.closed })
 }

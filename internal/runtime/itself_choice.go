@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
@@ -63,16 +64,17 @@ func (r *Runtime) ItselfOptions() (all []ItselfOption) {
 	return all
 }
 
-// speakers are the models on which a program runs that Agenity itself can be. Only Claude Code gives
-// it the end of each turn.
+// speakers are the models on which a program runs that Agenity itself can be: those of the
+// subscriptions, and those that Claude Code brings from a source that is paid by use. Any other one of
+// that kind needs no program, see paidSpeakers.
 func (c Choices) speakers() (all []ItselfOption) {
 	for _, p := range c.Programs {
-		if !p.Installed || p.Hidden || !register.IsClaude(p.ID) {
+		if !p.Installed || p.Hidden || !register.IsClaude(p.ID) && !p.held {
 			continue
 		}
 		for _, s := range c.Providers {
 			via := p.Providers[s.ID]
-			if via == "" || len(s.Accounts) == 0 {
+			if via == "" || len(s.Accounts) == 0 || s.Plan == nil && p.held {
 				continue
 			}
 			for _, m := range s.Models {
@@ -92,11 +94,86 @@ func (c Choices) WhoSpeaks() (Choice, bool) {
 	return c.usualSpeaker()
 }
 
+// shown is how a person knows a program and its model.
+func (r *Runtime) shown(is Choice) (program, model string) {
+	for _, o := range r.Choices().speakers() {
+		if o.Choice == is {
+			return o.Runs, o.Name
+		}
+	}
+	p, _ := register.Current().Program(is.Program)
+	return cmp.Or(p.Name, is.Program), is.Model
+}
+
+// ItselfRuns is the program and the model on which Agenity itself runs, or would now.
+func (r *Runtime) ItselfRuns() (program, model string, ok bool) {
+	is, _, ok := r.itselfCouldRun("")
+	return is.Program, is.Model, ok
+}
+
+// itselfCouldRun is that of the person's choice. While the subscriptions of its maker are full or let
+// nobody in, it is the usual one of another maker, if that has room: lacks is the subscription then that
+// the person hears about. without is one that has just refused.
+func (r *Runtime) itselfCouldRun(without string) (is Choice, lacks string, ok bool) {
+	c := r.Choices()
+	is, ok = c.WhoSpeaks()
+	usual, _ := c.usualSpeaker()
+	mine, other := makerOf(is), makerOf(usual)
+	if !ok || mine == other || mine == "" {
+		return is, "", ok
+	}
+	first := map[string]string{} // choosePlan takes no other one of a maker that wants it so
+	for _, a := range r.planAccounts() {
+		first[a.of.ID] = cmp.Or(first[a.of.ID], a.ID)
+	}
+	all := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.alone && s.id != first[s.maker] })
+	has := func(maker string) bool {
+		return slices.ContainsFunc(all, func(s room) bool {
+			return s.maker == maker && s.id != without && s.works && !s.closed && (maker == mine || s.use == ForAll)
+		})
+	}
+	at := slices.IndexFunc(all, func(s room) bool { return s.maker == mine && s.id == cmp.Or(without, s.id) })
+	if at < 0 || has(mine) || !has(other) {
+		return is, "", true
+	}
+	return usual, all[at].id, true
+}
+
+// makerOf is the source of a plan on which such a model runs, "" for Claude.
+func makerOf(c Choice) string {
+	p, _ := register.Current().Program(c.Program)
+	if register.IsClaude(p.ID) {
+		return ""
+	} else if s, own := ownPlan(p); own {
+		return s.ID
+	}
+	source, _, _ := strings.Cut(c.Model, "/")
+	return source
+}
+
+// itselfMoves says whether it runs at another maker than it would now: that of the choice has no room any
+// more, or has it again.
+func (r *Runtime) itselfMoves(d *desired) bool {
+	if is := r.Setup().Itself; is == nil || is.Program == "" || makerOf(*is) == "" {
+		return false
+	}
+	is, _, ok := r.itselfCouldRun("")
+	return ok && makerOf(is) != makerOf(Choice{d.spec.AgentSlug, d.spec.StatSheet.ModelTier})
+}
+
+// usualSpeaker is the one that is marked. Without a subscription of Claude it is the first model of
+// another one, unless a model that is paid by use is marked: that one answers then.
 func (c Choices) usualSpeaker() (Choice, bool) {
-	return c.best(func(p ProgramChoice, m register.Model) (bool, []float64) {
+	best, ok := c.best(func(p ProgramChoice, m register.Model) (bool, []float64) {
 		return register.IsClaude(p.ID), []float64{asNumber(m.Speaks)}
 	})
+	if all := c.speakers(); !ok && !c.marked && len(all) > 0 {
+		return all[0].Choice, true
+	}
+	return best, ok
 }
+
+func isMarked(_ register.Provider, m register.Model) bool { return m.Speaks }
 
 // canBeAsked says whether a person can choose this model. A plan that comes with a key is only for
 // the programs that its maker names, so its models are none, unless the installation marks one.
@@ -208,10 +285,8 @@ func (r *Runtime) ItselfUntried() bool {
 		s, _ := r.insteadModel()
 		return !s.model.Tried
 	}
-	id, model, _ := r.itselfRunsOn()
-	program, _ := register.Current().Program(id)
-	s, ok := sourceOf(program, model)
-	return ok && !s.model.Tried
+	program, model, _ := r.itselfRunsOn()
+	return slices.ContainsFunc(r.Choices().speakers(), func(o ItselfOption) bool { return o.Choice == Choice{program, model} && o.Untried })
 }
 
 // ItselfPaid says whether a model that is paid by use answers now.

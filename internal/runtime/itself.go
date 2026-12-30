@@ -90,6 +90,8 @@ type itself struct {
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 	instead instead         // it answers on another model for a while
 	anew    bool            // the person wants a new conversation, on what they have chosen
+	left    string          // for the person: why it leaves the subscription of its maker for that of another one
+	guest   bool            // it runs at another maker than the person has chosen, and they know it
 	steps   []ItselfStep    // what it did without a program
 	clock   *time.Location  // of the person, nil while nobody has said it
 }
@@ -166,7 +168,8 @@ func (r *Runtime) keepItself() {
 		r.typeToItself()
 		return
 	}
-	on := r.onInstead()
+	r.codexGaveNoAnswer(d)
+	on, moves := r.onInstead(), r.itselfMoves(d)
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
@@ -182,7 +185,7 @@ func (r *Runtime) keepItself() {
 		}
 		lost, t.now = t.now, nil
 	}
-	anew = hangs || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
+	anew = hangs || idle && (leaves || moves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
@@ -205,7 +208,7 @@ func (r *Runtime) startItself() {
 	if !ok {
 		return
 	}
-	if !r.claudeCallsTools() {
+	if register.IsClaude(program) && !r.claudeCallsTools() {
 		t.says("The Claude Code of this computer is older than 2.1.118. Update it.")
 		return
 	}
@@ -229,6 +232,27 @@ func (r *Runtime) startItself() {
 	r.itselfOff = ""
 	r.mu.Unlock()
 	t.says("")
+	_, lacks, _ := r.itselfCouldRun("")
+	t.mu.Lock()
+	why, told := t.left, t.guest
+	t.left, t.guest = "", lacks != ""
+	t.mu.Unlock()
+	if lacks == "" || told {
+		return
+	}
+	if why == "" && roomOf(r.rooms(time.Now()), lacks).works {
+		why = r.whyItLeaves(lacks, "rate_limit")
+	}
+	program, model = r.shown(Choice{program, model})
+	r.HumanInbox(Itself, fmt.Sprintf("[note] %s For now I answer on %s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
+}
+
+func (r *Runtime) whyItLeaves(on, reason string) string {
+	what, helps, _ := r.whyNoAnswer(on, reason)
+	if reason == "rate_limit" {
+		return what // it goes back there by itself
+	}
+	return what + " " + helps
 }
 
 // leftOfItself says whether an agent is one that took the place of Agenity itself: until 0.35.0 it
@@ -260,11 +284,12 @@ func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 }
 
 // itselfCanLeave says whether Agenity itself can run on another subscription than this one. From one
-// that Claude does not let it use it goes to no other one of that kind.
+// that Claude does not let it use it goes to no other one of that kind, and from one to the next only
+// where the maker allows it.
 func itselfCanLeave(all []room, on string) bool {
 	is := roomOf(all, on)
 	return slices.ContainsFunc(all, func(s room) bool {
-		return s.id != on && s.maker == is.maker && s.works && !s.closed && s.use == ForAll && !(is.barred && s.barred)
+		return s.id != on && s.maker == is.maker && !s.alone && s.works && !s.closed && s.use == ForAll && !(is.barred && s.barred)
 	})
 }
 
@@ -688,13 +713,22 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	}
 	t.refused[on] = true
 	other := slices.ContainsFunc(all, func(s room) bool {
-		return !t.refused[s.id] && s.maker == maker && s.works && !s.closed && s.use == ForAll
+		return !t.refused[s.id] && s.maker == maker && !s.alone && s.works && !s.closed && s.use == ForAll
 	})
 	t.mu.Unlock()
 	if slices.Contains(barsAgenity, reason) {
 		r.mu.Lock()
 		r.barLocked(on, time.Now())
 		r.mu.Unlock()
+	}
+	if !other && slices.Contains(ofTheAccount, reason) && !(maker != "" && reason == "model_not_found") { // not each plan has each model
+		if _, lacks, _ := r.itselfCouldRun(on); lacks != "" {
+			other = true
+			why := r.whyItLeaves(on, reason)
+			t.mu.Lock()
+			t.left = why
+			t.mu.Unlock()
+		}
 	}
 	if other && slices.Contains(ofTheAccount, reason) {
 		r.mu.Lock()
@@ -713,7 +747,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return
 	}
 	what, helps, again := r.whyNoAnswer(on, reason)
-	says := "Claude says: " + shown
+	says := r.nameOfItsProgram(d) + " says: " + shown
 	if r.goesInstead(nil, what, strings.TrimSpace(helps+" "+says)) {
 		return
 	}
@@ -742,6 +776,18 @@ func kindOfFault(reason, shown string) string {
 // whyNoAnswer says it to a person: what has happened, what helps, and whether to say it again.
 func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	name := r.accountName(on)
+	if a, is := r.planByAccount(on); is {
+		name, says := cmp.Or(a.Label, a.of.Name), "Under Agents you can change my model."
+		switch reason {
+		case "authentication_failed":
+			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under Settings, Accounts.", ""
+		case "rate_limit":
+			return fmt.Sprintf("On %s there is no room left.", name), says, ""
+		case "model_not_found":
+			return fmt.Sprintf("%s does not have this model.", name), says, ""
+		}
+		return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
+	}
 	switch reason {
 	case "authentication_failed":
 		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
@@ -760,13 +806,21 @@ func (r *Runtime) ItselfOn() (program, model, account string) {
 		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
 	}
 	program, model, on := r.itselfRunsOn()
-	if p, ok := register.Current().Program(program); ok {
-		program = cmp.Or(p.Name, program)
-	}
-	if on != "" {
+	program, model = r.shown(Choice{program, model})
+	if a, is := r.planByAccount(on); is {
+		account = cmp.Or(a.Label, a.of.Name)
+	} else if on != "" {
 		account = strings.Trim(strings.TrimPrefix(r.accountName(on), "the account "), `"`)
 	}
 	return program, model, account
+}
+
+// nameOfItsProgram is that of the program of Agenity itself, for a person.
+func (r *Runtime) nameOfItsProgram(d *desired) string {
+	if p, _ := register.Current().Program(d.spec.AgentSlug); !register.IsClaude(p.ID) {
+		return cmp.Or(p.Name, p.ID)
+	}
+	return "Claude"
 }
 
 // itselfRunsOn is the same as the register has it, for its program: what runs or is about to start.
