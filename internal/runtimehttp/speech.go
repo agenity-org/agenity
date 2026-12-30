@@ -137,9 +137,21 @@ func (s *Server) speechSay(w http.ResponseWriter, r *http.Request) {
 	defer sound.Close()
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Cache-Control", "no-store")
-	if _, err := io.Copy(w, sound); err != nil {
+	w.Header().Set("X-Accel-Buffering", "no") // nor does a proxy in front of it collect the sound
+	if _, err := io.Copy(atOnce{w}, sound); err != nil {
 		panic(http.ErrAbortHandler) // the page must not take the first half for all of it
 	}
+}
+
+// atOnce passes on what it gets without collecting it first.
+type atOnce struct{ w http.ResponseWriter }
+
+func (a atOnce) Write(b []byte) (int, error) {
+	n, err := a.w.Write(b)
+	if err == nil {
+		_ = http.NewResponseController(a.w).Flush() // who cannot do that sends it a little later
+	}
+	return n, err
 }
 
 // speechFailed tells the page that the service did not answer, and the log of the daemon why.

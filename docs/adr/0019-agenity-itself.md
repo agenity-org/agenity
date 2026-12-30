@@ -22,7 +22,7 @@ conversation in the Chat, and there is one for each installation (`internal/runt
 **3. It knows its limits.** From its own mouth come only a greeting and what stands on the board or was reported by a lead. What is possible, what it costs, how long it takes and which
 way is better goes to the lead, and so does every wish. Its instructions say that (`internal/runtimehttp/itself.go`), and a test with trick questions measures each model that is meant for it.
 
-**4. The program knows on whose word something is passed on.** One message after the other goes to it, each with who says it. What it passes on in that turn carries that name:
+**4. The program knows on whose word something is passed on.** One message after the other goes to it, each with who says it and when, on the clock of the person: their page sends how far that is from UTC. The chat does not show it. What it passes on in that turn carries that name:
 the person's own words go along word for word, and an agent's request says that it is *not* the word of the person. Also what a lead *answers* the person is the word of that lead. Only a message of the person can begin a project. An agent that
 writes "the person wants this" gets nothing by it. A turn that has not ended after 90 seconds ends with its conversation, so that it cannot go on under the name of the next message.
 

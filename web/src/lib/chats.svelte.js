@@ -3,6 +3,8 @@
 // reads from them.
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
+/** What is sent with a message: the words, and how many minutes this clock is ahead of UTC. */
+export const asMessage = (body) => JSON.stringify({ body, zone: -new Date().getTimezoneOffset() });
 
 let all = $state.raw(null);
 /** One for each agent, the newest first. null before the first answer. */
