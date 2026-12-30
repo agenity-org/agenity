@@ -59,6 +59,8 @@ type EmbeddedGiteaInfo struct {
 	// (e.g. ["--root","/var/lib/chepherd-agents/storage","--runroot",...])
 	// — same as how agent containers are spawned. Empty for dev mode.
 	PodmanArgs []string `json:"-"`
+	// Made says that the repository that was asked for is a new one.
+	Made bool `json:"-"`
 }
 
 var (
@@ -123,10 +125,13 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureGiteaRepo(info, repoName); err != nil {
+	made, err := ensureGiteaRepo(info, repoName)
+	if err != nil {
 		return nil, fmt.Errorf("The built-in Git server did not make the project: %w", err)
 	}
-	return info, nil
+	this := *info
+	this.Made = made
+	return &this, nil
 }
 
 // ensureGitea is EnsureEmbeddedGitea without a repository. giteaMu is held.
@@ -418,9 +423,10 @@ func waitForGitea(base string, timeout time.Duration, fell func() bool) error {
 	return errors.New("it does not answer yet")
 }
 
-func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) error {
+// ensureGiteaRepo also says whether it is a new one.
+func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) (made bool, err error) {
 	if name == "" {
-		return nil
+		return false, nil
 	}
 	body, _ := json.Marshal(map[string]any{
 		"name":           name,
@@ -433,18 +439,18 @@ func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) error {
 	req.SetBasicAuth(info.AdminUser, info.AdminPass)
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 201 {
-		return nil
+		return true, nil
 	}
 	rb, _ := io.ReadAll(resp.Body)
 	// 409 = already exists; treat as success.
 	if resp.StatusCode == 409 {
-		return nil
+		return false, nil
 	}
-	return fmt.Errorf("gitea create repo: status %d: %s", resp.StatusCode, string(rb))
+	return false, fmt.Errorf("gitea create repo: status %d: %s", resp.StatusCode, string(rb))
 }
 
 // CloneURLForRepo is the clone URL of a repository, without the password; see

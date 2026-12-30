@@ -109,6 +109,9 @@ type Server struct {
 	// review catch).
 	HubURL string
 
+	// NewProject is told the address of each repository that Agenity has made, before an agent
+	// works there: it gets its first ticket (internal/delivery). Nil for none.
+	NewProject func(ctx context.Context, address string)
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
 	// Phones are those of the person, nil when they are off.
@@ -1155,6 +1158,9 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	if err != nil {
 		return fallbackCwd, err
 	}
+	if info.Made {
+		s.newProject(ctx, info.CloneURLForRepo(repoName))
+	}
 	dir := sandboxDir(s.rt.StateDir(), repoName)
 	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
 }
@@ -1169,6 +1175,9 @@ func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, 
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
 	if err != nil {
 		return "", err
+	}
+	if info.Made {
+		s.newProject(context.Background(), info.CloneURLForRepo(name))
 	}
 	return info.CloneURLForRepo(name), nil
 }
