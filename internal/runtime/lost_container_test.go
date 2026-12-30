@@ -76,6 +76,40 @@ func (h *podHouse) back(n int) (*farRun, *session.Session) {
 	return h.r.farOf(info.ID), s
 }
 
+// loses ends her container when she has run for longer than steady, so it is no start that failed. It
+// waits until she runs in that of the nth order.
+func (h *podHouse) loses(run *farRun, n int) *farRun {
+	h.t.Helper()
+	time.Sleep(100 * time.Millisecond)
+	h.moves()
+	h.there.usesUp(run.At)
+	run, _ = h.back(n)
+	return run
+}
+
+// passes lets time go by for what ada was told.
+func (h *podHouse) passes(length time.Duration) {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	w := &h.r.wantedLocked("ada").work
+	for _, all := range [][]time.Time{w.Told, w.Lost} {
+		for i := range all {
+			all[i] = all[i].Add(-length)
+		}
+	}
+	w.Word = w.Word.Add(-length)
+}
+
+// stood is what the person read of an agent that stands still.
+func (h *podHouse) stood() (all []string) {
+	for _, e := range h.r.Inbox() {
+		if strings.Contains(e.Body, "again and again") {
+			all = append(all, strings.TrimPrefix(e.Body, "[shift] "))
+		}
+	}
+	return all
+}
+
 // reads is what ada was told to go on with, the newest.
 func (h *podHouse) reads(n int32) string {
 	h.t.Helper()
@@ -121,7 +155,7 @@ func TestAnAgentWhoseContainerEndsGoesOn(t *testing.T) {
 	}
 	types(t, h.r, "ada", "are you there?")
 	h.shows(s, "heard: are you there?")
-	if got := h.hearsOf("boss", `"ada"`); len(got) != 1 || !strings.Contains(got[0], `"ada" has lost its container: `+usedUp+` What it pushed is on the branch agenity/ada, and its ticket is as it was. It gets a new one by itself, and Agenity tells it to go on. So start no other one`) {
+	if got := h.hearsOf("boss", `"ada"`); len(got) != 1 || !strings.Contains(got[0], `"ada" has lost its container: `+usedUp+` What it pushed is on the branch agenity/ada, and its ticket is as it was. It gets a new one by itself, and Agenity tells it to go on, or tells you that it does not. So start no other one`) {
 		t.Errorf("boss hears %q", got)
 	}
 	var failures []string
@@ -168,6 +202,31 @@ func TestAContainerThatEndsWithoutAgenity(t *testing.T) {
 	}
 }
 
+// She has a new container, and Agenity ends before it has told her to go on: here she is paused, and
+// the limit of her subscription does the same. The next Agenity finds her at work in it, and still
+// tells her: she began anew there and knows nothing.
+func TestWhoHasANewContainerIsToldAlsoAfterARestart(t *testing.T) {
+	h := newPodHouse(t)
+	run, _ := h.begin(h.r, SpawnSpec{RepoURL: h.git, startedBy: h.boss.AgentID})
+	h.r.pace.pauses = []time.Duration{time.Millisecond}
+	h.asks("ada", "Measure how much memory the page needs.")
+	ok(t, h.r.Pause("ada", true))
+	h.loses(run, 2)
+	h.r.Shutdown(5 * time.Second)
+	h.next()
+	until(t, "ada is there", func() bool { s, info := h.r.Get("ada"); return s != nil && !info.Exited })
+	ok(t, h.r.Pause("ada", false))
+	text := h.reads(1)
+	for _, want := range []string{"The reason: “" + usedUp + "” You run in a new one", "so you know nothing of what you did before", "> Measure how much memory the page needs."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("ada does not read %q but %s", want, text)
+		}
+	}
+	if n := h.orders(); n != 2 {
+		t.Errorf("%d containers were ordered", n)
+	}
+}
+
 // Each try uses up the memory again. After three within an hour ada stands still, the person reads
 // that and why, and her lead too. What the person writes starts her again.
 func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
@@ -175,35 +234,20 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	run, _ := h.begin(h.r, SpawnSpec{RepoURL: h.git, startedBy: h.boss.AgentID})
 	h.r.pace.pauses = []time.Duration{time.Millisecond}
 	h.asks("ada", "Measure how much memory the page needs.")
-	ends := func(n int) {
-		t.Helper()
-		time.Sleep(100 * time.Millisecond) // longer than steady: it is no start that failed
-		h.moves()
-		h.there.usesUp(run.At)
-		run, _ = h.back(n)
-	}
 	for n := range 3 {
-		ends(n + 2)
+		run = h.loses(run, n+2)
 		h.reads(int32(n + 1))
 	}
-	ends(5)
-	stood := func() (all []string) {
-		for _, e := range h.r.Inbox() {
-			if strings.Contains(e.Body, "again and again") {
-				all = append(all, strings.TrimPrefix(e.Body, "[shift] "))
-			}
-		}
-		return all
-	}
-	until(t, "the person reads it", func() bool { return len(stood()) > 0 })
+	h.loses(run, 5)
+	until(t, "the person reads it", func() bool { return len(h.stood()) > 0 })
 	time.Sleep(200 * time.Millisecond)
-	const line = "The container of ada has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on."
-	if got := stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 3 {
+	const line = "The container of ada has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on. Say how it can do that in smaller steps, or it ends the same way."
+	if got := h.stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 3 {
 		t.Errorf("the person reads %q, and ada was told %d times", got, h.told.Load())
 	}
 	h.r.mu.Lock()
 	_, info := h.r.Get, h.r.info[h.r.byName["ada"]]
-	if says := h.r.goesOnLocked(h.r.wantedLocked("ada"), info); !strings.HasPrefix(says, "It stays quiet: it ended again and again within an hour") || !strings.Contains(says, "4 GB") {
+	if says := h.r.goesOnLocked(h.r.wantedLocked("ada"), info); !strings.HasPrefix(says, "It stays quiet: it ended again and again in the middle of its work") || !strings.Contains(says, "4 GB") {
 		t.Errorf("her lead reads %q", says)
 	}
 	h.r.mu.Unlock()
@@ -213,8 +257,52 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	}
 }
 
+// Her container ends each hour and a half, so three times never fall into one hour. After six within
+// twelve hours she stands still. The person and her lead read that once, with what they can do, and
+// no end after that costs her lead a turn. What her lead gives her then she does, and when that is cut
+// off, it hears so.
+func TestAContainerThatEndsAllNight(t *testing.T) {
+	h := newPodHouse(t)
+	run, _ := h.begin(h.r, SpawnSpec{RepoURL: h.git, startedBy: h.boss.AgentID})
+	h.r.pace.pauses = []time.Duration{time.Millisecond}
+	h.asks("ada", "Measure how much memory the page needs.")
+	for n := range 6 {
+		run = h.loses(run, n+2)
+		h.reads(int32(n + 1))
+		h.passes(90 * time.Minute)
+	}
+	run = h.loses(run, 8)
+	stands := func() []string {
+		return h.hearsOf("boss", `"ada" stands still now: its container has ended again and again within 12 hours`)
+	}
+	until(t, "both read it", func() bool { return len(h.stood()) > 0 && len(stands()) > 0 })
+	run = h.loses(run, 9)
+	run = h.loses(run, 10)
+	time.Sleep(200 * time.Millisecond)
+	const line = "The container of ada has ended again and again within 12 hours, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on. Say how it can do that in smaller steps, or it ends the same way."
+	if got := h.stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 6 {
+		t.Errorf("the person reads %q, and ada was told %d times", got, h.told.Load())
+	}
+	if got := h.hearsOf("boss", `"ada"`); len(got) != 8 || len(stands()) != 1 || !strings.Contains(got[7], "You can give it a smaller or another piece with agenity.send_to_session") {
+		t.Errorf("her lead hears %q", got)
+	}
+
+	task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "boss", ContextID: "ada", Parts: []a2a.Part{{Kind: "text", Text: "Measure only the head of the page."}}})
+	ok(t, err)
+	until(t, "ada has heard it", func() bool { return len(h.hearsOf("ada", task.ID)) > 0 })
+	_, info := h.r.Get("ada")
+	h.r.HasRead(Caller{ID: info.AgentID, Name: "ada"}, task.ID)
+	h.loses(run, 11)
+	until(t, "her lead hears that this is cut off", func() bool {
+		return len(h.hearsOf("boss", `It gets a new one by itself, but Agenity does not tell it to go on`)) == 1
+	})
+	h.asks("ada", "Try it with a tenth.") // the person, and that begins the count anew
+	h.reads(7)
+}
+
 // Who gets no new container by itself: an agent in a place that costs money, and one that a person
-// stopped. When a person starts it again, it hears what was cut off.
+// stopped. When a person starts it again, it hears what was cut off, each time: Start is a word of theirs,
+// as a message is.
 func TestWhoGetsNoNewContainer(t *testing.T) {
 	h := newPodHouse(t)
 	h.r.SetVault(&fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "iogrid-api", Label: "grid"}, value: "the-key"}}})
@@ -243,9 +331,21 @@ func TestWhoGetsNoNewContainer(t *testing.T) {
 		t.Errorf("ada reads %s", text)
 	}
 
+	for n := range 4 {
+		time.Sleep(100 * time.Millisecond)
+		h.moves()
+		h.there.over(run.At, places.Gone, "The computer went away.")
+		until(t, "the list says that it ended", func() bool { info := infoOf(h.r, "ada"); return info != nil && info.Exited })
+		if _, err := h.r.Start("ada"); err != nil {
+			t.Fatal(err)
+		}
+		run, _ = h.back(n + 3)
+		h.reads(int32(n + 2))
+	}
+
 	ok(t, h.r.StopAndKeep("operator", "ada"))
 	time.Sleep(300 * time.Millisecond)
-	if n := h.orders(); n != 2 || len(h.there.runs()) != 0 || run == nil {
+	if n := h.orders(); n != 6 || len(h.there.runs()) != 0 || run == nil {
 		t.Errorf("after the stop %d were ordered, and %v run", n, h.there.runs())
 	}
 }

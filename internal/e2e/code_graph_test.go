@@ -68,10 +68,10 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 	if _, err := os.Stat(left); !os.IsNotExist(err) {
 		t.Errorf("the files of a build that was cut off stay: %v", err)
 	}
-	h.person("nowhere", "") // it begins in the home
-	h.person("nobody", "")
+	h.person("home", at(""))
+	h.person("nowhere", "") // it has a folder of its own beside the state
 	h.person("plain", at("plain"))
-	built([]string{"lead", "nowhere", "nobody", "plain"})
+	built([]string{"lead", "home", "nowhere", "plain"})
 
 	h.person("a", at("repos/a"))
 	h.person("sub", at("repos/a/sub"))
@@ -89,7 +89,8 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 	built([]string{"one", "two", "three"}, "a.py new.py sub")
 
 	for agent, want := range map[string]string{
-		"nowhere": "the home of the person who runs Agenity lies in this folder, so there is no code graph",
+		"home":    "the home of the person who runs Agenity lies in this folder, so there is no code graph",
+		"nowhere": "this folder is no git repository, so there is no code graph",
 		"plain":   "this folder is no git repository, so there is no code graph",
 		"none":    "there is no code graph: graphify made no graph: it found no code, or it failed",
 		"a":       "the answer",
@@ -104,9 +105,10 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 	if err := os.Mkdir(at(".git"), 0o700); err != nil { // a person keeps their settings in git
 		t.Fatal(err)
 	}
-	h.person("settings", "")
+	h.person("settings", at(""))
+	h.person("own", "")
 	h.person("below", at("plain"))
-	built([]string{"settings", "below"})
+	built([]string{"settings", "own", "below"})
 
 	write(at("repos/b/new.py"), "x")
 	write(slow, "60")
