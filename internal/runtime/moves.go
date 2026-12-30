@@ -1273,7 +1273,7 @@ func (d *desired) movedLine() string {
 		line = d.spec.Name + " runs in this installation again."
 	}
 	if left := d.took.Moved.Left; len(left) > 0 {
-		line += " These files did not go along: " + strings.Join(left, ", ") + "."
+		line += fmt.Sprintf(" These files did not go along: %s. They are where they were, in %s.", strings.Join(left, ", "), d.took.Moved.Folder)
 	}
 	return line
 }
@@ -1305,7 +1305,7 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 		if t := d.took.Moved.Talk; t != nil && d.spec.Where != "" { // it can look things up in it when its container goes away
 			d.before = append([]earlier{*t}, d.before[:min(len(d.before), mostBefore-1)]...)
 		}
-		if !d.took.Told {
+		if !d.took.Told || len(d.took.Moved.Left) > 0 { // a move by itself is no news, but what it left behind is
 			d.took.Says = d.movedLine()
 		}
 		d.took.Worked, d.took.Told, d.took.Back, d.took.Moved.Talk, d.moves.Failed, d.moves.Later = true, true, nil, nil, 0, time.Time{}

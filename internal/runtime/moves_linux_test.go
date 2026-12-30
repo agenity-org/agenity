@@ -367,7 +367,10 @@ func TestTheAgentsThatRunMoveAndKnowWhatTheyKnew(t *testing.T) {
 	if is, _ := m.r.Standing("boss"); is.Team != "crew" || !is.Is(RoleMemberOrchestrator) {
 		t.Errorf("the lead is %+v", is)
 	}
-	if m.chat("The page loads in one second.") != 1 || m.chat("containers of their own") != 1 || m.chat("[shift]") != 1 {
+	if m.chat("These files did not go along: .env. They are where they were, in "+own+".") != 1 {
+		t.Errorf("of the file that stayed the person has read %q", m.heard())
+	}
+	if m.chat("The page loads in one second.") != 1 || m.chat("containers of their own") != 1 || m.chat("[shift]") != 2 {
 		t.Errorf("the chat has %d of the lead, %d about the move and %d of Agenity", m.chat("The page loads in one second."), m.chat("containers of their own"), m.chat("[shift]"))
 	}
 	if now := m.r.MovesNow(); now == nil || now.Share != 0 || m.counts() != 0 {

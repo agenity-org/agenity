@@ -48,7 +48,7 @@ terminal and the conversation of the agent too ([0007](0007-agents-call-home.md)
 - The new place lays it into its fresh clone (`lay.sh`) before the program of the agent begins. When that does not work the program does not begin, and the agent goes back. When its container is lost later it gets the
   archive once more. Where the branch has moved on by then, it lies in the stash, not over the newer work.
 - What looks like a key by its name (`.env`, `*.pem`, `.npmrc` and so on) or begins as one, is larger than 50 MB, or is a repository in this one stays in the old folder, and so does what `.gitignore` names. The agent reads these
-  names in its briefing, and asks the person for a key that it needs. This list guards nothing any more. It only says what is better left where it is.
+  names in its briefing, and asks the person for a key that it needs. The person reads them too, with the folder, also after a move by itself: only they can bring a key there. This list guards nothing any more. It only says what is better left where it is.
 - Branches, tags and stashes that no server has go along too, from a repository that the agent has alone. No branch that is there already is changed: then the other one is `kept/<commit>`.
 
 **A container that ends takes nothing with it.** That is so on the way back, and when another subscription goes on with the work of an agent in the cluster. There nothing is left behind, so nothing is chosen: also what
