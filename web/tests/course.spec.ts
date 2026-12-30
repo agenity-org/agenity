@@ -4,7 +4,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { countedOf, courseOf, long, nowOf, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
 import { bar } from './page';
-import { last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
+import { daysAt, last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
 import { ticksOfTime } from '../src/lib/time.js';
 
 let api: StandIn;
@@ -70,6 +70,19 @@ for (const name of ['shop', 'year'] as const) {
     expect(missteps(moments, (t) => looks(momentAt(course, t) - 1))).toBeGreaterThan(100);
   });
 }
+
+test('a day that is not over ends at the moment that is shown', async ({ page }) => {
+  project(courseOf('shop'));
+  await open(page, { to: `?at=${new Date(at(13, 15)).toISOString()}` });
+  await part(page, 'Charts').click();
+  await page.getByText('The numbers as a table').click();
+  const row = (name: RegExp) => page.getByRole('row', { name }).getByRole('cell');
+  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23']); // counted by hand for its evening, see the method
+  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23']); // in the evening it is 10
+  await expect(page.getByRole('row')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Back to now' }).click();
+  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18']);
+});
 
 test('a line with a few points for each pixel is the same line', () => {
   const course = unpack(long(50_000, 500, NOW)), x = (t: number) => ((t - course.at[0]) / (course.at[course.many - 1] - course.at[0])) * 330;
@@ -245,6 +258,23 @@ test('the film of the project runs to now, can be stopped, and has twelve pictur
   await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible();
 });
 
+test('what happens between the first answer and the open stream of events is not lost', async ({ page }) => {
+  project(courseOf('shop', at(15, 12)));
+  let asked = 0, go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  await page.route('**/api/v1/events/stream*', async (route) => { await held; await route.continue(); });
+  await page.route('**/api/v1/teams/shop/course*', async (route) => { asked++; await route.continue(); });
+  await open(page, { now: at(15, 12) });
+  await expect(title(page)).toContainText('points proven');
+  const before = await title(page).textContent();
+  api.course.shop = { ...courseOf('shop', at(15, 12)), error: 'dial tcp: refused', as_of: new Date(at(15, 11)).toISOString() };
+  api.courseNews(); // nobody hears it yet
+  expect(asked).toBe(1);
+  go();
+  await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
+  await expect(title(page)).toHaveText(before!);
+});
+
 test('news reaches an open page, and who is in the past stays there', async ({ page }) => {
   project(courseOf('shop', at(15, 12)));
   await open(page, { now: at(15, 12) });
@@ -267,7 +297,8 @@ const TITLE = 'Whoever orders for a closed day hears at once which day is the ne
 const cases: [string, any, RegExp[]][] = [
   ['one ticket that nobody has sized', ONE, [/^0 of 1 ticket proven$/, /1 left: 1 not begun\./]],
   ['no ticket has a size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 1, false], [60, 'ticket.created', 2, 'ready', 1, false], [60, 'work.started', 1, 'work', 1, false], [60, 'proof.passed', 1, 'proven', 1, false]]), [/^1 of 2 tickets proven$/, /1 left: 1 not begun/]],
-  ['one of them has no size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.created', 2, 'ready', 1, false], [60, 'work.built', 1, 'built', 5]]), [/^0 of 6 points proven$/, /6 left: 5 wait for their proof, 1 not begun\./, /1 ticket has no size yet and counts as one point\./]],
+  ['one of them has no size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.created', 2, 'ready', 5, false], [60, 'work.built', 1, 'built', 5]]), [/^0 of 10 points proven$/, /10 left: 5 wait for their proof, 5 not begun\./, /5 of these points are a guess: a ticket without a size counts like the usual one\./]],
+  ['only those without a size are left', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.created', 2, 'ready', 5, false], [60, 'ticket.dropped', 1, '', 5]]), [/^0 of 5 points proven$/, /5 of these points are a guess/, /“Piece 1” was dropped/]],
   ['everything is parked', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.parked', 1, 'parked', 5]]), [/^Nothing is open$/, /Each ticket is parked or dropped\./, /“Piece 1” was parked/]],
   ['a title without an end', { ...ONE, cards: [{ number: 1, title: TITLE, url: '' }] }, [/^0 of 1 ticket proven$/, /Whoever orders for a closed day/]],
   ['the titles are not known yet', { ...ONE, cards: [] }, [/^0 of 1 ticket proven$/, /Ticket 1 came on the board/]],
@@ -289,7 +320,7 @@ for (const [name, answer, says] of cases) {
 test('a project without tickets, and one without a repository, say what is missing', async ({ page }) => {
   project({ repo: 'https://github.com/example/app', server: 'GitHub', cards: [], course: { at: [], lines: {}, ways: [] } });
   await open(page);
-  await expect(hero(page)).toContainText('There are no tickets yet.');
+  await expect(hero(page)).toContainText('No tickets yet');
   await expect(slider(page)).toHaveCount(0);
   api.course.shop = { cards: [], course: { at: [], lines: {}, ways: [] } };
   await page.reload();

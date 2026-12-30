@@ -41,7 +41,7 @@
     flex: 0 0 auto;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.8rem;
     padding: 0.4rem 0.8rem; font-size: 0.84rem; font-weight: 600;
-    color: var(--calm-warn-text); background: color-mix(in srgb, var(--calm-warn) 14%, var(--calm-surface));
+    color: var(--calm-warn-text); background: var(--sun-wash);
     border-bottom: 1px solid var(--calm-border);
   }
   button {

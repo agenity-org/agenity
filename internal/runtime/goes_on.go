@@ -153,7 +153,7 @@ func (r *Runtime) getsMessage(id, from, message string) {
 		return
 	}
 	d := r.desired[info.AgentID]
-	if IsPerson(from) || from == Itself { // that one passes on what the person said
+	if IsPerson(from) { // in its own name Agenity itself passes on only what other agents say
 		r.goesOnForPersonLocked(d)
 	}
 	d.work.reads(message)

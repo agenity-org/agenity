@@ -934,7 +934,10 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.Skills, n.spec.AgentArgs = other.Program, other.Model, other.Skills, nil
 	}
 	n.took.Text = r.helperText(n)
-	if n.plan = d.plan; n.plan != nil { // a lead that did not run
+	if d.plan != nil { // a lead that does not run, or has not come back yet: this one is the next all the same
+		plan := *d.plan
+		plan.Term++
+		n.plan = &plan
 		n.took.Text += r.leadStands(d)
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0

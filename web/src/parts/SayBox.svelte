@@ -1,0 +1,43 @@
+<!--
+  SayBox: the box to write in, and to speak where `voice` brings the buttons for it. It grows with the text. Enter sends,
+  also on a phone, Shift and Enter begins a new line. What is there to stop, as a voice that reads, takes the place of
+  the button that sends as long as nothing is written.
+
+    value         the text, to bind
+    label         to whom or for what, for who does not see it
+    placeholder
+    onsend        (text): the box is empty again after it
+    onstop        there is something to stop
+    stopLabel     what
+    voice         the buttons to speak with
+    element       the field itself
+-->
+<script>
+  import Button from './Button.svelte';
+  import { w } from '../words/index.js';
+  let { value = $bindable(''), label, placeholder = '', onsend = () => {}, onstop = undefined, stopLabel = w.parts.stop, voice, element = $bindable(), testid = 'say' } = $props();
+
+  const stops = $derived(!!onstop && !value.trim());
+  function send() { const text = value; if (!text.trim()) return; value = ''; onsend(text); element?.focus(); }
+  function onkeydown(e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    send();
+  }
+  // Empty it has one line: measured while the page is still being laid out, its placeholder would stand in many short ones.
+  $effect(() => { if (element) { element.style.height = 'auto'; if (value) element.style.height = `${element.scrollHeight}px`; } });
+</script>
+
+<div class="box">
+  <textarea bind:this={element} bind:value {onkeydown} rows="1" aria-label={label} {placeholder} data-testid="{testid}-box"></textarea>
+  <div class="send"><Button sign={stops ? 'halt' : 'send'} label={stops ? stopLabel : w.parts.send} disabled={!stops && !value.trim()} onclick={() => (stops ? onstop() : send())} data-testid="{testid}-send" /></div>
+  {@render voice?.()}
+</div>
+
+<style>
+  .box { display: flex; align-items: flex-end; gap: 2px; padding: 3px; padding-inline-start: var(--s4); border: var(--size-stroke) solid var(--ink); border-radius: 27px; background: var(--ground); }
+  .box:has(textarea:focus-visible) { box-shadow: 0 0 0 1.5px var(--ink); }
+  textarea { flex: 1; min-width: 0; max-height: 38vh; padding: 11px 0; border: 0; outline: 0; resize: none; background: none; line-height: 1.45; }
+  textarea::placeholder { color: var(--soft); opacity: 1; }
+  .send { flex: 0 0 auto; }
+</style>

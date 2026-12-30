@@ -149,10 +149,17 @@
   function flash(msg) { notice = msg; setTimeout(() => { if (notice === msg) notice = ''; }, Math.max(2600, msg.length * 60)); }
 
   // ---------------- theme + font ----------------
+  // Light or dark: what the person has chosen, else what the device says, also when that changes.
+  const deviceLight = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+  function showTheme(chosen) {
+    theme = chosen || (deviceLight?.matches ? 'light' : 'dark');
+    document.documentElement.dataset.theme = theme;
+  }
+  function chosenTheme() { try { const t = localStorage.getItem('chepherd-theme'); return t === 'light' || t === 'dark' ? t : ''; } catch { return ''; } }
+  const followDevice = () => showTheme(chosenTheme());
   function applyTheme(t) {
-    theme = t === 'light' ? 'light' : 'dark';
-    try { document.documentElement.dataset.theme = theme; } catch {}
-    try { localStorage.setItem('chepherd-theme', theme); } catch {}
+    try { localStorage.setItem('chepherd-theme', t); } catch {}
+    showTheme(t);
   }
   function toggleTheme() { applyTheme(theme === 'dark' ? 'light' : 'dark'); }
   function applyFont(delta) {
@@ -286,7 +293,7 @@
     const q = tok ? '?token=' + encodeURIComponent(tok) : '';
     try {
       evStream = new EventSource(`${API}/events/stream${q}`);
-      evStream.onopen = () => { evRetries = 0; loadChats(); }; // what came while it was not there
+      evStream.onopen = () => { evRetries = 0; loadChats(); courseNews(); }; // what came while it was not there
       evStream.addEventListener('chats', loadChats);
       evStream.addEventListener('connect', connects);
       evStream.addEventListener('course', courseNews);
@@ -1291,12 +1298,8 @@
 
   // ---------------- mount ----------------
   onMount(() => {
-    let t = '';
-    try { t = localStorage.getItem('chepherd-theme') || ''; } catch {}
-    if (t !== 'light' && t !== 'dark') {
-      try { t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch { t = 'dark'; }
-    }
-    applyTheme(t);
+    followDevice();
+    deviceLight?.addEventListener('change', followDevice);
 
     let f = 14;
     try { f = +(localStorage.getItem('chepherd-font') || 14) || 14; } catch {}
@@ -1327,6 +1330,7 @@
     return () => {
       left = true;
       clearTimeout(again);
+      deviceLight?.removeEventListener('change', followDevice);
       window.removeEventListener('resize', applyResponsive);
       window.visualViewport?.removeEventListener('resize', fitPhone);
       window.visualViewport?.removeEventListener('scroll', fitPhone);
@@ -1417,7 +1421,7 @@
   });
 </script>
 
-<div class="ws-root" data-calm-theme={theme} class:narrow class:tight class:writing={low && !inBar} style={phoneFit} onfocusin={seesField}>
+<div class="ws-root" class:narrow class:tight class:writing={low && !inBar} style={phoneFit} onfocusin={seesField}>
   {#if takesToken === null}
     <div class="boot">
       <span class="first-mark"><i><Icon name="wave" size={18} /></i>Agenity</span>
@@ -1610,58 +1614,12 @@
 </div>
 
 <style>
-  /* ===================== THEME TOKENS (two full palettes) ===================== */
-  .ws-root[data-calm-theme="dark"] {
-    --calm-bg: #0c0e12; --calm-surface: #14171d; --calm-surface-2: #181c23;
-    --calm-chip: #1d222b; --calm-chip-hover: #242a34; --calm-input: #0f1217;
-    --calm-border: #242a33; --calm-border-strong: #333b47;
-    --calm-fg: #eef1f5; --calm-fg-muted: #a7b0bd; --calm-fg-faint: #6b7480;
-    --calm-primary: #6ea8fe; --calm-on-primary: #06121f; --calm-accent-text: #6ea8fe; --calm-accent: #6ea8fe; --calm-accent-2: #6ea8fe; --calm-ok: #5cd6a0;
-    --calm-warn: #f0c060; --calm-danger: #ff7a7a;
-    /* the same four as text: at least 4.5 to 1 on the grounds of the theme */
-    --calm-accent-2-text: #6ea8fe; --calm-ok-text: #5cd6a0;
-    --calm-warn-text: #f0c060; --calm-danger-text: #ff7a7a;
-    /* the names of the agents (lib/agentIdentity.js), as text too */
-    --id-orange: #e69f00; --id-sky: #56b4e9; --id-green: #2fbf8f; --id-yellow: #f0e442;
-    --id-blue: #4f9dd9; --id-vermillion: #e8694a; --id-purple: #cc79a7; --id-grey: #9a9a9a;
-    --calm-shadow-sm: 0 1px 2px rgba(0,0,0,0.35);
-    --calm-shadow-focus: 0 0 0 1px color-mix(in srgb, var(--calm-accent) 30%, transparent), 0 8px 28px rgba(0,0,0,0.45);
-    --calm-shadow-lg: 0 20px 60px rgba(0,0,0,0.55);
-    color-scheme: dark;
-  }
-  .ws-root[data-calm-theme="light"] {
-    --calm-bg: #eef1f6; --calm-surface: #ffffff; --calm-surface-2: #f5f7fb;
-    --calm-chip: #eef1f6; --calm-chip-hover: #e3e8f0; --calm-input: #ffffff;
-    --calm-border: #e2e7ef; --calm-border-strong: #cdd5e1;
-    --calm-fg: #1b2330; --calm-fg-muted: #51607a; --calm-fg-faint: #8a97aa;
-    --calm-primary: #2a63e0; --calm-on-primary: #ffffff; --calm-accent-text: #2459cc; --calm-accent: #3b7bff; --calm-accent-2: #3b7bff; --calm-ok: #1f9d6b;
-    --calm-warn: #b67d18; --calm-danger: #d23d3d;
-    --calm-accent-2-text: #2459cc; --calm-ok-text: #146c49;
-    --calm-warn-text: #7d5408; --calm-danger-text: #b42828;
-    --id-orange: #8a5600; --id-sky: #0a6896; --id-green: #0a6b4c; --id-yellow: #6a5f00;
-    --id-blue: #1d5ba6; --id-vermillion: #a8380f; --id-purple: #8f3a6b; --id-grey: #565656;
-    --calm-shadow-sm: 0 1px 2px rgba(20,30,50,0.06);
-    --calm-shadow-focus: 0 0 0 1px color-mix(in srgb, var(--calm-accent) 28%, transparent), 0 10px 30px rgba(30,50,90,0.12);
-    --calm-shadow-lg: 0 24px 64px rgba(30,50,90,0.18);
-    color-scheme: light;
-  }
-
-  /* bridge tokens for reused v08 widgets */
   .ws-root {
-    --bg: var(--calm-bg); --bg-elev: var(--calm-surface); --bg-elevated: var(--calm-surface); --bg-input: var(--calm-input);
-    --fg: var(--calm-fg); --fg-muted: var(--calm-fg-muted); --fg-faint: var(--calm-fg-faint); --muted: var(--calm-fg-muted);
-    --border: var(--calm-border); --border-strong: var(--calm-border-strong);
-    --accent: var(--calm-accent); --accent-2: var(--calm-accent-2); --danger: var(--calm-danger); --success: var(--calm-ok);
-    --select-bg: color-mix(in srgb, var(--calm-accent) 16%, transparent); --select-border: var(--calm-accent);
-    --scrollbar-track: transparent; --scrollbar-thumb: var(--calm-border-strong); --scrollbar-thumb-hover: var(--calm-fg-faint);
-
     --ws-side-w: clamp(220px, 22vw, 300px);
 
     position: fixed; inset: 0;
     display: flex;
-    background: var(--calm-bg); color: var(--calm-fg);
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased; overflow: hidden;
+    background: var(--ground); overflow: hidden;
   }
 
   .page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -1671,7 +1629,7 @@
   .user-menu .um-item, .ctx-menu .ctx-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 8px; background: transparent; border: 0; color: var(--calm-fg); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; width: 100%; }
   .user-menu .um-item:hover, .ctx-menu .ctx-item:hover:not(:disabled) { background: var(--calm-chip-hover); }
   .user-menu .um-item.danger, .ctx-menu .ctx-item.danger { color: var(--calm-danger); }
-  .user-menu .um-item.danger:hover { background: color-mix(in srgb, var(--calm-danger) 14%, transparent); }
+  .user-menu .um-item.danger:hover { background: var(--red-wash); }
   .um-sep { height: 1px; background: var(--calm-border); margin: 0.25rem 0.2rem; }
   .ctx-menu .ctx-item:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -1736,13 +1694,6 @@
   .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, #0b1220 42%, transparent); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; container: wizard / size; }
 
   @media (max-width: 719px) { .wizard-overlay { padding: 0; } }
-
-  /* ===================== SCROLLBARS ===================== */
-  .ws-root :global(*) { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
-  .ws-root :global(*::-webkit-scrollbar) { width: 11px; height: 11px; }
-  .ws-root :global(*::-webkit-scrollbar-track) { background: transparent; }
-  .ws-root :global(*::-webkit-scrollbar-thumb) { background: var(--scrollbar-thumb); border-radius: 10px; border: 3px solid var(--calm-surface); }
-  .ws-root :global(*::-webkit-scrollbar-thumb:hover) { background: var(--scrollbar-thumb-hover); }
 
   /* A phone: one pane fills the page, everything one taps is 40 px or more,
      and a menu comes up from below. */

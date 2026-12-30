@@ -40,8 +40,26 @@ export function last(list, t, of = (x) => x) {
 /** The moment that counts at a time, by its place. 0 or nothing for the time is now. */
 export const momentAt = (course, t) => (t ? last(course.at, t) : course.many - 1);
 
+/** What is counted: "ticket" while nobody has sized one, for then each counts as one, else "point". */
+export function unitOf(course) {
+  const i = course.many - 1, l = course.lines;
+  return i < 0 || (l.guessed[i] === l.scope[i] && l.scope[i] === l.tickets[i]) ? 'ticket' : 'point';
+}
+
 /** How the lines stood at a moment. */
 export const linesAt = (course, i) => Object.fromEntries(Object.entries(course.lines).map(([name, list]) => [name, i < 0 ? 0 : list[i]]));
+
+/** [{ day, at, to, ...lines }]: each day until a time, by the clock of the person, as it stood when it ended; the last one as it stood at that time. */
+export function daysAt(course, t) {
+  const all = [];
+  for (const { day } of course.days) {
+    const at = +new Date(`${day}T00:00`), next = new Date(at);
+    if (t && at > t) break;
+    next.setDate(next.getDate() + 1);
+    all.push({ day, at, to: +next, ...linesAt(course, momentAt(course, t ? Math.min(t, next - 1) : next - 1)) });
+  }
+  return all;
+}
 
 /** How a ticket stood at a moment, null when it was not there. */
 export function stoodAt(ticket, i) {
