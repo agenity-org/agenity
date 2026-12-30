@@ -83,7 +83,7 @@ async function speaks(more: object = {}) {
   while (!ear?.port.onmessage) await turns();
   return {
     said, calls, track,
-    leaves: () => stop.leave(),
+    leaves: (says?: boolean) => stop.leave(says),
     async fails() { calls.at(-1)!.fails(); for (let i = 0; i < 20; i++) await turns(); },
     async hears(...parts: Float32Array[]) {
       const all = joined(...parts);
@@ -172,6 +172,29 @@ test.describe("without a browser", () => {
     expect([one.said, one.calls.length]).toEqual([["Ask the lead."], 1]);
     expect(states.length, "nobody listens any more").toBe(before);
     one.ends();
+  });
+
+  test("what was said before the end counts, in the pause and in the middle of a word", async () => {
+    const one = await speaks();
+    await one.hears(silence(1), voice(2), silence(1.5));
+    one.leaves(true);
+    expect(one.track.on, "at once").toBe(false);
+    await one.answers("Ask the lead.");
+    expect([one.said, one.calls.length], "nobody said more, so it is not heard again").toEqual([["Ask the lead."], 1]);
+    one.ends();
+    const two = await speaks();
+    await two.hears(silence(1), voice(2));
+    two.leaves(true);
+    await turns();
+    await two.answers("Ask the");
+    expect([two.said, two.calls.length]).toEqual([["Ask the"], 1]);
+    expect(two.calls[0].seconds).toBeGreaterThan(1.9);
+    two.ends();
+    const none = await speaks();
+    await none.hears(silence(3));
+    none.leaves(true);
+    expect(none.calls, "nobody has said anything").toEqual([]);
+    none.ends();
   });
 
   test("a minute without a word ends nothing while something is read", async () => {
