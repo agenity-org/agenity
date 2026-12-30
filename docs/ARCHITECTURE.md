@@ -63,7 +63,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
 | Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
 | Phones: who may come in, what they may ask for | `internal/phones/`, `internal/runtimehttp/phones.go` | Built ([ADR 0020](adr/0020-a-phone-comes-in-through-a-room.md)). They come in over a room on the hub |
-| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet |
+| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet. Its look, its signs and the words of its parts are read from the page (`web/src/lib/look.js`, `web/src/words`), see [ADR 0038](adr/0038-the-phone-shows-the-same-agenity.md) |
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)) |
@@ -245,6 +245,19 @@ to a place (`internal/places/`), and its container runs the image of `Dockerfile
 4. When Agenity ends, the agent goes on, and the next Agenity finds it. When its computer goes away, whoever started it is told, and the next
    agent of that name goes on from the branch.
 
+In the installation's own cluster nobody has to do that. When the container of an agent ends against its will (its memory is used up, its
+node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
+reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
+memory was used up (`OOMKilled`), the person and the agent read that with the size of the container, and the agent reads not to run that step
+again as it was. At a program that a signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered
+by itself; when a person starts the agent there again, it reads the same.
+
+A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
+last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
+all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. When a container runs for two
+minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
+(`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
+
 Claude Code and OpenCode run there. The others need a key of the person beside them. The page shows the place of such an agent and what it
 waits for. A conversation does not move between computers, so *Handoff* refuses there.
 
@@ -297,11 +310,27 @@ More about messages:
 - The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
   `internal/runtimehttp/chats.go`, `web/src/components/chat/`). It is the part of the team's transcript that the two wrote each other, and a
   message there goes to this agent alone. The stream of the events says when something is new.
+- What an agent sends the person has a kind ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md)). `internal/mcpserver/person.go` holds the rule: a question
+  says why nobody else can answer it, that of a helper goes to its lead, and the same one is there once. `internal/foryou` keeps what waits for the person and what was
+  done for them, in one file. The red number is the count of its open questions, on the page, the phone and the icon, and only they and an unread answer ring a phone
+  (`internal/runtimehttp/for_you.go`). A question ends with its answer on the page, in the chat, by voice or on the phone, when its ticket is closed, and with
+  `agenity.close_question`. A message without a kind stands in the chat and raises nothing.
+- A question to an agent in the middle of a step gets a first answer within ten seconds (`internal/runtimehttp/first_answer.go`, `internal/runtime/first_answer.go`), from
+  Agenity itself out of what the daemon knows, or from the daemon. It stands with the message of the person (`at_once`), and the agent answers later.
+- The page opens on Home ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md), `GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`): how
+  a project stands, what waits for the person, who is at work and what is new, with one such page above all projects. The points come from the log
+  (`board.Scribe.Known`), also those of an earlier moment (`?at=`): both are looked up in the same course that the chart shows. `Home.svelte` only shows what it is given;
+  `HomeView.svelte` reads it, and follows the moment of the page.
+- What an agent shows the person comes with its files. The daemon copies them from the place of the agent at once (`internal/runtime/shown.go`), and gives them out as downloads
+  only (`internal/runtimehttp/look.go`). The person keeps it for the project, which is a commit into `docs/kept/` over the API of the Git server (`internal/board/keep.go`), or
+  for themselves (`internal/foryou/kept.go`).
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
   what was heard (`internal/runtime/itself_quoted.go`). When it begins a project it says where the code lies, from the account that was used (`whereCodeLies`), and the person can name another Git server. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
-  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
+  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
+  again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
+  but not stored in the moment of the end is given a second time.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -353,6 +382,9 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a person chose in the setup | `setup.json` | Yes |
 | Until when each person has read each chat | `chats-read.json` for the first person, `chats-read-<id>.json` for the others | Yes |
 | The people, whose each phone and subscription is, and the sums of their sessions and links | `people.json` | Yes, but for the sessions and links: of those only the sums |
+| What waits for each person and what was done for them: questions with their answers, decisions, things to look at; the last step of each agent; when each person was at the first page. What is over goes after 30 days | `for-you.json` | Yes |
+| The files of what there is to look at, as they were when the agent showed them. They go with their message | `to-look-at/<ID of the message>/` | Yes |
+| What each person has kept for themselves, with whose it is, who made it, when and in which project | `kept-for-me/<ID>/`: `about.json`, `files/` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | When Agenity ran last | `last-alive` | Yes |
 | The sign-in token of the first person | `auth.printed`, signed with `auth.secret` | Yes |
@@ -391,7 +423,7 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |

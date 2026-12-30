@@ -1,3 +1,4 @@
+import { fnv1a } from '../../../web/src/lib/agentIdentity.js';
 import { called } from './tongue';
 
 // "Deutsch (Österreich)" for "de-AT", in the language itself, so that everybody finds their own.
@@ -19,3 +20,6 @@ export function runsOn(model = '', program = '') {
   if (claude) return `Claude ${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}${claude[3] ? '.' + claude[3] : ''}`;
   return id || PROGRAMS[program] || program;
 }
+
+/** The colour of a name, the same as on the page. */
+export const nameColor = (name: string, colors: string[]) => colors[fnv1a(name) % colors.length];

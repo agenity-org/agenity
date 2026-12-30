@@ -67,8 +67,8 @@ func (s *Server) phoneRoutes(mux router) {
 	})
 }
 
-// RingPhones rings the phones with a closed app when an agent has written to the person whose they are, until ctx
-// ends. What the person reads on the page at once does not ring.
+// RingPhones rings the phones with a closed app for what calls the person whose they are, see newestCall, until ctx
+// ends. What they read or answer on the page at once does not ring.
 func (s *Server) RingPhones(ctx context.Context) {
 	news, quiet := s.transcripts.subscribe(allTeams)
 	defer quiet()
@@ -93,13 +93,8 @@ func (s *Server) RingPhones(ctx context.Context) {
 			if before.IsZero() {
 				before = began
 			}
-			newest := before
-			for _, c := range s.chatList(s.inNameOf(ctx, person)) {
-				if c.Unread > 0 && !c.Last.ByPerson && !c.Through && c.Last.At.After(newest) {
-					newest = c.Last.At
-				}
-			}
-			if last[person] = newest; newest.After(before) {
+			if newest := s.newestCall(s.inNameOf(ctx, person)); newest.After(before) {
+				last[person] = newest
 				s.Phones.RingThose(func(id string) bool { return s.whose(people.Phone, id) == person })
 			}
 		}
@@ -161,6 +156,8 @@ func (s *Server) whatAPhoneAsks() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/chats/{name}/messages", s.chatMessages)
 	mux.HandleFunc("POST /api/v1/chats/{name}/messages", s.chatWrite)
 	mux.HandleFunc("POST /api/v1/chats/{name}/read", s.chatRead)
+	s.forYouRoutes(mux)
+	s.homeRoutes(mux)
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
 	for _, part := range []string{"messages", "course", "progress", "raci"} {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)

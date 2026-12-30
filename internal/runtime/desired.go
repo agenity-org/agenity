@@ -104,12 +104,13 @@ type desired struct {
 
 	// What it does, for the next Agenity, see goes_on.go. Only work is saved.
 	work     work
-	older    bool      // its row does not say what it did: an Agenity before wrote it
-	turnOver time.Time // when its program said last that its turn is over
-	tellAt   time.Time // it is not told to go on before that,
-	quiet    string    // for this reason,
-	asks     int       // and its tickets could not be read so often
-	wasOn    string    // the account that it had before its last start
+	older    bool            // its row does not say what it did: an Agenity before wrote it
+	turnOver time.Time       // when its program said last that its turn is over
+	lasted   []time.Duration // the last steps, see PaceOf
+	tellAt   time.Time       // it is not told to go on before that,
+	quiet    string          // for this reason,
+	asks     int             // and its tickets could not be read so often
+	wasOn    string          // the account that it had before its last start
 
 	// Whether the source of its model answered it since its last start, or why not; see RefusedModel.
 	answered bool

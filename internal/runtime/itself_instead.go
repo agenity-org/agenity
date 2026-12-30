@@ -187,7 +187,7 @@ func paidByUse(what string, s modelSource, helps string) string {
 	if !s.model.Speaks && !s.model.Tried {
 		untried = " Nobody has tried it for this yet."
 	}
-	return strings.TrimSpace(fmt.Sprintf("[note] %s For now I answer on %s, which is paid by use.%s %s", what, s.shownModel(), untried, helps))
+	return strings.TrimSpace(fmt.Sprintf("[note] %s"+ForNow+"%s, which is paid by use.%s %s", what, s.shownModel(), untried, helps))
 }
 
 // Refusal is what the source of that model says instead of an answer. Said is for the person alone:
@@ -314,7 +314,7 @@ func (r *Runtime) leavesChosen(s modelSource, err error) bool {
 		if !runs {
 			on = next.shownModel() + ", which is paid by use"
 		}
-		r.itselfTells(t.speaksWith(), fmt.Sprintf("[note] %s, the model that you have chosen for me, gives no answer: %s. For now I answer on %s.", s.shownModel(), strings.TrimSuffix(err.Error(), "."), on))
+		r.itselfTells(t.speaksWith(), fmt.Sprintf("[note] %s, the model that you have chosen for me, gives no answer: %s."+ForNow+"%s.", s.shownModel(), strings.TrimSuffix(err.Error(), "."), on))
 	}
 	r.wakeItself()
 	return true

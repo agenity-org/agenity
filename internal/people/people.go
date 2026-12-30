@@ -393,6 +393,12 @@ func (p *People) Get(id string) (Person, bool) {
 	return *one, true
 }
 
+// IsHere says whether somebody can still come in. No ID is the first person.
+func (p *People) IsHere(id string) bool {
+	one, known := p.Get(id)
+	return known && one.Out.IsZero()
+}
+
 // NameOf is how the others see a person. Two with the same name are told apart by their address, or
 // else by their ID: whoever takes the name of somebody else is not taken for them.
 func (p *People) NameOf(id string) string {

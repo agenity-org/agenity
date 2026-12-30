@@ -1,24 +1,17 @@
-// The round sign of an agent, the same as on the page: the wave for Agenity itself, the first
-// letter of the project for its lead, that of the name for the others.
-import { Text, View } from 'react-native';
-import { useLook } from '../theme';
+// The round sign of an agent, as on the page: the wave for Agenity itself, the first letter of the project for its lead, that of the
+// name for the others. It is filled with the sun while the agent works. The name and the state always stand beside it in words.
+import { View } from 'react-native';
+import { SIZE, styles } from '../theme';
 import { Icon } from './Icon';
+import { Text } from './Text';
 
-function bucket(name: string) { // as web/src/lib/agentIdentity.js
-  let h = 0x811c9dc5;
-  for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return (h >>> 0) % 8;
-}
-type Who = { name: string; team?: string; lead?: boolean; itself?: boolean };
-export function Face({ of, size = 48 }: { of: Who; size?: number }) {
-  const c = useLook();
-  const round = { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' } as const;
-  if (of.itself) return <View style={[round, { backgroundColor: c.blue }]} aria-hidden><Icon name="wave" size={size * 0.55} color={c.onBlue} /></View>;
-  const name = (of.lead ? of.team : of.name) || '?';
-  const color = c.faces[bucket(name)];
+const useStyles = styles((c) => ({ all: { alignItems: 'center', justifyContent: 'center', borderWidth: SIZE.stroke, borderColor: c.ink, backgroundColor: c.tint }, sun: { backgroundColor: c.sun }, itself: { borderColor: c.sun } }));
+type Who = { name: string; team?: string; lead?: boolean; itself?: boolean; state?: string };
+export function Face({ of, size = SIZE.tap }: { of: Who; size?: number }) {
+  const s = useStyles(), works = of.state === 'works', name = (of.lead ? of.team : of.name) || '?';
   return (
-    <View style={[round, { backgroundColor: color + (c.dark ? '2e' : '1f') }, of.lead ? { borderWidth: 2, borderColor: color + 'bf' } : null]} aria-hidden>
-      <Text allowFontScaling={false} style={{ color, fontSize: size * 0.42, fontWeight: '700' }}>{name[0].toUpperCase()}</Text>
+    <View style={[s.all, { width: size, height: size, borderRadius: size / 2 }, (works || of.itself) && s.sun, of.itself && !works && s.itself]} aria-hidden>
+      {of.itself ? <Icon name="wave" size={size * 0.55} color={s.c.onSun} /> : <Text of="name" allowFontScaling={false} style={[{ fontSize: size * 0.4, lineHeight: size * 0.5 }, works && { color: s.c.onSun }]}>{[...name][0].toUpperCase()}</Text>}
     </View>
   );
 }

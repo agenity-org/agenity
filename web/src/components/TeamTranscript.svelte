@@ -554,7 +554,7 @@
         <!-- #695 — one-line compact rows: [identity chip | inline content | HH:MM].
              Consecutive same-author messages (3-min window) suppress the chip;
              recipient appears inline (▸ name) ONLY when not a broadcast. -->
-        {#if m.kind === 'alert:shift'}
+        {#if ['alert:shift', 'theirs'].includes(m.kind)}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
         <article class="msg compact {kindClass(m)}" class:grouped={isGrouped(msgs, mi)} data-testid="transcript-row" data-kind={m.kind || 'message'}>

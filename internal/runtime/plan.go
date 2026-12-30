@@ -552,9 +552,9 @@ func (r *Runtime) withMoneyLocked(d *desired, p *Plan, usd float64) error {
 func (p Plan) Next() string {
 	switch {
 	case p.partly():
-		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Tell them the plan with agenity.send_to_session in two or three sentences, and what of it waits. Then go on in the same turn inside what holds. When they answer, note it with agenity.plan_answered."
+		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Tell them the plan with agenity.send_to_session in two or three sentences, and what of it waits: as a question, with why and the choices yes and no. Then go on in the same turn inside what holds. When they answer, note it with agenity.plan_answered."
 	case p.State == PlanWaits:
-		return "Tell the person about it now with agenity.send_to_session, in two or three sentences, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."
+		return "Tell the person about it now with agenity.send_to_session, in two or three sentences, as a question with why and the choices yes and no, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."
 	}
 	return "The plan holds, and nobody has to say yes to it. Tell the person about it with agenity.send_to_session in two or three sentences, and go on in the same turn."
 }
@@ -711,7 +711,7 @@ var (
 `
 	leadBegins = `4. **Begin in the same turn**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers. Before you start more helpers, or need more money than you have, call ` + "`agenity.propose_plan`" + ` with the goal as you see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. The plan holds at once: tell the person the same in two or three sentences, and go on. The tool says when a part of it is more than the person has set. Only that part waits for their yes: tell them, and work on inside what you have. When they answer to a plan, in whatever words, note it with ` + "`agenity.plan_answered`" + `. After a "no" or "smaller" do that first, then stop the helpers that are too many; what they made is kept. Never send the person to a button or a form: their word to you is enough.
 `
-	leadAsks = `2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions in one message, each with what you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
+	leadAsks = `2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions, each in a message of its own with the kind ` + "`question`" + `, with choices and first the one that you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
 `
 	leadWaits = `4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money, and tell the person the same in the conversation, in two or three sentences. Then end your turn. When their answer comes, in whatever words, note it with ` + "`agenity.plan_answered`" + `, and after a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
 `
@@ -729,7 +729,7 @@ func leadsText(goal string, asks bool) string {
 	}
 	return `## You lead this work
 
-A person talks to you about this work. ` + whose + ` They see what you send to ` + "`operator`" + ` with ` + "`agenity.send_to_session`" + `, not your terminal. Write to them as in a conversation: the answer first, short, in plain words, in their language. This is how it began, in the person's words:
+A person talks to you about this work. ` + whose + ` They see what you send to ` + "`operator`" + ` with ` + "`agenity.send_to_session`" + `, not your terminal. Say each time with ` + "`kind`" + ` what it is for them: only a ` + "`question`" + ` calls them, and only what nobody but they can answer is one. Write to them as in a conversation: the answer first, short, in plain words, in their language. This is how it began, in the person's words:
 
 > ` + strings.ReplaceAll(strings.TrimSpace(goal), "\n", "\n> ") + `
 

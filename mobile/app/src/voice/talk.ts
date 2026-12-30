@@ -5,6 +5,9 @@
 import { useSyncExternalStore } from 'react';
 import { liked } from '../liked';
 import { ask, chatOf, itself, look, onConnect, onSaid, saying, send, state as app, subscribe, unsaid, type Message } from '../store';
+import { net } from '../net';
+import { w } from '../words';
+import { passes, type Lack } from './lack';
 import { phoneEar } from './phone';
 import { askService, pieces, records, say as aloud, understood } from './service';
 
@@ -20,7 +23,8 @@ export type Ear = {
   records: boolean; // it can keep the sound
   allowed(): Promise<boolean>;
   languages(): Promise<string[]>;
-  listen(o: { language: string; records: boolean; onWords(words: string, final: boolean): void; onLevel(level: number): void; onEnd(): void; onTrouble(why: string): void }): Hearing;
+  /** onLack: it does not listen, and has ended. */
+  listen(o: { language: string; records: boolean; onBegin(): void; onWords(words: string, final: boolean): void; onLevel(level: number): void; onEnd(): void; onLack(what: Lack): void }): Hearing;
 };
 export type Voice = {
   voices(): Promise<{ id: string; name: string; language: string; good: boolean }[]>;
@@ -30,16 +34,17 @@ export type Voice = {
 export type Talk = {
   agent: string; // with whom, "" when there is none
   live: boolean; // it began with Agenity itself
-  does: 'listens' | 'thinks' | 'speaks' | 'rests' | 'stopped';
+  does: 'begins' | 'listens' | 'thinks' | 'speaks' | 'rests' | 'stopped';
   heard: string; // the words of the person: as they come, or the last ones
   open: boolean; // they are not sent yet
   says: string; // the sentence that is read
   level: number; // how loud it is, 0 to 1
   muted: boolean;
   note: string; // what a person may want to know, and nothing is wrong
+  lack: Lack | null; // why the phone does not listen, once the person has to know it
   trouble: string;
 };
-const NONE: Talk = { agent: '', live: false, does: 'stopped', heard: '', open: false, says: '', level: 0, muted: false, note: '', trouble: '' };
+const NONE: Talk = { agent: '', live: false, does: 'stopped', heard: '', open: false, says: '', level: 0, muted: false, note: '', lack: null, trouble: '' };
 let now = NONE;
 const ears = new Set<() => void>();
 const change = (part: Partial<Talk>) => { now = { ...now, ...part }; for (const ear of ears) ear(); };
@@ -51,6 +56,10 @@ const KNOWN = 500; // so long after its sound the phone knows a word
 const FAINT = 1 / 3; // what is so much below the loudest, 20 dB, is not the person
 const FADES = 0.002; // before a sentence the loudest counts a little less with each level, ten in a second: a door slams only once
 const QUIET = 90_000; // so long nobody speaks, then it does not listen any more
+const TRIES = [500, 1000, 2000, 4000, 5000]; // what passes by itself is tried again after these, and then after the last one again and again
+const LASTS = 5000; // so long it is not worth a word
+const WORKS = 700; // so long after it has begun a recognizer that cannot do it has said so
+const BACK = 60_000; // who comes back from the settings within this time goes on
 const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
 
 let run = 0; // counts the conversations: what comes late belongs to an old one
@@ -66,6 +75,9 @@ let talks = false; // the person is in the middle of a sentence: nobody speaks i
 let sentence: { to: string; bubble: Message; first: number; early: Promise<Recording | null> | null; sounds: Promise<Recording | null>[] } | null = null;
 let order: Promise<unknown> = Promise.resolve(); // what is said goes out in its order
 let began = Infinity, begins = 0; // when this conversation began, by the number of Agenity
+/** What is missing now, since when, and how often it was tried. away is when the person has left the app to put it right. */
+let missing: { what: Lack; since: number; tries: number; away: number } | null = null;
+let tries: ReturnType<typeof setTimeout> | undefined, lasts: ReturnType<typeof setTimeout> | undefined;
 let elsewhere = false; // it has ended here, because it goes on at another device
 
 /** The phone asks whether the app may use the microphone. For Android the app is away meanwhile. */
@@ -79,11 +91,11 @@ export async function talkWith(agent: string, live: boolean, goesOn = false) {
   askService();
   if (anew) tells();
   known = null;
-  change({ ...NONE, agent, live, does: 'listens' });
-  ends = [look(agent), onSaid(news), subscribe(givesWay), onConnect((to) => { next = to; clearTimeout(goes); goes = setTimeout(goOn, LAST_WORDS); })];
+  change({ ...NONE, agent, live, does: 'begins' });
+  ends = [look(agent), onSaid(news), subscribe(givesWay), onConnect((to) => { next = to; clearTimeout(goes); goes = setTimeout(goOn, LAST_WORDS); }), net.heard((online) => { if (online && missing && passes(missing.what)) hear(); })];
   asks = true;
   const may = await phoneEar.allowed().finally(() => { asks = false; });
-  if (!may) { if (mine === run) change({ does: 'rests', trouble: 'The app may not use the microphone. Allow it in the settings of the phone.' }); return; }
+  if (!may) { if (mine === run) lacks('forbidden'); return; }
   if (mine === run) hear();
 }
 /** The other devices of the person hear of it, and give way. An older Agenity does not know this, and then nobody does. */
@@ -108,14 +120,26 @@ export function stopTalk(why = '') {
   elsewhere = false;
   for (const end of ends) end();
   ends = []; line = []; next = ''; talks = false;
-  clearTimeout(pause); clearTimeout(quiet); clearTimeout(goes);
+  clearTimeout(pause); clearTimeout(quiet); clearTimeout(goes); enough();
   deaf(); voice?.stop(); voice = null;
   change(NONE);
 }
-/** The app goes away, and nobody listens on in secret. The question of the phone itself is no going away. */
-export function leaveTalk() { if (!asks) stopTalk('You left the app while you spoke.'); }
+/** The app goes away, and nobody listens on in secret. The question of the phone itself is no going away, and who goes to the settings, because something is missing there, comes back. */
+export function leaveTalk() {
+  if (asks) return;
+  if (missing && !passes(missing.what)) { missing.away = Date.now(); hush(); return; }
+  stopTalk('You left the app while you spoke.');
+}
+/** The app is there again. */
+export function backToTalk() {
+  const away = missing?.away;
+  if (!away) return;
+  missing!.away = 0;
+  if (Date.now() - away < BACK) hear();
+}
 export function mute(muted: boolean) {
-  change({ muted, note: '' });
+  change({ muted, note: '', trouble: '' });
+  if (muted) enough();
   if (!muted) return hear();
   if (sentence) change({ heard: '', open: false, note: 'What you had begun to say was not sent. It stands in the chat.' });
   aside('You turned the microphone off while you spoke.');
@@ -126,6 +150,18 @@ export function tap() { if (voice) hush(); else if (now.muted) mute(false); else
 export function backToAgenity() { const above = itself(app().chats); if (above) talkWith(above.name, true, true); }
 
 function hush() { line = []; voice?.stop(); }
+/** The phone does not listen. What passes by itself is tried again, quietly; the rest waits for the person. */
+function lacks(what: Lack) {
+  const again = passes(what);
+  clearTimeout(quiet); clearTimeout(tries); clearTimeout(lasts);
+  missing = { what, since: missing?.since ?? Date.now(), tries: (missing?.tries ?? 0) + 1, away: 0 };
+  if (!voice && (!again || now.does !== 'thinks')) change({ does: again ? 'begins' : 'rests' });
+  const say = () => change({ lack: what }), left = missing.since + LASTS - Date.now();
+  if (!again || what === 'offline' || left <= 0) say(); else { if (now.lack) change({ lack: null }); lasts = setTimeout(say, left); }
+  if (again) tries = setTimeout(hear, TRIES[Math.min(missing.tries, TRIES.length) - 1]);
+}
+/** Nothing is missing any more, or nobody wants to know. */
+function enough() { missing = null; clearTimeout(tries); clearTimeout(lasts); if (now.lack) change({ lack: null }); }
 function deaf() { ear?.stop(); ear = null; change({ level: 0 }); }
 /** The person has said all of a sentence. */
 function said() {
@@ -147,25 +183,34 @@ function aside(why: string) { if (sentence) unsaid(sentence.to, sentence.bubble,
 
 function hear() {
   if (elsewhere) { talkWith(now.agent, now.live); return; }
-  if (!now.agent || ear || now.muted || (voice && !phoneEar.whileSpeaking)) return;
+  if (!now.agent || ear || now.muted || missing?.away || (voice && !phoneEar.whileSpeaking)) return;
   const mine = run;
   let before = '', words = '', whole = false, empty = 0;
   let early: Promise<Recording | null> | null = null; // an iPhone ends after six quiet seconds, also when somebody just begins to speak
   let loudest = 0, loud = 0, news = 0; // when somebody was loud, and when a word was new
-  if (!voice) change({ does: now.does === 'thinks' ? 'thinks' : 'listens', trouble: '' });
+  clearTimeout(tries);
+  if (!voice && now.does !== 'thinks') change({ does: missing || now.does === 'begins' ? 'begins' : 'listens' });
+  change({ trouble: '' });
   const rest = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (mine === run && !voice) { deaf(); change({ does: 'rests' }); } }, QUIET); };
   const all = () => `${before} ${words}`.replace(/\s+/g, ' ').trim();
   const waits = () => {
     clearTimeout(pause);
     pause = setTimeout(() => { if (mine === run) { said(); hear(); } }, Math.min(news + STILL, Math.max(loud, news - KNOWN) + THOUGHT) - Date.now());
   };
+  let works: ReturnType<typeof setTimeout> | undefined;
   const begin = () => {
     const at = Date.now();
     const one = ear = phoneEar.listen({
       language: liked.get().language,
       records: records(),
+      onBegin() {
+        if (mine !== run) return;
+        const good = () => { if (mine !== run || ear !== one) return; enough(); if (now.does === 'begins') change({ does: 'listens' }); };
+        if (missing) works = setTimeout(good, WORKS); else good();
+      },
       onWords(w, final) {
         if (mine !== run) return;
+        if (missing) enough();
         if (voice) { if (w.length < 3) return; hush(); }
         const was = plain(all());
         if (whole && !same(words, w)) before = all(); // an iPhone begins its words anew after a short pause
@@ -182,14 +227,14 @@ function hear() {
         if (level > loudest - FAINT) { loud = Date.now(); if (sentence) waits(); }
       },
       onEnd() { // some phones end after each sentence, or when it is quiet
-        ear = null;
+        ear = null; clearTimeout(works);
         if (sentence) sentence.sounds.push(one.finish()); else early = one.finish();
         if (mine !== run || now.muted) return;
         before = all(); words = ''; whole = false;
         if (Date.now() - at < 700 && ++empty > 5) { change({ does: 'rests' }); return; }
         begin();
       },
-      onTrouble(why) { if (mine === run) { said(); deaf(); change({ does: 'rests', trouble: why }); } },
+      onLack(what) { clearTimeout(works); if (mine === run) { said(); deaf(); lacks(what); } },
     });
   };
   rest(); begin();
@@ -214,7 +259,7 @@ function news(name: string, all: Message[]) {
   if (!known) { known = new Set(all.map((m) => m.id)); return; } // what was there before
   const heard = known, fresh = all.filter((m) => !heard.has(m.id));
   for (const m of fresh) heard.add(m.id);
-  line.push(...fresh.filter((m) => !m.by_person && m.kind !== 'shift').flatMap((m) => pieces(m.body).map((text) => ({ text, answer: m.id }))));
+  line.push(...fresh.filter((m) => !m.by_person && !['shift', 'passed', 'theirs'].includes(m.kind || '')).flatMap((m) => pieces(m.body).map((text) => ({ text, answer: m.id }))));
   read();
 }
 async function read() {
@@ -234,7 +279,7 @@ async function read() {
   }
   voice = null;
   if (next) return goOn();
-  change({ does: 'listens', says: '' });
+  change({ does: missing ? 'begins' : 'listens', says: '' });
   hear();
 }
 function goOn() {
@@ -242,4 +287,4 @@ function goOn() {
   talkWith(next, true, true);
 }
 /** What the person calls the one they speak with. */
-export const partner = (t: Talk) => { const c = chatOf(app().chats, t.agent); return c?.lead ? `Tech Lead · ${c.team}` : t.agent; };
+export const partner = (t: Talk) => { const c = chatOf(app().chats, t.agent); return c?.lead ? `${w.head.lead} · ${c.team}` : t.agent; };

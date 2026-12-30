@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -204,7 +205,13 @@ func (s *Server) afterwards(id string) {
 		s.People.Disown(people.Phone, phone)
 	}
 	if s.rt != nil {
-		s.rt.PersonLeft(id)
+		for _, one := range s.rt.PersonLeft(id) {
+			if to := s.rt.NameNow(one.Agent); to != "" {
+				if err := s.fromItself(context.Background(), to, one.Text); err != nil {
+					fmt.Fprintf(os.Stderr, "[people] %s does not hear that nobody answers it any more: %v\n", to, err)
+				}
+			}
+		}
 		s.points.forget(s.rt.StateDir(), id)
 	}
 }

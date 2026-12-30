@@ -20,7 +20,7 @@
   import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews, talksSince } from "../../lib/chats.svelte.js";
+  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, ofTheProgram, onNews, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import { readBetween, withoutOwn } from "../../lib/own-words.js";
@@ -114,7 +114,7 @@
   ]);
   $effect(() => { Object.assign(aloud, { says, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
 
-  const forMe = (m) => !m.by_person && m.kind !== "shift"; // that is a line of Agenity
+  const forMe = (m) => !m.by_person && !ofTheProgram(m);
   /** When the last message of a chat came, 0 when it has none, undefined when nobody knows the chat. */
   const lastOf = (agent) => { const chat = chatOf(agent); return chat && (Date.parse(chat.last?.at) || 0); };
 
@@ -350,7 +350,8 @@
   async function loadOnce() {
     const mine = run;
     const r = await fetch(chatAddress(aloud.agent, "messages")).catch(() => null);
-    const all = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    // What Agenity says at once for somebody who is at work is read out as well, see the Conversation.
+    const all = r?.ok ? (await r.json().catch(() => null))?.messages?.flatMap((m) => (m.at_once ? [m, { id: `${m.id} at once`, body: m.at_once.text, at: m.at_once.at }] : [m])) : null;
     if (mine !== run || !all) return;
     const fresh = all.filter((m) => (known ? !known.has(m.id) : since !== null && Date.parse(m.at) > since));
     known ??= new Set();

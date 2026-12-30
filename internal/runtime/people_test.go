@@ -18,6 +18,7 @@ type theyAre map[string]string
 
 func (p theyAre) NameOf(id string) string { return p[id] }
 func (p theyAre) Several() bool           { return len(p) > 1 }
+func (p theyAre) IsHere(id string) bool   { return p[id] != "" }
 
 // WhoseSubscription is the first person's here. Whoever tests the others takes ownersAre.
 func (p theyAre) WhoseSubscription(string) (string, bool) { return "", true }
@@ -32,6 +33,12 @@ type ownersAre struct {
 
 func (p *ownersAre) leaves(id string)    { p.isOut(id, true) }
 func (p *ownersAre) comesBack(id string) { p.isOut(id, false) }
+
+func (p *ownersAre) IsHere(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.out[id]
+}
 
 func (p *ownersAre) isOut(id string, out bool) {
 	p.mu.Lock()

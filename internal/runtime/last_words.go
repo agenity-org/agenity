@@ -26,6 +26,8 @@ type wish struct {
 	Serves bool      `json:"serves,omitempty"` // the step of now is for them
 	Open   bool      `json:"open,omitempty"`   // that step, or one that it started and that still works, is for them
 	Told   time.Time `json:"told,omitzero"`    // it has told them something then
+	Of     string    `json:"of,omitempty"`     // the message of them that it has read last, see AnswersTo
+	With   string    `json:"with,omitempty"`   // who wrote that one, "" for the first person
 }
 
 // mostWords is how long such an answer can be.
@@ -102,7 +104,7 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 	}
 	w, name := d.wish, d.spec.Name
 	tells := words != "" && (w.Owes || w.Serves && d.worked.After(w.Told) && d.asked.IsZero() && !r.toldLocked(d, words))
-	r.wishLocked(d, wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told})
+	r.wishLocked(d, wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told, Of: w.Of})
 	r.mu.Unlock()
 	if tells {
 		r.HumanInbox(name, words)

@@ -30,6 +30,7 @@ import (
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -204,8 +205,10 @@ type SessionInfo struct {
 	Continues *Continues `json:"continues,omitempty"`
 	Chosen    bool       `json:"chosen,omitempty"`
 
-	container string // the name it was started with; a rename does not reach its container
-	goesOn    bool   // as in SpawnSpec
+	container string  // the name it was started with; a rename does not reach its container
+	goesOn    bool    // as in SpawnSpec
+	run       *farRun // of an agent elsewhere
+	lost      *lost   // its container ended, see elsewhere.go
 }
 
 // Scorecard is shepherd's latest 5-axis assessment of a session.
@@ -399,9 +402,9 @@ type Runtime struct {
 
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
-	loaded     time.Time  // when this Agenity read its agents
-	lastEnd    string     // what is known of the end of the one before, for the person
-	saidAlive  time.Time  // when it said last that it runs, and how
+	loaded     time.Time // when this Agenity read its agents
+	lastEnd    string    // what is known of the end of the one before, for the person
+	saidAlive  time.Time // when it said last that it runs, and how
 	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
@@ -436,6 +439,7 @@ type Runtime struct {
 	humanInbox []HumanInboxEntry
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
+	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	covers     Covers                     // see HoldMethod
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
@@ -781,7 +785,9 @@ type HumanInboxEntry struct {
 	Read bool      `json:"read"`
 	Team string    `json:"team,omitempty"` // of the agent that wrote it, at that time
 	By   string    `json:"-"`              // the lasting ID of that agent, "" when no agent wrote it
-	Kept bool      `json:"-"`              // it stands in the database, see OnAnswer
+	// Person is for whom it is, when it is for one person alone. Everybody reads the others of a project.
+	Person string `json:"-"`
+	Kept   bool   `json:"-"` // it stands in the database, see OnAnswer
 }
 
 // New constructs an empty Runtime rooted at stateDir.
@@ -918,6 +924,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		otherStartTime:      8 * time.Second,
 
 		desired: make(map[string]*desired),
+		forYou:  foryou.In(stateDir),
 		wake:    make(chan struct{}, 1),
 
 		itselfWakes: make(chan struct{}, 1),
@@ -1812,6 +1819,14 @@ func (r *Runtime) markExited(id string) {
 	// work, and nobody else has its conversation.
 	// Agenity itself always comes back: it is in no list where a person could start it.
 	again := d != nil && !r.stopping && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
+	if info.lost == nil {
+		info.lost = r.killedLocked(info, code)
+	}
+	left := info.lost
+	if left != nil && d != nil {
+		again = left.back && !r.stopping
+		left.cutsOffLocked(d)
+	}
 	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
@@ -1833,12 +1848,18 @@ func (r *Runtime) markExited(id string) {
 	})
 	// Inbox: only for failed exits (clean exits = routine, lives in events
 	// only per v0.6-F refinement)
-	if code != 0 {
+	switch {
+	case left != nil:
+		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q ended with its container. %s", name, left.why))
+	case code != 0:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
 	}
 
 	if d != nil && !d.spec.itself {
 		why := r.howItEnded(was, sess, lived)
+		if left != nil {
+			why = left.why
+		}
 		r.mu.Lock()
 		if r.desired[d.id] == d && !d.stopped && r.info[id] == info {
 			d.endedLocked(why, was.CreatedAt)
@@ -1876,7 +1897,11 @@ func (r *Runtime) markExited(id string) {
 					d.conversation, d.start = "", "" // the next try begins a new one, whatever this one noted
 					said = "claude-code cannot go on with its conversation; the next start begins a new one"
 				}
-				r.notStartedLocked(d, fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code), said)
+				how := fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code)
+				if left != nil {
+					how, said = errors.New(left.why), ""
+				}
+				r.notStartedLocked(d, how, said)
 			} else if stays && r.desired[d.id] == d && !r.stopping {
 				d.stopped, d.state, d.lastError, d.output = true, stateStopped, endedByItself, "" // as StopAndKeep leaves it
 			}
@@ -1984,33 +2009,59 @@ func (r *Runtime) setRoleLocked(name, team string, role Role) {
 	}
 }
 
-// HumanInbox appends a human-inbox entry. What Agenity itself says there goes to the first person.
-func (r *Runtime) HumanInbox(from, body string) { r.tellsPerson(from, "", body) }
+// HumanInbox tells the person something that has no kind (docs/adr/0031): the last words of a turn, what
+// Agenity says, and what a model sends that has forgotten to name one. It stands in the chat and calls nobody.
+// What Agenity itself says there goes to the first person.
+func (r *Runtime) HumanInbox(from, body string) {
+	r.inbox(told{id: newMessage(time.Now()), from: from, body: body, heard: body})
+}
 
-// itselfTells is something that Agenity itself says to one person. Nobody else gets it.
-func (r *Runtime) itselfTells(person, body string) { r.tellsPerson(Itself, person, body) }
+// ItselfTells is something that Agenity itself says to one person. Nobody else gets it.
+func (r *Runtime) ItselfTells(person, body string) {
+	r.inbox(told{id: newMessage(time.Now()), from: Itself, person: person, body: body, heard: body})
+}
 
-// ItselfTells is the same for the rest of the program.
-func (r *Runtime) ItselfTells(person, body string) { r.itselfTells(person, body) }
+func (r *Runtime) itselfTells(person, body string) { r.ItselfTells(person, body) }
 
-func (r *Runtime) tellsPerson(from, person, body string) {
+// told is a message to a person.
+type told struct {
+	id, from string
+	person   string // for whom, when it is for one person alone: what Agenity itself says, and the kinds of foryou.OfOne
+	kind     foryou.Kind
+	body     string
+	heard    string // the same for Agenity itself, which tells them of it
+}
+
+func (r *Runtime) inbox(m told) {
+	from, kind, body := m.from, m.kind, m.body
+	if kind != "" {
+		body = "[" + string(kind) + "] " + body
+	}
 	r.mu.Lock()
 	now := time.Now()
-	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
-	if d := r.desired[is.id]; d != nil {
+	owed, of := false, ""
+	if d := r.desired[is.id]; d != nil && kind != foryou.Progress { // that is not for the person
+		if owed = d.wish.Owes; owed || kind == foryou.Answer {
+			of = d.wish.Of
+		}
 		if !strings.HasPrefix(body, "[shift] ") && !strings.HasPrefix(body, "[passed] ") { // Agenity itself says that in its name
 			w := d.wish
 			w.Owes, w.Told = false, now
 			r.wishLocked(d, w)
+		} else {
+			of = ""
 		}
 		if isQuestion(body) {
 			d.asked = now
 		}
 	}
-	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
+	if of != "" {
+		r.forYou.Belongs(m.id, of)
+	}
+	e := HumanInboxEntry{ID: m.id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id, Person: m.person}
 	if from == Itself { // also when a model that is paid by use answers, and no program of it has ever run
-		e.By, e.Team = itselfID, ItselfTeam(person)
+		e.By, e.Team = itselfID, ItselfTeam(m.person)
 	}
 	if keep := r.keepAnswer; keep != nil && e.By != "" {
 		r.mu.Unlock() // it asks the runtime, and writes to the database
@@ -2024,9 +2075,16 @@ func (r *Runtime) tellsPerson(from, person, body string) {
 	r.cond.Broadcast()
 	told := r.told
 	var through []Heard
-	if d := r.desired[is.id]; d != nil {
+	if d := r.desired[is.id]; d != nil && passesKind(kind, owed) {
 		for _, one := range d.through {
-			through = append(through, Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body, At: r.PersonsClock(one), Person: one})
+			if foryou.OfOne(kind) && one != m.person {
+				continue
+			}
+			h := Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: m.heard, At: r.PersonsClock(one), Person: one}
+			if kind == foryou.Question { // what Agenity says about it is not a second one
+				h.Of = m.id
+			}
+			through = append(through, h)
 		}
 	}
 	r.mu.Unlock()
@@ -3187,7 +3245,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 	if err == nil {
 		err = r.settleFolder(&spec)
 	}
-	if err == nil {
+	if err == nil && spec.Where == "" { // elsewhere its place says what it signs in with, see signInThere
 		err = r.chooseAccount(&spec)
 	}
 	if err != nil {
@@ -3864,7 +3922,7 @@ func opencodeMeshPrompt(name string) string {
 Available chepherd tools:
 - agenity_agenity_get_task(taskID): fetch an inbound task envelope
 - agenity_agenity_send_to_session(name, body): reply to or message a peer
-- agenity_agenity_alert_human(kind, urgency, body): escalate to the operator
+- agenity_agenity_alert_human(kind, body, why): tell the operator something; kind "question" only for what nobody else can answer
 - agenity_agenity_list: list peers
 
 KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
@@ -4465,6 +4523,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 				r.humanInbox[i].Team = newName
 			}
 		}
+		r.forYou.Renamed(name, newName)
 		for _, info := range r.info {
 			if info.Team == name {
 				info.Team = newName

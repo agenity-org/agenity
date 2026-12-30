@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,8 +25,8 @@ import (
 
 // runElsewhere makes the places of the register that this Agenity has a way to. What comes back
 // is where their containers call home, and the room for those that come over the hub, nil when
-// there are none.
-func runElsewhere(rt *runtime.Runtime, stateDir string) (*line.Host, *hubRoom, error) {
+// there are none. listen is where Agenity hears those that call without a hub.
+func runElsewhere(rt *runtime.Runtime, stateDir, listen string) (*line.Host, *hubRoom, error) {
 	key, err := lineKey(filepath.Join(stateDir, "line.key"))
 	if err != nil {
 		return nil, nil, err
@@ -45,6 +47,9 @@ func runElsewhere(rt *runtime.Runtime, stateDir string) (*line.Host, *hubRoom, e
 		case "kubernetes":
 			far.Door = os.Getenv("CHEPHERD_LINE_URL")
 			far.Brought = far.Door != ""
+			if far.Deaf = hearsNobody(far.Door, listen); far.Deaf != "" {
+				fmt.Fprintf(os.Stderr, "warning: no agent can start in the place %s: %s\n", p.ID, far.Deaf)
+			}
 			if far.Brought {
 				far.SignIns, far.Apart = signInsThere(os.Getenv("CHEPHERD_PODS_SIGN_INS"))
 			}
@@ -111,3 +116,19 @@ func lineKey(file string) (ed25519.PrivateKey, error) {
 // signInsThere reads what the chart says about the sign-ins of Claude in the cluster: account when
 // each account has a disk of its own, anything else for the volume that Agenity has too.
 func signInsThere(says string) (are, apart bool) { return says != "", says == "account" }
+
+// hearsNobody says why a container that calls at door would find nobody, "" when it finds Agenity:
+// the port behind it (--mcp-listen) can be open to this computer only. With wss something before
+// Agenity ends the encryption, and that can be on this computer.
+func hearsNobody(door, listen string) string {
+	itself := func(host string) bool {
+		ip := net.ParseIP(host)
+		return host == "localhost" || ip != nil && ip.IsLoopback()
+	}
+	at, err := url.Parse(door)
+	host, port, bad := net.SplitHostPort(listen)
+	if err != nil || bad != nil || at.Scheme != "ws" || itself(at.Hostname()) || !itself(host) {
+		return ""
+	}
+	return fmt.Sprintf("Agenity listens only to its own computer (%s), so an agent there would find nobody at %s. Whoever runs it sets --mcp-listen=0.0.0.0:%s, or CHEPHERD_MCP_LISTEN.", listen, at.Host, port)
+}

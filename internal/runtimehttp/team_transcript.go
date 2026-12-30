@@ -48,6 +48,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/google/uuid"
@@ -488,6 +489,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		if m.AuthorID != "" {
 			row := answerRow(m.ID, names[m.AuthorID], m.Body, m.CreatedAt)
 			row.Team, row.TeamGitHubURL = team, teamURL
+			s.withoutWords(ctx, &row, m.Person)
 			rows = append(rows, row)
 			continue
 		}
@@ -503,6 +505,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			Team:          team,
 			TeamGitHubURL: teamURL,
 		}
+		s.withoutWords(ctx, &row, m.Person)
 		tasks.state(&row, m)
 		// #662 — operator-authored row with no explicit @-mentions was
 		// auto-routed to the team lead at POST time. Mirror that in the
@@ -544,6 +547,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			}
 			row := answerRow(e.ID, e.From, e.Body, e.At)
 			row.Team, row.TeamGitHubURL = team, teamURL
+			s.withoutWords(ctx, &row, e.Person)
 			rows = append(rows, row)
 		}
 	}
@@ -553,6 +557,34 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		return rows[i].CreatedAt.After(rows[j].CreatedAt)
 	})
 	return rows
+}
+
+// theirs is the kind of a line about something that was for somebody else alone. Its words are not there.
+const theirs = "theirs"
+
+// withoutWords leaves out of the room of a project what is for one person, when somebody else reads it: a question of an
+// agent, a decision that they can take back and what there is to look at (foryou.OfOne), and what they have answered to
+// it. The line says for whom it was, so that everybody sees why a project waits.
+func (s *Server) withoutWords(ctx context.Context, row *transcriptRow, person string) {
+	kind, _ := foryou.KindOf(strings.TrimPrefix(row.Kind, "alert:"))
+	answer := row.Kind == "message" && itsAnswer.MatchString(row.Body)
+	if !answer && !(strings.HasPrefix(row.Kind, "alert:") && foryou.OfOne(kind)) {
+		return
+	}
+	name := s.notMeThen(ctx, person, row.CreatedAt)
+	switch {
+	case name == "":
+		return
+	case answer:
+		row.Body = "An answer to a question. Only " + name + " and the agent read it."
+	case kind == foryou.Question:
+		row.Body = "A question to " + name + ". Nobody else reads it."
+	case kind == foryou.Decision:
+		row.Body = "A decision for " + name + ". Nobody else reads it."
+	default:
+		row.Body = "Something for " + name + " to look at. Nobody else sees it."
+	}
+	row.Kind = theirs
 }
 
 // onlyMine is all that who asks and Agenity itself have said to each other: of what stands in the Talk of this person what is

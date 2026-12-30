@@ -3,12 +3,16 @@
 // reads from them.
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
-/** What is sent with a message: the words, and how many minutes this clock is ahead of UTC. */
-export const asMessage = (body) => JSON.stringify({ body, zone: -new Date().getTimezoneOffset() });
+/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, and the IDs of the questions that it answers. */
+export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset() });
 
-let all = $state.raw(null), git = $state(''), talks = $state(0);
+let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */
 export const chats = () => all;
+/** How many questions wait for the person. It is the one red number: on the page, the phone and the icon. */
+export const forYou = () => asks4;
+/** How much there is to look at. */
+export const toLookAt = () => looks;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
@@ -16,6 +20,9 @@ export const gitHere = () => git;
 
 /** When the person began the last conversation aloud, on whatever device: a number that the daemon gives. */
 export const talksSince = () => talks;
+
+/** A line of the program itself in a chat: who works on, what Agenity has passed on, and what was for somebody else. */
+export const ofTheProgram = (m) => ["shift", "passed", "theirs"].includes(m.kind);
 
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
@@ -33,7 +40,7 @@ export const page = { showsChat: (_name) => {}, showsWork: (_work) => {} };
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
 /** The person has signed out: the next one in this browser can be somebody else. */
-export const forgetChats = () => { all = null; git = ''; talks = 0; };
+export const forgetChats = () => { all = null; git = ''; talks = 0; asks4 = 0; looks = 0; };
 
 const heard = new Set(), hasty = new Set();
 /** Calls it whenever something may be new. Returns what ends that. soon: before the list is read. */
@@ -59,7 +66,7 @@ export async function loadChats() {
       last = Date.now();
       const r = await fetch(API).catch(() => null);
       const got = r?.ok ? await r.json().catch(() => null) : null;
-      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; }
+      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; asks4 = got.for_you || 0; looks = got.to_look_at || 0; }
       for (const call of heard) call();
     } while (again);
   } finally { asks = false; }

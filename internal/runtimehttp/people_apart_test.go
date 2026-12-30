@@ -243,6 +243,7 @@ func (quiet) Event(string, string) {}
 func TestNobodyGetsWhatWasThereBeforeByBeingFirst(t *testing.T) {
 	h := &twoPeople{aboveAll: newAboveAll(t)}
 	h.can.Store(true)
+	eventually(t, "Agenity is there", h.rt.HasItself)
 	h.writesTo(runtime.Itself, "my secret plan")
 	h.hears("[the person] my secret plan")
 	h.ends("I keep it.")

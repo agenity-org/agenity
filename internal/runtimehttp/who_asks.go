@@ -139,8 +139,8 @@ var whoMay = map[string]access{
 	"/api/v1/canon/history":               aPerson,
 	"/api/v1/canon/rollback":              aPerson,
 	"/api/v1/peers":                       aPerson,
-	"/api/v1/peers/register":              aPerson,
-	"/api/v1/peers/":                      aPerson,
+	"/api/v1/peers/register":              theFirst, // whoever is registered under a name gets what is written to it
+	"/api/v1/peers/":                      theFirst,
 	"/api/v1/tasks":                       aPerson,
 	"/api/v1/tasks/":                      aPerson,
 	"/api/v1/discovery/":                  aPerson,
@@ -151,6 +151,18 @@ var whoMay = map[string]access{
 	"GET /api/v1/phones":                  aPerson,
 	"POST /api/v1/phones":                 aPerson,
 	"DELETE /api/v1/phones/{id}":          aPerson,
+
+	// What they give and take is that of whoever asks, see for_you.go.
+	"GET /api/v1/home":                    aPerson,
+	"POST /api/v1/home/visit":             aPerson,
+	"GET /api/v1/for-you":                 aPerson,
+	"POST /api/v1/for-you/{id}/answer":    aPerson,
+	"POST /api/v1/for-you/{id}/take-back": aPerson,
+	"POST /api/v1/for-you/{id}/keep":      aPerson,
+	"GET /api/v1/for-you/{id}/files/{n}":  aPerson,
+	"GET /api/v1/kept":                    aPerson,
+	"GET /api/v1/kept/{id}/files/{n}":     aPerson,
+	"DELETE /api/v1/kept/{id}":            aPerson,
 
 	"GET /api/v1/projects":                       aPerson,
 	"POST /api/v1/projects":                      aPerson,

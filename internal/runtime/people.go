@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -15,6 +16,7 @@ import (
 type People interface {
 	NameOf(id string) string // how the others see somebody
 	Several() bool
+	IsHere(id string) bool // false for somebody who was taken out
 	// WhoseSubscription is who has connected a subscription or stored a key. here is false when they were taken out.
 	WhoseSubscription(id string) (person string, here bool)
 }
@@ -39,6 +41,24 @@ func (r *Runtime) NameOfPerson(id string) string {
 		return ""
 	}
 	return p.NameOf(id)
+}
+
+// nameOfGone is how somebody was called who was taken out, also when only one person is left.
+func (r *Runtime) nameOfGone(id string) string {
+	r.itself.mu.Lock()
+	p := r.itself.people
+	r.itself.mu.Unlock()
+	if p == nil {
+		return "Somebody"
+	}
+	return cmp.Or(p.NameOf(id), "Somebody")
+}
+
+func (r *Runtime) isHere(id string) bool {
+	r.itself.mu.Lock()
+	p := r.itself.people
+	r.itself.mu.Unlock()
+	return id == "" || p != nil && id != NoPerson && p.IsHere(id)
 }
 
 func (r *Runtime) several() bool {
@@ -229,13 +249,21 @@ func (r *Runtime) personLeavesItself(person string) {
 	delete(t.clocks, person)
 }
 
-// PersonLeft is for somebody who was taken out. What they have said to the agents stays.
-func (r *Runtime) PersonLeft(person string) {
+// Unanswered is an agent that waits for somebody who was taken out, and what it has to hear: else it waits for good.
+type Unanswered struct{ Agent, Text string }
+
+// PersonLeft is for somebody who was taken out. What they have said to the agents stays, but no yes of theirs holds that
+// a lead has not noted yet.
+func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 	if person == "" || person == NoPerson {
-		return
+		return nil
 	}
 	r.personLeavesItself(person)
 	defer r.wakeShifts() // nothing runs on their subscriptions any more, see leavesNotTheirs
+	name := r.nameOfGone(person)
+	for _, q := range r.askedNoMore(person) {
+		waits = append(waits, Unanswered{q.By, fmt.Sprintf("%s, whom you asked “%s”, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, q.Text)})
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
@@ -243,7 +271,19 @@ func (r *Runtime) PersonLeft(person string) {
 			d.through = without(d.through, person)
 			_ = r.saveLocked(d)
 		}
+		if d.plan == nil || !slices.Contains(d.plan.Voices, person) {
+			continue
+		}
+		p := *d.plan
+		if p.Voices = without(p.Voices, person); len(p.Voices) == 0 {
+			p.Heard = time.Time{}
+			if p.State == PlanWaits || p.partly() {
+				waits = append(waits, Unanswered{d.id, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Tell them with agenity.send_to_session what waits for their yes.", name)})
+			}
+		}
+		_ = r.planLocked(d, &p)
 	}
+	return waits
 }
 
 // IsFirstNow is for somebody who was known here before the installation named them as the first person: what they have ordered
@@ -287,8 +327,11 @@ func (r *Runtime) IsFirstNow(was string) {
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
 		through := slices.Contains(d.through, was)
-		if d.spec.For != was && d.spec.with != was && !through {
+		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through {
 			continue
+		}
+		if d.wish.With == was {
+			d.wish.With = ""
 		}
 		if d.spec.For == was {
 			d.spec.For = ""
@@ -368,7 +411,7 @@ func (r *Runtime) whoAnswers(p *Plan, named string) (string, error) {
 	var names []string
 	for _, id := range p.Voices {
 		name := r.NameOfPerson(id)
-		if name == "" { // the others were taken out: only one is left who can have said it
+		if name == "" && slices.Contains(p.Voices, "") { // the others were taken out: only one is left who can have said it
 			return "", nil
 		}
 		if strings.EqualFold(strings.TrimSpace(named), name) {

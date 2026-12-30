@@ -276,7 +276,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
 	}
-	far, room, err := runElsewhere(rt, stateDir)
+	mcpListen := cmp.Or(runFlagMCPListen, os.Getenv("CHEPHERD_MCP_LISTEN"), mcpserver.DefaultListenAddr)
+	far, room, err := runElsewhere(rt, stateDir, mcpListen)
 	if err != nil {
 		return fmt.Errorf("the way to agents on other computers: %w", err)
 	}
@@ -420,13 +421,6 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// agents) dials this endpoint and proxies JSON-RPC over the WS. One
 	// server per runtime. Works on local Podman, multi-cluster K8s, and
 	// the OpenOvan OpenOva instance without any code change. Closes #124.
-	mcpListen := runFlagMCPListen
-	if mcpListen == "" {
-		mcpListen = os.Getenv("CHEPHERD_MCP_LISTEN")
-	}
-	if mcpListen == "" {
-		mcpListen = mcpserver.DefaultListenAddr
-	}
 	// #614 — wire A2ADeliverer into MCP server so agenity.send_to_session
 	// routes messages into the target session's PTY. The Wave D5 (#471)
 	// comment that "retired" this was wrong: agents call send_to_session
@@ -494,8 +488,6 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "shepherd Run: %v\n", err)
 		}
 	}()
-	go rt.FollowClaudeAccounts(shepCtx)
-	go rt.FollowShifts(shepCtx)
 	go rt.FollowUse(shepCtx)
 	go scribe.Follow(shepCtx, rt.TicketRepos)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
@@ -559,6 +551,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 		if missing := rs.NobodyFirst(); missing != "" {
 			fmt.Fprintln(os.Stderr, "warning: "+missing)
+		}
+		if loadErr == nil { // else all agents would look as if they were gone
+			go rs.KeepsForYou(shepCtx)
 		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
@@ -720,6 +715,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
+	// They look into the vault, which is there only now.
+	go rt.FollowClaudeAccounts(shepCtx)
+	go rt.FollowShifts(shepCtx)
 
 	if err := comeStraight(shepCtx, runFlagDirectListen, front); err != nil {
 		return err
@@ -1020,7 +1018,7 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 			if live == nil || live != sess {
 				return
 			}
-			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
+			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human with kind=progress.")
 		}(name)
 	})
 

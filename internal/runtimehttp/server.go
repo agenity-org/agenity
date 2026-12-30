@@ -258,7 +258,9 @@ type Server struct {
 	readMu      sync.Mutex             // for readOf
 	readOf      map[string]*readMarks  // of the others
 	points      points                 // see points.go
+	began       time.Time              // it has heard nothing that was said before, see cutOff
 	steps       func() map[string]bool // for a test: who is in the middle of a step
+	keeping     sync.Mutex             // one thing after the other is kept, see look.go
 }
 
 // New constructs a Server bound to the runtime.
@@ -266,6 +268,7 @@ func New(rt *runtime.Runtime) *Server {
 	disc := discovery.NewService() // #174
 	s := &Server{
 		rt:          rt,
+		began:       time.Now(),
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
@@ -337,6 +340,8 @@ func (s *Server) routes() *routes {
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
+	s.forYouRoutes(mux)
+	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
@@ -1800,11 +1805,13 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"inbox": s.inboxOf(r.Context())})
 }
 
-// inboxOf is without what Agenity itself has told somebody else.
+// inboxOf is without what Agenity itself or an agent has told somebody else alone.
 func (s *Server) inboxOf(ctx context.Context) []runtime.HumanInboxEntry {
 	return slices.DeleteFunc(s.rt.Inbox(), func(e runtime.HumanInboxEntry) bool {
 		person, private := runtime.ItselfTalkOf(e.Team)
-		return private && !s.isMine(ctx, person, e.At)
+		row := answerRow(e.ID, e.From, e.Body, e.At)
+		s.withoutWords(ctx, &row, e.Person)
+		return row.Kind == theirs || private && !s.isMine(ctx, person, e.At)
 	})
 }
 
@@ -3325,9 +3332,9 @@ func (s *Server) taskByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
 		return
 	}
-	// What a person has said to Agenity itself nobody else reads.
+	// What a person has said to Agenity itself, or answered to a question, nobody else reads.
 	var saved a2a.SavedMessage
-	if json.Unmarshal(t.InputBlob, &saved) == nil && saved.ContextID == runtime.Itself && runtime.IsPerson(saved.From) && !s.isMine(r.Context(), saved.Person, t.CreatedAt) {
+	if json.Unmarshal(t.InputBlob, &saved) == nil && runtime.IsPerson(saved.From) && (saved.ContextID == runtime.Itself || isAnAnswer(saved.Message)) && !s.isMine(r.Context(), saved.Person, t.CreatedAt) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
 		return
 	}

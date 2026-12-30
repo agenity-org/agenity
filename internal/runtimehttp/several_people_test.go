@@ -32,7 +32,7 @@ func theTwo(t *testing.T, how string) *twoPeople {
 	t.Helper()
 	h := &twoPeople{aboveAll: newAboveAll(t)}
 	if how == "company" {
-		_, comes := atACompany(t, h.person, "")
+		_, comes := atACompany(t, h.person, "ada")
 		h.ada, h.grace = func() string { return comes("ada") }, func() string { return comes("grace") }
 		answer(t, h.person, h.ada(), "GET", "/api/v1/people", "", 200, nil) // she is the first who comes
 	} else {
@@ -98,7 +98,7 @@ func TestEachPersonSpeaksWithAgenityAlone(t *testing.T) {
 			h.can.Store(true)
 			h.asked("ann", "shop", "tech-lead")
 			const hers, theirs = "bluebird", "redfox"
-			h.write(filepath.Join(h.home, ".claude/projects/-state-workspaces-agenity-itself/one.jsonl"), `{"type":"user","cwd":"/x","message":{"content":"`+hers+` `+theirs+`"}}`)
+			h.write(filepath.Join(h.household.home, ".claude/projects/-state-workspaces-agenity-itself/one.jsonl"), `{"type":"user","cwd":"/x","message":{"content":"`+hers+` `+theirs+`"}}`)
 
 			h.writes(h.ada(), runtime.Itself, "what is new, "+hers+"?")
 			h.hears("[the person] what is new, " + hers + "?")

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
@@ -139,7 +140,7 @@ func TestTheListOfTheChats(t *testing.T) {
 	// The page opens links to the built-in Git server itself, so it has to know its address, and nothing else of it.
 	writeFile(t, filepath.Join(h.state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
 	var whole map[string]any
-	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 3 { // and when the last conversation aloud began
+	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 5 { // and when the last conversation aloud began, and how much waits for the person
 		t.Errorf("the address of the built-in Git server: %v", whole)
 	}
 	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
@@ -351,7 +352,8 @@ func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
 	if err := h.person.Phones.Rings(h.person.Phones.List()[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
-	h.rt.HumanInbox("ann", "[question] Shall I go on?")
+	h.rt.HumanInbox("ann", "What has no kind calls nobody.")
+	h.rt.AsksPerson("ann", foryou.Item{Text: "Shall I go on?"})
 	for late := time.After(20 * time.Second); ; {
 		select {
 		case one := <-b.heard:
