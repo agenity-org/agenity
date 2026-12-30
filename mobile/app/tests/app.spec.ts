@@ -199,6 +199,20 @@ test('a conversation: who said what, and an answer comes in by itself', async ({
   await expect(messages.filter({ hasText: 'Show it at once, please.' })).toHaveCount(1);
 });
 
+test('an answer that comes into an open conversation is read, also when the list of chats comes after it', async ({ app, agenity }) => {
+  const page = await app(), ada = agenity.state.chats.find((c) => c.name === 'ada');
+  await page.getByTestId('chat-row').nth(1).click();
+  await expect.poll(() => ada.unread).toBe(0);
+  await page.route('**/api/v1/chats', async (route) => { const list = await route.fetch(); await new Promise((go) => setTimeout(go, 400)); await route.fulfill({ response: list }); });
+  agenity.answers('ada', 'It is shown at once now.');
+  await expect(page.getByTestId('message').filter({ hasText: 'It is shown at once now.' })).toBeVisible();
+  await expect.poll(() => ada.unread, { message: 'Agenity knows that it is read' }).toBe(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goto(agenity.at);
+  await expect(page.getByTestId('chat-row').nth(1)).toContainText('It is shown at once now.');
+  await expect(page.getByTestId('chat-row').nth(1)).not.toHaveAccessibleName(/new\./);
+});
+
 test('a question is answered with one tap', async ({ app, agenity }) => {
   const page = await app('/chat/ada');
   await page.getByRole('button', { name: 'Yes', exact: true }).click();

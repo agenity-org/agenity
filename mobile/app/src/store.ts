@@ -189,12 +189,15 @@ export function look(name: string) {
   loadChat(name);
   return () => { const n = (looked.get(name) ?? 1) - 1; if (n > 0) looked.set(name, n); else looked.delete(name); };
 }
+const told = new Map<string, string>(); // until when Agenity knows them as read
 let front = true;
 function read(name: string) {
-  const last = now.said[name]?.findLast((m) => !m.by_person)?.at;
-  if (!front || !looked.has(name) || !last || !chatOf(now.chats, name)?.unread) return;
-  change({ chats: now.chats!.map((c) => (c.name === name ? { ...c, unread: 0 } : c)) });
-  ask('POST', at(name, 'read'), { at: last }).catch(() => {});
+  const last = now.said[name]?.findLast((m) => !m.by_person)?.at, unread = chatOf(now.chats, name)?.unread;
+  // The list alone does not say it: it may come after the message, and still count nothing.
+  if (!front || !looked.has(name) || !last || (!unread && told.get(name) === last)) return;
+  told.set(name, last);
+  if (unread) change({ chats: now.chats!.map((c) => (c.name === name ? { ...c, unread: 0 } : c)) });
+  ask('POST', at(name, 'read'), { at: last }).catch(() => told.delete(name));
 }
 
 let n = 0;

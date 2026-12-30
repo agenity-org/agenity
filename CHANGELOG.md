@@ -7,6 +7,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Repaired
 
 - **An iPhone takes a newer package of the app over an older one of the same version.** Each package has a number of its own now, the time of its build. Until now two packages of one version had the same number, and the iPhone saw nothing new.
+- **An answer that you read in an open chat of the phone app is no longer counted as new.** When the answer reached the phone before the list of chats did, the app did not tell Agenity that you had seen it, and at its next start the chat had a "1" again.
 
 ## [0.35.2] — 2026-12-30
 
