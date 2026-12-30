@@ -441,6 +441,7 @@ type Runtime struct {
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	covers     Covers                     // see HoldMethod
+	unproven   func(repo string) []int    // see KeepProofs
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond

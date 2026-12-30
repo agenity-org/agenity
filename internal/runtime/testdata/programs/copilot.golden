@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.copilot/copilot-instructions.md (2712 bytes, a81757d7b252a7c5473e16c9874)
+text state/agents/a1/home/.copilot/copilot-instructions.md (2798 bytes, f70e624762ab3bec1a1ed83e921)
 file state/agents/a1/home/.copilot/mcp-config.json
 {
   "mcpServers": {
@@ -58,7 +58,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GITHUB_TOKEN=value-of-github-pat
-text state/agents/a1/home/.copilot/copilot-instructions.md (2712 bytes, a81757d7b252a7c5473e16c9874)
+text state/agents/a1/home/.copilot/copilot-instructions.md (2798 bytes, f70e624762ab3bec1a1ed83e921)
 file state/agents/a1/home/.copilot/mcp-config.json
 {
   "mcpServers": {
@@ -115,7 +115,7 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.copilot/copilot-instructions.md (2706 bytes, df0db2572fcfcafa140f1fcf697)
+text home/.copilot/copilot-instructions.md (2792 bytes, ec1afe125b1c71575f3d28c7f6e)
 file home/.copilot/mcp-config.json
 {
   "mcpServers": {
@@ -173,7 +173,7 @@ env GITHUB_TOKEN=value-of-github-pat
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.copilot/copilot-instructions.md (2706 bytes, df0db2572fcfcafa140f1fcf697)
+text home/.copilot/copilot-instructions.md (2792 bytes, ec1afe125b1c71575f3d28c7f6e)
 file home/.copilot/mcp-config.json
 {
   "mcpServers": {

@@ -13,6 +13,8 @@ import { flash } from '../../lib/says.svelte.js';
 import { size } from '../../lib/size.svelte.js';
 import { stepOfAddress } from '../../lib/setup.js';
 import { want } from '../../lib/work.svelte.js';
+import { isPast } from '../../lib/moment.svelte.js';
+import { openTicket } from '../../lib/ticket.svelte.js';
 import * as T from './layoutWs.js';
 
 const API = '/api/v1';
@@ -424,6 +426,10 @@ export function makeDesks() {
   };
   // A link in a message leads to a file or a ticket of a repository that an agent works in.
   page.showsWork = (work) => {
+    if (work.ticket && !isPast()) { // its sheet lies over where the person is
+      const project = live.sessions.find((s) => s.name === work.agent)?.team || 'default';
+      return openTicket({ project, number: work.ticket, agent: project === 'default' ? work.agent : '' });
+    }
     const pane = work.ticket ? 'kanban' : 'changes';
     if (!workspaces.some((w) => T.hasPane(w, pane))) workspaces = [...workspaces, T.seedWorkspaces().find((w) => T.hasPane(w, pane))]; // the person has deleted it
     const view = workspaces.filter((w) => T.hasPane(w, pane)).sort((a, b) => T.countLeaves(a.layout) - T.countLeaves(b.layout))[0];
@@ -432,6 +438,15 @@ export function makeDesks() {
     want(work);
     selectWorkspace(view.id);
     if (size.tight) phonePane(T.leaves(view.layout).find((l) => l.widget === pane).id);
+  };
+  // What the team room says about a ticket.
+  page.showsRoom = async (project, ticket) => {
+    const view = workspaces.find((w) => T.hasPane(w, 'transcript'));
+    if (!view) return;
+    selectWorkspace(view.id);
+    await tick();
+    window.dispatchEvent(new CustomEvent('agenity-talk-team', { detail: project }));
+    window.dispatchEvent(new CustomEvent('chepherd-transcript-filter', { detail: ticket }));
   };
   function selectWorkspaceByIndex(i) { if (i >= 0 && i < workspaces.length) activeId = workspaces[i].id; }
   function cycleWorkspace(delta) {

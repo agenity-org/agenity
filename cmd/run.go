@@ -750,6 +750,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
+	rt.KeepProofs(scribe.Unproven)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if rounds != nil {
 		go rounds.Run(shepCtx)

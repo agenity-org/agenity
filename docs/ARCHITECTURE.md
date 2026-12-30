@@ -545,7 +545,14 @@ An agent of a program that takes any source of models (`any_source` in its regis
 ### Tickets
 
 The Board and the tools `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` show the same issues. `internal/board` has one interface
-and an adapter for each kind of server; labels (`status/uat` and so on) say in which column an issue is, and a closed one stands under Done.
+and an adapter for each kind of server. In which column a ticket stands is counted from the log, in one place (`ledger.Ticket.Place`): Wishes,
+Ready, In work, Waits for proof, Proven, Set aside. The labels at the server (`status/uat` and so on) and closing it there say what somebody did,
+and nobody proves a ticket by them.
+- Whoever built a ticket cannot prove it: `agenity.prove` takes the word of another agent or of the person, with what they saw
+  ([adr/0035](adr/0035-proven-poker-and-sprints.md)).
+- `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
+  with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
+  (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
