@@ -158,3 +158,19 @@ func TestTheFirstProcessOfAContainer(t *testing.T) {
 		t.Errorf("it ends with %v after a SIGTERM", err)
 	}
 }
+
+// The last line of a container that has ended is all that its place knows of the reason. So it is
+// that reason alone.
+func TestTheLastLineOfAContainerSaysWhy(t *testing.T) {
+	h, _, _, p := containerProcess(t)
+	h.Drop("ada")
+	said := p.Stderr.(*bytes.Buffer)
+	err := p.Wait()
+	if p.ProcessState.ExitCode() != 1 {
+		t.Errorf("it ended with %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(said.String()), "\n")
+	if last := lines[len(lines)-1]; last != "Agenity does not let this computer in: Agenity does not expect this computer (any more)" {
+		t.Errorf("its last line is %q", last)
+	}
+}

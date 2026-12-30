@@ -226,6 +226,12 @@ to a place (`internal/places/`), and its container runs the image of `Dockerfile
 4. When Agenity ends, the agent goes on, and the next Agenity finds it. When its computer goes away, whoever started it is told, and the next
    agent of that name goes on from the branch.
 
+A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
+last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
+all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. When a container runs for two
+minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
+(`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
+
 Claude Code and OpenCode run there. The others need a key of the person beside them. The page shows the place of such an agent and what it
 waits for. A conversation does not move between computers, so *Handoff* refuses there.
 

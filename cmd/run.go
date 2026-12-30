@@ -262,7 +262,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
 	}
-	far, room, err := runElsewhere(rt, stateDir)
+	mcpListen := cmp.Or(runFlagMCPListen, os.Getenv("CHEPHERD_MCP_LISTEN"), mcpserver.DefaultListenAddr)
+	far, room, err := runElsewhere(rt, stateDir, mcpListen)
 	if err != nil {
 		return fmt.Errorf("the way to agents on other computers: %w", err)
 	}
@@ -398,13 +399,6 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// agents) dials this endpoint and proxies JSON-RPC over the WS. One
 	// server per runtime. Works on local Podman, multi-cluster K8s, and
 	// the OpenOvan OpenOva instance without any code change. Closes #124.
-	mcpListen := runFlagMCPListen
-	if mcpListen == "" {
-		mcpListen = os.Getenv("CHEPHERD_MCP_LISTEN")
-	}
-	if mcpListen == "" {
-		mcpListen = mcpserver.DefaultListenAddr
-	}
 	// #614 — wire A2ADeliverer into MCP server so agenity.send_to_session
 	// routes messages into the target session's PTY. The Wave D5 (#471)
 	// comment that "retired" this was wrong: agents call send_to_session

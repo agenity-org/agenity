@@ -44,6 +44,7 @@ type computers struct {
 	fresh bool                 // each order gets an empty computer; without it, the one of before
 	says  error                // to an order
 	none  bool                 // it takes orders, and no container ever comes
+	lost  string               // the containers call home there, where nobody is
 	full  atomic.Bool          // it takes no order now
 	waits chan struct{}        // until then no computer has room
 	keeps string               // what it answers to an order
@@ -102,7 +103,12 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 		}
 		if !c.none {
 			g := &line.Guest{Door: door, At: strings.TrimPrefix(farAddress, "http://")}
-			if err := g.Run(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, line.ErrRefused) {
+			if c.lost != "" {
+				g.Door.To, g.Arrive = c.lost, 200*time.Millisecond
+			}
+			if err := g.Run(ctx); c.lost != "" && ctx.Err() == nil {
+				c.set(places.Status{ID: s.ID, Name: s.Name, State: places.Ended, Reason: err.Error(), Runs: 1})
+			} else if err != nil && ctx.Err() == nil && !errors.Is(err, line.ErrRefused) {
 				c.t.Errorf("the container %s ended: %v", o.Name, err)
 			}
 		}
@@ -162,8 +168,15 @@ func (c *computers) List(context.Context) (all []places.Status, _ error) {
 	return all, nil
 }
 
-func (c *computers) Log(context.Context, string) (string, error) { return "the last line\n", nil }
-func (c *computers) Cost(places.Order) float64                   { return c.usd }
+func (c *computers) Log(_ context.Context, id string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lost != "" {
+		return "a line\n" + c.now[id].Reason + "\n", nil // as Kubernetes has it from the same log
+	}
+	return "the last line\n", nil
+}
+func (c *computers) Cost(places.Order) float64 { return c.usd }
 
 func (c *computers) Offers(_ context.Context, o places.Order) error {
 	if c.says == nil && !places.Standard.Covers(o.Level) {
@@ -311,7 +324,7 @@ func (a *afar) daemon() *Runtime {
 		"kubernetes": {Place: a.there, Door: a.door, Brought: true},
 		"iogrid":     {Place: a.there, Door: a.door, Image: "example.org/agents:1", Stranger: true},
 	})
-	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond}
+	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond, time.Minute}
 	go h.ServeHome(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		a.calls <- req
 		_, _ = w.Write([]byte("the tools"))
