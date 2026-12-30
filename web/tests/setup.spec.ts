@@ -421,6 +421,7 @@ test('an update never sees the setup', async ({ page }) => {
   await open(page);
   await expect(lead(page)).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
+  await expect.poll(() => api.chosen.finished, 'Agenity itself may run').toBe(true);
 });
 
 test('an installation with agents and no Git account is asked for one with the next work', async ({ page }) => {

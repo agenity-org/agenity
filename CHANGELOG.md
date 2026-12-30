@@ -11,6 +11,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Repaired
 
 - When the team of an agent on ChatGPT changed, its new briefing went into the folder `.codex` where Agenity was started, and not to the agent. Started in your home, Agenity wrote over your own `~/.codex/AGENTS.md`. The agent gets it now, and nothing of yours is touched. Only 0.34.0 and 0.35.0 had that.
+- **Agenity itself answers again after "Hand over now".** That button also moved Agenity itself to the other subscription as if it were an agent of a project. After the next start the chat said "Agenity cannot answer now: the name "Agenity" is taken", and the sound wave was gone. Agenity begins anew on the other subscription now, and an installation that has the fault is well again after its first start with this version.
+- **Agenity itself also runs in an installation that nobody led through the steps of the setup**, because an update or the settings brought all of it. So far it began there only with the first other agent, and was gone after a restart once the last one was deleted.
 
 ## [0.35.0] — 2026-12-30
 

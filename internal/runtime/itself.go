@@ -31,6 +31,9 @@ const Itself = "Agenity"
 // itselfID is the same at every start, so that it stays one agent for what is kept about it.
 var itselfID = uuid.NewSHA1(uuid.NameSpaceDNS, []byte("itself.agenity")).String()
 
+// itselfFolder is the name of the empty folder that it runs in.
+const itselfFolder = "agenity-itself"
+
 // isItself says whether nobody else can have this name. It may differ in its letters' size only
 // from what a person would take for Agenity.
 func isItself(name string) bool { return strings.EqualFold(name, Itself) }
@@ -111,8 +114,10 @@ func (r *Runtime) keepItself() {
 	r.mu.Lock()
 	d, stopping := r.desired[itselfID], r.stopping
 	var state comingBack
+	leaves := false
 	if d != nil {
 		state = d.state
+		leaves = r.itselfOff != "" && r.itselfOff == d.spec.ClaudeAccount
 	}
 	r.mu.Unlock()
 	if stopping {
@@ -135,7 +140,7 @@ func (r *Runtime) keepItself() {
 		fmt.Fprintf(os.Stderr, "[agenity-itself] no answer came within %s, so it begins anew\n", mostTurn)
 		lost, t.now = t.now, nil
 	}
-	anew := lost != nil || idle && t.typed > mostTalk
+	anew := lost != nil || idle && (leaves || t.typed > mostTalk)
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
@@ -158,7 +163,7 @@ func (r *Runtime) startItself() {
 		t.says("The Claude Code of this computer is older than 2.1.118. Update it.")
 		return
 	}
-	folder := filepath.Join(r.stateDir, "workspaces", "agenity-itself")
+	folder := filepath.Join(r.stateDir, "workspaces", itselfFolder)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.says(err.Error())
 		return
@@ -171,7 +176,17 @@ func (r *Runtime) startItself() {
 		t.says(err.Error())
 		return
 	}
+	r.mu.Lock()
+	r.itselfOff = ""
+	r.mu.Unlock()
 	t.says("")
+}
+
+// leftOfItself says whether an agent is one that took the place of Agenity itself: until 0.35.0 it
+// handed over like an agent of a project, and the next one was saved as such. At the next start it
+// had the name, and Agenity itself could not run.
+func leftOfItself(d *desired) bool {
+	return d.id != itselfID && d.spec.Name == Itself && d.spec.Team == Itself && filepath.Base(d.spec.Cwd) == itselfFolder
 }
 
 // says notes why it does not run, and writes it into the log once.
@@ -191,9 +206,14 @@ func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 	r.mu.Lock()
 	on := d.spec.ClaudeAccount
 	r.mu.Unlock()
-	is := roomOf(all, on)
-	return is.closed && slices.ContainsFunc(all, func(s room) bool {
-		return s.id != on && s.maker == is.maker && s.works && !s.closed && s.use == ForAll
+	return roomOf(all, on).closed && itselfCanLeave(all, on)
+}
+
+// itselfCanLeave says whether Agenity itself can run on another subscription than this one.
+func itselfCanLeave(all []room, on string) bool {
+	maker := roomOf(all, on).maker
+	return slices.ContainsFunc(all, func(s room) bool {
+		return s.id != on && s.maker == maker && s.works && !s.closed && s.use == ForAll
 	})
 }
 
@@ -290,7 +310,8 @@ func (r *Runtime) ItselfWorks() bool {
 }
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
-// setup. Until then the page asks for what is missing, and Agenity has nobody to speak with.
+// setup. Until then the page asks for what is missing, and Agenity has nobody to speak with. Where
+// Agenity itself has run once it is in use for good, also when a person deletes the last agent.
 func (r *Runtime) inUse() bool {
 	r.mu.Lock()
 	others := len(r.desired)
@@ -298,7 +319,11 @@ func (r *Runtime) inUse() bool {
 		others--
 	}
 	r.mu.Unlock()
-	return others > 0 || r.Setup().Finished
+	if others > 0 || r.Setup().Finished {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(r.stateDir, "workspaces", itselfFolder))
+	return err == nil
 }
 
 // toItself is the end of the way of a message to Agenity itself. It is stored as one that has

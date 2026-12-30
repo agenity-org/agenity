@@ -640,6 +640,10 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	}
 	near := r.accountAboveLocked(spec, claudeSigns)
 	itsOwn, nearsOwn := r.shifts.Use[want] == ForItself, r.shifts.Use[near] == ForItself // it is known of one that is gone too
+	leaves := ""
+	if spec.itself {
+		leaves = r.itselfOff
+	}
 	r.mu.Unlock()
 	if !byPerson && itsOwn {
 		return errItsOwnIsGone
@@ -658,7 +662,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		switch {
 		case s.id == near && free(s):
 			return 0
-		case free(s):
+		case free(s) && (leaves == "" || s.id != leaves):
 			return 1
 		case s.use != ForItself:
 			return 2

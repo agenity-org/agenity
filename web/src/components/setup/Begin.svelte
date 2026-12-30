@@ -2,7 +2,7 @@
   Begin: new work. The page of the lead stands here when a lead can begin. Before that it is the
   setup, which asks for what is missing. When it is finished and Agenity itself can run, the
   page goes on in the chat with it (Dashboardws, nobody). An installation that has all of it, by an update or
-  from its own settings, goes to the lead at once.
+  from its own settings, is finished at the first look: nobody has to go through the steps for Agenity itself to run.
 
   Props: those of LeadStart; `asks` says that the setup is open, and stays so until the person has finished it
 -->
@@ -21,6 +21,7 @@
     try {
       const now = await ask('/setup');
       asks = asks || !now.done || (!now.finished && !!stepOfAddress());
+      if (!asks && !now.finished) await ask('/setup', 'PUT', { finished: true }).then(loadChats).catch(() => {});
       setup = now;
       silent = false;
     } catch {
