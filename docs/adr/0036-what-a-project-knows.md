@@ -1,0 +1,83 @@
+# 0036: What a project knows, found with its source
+
+- Status: accepted, 31 December 2026. It builds on [0032](0032-one-log-and-the-rules-of-counting.md), [0026](0026-agenity-holds-the-method.md) and
+  [0010](0010-a-shift-hands-over-by-ticket-and-note.md)
+- Patterns: the truth stays where it is made and the index is a read model that can be thrown away (CQRS); an inverted index per set of readers, so
+  that what somebody may not see cannot shape what they see (non-interference); ranking by words (BM25 with two fields), joined with relations;
+  a pure function for reading and one for ranking; one door for persons and agents; AP for the index (it can be behind, and says how far), CP for rights
+
+## The problem
+
+Why something was made the way it is stands in a decision, in a ticket, in the message of a commit. An agent that comes new does not know that it is there. It
+guesses, or it asks the person, who has said it already. When the model changes, the next one asks again. And a person has no place where they can ask at all.
+
+## The decision
+
+**1. The truth stays where it is.** Texts and commits lie in the repository, tickets at the Git server. `internal/memory` reads them and keeps an index in
+the database that is there. The index can be deleted, and is made again from the sources. What only a person can say (this is wrong, this is right) will be
+kept apart from it, by the words that it is about, and never by the number of a row.
+
+**2. One address for everything.** `kind:name@version#place`. Without a version it means the thing as it is now; relations point to that. With one it is that
+text for ever, and opens also when it has changed since.
+
+| Source | Address |
+|---|---|
+| A file, and lines in it | `file:docs/adr/0032-one-log.md@a7b7d26b#L24-L40` |
+| A commit | `commit:a7b7d26b9c01` |
+| A ticket, one of its comments | `ticket:57`, `ticket:57#comment-20261230T141502` (its time: a Git server gives the newest without a number) |
+| A pull request | `change:752` |
+| Later: a message, a page or a clause of a document | `message:…`, `document:c-2027-04@v1#page_12`, `document:c-2027-04@v1#art_6__para_2` |
+
+**3. Three tables: sources, passages, relations.** They are the same in SQLite and PostgreSQL, and the same code asks both; only the index of the words is
+each one's own (FTS5, GIN). No graph database and no other store: a relation, its text and its rights are written in one transaction. That was measured before
+it was decided, with up to 53 million relations.
+
+- A **relation** is a sentence that somebody wrote. It has a kind, the words, the place where they stand, and what it points to, by address. What it points to
+  need not be there: then it is a gap, and closes by itself when the source arrives.
+- Only what a text says becomes a relation here, found by rules: a link, a path, the number of a ticket, "builds on", "Superseded by". No model takes part.
+  "Of 0015 it replaces that ..." does not make 0015 a replaced decision. Only a line that says so for the whole of it does.
+
+**4. Rights stand on every row.** Each source has a set of readers: everybody who may read the project, or named persons. Its passages and relations have the
+same. The set is a part of the index of the words, and the statistics by which the search ranks are counted for each set. So a question looks only at what the one
+who asks may see, and the answer is the same, letter by letter, whether hidden texts exist or not. Filtering at the end would leave
+short answers, and hidden texts would show in the order of the others. A way over relations is checked at each step.
+
+An agent asks for the project that it works in. The daemon takes that from who the agent is, never from what it sends.
+
+**5. Asked in words, answered with passages.** Nothing is summed up here. The search takes the words of the question without those that every question has, in
+the forms of their language (English, Turkish and Arabic have their own rules, all others only capital letters and accents), and also the pieces
+of names in code. A number of a ticket, a path or the number of a decision goes straight there. Then come the relations: what several hits point to moves
+up, and a decision that was replaced comes with the one that holds now before it.
+
+**6. "I find nothing about this" is an answer.** Each word of the question weighs more the rarer it is here, and most when no text has it. A source is an answer only
+when it has more than half of that weight. When there is none, the answer says which words stand nowhere, and what was not read.
+
+**7. Age.** Every hit says when its text was last changed and at which commit it was read. A text that quotes lines of another file (`fold.go#L10-L24`) is marked
+when these lines are not in that file any more. A replaced decision says by what. An answer names what could not be asked, such as a Git server that is silent.
+
+**8. How it stays new.** The daemon keeps a bare copy of each project's repository that no agent can write to. It asks the Git server every five minutes whether something
+has changed and reads only what has. The tickets come from the reader of the log (0032), which asks for them anyway, so the server is not asked twice.
+
+**9. For agents** three tools: `agenity.search`, `agenity.fetch`, `agenity.related`, with the names and fields that others use for the same. The code graph
+(`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library.
+
+## What we did not take
+
+- **Giving each agent an overview at its start.** It costs every turn, and studies found no gain. An agent asks when it needs something.
+- **The full-text ranking of the two databases.** Each has its own, so the answers would differ, and both count texts that the one who asks may not see.
+- **A model that writes the summary in the index.** A summary is a second truth, and nobody can check it. The page shows the words that stand there.
+- **Conversations in the memory of the project.** What a person says to an agent is theirs. It gets a place of its own, for that person alone, when persons
+  sign in as themselves (0029).
+- **Reading the work trees of the agents.** They can write there what they like, also into the settings of Git, and it is not agreed yet. What counts is the main branch.
+- **A dependency for the forms of words.** Three rules of 20 to 120 lines do it, and both stores get the same words from them.
+
+## What follows
+
+- The copy of a repository needs its size on the disk again, with its history.
+- What an agent has written and not merged is not found. It is in its folder, and in the pull request when there is one.
+- A project without a Git server has no memory yet, and the page says so.
+- Words find words. Who asks in other words, or in another language than the text, can get "nothing" although it is there. That needs meaning, see below.
+
+## Measured
+
+To be written with the numbers of the build host.

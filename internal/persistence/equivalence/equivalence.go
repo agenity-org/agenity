@@ -46,6 +46,7 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("DesiredAgents", func(t *testing.T) { desiredAgents(t, store.DesiredAgents()) })
 	t.Run("Answers", func(t *testing.T) { answers(t, store.Channels()) })
 	t.Run("Ledger", func(t *testing.T) { ledger(t, store.Ledger()) })
+	t.Run("Memory", func(t *testing.T) { memory(t, store.Memory()) })
 }
 
 func sessions(t *testing.T, r persistence.SessionRepository) {
