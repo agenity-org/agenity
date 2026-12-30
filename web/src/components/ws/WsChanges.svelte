@@ -379,8 +379,8 @@
   .part { border: 1px solid var(--calm-border); border-radius: 6px; overflow: hidden; margin-bottom: 0.7rem; background: var(--calm-surface); }
   .from { padding: 0.2rem 0.6rem; font-size: 0.7rem; color: var(--calm-fg-muted); background: var(--calm-surface-2); border-bottom: 1px solid var(--calm-border); }
   .line { display: flex; font-family: ui-monospace, monospace; font-size: 0.76rem; line-height: 1.5; padding: 0 0.5rem 0 0; }
-  .line.plus { background: color-mix(in srgb, var(--calm-ok) 14%, transparent); }
-  .line.minus { background: color-mix(in srgb, var(--calm-danger) 14%, transparent); }
+  .line.plus { background: var(--sea-wash); }
+  .line.minus { background: var(--red-wash); }
   .sign { flex: 0 0 1.5rem; text-align: center; user-select: none; font-weight: 700; color: var(--calm-fg-muted); }
   .plus .sign { color: var(--calm-ok-text); }
   .minus .sign { color: var(--calm-danger-text); }

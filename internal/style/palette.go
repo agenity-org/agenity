@@ -4,8 +4,8 @@ package style
 // Color is a colour as 0xRRGGBB.
 type Color uint32
 
-// The values are those of docs/DESIGN-SYSTEM.md, section 2, which also has the
-// colours of the apps.
+// The values are those of docs/DESIGN-SYSTEM.md, section 2. The page has its own,
+// in web/src/lib/look.js.
 const (
 	Primary       Color = 0xFFFFFF // white: text to read
 	Ambient       Color = 0x5F9EA0 // cadetblue: text of less weight
