@@ -179,10 +179,11 @@ test.describe('with a stand-in for the daemon', () => {
     api.messages.push(
       { id: 'm2', author: 'tara', kind: 'alert:shift', body: 'Goes on as Kimi K3.1 Pro now, with OpenCode, on "Kimi plan".', created_at: at(20) },
       { id: 'm3', author: 'tara', body: 'The cart is there and tested. Next is the payment page.', created_at: at(30) });
-    changes('tara', { id: 'tara-2', continues: undefined });
+    changes('tara', { id: 'tara-2', continues: undefined, model: kimi.model, agent_slug: 'opencode' });
     await expect(talk.getByTestId('shift-line')).toHaveText('Goes on as Kimi K3.1 Pro now, with OpenCode, on "Kimi plan".');
     await expect(talk).toContainText('Next is the payment page.');
     await expect(talk).not.toContainText('Writes its note');
+    await expect(talk, 'its head too').not.toContainText('claude-sonnet-5-6');
     await page.screenshot({ path: info.outputPath('continue-chat.png') });
   });
 
@@ -289,6 +290,10 @@ test.describe('with the real program', () => {
     await page.reload();
     await expect(pane(page, 'tara')).toContainText('I am claude-opus-5-6 on claude-2', soon);
     expect((await chat()).filter((m) => m.startsWith('Goes on as')), 'the person reads it once').toHaveLength(1);
+    await page.getByRole('tab', { name: 'Chat' }).click(); // the only conversation is open
+    const talk = page.getByTestId('conversation');
+    await expect(talk.getByTestId('shift-line')).toHaveText('Goes on as claude-opus-5-6 now, on "Second".', soon);
+    await expect(talk.locator('header')).toContainText('claude-opus-5-6');
   });
 
   test('when the next one does not start, the one before goes on, and the chat says why', async ({ page }) => {

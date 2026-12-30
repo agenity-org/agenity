@@ -77,8 +77,12 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 	case t.Again:
 		text = againBegins + r.cameSince(info.Name, t.Since, "")
 	case t.From == "":
+		first := beginText
+		if t.Told && info.Resumed { // it knows its work, and is not to say its first sentence again
+			first = stillText
+		}
 		if text = r.cameSince(info.Name, t.Since, ""); text != "" || t.Begin {
-			text = beginText + text
+			text = first + text
 		}
 	case info.Resumed:
 		text = stillText

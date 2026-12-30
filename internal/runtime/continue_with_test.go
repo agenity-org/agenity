@@ -392,6 +392,41 @@ func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {
 	}
 }
 
+// The daemon ends right after the change. The agent goes on in its conversation then, and is not told
+// again to say what is done. One without its conversation begins again.
+func TestItsFirstSentenceIsAskedOnce(t *testing.T) {
+	for _, one := range []struct {
+		talked bool
+		begins int
+	}{{true, 1}, {false, 2}} {
+		t.Run(fmt.Sprint("its conversation is there: ", one.talked), func(t *testing.T) {
+			h := newShiftHouse(t)
+			to := onto("claude-code", haiku, "newest")
+			h.continues("helper", to)
+			h.goesOn("helper", to)
+			hears(t, h, "helper", beginText)
+			if _, info := h.r.Get("helper"); one.talked {
+				h.talked(info)
+			}
+			h.r = h.daemon()
+			loop(t, h.r)
+			begun := func() (n int) {
+				for _, line := range h.heard("helper") {
+					n += strings.Count(line, beginText)
+				}
+				return n
+			}
+			if one.talked {
+				hears(t, h, "helper", stillText)
+			}
+			until(t, "it is asked", func() bool { return begun() >= one.begins })
+			if n := begun(); n != one.begins {
+				t.Errorf("it is told to begin %d times, not %d", n, one.begins)
+			}
+		})
+	}
+}
+
 func (h *shiftHouse) told(name string, is bool) {
 	h.r.mu.Lock()
 	defer h.r.mu.Unlock()
