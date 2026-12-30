@@ -19,7 +19,7 @@
   import { onMount, tick } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { chatAddress, chatOf, choose, fullTitle, itself, onNews } from "../../lib/chats.svelte.js";
+  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { listenerSays } from "../../lib/voice.js";
   import Icon from "../Icon.svelte";
@@ -221,7 +221,7 @@
   /** To whom it was said, in which conversation: when that is over, the line shows nothing of it. */
   async function send(said, to = aloud.agent, mine = run) {
     if (mine === run) { words = said; unsent = ""; }
-    const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: said }) }).catch(() => null);
+    const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: asMessage(said) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
     const why = r?.ok ? "" : answer?.error || NO_ANSWER;
     if (mine !== run) return why && misses(to, why, said);

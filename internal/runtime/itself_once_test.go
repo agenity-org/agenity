@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/a2a"
 )
 
 var theModel = Caller{ID: itselfID, Name: Itself}
@@ -239,6 +241,39 @@ func TestThePersonAlwaysReadsThatTheModelIsPaidByUse(t *testing.T) {
 		want = append(want, "It is well.")
 		personReads(t, r, want...)
 	}
+}
+
+// The model that is paid by use gets the time with each message too, and what it repeats of that
+// reaches nobody.
+func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
+	p, r, asked, _ := refusesSoon(t)
+	r.itself.mu.Lock()
+	r.itself.hooks.Instead = func(_ context.Context, heard string) (string, error) {
+		asked <- heard
+		return strings.Replace(heard, "What time is it?", "It is noon.", 1), nil
+	}
+	r.itself.mu.Unlock()
+	write(t, filepath.Join(p.bin, Itself+".ends"), "no memory\n")
+	first, _ := r.Get(Itself)
+	_ = first.Close()
+	until(t, "it does not run", func() bool { return itselfOn(r) == "" })
+	d := NewA2ADeliverer(r)
+	const layout = "Monday 2 January 2006, 15:04 UTC-07:00"
+	for minutes, zone := range map[int]string{0: " UTC+00:00", -210: " UTC-03:30"} {
+		r.PersonIsAt(minutes)
+		msg := a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: Itself, Parts: []a2a.Part{{Kind: "text", Text: "What time is it?"}}}
+		if _, err := d.Deliver(t.Context(), msg); err != nil {
+			t.Fatal(err)
+		}
+		until(t, "the other model is asked", func() bool { r.keepItself(); return len(asked) > 0 })
+		heard := <-asked
+		when, _ := strings.CutSuffix(strings.TrimPrefix(heard, "[the person, "), "] What time is it?")
+		if at, err := time.Parse(layout, when); err != nil || !strings.HasSuffix(when, zone) || at.Format(layout) != when || time.Since(at) > 3*time.Minute {
+			t.Errorf("the other model is asked %q, want the time of now in%s", heard, zone)
+		}
+		until(t, "the person reads the answer", func() bool { r.keepItself(); return !r.ItselfWorks() })
+	}
+	personReads(t, r, "[note] My program does not run: … For now I answer on Quick, which is paid by use.", "It is noon.", "It is noon.")
 }
 
 // Some services repeat in a refusal what they were asked. The person reads all of it, and the log
