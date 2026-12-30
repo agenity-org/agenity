@@ -51,13 +51,43 @@ type Ticket struct {
 	Come                   bool // the log knows that it was made; before that it counts nothing
 	Shut                   bool // it is closed at its Git server
 	Started, Built, Proven bool
-	Parked, Gone           bool // Gone: it was dropped or cut into others
-	Again                  bool // it was handed in or closed before
+	Handed                 bool   // its work was handed in, and nobody gave it back
+	Parked, Gone           bool   // Gone: it was dropped or cut into others
+	Again                  bool   // it was handed in or closed before
+	Back                   int    // how often it came back: from a review, a proof, or opened again
+	Who, Model             string // the agent that has it, or had it last
 	Proof                  string
 	Estimated              bool
 	Tokens                 *Tokens // nil when nobody knows, and never 0 for that
 
 	person bool // who made it
+}
+
+// Where a ticket stands, beside Parked and Proven. It is in no place before it comes and after it is gone.
+const (
+	Ready    = "ready"  // nobody has begun
+	InWork   = "work"   //
+	InReview = "review" // handed in
+	Unproven = "built"  // merged, and nobody has seen it work
+)
+
+// Place is where it stands.
+func (t *Ticket) Place() string {
+	switch {
+	case !t.Come || t.Gone:
+		return ""
+	case t.Parked:
+		return Parked
+	case t.Proven:
+		return Proven
+	case t.Built:
+		return Unproven
+	case t.Handed:
+		return InReview
+	case t.Started:
+		return InWork
+	}
+	return Ready
 }
 
 // Tokens is what was used.
@@ -139,23 +169,45 @@ func (t *Ticket) apply(e *Event) {
 	case TicketDropped, TicketSplit:
 		t.Gone, t.Proven, t.Built, t.Shut = true, false, false, e.Kind == TicketDropped
 	case TicketReopened:
-		t.Gone, t.Proven, t.Built, t.Shut, t.Proof, t.Again = false, false, false, false, "", true
+		if t.Proven {
+			t.Back++
+		}
+		t.Gone, t.Proven, t.Built, t.Handed, t.Shut, t.Proof, t.Again = false, false, false, false, false, "", true
 	case WorkStarted: // what lay aside is taken up
-		t.Started, t.Parked = true, false
+		t.Started, t.Parked, t.Handed = true, false, false
+		t.has(e.By.Agent, e.By.Model)
+	case WorkHandedOver:
+		t.has(d.To, d.ToModel)
 	case WorkSubmitted:
-		t.Started, t.Again = true, true
+		t.Started, t.Handed, t.Again = true, true, true
+		t.has(e.By.Agent, e.By.Model)
+	case ReviewReturned:
+		t.Handed = false
+		t.Back++
 	case WorkBuilt:
 		t.Started, t.Built, t.Again = true, true, true
 	case ProofPassed:
 		t.Started, t.Built, t.Proven, t.Gone, t.Again, t.Proof = true, true, true, false, true, d.How
 		t.Shut, t.Parked = t.Shut || d.How == Closed, false
 	case ProofFailed: // one that was proven comes back when it is opened again
-		t.Built, t.Again = t.Proven, true
+		t.Built, t.Handed, t.Again = t.Proven, false, true
+		t.Back++
 	case TokensUsed:
 		if t.Tokens == nil {
 			t.Tokens = &Tokens{}
 		}
 		t.Tokens = &Tokens{t.Tokens.Calls + d.Calls, t.Tokens.In + d.In, t.Tokens.Cached + d.Cached, t.Tokens.Out + d.Out}
+	}
+}
+
+// has notes which agent the ticket is with, when the log knows it.
+func (t *Ticket) has(agent, model string) {
+	switch {
+	case agent == "":
+	case agent != t.Who:
+		t.Who, t.Model = agent, model
+	default:
+		t.Model = cmp.Or(model, t.Model)
 	}
 }
 

@@ -8,13 +8,19 @@
 -->
 <script>
   import Raci from './Raci.svelte';
+  import Hero from '../state/Hero.svelte';
   import Charts from './Charts.svelte';
   import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
   import { atWork } from '../../lib/lifecycle.js';
-  import { costs, progress } from '../../lib/progress.js';
+  import { costs } from '../../lib/progress.js';
+  import { courseOf, follow } from '../../lib/courses.svelte.js';
+  import { linesAt, momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
+  import { isPast, seen } from '../../lib/moment.svelte.js';
+  import { want } from '../../lib/work.svelte.js';
+  import w from '../../words/state.js';
 
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
 
@@ -55,10 +61,11 @@
     return () => clearInterval(again);
   });
 
-  const p = $derived(data ? progress(data.tickets) : null);
-  const c = $derived(data ? costs(data.agents, p.done) : null);
+  // What is counted comes from the course, for now and for each moment before (docs/adr/0037).
+  $effect(() => follow(team));
+  const course = $derived(courseOf(team)?.course), place = $derived(course ? momentAt(course, seen()) : -1);
+  const c = $derived(data ? costs(data.agents, course ? linesAt(course, course.many - 1).proven : 0) : null);
   const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
-  const works = $derived(data?.tickets.filter((t) => t.column === 'in-progress' && !t.closed_at) || []);
   // The checks after each push: what waits and runs, then the newest of each branch.
   const CHECK = { waits: 'waits', runs: 'runs', green: 'green', red: 'red', broke: 'not checked' };
   const checks = $derived.by(() => {
@@ -70,6 +77,8 @@
   async function log(id) {
     try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
   }
+  const works = $derived(place < 0 ? [] : ticketsAt(course, place).filter((t) => t.place === 'work'));
+  function shows(number) { part = 'board'; want({ agent: first?.name, repo: first?.repo_url, ticket: number }); }
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
   const lead = $derived(sessions.find((s) => s.name === who?.lead));
   const first = $derived(lead || sessions.find((s) => s.team === team && s.repo_url));
@@ -83,6 +92,13 @@
     e.currentTarget.children[n].focus();
   }
 </script>
+
+{#snippet inWork(none)}
+  <ul class="works">
+    {#each works.slice(0, 8) as t (t.number)}<li>{#if t.url}<a href={t.url} target="_blank" rel="noopener noreferrer">#{t.number}</a>{:else}#{t.number}{/if} {t.title} · {w.size(t)} <span>{w.since(t.name, (seen() || Date.now()) - sinceWhen(course, t, place))}</span></li>{:else}{#if none}<li>{none}</li>{/if}{/each}
+    {#if works.length > 8}<li>{w.others(works.length - 8)}</li>{/if}
+  </ul>
+{/snippet}
 
 <div class="project" data-testid="project-page">
   {#if team}
@@ -99,17 +115,20 @@
     <div class="body" class:full={part === 'board' || part === 'room'} id="project-part" role="tabpanel" aria-labelledby={`part-${part}`} tabindex="-1">
       {#if error}<p class="bad" role="alert">{error}</p>{/if}
       {#if part === 'overview'}
-        {#if who}
+        {#key team}<div class="head"><Hero {team} onticket={shows} /></div>{/key}
+        {#if isPast()}
+          <h3>{w.inWorkThen}</h3>
+          {@render inWork(w.nobody)}
+        {:else if who}
           {#if who.goal}<p class="goal">{who.goal}</p>{/if}
           <dl>
-            <div><dt>{p?.unit === 'points' ? `Points done, ${p.ready} of ${p.tickets} tickets` : 'Tickets done'}</dt><dd>{p ? `${p.done} of ${p.all}` : '…'}</dd></div>
             <div><dt>Agents at work</dt><dd>{busy} of {who.who.length - 1}</dd></div>
             <div><dt>Paid so far</dt><dd>{c ? `$${c.paid.toFixed(2)}` : '…'}</dd></div>
           </dl>
           {#if undone}<p class="undone">{undone}</p>{/if}
           {#if works.length}
-            <h3>In work now</h3>
-            <ul class="works">{#each works.slice(0, 8) as t (t.number)}<li>{#if t.url}<a href={t.url} target="_blank" rel="noopener noreferrer">#{t.number}</a>{:else}#{t.number}{/if} {t.title}{t.points ? ` · ${t.points} ${t.points === 1 ? 'point' : 'points'}` : ''}</li>{/each}</ul>
+            <h3>{w.inWorkNow}</h3>
+            {@render inWork('')}
           {/if}
           {#if checks.length || data?.checks?.off}
             <h3>Checks after each push</h3>
@@ -135,7 +154,7 @@
       {:else if part === 'board'}
         {#if first?.repo_url}<WidgetKanban agent={first} {sessions} {team} titled={false} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
       {:else if part === 'charts'}
-        {#if data}<Charts {data} />{:else if !error}<p role="status">Loading…</p>{/if}
+        <Charts {team} agents={data?.agents ?? []} />
       {:else if part === 'room'}
         {#key team}<TeamTranscript {team} known={teams} {sessions} />{/key}
       {:else}
@@ -158,6 +177,7 @@
   .parts button:focus-visible { outline: 2px solid var(--calm-accent); outline-offset: -3px; border-radius: 6px; }
   .body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 1.1rem max(1rem, calc((100% - 64rem) / 2)) 2rem; }
   .body.full { padding: 0; }
+  .head { margin: -1.1rem min(-1rem, calc((100% - 64rem) / -2)) 1.2rem; }
   .goal { margin: 0 0 1rem; font-size: 1.05rem; line-height: 1.5; overflow-wrap: anywhere; }
   .line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
   h3 { margin: 1.4rem 0 0.6rem; font-size: 1rem; }
@@ -175,6 +195,7 @@
   .checks code { overflow-wrap: anywhere; }
   .checks summary { cursor: pointer; padding: 0.3rem 0; }
   .checks pre { max-height: 24rem; overflow: auto; margin: 0.3rem 0; padding: 0.6rem; border: 1px solid var(--calm-border); border-radius: 8px; font-size: 0.8rem; }
+  .works span { color: var(--calm-fg-muted); }
   .hint { color: var(--calm-fg-muted); }
   .pad { padding: 1.5rem; margin: 0; }
   .bad { color: var(--calm-danger-text); }

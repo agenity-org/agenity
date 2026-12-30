@@ -425,8 +425,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
 	}
-	rt.KeepLog(ledger.Open(store.Ledger())) // before anybody works
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
+	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
