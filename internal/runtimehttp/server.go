@@ -3249,10 +3249,10 @@ func (s *Server) webrtcICE(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// tasksList implements GET /api/v1/tasks — returns recent A2A tasks
-// from the TaskRepository for the dashboard's A2A Inbox tab (#225
-// row G2). Returns the most recent 50 tasks. Always an array
-// (possibly empty); never 503 when no TaskStore is wired.
+// tasksList implements GET /api/v1/tasks: the newest 50 messages that agents got, each with who wrote
+// it, to whom, how it begins, and whether the one who got it has written back since. With ?to=<agent>
+// only what others wrote to that agent: this is how a person sees who waits for an answer of it.
+// Always an array, also where nothing keeps them.
 //
 // Refs #225 row G2.
 func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
@@ -3260,33 +3260,49 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.TaskStore == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"tasks": []any{}})
-		return
-	}
-	tasks, err := s.TaskStore.List(r.Context(), persistence.TaskListOpts{Limit: 50})
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
 	type taskView struct {
 		ID        string    `json:"id"`
 		RunnerSID string    `json:"runnerSID"`
 		State     string    `json:"state"`
 		Method    string    `json:"method"`
+		From      string    `json:"from,omitempty"`
+		To        string    `json:"to,omitempty"`
+		Text      string    `json:"text,omitempty"`
+		Answered  bool      `json:"answered"`
 		CreatedAt time.Time `json:"createdAt"`
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
-	out := make([]taskView, 0, len(tasks))
+	const most, read, letters = 50, 200, 280
+	out := []taskView{}
+	if s.TaskStore == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
+		return
+	}
+	tasks, err := s.TaskStore.List(r.Context(), persistence.TaskListOpts{Newest: true, Limit: read})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	to := r.URL.Query().Get("to")
+	wrote := map[[2]string]bool{} // who has written to whom after the one that is looked at
 	for _, task := range tasks {
-		out = append(out, taskView{
-			ID:        task.ID,
-			RunnerSID: task.RunnerSID,
-			State:     task.State,
-			Method:    task.Method,
-			CreatedAt: task.CreatedAt,
-			UpdatedAt: task.UpdatedAt,
-		})
+		one := taskView{ID: task.ID, RunnerSID: task.RunnerSID, State: task.State, Method: task.Method, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt}
+		var msg a2a.Message
+		if json.Unmarshal(task.InputBlob, &msg) == nil {
+			one.From, one.To = msg.From, msg.ContextID
+			one.Text, _ = a2a.ExtractText(msg)
+			if cut := []rune(one.Text); len(cut) > letters {
+				one.Text = string(cut[:letters]) + " …"
+			}
+			one.Answered = wrote[[2]string{one.To, one.From}]
+			wrote[[2]string{one.From, one.To}] = true
+		}
+		if to != "" && (one.To != to || one.From == "" || one.From == to || runtime.IsPerson(one.From)) {
+			continue
+		}
+		if out = append(out, one); len(out) == most {
+			break
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
 }
