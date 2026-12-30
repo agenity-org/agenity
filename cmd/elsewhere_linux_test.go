@@ -31,7 +31,7 @@ const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRS
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) >= 2 && os.Args[1] == delivery.BoxCommand: // a step of a round, see rounds_linux_test.go
-		os.Exit(delivery.ServeBox(os.Args[2:], os.Stdin, os.Stderr))
+		os.Exit(delivery.ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
 		if err := Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, err)

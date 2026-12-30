@@ -48,66 +48,99 @@ func WallsHere() Walls {
 	return Walls{Files: v >= 1, Sockets: thisKind != 0 && errors.Is(filters, unix.EFAULT), Ports: v >= 4, Signals: v >= 6}
 }
 
-// ServeBox is BoxCommand. It returns the exit code.
-func ServeBox(args []string, in io.Reader, says io.Writer) int {
-	run, no := outside, "the box: "
-	if slices.Equal(args, []string{boxInside}) {
-		run, no = inside, "the box, inside: "
+// ServeBox is BoxCommand. It returns the exit code. What it has to say itself goes to says, where
+// the program that it runs cannot write.
+func ServeBox(args []string, in io.Reader, out, says io.Writer) int {
+	var e ending
+	var err error
+	switch strings.Join(args, " ") {
+	case "":
+		e, err = outside(in)
+	case boxInside:
+		says = os.NewFile(tellsAt, "says")
+		err = inside()
+	default: // in a container of its own
+		e.Code, err = inContainer(args[0], args[1:], in, out, says)
 	}
-	code, err := run(in)
 	if err != nil {
-		_, _ = fmt.Fprintln(says, no+err.Error())
-		return errNoBox
+		e = ending{Code: errNoBox, Fault: err.Error()}
 	}
-	return code
+	if e.Limit != "" || e.Fault != "" {
+		_ = json.NewEncoder(says).Encode(e)
+	}
+	return e.Code
 }
 
-func outside(in io.Reader) (int, error) {
+// The files that the second half gets from the first one, besides the usual three.
+const (
+	specAt  = 3
+	tellsAt = 4
+)
+
+// hide keeps the memory, the environment and the open files of this process from all others of the
+// same user: the code that it is about to run is one of them. The kernel asks for this at ptrace,
+// /proc/<pid>/mem, /proc/<pid>/fd and the like. A program that is started has it no more.
+func hide() error { return unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) }
+
+func outside(in io.Reader) (e ending, err error) {
+	if err := hide(); err != nil {
+		return e, err
+	}
 	from := bufio.NewReader(in)
 	text, err := from.ReadBytes('\n')
 	if err != nil {
-		return 0, err
+		return e, err
+	}
+	var spec Spec
+	if err := json.Unmarshal(text, &spec); err != nil {
+		return e, err
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return 0, err
+		return e, err
 	}
 	// Whoever cuts itself loose becomes a child of this process, and not of the first one of the system.
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return 0, err
+		return e, err
 	}
-	// The agents go first: at the processor, at the disk, and when there is not enough memory the
-	// system ends this here and none of them.
+	// The agents go first, at the processor and at the disk.
 	_ = unix.Setpriority(unix.PRIO_PROCESS, 0, 19)
 	const idle, ofProcess = 3 << 13, 1
 	_, _, _ = unix.Syscall(unix.SYS_IOPRIO_SET, ofProcess, 0, idle)
-	_ = os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
 
 	reads, writes, err := os.Pipe()
 	if err != nil {
-		return 0, err
+		return e, err
 	}
 	nothing, err := os.Open(os.DevNull)
 	if err != nil {
-		return 0, err
+		return e, err
 	}
+	killed := oomKills()
 	child, err := syscall.ForkExec(self, []string{self, BoxCommand, boxInside}, &syscall.ProcAttr{
-		Env: []string{}, Files: []uintptr{nothing.Fd(), 1, 2, reads.Fd()}, Sys: &syscall.SysProcAttr{Setsid: true},
+		Env: []string{}, Files: []uintptr{nothing.Fd(), 1, 1, reads.Fd(), 2}, Sys: &syscall.SysProcAttr{Setsid: true},
 	})
 	_ = reads.Close()
 	if err != nil {
-		return 0, err
+		return e, err
 	}
 	var gone atomic.Bool // then its number can belong to another process
+	end := func() {
+		if !gone.Load() {
+			_ = syscall.Kill(child, syscall.SIGKILL)
+		}
+	}
 	go func() {
 		_, _ = writes.Write(text)
 		_ = writes.Close()
 		_, _ = io.Copy(io.Discard, from) // until Agenity ends it, or has ended
-		if !gone.Load() {
-			_ = syscall.Kill(child, syscall.SIGKILL)
-		}
+		end()
 	}()
-	code, over := 0, false
+	var full atomic.Value // the limit of the disk that ended it
+	if spec.Folder != "" {
+		go watchDisk(spec, func(limit string) { full.Store(limit); end() })
+	}
+	over := false
 	for {
 		var is syscall.WaitStatus
 		ended, err := syscall.Wait4(-1, &is, 0, nil)
@@ -115,12 +148,20 @@ func outside(in io.Reader) (int, error) {
 		case errors.Is(err, syscall.EINTR):
 			continue
 		case err != nil: // nobody is left
-			return code, nil
+			if e.Code == 0 { // it got over it
+				return e, nil
+			}
+			if limit, _ := full.Load().(string); limit != "" {
+				e.Limit = limit
+			} else if spec.Folder != "" && oomKills() > killed {
+				e.Limit = limitMemory
+			}
+			return e, nil
 		case ended == child:
 			gone.Store(true)
-			code, over = is.ExitStatus(), true
+			e.Code, over = is.ExitStatus(), true
 			if is.Signaled() {
-				code = 128 + int(is.Signal())
+				e.Code = 128 + int(is.Signal())
 			}
 		}
 		if over { // what it left behind ends too, one generation after the other
@@ -129,6 +170,18 @@ func outside(in io.Reader) (int, error) {
 			}
 		}
 	}
+}
+
+// oomKills is how often the system has ended a program of this container because its memory was used
+// up. A computer that does not say it says 0.
+func oomKills() (n int) {
+	text, _ := os.ReadFile("/sys/fs/cgroup/memory.events")
+	for line := range strings.Lines(string(text)) {
+		if count, is := strings.CutPrefix(line, "oom_kill "); is {
+			n, _ = strconv.Atoi(strings.TrimSpace(count))
+		}
+	}
+	return n
 }
 
 func childrenOf(parent int) (all []int) {
@@ -150,38 +203,42 @@ func childrenOf(parent int) (all []int) {
 
 // inside reads what to run from the pipe that the first half left, takes the rights away and turns
 // into the program.
-func inside(io.Reader) (int, error) {
-	pipe := os.NewFile(3, "spec")
+func inside() error {
+	unix.CloseOnExec(tellsAt) // before anything else: the program does not get it
+	pipe := os.NewFile(specAt, "spec")
 	var spec Spec
 	if err := json.NewDecoder(pipe).Decode(&spec); err != nil {
-		return 0, err
+		return err
 	}
 	_ = pipe.Close()
 	if len(spec.Run) == 0 {
-		return 0, errors.New("nothing to run")
+		return errors.New("nothing to run")
 	}
+	// When there is not enough memory the system ends the program, and neither an agent nor the
+	// first half, which has to say so.
+	_ = os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
 	if err := os.Chdir(spec.Dir); err != nil {
-		return 0, err
+		return err
 	}
 	runtime.LockOSThread() // the rights are those of a thread, and this one becomes the program
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-		return 0, err
+		return err
 	}
 	walls := WallsHere()
 	if spec.Must && !(walls.Files && walls.Sockets) {
-		return 0, ErrNoWalls
+		return ErrNoWalls
 	}
 	if walls.Files {
 		if err := closeFiles(spec); err != nil {
-			return 0, fmt.Errorf("the files could not be closed: %w", err)
+			return fmt.Errorf("the files could not be closed: %w", err)
 		}
 	}
 	if walls.Sockets {
-		if err := closeSockets(); err != nil {
-			return 0, fmt.Errorf("the sockets could not be closed: %w", err)
+		if err := closeSockets(spec.Folder != ""); err != nil {
+			return fmt.Errorf("the sockets could not be closed: %w", err)
 		}
 	}
-	return 0, fmt.Errorf("%s: %w", spec.Run[0], syscall.Exec(spec.Run[0], spec.Run, spec.Env))
+	return fmt.Errorf("%s: %w", spec.Run[0], syscall.Exec(spec.Run[0], spec.Run, spec.Env))
 }
 
 const (
@@ -291,8 +348,10 @@ func allowPorts(set uintptr, but []int) error {
 }
 
 // closeSockets refuses new Unix sockets, the second way to them (io_uring), the keyring of the
-// person, and every call in the form of another processor, whose numbers mean something else.
-func closeSockets() error {
+// person, and every call in the form of another processor, whose numbers mean something else. With
+// own the program may open its own Unix sockets: it is in a container, where no other ones are. Two
+// containers of one person have the keyring in common, so that stays shut.
+func closeSockets(own bool) error {
 	const (
 		load   = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
 		equal  = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
@@ -317,12 +376,16 @@ func closeSockets() error {
 		{Code: equal, K: unix.SYS_REQUEST_KEY, Jt: 1},
 		{Code: equal, K: unix.SYS_KEYCTL, Jf: 1},
 		{Code: give, K: refuse(unix.EPERM)},
-		{Code: equal, K: unix.SYS_SOCKET, Jf: 3},
-		{Code: load, K: first},
-		{Code: equal, K: unix.AF_UNIX, Jf: 1},
-		{Code: give, K: refuse(unix.EACCES)},
-		{Code: give, K: unix.SECCOMP_RET_ALLOW},
 	}
+	if !own {
+		filter = append(filter, []unix.SockFilter{
+			{Code: equal, K: unix.SYS_SOCKET, Jf: 3},
+			{Code: load, K: first},
+			{Code: equal, K: unix.AF_UNIX, Jf: 1},
+			{Code: give, K: refuse(unix.EACCES)},
+		}...)
+	}
+	filter = append(filter, unix.SockFilter{Code: give, K: unix.SECCOMP_RET_ALLOW})
 	program := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
 	if _, _, no := unix.Syscall(unix.SYS_PRCTL, unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program))); no != 0 {
 		return no

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // did is what came out of a round.
@@ -25,9 +28,14 @@ type did struct {
 	state, step, words, first string
 	last                      []string
 	noWalk                    bool
+	limit                     string   // that ended it
+	refused                   []string // hosts that it wanted and does not reach
+	// excused: nobody but the change itself says that it is not to blame. That counts once.
+	excused bool
 }
 
-// place is where a round works. Only cache and tools stay for the next one of the same project.
+// workplace is where a round works. Only cache and tools stay for the next one of the same project,
+// and only of one that runs beside Agenity: a box has those of the main branch (stock.go).
 type workplace struct {
 	mirror string // the commits: a repository of Agenity's own, which the round only reads
 	tree   string // the files, for this round alone
@@ -47,16 +55,17 @@ const (
 )
 
 // runs runs a round to its end. at is told where it is.
-func (r *Rounds) runs(ctx context.Context, job *Round, p project, at func(step string)) did {
+func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, at func(step string)) did {
 	dir := r.folderOf(job.Repo)
-	w := workplace{r.mirrorOf(job.Repo), filepath.Join(dir, "tree"), filepath.Join(dir, "home"), filepath.Join(dir, "tmp"),
+	own := filepath.Join(dir, atWork+job.ID)
+	w := workplace{r.mirrorOf(job.Repo), filepath.Join(own, "tree"), filepath.Join(own, "home"), filepath.Join(own, "tmp"),
 		filepath.Join(dir, "cache"), filepath.Join(dir, "tools"), r.logOf(job)}
 	broke := func(step, words string, err error) did {
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), words, err)
 		return did{state: Broke, step: step, words: words}
 	}
-	sweep(w.tree, w.home, w.tmp)
-	defer sweep(w.tree, w.home, w.tmp)
+	sweep(own)
+	defer sweep(own)
 	for _, d := range []string{w.home, w.tmp, w.cache, w.tools, filepath.Dir(w.log)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return broke(stepMerge, "Agenity cannot make the folder of the round.", err)
@@ -67,6 +76,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, at func(step s
 		return broke(stepMerge, "Agenity cannot write the log of the round.", err)
 	}
 	defer log.Close()
+	_, _ = fmt.Fprintf(log, "%s\n%s\n", where.ran, where.size())
 
 	at(stepMerge)
 	main := p.Main
@@ -98,22 +108,25 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, at func(step s
 	}
 
 	at(stepTools)
-	mise, err := r.Mise.Program(ctx)
-	if err != nil {
-		return broke(stepTools, capital(err.Error())+".", err)
-	}
-	steps := steps{r: r, w: w, mise: mise, log: log, locked: r.has(ctx, w.tree, lockFile)}
 	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
 	defer end()
-	code, said, err := steps.run(tools, stepTools, "install")
-	switch {
-	case err != nil:
-		return broke(stepTools, "The tools of the project could not be installed.", err)
-	case code != 0 && noNetwork.MatchString(said):
-		first, last := firstError(said)
-		return did{state: Broke, step: stepTools, words: "The tools of the project could not be fetched: " + first, first: first, last: last}
-	case code != 0:
-		return red(stepTools, said)
+	b, err := r.open(tools, job, w, where, main, r.stockOf(job.Repo), log)
+	if wait := (waitsFor{}); errors.As(err, &wait) {
+		return did{state: Waits, words: wait.words}
+	} else if err != nil {
+		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", err)
+	}
+	defer b.close()
+	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
+		began := time.Now()
+		_, _ = fmt.Fprintf(log, "== %s ==\n", title)
+		e, said, err := b.run(ctx, step, args...)
+		_, _ = fmt.Fprintf(log, "[%s took %s]\n", step, inWords(time.Since(began)))
+		return e, said, err
+	}
+	e, said, err := run(tools, stepTools, stepTools, "install")
+	if d := r.came(ctx, job, where, b, stepTools, e, said, err); d != nil {
+		return *d
 	}
 
 	whole, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
@@ -124,31 +137,159 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, at func(step s
 			continue
 		}
 		at(step)
-		code, said, err := steps.run(whole, step, "run", step)
-		switch {
-		case errors.Is(err, errLimit):
-			_, last := firstError(said)
-			words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(r.Limit))
-			return did{state: Red, step: step, words: capital(words) + ".", first: words, last: last}
-		case err != nil:
-			return broke(step, "The round could not be run.", err)
-		case code == None && step == stepCheck:
-			return did{state: Red, step: step, words: "This project has no check yet.", first: "check says that there is none yet"}
-		case code == None: // it says so itself, and that is no pass
-		case code != 0 && step == stepSetup && noNetwork.MatchString(said):
-			first, last := firstError(said)
-			return did{state: Broke, step: step, words: "Something could not be fetched: " + first, first: first, last: last}
-		case code != 0:
-			return red(step, said)
-		case step == stepWalk:
+		e, said, err := run(whole, step, step, "run", step)
+		if err == nil && e.Code == None && e.Limit == "" { // it says so itself, and that is no pass
+			if step == stepCheck {
+				return did{state: Red, step: step, words: "This project has no check yet.", first: "check says that there is none yet"}
+			}
+			continue
+		}
+		if d := r.came(ctx, job, where, b, step, e, said, err); d != nil {
+			return *d
+		}
+		if step == stepWalk {
 			d.noWalk = false
 		}
 	}
-	d.words = r.proves(whole, steps, sources, at)
-	if d.words == hollow {
-		d.state, d.step, d.first = Red, stepCheck, strings.TrimSuffix(hollow, ".")
+
+	// Does the check notice anything? Its source files are broken in the copy, which is thrown away
+	// after that, and it runs once more. One that says yes even then checks nothing.
+	at(stepCheck + ", with broken files")
+	broken, err := b.breaks(whole, sources)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "delivery: the files could not be broken: %v\n", err)
+	}
+	if broken == 0 {
+		d.words = "Whether the check notices a fault was not tried: Agenity knows no source file here."
+		return d
+	}
+	e, _, err = run(whole, stepCheck, fmt.Sprintf("check once more, with %d broken source files: it has to say no", broken), "run", stepCheck)
+	switch {
+	case err != nil:
+		d.words = "Whether the check notices a fault was not seen in time."
+	case e.Code == 0:
+		return did{state: Red, step: stepCheck, words: hollow, first: strings.TrimSuffix(hollow, "."), noWalk: d.noWalk}
 	}
 	return d
+}
+
+// atWork is how the folder of a round that runs begins.
+const atWork = "at-"
+
+// open makes the box of a round, with the files of its commit in it, and what lies in the file stock.
+func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main, stock string, log io.Writer) (box, error) {
+	locked := r.has(ctx, w.tree, lockFile)
+	if where.Place != InBox {
+		mise, err := r.Mise.Program(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return beside{r: r, w: w, mise: mise, log: log, locked: locked}, nil
+	}
+	bundle, commit, err := r.bundle(ctx, w, main)
+	if err != nil {
+		return nil, fmt.Errorf("the files of the commit could not be packed: %w", err)
+	}
+	r.mu.Lock()
+	hosts := slices.Clone(r.kept.Settings.Hosts)
+	r.mu.Unlock()
+	c, err := r.boxes.open(ctx, r.Computer, job.ID, where, hosts, log)
+	if err != nil {
+		return nil, err
+	}
+	c.locked = locked
+	if err := c.fill(ctx, bundle, commit, main); err != nil {
+		c.close()
+		return nil, err
+	}
+	if err := c.stocks(ctx, stock); err != nil {
+		c.close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// came says what came out of a round whose step ended like this, nil when it goes on.
+func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step string, e ending, said string, err error) *did {
+	refused, failed, known := b.net()
+	first, last := firstError(said)
+	over := func(state, words, first string) *did {
+		return &did{state: state, step: step, words: capital(words) + ".", first: first, last: last, limit: e.Limit, refused: refused}
+	}
+	// unsure is for what may be the fault of nobody, and may be a trick of the change too.
+	unsure := func(words string) *did {
+		if job.Excused {
+			return over(Red, words+", and that twice", cmp.Or(first, words))
+		}
+		d := over(Broke, words, first)
+		d.excused = true
+		return d
+	}
+	fetches := step == stepTools || step == stepSetup
+	switch {
+	case errors.Is(err, errLimit):
+		e.Limit = limitTime
+		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(r.Limit))
+		if step == stepTools { // it was only fetching
+			return unsure(words)
+		}
+		return over(Red, words, words)
+	case err != nil && ctx.Err() != nil: // a newer push, or Agenity ends
+		return over(Broke, step+" was not run to its end", "")
+	case err != nil && step == stepTools && !errors.Is(err, errBoxGone): // nothing of the change has run yet
+		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
+		return over(Broke, step+" could not be run", "")
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
+		return unsure("the box broke in the middle of " + step)
+	case e.Limit == limitMemory:
+		words := fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB))
+		return over(Red, words, words)
+	case e.Limit == limitDisk:
+		words := fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB))
+		return over(Red, words, words)
+	case e.Limit == limitFull:
+		return unsure("the disk of this computer ran full")
+	case e.Code < 0:
+		words := step + " ended the program that runs it, so nobody knows how it went"
+		return over(Red, words, words)
+	case e.Code == 0:
+		return nil
+	case fetches && len(refused) > 0:
+		words := fmt.Sprintf("%s wanted something from %s, and a box does not reach that", step, inOneLine(refused))
+		return over(Red, words, words)
+	case fetches && (len(failed) > 0 || noNetwork.MatchString(said) && !known && !r.reaches(ctx)):
+		if len(failed) > 0 {
+			return over(Broke, inOneLine(failed)+" could not be reached", first)
+		}
+		return over(Broke, "something could not be fetched: "+first, first)
+	case fetches && noNetwork.MatchString(said):
+		return unsure("something could not be fetched: " + first)
+	}
+	d := red(step, said)
+	d.refused = refused
+	return &d
+}
+
+func inOneLine(names []string) string {
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return strings.Join(names, "")
+}
+
+// lookOutside says whether this computer gets to the hosts from which most is fetched.
+func lookOutside(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, reachTime)
+	defer cancel()
+	for _, host := range []string{"github.com", "registry.npmjs.org"} {
+		c, err := (&gate{}).reach(ctx, net.JoinHostPort(host, "443"), false)
+		if err != nil {
+			return false
+		}
+		_ = c.Close()
+	}
+	return true
 }
 
 func red(step, said string) did {
@@ -161,9 +302,10 @@ func red(step, said string) did {
 var noNetwork = regexp.MustCompile(`(?i)could ?n[o']t resolve|temporary failure in name resolution|no such host|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|` +
 	`network is unreachable|TLS handshake timeout|i/o timeout|dns error|error sending request|failed to connect|connection (?:refused|timed out|reset)|(?:502|503|504) (?:Bad Gateway|Service Unavailable|Gateway Time-?out)`)
 
-// ─── a step in its box ───────────────────────────────────────────
+// ─── a step beside Agenity ───────────────────────────────────────
 
-type steps struct {
+// beside is the box of a round that has no container.
+type beside struct {
 	r      *Rounds
 	w      workplace
 	mise   string
@@ -171,32 +313,25 @@ type steps struct {
 	locked bool
 }
 
-// run runs mise in a box and returns the exit code and what was written. The error says that the
-// box could not be built, or why it was ended.
-func (s steps) run(ctx context.Context, step string, args ...string) (int, string, error) {
-	_, _ = fmt.Fprintf(s.log, "== %s ==\n", step)
+func (s beside) run(ctx context.Context, step string, args ...string) (ending, string, error) {
 	said := &ends{to: s.log}
-	env := boxEnv(s.w.home, s.w.tmp, s.w.cache, append(proxies(os.Environ()),
-		"MISE_DATA_DIR="+s.w.tools, "MISE_CACHE_DIR="+filepath.Join(s.w.cache, "mise"), "MISE_STATE_DIR="+filepath.Join(s.w.home, "mise-state"),
-		"MISE_CONFIG_DIR="+filepath.Join(s.w.home, "mise"), "MISE_TRUSTED_CONFIG_PATHS="+s.w.tree, "MISE_CEILING_PATHS="+filepath.Dir(s.w.tree),
-		"MISE_YES=1", "MISE_HIDE_UPDATE_WARNING=1")...)
-	if s.locked {
-		env = append(env, "MISE_LOCKED=1")
-	}
-	spec := Spec{Run: append([]string{s.mise}, args...), Dir: s.w.tree, Env: env, Must: s.r.Agents.Contained(), Ports: s.r.Ports(),
+	spec := Spec{Run: append([]string{s.mise}, args...), Dir: s.w.tree, Must: s.r.Agents.Contained(), Ports: s.r.Ports(),
+		Env:   boxEnv(s.w.home, s.w.tmp, s.w.cache, append(proxies(os.Environ()), miseEnv(s.w.tree, s.w.home, s.w.cache, s.w.tools, s.locked)...)...),
 		Write: []string{s.w.tree, s.w.home, s.w.tmp, s.w.cache}, Read: []string{s.w.mirror, s.mise}}
 	if step == stepTools { // only there: the checks do not change the tools for the next round
 		spec.Write = append(spec.Write, s.w.tools)
 	} else {
 		spec.Read = append(spec.Read, s.w.tools)
 	}
-	code, err := runBox(ctx, s.r.Self, spec, said)
-	text := said.String()
-	if err == nil && code == errNoBox && strings.Contains(text, "the box") {
-		err = errors.New(strings.TrimSpace(text))
-	}
-	return code, text, err
+	e, err := runBox(ctx, s.r.Self, spec, said)
+	return e, said.String(), err
 }
+
+func (s beside) breaks(_ context.Context, sources []string) (int, error) {
+	return breakAll(s.w.tree, sources)
+}
+func (s beside) net() (refused, failed []string, known bool) { return nil, nil, false }
+func (s beside) close()                                      {}
 
 // ends keeps the beginning and the end of what a program writes, and hands it on. A program that
 // does not stop writing fills no disk.
@@ -238,28 +373,6 @@ func (e *ends) String() string {
 // ─── does the check notice anything? ─────────────────────────────
 
 const hollow = "The check says yes also when all source files are broken, so it checks nothing."
-
-// proves breaks the source files in the copy, which is thrown away after that, and runs the check
-// once more. One that says yes even then checks nothing. The answer is hollow, a sentence for a
-// person where it could not be tried, or "".
-func (r *Rounds) proves(ctx context.Context, s steps, sources []string, at func(string)) string {
-	at(stepCheck + ", with broken files")
-	broken, err := breakAll(s.w.tree, sources)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "delivery: the files could not be broken: %v\n", err)
-	}
-	if broken == 0 {
-		return "Whether the check notices a fault was not tried: Agenity knows no source file here."
-	}
-	code, _, err := s.run(ctx, "check once more, with "+strconv.Itoa(broken)+" broken source files: it has to say no", "run", stepCheck)
-	switch {
-	case err != nil:
-		return "Whether the check notices a fault was not seen in time."
-	case code == 0:
-		return hollow
-	}
-	return ""
-}
 
 const nonsense = ")))( broken by Agenity on purpose: the check has to say no now\n"
 

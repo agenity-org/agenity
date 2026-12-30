@@ -14,12 +14,20 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places/podmantest"
 )
 
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
-		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stderr))
+		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == holdsABox {
+		os.Exit(holdABox())
+	}
+	if len(os.Args) > 1 && os.Args[1] == podmantest.Command {
+		os.Exit(podmantest.Main(os.Args[2:]))
 	}
 	os.Exit(m.Run())
 }
@@ -41,8 +49,8 @@ func boxed(t *testing.T, ctx context.Context, own, script string, more func(*Spe
 	if more != nil {
 		more(&spec)
 	}
-	code, err := runBox(ctx, self(t), spec, &out)
-	return out.String(), code, err
+	e, err := runBox(ctx, self(t), spec, &out)
+	return out.String(), e.Code, err
 }
 
 func TestABoxHidesWhatIsNotItsOwn(t *testing.T) {
