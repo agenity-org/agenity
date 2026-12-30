@@ -23,7 +23,7 @@ import (
 // agents run, and the voice. Nothing here is a second store of them. The setup says what is
 // there and what is missing, and keeps only what a person chose (runtime.Setup).
 
-func (s *Server) setupRoutes(mux *http.ServeMux) {
+func (s *Server) setupRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/setup", s.setup)
 	mux.HandleFunc("PUT /api/v1/setup", s.changeSetup)
 	mux.HandleFunc("POST /api/v1/setup/models", s.addModels)

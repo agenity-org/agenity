@@ -390,7 +390,7 @@ func TestAConversationAloudIsKnownToTheOtherDevices(t *testing.T) {
 	if at := last(); at != 0 {
 		t.Errorf("before the first one: %d", at)
 	}
-	for before, door := int64(0), []http.HandlerFunc{h.person.speechBegins, h.person.ForPhones().ServeHTTP, h.person.speechBegins}; len(door) > 0; door = door[1:] {
+	for before, door := int64(0), []http.HandlerFunc{h.person.speechBegins, h.person.whatAPhoneAsks().ServeHTTP, h.person.speechBegins}; len(door) > 0; door = door[1:] {
 		rec := h.ask(door[0], http.MethodPost, "/api/v1/speech/begin", nil)
 		var got struct{ Since int64 }
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || got.Since <= before || last() != got.Since {

@@ -22,7 +22,7 @@ type projectAsk struct {
 	Sure, Yes                       bool
 }
 
-func (s *Server) projectRoutes(mux *http.ServeMux) {
+func (s *Server) projectRoutes(mux router) {
 	handle := func(route string, do func(r *http.Request, a projectAsk) (any, error)) {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			var a projectAsk

@@ -63,7 +63,7 @@ type chatRow struct {
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
 }
 
-func (s *Server) chatRoutes(mux *http.ServeMux) {
+func (s *Server) chatRoutes(mux router) {
 	if s.rt != nil {
 		s.read.begin(s.rt.StateDir())
 	}

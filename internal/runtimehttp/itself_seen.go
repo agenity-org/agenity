@@ -30,7 +30,7 @@ type itselfSeen struct {
 	Reset   *time.Time `json:"reset,omitempty"`   // when that is fresh again
 }
 
-func (s *Server) itselfRoutes(mux *http.ServeMux) {
+func (s *Server) itselfRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/itself", s.itselfChoices)
 	mux.HandleFunc("PUT /api/v1/itself", s.itselfChoose)
 }

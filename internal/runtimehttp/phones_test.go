@@ -23,7 +23,7 @@ func phonesOf(t *testing.T, hub string) *phones.Phones {
 // Whoever finds a phone finds no key, no terminal and no setting with it.
 func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
 	s := &Server{Phones: phonesOf(t, "")}
-	h := s.ForPhones()
+	h := noWayUp(s.whatAPhoneAsks())
 	for _, one := range []string{
 		"GET /api/v1/vault", "POST /api/v1/vault", "GET /api/v1/claude-accounts", "POST /api/v1/claude-logins", "GET /api/v1/setup", "PUT /api/v1/setup",
 		"GET /api/v1/sessions", "POST /api/v1/sessions", "DELETE /api/v1/sessions/lead", "GET /api/v1/sessions/lead/stream", "GET /api/v1/git-providers",

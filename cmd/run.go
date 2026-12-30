@@ -39,6 +39,7 @@ import (
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -256,6 +257,15 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt, err := runtime.NewIn(stateName, stateDir, store)
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)
+	}
+	// Who the people are is settled before anything listens too: with an empty list the next one
+	// who comes would get all that belongs to the first person.
+	known, err := people.Open(stateDir, os.Getenv("CHEPHERD_FIRST_PERSON"))
+	if err != nil {
+		return fmt.Errorf("the people who use this Agenity: %w", err)
+	}
+	if known.NamesFirst() {
+		fmt.Fprintln(os.Stderr, "warning: AGENITY_FIRST_PERSON names somebody else than the one to whom this Agenity belongs already. It counts only until the first person has signed in.")
 	}
 	if runFlagCwd != "" {
 		if err := rt.AllowFolder(runFlagCwd); err != nil {
@@ -510,12 +520,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
-		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
+		rs.People = known
+		rs.Company, _ = authProvider.(*auth.OIDCProvider)
+		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
-			rs.Phones = known
-			defer known.Close()
-			go known.Serve(rs.ForPhones())
+			rs.Phones = connected
+			defer connected.Close()
+			go connected.Serve(rs.ForPhones())
 			go rs.RingPhones(shepCtx)
 		}
 		rs.Invitation = runFlagInvitation
@@ -794,7 +806,8 @@ func defaultStateDir() string {
 
 // setUpAuth returns the sign-in of the mode and the token to ask for. An error
 // must end the start: a daemon that cannot check its callers does not serve.
-// The token is empty only in the mode "none".
+// The token is empty in the mode "none", and in "oidc", where only the sign-in of the
+// company counts.
 func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	_, err := os.Stat(filepath.Join(stateDir, "auth.secret"))
 	first := errors.Is(err, os.ErrNotExist) // each version writes it at its first start
@@ -805,7 +818,11 @@ func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	switch p := ap.(type) {
 	case auth.NoneProvider:
 		fmt.Fprintln(os.Stderr, "warning: CHEPHERD_AUTH_MODE=none: Agenity checks nobody who comes to the dashboard. Whoever reaches its port "+
-			"controls the agents and everything they can reach. Keep it behind a sign-in gate. An agent can reach that port behind the gate.")
+			"controls the agents and everything they can reach, and all of them are one and the same person. Keep it to yourself, or behind a sign-in gate. "+
+			"With AGENITY_AUTH_MODE=oidc Agenity checks what the gate says and tells people apart. An agent can reach that port behind the gate.")
+		return p, "", nil
+	case *auth.OIDCProvider:
+		fmt.Printf("✓ People sign in with their company, and Agenity checks each sign-in itself\n")
 		return p, "", nil
 	case *auth.LocalProvider:
 		token, err := operatorToken(p, filepath.Join(stateDir, "auth.printed"), first)

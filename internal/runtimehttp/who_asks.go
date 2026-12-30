@@ -1,0 +1,475 @@
+package runtimehttp
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/people"
+)
+
+// Who asks is known before any route does something, and whoMay says of each route who may call it
+// (docs/adr/0029). A route without a line there answers nobody.
+
+type access int
+
+const (
+	// anybody needs no sign-in: the route shows nothing of anybody's, or asks for a proof of its own.
+	anybody access = iota + 1
+	// aPerson is everybody who is signed in. The projects are common to all of them. What belongs to one
+	// person alone the route looks up itself, by askedBy. A right for each project belongs here some day.
+	aPerson
+	// theFirst is the person whose Agenity it is: they alone say who comes in.
+	theFirst
+)
+
+// whoMay has a line for every route of Handler, as it is given to the mux.
+var whoMay = map[string]access{
+	"/":                      anybody, // the page and its files; an address below /api is no page, see mayCall
+	"/healthz":               anybody,
+	"/v0.9.2/":               anybody, // an old address of the page
+	"/a2a/":                  anybody, // cards of the agents: names, no words
+	"/jsonrpc":               anybody, // says that it is gone, as the next two
+	a2a.AgentCardPath:        anybody,
+	a2a.AgentCardAliasPath:   anybody,
+	a2a.JWKSPath:             anybody, // public keys
+	"GET " + gitSignInBack:   anybody, // the Git server sends the browser, which shows the cookie of the one that began
+	"POST " + comeInAt:       anybody, // asks for the code of a link
+	"/webrtc/offer":          aPerson,
+	"/webrtc/ice":            aPerson,
+	"/api/v1/runners":        aPerson,
+	"/api/v1/jwt/mint":       aPerson,
+	"/api/v1/federation/jwt": aPerson,
+	// A runner is a program that a person starts with their own token. It speaks for no person.
+	"/api/v1/runners/register": aPerson,
+
+	"GET /api/v1/people":               aPerson,
+	"PATCH /api/v1/people/me":          aPerson,
+	"POST /api/v1/people/sign-out":     aPerson,
+	"POST /api/v1/people/links":        aPerson, // for oneself; for others the first person
+	"DELETE /api/v1/people/links/{id}": aPerson,
+	"DELETE /api/v1/people/{id}":       theFirst,
+	"POST /api/v1/people/{id}/back":    theFirst,
+
+	"/api/v1/sessions":                    aPerson,
+	"/api/v1/sessions/":                   aPerson,
+	"GET /api/v1/sessions/{name}/changes": aPerson,
+	"GET /api/v1/sessions/{name}/files":   aPerson,
+	"/api/v1/audit/events":                aPerson,
+	"/api/v1/inbox":                       aPerson,
+	"/api/v1/inbox/":                      aPerson,
+	"/api/v1/inbox/read-all":              aPerson,
+	"/api/v1/claude-sessions":             aPerson,
+	"/api/v1/folders/recent":              aPerson,
+	"/api/v1/folders/trusted":             aPerson,
+	"/api/v1/folders/git-info":            aPerson,
+	"/api/v1/folders/git-setup":           aPerson,
+	"/api/v1/teams":                       aPerson,
+	"/api/v1/teams/":                      aPerson,
+	"/api/v1/teams/saved":                 aPerson,
+	"/api/v1/transcript":                  aPerson,
+	"GET /api/v1/chats":                   aPerson,
+	"GET /api/v1/chats/{name}/messages":   aPerson,
+	"POST /api/v1/chats/{name}/messages":  aPerson,
+	"POST /api/v1/chats/{name}/read":      aPerson,
+	"GET /api/v1/itself":                  aPerson,
+	"PUT /api/v1/itself":                  aPerson,
+	"/api/v1/memberships":                 aPerson,
+	"/api/v1/reviews/":                    aPerson,
+	"/api/v1/workspaces":                  aPerson,
+	"/api/v1/workspaces/":                 aPerson,
+	"/api/v1/events":                      aPerson,
+	"/api/v1/events/stream":               aPerson,
+	"/api/v1/templates":                   aPerson,
+	"/api/v1/templates/":                  aPerson,
+	"/api/v1/prompts/":                    aPerson,
+	"/api/v1/runtime/global-md":           aPerson,
+	"/api/v1/git-providers":               aPerson,
+	"/api/v1/git-providers/":              aPerson,
+	"/api/v1/repo-address":                aPerson,
+	"GET /api/v1/setup":                   aPerson,
+	"PUT /api/v1/setup":                   aPerson,
+	"POST /api/v1/setup/models":           aPerson,
+	"DELETE /api/v1/setup/models/{id}":    aPerson,
+	"GET /api/v1/repositories":            aPerson,
+	"POST /api/v1/repositories":           aPerson,
+	"POST /api/v1/git-accounts/sign-in":   aPerson,
+	"/api/v1/kanban":                      aPerson,
+	"/api/v1/kanban/move":                 aPerson,
+	"GET /api/v1/register":                aPerson,
+	"GET /api/v1/speech":                  aPerson,
+	"POST /api/v1/speech/listen":          aPerson,
+	"POST /api/v1/speech/say":             aPerson,
+	"POST /api/v1/speech/begin":           aPerson,
+	"GET /api/v1/speech/files/{sum}":      aPerson,
+	"GET /api/v1/voice":                   aPerson,
+	"PUT /api/v1/voice":                   aPerson,
+	"POST /api/v1/voice/connect":          aPerson,
+	"/api/v1/vault":                       aPerson,
+	"/api/v1/vault/":                      aPerson,
+	"/api/v1/vault/providers":             aPerson,
+	"/api/v1/agents":                      aPerson,
+	"/api/v1/agents/":                     aPerson,
+	"/api/v1/agent-types":                 aPerson,
+	"/api/v1/grants":                      aPerson,
+	"/api/v1/grants/":                     aPerson,
+	"GET /api/v1/skill-fit":               aPerson,
+	"PUT /api/v1/skill-fit":               aPerson,
+	"POST /api/v1/skill-fit/measure":      aPerson,
+	"/api/v1/skills":                      aPerson,
+	"/api/v1/skills/":                     aPerson,
+	"/api/v1/roles":                       aPerson,
+	"/api/v1/roles/":                      aPerson,
+	"GET /api/v1/economy":                 aPerson,
+	"/api/v1/canon":                       aPerson,
+	"/api/v1/canon/history":               aPerson,
+	"/api/v1/canon/rollback":              aPerson,
+	"/api/v1/peers":                       aPerson,
+	"/api/v1/peers/register":              aPerson,
+	"/api/v1/peers/":                      aPerson,
+	"/api/v1/tasks":                       aPerson,
+	"/api/v1/tasks/":                      aPerson,
+	"/api/v1/discovery/":                  aPerson,
+	"/api/v1/claude-accounts":             aPerson,
+	"/api/v1/claude-accounts/":            aPerson,
+	"/api/v1/claude-logins":               aPerson,
+	"/api/v1/claude-logins/":              aPerson,
+	"GET /api/v1/phones":                  aPerson,
+	"POST /api/v1/phones":                 aPerson,
+	"DELETE /api/v1/phones/{id}":          aPerson,
+
+	"GET /api/v1/projects":                       aPerson,
+	"POST /api/v1/projects":                      aPerson,
+	"PATCH /api/v1/projects/{id}":                aPerson,
+	"DELETE /api/v1/projects/{id}":               aPerson,
+	"POST /api/v1/projects/{id}/invitations":     aPerson,
+	"DELETE /api/v1/projects/{id}/members/{who}": aPerson,
+	"POST /api/v1/projects/{id}/wishes/{number}": aPerson,
+	"POST /api/v1/projects/look":                 aPerson,
+	"POST /api/v1/projects/join":                 aPerson,
+	"POST /api/v1/projects/messages":             aPerson,
+	"POST /api/v1/projects/free":                 aPerson,
+}
+
+// router is what a route is given to: the mux, or in Handler one that writes down which there are.
+type router interface {
+	Handle(route string, do http.Handler)
+	HandleFunc(route string, do func(http.ResponseWriter, *http.Request))
+}
+
+type routes struct {
+	*http.ServeMux
+	all []string
+}
+
+func (m *routes) Handle(route string, do http.Handler) {
+	m.all = append(m.all, route)
+	m.ServeMux.Handle(route, do)
+}
+
+func (m *routes) HandleFunc(route string, do func(http.ResponseWriter, *http.Request)) {
+	m.Handle(route, http.HandlerFunc(do))
+}
+
+// mayCall is who may call what r asks for. 0 is nobody.
+func mayCall(mux *http.ServeMux, r *http.Request) access {
+	_, route := mux.Handler(r)
+	if (route == "" || route == "/") && strings.HasPrefix(r.URL.Path, "/api") {
+		return aPerson // there is no such address, and nobody else learns that
+	}
+	if route == "" {
+		return anybody
+	}
+	return whoMay[route]
+}
+
+// ─── who it is ───────────────────────────────────────────────────
+
+type askedByKey struct{}
+
+// visitor is who asks. Without a list of people there is one person, and its ID is "".
+type visitor struct {
+	people.Visit
+	first bool
+}
+
+// askedBy is who asks. Nobody is somebody whom nothing belongs to.
+func askedBy(ctx context.Context) visitor {
+	if is, ok := ctx.Value(askedByKey{}).(visitor); ok {
+		return is
+	}
+	return visitor{Visit: people.Visit{Person: noPerson}}
+}
+
+// noPerson is the ID of no person.
+const noPerson = "-"
+
+func (s *Server) as(ctx context.Context, v people.Visit) context.Context {
+	return context.WithValue(ctx, askedByKey{}, visitor{v, s.People == nil || v.Person == s.People.First()})
+}
+
+// person makes the visit of a person that is known by its ID, "" for the first one.
+func (s *Server) person(id string) (people.Visit, error) {
+	if s.People == nil {
+		if id != "" {
+			return people.Visit{}, people.ErrNobody
+		}
+		return people.Visit{}, nil
+	}
+	return s.People.Visit(id)
+}
+
+// refused is why somebody does not come in.
+type refused struct {
+	status int
+	why    string
+}
+
+func (no refused) Error() string { return no.why }
+
+// comes finds out who asks, by what they show.
+func (s *Server) comes(r *http.Request) (people.Visit, error) {
+	if s.Company != nil {
+		return s.comesFromCompany(r)
+	}
+	if s.AuthToken == "" {
+		return s.person("")
+	}
+	shows := shownToken(r)
+	if shows == "" {
+		// As JSON: the page reads every answer that way.
+		return people.Visit{}, refused{http.StatusUnauthorized, "missing Bearer token"}
+	}
+	if constantTimeEqualString(shows, s.AuthToken) {
+		return s.person("")
+	}
+	if s.People != nil {
+		if v, ok := s.People.BySession(shows); ok {
+			return v, nil
+		}
+	}
+	return people.Visit{}, refused{http.StatusUnauthorized, "invalid Bearer token"}
+}
+
+// shownToken is the sign-in token, or that of a session. A WebSocket and a stream of the page can send no
+// header, so theirs is in the address.
+func shownToken(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") && h != "Bearer " {
+		return strings.TrimPrefix(h, "Bearer ")
+	}
+	if h := r.Header.Get("X-Chepherd-Token"); h != "" {
+		return h
+	}
+	if c, _ := r.Cookie("chepherd_token"); c != nil && c.Value != "" {
+		return c.Value
+	}
+	return r.URL.Query().Get("token")
+}
+
+// comesFromCompany takes the token of the company's sign-in, which the gate in front passes on, and nothing else: no
+// other header, no cookie and nothing in the address says who somebody is.
+func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
+	all := r.Header.Values("Authorization")
+	if len(all) != 1 || !strings.HasPrefix(all[0], "Bearer ") {
+		return people.Visit{}, refused{http.StatusUnauthorized, "You are not signed in, or the gate in front of Agenity does not pass the sign-in on."}
+	}
+	is, err := s.Company.Validate(r.Context(), strings.TrimPrefix(all[0], "Bearer "))
+	if errors.Is(err, auth.ErrIssuerAway) {
+		return people.Visit{}, refused{http.StatusServiceUnavailable, "The sign-in service of your company does not answer, so Agenity cannot check who you are. Try again in a minute."}
+	}
+	if err != nil {
+		s.notTaken.say(err)
+		return people.Visit{}, refused{http.StatusUnauthorized, "Your sign-in does not count here (any more). Load the page again."}
+	}
+	if s.People == nil {
+		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. The log says why."}
+	}
+	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != ""})
+	if err != nil && !errors.Is(err, people.ErrOut) {
+		fmt.Fprintf(os.Stderr, "[people] somebody who signed in cannot be written down: %v\n", err)
+		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity cannot write down who you are now. The log says why."}
+	}
+	return v, err
+}
+
+// notTaken writes into the log why a sign-in was refused, each reason once a minute.
+type notTaken struct {
+	mu   sync.Mutex
+	told map[string]time.Time
+}
+
+func (n *notTaken) say(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.told == nil || len(n.told) > 100 {
+		n.told = map[string]time.Time{}
+	}
+	if why := err.Error(); time.Since(n.told[why]) > time.Minute {
+		n.told[why] = time.Now()
+		fmt.Fprintf(os.Stderr, "[sign-in] refused: %s\n", why)
+	}
+}
+
+// authMiddleware is in front of all routes. It lets through whom whoMay names for this one, and says to the
+// routes who it is (askedBy).
+func (s *Server) authMiddleware(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		may := mayCall(mux, r)
+		if may == anybody {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		v, err := s.comes(r)
+		if no := (refused{}); errors.As(err, &no) {
+			writeJSON(w, no.status, map[string]any{"error": no.why})
+			return
+		} else if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "out": errors.Is(err, people.ErrOut)})
+			return
+		}
+		ctx := s.as(r.Context(), v)
+		switch {
+		case may == 0:
+			fmt.Fprintf(os.Stderr, "error: nobody has written down who may call %s\n", r.URL.Path)
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Nobody may call this address."})
+			return
+		case may == theFirst && !askedBy(ctx).first:
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the person whose Agenity this is can do that."})
+			return
+		}
+		untilOver(w, r.WithContext(ctx), v.Over, mux.ServeHTTP)
+	})
+}
+
+// untilOver lets do answer for as long as the person may be here. When that is over, everything ends that is still open: a
+// terminal, a stream, an answer that takes long.
+func untilOver(w http.ResponseWriter, r *http.Request, over context.Context, do http.HandlerFunc) {
+	if over == nil {
+		do(w, r)
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	open := &openAnswer{ResponseWriter: w}
+	stop := context.AfterFunc(over, func() {
+		cancel()
+		open.end()
+	})
+	defer stop()
+	do(open, r.WithContext(ctx))
+}
+
+// openAnswer is an answer that somebody else can end.
+type openAnswer struct {
+	http.ResponseWriter
+	mu    sync.Mutex
+	conn  net.Conn // of a WebSocket
+	ended bool
+}
+
+func (o *openAnswer) Unwrap() http.ResponseWriter { return o.ResponseWriter }
+
+func (o *openAnswer) Flush() { _ = http.NewResponseController(o.ResponseWriter).Flush() }
+
+func (o *openAnswer) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, buffer, err := http.NewResponseController(o.ResponseWriter).Hijack()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.conn = conn; o.ended && conn != nil {
+		_ = conn.Close()
+	}
+	return conn, buffer, err
+}
+
+func (o *openAnswer) end() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.ended = true; o.conn != nil {
+		_ = o.conn.Close()
+		return
+	}
+	at := http.NewResponseController(o.ResponseWriter)
+	_, _ = at.SetReadDeadline(time.Unix(1, 0)), at.SetWriteDeadline(time.Unix(1, 0))
+}
+
+// oldAddresses answers under /api-v08/ what is under /api/: an old page asks there.
+func oldAddresses(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, old := strings.CutPrefix(r.URL.Path, "/api-v08/"); old {
+			again := r.Clone(r.Context())
+			again.URL.Path, again.URL.RawPath = "/api/"+rest, ""
+			again.RequestURI = again.URL.RequestURI()
+			r = again
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// asPhone lets a phone ask in the name of the person whose it is, and of nobody else.
+func (s *Server) asPhone(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		is, known := s.Phones.Asking(r.Context())
+		if !known {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Agenity does not know this phone (any more)."})
+			return
+		}
+		v, err := s.person(s.ownerOf(people.Phone, is.ID))
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": people.ErrOut.Error()})
+			return
+		}
+		untilOver(w, r.WithContext(s.as(r.Context(), v)), v.Over, next.ServeHTTP)
+	})
+}
+
+// ownerOf is whose it is, "" where there is one person.
+func (s *Server) ownerOf(what, which string) string {
+	if s.People == nil {
+		return ""
+	}
+	return s.People.OwnerOf(what, which)
+}
+
+// me is the ID of who asks, "" where there is one person.
+func (s *Server) me(ctx context.Context) string {
+	if s.People == nil {
+		return ""
+	}
+	return askedBy(ctx).Person
+}
+
+// mine says whether something belongs to who asks.
+func (s *Server) mine(ctx context.Context, what, which string) bool {
+	return s.ownerOf(what, which) == s.me(ctx)
+}
+
+// nameOf is how the others see a person, "" where there is one.
+func (s *Server) nameOf(id string) string {
+	if s.People == nil {
+		return ""
+	}
+	return s.People.NameOf(id)
+}
+
+// notMe is the name of a person when it is somebody else than who asks.
+func (s *Server) notMe(ctx context.Context, id string) string {
+	if s.People == nil {
+		return ""
+	}
+	if id == "" {
+		id = s.People.First()
+	}
+	if id == askedBy(ctx).Person {
+		return ""
+	}
+	return s.People.NameOf(id)
+}

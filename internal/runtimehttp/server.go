@@ -48,6 +48,7 @@ import (
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -111,7 +112,12 @@ type Server struct {
 
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
-	// Phones are those of the person, nil when they are off.
+	// People are those who use this Agenity, nil in tests: then there is one person, without a name.
+	People *people.People
+	// Company checks the sign-in of a company, nil without one. Then AuthToken is empty.
+	Company  *auth.OIDCProvider
+	notTaken notTaken
+	// Phones are those of the people, nil when they are off.
 	Phones *phones.Phones
 	// Invitation is the link to a project of somebody else with which Agenity was started. The
 	// page asks about it until the person has said yes or no.
@@ -279,7 +285,13 @@ func New(rt *runtime.Runtime) *Server {
 
 // Handler returns the HTTP mux ready to be served.
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
+	mux := s.routes()
+	return logMiddleware(ownPageOnly(oldAddresses(noWayUp(s.authMiddleware(mux.ServeMux))), s.AuthToken == "", os.Stderr))
+}
+
+// routes are all routes of the page and of programs. whoMay says who may call each of them.
+func (s *Server) routes() *routes {
+	mux := &routes{ServeMux: http.NewServeMux()}
 	few := fewFromPrograms(s.AuthToken == "")
 	mux.HandleFunc("/healthz", s.healthz)
 	mux.HandleFunc("/api/v1/sessions", s.sessionsRoot)
@@ -334,6 +346,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
+	s.peopleRoutes(mux)
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
@@ -430,7 +443,7 @@ func (s *Server) Handler() http.Handler {
 	if s.KeyStore != nil {
 		mux.HandleFunc(a2a.JWKSPath, s.jwksDynamic)
 	} else if len(s.JWKSBody) > 0 {
-		a2a.RegisterJWKS(mux, s.JWKSBody)
+		mux.HandleFunc(a2a.JWKSPath, a2a.ServeJWKS(s.JWKSBody))
 	}
 	// #466 — back-compat fields A2ACard / A2ARouter / StreamBroker
 	// stay on the Server struct so existing test fixtures that
@@ -445,17 +458,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/claude-accounts/", s.claudeAccounts)
 	mux.HandleFunc("/api/v1/claude-logins", s.claudeLogins)
 	mux.HandleFunc("/api/v1/claude-logins/", s.claudeLogins)
-
-	// /api-v08/ prefix alias — strips to /api/ so the Astro static build
-	// (which uses the versioned dev-proxy path) works against this server
-	// without rewriting every fetch URL.
-	apiHandler := http.Handler(mux)
-	mux.Handle("/api-v08/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r2 := r.Clone(r.Context())
-		r2.URL.Path = "/api/" + strings.TrimPrefix(r.URL.Path, "/api-v08/")
-		r2.RequestURI = r2.URL.RequestURI()
-		apiHandler.ServeHTTP(w, r2)
-	}))
 
 	// #297 — one-release-window 301 redirect for bookmark holders who
 	// still type /v0.9.2/. The dashboard route moved to /v0.9.3/ with
@@ -474,7 +476,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/", dashboardHandler(s.Dashboard))
 	}
 
-	return logMiddleware(ownPageOnly(s.authMiddleware(noWayUp(mux)), s.AuthToken == "", os.Stderr))
+	return mux
 }
 
 // noWayUp refuses an address with a ".." in it. Names in an address become names
@@ -512,64 +514,6 @@ func (s *Server) FederationHandler() http.Handler {
 		a2a.RegisterJWKS(mux, s.JWKSBody)
 	}
 	return logMiddleware(mux)
-}
-
-// authMiddleware (#139) enforces Bearer-token auth on every /api/v1/* and
-// /api-v08/v1/* path. Paths that DON'T require auth:
-//   - /healthz       (liveness probe, must not require creds)
-//   - /v08/...       (the dashboard SPA itself — auth happens via the
-//     token the operator pastes into the page; the bundle
-//     itself is just static HTML/JS)
-//   - /_astro/...    (static assets)
-//   - everything else of the dashboard (logo, fonts, etc.)
-//
-// When s.AuthToken is empty, this middleware is a no-op — useful for
-// dev mode (operator builds chepherd locally + runs without `auth`).
-func (s *Server) authMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.AuthToken == "" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// Public surfaces.
-		switch {
-		case r.URL.Path == "/healthz":
-		case r.URL.Path == gitSignInBack: // the Git server sends the browser, with a cookie of its own
-		case strings.HasPrefix(r.URL.Path, "/api/v1/"),
-			strings.HasPrefix(r.URL.Path, "/api-v08/v1/"):
-			// Enforce — Bearer token required.
-			got := ""
-			if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-				got = strings.TrimPrefix(h, "Bearer ")
-			}
-			if got == "" {
-				got = r.Header.Get("X-Chepherd-Token")
-			}
-			if got == "" {
-				if c, _ := r.Cookie("chepherd_token"); c != nil {
-					got = c.Value
-				}
-			}
-			if got == "" {
-				got = r.URL.Query().Get("token")
-			}
-			if got == "" {
-				// Return JSON so dashboard fetch().json() consumers don't
-				// crash with "Unexpected token 'm', 'missing Be...'".
-				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error": "missing Bearer token",
-				})
-				return
-			}
-			if !constantTimeEqualString(got, s.AuthToken) {
-				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error": "invalid Bearer token",
-				})
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 func constantTimeEqualString(a, b string) bool {

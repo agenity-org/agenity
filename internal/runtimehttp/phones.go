@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/phones"
 )
 
 // phoneRoutes are for the page: which phones there are, a code for a new one, and away with one.
-func (s *Server) phoneRoutes(mux *http.ServeMux) {
+func (s *Server) phoneRoutes(mux router) {
 	handle := func(route string, do http.HandlerFunc) {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			if s.Phones == nil {
@@ -24,12 +26,19 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 		})
 	}
 	const at = "/api/v1/phones"
-	handle("GET "+at, func(w http.ResponseWriter, _ *http.Request) {
+	handle("GET "+at, func(w http.ResponseWriter, r *http.Request) {
 		hub, trouble := s.Phones.Hub()
-		writeJSON(w, http.StatusOK, map[string]any{"phones": s.Phones.List(), "hub": hub, "trouble": trouble})
+		mine := slices.DeleteFunc(s.Phones.List(), func(p phones.Phone) bool { return !s.mine(r.Context(), people.Phone, p.ID) })
+		writeJSON(w, http.StatusOK, map[string]any{"phones": mine, "hub": hub, "trouble": trouble})
 	})
 	handle("POST "+at, func(w http.ResponseWriter, r *http.Request) {
 		link, id, until, err := s.Phones.Invite(r.Context())
+		if err == nil && s.People != nil {
+			// Before anybody can use the code: a phone of which nobody knows whose it is is the first person's.
+			if err = s.People.Own(people.Phone, id, s.me(r.Context())); err != nil {
+				_, _ = s.Phones.Remove(id)
+			}
+		}
 		switch {
 		case errors.Is(err, phones.ErrNoHub), errors.Is(err, phones.ErrMost):
 			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
@@ -41,7 +50,11 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 		}
 	})
 	handle("DELETE "+at+"/{id}", func(w http.ResponseWriter, r *http.Request) {
-		was, err := s.Phones.Remove(r.PathValue("id"))
+		var was bool
+		var err error
+		if s.mine(r.Context(), people.Phone, r.PathValue("id")) {
+			was, err = s.Phones.Remove(r.PathValue("id"))
+		}
 		switch {
 		case err != nil:
 			fmt.Fprintf(os.Stderr, "[phones] one is out, but it cannot be noted: %v\n", err)
@@ -89,11 +102,15 @@ var reads = 2 * time.Second
 
 // ForPhones is all that a phone can ask for, over its line. It has no way to the subscriptions,
 // the Git accounts, the terminals and the settings: who finds a phone finds none of these. What
-// is written there counts as the word of the person.
+// is written there counts as the word of the person whose phone it is.
 func (s *Server) ForPhones() http.Handler {
 	if s.rt != nil {
 		s.read.begin(s.rt.StateDir())
 	}
+	return noWayUp(s.asPhone(s.whatAPhoneAsks()))
+}
+
+func (s *Server) whatAPhoneAsks() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
 		is, _ := s.Phones.Asking(r.Context())
@@ -138,5 +155,5 @@ func (s *Server) ForPhones() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "A phone cannot ask for this."})
 	})
-	return noWayUp(mux)
+	return mux
 }
