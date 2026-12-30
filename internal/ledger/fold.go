@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 )
@@ -19,25 +20,37 @@ const (
 // State is a project at one moment, with the way that led there.
 type State struct {
 	Opened     time.Time      `json:"opened,omitzero"` // when the log heard of its first ticket
-	Days       []Day          `json:"days"`            // each one since the first ticket, the last one until now
+	Days       []Day          `json:"days,omitempty"`  // each one since the first ticket, the last one until now
 	Estimated  bool           `json:"estimated"`       // some of it has no history at its Git server
 	FromBefore int            `json:"from_before"`     // the points that count as proven because their ticket was closed
 	Tickets    map[int]Ticket `json:"-"`
+	Course     Course         `json:"course"` // the same, for each moment
+}
+
+// Lines is how much stands where. All are points but Tickets, Done and First.
+type Lines struct {
+	Scope   int `json:"scope"`
+	Left    int `json:"left"`   // Scope without Proven, and the next four together
+	Ready   int `json:"ready"`  //
+	Work    int `json:"work"`   //
+	Review  int `json:"review"` //
+	Built   int `json:"built"`  // merged, and nobody has seen it work
+	Proven  int `json:"proven"`
+	New     int `json:"new"` // of what is proven, as Keep, Repair and Learn
+	Keep    int `json:"keep"`
+	Repair  int `json:"repair"`
+	Learn   int `json:"learn"`
+	Guessed int `json:"guessed"` // of Scope: nobody has sized it
+	Tickets int `json:"tickets"` // how many are in Scope
+	Done    int `json:"done"`    // and how many of them are proven
+	First   int `json:"first"`   // and of these, how many never came back
 }
 
 // Day is how things stood when it ended, and what moved in it.
 type Day struct {
-	Day     string `json:"day"` // 2027-01-10
-	Scope   int    `json:"scope"`
-	Left    int    `json:"left"`  // Scope without Proven
-	Built   int    `json:"built"` // of what is left: merged, and nobody has seen it work
-	Proven  int    `json:"proven"`
-	New     int    `json:"new"` // of what is proven, as Keep, Repair and Learn
-	Keep    int    `json:"keep"`
-	Repair  int    `json:"repair"`
-	Learn   int    `json:"learn"`
-	Guessed int    `json:"guessed"` // of Scope: nobody has sized it
-	Moves   []Move `json:"moves,omitempty"`
+	Day string `json:"day"` // 2027-01-10
+	Lines
+	Moves []Move `json:"moves,omitempty"`
 }
 
 // Move is what one ticket did to the lines in a day, for one reason. The moves of a day add up
@@ -60,7 +73,7 @@ type Move struct {
 // always counted in the order in which it happened, so late news end in the same state as timely ones.
 func Fold(events []Event, until time.Time) State {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) })
-	f := fold{tickets: map[int]*known{}}
+	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -84,10 +97,16 @@ func Fold(events []Event, until time.Time) State {
 	for _, e := range entries {
 		if e.Ticket > 0 {
 			f.add(e.Event, e.on.In(until.Location()))
+		} else if !f.date.IsZero() && e.Kind != TokensUsed {
+			f.tell(e.Event, e.on)
 		}
 	}
 	f.reach(until)
 	f.end()
+	for n, w := range f.ways {
+		w.Type = f.tickets[n].Type
+	}
+	f.Course.Ways = slices.SortedFunc(maps.Values(f.ways), func(a, b *Way) int { return a.Number - b.Number })
 	f.State.Tickets = make(map[int]Ticket, len(f.tickets))
 	for n, k := range f.tickets {
 		f.State.Tickets[n] = k.Ticket
@@ -102,6 +121,8 @@ func Fold(events []Event, until time.Time) State {
 type fold struct {
 	State
 	tickets map[int]*known
+	ways    map[int]*Way
+	now     Lines
 	today   Day
 	date    time.Time   // of today, zero before the first ticket
 	moves   map[why]int // where they stand in today
@@ -155,50 +176,70 @@ func (f *fold) add(e *Event, on time.Time) {
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
 	f.move(e, k, was, on)
+	f.step(e, k, was, on)
 }
 
 // counted is what a ticket adds to the lines.
 type counted struct {
-	scope, proven, built, guessed int
-	colour                        string
+	place                  string
+	scope, proven, guessed int
+	colour                 string
+	back                   bool
 }
 
 func (t *Ticket) counts() counted {
-	if !t.Come || t.Gone || t.Parked {
+	place := t.Place()
+	if place == "" || place == Parked {
 		return counted{}
 	}
-	c := counted{scope: cmp.Or(t.Points, t.Guess), colour: Colour(t.Type)}
+	c := counted{place: place, scope: cmp.Or(t.Points, t.Guess), colour: Colour(t.Type), back: t.Back > 0}
 	if t.Points == 0 {
 		c.guessed = c.scope
 	}
-	switch {
-	case t.Proven:
+	if place == Proven {
 		c.proven = c.scope
-	case t.Built:
-		c.built = c.scope
 	}
 	return c
 }
 
 func (f *fold) count(c counted, times int) {
-	d := &f.today
-	d.Scope += times * c.scope
-	d.Proven += times * c.proven
-	d.Built += times * c.built
-	d.Guessed += times * c.guessed
-	switch c.colour {
-	case New:
-		d.New += times * c.proven
-	case Keep:
-		d.Keep += times * c.proven
-	case Repair:
-		d.Repair += times * c.proven
-	case Learn:
-		d.Learn += times * c.proven
+	if c.place == "" {
+		return
 	}
-	if c.proven > 0 && c.guessed == 0 {
-		f.sizes[c.proven] += times
+	n, points := &f.now, times*c.scope
+	n.Scope += points
+	n.Guessed += times * c.guessed
+	n.Tickets += times
+	switch c.place {
+	case Ready:
+		n.Ready += points
+	case InWork:
+		n.Work += points
+	case InReview:
+		n.Review += points
+	case Unproven:
+		n.Built += points
+	case Proven:
+		n.Proven += points
+		n.Done += times
+		if !c.back {
+			n.First += times
+		}
+		switch c.colour {
+		case New:
+			n.New += points
+		case Keep:
+			n.Keep += points
+		case Repair:
+			n.Repair += points
+		case Learn:
+			n.Learn += points
+		}
+		if c.guessed == 0 {
+			f.sizes[c.scope] += times
+		}
 	}
+	n.Left = n.Scope - n.Proven
 }
 
 // move notes what an event did to the lines, and why. Without a cause it is where the ticket
@@ -272,7 +313,7 @@ func (f *fold) begin(date time.Time) {
 
 func (f *fold) end() {
 	d := f.today
-	d.Left = d.Scope - d.Proven
+	d.Lines = f.now
 	d.Moves = slices.DeleteFunc(d.Moves, func(m Move) bool { return m.Scope == 0 && m.Proven == 0 })
 	for i, m := range d.Moves {
 		if m.Cause == "" {

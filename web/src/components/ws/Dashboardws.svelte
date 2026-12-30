@@ -15,6 +15,8 @@
   import WsRail from './WsRail.svelte';
   import Icon from '../Icon.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
+  import PastBar from '../state/PastBar.svelte';
+  import { courseNews } from '../../lib/courses.svelte.js';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsAloud from './WsAloud.svelte';
@@ -287,6 +289,7 @@
       evStream.onopen = () => { evRetries = 0; loadChats(); }; // what came while it was not there
       evStream.addEventListener('chats', loadChats);
       evStream.addEventListener('connect', connects);
+      evStream.addEventListener('course', courseNews);
       evStream.onmessage = (e) => { // each stream begins with the last events again
         try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
       };
@@ -1493,6 +1496,7 @@
     {/snippet}
     {#if !tight}{@render rail()}{/if}
     <div class="page">
+    <PastBar />
     <WsTopLine {silent} {sessions} {memoryLow} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
     <WsProjects {sessions} {teams} bind:open={showProjects} onstarted={onLeadStarted} />
