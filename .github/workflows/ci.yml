@@ -108,3 +108,30 @@ jobs:
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium
       - run: npm run test:page
+
+  real-gitea:
+    # The other tests of the Board and of the log ask a stand-in. This one is a Gitea that runs.
+    name: Board and log at a real Gitea
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change the Board or the log?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/board internal/ledger scripts/board-real-gitea.sh; then
+            echo "Not run: this pull request changes neither the Board nor the log." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - run: scripts/board-real-gitea.sh
+        if: steps.changes.outputs.yes
