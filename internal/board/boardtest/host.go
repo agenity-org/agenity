@@ -53,6 +53,7 @@ type Host struct {
 	Stuck  bool              // no pull request can be merged
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
+	Bare   bool              // the repository has no commit yet
 
 	mu     sync.Mutex
 	issues []*Issue

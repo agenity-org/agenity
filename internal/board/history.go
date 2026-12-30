@@ -284,7 +284,8 @@ func (g gitea) happened(ctx context.Context, to []Issue, since time.Time) (event
 }
 
 func (g gitea) works(ctx context.Context, since time.Time) ([]work, error) {
-	return g.hubWorks(ctx, 0, "sort=recentupdate&limit=50", since)
+	all, err := g.hubWorks(ctx, 0, "sort=recentupdate&limit=50", since)
+	return all, unlessGone(err) // it says 404 for a project that has no commit yet
 }
 
 // ─── GitLab ──────────────────────────────────────────────────────
