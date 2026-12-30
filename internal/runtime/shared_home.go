@@ -37,6 +37,19 @@ func (r *Runtime) sharedHome() bool {
 	return r.containerRuntime != nil && r.containerRuntime.Name() == "bare"
 }
 
+// agentsAfter is by how many steps of nice(2) an agent beside the daemon comes after it. With 10
+// a program has about a tenth of the weight of the daemon.
+const agentsAfter = 10
+
+// after is that for one agent. What is in a container of its own shares the processor by the
+// limits of that. And a person waits for the answer of Agenity itself.
+func (r *Runtime) after(agent string) int {
+	if !r.sharedHome() || agent == itselfID {
+		return 0
+	}
+	return agentsAfter
+}
+
 // beforeOpenCode lets one OpenCode at a time make the database of a home: of two that begin at the
 // same moment in a new one, the second ends with "Standalone server exited before reporting
 // readiness" (OpenCode 2.6.7). Once it is there they start side by side. What it returns is called

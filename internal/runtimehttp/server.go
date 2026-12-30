@@ -900,7 +900,7 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	resp := map[string]any{
 		"ok":       true,
 		"version":  Version,
-		"sessions": len(s.rt.List()),
+		"sessions": s.rt.Count(),
 		"ts":       time.Now().UTC(),
 	}
 	// #693 — surface hub-mesh connection state so Settings ▸ Mesh can

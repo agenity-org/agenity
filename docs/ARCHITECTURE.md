@@ -178,7 +178,10 @@ without the image no agent starts, and the answer says how to build it.
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
 
-- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). The [README](../README.md) says what an agent in a container reaches.
+- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). Without containers and in one Pod
+  an agent, with all that it starts, comes 10 steps of `nice` after the daemon, the voice and Agenity itself (`internal/ptyhost/session/after_linux.go`): it has
+  the processor when nobody else wants it. The health check waits for no lock (`Runtime.Count`). Against a CPU limit of the container that only helps in part: when the
+  agents have used its share up, the kernel holds the daemon too until the next tenth of a second. The [README](../README.md) says what an agent in a container reaches.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
