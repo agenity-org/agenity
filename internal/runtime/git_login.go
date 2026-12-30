@@ -90,6 +90,10 @@ func giteaLogin(stateDir string) gitLogin {
 	return gitLogin{info.CloneURLBase, user, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), user, nil}
 }
 
+// BuiltInGit is the address of the built-in Git server, "" where nobody has used it. Only Agenity
+// and its agents reach it.
+func (r *Runtime) BuiltInGit() string { return giteaLogin(r.stateDir).address }
+
 // gitLogins are the logins that the daemon has: that of the embedded Gitea, and
 // those of the stored git servers.
 func gitLogins(stateDir string) []gitLogin {

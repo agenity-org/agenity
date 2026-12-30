@@ -4,16 +4,25 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **You see how the work looks.** Under "Changes" a web page, a picture and Markdown have a preview now, with the code one click beside it. Until now you could only read the code or download the file. An agent wrote that page, so nothing in it runs here and it loads nothing from the internet: buttons and links do nothing.
+
 ### Changed
 
+- **The message box is the only place for a conversation aloud.** The blue bar at the bottom is gone. The sound wave begins and ends the live conversation, the microphone beside it turns off and on, and while Agenity speaks the button that sends is a stop button, as is Escape. The empty box says what happens: "Listening", "Agenity is thinking", "Agenity speaks". In the other views the two buttons stand alone at the lower right.
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
 
 ### Repaired
 
+- **A lead whose program ends at once is no dead end.** The chat only said "It did not get this message.", Project said that there is no project, and Restart, Start fresh, Stop and Delete were grey. Now the chat says what happened, in the words of the program where it had any, and offers "Start it again". What you wrote goes out by itself then, once. And while a helper works and the lead waits, the chat with the lead says so.
+- **A link in a message opens what it means.** A lead gave you addresses at the built-in Git server that no person can open. Now a link to a file opens it under "Changes" and a link to a ticket shows it on the Board. Leads and helpers also read that they shall give you no such address.
+- **A file that lies with a helper is found.** "Changes" says who else of the project works in a copy of their own, and leads there with one click.
 - **A finished ticket stands under Done on the Board.** It vanished there as soon as it was closed, while "Project" counted it. Now both count the same: done is what is closed. A ticket that you put under Done is closed at your Git server, and one that you take from there is open again. One that an agent only calls done stands under In review until somebody has closed it. The Board carries the name of the project, not an address.
 - **"Agents at work" counts who works.** It counted everybody in the project. Now it says "1 of 3".
 - **"Project" and "Changes" speak plain words.** You read of saved versions that are sent, not of commits and repositories. The names of the method (RACI, burn-down, velocity) stay beside the plain words.
 - **On a phone, Agenity opens on Chat when the view you had open last has nothing to show,** such as a terminal after all agents have stopped.
+- **You hear the answer soon also when your room is not quiet.** People in the background, a street or a television kept your sentence open: Agenity listened on, sometimes for a quarter of a minute, and read its answer only then. Now it goes by how loud you speak yourself.
 - **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.
 - **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.
@@ -22,7 +31,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **An answer that you read in an open chat of the phone app is no longer counted as new.** When the answer reached the phone before the list of chats did, the app did not tell Agenity that you had seen it, and at its next start the chat had a "1" again.
 - **Agenity itself knows what time it is.** Asked for the time, it said that it has no clock. Now it gets the time of each message with it, on the clock of your computer or phone, and can also say how long ago something was. You see and hear nothing of that unless you ask.
 - **A project or an agent that is called Eternity keeps its name when you speak.** Agenity took that word for its own name, which the model that listens often writes that way.
-- **What you say aloud is sent, or you read why not.** When you pressed Stop, what you had said last was lost without a word: within two seconds after your last word, or when it could not be written down or sent. Now all that you said before Stop goes out. When it cannot, a line at the bottom tells you why, and you can send it again there. Two sentences keep their order when you turn your microphone off and on between them, and the first words of a lead who has just begun are read to you.
+- **What you say aloud is sent, or you read why not.** When you pressed Stop, what you had said last was lost without a word: within two seconds after your last word, or when it could not be written down or sent. Now all that you said before Stop goes out. When it cannot, a line above the message box tells you why, and you can send it again there. Two sentences keep their order when you turn your microphone off and on between them, and the first words of a lead who has just begun are read to you.
 
 ## [0.35.2] — 2026-12-30
 

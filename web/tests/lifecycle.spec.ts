@@ -155,6 +155,19 @@ test.describe('with a stand-in for the daemon', () => {
     expect(calls()).toEqual(['POST /api/v1/sessions/one/start']);
   });
 
+  test('one whose program ended with an error can be started, started fresh and deleted', async ({ page }) => {
+    api.sessions = [agent('one', { exited: true }), agent('three')];
+    await open(page);
+    await row(page, 'one').click({ button: 'right' });
+    expect(await entries(page)).toEqual(['Start', 'Start fresh', 'Delete', 'Agent settings', 'Team settings']);
+    for (const name of ['Start fresh', 'Delete']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeEnabled();
+    await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
+    await expect(pane(page, 'one')).toContainText('I am one');
+    expect(calls()).toEqual(['POST /api/v1/sessions/one/start']);
+    await row(page, 'one').click({ button: 'right' });
+    expect((await entries(page)).slice(0, 3)).toEqual(['Restart', 'Start fresh', 'Stop']);
+  });
+
   test('what the daemon refuses is said', async ({ page }) => {
     api.sessions = [agent('one')];
     await open(page);

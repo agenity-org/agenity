@@ -157,7 +157,7 @@ func TestOnlyTheOwnPageUsesTheAPI(t *testing.T) {
 					if code == http.StatusForbidden && !strings.HasPrefix(c.ask, "HEAD") {
 						saysWhatToDo(t, body, who, strings.TrimPrefix(server.URL, "http://"))
 					}
-					if frames := header.Get("Content-Security-Policy") + " " + header.Get("X-Frame-Options"); code != http.StatusSwitchingProtocols && frames != "frame-ancestors 'none' DENY" {
+					if frames := header.Get("Content-Security-Policy") + " " + header.Get("X-Frame-Options"); code != http.StatusSwitchingProtocols && frames != "frame-ancestors 'none'; frame-src about: DENY" {
 						t.Errorf("mode %s: %s, %s: another page can show the answer %d in a frame: %q", mode, c.ask, who.name, code, frames)
 					}
 					for name := range header {

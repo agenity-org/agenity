@@ -189,11 +189,14 @@ func (a above) Projects(ctx context.Context) (any, error) {
 				continue
 			}
 			agent := itsAgent{Name: name, State: "waits for something to do", Waits: waits[name]}
+			ended, _ := s.rt.Ended(name)
 			switch {
 			case is.Stopped || is.Off:
 				agent.State = "stopped"
 			case s.rt.WhyNot(name) != nil:
 				agent.State = "does not run now: " + s.rt.WhyNot(name).Error()
+			case ended != "": // without the reason: it can hold what the program printed
+				agent.State = "does not run: its program has ended, and the chat with it says why and starts it again"
 			case busy[name]:
 				agent.State = "works"
 			}

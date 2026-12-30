@@ -381,10 +381,11 @@ type Runtime struct {
 	claude claudeAccounts // see claude_accounts.go
 	hooks  claudeHooks    // see last_words.go
 
-	itself      itself        // see itself.go
-	itselfWakes chan struct{} // KeepItself looks again
-	itselfOff   string        // the subscription that a person wants Agenity itself to leave
-	shifts      shifts        // see shifts.go
+	itself      itself                             // see itself.go
+	itselfWakes chan struct{}                      // KeepItself looks again
+	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
+	shifts      shifts                             // see shifts.go
+	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -1771,7 +1772,7 @@ func (r *Runtime) markExited(id string) {
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
 	stays := code == 0 && d != nil && !again && kept(d.spec.AgentSlug, d.spec.AgentArgs)
-	output, container := info.LastOutput, info.container
+	output, container, was := info.LastOutput, info.container, copyOf(info)
 	agentID, hasAgent := r.sessionToAgent[id]
 	r.mu.Unlock()
 
@@ -1790,6 +1791,18 @@ func (r *Runtime) markExited(id string) {
 	// only per v0.6-F refinement)
 	if code != 0 {
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
+	}
+
+	if d != nil && !d.spec.itself {
+		why := r.howItEnded(was, sess, lived)
+		r.mu.Lock()
+		if r.desired[d.id] == d && !d.stopped && r.info[id] == info {
+			d.endedLocked(why, was.CreatedAt)
+			if code != 0 && !again {
+				_ = r.saveLocked(d)
+			}
+		}
+		r.mu.Unlock()
 	}
 
 	// The session of a clean exit (code 0) goes immediately, and the list
@@ -3093,6 +3106,7 @@ func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
 		Body:  fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID),
 		Meta:  map[string]any{"target": name},
 	})
+	r.giveMissed(spec.desired)
 	return newInfo, nil
 }
 

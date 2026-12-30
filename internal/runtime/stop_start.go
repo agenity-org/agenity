@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -40,7 +41,7 @@ func (r *Runtime) stopAndKeep(name string) (notSaved, still, err error) {
 	d := r.wantedLocked(name)
 	if _, err := r.agentLocked(name); err != nil && !errors.Is(err, ErrBusy) && d != nil && d.state != stateRuns {
 		defer r.mu.Unlock()
-		d.stopped, d.state, d.lastError, d.output = true, stateStopped, "", ""
+		d.stopped, d.state, d.lastError, d.output, d.ended, d.missing = true, stateStopped, "", "", "", time.Time{}
 		return r.saveLocked(d), nil, nil
 	}
 	r.mu.Unlock()
@@ -55,7 +56,7 @@ func (r *Runtime) stopAndKeep(name string) (notSaved, still, err error) {
 		r.mu.Unlock()
 		return nil, nil, fmt.Errorf("somebody removed %q", name)
 	}
-	d.stopped = true // first: when the daemon ends now, the next one does not start it
+	d.stopped, d.ended, d.missing = true, "", time.Time{} // first: when the daemon ends now, the next one does not start it
 	notSaved = r.saveLocked(d)
 	r.mu.Unlock()
 	if err := r.stop(name, agents[0].ID); errors.Is(err, errStillRuns) {

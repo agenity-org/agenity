@@ -8,6 +8,7 @@
     onwork(name)    the person wants to see what an agent does
 -->
 <script>
+  import { aloud } from '../../lib/aloud.svelte.js';
   import { chats, choose, openChat, showsOne, titleOf } from '../../lib/chats.svelte.js';
   import Conversation from './Conversation.svelte';
   import Face from './Face.svelte';
@@ -35,6 +36,8 @@
       : days < 7 ? t.toLocaleDateString([], { weekday: 'short' }) : t.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
   const works = (s) => !!s && !s.exited && s.live !== false && s.idle_seconds < 6 && s.bytes_5m > 0;
+  // A lead that waits for its helpers looks idle. Its chat says who works meanwhile.
+  const helpers = $derived(now?.lead ? list.filter((c) => c !== now && c.team === now.team && (c.state === 'works' || works(by.get(c.name)))) : []);
   const plain = (text) => text.replace(/[*_`#>|]+/g, '').trim();
 </script>
 
@@ -48,12 +51,12 @@
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
             <li>
-              <button type="button" aria-current={!narrow && now === c ? 'true' : undefined} onclick={() => choose(c.name)} data-testid="chat-row">
+              <button type="button" aria-current={!narrow && now === c ? 'true' : undefined} onclick={() => { choose(c.name); aloud.opens(c.name); }} data-testid="chat-row">
                 <Face chat={c} />
                 <span class="text">
                   <span class="top"><strong>{titleOf(c)}</strong>{#if c.last}<time datetime={c.last.at}>{when(c.last.at)}</time>{/if}</span>
                   <span class="top">
-                    <span class="last">{#if c.state === 'works' || works(s)}{c.itself ? 'writing' : 'working on it'} …{:else if c.state === 'off'}cannot answer now{:else if c.last}{c.last.by_person ? 'You: ' : ''}{plain(c.last.text)}{:else}{c.itself ? 'Speak with me about all your projects' : 'No messages yet'}{/if}</span>
+                    <span class="last">{#if c.state === 'works' || works(s)}{c.itself ? 'writing' : 'working on it'} …{:else if c.state === 'off' || c.state === 'ended'}cannot answer now{:else if c.last}{c.last.by_person ? 'You: ' : ''}{plain(c.last.text)}{:else}{c.itself ? 'Speak with me about all your projects' : 'No messages yet'}{/if}</span>
                     {#if c.unread && !(one && now === c)}<b aria-label={`${c.unread} new`}>{c.unread > 99 ? '99+' : c.unread}</b>{/if}
                   </span>
                 </span>
@@ -65,7 +68,7 @@
     </nav>
   {/if}
   {#if one}
-    {#key now.name}<Conversation chat={now} session={by.get(now.name)} back={narrow && list.length > 1} onback={() => choose()} {onwork} />{/key}
+    {#key now.name}<Conversation chat={now} session={by.get(now.name)} {helpers} back={narrow && list.length > 1} onback={() => choose()} {onwork} />{/key}
   {/if}
 </div>
 

@@ -110,7 +110,7 @@ test('a fifth agent is shown by a click on its name', async ({ page }) => {
   await page.locator('.srow', { hasText: fifth }).click();
   await expect.poll(shown).toContain(fifth);
   await expect(panes).toHaveCount(4);
-  await expect(page.getByRole('status')).toHaveText(new RegExp(`^${fifth} is shown in place of `));
+  await expect(page.getByRole('status').filter({ hasText: /./ })).toHaveText(new RegExp(`^${fifth} is shown in place of `));
   // The one that went comes back the same way, and nobody stands there twice.
   const now = await shown();
   const gone = all.find((name) => !now.includes(name))!;

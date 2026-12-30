@@ -32,6 +32,7 @@
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { choose, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
+  import { theseAreHere, want } from '../../lib/work.svelte.js';
 
   let version = $state(''); // of the daemon
 
@@ -648,6 +649,9 @@
     setCurLayout(T.collapseLeaf(layout, leafId, !isCollapsed));
   }
 
+  // What was said aloud and did not go out waits in the Chat too.
+  const news = $derived(unread() + (aloud.boxes ? 0 : aloud.lines.filter((l) => l.close).length));
+
   let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 
   // ---------------- workspace operations ----------------
@@ -656,7 +660,20 @@
     const view = workspaces.find((w) => T.hasPane(w, 'chat'));
     if (view) selectWorkspace(view.id);
     choose(name);
+    aloud.opens(name);
   };
+  // A link in a message leads to a file or a ticket of a repository that an agent works in.
+  page.showsWork = (work) => {
+    const pane = work.ticket ? 'kanban' : 'changes';
+    if (!workspaces.some((w) => T.hasPane(w, pane))) workspaces = [...workspaces, T.seedWorkspaces().find((w) => T.hasPane(w, pane))]; // the person has deleted it
+    const view = workspaces.filter((w) => T.hasPane(w, pane)).sort((a, b) => T.countLeaves(a.layout) - T.countLeaves(b.layout))[0];
+    selectedAgent = work.agent;
+    pushMRU(work.agent);
+    want(work);
+    selectWorkspace(view.id);
+    if (tight) phonePane(T.leaves(view.layout).find((l) => l.widget === pane).id);
+  };
+  $effect(() => theseAreHere(sessions));
   function selectWorkspaceByIndex(i) { if (i >= 0 && i < workspaces.length) activeId = workspaces[i].id; }
   function cycleWorkspace(delta) {
     if (workspaces.length < 2) return;
@@ -1056,6 +1073,7 @@
     if (showSettings) { showSettings = ''; return; }
     if (savingView) { cancelSaveView(); return; }
     if (menuOpen) { closeAllMenus(); return; }
+    if (aloud.speaks) { aloud.quiet(); return; }
     if (renamingId) { cancelRename(); return; }
     if (maximizedLeafId) { setMaxLeaf(''); return; }
   }
@@ -1412,7 +1430,7 @@
     {#snippet rail()}
       <WsRail
         {workspaces}
-        news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
+        news={news ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, news])) : {}}
         {activeId} {renamingId} bind:renameVal
         phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
         bare={nobody && setsUp && !itself()} {menuOpen} {menu}
@@ -1493,7 +1511,7 @@
         {/if}
       </div>
     </main>
-    <WsAloud onsettings={() => (showSettings = 'voice')} />
+    <WsAloud />
     </div>
     {#if tight}{@render rail()}{/if}
 

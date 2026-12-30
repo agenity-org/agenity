@@ -5,23 +5,29 @@
   Props:
     text     Markdown
     repo     the address of the repository that #12 leads to, "" for none
+    by       the agent that wrote it: what it links to in the built-in Git server, or in its own
+             folder, opens here in Agenity (lib/work.svelte.js)
 -->
 <script>
   import { marked } from 'marked';
+  import { page } from '../../lib/chats.svelte.js';
+  import { repoHere, workAt } from '../../lib/work.svelte.js';
 
-  let { text = '', repo = '' } = $props();
+  let { text = '', repo = '', by = '' } = $props();
   const parts = $derived.by(() => { try { return marked.lexer(text, { gfm: true, breaks: true }); } catch { return [{ type: 'text', text }]; } });
   const web = (to) => (/^(https?:\/\/|mailto:)[^\s]+$/i.test(to || '') ? to : '');
-  const tickets = $derived(/^https?:\/\/[^\s"'<>`\\]+$/.test(repo.replace(/\/+$/, '')) ? repo.replace(/\/+$/, '') : '');
+  const at = $derived((repo || repoHere(by)).replace(/\/+$/, ''));
+  const tickets = $derived(/^https?:\/\/[^\s"'<>`\\]+$/.test(at) ? at : '');
   /** A text in pieces, so that the numbers of tickets in it become links. */
   const pieces = (words) => (tickets ? words.split(/((?<![\w&/])#\d+\b)/) : [words]);
 </script>
 
 {#snippet out(to, inside, plain)}
-  {#if web(to)}<a href={web(to)} target="_blank" rel="noopener noreferrer">{#if inside?.length}{@render line(inside)}{:else}{plain}{/if}</a>{:else if inside?.length}{@render line(inside)}{:else}{plain}{/if}
+  {@const work = by && to ? workAt(to, by) : undefined}
+  {#if work}<a href={work.ticket ? '#board' : '#changes'} onclick={(e) => { e.preventDefault(); page.showsWork(work); }}>{#if plain === to}{work.name}{:else if inside?.length}{@render line(inside)}{:else}{plain}{/if}</a>{:else if web(to) && work !== null}<a href={web(to)} target="_blank" rel="noopener noreferrer">{#if inside?.length}{@render line(inside)}{:else}{plain}{/if}</a>{:else if inside?.length}{@render line(inside)}{:else}{plain}{/if}
 {/snippet}
 
-{#snippet line(list)}{#each list as t}{#if t.type === 'strong'}<strong>{@render line(t.tokens)}</strong>{:else if t.type === 'em'}<em>{@render line(t.tokens)}</em>{:else if t.type === 'del'}<del>{@render line(t.tokens)}</del>{:else if t.type === 'codespan'}<code>{t.text}</code>{:else if t.type === 'br'}<br />{:else if t.type === 'link'}{@render out(t.href, t.tokens, t.text)}{:else if t.type === 'image'}{@render out(t.href, null, t.text || t.href)}{:else if t.type === 'checkbox'}{t.checked ? '☑ ' : '☐ '}{:else if t.tokens?.length}{@render line(t.tokens)}{:else}{#each pieces(t.text ?? t.raw ?? '') as p, i}{#if i % 2}<a href={`${tickets}/issues/${p.slice(1)}`} target="_blank" rel="noopener noreferrer">{p}</a>{:else}{p}{/if}{/each}{/if}{/each}{/snippet}
+{#snippet line(list)}{#each list as t}{#if t.type === 'strong'}<strong>{@render line(t.tokens)}</strong>{:else if t.type === 'em'}<em>{@render line(t.tokens)}</em>{:else if t.type === 'del'}<del>{@render line(t.tokens)}</del>{:else if t.type === 'codespan'}<code>{t.text}</code>{:else if t.type === 'br'}<br />{:else if t.type === 'link'}{@render out(t.href, t.tokens, t.text)}{:else if t.type === 'image'}{@render out(t.href, null, t.text || t.href)}{:else if t.type === 'checkbox'}{t.checked ? '☑ ' : '☐ '}{:else if t.tokens?.length}{@render line(t.tokens)}{:else}{#each pieces(t.text ?? t.raw ?? '') as p, i}{#if i % 2}{@render out(`${tickets}/issues/${p.slice(1)}`, null, p)}{:else}{p}{/if}{/each}{/if}{/each}{/snippet}
 
 {#snippet block(list)}
   {#each list as t}

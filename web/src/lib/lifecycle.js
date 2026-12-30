@@ -12,9 +12,9 @@ export const atWork = (s) => !!s && !s.exited && s.live !== false && s.idle_seco
 // lifecycle lists what can be done with the agent now: [{ kind, label, danger?, disabled? }].
 export function lifecycle(s) {
   const state = s?.coming_back?.state;
-  const runs = !state || state === 'starting';
+  const runs = !s?.exited && (!state || state === 'starting'); // the program of one that is still listed can have ended
   // The program of an agent from elsewhere is not in our hands, and one that is starting has to come up first.
-  const off = !s || s.exited || s.external || s.agent === 'external-a2a' || state === 'starting';
+  const off = !s || s.external || s.agent === 'external-a2a' || state === 'starting';
   const list = [
     runs ? { kind: 'restart', label: 'Restart' } : { kind: 'start', label: 'Start' },
     { kind: 'fresh', label: 'Start fresh' },
@@ -33,7 +33,7 @@ export function question(kind, s) {
     case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' };
     case 'delete': return {
       title: `Delete ${name}?`,
-      text: `${name} goes out of the list and its conversation ends for good. The files it worked on stay.` + (isStopped(s) ? '' : ' To go on later, use Stop instead.'),
+      text: `${name} goes out of the list and its conversation ends for good. The files it worked on stay.` + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
       yes: 'Delete', danger: true,
     };
     case 'restart': return goesOn ? null : { title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. Its files stay.`, yes: 'Restart' };

@@ -275,8 +275,12 @@ func (r *Runtime) Start(name string) (*SessionInfo, error) { return r.start(name
 func (r *Runtime) start(name string, goesOn bool) (*SessionInfo, error) {
 	r.mu.Lock()
 	d := r.wantedLocked(name)
-	if _, err := r.agentLocked(name); err == nil {
+	if info, err := r.agentLocked(name); err == nil {
+		over := info.Exited
 		r.mu.Unlock()
+		if over { // it is still shown, with what it printed last
+			return r.restart(name, goesOn)
+		}
 		return nil, fmt.Errorf("runtime.Start: %q runs already", name)
 	} else if d == nil || errors.Is(err, ErrBusy) {
 		r.mu.Unlock()
@@ -315,6 +319,7 @@ func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *ses
 	})
 	r.tellWhatIsOpen(info, spec.storedAccount())
 	r.tellToBegin(d, info)
+	r.giveMissed(d)
 	r.mu.Lock()
 	loop := r.shepherdLoops[spec.Name]
 	if loop == nil && d.rounds {
@@ -357,6 +362,7 @@ var (
 func (r *Runtime) notStarted(d *desired, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	d.ended = "" // that was an earlier one
 	r.notStartedLocked(d, err, "")
 }
 

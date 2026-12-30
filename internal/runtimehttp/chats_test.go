@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -135,6 +136,12 @@ func TestTheListOfTheChats(t *testing.T) {
 	if !slices.Equal(names, []string{"bob", "ann", "eve"}) {
 		t.Errorf("in the order %q", names)
 	}
+	// The page opens links to the built-in Git server itself, so it has to know its address, and nothing else of it.
+	writeFile(t, filepath.Join(h.state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
+	var whole map[string]any
+	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 2 {
+		t.Errorf("the address of the built-in Git server: %v", whole)
+	}
 	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
 		t.Errorf("the chats: %+v", by)
 	}
@@ -166,6 +173,52 @@ func TestTheListOfTheChats(t *testing.T) {
 	if _, by := h.list(); by["ann"].Unread != 1 || by["bob"].Unread != 1 {
 		t.Errorf("after the restart: %+v", by)
 	}
+}
+
+// An agent whose program ended is no dead end: its chat says why it does not answer, it can be
+// started there, and it hears by itself, once, what the person wrote meanwhile.
+func TestTheChatWithAnAgentWhoseProgramEnded(t *testing.T) {
+	h := lasting(t)
+	h.adds("ann", "one")
+	h.fails("ann")
+	is := func(ended bool, line string, later bool) {
+		t.Helper()
+		_, by := h.list()
+		if a := by["ann"]; ended && (a.State != "ended" || a.Why != "Its program ended soon after it was started.") || !ended && (a.State == "ended" || a.Why != "") {
+			t.Errorf("it has ended: %v, and the list says %q and %q", ended, a.State, a.Why)
+		}
+		all, _ := above{h.person}.Projects(context.Background())
+		if told := all.(map[string]any)["projects"].([]itsProject)[0].Agents[0].State; strings.HasPrefix(told, "does not run: its program has ended") != ended {
+			t.Errorf("it has ended: %v, and Agenity itself is told %q", ended, told)
+		}
+		var got struct {
+			Messages []struct{ Later bool }
+		}
+		h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
+		if len(got.Messages) != 1 || got.Messages[0].Later != later {
+			t.Errorf("the message waits for the next start: %+v, want %v", got.Messages, later)
+		}
+		h.chats(map[string][]string{"ann": {line}})
+	}
+	call := func(what string, code int) {
+		t.Helper()
+		if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ann/"+what, nil); rec.Code != code {
+			t.Fatalf("%s: %d %s", what, rec.Code, rec.Body)
+		}
+	}
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "Make a page"}, 201, nil)
+	is(true, "I (missed): Make a page", true)
+	call("start", 200)
+	is(false, "I: Make a page", false)
+	h.fails("ann")
+	is(true, "I: Make a page", false)
+	call("start-fresh", 200)
+	call("start", 400) // it runs
+
+	call("stop", 200)
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "And now?"}, 201, nil)
+	call("start", 200)
+	h.chats(map[string][]string{"ann": {"I: Make a page", "I (missed): And now?"}}) // whoever stops one knows that it hears nothing
 }
 
 // The page hears of them on the stream that it has open anyway.

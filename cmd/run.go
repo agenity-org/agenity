@@ -415,6 +415,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	daemonDeliverer.OnMessage(runtimehttp.RememberMembers(rt, store.Channels()))
 	rt.OnAnswer(runtimehttp.KeepAnswers(rt, store.Channels()))
 	rt.OnSent(daemonDeliverer.SentSince)
+	rt.OnStartedAgain(daemonDeliverer.SendMissed)
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
 	if runFlagInvitation != "" {

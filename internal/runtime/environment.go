@@ -131,6 +131,9 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 		}
 		b.WriteString("\n")
 	}
+	if own := r.BuiltInGit(); own != "" && GitServer(cmp.Or(spec.RepoURL, r.GitRemote(spec.Cwd))) == GitServer(own) {
+		b.WriteString("- The repository lies at Agenity's own Git server. No person can open an address there, so give them none. In a message to the person, `[the page](index.html)` opens this file of your folder in Agenity, and `#12` that ticket.\n")
+	}
 	if names := slices.Sorted(maps.Keys(extraServers())); len(names) > 0 && spec.Where == "" {
 		fmt.Fprintf(&b, "- Beside Agenity's tools you have those of the tool server `%s`. What they say of this place is true, also where you remember it otherwise.\n", strings.Join(names, "`, `"))
 	}

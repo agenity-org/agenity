@@ -27,8 +27,9 @@ func ownPageOnly(next http.Handler, asksNobody bool, terminal io.Writer) http.Ha
 	var mu sync.Mutex
 	told := map[string]time.Time{} // when the terminal last said it about a page
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Agenity shows no page of its own in a frame either.
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		// Agenity shows no page of its own in a frame either. The only frame in its page has what
+		// an agent made (web/src/lib/preview.js): its text is given to it, and it goes to no address.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; frame-src about:")
 		w.Header().Set("X-Frame-Options", "DENY") // for browsers that do not know the first
 		why := refusal(r, asksNobody)
 		if why == "" {

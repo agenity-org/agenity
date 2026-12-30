@@ -347,7 +347,7 @@
            (the "all" aggregate was removed from the picker, 991e700). -->
       <div class="full-host"><TeamTranscript known={teams} {sessions} /></div>
     {:else if node.widget === 'changes'}
-      <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} anyone={sessions.length > 0} /></div>
+      <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} {sessions} onpick={onsetagent} /></div>
     {:else if node.widget === 'inspector'}
       <CalmInspector boundSession={boundSession || focusedSession} {sessions} />
     {:else if node.widget === 'mesh'}
