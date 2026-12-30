@@ -31,6 +31,7 @@ type work struct {
 	Unread []string    `json:"unread,omitempty"` // the messages that were typed for it and that it has not read
 	Cut    *cut        `json:"cut,omitempty"`    // what a restart cut off, until it is told
 	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostInAnHour times
+	Lost   []time.Time `json:"lost,omitempty"`   // the same, but only because its own container had ended
 	Again  string      `json:"again,omitempty"`  // the order that it was told once more. That one alone is no reason to tell it again
 	Word   time.Time   `json:"word,omitzero"`    // then the person did something for it last, after it was told to go on
 	Stands bool        `json:"stands,omitempty"` // it is told no more, see stands_still.go
@@ -49,6 +50,9 @@ type cut struct {
 	Why    string    `json:"why,omitempty"`    // its container ended with it, for this reason, see lost
 	Memory bool      `json:"memory,omitempty"` // that was its memory
 }
+
+// ofItsContainer is whether nothing but the container of that agent had ended.
+func (c *cut) ofItsContainer() bool { return c.Own && c.Why != "" }
 
 const (
 	mostTold   = 2   // so often within pace.again. The next time waits until that is over: a program that ends again and again may cost nothing
@@ -332,7 +336,7 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 	}
 	switch {
 	case d.work.Stands && d.work.Cut != nil && d.work.Cut.Own:
-		return "it ended again and again within an hour in the middle of its work. It goes on when the person writes. " + d.work.Cut.Why
+		return "it ended again and again in the middle of its work. It goes on when the person writes. " + d.work.Cut.Why
 	case d.work.Stands:
 		return "Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes"
 	case d.paused:
@@ -712,7 +716,10 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	lost, whole := r.newFoldersLocked(speaker)
 	names := theirNames(lost)
 	d.folderIsTold()
-	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Again: before.Again, Word: before.Word}
+	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
+	if o.cut.ofItsContainer() {
+		d.work.Lost = newest(append(slices.Clone(before.Lost), now), mostInAnHour)
+	}
 	if o.order != nil {
 		d.work.Again = o.order.ID
 	}
@@ -742,7 +749,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	if err := hooks.Tell(info.Name, o.text()); err != nil { // it never got there
 		fmt.Fprintf(os.Stderr, "[agenity-goes-on] %s could not be told to go on: %v\n", info.Name, err)
 		r.mu.Lock()
-		d.work.Turn, d.work.Cut, d.work.Told, d.work.Again, d.tellAt = time.Time{}, before.Cut, before.Told, before.Again, now.Add(6*r.pace.apart)
+		d.work.Turn, d.work.Cut, d.work.Told, d.work.Lost, d.work.Again, d.tellAt = time.Time{}, before.Cut, before.Told, before.Lost, before.Again, now.Add(6*r.pace.apart)
 		d.folderChange = folder
 		if r.desired[d.id] == d {
 			_ = r.saveLocked(d)

@@ -87,6 +87,19 @@ func (h *podHouse) loses(run *farRun, n int) *farRun {
 	return run
 }
 
+// passes lets time go by for what ada was told.
+func (h *podHouse) passes(length time.Duration) {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	w := &h.r.wantedLocked("ada").work
+	for _, all := range [][]time.Time{w.Told, w.Lost} {
+		for i := range all {
+			all[i] = all[i].Add(-length)
+		}
+	}
+	w.Word = w.Word.Add(-length)
+}
+
 // stood is what the person read of an agent that stands still.
 func (h *podHouse) stood() (all []string) {
 	for _, e := range h.r.Inbox() {
@@ -142,7 +155,7 @@ func TestAnAgentWhoseContainerEndsGoesOn(t *testing.T) {
 	}
 	types(t, h.r, "ada", "are you there?")
 	h.shows(s, "heard: are you there?")
-	if got := h.hearsOf("boss", `"ada"`); len(got) != 1 || !strings.Contains(got[0], `"ada" has lost its container: `+usedUp+` What it pushed is on the branch agenity/ada, and its ticket is as it was. It gets a new one by itself, and Agenity tells it to go on. So start no other one`) {
+	if got := h.hearsOf("boss", `"ada"`); len(got) != 1 || !strings.Contains(got[0], `"ada" has lost its container: `+usedUp+` What it pushed is on the branch agenity/ada, and its ticket is as it was. It gets a new one by itself, and Agenity tells it to go on, or tells you that it does not. So start no other one`) {
 		t.Errorf("boss hears %q", got)
 	}
 	var failures []string
@@ -228,13 +241,13 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	h.loses(run, 5)
 	until(t, "the person reads it", func() bool { return len(h.stood()) > 0 })
 	time.Sleep(200 * time.Millisecond)
-	const line = "The container of ada has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on."
+	const line = "The container of ada has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on. Say how it can do that in smaller steps, or it ends the same way."
 	if got := h.stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 3 {
 		t.Errorf("the person reads %q, and ada was told %d times", got, h.told.Load())
 	}
 	h.r.mu.Lock()
 	_, info := h.r.Get, h.r.info[h.r.byName["ada"]]
-	if says := h.r.goesOnLocked(h.r.wantedLocked("ada"), info); !strings.HasPrefix(says, "It stays quiet: it ended again and again within an hour") || !strings.Contains(says, "4 GB") {
+	if says := h.r.goesOnLocked(h.r.wantedLocked("ada"), info); !strings.HasPrefix(says, "It stays quiet: it ended again and again in the middle of its work") || !strings.Contains(says, "4 GB") {
 		t.Errorf("her lead reads %q", says)
 	}
 	h.r.mu.Unlock()
@@ -242,6 +255,49 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	if text := h.reads(4); !strings.Contains(text, "> Try it with a tenth.") {
 		t.Errorf("ada reads %s", text)
 	}
+}
+
+// Her container ends each hour and a half, so three times never fall into one hour. After six within
+// twelve hours she stands still. The person and her lead read that once, with what they can do, and
+// no end after that costs her lead a turn. What her lead gives her then she does, and when that is cut
+// off, it hears so.
+func TestAContainerThatEndsAllNight(t *testing.T) {
+	h := newPodHouse(t)
+	run, _ := h.begin(h.r, SpawnSpec{RepoURL: h.git, startedBy: h.boss.AgentID})
+	h.r.pace.pauses = []time.Duration{time.Millisecond}
+	h.asks("ada", "Measure how much memory the page needs.")
+	for n := range 6 {
+		run = h.loses(run, n+2)
+		h.reads(int32(n + 1))
+		h.passes(90 * time.Minute)
+	}
+	run = h.loses(run, 8)
+	stands := func() []string {
+		return h.hearsOf("boss", `"ada" stands still now: its container has ended again and again within 12 hours`)
+	}
+	until(t, "both read it", func() bool { return len(h.stood()) > 0 && len(stands()) > 0 })
+	run = h.loses(run, 9)
+	run = h.loses(run, 10)
+	time.Sleep(200 * time.Millisecond)
+	const line = "The container of ada has ended again and again within 12 hours, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on. Say how it can do that in smaller steps, or it ends the same way."
+	if got := h.stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 6 {
+		t.Errorf("the person reads %q, and ada was told %d times", got, h.told.Load())
+	}
+	if got := h.hearsOf("boss", `"ada"`); len(got) != 8 || len(stands()) != 1 || !strings.Contains(got[7], "You can give it a smaller or another piece with agenity.send_to_session") {
+		t.Errorf("her lead hears %q", got)
+	}
+
+	task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "boss", ContextID: "ada", Parts: []a2a.Part{{Kind: "text", Text: "Measure only the head of the page."}}})
+	ok(t, err)
+	until(t, "ada has heard it", func() bool { return len(h.hearsOf("ada", task.ID)) > 0 })
+	_, info := h.r.Get("ada")
+	h.r.HasRead(Caller{ID: info.AgentID, Name: "ada"}, task.ID)
+	h.loses(run, 11)
+	until(t, "her lead hears that this is cut off", func() bool {
+		return len(h.hearsOf("boss", `It gets a new one by itself, but Agenity does not tell it to go on`)) == 1
+	})
+	h.asks("ada", "Try it with a tenth.") // the person, and that begins the count anew
+	h.reads(7)
 }
 
 // Who gets no new container by itself: an agent in a place that costs money, and one that a person
