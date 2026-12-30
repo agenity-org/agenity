@@ -34,6 +34,7 @@ type Issuer struct {
 	keys   []map[string]any
 	asked  int
 	away   bool
+	slow   time.Duration
 	named  string
 }
 
@@ -49,6 +50,7 @@ func New(t testing.TB) (*Issuer, Key) {
 	is := &Issuer{t: t}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /realm/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		is.waits()
 		is.mu.Lock()
 		defer is.mu.Unlock()
 		if is.away {
@@ -58,6 +60,7 @@ func New(t testing.TB) (*Issuer, Key) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": is.named, "jwks_uri": is.URL + "/keys"})
 	})
 	mux.HandleFunc("GET /realm/keys", func(w http.ResponseWriter, _ *http.Request) {
+		is.waits()
 		is.mu.Lock()
 		defer is.mu.Unlock()
 		is.asked++
@@ -130,6 +133,20 @@ func (is *Issuer) Away(yes bool) {
 	is.mu.Lock()
 	defer is.mu.Unlock()
 	is.away = yes
+}
+
+// Slow lets it take so long for each answer.
+func (is *Issuer) Slow(d time.Duration) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.slow = d
+}
+
+func (is *Issuer) waits() {
+	is.mu.Lock()
+	d := is.slow
+	is.mu.Unlock()
+	time.Sleep(d)
 }
 
 // CallsItself changes the name that it says of itself.

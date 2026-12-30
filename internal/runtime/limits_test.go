@@ -90,7 +90,7 @@ func TestAHandoffCopiesUpToALimit(t *testing.T) {
 		}
 		original, copied := conversation(info["from"], "from"), conversation(info["to"], "from")
 		long(t, original, size, "the end")
-		_, err := r.Handoff("from", "to")
+		_, err := r.Handoff(Doer{}, "from", "to")
 		if done {
 			if err != nil || mustRead(t, copied) != mustRead(t, original) {
 				t.Errorf("a conversation of %d bytes was not copied whole: %v", size, err)

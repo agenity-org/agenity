@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/people"
@@ -70,6 +71,13 @@ func (s *Server) peopleRoutes(mux router) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return nil
 	})
+	handle("DELETE "+at+"/browsers/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.People.EndsBrowser(askedBy(r.Context()).Person, r.PathValue("id")); err != nil {
+			return refused{http.StatusNotFound, "This browser is not signed in as you any more."}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return nil
+	})
 	handle("DELETE "+at+"/{id}", s.takeOut)
 	handle("POST "+at+"/{id}/back", func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.People.LetBack(r.PathValue("id")); err != nil {
@@ -118,8 +126,55 @@ func (s *Server) peopleList(w http.ResponseWriter, r *http.Request) error {
 		"how": how, "me": s.seen(is, me), "people": all, "links": links, "address": s.PublicURL,
 		"found": s.People.Found(is.Person), // see people.People.Found
 		"token": is.Session == "" && how == "link",
+		// Where they are signed in themselves. A company knows that better, and a link lets nobody in there.
+		"browsers": s.browsers(is, how),
 	})
 	return nil
+}
+
+// seenBrowser is one of the browsers of who asks.
+type seenBrowser struct {
+	people.Browser
+	By string `json:"by,omitempty"` // the name of somebody else who has made the link
+}
+
+func (s *Server) browsers(is visitor, how string) []seenBrowser {
+	all := []seenBrowser{}
+	if how != "link" {
+		return all
+	}
+	for _, b := range s.People.Browsers(is.Person, is.Session) {
+		by := ""
+		if b.By != "" {
+			by = s.People.NameOf(b.By)
+		}
+		all = append(all, seenBrowser{b, by})
+	}
+	return all
+}
+
+// calledBrowser is what a browser calls itself, in words that its person knows: "Firefox on Windows". It is only a hint:
+// a program can call itself as it likes.
+func calledBrowser(agent string) string {
+	first := func(of ...[2]string) string {
+		for _, one := range of {
+			if strings.Contains(agent, one[0]) {
+				return one[1]
+			}
+		}
+		return ""
+	}
+	name := first([2]string{"Edg", "Edge"}, [2]string{"OPR/", "Opera"}, [2]string{"SamsungBrowser/", "Samsung Internet"}, [2]string{"Firefox/", "Firefox"},
+		[2]string{"FxiOS/", "Firefox"}, [2]string{"Chrome/", "Chrome"}, [2]string{"CriOS/", "Chrome"}, [2]string{"Safari/", "Safari"})
+	on := first([2]string{"iPhone", "an iPhone"}, [2]string{"iPad", "an iPad"}, [2]string{"Android", "Android"}, [2]string{"Windows", "Windows"},
+		[2]string{"CrOS", "a Chromebook"}, [2]string{"Macintosh", "a Mac"}, [2]string{"Linux", "Linux"})
+	switch {
+	case name != "" && on != "":
+		return name + " on " + on
+	case name != "":
+		return name
+	}
+	return "a program that is no usual browser"
 }
 
 // comeIn takes the code of a link and answers with a session. Nobody is signed in there yet.
@@ -131,7 +186,7 @@ func (s *Server) comeIn(w http.ResponseWriter, r *http.Request) error {
 	if s.Company != nil || s.AuthToken == "" {
 		return people.ErrLink // none was made
 	}
-	token, person, err := s.People.ComeIn(a.Code, a.Name)
+	token, person, err := s.People.ComeIn(a.Code, a.Name, calledBrowser(r.UserAgent()))
 	if err != nil {
 		return err
 	}
@@ -144,6 +199,8 @@ func (s *Server) aboutMe(w http.ResponseWriter, r *http.Request) error {
 	var a struct {
 		Name string
 		Read bool // that all from before belongs to them
+
+		Browsers bool // they have read which of their browsers are new
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&a) != nil {
 		return refused{http.StatusBadRequest, "This cannot be read."}
@@ -156,6 +213,11 @@ func (s *Server) aboutMe(w http.ResponseWriter, r *http.Request) error {
 	}
 	if a.Read && s.People.Found(is.Person) {
 		if err := s.People.HasReadIt(); err != nil {
+			return err
+		}
+	}
+	if a.Browsers && is.Session != "" {
+		if err := s.People.HasReadOf(is.Session); err != nil {
 			return err
 		}
 	}
@@ -182,7 +244,7 @@ func (s *Server) letIn(w http.ResponseWriter, r *http.Request) error {
 	case !is.first && a.For != is.Person:
 		return refused{http.StatusForbidden, "Only the person whose Agenity this is can let somebody in."}
 	}
-	code, l, err := s.People.Invite(a.For)
+	code, l, err := s.People.Invite(a.For, is.Person)
 	if err != nil {
 		return err
 	}

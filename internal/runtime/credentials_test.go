@@ -80,12 +80,12 @@ func TestEachStartHasACredentialOfItsOwn(t *testing.T) {
 	p.start(r, SpawnSpec{Name: "b"})
 	p.start(r, SpawnSpec{Name: "c"})
 	only("three run", "a", "b", "c")
-	if _, err := r.Restart("b"); err != nil {
+	if _, err := r.Restart(Doer{}, "b"); err != nil {
 		t.Fatal(err)
 	}
 	only("b is restarted", "a", "b", "c")
 	p.talked(a)
-	if _, err := r.Handoff("a", "b"); err != nil {
+	if _, err := r.Handoff(Doer{}, "a", "b"); err != nil {
 		t.Fatal(err)
 	}
 	only("a is handed over to b", "b", "c")

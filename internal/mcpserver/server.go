@@ -1313,7 +1313,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// Terminate a session.
 		var a struct{ Name string }
 		_ = json.Unmarshal(args, &a)
-		if err := s.rt.StopFor(caller, a.Name); err != nil {
+		if err := s.rt.StopFor(runtime.Doer{Actor: caller}, a.Name); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error()}
 			return resp
 		}

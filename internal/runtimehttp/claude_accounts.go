@@ -44,15 +44,18 @@ func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case id == "" && r.Method == http.MethodGet:
 		all, byItself := s.rt.Subscriptions()
-		owners, yours := map[string]string{}, []string{} // the names of the others, and what is who asks'
+		owners, yours, left := map[string]string{}, []string{}, []string{} // the names of the others, what is who asks', and what they may take away
 		for _, one := range all {
 			if name := s.notMe(r.Context(), s.ownerOf(people.Subscription, one.ID)); name != "" {
 				owners[one.ID] = name
+				if s.mayRemove(r.Context(), one.ID) {
+					left = append(left, one.ID)
+				}
 			} else {
 				yours = append(yours, one.ID)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself, "owners": owners, "yours": yours, "lent": s.rt.LentTo(), "rules": s.People == nil || askedBy(r.Context()).first})
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself, "owners": owners, "yours": yours, "left": left, "lent": s.rt.LentTo(), "rules": s.People == nil || askedBy(r.Context()).first})
 		return
 	case id == "" && s.People != nil && !askedBy(r.Context()).first:
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "This holds for the agents of everybody here. Only the person whose Agenity this is can change it."})

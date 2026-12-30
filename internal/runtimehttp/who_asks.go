@@ -55,13 +55,15 @@ var whoMay = map[string]access{
 	// A runner is a program that a person starts with their own token. It speaks for no person.
 	"/api/v1/runners/register": aPerson,
 
-	"GET /api/v1/people":               aPerson,
-	"PATCH /api/v1/people/me":          aPerson,
-	"POST /api/v1/people/sign-out":     aPerson,
-	"POST /api/v1/people/links":        aPerson, // for oneself; for others the first person
-	"DELETE /api/v1/people/links/{id}": aPerson,
-	"DELETE /api/v1/people/{id}":       theFirst,
-	"POST /api/v1/people/{id}/back":    theFirst,
+	"GET /api/v1/people":      aPerson,
+	"PATCH /api/v1/people/me": aPerson,
+
+	"DELETE /api/v1/people/browsers/{id}": aPerson, // only their own
+	"POST /api/v1/people/sign-out":        aPerson,
+	"POST /api/v1/people/links":           aPerson, // for oneself; for others the first person
+	"DELETE /api/v1/people/links/{id}":    aPerson,
+	"DELETE /api/v1/people/{id}":          theFirst,
+	"POST /api/v1/people/{id}/back":       theFirst,
 
 	"/api/v1/sessions":                    aPerson,
 	"/api/v1/sessions/":                   aPerson,
@@ -551,8 +553,14 @@ func (s *Server) whose(what, which string) string {
 
 // record notes something that a person did.
 func (s *Server) record(ctx context.Context, e runtime.Event) {
-	e.Actor, e.Person = "operator", s.me(ctx)
+	by := s.doer(ctx)
+	e.Actor, e.Person = by.Actor, by.Person
 	s.rt.RecordEvent(e)
+}
+
+// doer is who asks, for what they do to an agent.
+func (s *Server) doer(ctx context.Context) runtime.Doer {
+	return runtime.Doer{Actor: "operator", Person: s.me(ctx)}
 }
 
 // eventFor is an event as this person sees it. ok is false when it is for somebody else.

@@ -1632,7 +1632,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if sub == "" && r.Method == http.MethodDelete {
-					if err := s.rt.Stop(name); err != nil {
+					if err := s.rt.StopFor(s.doer(r.Context()), name); err != nil {
 						refuse(w, err)
 						return
 					}
@@ -1707,7 +1707,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		if err := s.rt.Stop(name); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) {
+		if err := s.rt.StopFor(s.doer(r.Context()), name); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) {
 			refuse(w, err)
 			return
 		}
@@ -1727,7 +1727,13 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		_ = s.rt.Pause(name, req.Paused)
+		if err := s.rt.Pause(name, req.Paused); err == nil {
+			kind, says := "agent_resumed", "goes on"
+			if req.Paused {
+				kind, says = "agent_paused", "is paused"
+			}
+			s.record(r.Context(), runtime.Event{Kind: kind, Body: fmt.Sprintf("agent %q %s", name, says), Meta: map[string]any{"name": name}})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "paused": req.Paused})
 	case sub == "attach" && r.Method == http.MethodGet:
 		s.handleAttach(w, r, sess, false)
@@ -1751,13 +1757,13 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		if err := s.rt.Rename(name, req.NewName); err != nil {
+		if err := s.rt.Rename(s.doer(r.Context()), name, req.NewName); err != nil {
 			refuse(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
 	case sub == "restart" && r.Method == http.MethodPost:
-		info2, err := s.rt.Restart(name)
+		info2, err := s.rt.Restart(s.doer(r.Context()), name)
 		if err != nil {
 			refuse(w, err)
 			return
@@ -1773,7 +1779,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target required"})
 			return
 		}
-		info, err := s.rt.Handoff(name, req.Target)
+		info, err := s.rt.Handoff(s.doer(r.Context()), name, req.Target)
 		if err != nil {
 			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
@@ -1791,7 +1797,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "prompt required"})
 			return
 		}
-		if err := s.rt.PokePrompt(name, req.Prompt); err != nil {
+		if err := s.rt.PokePrompt(s.doer(r.Context()), name, req.Prompt); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
@@ -3021,11 +3027,13 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		type owned struct {
 			vault.CredMeta
 			Owner string `json:"owner,omitempty"` // the name, when somebody else has connected it
+			Left  bool   `json:"left,omitempty"`  // who asks may take it away nevertheless: its person was taken out
 		}
 		all := []owned{}
 		for _, c := range s.Vault.List() {
 			if c.Provider != "claude-oauth" {
-				all = append(all, owned{c, s.notMe(r.Context(), s.ownerOf(people.Subscription, c.ID))})
+				name := s.notMe(r.Context(), s.ownerOf(people.Subscription, c.ID))
+				all = append(all, owned{c, name, name != "" && s.mayRemove(r.Context(), c.ID)})
 			}
 		}
 		writeJSON(w, http.StatusOK, all)

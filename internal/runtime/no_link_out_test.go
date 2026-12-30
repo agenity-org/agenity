@@ -267,7 +267,7 @@ func TestAHandoffFollowsNoLinkOutOfAHome(t *testing.T) {
 			default:
 				write(t, original, talk)
 			}
-			now, err := r.Handoff("from", "to")
+			now, err := r.Handoff(Doer{}, "from", "to")
 			if got := mustRead(t, file); got != ownText {
 				t.Errorf("the file outside was overwritten: %q", got)
 			}
@@ -329,7 +329,7 @@ func TestAHandoffFollowsNoLinkThatComesMeanwhile(t *testing.T) {
 			if err := errors.Join(os.Chmod(next, 0o755), os.Rename(next, podman)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := r.Handoff("from", "to"); err != nil {
+			if _, err := r.Handoff(Doer{}, "from", "to"); err != nil {
 				t.Errorf("the target does not go on: %v", err)
 			}
 			if got := files(t, outside); len(got) != 1 || got["talk-from.jsonl"] != ownText {

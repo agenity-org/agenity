@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -141,17 +142,23 @@ func TestTheKeysOfTheIssuer(t *testing.T) {
 		}
 	}
 	good(key, true, "at first")
+	next := issuertest.NewKey(t, "RS256", "two")
+	issuer.Add(next)
+	good(next, true, "the issuer has a new key, right after its keys were fetched")
 	stranger := issuertest.NewKey(t, "RS256", "nine")
 	for range 20 {
 		good(stranger, false, "a key that nobody knows")
 	}
-	if n := issuer.Asked(); n != 1 {
+	if n := issuer.Asked(); n != 2 {
 		t.Errorf("%d fetches", n)
 	}
-	next := issuertest.NewKey(t, "RS256", "two")
-	issuer.Add(next)
 	clock = clock.Add(time.Minute)
-	good(next, true, "the issuer has a new key")
+	for range 20 {
+		good(stranger, false, "a key that nobody knows, a minute later")
+	}
+	if n := issuer.Asked(); n != 3 {
+		t.Errorf("%d fetches", n)
+	}
 	issuer.Only(next)
 	good(key, true, "the old key, before the keys are fetched again")
 	clock = clock.Add(2 * time.Hour)
@@ -169,6 +176,29 @@ func TestTheKeysOfTheIssuer(t *testing.T) {
 	issuer.Away(false)
 	clock = clock.Add(time.Minute)
 	good(next, true, "it is back")
+}
+
+// Many people open the page at once, and the issuer is slow, or away. They wait together, not one after the other.
+func TestManyWaitForTheKeysTogether(t *testing.T) {
+	const slow, many = 300 * time.Millisecond, 20
+	for _, away := range []bool{false, true} {
+		issuer, key := issuertest.New(t)
+		issuer.Slow(slow)
+		issuer.Away(away)
+		p, token := company(t, issuer), key.Sign(t, nil, issuer.Says("ada", nil))
+		since, said := time.Now(), make(chan error, many)
+		for range many {
+			go func() { _, err := p.Validate(context.Background(), token); said <- err }()
+		}
+		for range many {
+			if err := <-said; away != errors.Is(err, auth.ErrIssuerAway) || !away && err != nil {
+				t.Errorf("away %v: %v", away, err)
+			}
+		}
+		if took := time.Since(since); took > 4*slow {
+			t.Errorf("away %v: the last one has waited %v", away, took)
+		}
+	}
 }
 
 func TestAnIssuerThatCallsItselfSomethingElse(t *testing.T) {

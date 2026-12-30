@@ -153,20 +153,20 @@ func TestAnAgentOnChatGPT(t *testing.T) {
 	agent := Caller{ID: info.AgentID, Name: "ann"}
 	r.NotesTalk(agent, "../../etc")
 	r.NotesTalk(agent, talk)
-	if info, err = r.Restart("ann"); err != nil || info.Resumed || !strings.Contains(info.Note, "nothing of an earlier conversation was found") {
+	if info, err = r.Restart(Doer{}, "ann"); err != nil || info.Resumed || !strings.Contains(info.Note, "nothing of an earlier conversation was found") {
 		t.Errorf("without its file it goes on: %+v, %v", info, err)
 	}
 	until(t, "the second start", func() bool { return len(starts()) == 2 }) // else the next one ends it before it has written that
 	r.NotesTalk(agent, talk)
 	write(t, filepath.Join(home, "sessions/2026/12/30/rollout-2026-12-30T04-27-00-"+talk+".jsonl"), "{}\n")
-	if info, err = r.Restart("ann"); err != nil || !info.Resumed || info.ClaudeAccount != id {
+	if info, err = r.Restart(Doer{}, "ann"); err != nil || !info.Resumed || info.ClaudeAccount != id {
 		t.Errorf("it does not go on: %+v, %v", info, err)
 	}
 	until(t, "the third start", func() bool { return len(starts()) == 3 })
 	if got := starts()[2]; !strings.HasSuffix(got, " resume "+talk+" --model gpt-6.2-sol") {
 		t.Errorf("it goes on as %s", got)
 	}
-	if info, err = r.Restart("ann"); err != nil || !info.Resumed {
+	if info, err = r.Restart(Doer{}, "ann"); err != nil || !info.Resumed {
 		t.Errorf("the next time it does not: %+v, %v", info, err)
 	}
 
@@ -312,7 +312,7 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 	}
 
 	// Its account is removed while it is stopped. By itself it gets no other one, and a person hears of it.
-	if err := h.r.StopAndKeep("operator", "there"); err != nil {
+	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "there"); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.r.RemoveClaudeAccount(two); err != nil {

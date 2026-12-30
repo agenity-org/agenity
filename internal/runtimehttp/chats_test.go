@@ -294,7 +294,7 @@ func TestTheChatSaysWhatItsAgentDoes(t *testing.T) {
 	h := lasting(t)
 	h.adds("ann", "one")
 	h.adds("bob", "one")
-	if err := h.rt.StopAndKeep("operator", "bob"); err != nil {
+	if err := h.rt.StopAndKeep(runtime.Doer{Actor: "operator"}, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if _, by := h.list(); by["bob"].State != "stopped" || by["ann"].State == "stopped" {

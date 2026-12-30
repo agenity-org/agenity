@@ -48,11 +48,18 @@ type OIDCProvider struct {
 	client           *http.Client
 	now              func() time.Time
 
-	fetching sync.Mutex // one fetch at a time
-	mu       sync.Mutex
-	keys     []jwk
-	got      time.Time // when the keys came
-	tried    time.Time
+	mu     sync.Mutex
+	keys   []jwk
+	got    time.Time // when the keys came
+	tried  time.Time // when they were asked for
+	sought time.Time // when they were asked for because of a key that nobody knew
+	under  *fetching // the fetch that is under way
+}
+
+// fetching is one fetch. Whoever needs the keys meanwhile waits for this one, and not for one of their own after it.
+type fetching struct {
+	over chan struct{}
+	keys []jwk // and none: the issuer is away
 }
 
 // NewOIDCProvider checks tokens that issuer has made for audience, which is the client of the gate there. keysAt
@@ -316,46 +323,57 @@ func (p *OIDCProvider) signed(ctx context.Context, alg, kid, text string, signat
 }
 
 // known are the keys of the issuer. They are fetched again when they are old, and when none of them is good: an
-// issuer changes its keys. Whoever makes tokens up can bring that about once in keysPause.
+// issuer changes its keys. That is done at once, and then not again for keysPause, because whoever makes tokens up can
+// bring it about.
 func (p *OIDCProvider) known(ctx context.Context, good func([]jwk) bool) ([]jwk, error) {
-	look := func() (keys []jwk, enough bool) {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		now := p.now()
-		if now.Sub(p.got) > keysStay {
-			p.keys = nil
-		}
-		lately := now.Sub(p.tried) < keysPause
-		return p.keys, len(p.keys) > 0 && (lately || good(p.keys) && now.Sub(p.got) < keysFresh)
-	}
-	if keys, enough := look(); enough {
-		return keys, nil
-	}
-	p.fetching.Lock()
-	defer p.fetching.Unlock()
-	keys, enough := look() // somebody else may have fetched them
-	if enough {
-		return keys, nil
-	}
 	p.mu.Lock()
-	lately := p.now().Sub(p.tried) < time.Second // it does not answer, and many ask
-	p.tried = p.now()
-	p.mu.Unlock()
-	if lately {
+	now := p.now()
+	if now.Sub(p.got) > keysStay {
+		p.keys = nil
+	}
+	keys, has, fresh := p.keys, len(p.keys) > 0, now.Sub(p.got) < keysFresh
+	switch {
+	case has && fresh && (good(keys) || now.Sub(p.sought) < keysPause), has && !fresh && p.under == nil && now.Sub(p.tried) < keysPause:
+		p.mu.Unlock()
+		return keys, nil
+	case !has && p.under == nil && now.Sub(p.tried) < time.Second: // it does not answer, and many ask
+		p.mu.Unlock()
 		return nil, ErrIssuerAway
 	}
-	fresh, err := p.fetch(context.WithoutCancel(ctx)) // who asked first may leave
+	if has && fresh {
+		p.sought = now
+	}
+	one := p.under
+	if one == nil {
+		one = &fetching{over: make(chan struct{})}
+		p.under, p.tried = one, now
+		go p.fetches(one) // whoever asked first may leave
+	}
+	p.mu.Unlock()
+	select {
+	case <-one.over:
+	case <-ctx.Done():
+		return nil, ErrIssuerAway
+	}
+	if len(one.keys) == 0 {
+		return nil, ErrIssuerAway
+	}
+	return one.keys, nil
+}
+
+// fetches does one fetch. When the issuer is away, the keys of before go on for a while.
+func (p *OIDCProvider) fetches(one *fetching) {
+	fresh, err := p.fetch(context.Background())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[sign-in] the keys of the sign-in service cannot be fetched: %v\n", err)
-		if len(keys) > 0 {
-			return keys, nil
-		}
-		return nil, ErrIssuerAway
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.keys, p.got = fresh, p.now()
-	return fresh, nil
+	if err == nil {
+		p.keys, p.got = fresh, p.now()
+	}
+	one.keys, p.under = p.keys, nil
+	close(one.over)
 }
 
 func (p *OIDCProvider) fetch(ctx context.Context) ([]jwk, error) {
@@ -373,7 +391,7 @@ func (p *OIDCProvider) fetch(ctx context.Context) ([]jwk, error) {
 		if err := safeAddress(says.Keys, false); err != nil {
 			return nil, fmt.Errorf("the place of the keys: %w", err)
 		}
-		p.keysAt = says.Keys // fetching is held
+		p.keysAt = says.Keys // there is one fetch at a time
 	}
 	var set struct{ Keys []jwk }
 	if err := p.read(ctx, p.keysAt, &set); err != nil {

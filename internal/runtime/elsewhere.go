@@ -1105,7 +1105,7 @@ func (r *Runtime) payPlace(run *farRun) {
 	r.mu.Unlock()
 	if spent != nil {
 		r.tell("agent_money_used_up", fmt.Sprintf("agent %q is stopped, because its computer costs money: %v", name, spent))
-		go func() { _ = r.StopAndKeep("runtime", name) }()
+		go func() { _ = r.StopAndKeep(itDoes, name) }()
 	}
 }
 

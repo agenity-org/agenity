@@ -2536,7 +2536,7 @@ func (cur AgentStatSheet) with(patch AgentStatSheet) AgentStatSheet {
 // Equivalent to typing "Your updated working instructions from the
 // operator: <body>" into the agent's REPL. Uses the same kitty-kbd-safe
 // two-write pattern as the shepherd bootstrap.
-func (r *Runtime) PokePrompt(name string, body string) error {
+func (r *Runtime) PokePrompt(by Doer, name, body string) error {
 	r.mu.Lock()
 	info, err := r.agentLocked(name)
 	if err != nil {
@@ -2553,12 +2553,7 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
 	_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
-	r.RecordEvent(Event{
-		Kind:  "prompt_poke",
-		Actor: "operator",
-		Body:  fmt.Sprintf("operator updated prompt for %q (%d chars)", name, len(body)),
-		Meta:  map[string]any{"target": name},
-	})
+	r.did(by, "prompt_poke", fmt.Sprintf("operator updated prompt for %q (%d chars)", name, len(body)), map[string]any{"target": name})
 	return nil
 }
 
@@ -2683,10 +2678,10 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // not be stopped, and the person is told. It is ErrNotSaved when the agent is
 // stopped and the next daemon starts it again: it stays in the list, so that
 // somebody can stop it once more.
-func (r *Runtime) Stop(name string) error { return r.StopFor("operator", name) }
+func (r *Runtime) Stop(name string) error { return r.StopFor(itDoes, name) }
 
-// StopFor is Stop for the caller, an agent or the person.
-func (r *Runtime) StopFor(caller, name string) error {
+// StopFor is Stop because somebody asks for it.
+func (r *Runtime) StopFor(by Doer, name string) error {
 	r.hearsLast(name)
 	r.mu.Lock()
 	d := r.wantedLocked(name)
@@ -2703,8 +2698,11 @@ func (r *Runtime) StopFor(caller, name string) error {
 	r.mu.Unlock()
 	if !waits {
 		err = r.stop(name, "")
-	} else if err = nil; notSaved == nil {
-		r.RecordEvent(Event{Kind: "exit", Actor: caller, Body: fmt.Sprintf("agent %q was removed and does not come back", name), Meta: map[string]any{"name": name}})
+	} else {
+		err = nil
+	}
+	if d != nil && err == nil && notSaved == nil {
+		r.did(by, "agent_removed", fmt.Sprintf("agent %q was removed and does not come back", name), map[string]any{"name": name})
 	}
 	if notSaved != nil {
 		notSaved = fmt.Errorf("it comes back at the next start, because %w. Remove it once more when Agenity can write again", notSaved)
@@ -3174,7 +3172,7 @@ func contextSizeFor(model string) int {
 // Rename changes the @-address of a live session. Cascades through
 // byName index, memberships, and any in-flight scorecards / verdicts.
 // The underlying PTY process is unaffected.
-func (r *Runtime) Rename(oldName, newName string) error {
+func (r *Runtime) Rename(by Doer, oldName, newName string) error {
 	if oldName == "" || newName == "" {
 		return fmt.Errorf("runtime.Rename: oldName and newName required")
 	}
@@ -3208,10 +3206,7 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	}
 	r.keepLocked(info)
 	r.cond.Broadcast()
-	r.RecordEvent(Event{
-		Kind: "agent_renamed", Actor: "operator",
-		Body: fmt.Sprintf("agent %q renamed → %q", oldName, newName),
-	})
+	r.did(by, "agent_renamed", fmt.Sprintf("agent %q renamed → %q", oldName, newName), nil)
 	return nil
 }
 
@@ -3222,9 +3217,11 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
 // agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true, false) }
+func (r *Runtime) Restart(by Doer, name string) (*SessionInfo, error) {
+	return r.restart(by, name, true, false)
+}
 
-func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error) {
+func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %w", err)
@@ -3266,12 +3263,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 		r.notStarted(spec.desired, err)
 		return nil, err
 	}
-	r.RecordEvent(Event{
-		Kind:  "agent_restart",
-		Actor: "operator",
-		Body:  fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID),
-		Meta:  map[string]any{"target": name},
-	})
+	r.did(by, "agent_restart", fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID), map[string]any{"target": name})
 	r.giveMissed(spec.desired)
 	return newInfo, nil
 }
@@ -3288,7 +3280,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 //
 // Returns the new target SessionInfo on success. While either agent is already
 // being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
+func (r *Runtime) Handoff(by Doer, source, target string) (*SessionInfo, error) {
 	if source == target {
 		return nil, fmt.Errorf("runtime.Handoff: %q cannot take over from itself", source)
 	}
@@ -3399,12 +3391,8 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		}
 		r.mu.Unlock()
 	}
-	r.RecordEvent(Event{
-		Kind:  "agent_handoff",
-		Actor: "operator",
-		Body:  fmt.Sprintf("session handed off from %q to %q (uuid=%s)", source, target, src.ClaudeUUID),
-		Meta:  map[string]any{"source": source, "target": target, "uuid": src.ClaudeUUID},
-	})
+	r.did(by, "agent_handoff", fmt.Sprintf("session handed off from %q to %q (uuid=%s)", source, target, src.ClaudeUUID),
+		map[string]any{"source": source, "target": target, "uuid": src.ClaudeUUID})
 	return newInfo, nil
 }
 

@@ -243,7 +243,7 @@ func TestWhoGetsNoNewContainer(t *testing.T) {
 		t.Errorf("ada reads %s", text)
 	}
 
-	ok(t, h.r.StopAndKeep("operator", "ada"))
+	ok(t, h.r.StopAndKeep(Doer{Actor: "operator"}, "ada"))
 	time.Sleep(300 * time.Millisecond)
 	if n := h.orders(); n != 2 || len(h.there.runs()) != 0 || run == nil {
 		t.Errorf("after the stop %d were ordered, and %v run", n, h.there.runs())

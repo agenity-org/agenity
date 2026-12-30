@@ -273,7 +273,7 @@ func (r *Runtime) leavesNotTheirs() {
 }
 
 func (r *Runtime) leavesAccount(name string) error {
-	_, err := r.restart(name, true, true)
+	_, err := r.restart(itDoes, name, true, true)
 	if !errors.Is(err, errNoClaudeAccount) {
 		return err
 	}

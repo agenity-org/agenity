@@ -106,6 +106,19 @@ type Link struct {
 type link struct {
 	Link
 	Sum string `json:"sum"`
+	By  string `json:"by,omitempty"` // who has made it
+}
+
+// Browser is one in which a person is signed in. Whoever may make a link for somebody can come in as them, so each person
+// sees where they are signed in and with whose link, and each of their browsers says it when another one has come in.
+type Browser struct {
+	ID    string    `json:"id"`
+	What  string    `json:"what,omitempty"` // as it calls itself
+	By    string    `json:"by,omitempty"`   // the ID of somebody else who has made the link
+	Since time.Time `json:"since"`
+	Seen  time.Time `json:"seen"`
+	Me    bool      `json:"me,omitempty"`  // it is the one that asks
+	New   bool      `json:"new,omitempty"` // it came in after the one that asks, where nobody has read that yet
 }
 
 type session struct {
@@ -114,6 +127,9 @@ type session struct {
 	Person string    `json:"person"`
 	Since  time.Time `json:"since"`
 	Seen   time.Time `json:"seen"`
+	What   string    `json:"what,omitempty"`
+	By     string    `json:"by,omitempty"`
+	Read   time.Time `json:"read,omitzero"` // until when the person has read in this one which others came in
 
 	noted time.Time
 	over  context.Context
@@ -248,10 +264,16 @@ func (p *People) movesLocked(from, to string) {
 		if s.Person == from {
 			s.Person = to
 		}
+		if s.By == from {
+			s.By = to
+		}
 	}
 	for _, l := range p.kept.Links {
 		if l.For == from {
 			l.For = to
+		}
+		if l.By == from {
+			l.By = to
 		}
 	}
 }
@@ -447,8 +469,8 @@ func (p *People) List() []Person {
 // ─── the way in of a PC: a link, then a session ──────────────────
 
 // Invite makes a link that lets one browser in, once: that of somebody new, or with whom one more of
-// a person who is here. It ends after a day.
-func (p *People) Invite(whom string) (code string, l Link, err error) {
+// a person who is here. It ends after a day. by is who makes it.
+func (p *People) Invite(whom, by string) (code string, l Link, err error) {
 	code, sum := secret()
 	l = Link{ID: newID(), For: whom, Until: time.Now().Add(linkLasts).UTC()}
 	p.mu.Lock()
@@ -461,7 +483,7 @@ func (p *People) Invite(whom string) (code string, l Link, err error) {
 		return "", Link{}, ErrMany
 	}
 	before := p.kept.Links
-	p.kept.Links = append(slices.Clone(before), &link{l, sum})
+	p.kept.Links = append(slices.Clone(before), &link{l, sum, by})
 	if err := p.saveLocked(); err != nil {
 		p.kept.Links = before
 		return "", Link{}, err
@@ -495,8 +517,8 @@ func (p *People) TakeBack(id string) (bool, error) {
 }
 
 // ComeIn uses a link up, and returns the secret of the new session. The link is gone from the file
-// before anybody gets that, so of two who use it at the same moment one comes in.
-func (p *People) ComeIn(code, name string) (token, person string, err error) {
+// before anybody gets that, so of two who use it at the same moment one comes in. what is the browser.
+func (p *People) ComeIn(code, name, what string) (token, person string, err error) {
 	sum := sumOf(code)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -506,7 +528,7 @@ func (p *People) ComeIn(code, name string) (token, person string, err error) {
 		return "", "", ErrLink
 	}
 	before, now := p.kept, time.Now().UTC()
-	person = p.kept.Links[at].For
+	person, by := p.kept.Links[at].For, p.kept.Links[at].By
 	if person == "" {
 		if name = clean(name); name == "" {
 			return "", "", errors.New("What is your name? The others see it.")
@@ -520,9 +542,12 @@ func (p *People) ComeIn(code, name string) (token, person string, err error) {
 		one := &Person{ID: newID(), Name: name, Since: now, Seen: now, noted: now}
 		person, p.kept.People = one.ID, append(slices.Clone(p.kept.People), one)
 	}
+	if by == person {
+		by = ""
+	}
 	token, mine := secret()
 	p.kept.Links = slices.Delete(slices.Clone(p.kept.Links), at, at+1)
-	p.kept.Sessions = append(slices.Clone(p.kept.Sessions), &session{ID: newID(), Sum: mine, Person: person, Since: now, Seen: now, noted: now})
+	p.kept.Sessions = append(slices.Clone(p.kept.Sessions), &session{ID: newID(), Sum: mine, Person: person, Since: now, Seen: now, What: what, By: by, noted: now})
 	if err := p.saveLocked(); err != nil {
 		p.kept = before
 		return "", "", err
@@ -600,6 +625,46 @@ func (p *People) Visit(id string) (Visit, error) {
 func (p *People) SignOut(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.endLocked(func(s *session) bool { return s.ID == id })
+}
+
+// Browsers are those in which somebody is signed in, the one that came in last first. at is the one that asks.
+func (p *People) Browsers(person, at string) []Browser {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	all := []Browser{}
+	i := slices.IndexFunc(p.kept.Sessions, func(s *session) bool { return s.ID == at })
+	for _, s := range p.kept.Sessions {
+		if s.Person == person && time.Since(s.Seen) <= unused {
+			isNew := i >= 0 && s.ID != at && s.Since.After(p.kept.Sessions[i].Since) && s.Since.After(p.kept.Sessions[i].Read)
+			all = append(all, Browser{ID: s.ID, What: s.What, By: s.By, Since: s.Since, Seen: s.Seen, Me: s.ID == at, New: isNew})
+		}
+	}
+	slices.SortStableFunc(all, func(a, b Browser) int { return b.Since.Compare(a.Since) })
+	return all
+}
+
+// HasReadOf notes that the person has read in this browser which others are there. Each browser asks for itself: else
+// whoever came in as somebody could take the word away from them.
+func (p *People) HasReadOf(at string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, s := range p.kept.Sessions {
+		if s.ID == at {
+			s.Read = time.Now().UTC()
+			return p.saveLocked()
+		}
+	}
+	return ErrNobody
+}
+
+// EndsBrowser signs a person out in one of their browsers.
+func (p *People) EndsBrowser(person, id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !slices.ContainsFunc(p.kept.Sessions, func(s *session) bool { return s.ID == id && s.Person == person }) {
+		return ErrNobody
+	}
 	return p.endLocked(func(s *session) bool { return s.ID == id })
 }
 

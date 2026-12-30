@@ -30,6 +30,17 @@ type Event struct {
 	By     string `json:"by,omitempty"`
 }
 
+// Doer is who does something to an agent: another agent by its name, "runtime", or "operator" and then which person.
+type Doer struct{ Actor, Person string }
+
+// itDoes is Agenity itself, without anybody asking for it.
+var itDoes = Doer{Actor: "runtime"}
+
+// did records what they did.
+func (r *Runtime) did(by Doer, kind, body string, meta map[string]any) {
+	r.RecordEvent(Event{Kind: kind, Actor: by.Actor, Person: by.Person, Body: body, Meta: meta})
+}
+
 // eventBuffer is an in-memory ring of recent events.
 type eventBuffer struct {
 	mu    sync.Mutex

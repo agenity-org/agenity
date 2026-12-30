@@ -668,7 +668,7 @@ func (r *Runtime) remove(d *desired) {
 	r.mu.Lock()
 	name := d.spec.Name
 	r.mu.Unlock()
-	if err := r.StopFor("runtime", name); err != nil && !errors.Is(err, ErrBusy) {
+	if err := r.Stop(name); err != nil && !errors.Is(err, ErrBusy) {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 }
@@ -1022,7 +1022,7 @@ func (r *Runtime) startsNow(n *desired) {
 		case r.wake <- struct{}{}:
 		default:
 		}
-	} else if _, err := r.StartNow(name, false, false); err != nil {
+	} else if _, err := r.StartFresh(name); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 	r.wakeShifts()

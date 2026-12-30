@@ -542,3 +542,174 @@ func TestOnlyWhoeverConnectedASubscriptionLendsIt(t *testing.T) {
 	}
 	answer(t, s, firstToken, "DELETE", "/api/v1/claude-accounts/graces", "", 200, nil)
 }
+
+// What somebody does to an agent of all, everybody learns with their name. And who has written the general rules says who
+// asks, never the body.
+func TestWhoDidSomethingToAnAgent(t *testing.T) {
+	h := theTwo(t, "link")
+	h.can.Store(true)
+	h.asked("ann", "shop", "tech-lead")
+	h.asked("bob", "shop", "qa-engineer")
+	do := func(token, method, path, body string) {
+		t.Helper()
+		if w := answer(t, h.person, token, method, path, body, 0, nil); w.Code != 200 {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+	}
+	last := func(kind, by string) {
+		t.Helper()
+		var list struct{ Events []runtime.Event }
+		answer(t, h.person, h.ada(), "GET", "/api/v1/events?limit=500", "", 200, &list)
+		i := slices.IndexFunc(list.Events, func(e runtime.Event) bool { return e.Kind == kind && e.By == by })
+		if i < 0 {
+			t.Errorf("nobody learns that %q did it: %s in %+v", by, kind, list.Events)
+		}
+	}
+	do(h.grace(), "POST", "/api/v1/sessions/ann/rename", `{"new_name":"eva"}`)
+	last("agent_renamed", "Grace")
+	do(h.grace(), "POST", "/api/v1/sessions/eva/poke-prompt", `{"prompt":"Be brief."}`)
+	last("prompt_poke", "Grace")
+	do(h.grace(), "POST", "/api/v1/sessions/eva/pause", `{"paused":true}`)
+	last("agent_paused", "Grace")
+	do(h.grace(), "POST", "/api/v1/sessions/eva/pause", `{"paused":false}`)
+	last("agent_resumed", "Grace")
+	do(h.grace(), "POST", "/api/v1/sessions/eva/restart", `{}`)
+	last("agent_restart", "Grace")
+	do(h.grace(), "POST", "/api/v1/sessions/eva/stop", `{}`)
+	last("agent_stopped", "Grace")
+	do(h.grace(), "POST", "/api/v1/sessions/eva/start", `{}`)
+	last("agent_came_back", "Grace")
+	do(h.grace(), "DELETE", "/api/v1/sessions/eva", ``)
+	last("agent_removed", "Grace")
+	do(h.ada(), "POST", "/api/v1/sessions/bob/rename", `{"new_name":"tom"}`)
+	last("agent_renamed", "") // herself
+	do(h.grace(), "PUT", "/api/v1/canon", `{"body":"Be kind.","updated_by":"Ada"}`)
+	var rules struct {
+		UpdatedBy string `json:"updated_by"`
+	}
+	answer(t, h.person, h.ada(), "GET", "/api/v1/canon", "", 200, &rules)
+	if rules.UpdatedBy != "Grace" {
+		t.Errorf("%q has written them", rules.UpdatedBy)
+	}
+}
+
+// The first person can make a link for somebody and come in as them. So everybody sees where they are signed in, and with
+// whose link, and ends what is not theirs (docs/adr/0029, 3).
+func TestSomebodySeesWhoCameInAsThem(t *testing.T) {
+	s, _, _ := bareServer(t)
+	comesIn := onAPC(t, s)
+	grace, graceID := comesIn("Grace")
+	eve, _ := comesIn("Eve")
+	browsers := func(token string) []seenBrowser {
+		t.Helper()
+		var got struct{ Browsers []seenBrowser }
+		answer(t, s, token, "GET", "/api/v1/people", "", 200, &got)
+		return got.Browsers
+	}
+	var link struct{ Code string }
+	answer(t, s, firstToken, "POST", "/api/v1/people/links", `{"for":"`+graceID+`"}`, 201, &link)
+	r := httptest.NewRequest("POST", comeInAt, strings.NewReader(`{"code":"`+link.Code+`"}`))
+	r.Header.Set("X-Agenity-Page", "1")
+	r.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	var as struct{ Token, ID string }
+	if err := json.Unmarshal(w.Body.Bytes(), &as); err != nil || as.ID != graceID {
+		t.Fatalf("Ada as Grace: %d %s", w.Code, w.Body)
+	}
+	other := func(token string) (seenBrowser, bool) {
+		t.Helper()
+		all := browsers(token)
+		i := slices.IndexFunc(all, func(b seenBrowser) bool { return !b.Me })
+		if len(all) != 2 || i < 0 {
+			t.Fatalf("the browsers of Grace are %+v", all)
+		}
+		return all[i], all[i].New
+	}
+	if b, isNew := other(grace); !isNew || b.By != "The first person" && b.By != s.People.NameOf(s.People.First()) || b.What != "Chrome on Windows" {
+		t.Errorf("Grace sees %+v", b)
+	}
+	// Whoever came in as Grace cannot take the word away from her.
+	answer(t, s, as.Token, "PATCH", "/api/v1/people/me", `{"browsers":true}`, 200, nil)
+	b, isNew := other(grace)
+	if !isNew {
+		t.Error("the other browser has taken the word away")
+	}
+	answer(t, s, grace, "PATCH", "/api/v1/people/me", `{"browsers":true}`, 200, nil)
+	if _, isNew := other(grace); isNew {
+		t.Error("Grace has read it, and it goes on")
+	}
+	// Nobody else sees or ends them, the first person neither.
+	for who, token := range map[string]string{"Ada": firstToken, "Eve": eve} {
+		if slices.ContainsFunc(browsers(token), func(is seenBrowser) bool { return is.ID == b.ID }) {
+			t.Errorf("%s sees a browser of Grace", who)
+		}
+		answer(t, s, token, "DELETE", "/api/v1/people/browsers/"+b.ID, "", 404, nil)
+	}
+	answer(t, s, as.Token, "GET", "/api/v1/people", "", 200, nil)
+	answer(t, s, grace, "DELETE", "/api/v1/people/browsers/"+b.ID, "", 200, nil)
+	answer(t, s, as.Token, "GET", "/api/v1/people", "", 401, nil)
+	answer(t, s, grace, "DELETE", "/api/v1/people/browsers/"+b.ID, "", 404, nil)
+	if all := browsers(grace); len(all) != 1 || !all[0].Me {
+		t.Errorf("after it: %+v", all)
+	}
+}
+
+// Where a company signs people in, it says where they are signed in, and Agenity claims nothing.
+func TestACompanyKnowsTheBrowsersItself(t *testing.T) {
+	s, _, _ := bareServer(t)
+	_, comes := atACompany(t, s, "ada")
+	var got struct {
+		How      string
+		Browsers []seenBrowser
+	}
+	answer(t, s, comes("ada"), "GET", "/api/v1/people", "", 200, &got)
+	if got.How != "company" || got.Browsers == nil || len(got.Browsers) > 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// What somebody has left the first person may take away, so the page has to know which: a button that only gets a
+// refusal is none, and one that is missing leaves it here for ever.
+func TestThePageKnowsWhatSomebodyHasLeft(t *testing.T) {
+	s, _ := claudeServer(t, "sleep 60")
+	comesIn := onAPC(t, s)
+	_, graceID := comesIn("Grace")
+	eve, _ := comesIn("Eve")
+	signedInTo(t, s.rt.StateDir(), "graces")
+	key, err := s.Vault.Set("", "zai", "her plan", "", "made-up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"graces", key} {
+		if err := s.People.Own(people.Subscription, id, graceID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func(token string) (accounts []string, keys int) {
+		t.Helper()
+		var a struct{ Left []string }
+		answer(t, s, token, "GET", "/api/v1/claude-accounts", "", 200, &a)
+		var all []struct {
+			Owner string
+			Left  bool
+		}
+		answer(t, s, token, "GET", "/api/v1/vault", "", 200, &all)
+		for _, k := range all {
+			if k.Left {
+				keys++
+			}
+		}
+		return a.Left, keys
+	}
+	if a, k := left(firstToken); len(a) > 0 || k > 0 {
+		t.Errorf("Grace is here, and Ada may take away %v and %d keys", a, k)
+	}
+	answer(t, s, firstToken, "DELETE", "/api/v1/people/"+graceID, "", 200, nil)
+	if a, k := left(firstToken); !slices.Equal(a, []string{"graces"}) || k != 1 {
+		t.Errorf("Grace is out, and Ada may take away %v and %d keys", a, k)
+	}
+	if a, k := left(eve); len(a) > 0 || k > 0 {
+		t.Errorf("Eve may take away %v and %d keys", a, k)
+	}
+}
