@@ -80,7 +80,7 @@
   function toWanted() {
     const work = wanted()?.files ? wanted() : missing;
     if (!list || work?.agent !== agent) return false;
-    if (work !== missing) want(null);
+    if (work !== missing) { want(null); if (!work.files.length) chosen = null; } // the folder, and no file of it
     const file = work.files.map((path) => list.lying?.find((f) => f.path === path)).find(Boolean);
     missing = file || !work.files.length ? null : work;
     if (file) open({ ...file, whole: true });

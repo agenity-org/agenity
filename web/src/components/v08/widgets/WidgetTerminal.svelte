@@ -10,6 +10,7 @@
   underlying PTY re-wraps (Claude / shell honor the SIGWINCH-equivalent).
 -->
 <script>
+  import '@xterm/xterm/css/xterm.css';
   import { onMount, onDestroy } from 'svelte';
   import { comingBack } from '../../../lib/comingBack.js';
   // refused: why the page is, and what to do. at: where the terminal is that is no agent's,

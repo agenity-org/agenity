@@ -12,7 +12,7 @@
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
 
-  let { boundSession = null, sessions = [] } = $props();
+  let { boundSession = null, sessions = [], named = true } = $props(); // named: false where its name stands above it
 
   const API = '/api/v1';
   let busy = $state('');
@@ -142,16 +142,16 @@
   let handoffOptions = $derived(sessions.filter((x) => x.name !== s?.name && !x.exited && x.live !== false));
 </script>
 
-<div class="inspector">
+<div class="inspector" class:named>
   {#if !s}
     <div class="empty">
       <p>Choose an agent to see more about it.</p>
     </div>
   {:else}
     <div class="ident">
-      <Face chat={chatOf(s.name) || s} size={42} />
+      {#if named}<Face chat={chatOf(s.name) || s} size={42} />{/if}
       <div class="ident-text">
-        <div class="ident-name">{s.name}</div>
+        {#if named}<div class="ident-name">{s.name}</div>{/if}
         <div class="ident-sub">
           {[chatOf(s.name)?.lead ? 'Tech Lead' : s.role === 'worker' ? '' : s.role, s.team].filter(Boolean).join(' · ') || 'agent'}
         </div>
@@ -230,6 +230,7 @@
 
 <style>
   .inspector { height: 100%; box-sizing: border-box; overflow: auto; padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 1rem; color: var(--calm-fg); }
+  .inspector:not(.named) { padding: 0 0 1rem; }
   .empty { margin: auto; text-align: center; color: var(--calm-fg-muted); font-size: 0.88rem; }
   .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
   .ident-text { min-width: 0; flex: 1; }

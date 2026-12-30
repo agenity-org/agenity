@@ -9,7 +9,7 @@ import { paleTexts } from "./contrast";
 import { silence, voice, withVoice } from "./browser-voice";
 import { canHearChosen } from "../src/lib/devices.js";
 import { wav } from "../src/lib/speech.js";
-import { openSettings } from "./page";
+import { openSettings, show } from "./page";
 
 const FILE = join(tmpdir(), `agenity-quiet-microphone-${process.pid}.wav`);
 writeFileSync(FILE, Buffer.from(wav(Float32Array.from([...silence(8), ...voice(3), ...silence(30)]))));
@@ -44,7 +44,7 @@ const begins = (page: Page) => page.evaluate(() => (window as any).ears.at(-1).o
 async function talks(page: Page, can = {}) {
   await withVoice(page, can);
   await page.goto(api.url + "/app/");
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-aloud").click();
 }
 async function settings(page: Page) {
@@ -77,7 +77,7 @@ for (const width of [1280, 390]) {
     await expect.poll(() => from(page), "and only one listens").toEqual([TWO]);
 
     await page.reload();
-    await page.getByRole("tab", { name: "Chat" }).first().click();
+    await show(page, 'Chat');
     await page.getByTestId("talk-aloud").click();
     await expect.poll(() => from(page), "it is kept").toEqual([TWO]);
     await settings(page);
@@ -164,7 +164,7 @@ test("the browser's own voice: another language, one of its voices, faster", asy
   await row(page, "Speed").selectOption("Very fast");
   await expect.poll(spoke).toEqual(["Emel", 1.5, "tr-TR"]);
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-aloud").click();
   await expect.poll(() => page.evaluate(() => (window as any).ears.at(-1)?.lang)).toBe("tr-TR");
 });

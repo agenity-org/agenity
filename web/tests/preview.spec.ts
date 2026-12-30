@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { chromium, test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
-import { bar, menu, view } from './page';
+import { bar, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 let api: StandIn;
@@ -58,8 +58,7 @@ async function open(page: Page, theme = 'light') {
   await page.addInitScript((t) => { if (window !== top) return; localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/#agents');
   await bar(page).waitFor();
-  if (await view(page, 'Changes').count()) await view(page, 'Changes').click();
-  else await menu(page, 'Changes'); // a phone
+  await show(page, 'Changes');
 }
 const choose = (page: Page, path: string) => page.locator('button.file', { hasText: path }).first().click();
 const one = (page: Page) => page.locator('.changes .one');
@@ -117,7 +116,7 @@ async function clicksAll(page: Page) {
 async function holds(page: Page, server: { url: string; asked: string[] }, before: { asked: number; pages: number }) {
   expect(foreign.calls, 'what reached the network').toEqual([]);
   expect(await page.evaluate(() => (window as any).ran), 'a script ran').toBeUndefined();
-  expect(page.url(), 'the page is where it was').toBe(server.url + '/app/');
+  expect(page.url(), 'the page is where it was').toBe(server.url + '/app/#/watch/changes');
   expect(await page.evaluate(() => localStorage.getItem('chepherd-token'))).toBe('x');
   expect(page.context().pages().length, 'no window more').toBe(before.pages);
   // What the page asks for by itself has other addresses than what the frame tried.
@@ -362,7 +361,7 @@ test('the real program: its page shows a hostile file and holds it', async ({ pa
   const { execFileSync } = await import('node:child_process');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: a.work });
   await dashboard(page, a, url);
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await show(page, 'Changes');
   await page.locator('button.file', { hasText: 'index.html' }).first().click(soon);
   await expect(inside(page).getByRole('heading', { name: 'The shop' })).toHaveCSS('color', 'rgb(1, 2, 3)', soon);
   await clicksAll(page);
@@ -371,7 +370,7 @@ test('the real program: its page shows a hostile file and holds it', async ({ pa
   await page.waitForTimeout(700);
   expect(foreign.calls).toEqual([]);
   expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();
-  expect(page.url()).toBe(url + '/app/');
+  expect(page.url()).toBe(url + '/app/#/watch/changes');
   expect(await a.names()).toEqual(names);
   expect(await page.evaluate(() => localStorage.getItem('chepherd-token'))).toBe(a.token);
 });

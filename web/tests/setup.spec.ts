@@ -5,7 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, openSettings } from './page';
+import { bar, go, openSettings, show } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -238,7 +238,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await page.getByRole('link', { name: 'Cancel' }).click();
     await isOpen(page, 'Git accounts');
     await expect(git.getByRole('alert')).toHaveText('You did not agree there, so nothing is connected.');
-    await expect(page).toHaveURL(api.url + '/app/?setup=git');
+    await expect(page).toHaveURL(api.url + '/app/?setup=git#/');
     api.signInAs = '';
     await press(page, 'Connect');
     await page.getByRole('link', { name: 'Authorize' }).click();
@@ -254,7 +254,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await expect(git.getByRole('status').filter({ hasText: 'You signed in' })).toBeVisible();
     await expect(git.getByRole('listitem').filter({ hasText: 'ada at git.example.com' })).toBeVisible();
     await expect(git.getByRole('alert')).toHaveCount(0);
-    await expect(page).toHaveURL(api.url + '/app/?setup=git');
+    await expect(page).toHaveURL(api.url + '/app/?setup=git#/');
     await page.screenshot({ path: info.outputPath('signed-in.png') });
     await page.reload(); // it is said once
     await expect(git.getByRole('listitem').filter({ hasText: 'ada at git.example.com' })).toBeVisible();
@@ -278,7 +278,7 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   await expect(row).toBeVisible(); // the settings are open at the same place
   await expect(row).not.toContainText('Sign-in ended');
   await expect(page.getByTestId('setup-git').getByText('You signed in')).toBeInViewport();
-  await expect(page).toHaveURL(api.url + '/app/');
+  await expect(page).toHaveURL(api.url + '/app/#/settings/accounts');
   await expect(page.getByTestId('setup-git').getByRole('button', { name: 'New token for ada at github.com' })).toBeVisible();
 });
 
@@ -469,7 +469,7 @@ test('an installation with agents and no Git account is asked for one with the n
   api.claude = [CLAUDE];
   api.sessions = [agent('one')];
   await open(page);
-  await expect(page.getByTestId('chat-row').first()).toBeVisible();
+  await expect(page.getByTestId('conversation')).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'New work', exact: true }).click();
   await isOpen(page, 'Git accounts');
@@ -479,9 +479,9 @@ test('an installation with agents and no Git account is asked for one with the n
   await expect(setup(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/setup=/);
   await page.reload();
-  await expect(page.getByTestId('chat-row').first()).toBeVisible();
+  await expect(page.getByTestId('conversation')).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Agents' }).click();
+  await show(page, 'Agents');
   await addAgent(page);
   await expect(setup(page)).toHaveCount(0);
 });
@@ -712,6 +712,6 @@ test('the settings have the same parts, and the page of the lead follows them', 
   await git.getByRole('button', { name: 'Remove ada at github.com' }).click();
   await git.getByRole('button', { name: 'Yes, remove ada at github.com' }).click();
   await expect(git.getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('button', { name: /Close/ }).last().click();
+  await go(page, 'Home');
   await expect(lead(page).locator('.project')).toContainText('A new project on bob at gitlab.com.');
 });

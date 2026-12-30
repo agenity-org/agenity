@@ -10,9 +10,9 @@ export const PLACES = {
   home: { bar: 'home' },
   state: { bar: 'state' },
   talk: { bar: 'talk', what: true }, // the conversations, or the one with this agent
-  room: { bar: 'talk' }, // what the agents of a project write each other
+  room: { bar: 'talk', what: true }, // what the agents of a project write each other, or only what names this ticket
   board: { bar: 'board' },
-  ticket: { bar: 'board', what: 'must', over: 'board' },
+  ticket: { bar: 'board', what: 'must' }, // its card on the board, until its sheet can lie over the place one was at
   team: { bar: 'team' },
   agent: { bar: 'team', what: 'must', parts: ['files', 'about'] }, // its terminal, the files it changed, what is known of it
   watch: { bar: 'team', what: true }, // terminals and other panes side by side, in the arrangement of this name

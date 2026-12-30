@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { arrangements, place, show } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -36,18 +37,17 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-const open = (page: Page, path = '/app/') => page.goto(api.url + path);
+const open = (page: Page, path = '/app/#/talk') => page.goto(api.url + path);
 const row = (page: Page, text: string) => page.getByTestId('chat-row').filter({ hasText: text });
 const messages = (page: Page) => page.getByTestId('message');
 const box = (page: Page) => page.getByTestId('chat-box');
-const tab = (page: Page, name: string) => page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name });
 
 for (const theme of ['light', 'dark']) {
-  test(`the page opens on the Chat, and one look tells who said what, ${theme}`, async ({ page }, info) => {
+  test(`Talk shows with whom one speaks, and one look tells who said what, ${theme}`, async ({ page }, info) => {
     await page.addInitScript((t) => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); }, theme);
     await open(page);
-    await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
-    await expect(tab(page, 'Chat')).toContainText('Chat 2'); // new from two others, and the open one is read
+    await expect(place(page, 'Talk')).toHaveAttribute('aria-current', 'page');
+    await expect(place(page, 'Talk')).toHaveAccessibleName('Talk 2 new'); // from two others, and the open one is read
     await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
     // Only what the person and this agent wrote each other.
     await expect(messages(page)).toHaveCount(5);
@@ -171,31 +171,29 @@ test('the quiet line leads to the terminal of the agent, and a stopped one can b
   await open(page);
   await expect(page.getByTestId('at-work')).toContainText('Working on it');
   await page.getByTestId('at-work').click();
-  await expect(tab(page, 'Agents')).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/#\/agent\/blog-lead$/);
   await expect(page.locator('.term-pane[data-agent="blog-lead"]')).toBeVisible();
-  await tab(page, 'Chat').click();
+  await page.goBack();
   await row(page, 'writer').click();
   await expect(page.getByTestId('conversation')).toContainText('writer is stopped and gets no messages.');
   await page.getByRole('button', { name: 'Start it' }).click();
   await expect.poll(() => api.calls).toContain('POST /api/v1/sessions/writer/start');
 });
 
-test('whoever had the older page gets the Chat once, and Talk is the Team room', async ({ page }) => {
+test('whoever had the older page finds the Team room where it is now, and what they arranged', async ({ page }) => {
   const pane = (id: string, widget: string) => ({ kind: 'leaf', id, widget, config: {} });
   const old = [{ id: 'w1', name: 'Work', layout: pane('l1', 'terminal') }, { id: 'w2', name: 'Talk', layout: pane('l2', 'transcript') }];
   await page.addInitScript((w) => { if (localStorage.getItem('ws-workspaces-v6')) return; localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-active-v6', 'w2'); localStorage.setItem('ws-changes-tab', 'added'); localStorage.setItem('ws-project-tab', 'added'); }, JSON.stringify(old));
   await open(page);
-  const names = page.getByRole('tablist', { name: 'Views' }).locator('.word');
-  await expect(names).toHaveText(['Chat', 'Team room', 'Work']);
-  await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
-  await tab(page, 'Team room').click();
+  await show(page, 'Team room');
   await expect(page.getByTestId('team-transcript')).toBeVisible();
   await page.reload();
-  await expect(tab(page, 'Team room')).toHaveAttribute('aria-selected', 'true');
-  await tab(page, 'Chat').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.getByTestId('team-transcript')).toBeVisible();
+  await show(page, 'Work'); // what they arranged themselves is still there, and alone: Talk was the Team room
+  expect(await arrangements(page)).toEqual(['Work']);
+  await page.goto(api.url + '/app/#talk'); // the address that it had
   await page.reload();
-  await expect(names).toHaveText(['Team room', 'Work']);
+  await expect(page.getByTestId('team-transcript')).toBeVisible();
 });
 
 test('the chat with a lead whose program ended says why, and starts it again', async ({ page }, info) => {
@@ -251,7 +249,7 @@ test('while helpers work and the lead waits, its chat says so', async ({ page },
   api.sessions[0] = agent('shop-lead', { team: 'shop', plan: { goal: 'x' } });
   api.news();
   await line.click();
-  await expect(tab(page, 'Agents')).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/#\/agent\/tester$/);
   await expect(page.locator('.term-pane[data-agent="tester"]')).toBeVisible();
 });
 

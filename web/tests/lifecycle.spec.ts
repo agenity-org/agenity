@@ -4,11 +4,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { agenity, endAll, notBuilt, soon } from './program';
+import { show } from './page';
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const pane = (page: Page, name: string) => page.locator(`.term-pane[data-agent="${name}"]`);
 const question = (page: Page) => page.getByRole('dialog');
-const entries = (page: Page) => page.locator('.ctx-item').allTextContents();
+const entries = (page: Page) => page.getByRole('menu').getByRole('menuitem').allInnerTexts();
 async function pick(page: Page, name: string, entry: string) {
   await row(page, name).click({ button: 'right' });
   await page.getByRole('menuitem', { name: entry, exact: true }).click();
@@ -261,12 +262,12 @@ test.describe('with the real program', () => {
     await expect(row(page, 'mine')).toContainText('Stopped', soon);
     expect(await a.names()).toEqual(['mine', 'other']);
 
-    await page.getByRole('tab', { name: 'Team room' }).click();
+    await show(page, 'Team room');
     await page.getByTestId('transcript-compose').fill('@mine go on');
     await page.getByTestId('transcript-compose').press('Enter');
     await expect(page.getByText('mine is stopped. Start it, then write again.')).toBeVisible(soon);
 
-    await page.getByRole('tab', { name: 'Agents' }).click();
+    await show(page, 'Agents');
     await pick(page, 'mine', 'Start');
     await expect(row(page, 'mine')).not.toContainText('Stopped', soon);
     await expect(pane(page, 'mine').locator('.xterm-rows')).toBeVisible(soon);

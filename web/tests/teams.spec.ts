@@ -3,6 +3,7 @@
 // one asked it for, and every agent can be seen.
 import { test, expect, type Page } from '@playwright/test';
 import { addAgent, sheet } from './start';
+import { show } from './page';
 import { agenity, endAll, notBuilt, soon, type Agenity } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -18,7 +19,6 @@ async function opens(page: Page, a: Agenity) {
   await page.goto(at(a) + '/app/#agents');
   await expect(page.locator('.xterm-rows').first()).toBeVisible(soon);
 }
-const desktop = (page: Page, name: string) => page.getByRole('tab', { name }).first().click();
 const chosen = (page: Page) => page.getByTestId('team-picker');
 const teamsInTalk = (page: Page) => chosen(page).locator('option').evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value));
 const picks = (page: Page, label: string) => page.getByRole('menuitem', { name: label, exact: true }).click();
@@ -28,21 +28,21 @@ test('Talk stays on the team that the person chose last', async ({ page }) => {
   await call(a, 'POST', 'teams', { name: 'empty', topology: 'hub' });
   await joins(a, 'ann', 'solo');
   await opens(page, a);
-  await desktop(page, 'Team room');
+  await show(page, 'Team room');
   await expect(chosen(page)).toHaveValue('default');
   await chosen(page).selectOption('solo');
-  await desktop(page, 'Agents');
+  await show(page, 'Agents');
   await expect(chosen(page)).toHaveCount(0);
-  await desktop(page, 'Team room');
+  await show(page, 'Team room');
   await expect(chosen(page)).toHaveValue('solo');
   await page.reload();
-  await desktop(page, 'Team room');
+  await show(page, 'Team room');
   await expect(chosen(page)).toHaveValue('solo');
   // It is gone: the first team that has agents, and not the empty one.
   await call(a, 'DELETE', 'sessions/ann');
   await call(a, 'DELETE', 'teams/solo');
   await page.reload();
-  await desktop(page, 'Team room');
+  await show(page, 'Team room');
   await expect(chosen(page)).toHaveValue('default');
 });
 
@@ -72,7 +72,7 @@ test('a team is deleted with its agents, after one question that says so', async
   await expect(page.locator('.modal')).toHaveCount(0, soon);
   await expect(row('solo')).toHaveCount(0);
   expect(await a.names()).toEqual(['mine']);
-  await desktop(page, 'Team room');
+  await show(page, 'Team room');
   await expect.poll(() => teamsInTalk(page)).toEqual(['default']);
 });
 
@@ -124,7 +124,7 @@ test('Talk says who gets the message before it is sent', async ({ page }) => {
   await joins(a, 'ann', 'solo');
   await joins(a, 'bob', 'solo');
   await opens(page, a);
-  await desktop(page, 'Team room');
+  await show(page, 'Team room');
   await chosen(page).selectOption('solo');
   const compose = page.getByTestId('transcript-compose'), to = page.getByTestId('goes-to');
   await compose.fill('@everyone hello');

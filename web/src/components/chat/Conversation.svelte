@@ -7,7 +7,8 @@
     chat      of GET /api/v1/chats
     session   the agent as GET /api/v1/sessions has it, or undefined
     helpers   the chats of those who work in its project while it is the lead
-    back      shows the way back to the list (a phone)
+    back      shows the way to the list
+    begins    the person came here to write: the box has the keyboard at once
     onback, onwork   the person goes there
 -->
 <script module>
@@ -28,7 +29,7 @@
   import Face from './Face.svelte';
   import Words from './Words.svelte';
 
-  let { chat, session, helpers = [], back = false, onback = () => {}, onwork = () => {} } = $props();
+  let { chat, session, helpers = [], back = false, begins = true, onback = () => {}, onwork = () => {} } = $props();
   const name = untrack(() => chat.name); // another agent is another Conversation
   const title = $derived(titleOf(chat));
   const at = (what) => chatAddress(name, what);
@@ -62,7 +63,7 @@
     const quiet = onNews(load);
     const here = { name, ids: () => new Set(rows?.map((r) => r.id)), load };
     aloud.boxes = [...aloud.boxes, here];
-    if (matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
+    if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
@@ -279,7 +280,7 @@
   .box { display: flex; align-items: flex-end; gap: 0.3rem; padding: 0.4rem 0.45rem 0.4rem 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 26px; background: var(--calm-input); }
   .box:focus-within { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
   textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }
-  textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
+  textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-on-primary); background: var(--calm-primary); }
   .send:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); cursor: default; }
   .reads { margin-top: 0.4rem; border: 0; padding: 0.3rem 0; background: none; font-size: 0.84rem; color: var(--calm-fg-muted); text-decoration: underline; }

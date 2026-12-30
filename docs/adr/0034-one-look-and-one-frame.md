@@ -46,16 +46,18 @@ More come after a line. No place has a second row of tabs.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the
 whole page, the project and the moment (record 0037), behind "#/" the place. Every link is a plain link, so it can be opened beside, sent and gone back to, and a reload stands
-where one was, also as far down. New work, a ticket and a document lie over the place one was at, and closing them leads back there. An address of before 0.38 leads to where
+where one was, also as far down. New work and a document lie over the place one was at, and closing them leads back there; a ticket
+will do the same when it has a sheet of its own, until then its address shows its card on the board. An address of before 0.38 leads to where
 the same stands now.
 
 | Address | What it shows |
 |---|---|
 | `#/`, `#/state`, `#/board`, `#/team`, `#/library` | the five places |
-| `#/talk`, `#/talk/<agent>`, `#/room` | the conversations, one of them, what the agents of the project write each other |
+| `#/talk`, `#/talk/<agent>`, `#/room`, `#/room/<number>` | the conversations, one of them, what the agents of the project write each other, only what names this ticket |
 | `#/agent/<name>`, `/files`, `/about` | the terminal of an agent, the files it changed, what is known of it and what was asked of it |
 | `#/watch/<name>` | terminals and other panes side by side, in an arrangement of one's own |
-| `#/ticket/<number>`, `#/document/<id>`, `#/new` | over the place one was at |
+| `#/ticket/<number>` | this ticket on the board |
+| `#/document/<id>`, `#/new` | over the place one was at |
 | `#/projects`, `#/more`, `#/settings/<section>` | all projects, and what one sets |
 
 **9. A second tap on a place leads to its beginning.** The bar remembers where one was in Talk and in Team: one tap from anywhere shows the last conversation or the terminal
@@ -87,4 +89,4 @@ view it fetches them, so a change of place waits for nothing.
 ## What follows
 
 - A new dependency: none. The font lies in `web/src/fonts` with its licence, and a release names it in `THIRD_PARTY_NOTICES`.
-- The pages for visitors (`/`, `/docs`, `/brand` and others) keep their own look until somebody decides about them.
+- The pages for visitors (`/`, `/docs`, `/brand` and others) keep their words and get this look as the last step.

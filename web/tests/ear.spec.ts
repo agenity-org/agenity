@@ -13,7 +13,7 @@ import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
 import { silence, withVoice } from "./browser-voice";
 import { wav } from "../src/lib/speech.js";
-import { openSettings } from "./page";
+import { openSettings, show } from "./page";
 import { endAll, notBuilt, program } from "./program";
 
 // "Think of the skiing route as of a similar hiking route." From FLEURS (Google, CC BY 4.0),
@@ -101,7 +101,7 @@ function chosen() {
   api.voice.listen = { ...DEVICE, name: v.name, languages: v.listens.languages, state: "ready", files };
 }
 async function talks(page: Page) {
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-aloud").click();
 }
 

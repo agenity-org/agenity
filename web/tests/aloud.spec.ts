@@ -10,6 +10,7 @@ import { paleTexts } from "./contrast";
 import { agenity, dashboard, endAll, listening as listens, notBuilt, soon, types } from "./program";
 import { MICROPHONE, silence, voice, withVoice } from "./browser-voice";
 import { sentences, wav } from "../src/lib/speech.js";
+import { show } from './page';
 
 let api: StandIn;
 let sent: string[];
@@ -44,7 +45,7 @@ const from = (author: string, body: string, more: object = {}) => ({ id: `t${++n
 /** Opens the Chat in a browser that can hear and speak, or only one of them. */
 async function talk(page: Page, can: { hears?: boolean; speaks?: boolean } = {}) {
   await opens(page, can);
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   if (!(await page.getByTestId("conversation").isVisible())) await page.getByTestId("chat-row").filter({ hasText: "An old message." }).or(page.getByTestId("conversation")).first().click();
   await expect(page.getByTestId("message")).toContainText("An old message.");
 }
@@ -124,14 +125,14 @@ test("the conversation goes on while the person looks at another tab, and at ano
   await button(page).click();
   await expect(button(page), "it is pressed while it listens").toHaveAttribute("aria-pressed", "true");
   await expect(button(page)).toHaveAccessibleName(/^Stop speaking with/);
-  await page.getByRole("tab", { name: "Changes" }).click();
+  await show(page, 'Changes');
   await expect(page.getByTestId("chat-box")).toHaveCount(0);
   await hears(page, "Make a page");
   await expect.poll(() => sent).toEqual(["Make a page"]);
   await comes(page, from("lead", "What is its name?"));
   await expect.poll(() => read(page)).toEqual(["What is its name?"]);
   await ends(page);
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await show(page, 'Chat');
   await expect(state(page)).toHaveText(/^Listening/);
   await page.getByTestId("chat-row").filter({ hasText: "No messages yet" }).click();
   await expect(button(page), "it can go on with the other one").toHaveAccessibleName("Speak with your lead");
@@ -619,7 +620,7 @@ key_file: ${join(register, "key")}
     const a = await agenity("local", { AGENITY_REGISTER_DIR: register }), seen: string[] = [];
     page.on("response", async (r) => { if (/json|script|html/.test(r.headers()["content-type"] || "")) seen.push(await r.text().catch(() => "")); });
     await dashboard(page, a, `http://127.0.0.1:${a.port}`);
-    await page.getByRole("tab", { name: "Chat" }).click();
+    await show(page, 'Chat');
     await button(page).click(soon);
     await speaking(page, soon);
     await expect(page.getByTestId("message").last()).toContainText("Make a page.", soon);
@@ -627,7 +628,7 @@ key_file: ${join(register, "key")}
     expect([sound.path, sound.key]).toEqual(["/v1/audio/transcriptions", "Bearer " + KEY]);
     for (const part of ["name=\"model\"\r\n\r\near\r\n", "name=\"language\"\r\n\r\nen\r\n", "RIFF"]) expect(sound.body.toString("latin1")).toContain(part);
     // The agent answers with its tool, as every agent does.
-    await page.getByRole("tab", { name: "Agents" }).click();
+    await show(page, 'Agents');
     const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "agenity.send_to_session", arguments: { name: "operator", body: "What is its name?" } } };
     await types(page, a, "answered", `u=\${CHEPHERD_MCP_URL%/ws}; curl -s -H "authorization: Bearer $CHEPHERD_TOKEN" -H "content-type: application/json" -d '${JSON.stringify(call)}' "http\${u#ws}"`);
     await expect.poll(() => asked.filter((x) => x.path === "/v1/audio/speech").map((x) => JSON.parse(x.body.toString()).input), soon).toEqual(["What is its name?"]);

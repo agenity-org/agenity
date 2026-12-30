@@ -3,7 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { countedOf, courseOf, long, nowOf, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
-import { bar } from './page';
+import { bar, show } from './page';
 import { last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
 import { ticksOfTime } from '../src/lib/time.js';
 
@@ -36,7 +36,7 @@ async function open(page: Page, { theme = 'light', now = NOW, to = '' } = {}) {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
   await page.goto(`${api.url}/app/${to}#agents`);
   await expect(bar(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await show(page, 'State');
 }
 /** As somebody who got the address of a moment. */
 async function openAt(page: Page, t: number) { const url = new URL(page.url()); url.searchParams.set('at', new Date(t).toISOString()); await page.goto(url.href); }
@@ -44,7 +44,6 @@ const hero = (page: Page) => page.getByTestId('hero');
 const slider = (page: Page) => page.getByRole('slider', { name: 'Go to a moment of the project' });
 const title = (page: Page) => hero(page).getByRole('heading');
 const pastBar = (page: Page) => page.getByTestId('past');
-const part = (page: Page, name: string) => page.getByTestId('project-page').getByRole('tab', { name });
 const go = (page: Page, t: number) => slider(page).fill(String(t));
 
 /** What a page says of a moment, against what Fold counted. */
@@ -103,7 +102,7 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await expect(title(page)).toHaveText(`${m.lines.proven === m.lines.scope ? 'All' : `${m.lines.proven} of`} ${m.lines.scope} points proven`);
     await expect(hero(page).getByRole('img')).toContainText(`${m.lines.left} left`);
   }
-  await part(page, 'Board').click(); // the board goes there with it
+  await show(page, 'Board'); // the board goes there with it
   const column = (name: string) => page.getByTestId('past-board').getByRole('region', { name, exact: true });
   const course = countedOf('shop');
   for (const m of course.slice(25, 40)) {
@@ -209,14 +208,14 @@ test('what happened there has a name and leads to its ticket on the board of tha
   await expect(card).toBeInViewport();
   await expect(card).toHaveClass(/meant/);
   await expect(card).toContainText('came back once');
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0); // nothing moves there
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0); // nothing moves there
   await expect(page.getByRole('button', { name: 'Load the tickets again' })).toHaveCount(0);
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click(); // the view of that name goes there too
+  await show(page, 'Board'); // the view of that name goes there too
   await expect(page.getByTestId('past-board').getByRole('article')).not.toHaveCount(0);
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   api.sessions[0].team = 'default'; // agents without a project have no course
   await expect(page.getByTestId('past-board')).toContainText('These agents belong to no project');
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to now' }).click();
   await expect(page.locator('.kanban')).toBeVisible();
 });
@@ -339,11 +338,12 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       for (const b of await hero(page).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await go(page, at(13, 15));
       await expect(pastBar(page)).toBeVisible();
-      await shoot('home-then', '.page');
-      await part(page, 'Board').click();
-      await shoot('board-then', '.page');
-      await part(page, 'Charts').click();
-      await shoot('charts-then', '.page');
+      await shoot('home-then', '.frame');
+      await show(page, 'Board');
+      await shoot('board-then', '.frame');
+      await show(page, 'State');
+      await expect(page.getByRole('region', { name: 'Charts' })).toBeVisible();
+      await shoot('charts-then', '.frame');
     });
   }
 }
@@ -372,11 +372,11 @@ test('50,000 events on a phone four times slower: how fast it stands, and how ma
   const home = await drags(hero(page).getByRole('img'));
   // How long from a tap until the other view stands.
   const taps = await page.evaluate(async () => {
-    const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-testid=project-page] [role=tab]')].find((t) => t.textContent === name)!;
+    const place = (name: string) => [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim() === name)!;
     const all: number[] = [];
-    for (const name of ['Board', 'Overview', 'Board', 'Overview']) {
+    for (const name of ['Board', 'Home', 'Board', 'Home']) {
       const from = performance.now();
-      tab(name).click();
+      place(name).click();
       await new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
       all.push(Math.round(performance.now() - from));
     }

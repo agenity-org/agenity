@@ -1,0 +1,44 @@
+// What leads to a conversation, and what a link in a message leads to. Any view calls it over `page` (lib/chats.svelte.js).
+import { aloud } from '../lib/aloud.svelte.js';
+import { chatOf, choose, itself, loadChats, openChat, page } from '../lib/chats.svelte.js';
+import { go, here, to } from '../lib/here.svelte.js';
+import { live, onConnect } from '../lib/live.svelte.js';
+import { size } from '../lib/size.svelte.js';
+import { want } from '../lib/work.svelte.js';
+import { choose as chooseProject } from '../lib/project.svelte.js';
+
+/** The conversation stands beside the place. Not beside the terminals: they need the width. */
+export const beside = () => size.talk && here.under.place !== 'watch';
+
+/** The last conversation, else the one with Agenity itself, else '': then the list. */
+export const lastTalk = () => (chatOf(openChat()) ? openChat() : itself()?.name || '');
+
+/** Shows the conversation with this agent: beside the place where one is, or in place of it. */
+export function showTalk(name) {
+  choose(name);
+  if (!beside() || here.place === 'talk') go(to('talk', name));
+}
+
+/** Once, when the page begins. */
+export function leads() {
+  page.showsChat = (name) => { showTalk(name); aloud.opens(name); };
+  page.showsWork = (work) => {
+    const team = live.sessions.find((s) => s.name === work.agent)?.team;
+    want(work);
+    if (!work.ticket) { go(to('agent', work.agent, 'files')); return; }
+    if (team && here.project !== team) chooseProject(team, { replace: true });
+    go(to('ticket', String(work.ticket)));
+  };
+  // The person asked Agenity for somebody else: where its chat is in front of them, theirs opens.
+  // A live conversation goes on with them, whatever is in front of the person.
+  onConnect(async (e) => {
+    let whom = '';
+    try { whom = JSON.parse(e.data).meta?.agent; } catch {}
+    if (!whom || !itself()) return;
+    const now = itself().name, speaks = aloud.live && aloud.agent === now;
+    const shows = aloud.boxes.some((b) => b.name === now) && document.visibilityState === 'visible';
+    if (!speaks && !shows) return;
+    if (speaks) aloud.goesTo(whom);
+    if (shows) { await loadChats(); showTalk(whom); }
+  });
+}
