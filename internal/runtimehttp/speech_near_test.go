@@ -91,6 +91,9 @@ func TestTheNamesOfThePersonGoWithTheSound(t *testing.T) {
 	if answer := say("until Monday."); answer != `200 {"text":"to wait until Monday."}` || got["prompt"] != nil {
 		t.Errorf("a model that is told what to do hears no names: %s after %q", answer, got["prompt"])
 	}
+	if said := log(); strings.Count(said, "speech: heard 1.0 s, -99 dB, at most -99 dB, in ") != 4 {
+		t.Errorf("how long and how loud each sound was: %s", said)
+	}
 	for _, word := range []string{"Nadezhda", "Moonbase", "tidePool", "Monday"} {
 		if said := log(); strings.Contains(said, word) {
 			t.Errorf("%s is in the log: %s", word, said)

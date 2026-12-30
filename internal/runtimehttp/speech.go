@@ -93,7 +93,10 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 	}
 	names := s.namesToSay()
 	v.Near = near(names, saidBefore(r))
+	from := time.Now()
 	said, err := v.WriteDown(r.Context(), sound, language)
+	seconds, loud, most := speech.Loudness(sound)
+	fmt.Printf("speech: heard %.1f s, %.0f dB, at most %.0f dB, in %.1f s\n", seconds, loud, most, time.Since(from).Seconds())
 	if err != nil {
 		speechFailed(w, r, v, err)
 		return
