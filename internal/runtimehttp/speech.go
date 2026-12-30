@@ -91,13 +91,14 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 	if !spokenLanguage.MatchString(language) {
 		language = ""
 	}
-	v.Near = near(s.namesToSay(), saidBefore(r))
+	names := s.namesToSay()
+	v.Near = near(names, saidBefore(r))
 	said, err := v.WriteDown(r.Context(), sound, language)
 	if err != nil {
 		speechFailed(w, r, v, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"text": said})
+	writeJSON(w, http.StatusOK, map[string]string{"text": named(said, names)})
 }
 
 // speechSay reads a text out. The sound is passed on while it is made. The page waits only some

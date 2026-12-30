@@ -21,7 +21,7 @@ import (
 // before. They stand in no address, in no log and in no answer to the page.
 func TestTheNamesOfThePersonGoWithTheSound(t *testing.T) {
 	var got url.Values
-	says, fails := "Ask the lead of Moonbase", false
+	says, fails := "Ask the lead of moon base", false
 	log := outputOf(t)
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.String() != "/v1/audio/transcriptions" {
