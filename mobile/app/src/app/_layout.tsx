@@ -3,8 +3,10 @@ import { StatusBar } from 'expo-status-bar';
 import * as splash from 'expo-splash-screen';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { Cover, Locked } from '../parts/Locked';
+import { SHEET } from '../parts/Sheet';
 import { listen } from '../coming';
 import { liked } from '../liked';
 import { begin, state, toBack, toFront, useApp } from '../store';
@@ -41,6 +43,7 @@ export default function Root() {
   useEffect(listen, []);
 
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <KeyboardProvider>
      <ThemeProvider value={theme}>
       <StatusBar style="auto" />
@@ -48,7 +51,11 @@ export default function Root() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground } }}>
           <Stack.Screen name="index" options={{ animation: 'none' }} />
           <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
+          <Stack.Screen name="chats" />
           <Stack.Screen name="chat/[name]" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="menu" options={SHEET} />
+          <Stack.Screen name="ticket" options={SHEET} />
           <Stack.Screen name="project/[name]" />
           <Stack.Screen name="room/[name]" />
           <Stack.Screen name="live" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
@@ -58,5 +65,6 @@ export default function Root() {
       </View>
      </ThemeProvider>
     </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }

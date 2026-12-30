@@ -31,10 +31,10 @@ type State struct {
 type Lines struct {
 	Scope   int `json:"scope"`
 	Left    int `json:"left"`   // Scope without Proven, and the next four together
-	Ready   int `json:"ready"`  //
+	Ready   int `json:"ready"`  // nobody has begun, with the wishes
 	Work    int `json:"work"`   //
 	Review  int `json:"review"` //
-	Built   int `json:"built"`  // merged, and nobody has seen it work
+	Built   int `json:"built"`  // it is in, and nobody has seen it work
 	Proven  int `json:"proven"`
 	New     int `json:"new"` // of what is proven, as Keep, Repair and Learn
 	Keep    int `json:"keep"`
@@ -73,7 +73,7 @@ type Move struct {
 // always counted in the order in which it happened, so late news end in the same state as timely ones.
 func Fold(events []Event, until time.Time) State {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) })
-	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}}
+	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}, proofs: proofsBegan(all)}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -97,7 +97,7 @@ func Fold(events []Event, until time.Time) State {
 	for _, e := range entries {
 		if e.Ticket > 0 {
 			f.add(e.Event, e.on.In(until.Location()))
-		} else if !f.date.IsZero() && e.Kind != TokensUsed {
+		} else if !f.date.IsZero() && told[e.Kind] {
 			f.tell(e.Event, e.on)
 		}
 	}
@@ -121,6 +121,7 @@ func Fold(events []Event, until time.Time) State {
 type fold struct {
 	State
 	tickets map[int]*known
+	proofs  time.Time // as in Ticket
 	ways    map[int]*Way
 	now     Lines
 	today   Day
@@ -147,7 +148,7 @@ type known struct {
 func (f *fold) add(e *Event, on time.Time) {
 	k := f.tickets[e.Ticket]
 	if k == nil {
-		k = &known{Ticket: Ticket{Number: e.Ticket}}
+		k = &known{Ticket: Ticket{Number: e.Ticket, proofs: f.proofs}}
 		f.tickets[e.Ticket] = k
 	}
 	if e.Kind == TokensUsed { // a sum has no order
@@ -164,7 +165,7 @@ func (f *fold) add(e *Event, on time.Time) {
 	} else {
 		i, _ := slices.BinarySearchFunc(k.events, e, before)
 		k.events = slices.Insert(k.events, i, e)
-		k.Ticket = Ticket{Number: was.Number, Guess: was.Guess, Tokens: was.Tokens}
+		k.Ticket = Ticket{Number: was.Number, Guess: was.Guess, Tokens: was.Tokens, proofs: f.proofs}
 		for _, each := range k.events {
 			k.apply(each)
 		}
@@ -211,7 +212,7 @@ func (f *fold) count(c counted, times int) {
 	n.Guessed += times * c.guessed
 	n.Tickets += times
 	switch c.place {
-	case Ready:
+	case Wishes, Ready:
 		n.Ready += points
 	case InWork:
 		n.Work += points
@@ -259,7 +260,7 @@ func (f *fold) move(e *Event, k *known, was Ticket, on time.Time) {
 		cause = Dropped
 	case e.Kind == TicketSplit:
 		cause = Split
-	case e.Kind == TicketReopened:
+	case e.Kind == TicketReopened, e.Kind == ProofFailed:
 		cause = Reopened
 	case e.Kind == ProofPassed:
 		cause = Proven

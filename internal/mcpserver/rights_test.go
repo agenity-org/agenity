@@ -36,7 +36,8 @@ var whoMay = map[string]string{
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
-	"tickets": everybody, "ticket": everybody,
+	"tickets": everybody, "ticket": everybody, "prove": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
+	"search": everybody, "fetch": everybody, "related": everybody,
 	"hand_over": everybody, "take_over": everybody, "look_back": everybody, // see TestOnlyOneLeads for who may do nothing else
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
 	"project_ticket":  "orchestrator",

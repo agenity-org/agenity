@@ -40,7 +40,7 @@ export default {
     const parts = [[l.work, 'in work'], [l.review, 'in review'], [l.built, l.built === 1 ? 'waits for its proof' : 'wait for their proof'], [l.ready, 'not begun']].filter(([n]) => n > 0);
     return `${say(l.left)} left: ${parts.map(([n, where]) => `${say(n)} ${where}`).join(', ')}.`;
   },
-  notSized: (n) => `${many(n, 'ticket')} ${n === 1 ? 'has' : 'have'} no size yet and ${n === 1 ? 'counts' : 'count'} as one point.`,
+  notSized: (n) => (n === 1 ? '1 of these points is a guess: its ticket has no size yet and counts like the usual one.' : `${say(n)} of these points are a guess: a ticket without a size counts like the usual one.`),
   before: 'The project had not begun.',
   inAll: (n, unit) => `${many(n, unit)} in all`,
   isLeft: (n) => `${say(n)} left`,
@@ -102,28 +102,28 @@ export default {
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,
   columns: [
-    ['Backlog', ['ready']], ['In progress', ['work']], ['In review', ['review', 'built']], ['Done', ['proven']], ['Parked', ['parked']],
+    ['Wishes', ['wishes']], ['Ready', ['ready']], ['In work', ['work', 'review']], ['Waits for proof', ['built']], ['Proven', ['proven']], ['Set aside', ['parked']],
   ],
-  notProven: 'waits for its proof',
+  handedIn: 'handed in',
   noPast: 'These agents belong to no project, so Agenity does not know an earlier board of them.',
-  nothingHere: 'Nothing here',
+  nothingHere: 'Empty',
   others: (n) => `and ${say(n)} more`,
 
   // Trouble
-  looking: 'Looking up how far the project is …',
-  slow: 'This takes longer than usual. Agenity has not answered yet, and this page goes on asking.',
+  what: 'how far the project is', // "Looking up ..."
   failed: 'The state of the project could not be shown',
-  tryAgain: 'Try again',
   notFresh: (at) => `This is from ${DATE.format(at)}. Agenity does not answer now, and this page goes on asking.`,
   noServer: (server, at) => `${server || 'The Git server'} does not answer now.${at ? ` The tickets are as they were on ${DATE.format(at)}.` : ' Agenity shows what it knows.'}`,
-  noRepo: 'This project is not on GitHub, GitLab or another Git server, so there are no tickets to count.',
-  noTickets: 'There are no tickets yet. The Tech Lead makes them when the work begins, and what is left stands here from then on.',
+  noRepo: ['No tickets here', 'This project is not on GitHub, GitLab or another Git server, so there are no tickets to count.'],
+  noTickets: ['No tickets yet', 'The Tech Lead makes them when the work begins, and what is left stands here from then on.'],
 
   // The numbers
   daily: (unit) => `Proven each day (${unit}s)`,
   dailySays: (n, days, unit) => `${many(n, unit)} on ${many(days, 'day')}.`,
   dailyLabel: (unit) => `What was proven on each day, in ${unit}s`,
   provenOn: (day) => `proven on ${day}`,
+  lostOn: (day) => `more came back on ${day} than was proven`,
+  arrows: 'The arrow keys go from one day to the next.',
   table: 'The numbers as a table',
   tableHead: ['Day', 'In all', 'Proven', 'Wait for proof', 'Left'],
 };

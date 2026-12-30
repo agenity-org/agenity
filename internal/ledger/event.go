@@ -36,6 +36,7 @@ const Own = "agenity"
 // By is who did it. All of it is empty when nobody knows.
 type By struct {
 	Agent  string `json:"agent,omitempty"`
+	ID     string `json:"id,omitempty"` // of that agent, which stays when it gets another name
 	Model  string `json:"model,omitempty"`
 	Person bool   `json:"person,omitempty"` // and not which one
 }
@@ -51,10 +52,12 @@ const (
 	TicketParked   Kind = "ticket.parked"   // Back when it is taken up again
 	TicketDropped  Kind = "ticket.dropped"  // Why
 	TicketReopened Kind = "ticket.reopened" //
+	TicketReady    Kind = "ticket.ready"    // its text says when it is proven. Back when it does not any more
 
 	WorkStarted    Kind = "work.started"
 	WorkHandedOver Kind = "work.handed_over" // To, ToModel, Why. A lead can have no ticket
-	WorkSubmitted  Kind = "work.submitted"   // Pull
+	WorkLaidDown   Kind = "work.laid_down"   // How: which label it has lost, or Back
+	WorkSubmitted  Kind = "work.submitted"   // Pull; or How: Uat or Completed, the label that it got
 	WorkBuilt      Kind = "work.built"       // Pull. It is merged
 
 	ReviewPassed   Kind = "review.passed"
@@ -66,8 +69,10 @@ const (
 	DeployDone     Kind = "deploy.done" // Tickets
 	DeployFailed   Kind = "deploy.failed"
 	DeployRestored Kind = "deploy.restored"
-	ProofPassed    Kind = "proof.passed" // How, see Closed
-	ProofFailed    Kind = "proof.failed"
+	ProofsBegan    Kind = "proofs.began" // from here on closing a ticket does not prove it (docs/adr/0035)
+	ProofAsked     Kind = "proof.asked"  // To, or How: Person
+	ProofPassed    Kind = "proof.passed" // How, see Closed; Note
+	ProofFailed    Kind = "proof.failed" // Note; Back when it was proven until then
 
 	SprintOpened  Kind = "sprint.opened"
 	SprintAdded   Kind = "sprint.added"
@@ -81,9 +86,9 @@ const (
 
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
-	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true,
-	WorkStarted: true, WorkHandedOver: false, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
-	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofPassed: true, ProofFailed: true,
+	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true,
+	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
+	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,
 	TokensUsed: false, LimitReached: false, LimitReset: false,
 }
@@ -114,13 +119,33 @@ type Data struct {
 	Out      int64     `json:"out,omitempty"`
 	Until    time.Time `json:"until,omitzero"`
 
-	Nr        int64 `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
-	Estimated bool  `json:"estimated,omitempty"` // the server has no history of it: this is what was found
+	Shown     string `json:"shown,omitempty"`     // Picture, Link or Output: what others can look at
+	Note      int64  `json:"note,omitempty"`      // the comment at the ticket that says it in words
+	Nr        int64  `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
+	Estimated bool   `json:"estimated,omitempty"` // the server has no history of it: this is what was found
 }
 
-// Closed is How a proof passed that nobody has looked at: the ticket was closed. That counts as
-// long as the last step of the work has no proof of its own (docs/adr/0032).
-const Closed = "closed"
+// How a proof passed.
+const (
+	Seen   = "seen"   // by an agent that did not build it
+	Person = "person" // by the person
+	Checks = "check"  // by a program
+	Closed = "closed" // by nobody: the ticket was closed. That counts until ProofsBegan, see apply
+)
+
+// What a proof shows.
+const (
+	Picture = "picture" // it is in Agenity, by the ID of the event
+	Link    = "link"
+	Output  = "output"
+)
+
+// The labels of a column as the log names them, and Back for a card that somebody has put back.
+const (
+	Uat       = "uat"       // whoever built it says that it is ready to be looked at
+	Completed = "completed" // it is in
+	Back      = "back"
+)
 
 // Asked is Why a size changes after the work has begun: what was asked for is another thing now.
 // That it was more work than somebody thought is no reason (docs/adr/0032).
@@ -171,7 +196,7 @@ func Check(e Event) error {
 		return fmt.Errorf("there is no type of ticket %q", d.Type)
 	case !slices.Contains([]string{"", Plan, Found, Wish, Split}, d.Cause):
 		return fmt.Errorf("a ticket comes from %s, %s, %s or %s, and not from %q", Plan, Found, Wish, Split, d.Cause)
-	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType):
+	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType), !aWord.MatchString(d.Shown):
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
 	case e.Kind == TokensUsed && !slices.Contains(activities, d.Activity):
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)

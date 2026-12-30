@@ -6,7 +6,7 @@ import { expect, test } from './agenity';
 
 const SRC = join(__dirname, '../src'), WEB = join(__dirname, '../../../web/src');
 const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(join(SRC, f), 'utf8')] as const);
-const SCREENS = ['/parts', '/chats', '/chat/ada', '/chat/Agenity', '/projects', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
+const SCREENS = ['/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/parts', '/chats', '/chat/ada', '/chat/Agenity', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
 /** The screen stands there, in its letters: an empty page has no fault. */
 async function rests(page: Page) {
   await expect(page.getByRole('heading').first()).toBeVisible();
@@ -177,11 +177,12 @@ test('without a network and with nothing known it says so, and tries again by ha
 });
 
 test('where there is nothing yet, one sentence says what comes here', async ({ app, agenity, page }) => {
-  agenity.state.chats = [];
+  agenity.state.chats = []; agenity.state.courses.bookshop = { repo: 'https://git.example/ada/bookshop', cards: [], days: [] };
   await app('/chats');
   await expect(page.getByRole('heading', { name: 'Nobody to talk with yet' })).toBeVisible();
-  await app('/projects');
-  await expect(page.getByRole('heading', { name: 'No project yet' })).toBeVisible();
+  await app('/state');
+  await expect(page.getByRole('heading', { name: 'No tickets yet' }).or(page.getByRole('heading', { name: 'No tickets here' }))).toBeVisible();
+  agenity.state.old = true;
   await app('/project/garden-sensors');
   await expect(page.getByRole('heading', { name: 'No tickets yet' })).toBeVisible();
   await app('/room/garden-sensors');

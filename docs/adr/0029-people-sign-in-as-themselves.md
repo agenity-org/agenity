@@ -108,6 +108,9 @@ at the one place where rows and items are read, not in each view.
   can read it there; its folder is named to nobody else. What is kept "for the project" goes to the project, which all read.
 - The first answer, which says at once what is known while an agent is at work, stands at the message of whoever asked. Agenity itself writes it only when it is in the
   conversation of that person already: it does not leave somebody else for it. Else the daemon says in plain words what it knows.
+- A ticket that only a person can look at ([0035](0035-proven-poker-and-sprints.md)) belongs to nobody alone: it waits on the Board for all of you, and whoever has looked says it. The log of the
+  tickets keeps no name ([0032](0032-one-log-and-the-rules-of-counting.md)), only that it was a person. So as soon as more than one has been here, the page and the phone say "one of you" there, and
+  never "you" to each of them. What a project knows ([0036](0036-what-a-project-knows.md)) is read from its repository and its tickets, and from no conversation.
 - When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. A yes of theirs that no lead has noted yet does not hold.
 - **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room what
   somebody has told it; its instructions say that it does not, and nothing enforces that.

@@ -33,7 +33,8 @@ type Issue struct {
 	Comments    []string
 	Reason      string // why GitHub says that it was closed, "completed" when it is empty
 
-	Created, Updated, Ended time.Time // with a Clock
+	Created, Updated, Ended time.Time   // with a Clock
+	said                    []time.Time // when each comment came
 	lost                    bool
 }
 
@@ -405,14 +406,21 @@ func (h *Host) hubChange(i *Issue, sent map[string]any) {
 		i.Text = s
 	}
 	if s, is := sent["state"].(string); is {
-		i.Closed = s == "closed"
+		i.Closed, i.Reason = s == "closed", ""
+		if why, is := sent["state_reason"].(string); is && h.Kind == "github" && i.Closed {
+			i.Reason = why
+		}
 	}
 }
 
-func comments(kind string, texts []string) (all []any) {
+func comments(kind string, i *Issue) (all []any) {
 	all = []any{}
-	for n, text := range texts {
-		all = append(all, map[string]any{"id": n + 1, "body": text, "created_at": "2026-12-01T10:00:00Z", "system": false,
+	for n, text := range i.Comments {
+		var at time.Time
+		if n < len(i.said) {
+			at = i.said[n]
+		}
+		all = append(all, map[string]any{"id": n + 1, "body": text, "created_at": when(at, "2026-12-01T10:00:00Z"), "system": false,
 			"user": person(kind, "grace"), "author": person(kind, "grace")})
 	}
 	return all
@@ -459,13 +467,13 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 		}
 		a.say(200, h.hub(i))
 	case part == "/comments" && r.Method == http.MethodGet: // "ordered by ascending ID"
-		a.say(200, page(r, "per_page", 100, comments("github", i.Comments)))
+		a.say(200, page(r, "per_page", 100, comments("github", i)))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
 		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
 			h.pulls[at].Comments = i.Comments
 		}
-		a.say(201, map[string]any{"id": 1})
+		a.say(201, map[string]any{"id": len(i.Comments)})
 	case part == "/labels" && r.Method == http.MethodGet:
 		a.say(200, h.hubLabels(i.Labels))
 	case part == "/labels" && r.Method == http.MethodPost: // one that is not in the repository is made
@@ -567,7 +575,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return slices.Contains(strings.Split(remove, ","), l) })
 		a.say(200, write(i))
 	case part == "/notes" && r.Method == http.MethodGet: // with what GitLab itself writes there
-		all := comments("gitlab", i.Comments)
+		all := comments("gitlab", i)
 		all = append(all, map[string]any{"id": 999, "body": "added ~5 label", "system": true, "created_at": "2026-12-03T10:00:00Z", "author": person("gitlab", "ada")})
 		if r.URL.Query().Get("sort") == "desc" {
 			slices.Reverse(all)
@@ -577,7 +585,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		if text := i.run(fmt.Sprint(sent["body"])); text != "" {
 			i.Comments = append(i.Comments, text)
 		}
-		a.say(201, map[string]any{"id": 1})
+		a.say(201, map[string]any{"id": len(i.Comments)})
 	default:
 		a.no(404)
 	}
@@ -635,13 +643,13 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		}
 		a.say(201, h.hub(i))
 	case part == "/comments" && r.Method == http.MethodGet: // all of them, it knows no pages here
-		a.say(200, comments("gitea", i.Comments))
+		a.say(200, comments("gitea", i))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
 		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
 			h.pulls[at].Comments = i.Comments
 		}
-		a.say(201, map[string]any{"id": 1})
+		a.say(201, map[string]any{"id": len(i.Comments)})
 	case part == "/labels" && r.Method == http.MethodGet:
 		a.say(200, h.hubLabels(i.Labels))
 	case part == "/labels" && r.Method == http.MethodPost:

@@ -35,13 +35,16 @@ project like this repository, 455 tickets in seven months, is far below that.
 was learned, and says when it happened. Times go to the page in whole seconds, rounded up, so that nothing is there too early.
 
 **4. Nobody waits for the Git server.** `Scribe.Known` answers from the log at once, asks the server meanwhile when its last answer is older than 20 seconds, and
-says "there is news" when there is. The stream of events then says `course`, and each page that shows a project asks again. Only when nothing at all is
+says "there is news" when there is. The stream of events then says `course`, and each page that shows a project asks again. It also asks again
+each time its stream opens, for news can come between its first answer and that, and once more when news comes while an answer is on its way, for that
+answer can be from before it. Only when nothing at all is
 known yet it waits, five seconds at most. When the server is down everything stays, and the page says since when it is not up to date.
 Titles are not in the log, by its own rule. They come from the last answer of the server, so after a restart while it is down a ticket reads "Ticket 12".
 
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
-nothing that changes something. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
+nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
+picture stays where the hand is. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
 
 **6. "What happened here" names the last thing that happened before the point,** not the nearest one. The nearest one may lie just after it, and then the
 sentence would name something that the numbers beside it do not have yet.
@@ -65,3 +68,7 @@ first moment and to now, and it says the numbers of the moment. A finger that wa
 - 200 moments of the example of the method, and of a real public history (455 tickets, 2,372 events, other numbers and times, no names), as
   `Fold` counts them when that moment is now, against what the page looks up. The same file (`web/tests/courses.json`) is checked on both sides.
 - Programs that would be wrong have to be found out by these tests: one that shows today at each moment, one whose board stays behind its numbers, one that is a moment late.
+- What a view costs is measured as the time that the processor gives to the page, with 50,000 events and 500 tickets on a processor four times slower, so the
+  neighbours of the test do not count. The picture goes through all moments once for each width and is kept with its course. On a build machine a change to the
+  picture costs 20 ms, one to the board of then about 40, and each picture while the point moves 7; the limits are 100 (140 the first time) and 20. A board that lays
+  out all its cards costs 134 to 158, and 175 to 215 the first time, so it fails.

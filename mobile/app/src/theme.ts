@@ -8,14 +8,14 @@ export { MOTION, SIZE, SPACE };
 
 /** The colours by their job. names are those of up to eight agents, to tell them apart. */
 export type Look = typeof LOOKS.light & { dark: boolean; onSun: string; badge: string; onBadge: string; names: string[] };
-/** What something lies on: the page itself, a question to the person, the head of a page, or the conversation aloud, which is dark in both looks. */
-export type Surface = 'ground' | 'ink' | 'sun' | 'night';
+/** What something lies on: the page itself, a question to the person, the head of a page, the bar over a moment that is over, or the conversation aloud, which is dark in both looks. */
+export type Surface = 'ground' | 'ink' | 'sun' | 'red' | 'night';
 
 const make = (look: 'light' | 'dark', surface: Surface): Look => ({
-  ...(surface === 'night' ? LOOKS.dark : on(surface, look)) as typeof LOOKS.light, dark: surface === 'night' || (surface !== 'sun' && (look === 'dark') !== (surface === 'ink')),
+  ...(surface === 'night' ? LOOKS.dark : surface === 'red' ? { ...LOOKS[look], ground: LOOKS[look].red, ink: LOOKS[look].ground, soft: LOOKS[look].ground } : on(surface, look)) as typeof LOOKS.light, dark: surface === 'night' || (surface !== 'sun' && (look === 'dark') !== (surface === 'ink')),
   onSun: ON_SUN, badge: BADGE.ground, onBadge: BADGE.ink, names: Object.values(NAMES[look]),
 });
-const SURFACES: Surface[] = ['ground', 'ink', 'sun', 'night'];
+const SURFACES: Surface[] = ['ground', 'ink', 'sun', 'red', 'night'];
 const all = (look: 'light' | 'dark') => Object.fromEntries(SURFACES.map((s) => [s, make(look, s)])) as Record<Surface, Look>;
 const looks = { light: all('light'), dark: all('dark') };
 

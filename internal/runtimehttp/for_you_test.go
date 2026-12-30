@@ -94,11 +94,13 @@ func (h *talkers) page() http.Handler {
 
 // phone is what a phone of the first person asks for. That Agenity has to know it is checked over a real line, see
 // TestAPhoneWaitsForASignInOfTheCompany.
-func (h *talkers) phone() http.Handler {
-	way := h.person.whatAPhoneAsks()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		way.ServeHTTP(w, r.WithContext(h.person.inNameOf(r.Context(), "")))
-	})
+func (h *talkers) phone() http.Handler { return aPhoneOf(h.person) }
+
+func aPhoneOf(s *Server) http.Handler {
+	way := s.whatAPhoneAsks()
+	return noWayUp(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		way.ServeHTTP(w, r.WithContext(s.inNameOf(r.Context(), "")))
+	}))
 }
 
 // waits checks the number on every way.

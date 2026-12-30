@@ -33,7 +33,7 @@ export function question(kind, s) {
     case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' };
     case 'delete': return {
       title: `Delete ${name}?`,
-      text: `${name} goes out of the list and its conversation ends for good. The files it worked on stay.` + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
+      text: `${name} goes out of the list and its conversation ends for good. ` + (s?.own_folder ? `The files it made stay in ${s.cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.` : 'The files it worked on stay.') + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
       yes: 'Delete', danger: true,
     };
     case 'restart': return goesOn ? null : { title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. Its files stay.`, yes: 'Restart' };
