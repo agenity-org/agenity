@@ -105,7 +105,7 @@ export async function standIn() {
       if (!signedIn) return;
       const before = s.claude.find((a) => a.id === login.account);
       if (before) delete before.ended;
-      else s.claude.push({ id: login.account, label: 'work' });
+      else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
     },
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
@@ -258,7 +258,7 @@ export async function standIn() {
     }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
     if (path === '/api/v1/claude-logins') {
-      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || 'account-1', over: false, signed_in: false };
+      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, over: false, signed_in: false };
       s.logins.push(login);
       await s.beginWaits;
       return json({ id: login.id, account: login.account });
@@ -299,7 +299,7 @@ export async function standIn() {
     if (path === '/api/v1/kanban/move') { s.moved.push(body); return s.boardError ? json({ error: s.boardError }, 422) : json({ ok: true }); }
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json(s.board);
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
-      const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
+      const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
       return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }

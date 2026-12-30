@@ -234,6 +234,8 @@ func (r *Runtime) quietLocked(d *desired, now time.Time) time.Duration {
 type Subscription struct {
 	ClaudeAccount
 	Maker  string   `json:"maker,omitempty"`      // the source, of a plan of another maker than Anthropic
+	SignIn bool     `json:"sign_in,omitempty"`    // a person signs in to that, and stores no key
+	Alone  bool     `json:"alone,omitempty"`      // no work goes from it to another one of its maker, see register.Plan
 	Use    string   `json:"use"`                  // see ForLeads
 	Five   *FullOf  `json:"five_hours,omitempty"` // not there while nobody said how full it is
 	Week   *FullOf  `json:"week,omitempty"`
@@ -258,7 +260,7 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 		all = append(all, Subscription{ClaudeAccount: a})
 	}
 	for _, a := range r.planAccounts() {
-		all = append(all, Subscription{ClaudeAccount: a.ClaudeAccount, Maker: a.of.ID})
+		all = append(all, Subscription{ClaudeAccount: a.ClaudeAccount, Maker: a.of.ID, SignIn: SignsIn(a.of.Account), Alone: a.of.Plan.Alone})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

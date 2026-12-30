@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { claudeCode, signInWindow, signsIn } from './claude';
+import { claudeCode, codex, signInWindow, signsIn } from './claude';
 import { bar, openSettings } from './page';
 
 let api: StandIn;
@@ -162,6 +162,22 @@ test('a number in Talk leads to the repository of the team, and only an address 
     await row(id).hover();
   }
   expect(await page.evaluate(() => (window as any).hit)).toBeUndefined();
+});
+
+test('an agent on ChatGPT needs a sign-in to ChatGPT', async ({ page }) => {
+  api.sessions = [agent('one'), { ...agent('two', signIn), agent: 'codex', agent_slug: 'codex', claude_account: 'chatgpt-1' }];
+  api.claude.push({ id: 'chatgpt-1', label: 'ann@example.org', maker: 'chatgpt', sign_in: true, plan: 'ChatGPT Plus', ended: true });
+  await codex(page, api);
+  await open(page);
+  await expect(line(page)).toContainText('The ChatGPT sign-in has ended.');
+  await line(page).getByRole('button', { name: 'Sign in again' }).click();
+  await expect(signInWindow(page)).toContainText('Sign in to ChatGPT again');
+  await expect(signInWindow(page)).toContainText('Sign in to the same account: ann@example.org');
+  expect(api.logins).toMatchObject([{ kind: 'chatgpt', account: 'chatgpt-1' }]);
+  api.sessions = [agent('one'), agent('two')];
+  api.ends(api.logins[0].id, true);
+  await expect(signInWindow(page)).toHaveCount(0);
+  await expect(line(page)).toHaveCount(0);
 });
 
 test('Talk says at a message that it is not answered, and why', async ({ page }) => {

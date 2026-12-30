@@ -98,8 +98,8 @@ func (r *Runtime) agentFolders(path string) []folder {
 			widest = folder{at: "/home/agent", real: filepath.Join(state, "agents", parts[1], "home")}
 		case len(parts) > 1 && parts[0] == "workspaces":
 			widest = folder{real: filepath.Join(state, "workspaces", parts[1])}
-		case len(parts) > 2 && parts[0] == accountsFolder && parts[2] == ".claude":
-			widest = folder{at: signInAt, real: filepath.Join(state, accountsFolder, parts[1], ".claude")}
+		case len(parts) > 2 && parts[0] == accountsFolder && parts[2] == signerOf(parts[1]).folder:
+			widest = folder{at: signInAt, real: filepath.Join(state, accountsFolder, parts[1], parts[2])}
 		default:
 			return nil
 		}

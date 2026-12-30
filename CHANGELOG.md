@@ -4,6 +4,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+**What to do:** to use ChatGPT, build the image of the agents again with `make agent-image`, or without containers install Codex (`npm install -g @openai/codex`). Then press "ChatGPT" in the settings, under "Accounts". For everything else it can stay the one that you have.
+
+### Added
+
+- **Your ChatGPT subscription.** Connect it like Claude: a window opens with Codex, OpenAI's own program, and Agenity never sees or copies the sign-in. Then a lead or a helper can work on it, with GPT-6.3 Astra, GPT-6.2 Sol or GPT-6.1 Terra, and a lead on Claude can take a reviewer from another maker without a key.
+- **Its limits count in the rotation**, for five hours and for the week. When it is nearly used up, its agents hand their work over to a subscription of another maker, or pause until it is fresh again. No work goes by itself from one ChatGPT subscription to another one, because OpenAI does not allow to get around a limit ([ADR 0021](docs/adr/0021-codex-signs-in-to-chatgpt-itself.md)).
+- When a sign-in has ended, the page says so within a minute after a message was not taken, with a button to sign in again. The agents then go on by themselves.
+
+### Repaired
+
+- In the first seconds after its first start, the page could not list the repositories of the Git server that comes with Agenity ("This address does not answer"). It waits for its start now.
+- A message for an agent that is still starting was typed twice when the start took longer than half a minute.
+
+### Not yet
+
+- ChatGPT was tried with the real Codex and a made-up subscription, not with a real one.
+- Agenity itself, the agent above your projects, still needs a Claude subscription. Codex agents run on this installation only, not on Kubernetes.
+
 ## [0.33.0] — 2026-12-30
 
 **What to do:** nothing on the computer. To have Agenity on your phone, put the app on it (Android: `Agenity-android.apk` below; iPhone: build it, `mobile/app/README.md`; it is in no store yet), open Settings, then Phones, and scan the code.

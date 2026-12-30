@@ -1,4 +1,6 @@
-// Why an agent does not answer (GET /api/v1/sessions, halt): its sign-in to Claude has
+import { makerOf } from './signIn.js';
+
+// Why an agent does not answer (GET /api/v1/sessions, halt): the sign-in to its subscription has
 // ended, the plan's limit is reached, or its account does not have its model. '' for every other agent. One that waits for a
 // sign-in to start has a halt, too.
 export function agentHalt(s) {
@@ -12,7 +14,7 @@ export function haltAdvice(s) {
   if (s.halt.kind === 'model') return `Its account has no model "${s.stat_sheet?.model_tier ?? ''}". Its lead was told. An agent on another model can take its place.`;
   return s.halt.kind === 'limit'
     ? `${agentHalt(s)}. The agent goes on by itself then.`
-    : 'Its Claude sign-in has ended. The agent goes on after you sign in again.';
+    : `Its ${makerOf(s)} sign-in has ended. The agent goes on after you sign in again.`;
 }
 
 // timesHere writes the times in a line of Agenity as the person's clock shows them.
@@ -26,9 +28,9 @@ export function notAnswered(m, sessions) {
   for (const s of sessions) {
     if (!m.delivered?.includes(s.name) || !agentHalt(s) || Date.parse(s.halt.answered) >= at) continue;
     const why = s.halt.kind === 'limit'
-      ? `the limit of the Claude plan is reached, free again ${clock(s.halt.until)}.`
+      ? `the limit of the ${makerOf(s)} plan is reached, free again ${clock(s.halt.until)}.`
       : s.halt.kind === 'model' ? 'its account does not have the model that it was started on.'
-      : 'the Claude sign-in has ended. Sign in again to get it.';
+      : `the ${makerOf(s)} sign-in has ended. Sign in again to get it.`;
     (who[why] ??= []).push(s.name);
   }
   return Object.entries(who).map(([why, names]) => `No answer yet from ${names.join(', ')}: ${why}`);

@@ -1,7 +1,8 @@
 <!--
   SetupModels: the subscriptions that agents work with, and a way to add one. It is the first
-  step of the setup, and the same part of the settings. A plan of another maker comes with a key
-  of its own and stands beside Claude: the agents of all of them hand over to each other. Other
+  step of the setup, and the same part of the settings. ChatGPT is signed in to as Claude is, and
+  a plan of another maker comes with a key of its own: the agents of all of them hand over to
+  each other. Other
   services that take a key are there for who has one, and stand behind the subscriptions. Which
   sources there are says the register; an address of one's own becomes one (POST /api/v1/setup/models).
 
@@ -14,12 +15,13 @@
   import Entry from './Entry.svelte';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
+  import { SIGN_INS, signInOf } from '../../lib/signIn.js';
   import { clock } from '../../lib/agentHalt.js';
   import './setup.css';
 
   let { onchange = () => {} } = $props();
 
-  const CLAUDE = 'claude', OWN = 'own';
+  const OWN = 'own';
   let register = $state(EMPTY);
   let vault = $state([]);
   let claude = $state([]); // the subscriptions, also the plans of other makers: those have a maker
@@ -52,6 +54,7 @@
     a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.join(', ')}.`,
     a.next && claude.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
     a.use === 'itself' && claude.length > 1 && 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
+    a.alone && a.use !== 'itself' && claude.filter((x) => x.maker === a.maker).length > 1 && 'No work comes here by itself from the other subscription of the same maker, which does not allow that.',
   ].filter(Boolean);
   let wrong = $state('');
   async function set(call) {
@@ -70,15 +73,16 @@
     const places = register.places.map((p) => p.account).filter(Boolean); // they stand in their own step
     const added = (account) => account.startsWith('own-');
     const known = new Set(claude.map((a) => a.id));
+    const kind = (a) => (a.maker ? register.providers.find((p) => p.id === a.maker)?.account : 'claude-oauth');
     return [
-      ...claude.filter((a) => a.maker).map((a) => ({
+      ...claude.filter((a) => a.maker && !a.sign_in).map((a) => ({
         id: a.id, name: a.label, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Its key is not accepted any more' : 'Connected', about: a.plan,
         installation: a.id.startsWith('installation:'),
         remove: async () => { await ask(`/vault/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
-      ...claude.filter((a) => !a.maker).map((a) => ({
-        id: a.id, name: a.label, again: a.id, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
-        about: ['Claude', a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
+      ...claude.filter((a) => !a.maker || a.sign_in).map((a) => ({
+        id: a.id, name: a.label, again: kind(a), claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
+        about: [a.sign_in ? a.plan : 'Claude', !a.sign_in && a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
         // The one of this computer a person ends in their own terminal.
         remove: a.id === 'host' ? null : async () => { await ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
@@ -97,12 +101,13 @@
     .filter((p) => takesKey(p) && p.account !== 'github-pat' && !p.id.startsWith('own-') && (p.models?.length || !p.speech))
     .sort((a, b) => a.name.localeCompare(b.name)));
   const plans = $derived(sources.filter((s) => s.plan));
+  const signIns = $derived(Object.entries(SIGN_INS).filter(([kind]) => register.providers.some((p) => p.account === kind)));
   const services = $derived(sources.filter((s) => !s.plan));
 
   let open = $state(false);
   let others = $state(false); // the services that take a key are shown
-  let what = $state('');     // 'claude', 'own' or the id of a source
-  let again = $state(''); // the Claude account that is signed in to again
+  let what = $state('');     // a key of SIGN_INS, 'own' or the id of a source
+  let again = $state(''); // the account that is signed in to again
   const source = $derived(sources.find((s) => s.id === what));
   const adding = $derived(open || (known && !rows.length));
   let adder = $state(null);
@@ -174,7 +179,7 @@
     <ul class="entries" aria-label="Connected subscriptions">
       {#each rows as r (r.id)}
         <Entry {...r}>
-          {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(CLAUDE, r.again)}>Sign in again</button>{/if}
+          {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(r.again, r.id)}>Sign in again</button>{/if}
           {#if r.claude && claude.length > 1}
             <label class="for">For <select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
               <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option><option value="itself">only what I start on it</option>
@@ -197,7 +202,9 @@
   {/if}
   {#if known && adding}
     <div class="choices" role="group" aria-label="What do you want to connect?">
-      <button class="choice" type="button" disabled={busy} aria-pressed={what === CLAUDE} onclick={() => choose(CLAUDE)}>Claude <small>your subscription</small></button>
+      {#each signIns as [kind, s] (kind)}
+        <button class="choice" type="button" disabled={busy} aria-pressed={what === kind} onclick={() => choose(kind)}>{s.maker} <small>your subscription</small></button>
+      {/each}
       {#each plans as s (s.id)}
         <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>your subscription</small></button>
       {/each}
@@ -214,9 +221,9 @@
       </div>
     {/if}
 
-    {#if what === CLAUDE}
-      {#key again}
-        <ClaudeAccountConnect account={again} oncomplete={() => changed('Claude is connected.')} oncancel={() => { what = ''; open = false; }} />
+    {#if SIGN_INS[what]}
+      {#key what + again}
+        <ClaudeAccountConnect kind={what} account={again} oncomplete={() => changed(`${signInOf(what).maker} is connected.`)} oncancel={() => { what = ''; open = false; }} />
       {/key}
     {:else if what === OWN}
       <form class="form" onsubmit={saveOwn}>

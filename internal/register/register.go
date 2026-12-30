@@ -86,6 +86,9 @@ type Program struct {
 	// Ready stands on a line of its screen once it takes a message, "" when nobody knows such
 	// words. {model} in it is the name of its model.
 	Ready string `yaml:"ready" json:"-"`
+	// Asks is the line of its screen on which it waits for Enter at every start, "" when it
+	// does not. Agenity presses that key only while the line stands there as written.
+	Asks string `yaml:"asks" json:"-"`
 }
 
 // Key puts a stored key into a variable.
@@ -94,8 +97,8 @@ type Key struct {
 	From string `yaml:"from"` // the kind of the stored account
 }
 
-// SignIn puts a stored sign-in into a file. Claude Code has only From: it keeps its sign-in
-// itself, in a folder of the account.
+// SignIn puts a stored sign-in into a file. Claude Code and Codex have only From: they keep
+// their sign-in themselves, in a folder of the account.
 type SignIn struct {
 	From   string `yaml:"from"`
 	Secret string `yaml:"secret"`
@@ -118,7 +121,8 @@ type Provider struct {
 	KeyFile string `yaml:"key_file" json:"-"`
 	// Speech says what it does for a conversation aloud.
 	Speech *Speech `yaml:"speech" json:"speech,omitempty"`
-	// Plan stands with a subscription that comes with a key. Its limits fill up and are fresh
+	// Plan stands with a subscription that comes with a key, or to which a program of its
+	// maker signs in and says how full it is (FormCodex). Its limits fill up and are fresh
 	// again, and its agents hand over as those on Claude do (docs/adr/0017).
 	Plan *Plan `yaml:"plan" json:"plan,omitempty"`
 }
@@ -127,7 +131,13 @@ type Provider struct {
 type Plan struct {
 	Ask  string `yaml:"ask" json:"-"`     // the address, asked with the key of the plan
 	Form string `yaml:"form" json:"form"` // of the answer, see internal/quota
+	// Alone: when it is nearly used up, its agents go on at another maker only, never on a
+	// second subscription of the same one.
+	Alone bool `yaml:"alone" json:"-"`
 }
+
+// FormCodex is the plan that Codex itself is asked about.
+const FormCodex = "codex"
 
 // Speech is a source that writes down what a person says, reads out what an agent writes, or
 // both. It offers OpenAIAudio.
@@ -286,6 +296,9 @@ func Adapter(id string) string {
 
 // ClaudeCode is the adapter of Claude Code, and the program that starts when nobody names one.
 const ClaudeCode = "claude-code"
+
+// Codex is the adapter of Codex. As Claude Code it keeps its sign-in itself.
+const Codex = "codex"
 
 // IsClaude says whether the program id is Claude Code.
 func IsClaude(id string) bool { return Adapter(id) == ClaudeCode }
@@ -615,7 +628,7 @@ func (p Program) check() error {
 			return fmt.Errorf("%s: %q does not lie in its home", p.ID, f)
 		}
 	}
-	if s := p.SignIn; s != nil && (s.From == "" || p.Adapter != ClaudeCode && (!filepath.IsLocal(s.Secret) || !filepath.IsLocal(s.File))) {
+	if s := p.SignIn; s != nil && (s.From == "" || p.Adapter != ClaudeCode && p.Adapter != Codex && (!filepath.IsLocal(s.Secret) || !filepath.IsLocal(s.File))) {
 		return fmt.Errorf("%s: sign_in needs from, secret and file, both files without a folder above", p.ID)
 	}
 	return nil
@@ -674,7 +687,12 @@ func (p Provider) check() error {
 			return fmt.Errorf("%s: speech.languages: %q, want two or three small letters, such as en", p.ID, s.Languages[i])
 		}
 	}
-	if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.Forms[p.Plan.Form] == nil || p.Offers[Own] != "" || p.Env == "") {
+	_, own := p.Offers[Own]
+	if p.Plan != nil && p.Plan.Form == FormCodex {
+		if !own || p.Plan.Ask != "" || p.Env != "" {
+			return fmt.Errorf("%s: a plan of the form %s needs offers: {own: \"\"}, and neither ask nor env", p.ID, FormCodex)
+		}
+	} else if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.Forms[p.Plan.Form] == nil || own || p.Env == "") {
 		return fmt.Errorf("%s: plan needs ask, an address, and form, one of %s, and a source that takes a key", p.ID, strings.Join(slices.Sorted(maps.Keys(quota.Forms)), ", "))
 	}
 	for _, m := range p.Models {

@@ -1,6 +1,7 @@
 // What an agent can be made of here: the programs, the sources of models with the accounts
 // that are stored for them, and the places. The daemon says it (GET /api/v1/register,
 // docs/adr/0002); no component has a list of its own.
+import { SIGN_INS } from './signIn.js';
 
 export const EMPTY = { programs: [], providers: [], places: [] };
 
@@ -58,7 +59,7 @@ export function accountKinds(reg, program, model) {
 }
 
 /** Whether a source takes a key that a person can paste, and not a sign-in. */
-export const takesKey = (s) => !s.login && s.account !== 'claude-oauth';
+export const takesKey = (s) => !s.login && !SIGN_INS[s.account];
 
 /** The source for a new key: that of the model, else the first that takes one. */
 export const keySource = (reg, program, model) => {

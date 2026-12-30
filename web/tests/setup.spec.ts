@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
 import { paleTexts } from './contrast';
-import { claudeCode, signsIn } from './claude';
+import { claudeCode, codex, signInWindow, signsIn } from './claude';
 import { bar, openSettings } from './page';
 
 let api: StandIn;
@@ -369,6 +369,49 @@ test('a plan of another maker stands beside Claude, and hands over as Claude doe
   await row('My GLM').getByRole('button', { name: 'Remove My GLM' }).click();
   await row('My GLM').getByRole('button', { name: 'Yes, remove My GLM' }).click();
   await expect.poll(() => api.vault.length).toBe(0);
+});
+
+test('a person signs in to ChatGPT in a window, as to Claude', async ({ page }, info) => {
+  await codex(page, api);
+  api.claude.push({ id: 'one', label: 'ann@example.org', email: 'ann@example.org', plan: 'max', use: '' });
+  isNew();
+  await open(page, 'light', '/app/?setup=subscriptions');
+  const here = part(page, 'Subscriptions');
+  await here.getByRole('button', { name: 'Add a subscription' }).click();
+  await here.getByRole('button', { name: 'ChatGPT your subscription' }).click();
+  const box = signInWindow(page);
+  await expect(box).toContainText('This is Codex itself.');
+  await expect(box.locator('.xterm-rows')).toContainText('ABCD-EFGHI');
+  await expect(box.getByRole('button', { name: 'Paste the code' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('chatgpt-window.png') });
+  expect(api.logins).toMatchObject([{ kind: 'chatgpt', account: 'chatgpt-1' }]);
+  api.ends(api.logins[0].id, true);
+  await expect(box).toHaveCount(0);
+  const row = here.getByRole('listitem').filter({ hasText: 'ChatGPT Plus' });
+  await expect(row).toContainText('Connected');
+  await expect(here).toContainText('ChatGPT is connected.');
+  await page.screenshot({ path: info.outputPath('chatgpt-connected.png') });
+
+  // With a second one, the page says what does not happen by itself.
+  const apart = 'No work comes here by itself from the other subscription';
+  await expect(row).not.toContainText(apart);
+  api.claude.push({ ...api.claude[1], id: 'chatgpt-2', label: 'more@example.org' });
+  await page.reload();
+  await expect(row.first()).toContainText(apart);
+  api.claude.pop();
+
+  // It is signed in to again, and removed, as an account of Claude is.
+  Object.assign(api.claude[1], { ended: true });
+  await page.reload();
+  await expect(row).toContainText('Sign-in ended');
+  await row.getByRole('button', { name: 'Sign in to work again' }).click();
+  await expect(box).toContainText('Sign in to ChatGPT again');
+  api.ends(api.logins[1].id, true);
+  await expect(row).toContainText('Connected');
+  await row.getByRole('button', { name: 'Remove work' }).click();
+  await row.getByRole('button', { name: 'Yes, remove work' }).click();
+  await expect(row).toHaveCount(0);
+  expect(api.calls.filter((c) => /^DELETE .*(claude-accounts|vault)/.test(c))).toEqual(['DELETE /api/v1/claude-accounts/chatgpt-1']);
 });
 
 test('an update never sees the setup', async ({ page }) => {

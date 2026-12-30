@@ -1,6 +1,6 @@
 <!--
   WsTopLine — one line under the top bar for what stops the whole page: the workspace does
-  not answer, or a Claude sign-in has ended. The window for a new one opens over the page.
+  not answer, or a sign-in has ended. The window for a new one opens over the page.
 
   Props:
     silent      the workspace does not answer
@@ -10,11 +10,13 @@
 <script>
   import ClaudeAccountConnect from '../v09/ClaudeAccountConnect.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
+  import { kindOf, makerOf } from '../../lib/signIn.js';
 
   let { silent = false, sessions = [], onchanged } = $props();
 
   let ended = $derived(sessions.find((s) => agentHalt(s) && s.halt.kind === 'sign_in'));
   let open = $state(''); // the account that gets a new sign-in
+  let kind = $state('');
 </script>
 
 {#if silent}
@@ -22,12 +24,12 @@
 {/if}
 {#if ended && !silent}
   <div class="top-line" role="status">
-    <span>The Claude sign-in has ended.</span>
-    <button onclick={() => (open = ended.claude_account)}>Sign in again</button>
+    <span>The {makerOf(ended)} sign-in has ended.</span>
+    <button onclick={() => { kind = kindOf(ended); open = ended.claude_account; }}>Sign in again</button>
   </div>
 {/if}
 {#if open}
-  <ClaudeAccountConnect account={open} oncomplete={() => { open = ''; onchanged?.(); }} oncancel={() => (open = '')} />
+  <ClaudeAccountConnect {kind} account={open} oncomplete={() => { open = ''; onchanged?.(); }} oncancel={() => (open = '')} />
 {/if}
 
 <style>

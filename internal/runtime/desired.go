@@ -833,10 +833,13 @@ type talk struct {
 // message yet has none that could go on: claude-code writes it with the first one.
 func (r *Runtime) conversation(d *desired, home string, again bool) (talk, error) {
 	args := d.spec.AgentArgs
+	if signerFor(d.spec.AgentSlug) == codexSigns {
+		return codexTalk(d, home, again), nil
+	}
 	if !register.IsClaude(d.spec.AgentSlug) {
 		t := talk{args: args, keep: args}
 		if again {
-			t.note = "It began anew: only agents of the type claude-code go on with their conversation."
+			t.note = "It began anew: only agents on Claude Code and Codex go on with their conversation."
 		}
 		return t, nil
 	}

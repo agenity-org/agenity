@@ -19,11 +19,12 @@ import (
 // this (StopFailure) names the kind but not the time, says nothing when the agent goes on,
 // and is lost when the daemon does not run at that moment.
 //
-// An agent of another type tells nothing, and then nothing is said about it.
+// Of an agent on ChatGPT the daemon knows it from the account, which it asks anyway; see
+// codexHalt. One of another type tells nothing, and then nothing is said about it.
 
 const (
-	HaltSignIn = "sign_in" // its Claude sign-in has ended, and claude-code could not renew it
-	HaltLimit  = "limit"   // the limit of its Claude plan is reached
+	HaltSignIn = "sign_in" // its sign-in has ended, and its program could not renew it
+	HaltLimit  = "limit"   // the limit of its plan is reached
 	HaltModel  = "model"   // the service has no such model, or not for this account
 )
 

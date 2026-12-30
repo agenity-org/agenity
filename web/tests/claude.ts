@@ -24,7 +24,16 @@ export async function claudeCode(page: Page, api: StandIn) {
   });
 }
 
-export const signInWindow = (page: Page) => page.getByRole('dialog', { name: /^Sign in to Claude/ });
+/** The same for Codex: it shows a link and a code for that page, and ends once somebody typed it there. */
+export async function codex(page: Page, api: StandIn) {
+  await page.routeWebSocket(/\/claude-logins\/[^/]+\/attach/, (ws) => {
+    const at = new URL(ws.url());
+    ws.send(JSON.stringify({ type: 'from', run: at.searchParams.get('run'), at: 0, open: 3600_000 }));
+    ws.send(Buffer.from('1. Open this link in your browser and sign in to your account\r\n   https://auth.openai.com/codex/device\r\n\r\n2. Enter this one-time code (expires in 15 minutes)\r\n   ABCD-EFGHI\r\n'));
+  });
+}
+
+export const signInWindow = (page: Page) => page.getByRole('dialog', { name: /^Sign in to / });
 
 /** Types a code into the window, as a person does who has just opened it. */
 export async function typesCode(page: Page, code: string) {

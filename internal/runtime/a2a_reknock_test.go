@@ -102,7 +102,7 @@ func TestReKnock_FiresWhenGetTaskNeverCalled(t *testing.T) {
 	workingTaskRow(t, store, "task-stuck")
 	sink := &injectSink{}
 
-	d.reKnockWatch(sink, "opencode", "task-stuck", "operator")
+	d.reKnockWatch(sink, "opencode", "task-stuck", "operator", "")
 
 	if got := sink.count(); got != 2 {
 		t.Fatalf("re-knock count = %d, want 2 (reKnockMax)", got)
@@ -130,7 +130,7 @@ func TestReKnock_SkipsWhenGetTaskSeen(t *testing.T) {
 	// Simulate the recipient calling get_task before the watchdog's first
 	// check by marking it fetched up front.
 	d.MarkTaskFetched("task-fetched")
-	d.reKnockWatch(sink, "opencode", "task-fetched", "operator")
+	d.reKnockWatch(sink, "opencode", "task-fetched", "operator", "")
 
 	if got := sink.count(); got != 0 {
 		t.Fatalf("re-knock count = %d, want 0 (get_task was seen)", got)
@@ -157,7 +157,7 @@ func TestReKnock_SkipsWhenTaskTerminal(t *testing.T) {
 	}
 	sink := &injectSink{}
 
-	d.reKnockWatch(sink, "opencode", "task-done", "operator")
+	d.reKnockWatch(sink, "opencode", "task-done", "operator", "")
 
 	if got := sink.count(); got != 0 {
 		t.Fatalf("re-knock count = %d, want 0 (task already terminal)", got)
@@ -173,7 +173,7 @@ func TestReKnock_DisabledByMaxZero(t *testing.T) {
 	workingTaskRow(t, store, "task-optout")
 	sink := &injectSink{}
 
-	d.reKnockWatch(sink, "opencode", "task-optout", "operator")
+	d.reKnockWatch(sink, "opencode", "task-optout", "operator", "")
 
 	if got := sink.count(); got != 0 {
 		t.Fatalf("re-knock count = %d, want 0 (REKNOCK_MAX=0 disables)", got)
@@ -191,7 +191,7 @@ func TestReKnock_StopsMidLoopWhenFetched(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		d.reKnockWatch(sink, "opencode", "task-mid", "operator")
+		d.reKnockWatch(sink, "opencode", "task-mid", "operator", "")
 		close(done)
 	}()
 

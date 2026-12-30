@@ -1,15 +1,15 @@
 // internal/runtime/container_stop_test.go — pins the #258 invariants:
 //
-//   1. Runtime.Stop invokes containerRuntime.StopContainer with the
-//      session's agent name, even when the underlying PTY close
-//      succeeds. Pre-#258 the function only closed the PTY which left
-//      `podman run --rm` cleanup unreliable (operator counted 19
-//      zombies on `podman ps -a`).
+//  1. Runtime.Stop invokes containerRuntime.StopContainer with the
+//     session's agent name, even when the underlying PTY close
+//     succeeds. Pre-#258 the function only closed the PTY which left
+//     `podman run --rm` cleanup unreliable (operator counted 19
+//     zombies on `podman ps -a`).
 //
-//   2. Runtime.ReapOrphanContainers calls ListAgentContainers, then
-//      StopContainer on every name that ISN'T in the live registry,
-//      and SKIPS names that ARE in the registry (no spurious teardown
-//      of live agents on chepherd boot).
+//  2. Runtime.ReapOrphanContainers calls ListAgentContainers, then
+//     StopContainer on every name that ISN'T in the live registry,
+//     and SKIPS names that ARE in the registry (no spurious teardown
+//     of live agents on chepherd boot).
 //
 // Refs #258.
 package runtime
@@ -56,8 +56,8 @@ type fakeContainerRuntime struct {
 	during      func() // happens while a container stops
 }
 
-func (f *fakeContainerRuntime) Name() string         { return "fake" }
-func (f *fakeContainerRuntime) Available() error     { return nil }
+func (f *fakeContainerRuntime) Name() string     { return "fake" }
+func (f *fakeContainerRuntime) Available() error { return nil }
 func (f *fakeContainerRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
 	dir := agentHome(agentName, stateDir)
 	return dir, os.MkdirAll(dir, 0o755)
@@ -65,8 +65,13 @@ func (f *fakeContainerRuntime) AgentHomeDir(agentName, stateDir string) (string,
 func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	// Its programs run on this machine, so claude-code gets the folders by their names here.
 	env = slices.Clone(env)
+	for _, m := range mounts {
+		if m.At == signInAt { // for the stand-in for Codex, whose link leads there
+			env = append(env, "STAND_IN_LOGIN="+m.From)
+		}
+	}
 	for i, kv := range env {
-		if name, at, _ := strings.Cut(kv, "="); name == configFolderEnv || name == signInFolderEnv {
+		if name, at, _ := strings.Cut(kv, "="); name == configFolderEnv || name == signInFolderEnv || name == codexHomeEnv {
 			for _, m := range append(mounts, Mount{agentHomeDir, "/home/agent", "rw"}) {
 				if inside(at, m.At) {
 					env[i] = name + "=" + m.From + strings.TrimPrefix(at, m.At)
@@ -76,6 +81,7 @@ func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDi
 	}
 	return argv, env
 }
+
 // #270 — interface compliance; existing tests don't assert on UUID.
 func (f *fakeContainerRuntime) SetInstanceUUID(string) {}
 func (f *fakeContainerRuntime) StopContainer(name string) error {

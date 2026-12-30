@@ -17,6 +17,21 @@ models: # the full names: the API refuses short ones such as claude-opus-4
 ---
 version: agenity.org/v1
 kind: provider
+id: chatgpt
+name: ChatGPT subscription
+about: The subscription of OpenAI. Your agents use it with Codex, OpenAI's own program, which signs in itself.
+account: chatgpt
+offers: {own: ""}
+# alone: no work goes by itself from one subscription to another one of the same maker. The
+# terms of OpenAI forbid to get around a limit.
+plan: {form: codex, alone: true}
+models: # 30 December 2026, https://learn.chatgpt.com/docs/models
+  - {id: gpt-6.3-astra, name: GPT-6.3 Astra, context: 272000, leads: true}
+  - {id: gpt-6.2-sol, name: GPT-6.2 Sol, context: 500000}
+  - {id: gpt-6.1-terra, name: GPT-6.1 Terra}
+---
+version: agenity.org/v1
+kind: provider
 id: anthropic
 name: Anthropic API
 account: anthropic-api

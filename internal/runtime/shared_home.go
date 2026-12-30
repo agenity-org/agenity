@@ -42,7 +42,10 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 	program, _ := register.Current().Program(spec.AgentSlug)
 	source, _ := sourceOf(program, r.modelOf(program, spec))
 	spec.Team = cmp.Or(spec.Team, "none")
-	if !r.sharedHome() {
+	if ofCodex := signerFor(spec.AgentSlug) == codexSigns; ofCodex || !r.sharedHome() {
+		if ofCodex { // its folder is its own in any case
+			home = spec.claudeHome
+		}
 		r.giveFiles("chepherd-spawn-briefing", spec.Name, home, briefingFiles(spec, peers, canon, source.lowLimit()))
 		r.takeOldSkills(spec, home)
 		return

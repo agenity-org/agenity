@@ -74,6 +74,8 @@ func extraServersFor(program string) map[string]any {
 			if command == "" {
 				entry["type"] = "http"
 			}
+		case codexSigns.program:
+			entry = codexServer(one)
 		case "opencode":
 			entry = map[string]any{"type": "remote", "url": address, "enabled": true, "codemode": false}
 			if command != "" {

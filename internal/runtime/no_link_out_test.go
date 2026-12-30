@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // An agent in a container writes in its home and in its folder, and the daemon
@@ -91,6 +92,9 @@ func TestNothingIsWrittenThroughALinkInAnAgentsHome(t *testing.T) {
 			t.Fatal(err)
 		}
 		spec := SpawnSpec{Name: name, AgentSlug: slug, Team: "crew", Role: RoleWorker}
+		if slug == register.Codex {
+			spec.claudeHome = home // see settleCodex
+		}
 		r.writeBriefing(withSkills(r, spec), home, nil)
 		r.writeFlavorMCPConfig(spec, home)
 		return home

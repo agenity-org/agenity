@@ -49,8 +49,8 @@ import (
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/persistence"
-	"github.com/agenity-org/agenity/internal/profile"
 	"github.com/agenity-org/agenity/internal/phones"
+	"github.com/agenity-org/agenity/internal/profile"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -233,8 +233,8 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
-	read        readMarks // see chats.go
-	points      points    // see points.go
+	read        readMarks              // see chats.go
+	points      points                 // see points.go
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 }
 
@@ -2976,8 +2976,8 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "provider and value required", http.StatusBadRequest)
 			return
 		}
-		if body.Provider == "claude-oauth" {
-			http.Error(w, "Agenity keeps no sign-in for Claude. Connect the account in the dashboard", http.StatusBadRequest)
+		if runtime.SignsIn(body.Provider) {
+			http.Error(w, "Agenity keeps no sign-in for this subscription. Connect the account in the dashboard", http.StatusBadRequest)
 			return
 		}
 		if err := s.rt.TakesPlan(body.Provider, body.Value); err != nil {
@@ -3029,7 +3029,7 @@ func (s *Server) vaultProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []providerResp{}
 	for _, p := range register.Current().Providers {
-		if p.Account != "claude-oauth" { // the vault takes no sign-in of Claude
+		if !runtime.SignsIn(p.Account) { // the vault takes no sign-in of a program
 			out = append(out, providerResp{ID: p.Account, Label: p.Name, DefaultEnv: p.Env, Description: p.About})
 		}
 	}

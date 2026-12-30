@@ -1,9 +1,11 @@
+import { makerOf } from './signIn.js';
+
 // comingBack says in words what an agent waits for that should run and does not
 // (GET /api/v1/sessions, coming_back). '' for one that runs.
 export function comingBack(s) {
   const c = s?.coming_back;
   if (!c) return '';
-  if (s.halt?.kind === 'sign_in') return 'The Claude sign-in has ended. Sign in again, then it starts by itself.';
+  if (s.halt?.kind === 'sign_in') return `The ${makerOf(s)} sign-in has ended. Sign in again, then it starts by itself.`;
   const why = c.reason ? `: ${c.reason}` : '.';
   const next = new Date(c.next_try);
   const when = next > new Date() ? `at ${next.toLocaleTimeString()}` : 'when it is its turn'; // others may start before it

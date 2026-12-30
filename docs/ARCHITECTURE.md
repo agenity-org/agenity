@@ -45,6 +45,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
+| ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
@@ -469,6 +470,17 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - Every agent on an account can read its sign-in, and so can whoever reads the state folder. Removing an account signs it out.
 - The daemon renews no sign-in of Gemini, Qwen or Copilot either.
 
+**ChatGPT accounts** are kept the same way ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)). They stand in the same list and have the same
+window; what differs is one `signer` (`signers.go`).
+- The window runs `codex login --device-auth`. The sign-in lies in `claude-accounts/<id>/.codex/auth.json`, mode 0600. Codex writes and renews it.
+- Every agent has a `CODEX_HOME` of its own, in which that file is a link. In a container the folder of its account is mounted, no other one.
+- Who is signed in and how full the limits are says `codex app-server`, a program beside the daemon or in a container of the agents' image. The
+  daemon sends nothing to OpenAI itself.
+- `codex.go` writes the settings of an agent: Agenity's tools, the briefing, and one hook at the end of a turn. The folder of the project is not
+  trusted, so Codex takes no settings, hooks or tool servers from the repository.
+- An agent that does not take a message within 30 seconds has the daemon ask about its account at once (`silent` in `plans.go`): the sign-in may
+  have ended, or the subscription is full. The page says so at the agent.
+
 ### Shifts between subscriptions
 
 When a subscription is nearly used up, other agents on the person's next one go on with the work
@@ -479,7 +491,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
   until a time, the account counts as full until then.
 - **Plans of other makers** ([ADR 0017](adr/0017-every-plan-takes-part-in-the-shifts.md)) are sources of models in the register with
   `plan: {ask, form}`. `internal/runtime/plans.go` asks their maker with the key of the plan, `internal/quota` reads the answer. They stand in the same list (`rooms`).
-  An agent goes to another account of the same maker first and keeps its model there, then to one of another maker, with a program and a model that fit its work (`ableOn`).
+  An agent goes to another account of the same maker first, unless the register says `alone` as for ChatGPT, and keeps its model there, then to one of another maker, with a program and a model that fit its work (`ableOn`).
   A call that a maker refuses with 429 has it asked at once (`PlanIsFull`, from the way of the agents to their models).
 - **When** says `ShiftRules.HandOver` in `shift_when.go`, with all numbers of the decision. `AGENITY_SHIFT_RULES` sets others, such as
   `from=93 takes=8m`: `from` and `full` in per cent used, `takes` for a hand-over while none was measured, `care` for how many times the
@@ -510,6 +522,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | Goes out to | Who | Why |
 |---|---|---|
 | The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents; for OpenCode the daemon | Model calls |
+| OpenAI, for ChatGPT subscriptions | Codex: in the window of a sign-in, in the agents, and when the daemon has it asked who is signed in and how full the limits are | To sign in, model calls, limits |
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |

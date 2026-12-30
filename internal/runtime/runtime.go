@@ -1166,6 +1166,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
 	if err := r.choosePlan(&spec); err != nil {
+		if errors.Is(err, errNoClaudeAccount) {
+			r.waitsForSignIn(d, agentHomeDir, spec)
+		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	r.followTalks()
@@ -1174,6 +1177,10 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if spec.account != "" {
 		if claudeEnv, claudeMounts, err = r.settleClaude(d, &spec, agentHomeDir); err != nil {
 			return nil, nil, fmt.Errorf("runtime.Spawn: the folder of its Claude account: %w", err)
+		}
+	} else if signerFor(spec.AgentSlug) == codexSigns {
+		if claudeEnv, claudeMounts, err = r.settleCodex(d, &spec, agentHomeDir); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: the folder of its ChatGPT account: %w", err)
 		}
 	}
 	talk, err := r.conversation(d, cmp.Or(spec.claudeHome, agentHomeDir), spec.goesOn)
@@ -1369,7 +1376,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Noted here and not in the goroutine: a message can come before that runs.
 	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
 		source, _ := sourceOf(program, r.modelOf(program, spec))
-		answering.Store(s, &underWay{gateway: spec.key.use, words: readyWords(program, source)})
+		answering.Store(s, &underWay{gateway: spec.key.use, words: readyWords(program, source), asks: program.Asks})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
@@ -2070,6 +2077,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 		// from the JSONL transcript. Cheap: tail-reads last ~200 lines.
 		extras := r.claudeRuntimeExtras(&c)
 		c.Halt = r.stillHalted(&c, extras.halt)
+		if signerFor(c.AgentSlug) == codexSigns && !c.Exited {
+			c.Halt = r.codexHalt(c.ClaudeAccount)
+		}
 		if extras.Model != "" {
 			c.Model = extras.Model
 		}
@@ -3554,6 +3564,16 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		if own := r.ownFile(program, spec.place, program.Briefing); own != "" {
 			cfg["instructions"] = []string{own}
 		}
+	case codexSigns.program:
+		one := map[string]any{"command": chepBin, "args": stdioArgs, "env": map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}}
+		if httpURL != "" {
+			one = map[string]any{"url": httpURL, "headers": headers}
+		}
+		servers := map[string]any{"agenity": codexServer(one)}
+		withExtraServers(map[string]any{"mcp_servers": servers}, "mcp_servers", flavor)
+		// The folder is the agent's own, also where all share the home of the person.
+		r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{filepath.Join(codexSigns.folder, "config.toml"): codexSettings(spec.Cwd, servers)})
+		return
 	default:
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: no native MCP schema for flavor %q — skipping (#741)\n", spec.Name, flavor)
 		return
@@ -3795,7 +3815,7 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir string, err error
 		if err := os.WriteFile(filepath.Join(dir, claudeNote), []byte(noteOfAnswers(spec.Cwd, spec.key)), 0o644); err != nil {
 			return "", err
 		}
-	case program.SignIn != nil:
+	case program.SignIn != nil && signerFor(program.ID) == nil: // Codex: see settleCodex
 		if r.sharedHome() {
 			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: without containers all agents share the sign-in of this machine for %s\n", spec.Name, program.Name)
 		}

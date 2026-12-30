@@ -1,13 +1,14 @@
 <!--
-  ClaudeAccountConnect: the window in which a person signs in to a Claude account: the
-  terminal of Claude Code's own command, `claude auth login`, and nothing else. What they
-  type goes to that program. Agenity keeps no copy of the sign-in (docs/adr/0005).
+  ClaudeAccountConnect: the window in which a person signs in to a subscription: the terminal
+  of its maker's own command, as `claude auth login`, and nothing else. What they type goes to
+  that program. Agenity keeps no copy of the sign-in (docs/adr/0005).
 
   It closes when the command ends. When nobody is signed in then, its last screen stays,
   with one sentence and a way to try again. Leaving in any way (Cancel, the wizard, the
   page) ends the command; the daemon ends it too, after a while.
 
   Props:
+    kind            whose subscription, a key of SIGN_INS
     account         the account that gets a new sign-in, '' for a new one
     oncomplete(id)  somebody is signed in to it
     oncancel()      the person closed the window
@@ -15,11 +16,12 @@
 <script>
   import { onMount } from 'svelte';
   import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
+  import { signInOf } from '../../lib/signIn.js';
 
-  let { account = '', oncomplete, oncancel } = $props();
+  let { kind = 'claude-oauth', account = '', oncomplete, oncancel } = $props();
+  const by = $derived(signInOf(kind));
 
   const API = '/api/v1';
-  const TERMINAL = 'claude auth login';
   let dialog = $state(null);
   let terminal = $state(null);
   let login = $state(null); // the window as the daemon has it: its id and its account
@@ -55,7 +57,7 @@
   async function begin() {
     left = over = false; wrong = ''; login = null;
     try {
-      const it = await ask('/claude-logins', 'POST', { account });
+      const it = await ask('/claude-logins', 'POST', { kind, account });
       if (left) { end(it.id); return; }
       running = it.id;
       login = it;
@@ -117,20 +119,20 @@
   onclick={(e) => e.stopPropagation()}
 >
   <header>
-    <h4 id="claude-connect-title">{account ? 'Sign in to Claude again' : 'Sign in to Claude'}</h4>
+    <h4 id="claude-connect-title">Sign in to {by.maker}{account ? ' again' : ''}</h4>
     <button type="button" class="link" onclick={() => dialog.close()}>{over || wrong ? 'Close' : 'Cancel'}</button>
   </header>
   {#if whose}<p class="whose">Sign in to the same account: {whose}</p>{/if}
   <p class="helper">
-    This is Claude Code itself. Open its link and sign in. If you get a code, paste it here and press Enter.
-    Agenity keeps no copy of your sign-in.
+    This is {by.program} itself. {by.how} Agenity keeps no copy of your sign-in.
+    {#if by.first}{by.first}{/if}
   </p>
   <div class="window">
     {#if login}
-      <WidgetTerminal bind:this={terminal} selectedAgent={TERMINAL} at={`claude-logins/${login.id}`}
-        sessions={[{ name: TERMINAL, id: login.id, live: !over }]} />
+      <WidgetTerminal bind:this={terminal} selectedAgent={by.command} at={`claude-logins/${login.id}`}
+        sessions={[{ name: by.command, id: login.id, live: !over }]} />
     {:else if !wrong}
-      <p class="helper wait" role="status">Starting Claude Code…</p>
+      <p class="helper wait" role="status">Starting {by.program}…</p>
     {/if}
   </div>
   {#if wrong}
@@ -144,7 +146,7 @@
     {/if}
     {#if wrong}
       <button type="button" class="primary" onclick={begin}>Try again</button>
-    {:else}
+    {:else if by.brings}
       <button type="button" class="primary" onclick={() => terminal?.paste()} disabled={!login}>Paste the code</button>
     {/if}
   </div>
