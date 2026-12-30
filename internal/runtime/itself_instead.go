@@ -23,38 +23,43 @@ const triesAgain = 10 * time.Minute
 
 // instead is what the daemon knows about that. itself.mu guards it.
 type instead struct {
-	until   time.Time // from then on the subscription is asked first again
-	answers bool      // the turn that runs is one of that model
-	missed  bool      // the conversation on the subscription has not heard what was said meanwhile
-	told    bool      // the person knows that this model answers
+	until   time.Time   // from then on the subscription is asked first again
+	answers bool        // the turn that runs is one of that model
+	on      modelSource // that model
+	missed  bool        // the conversation on the subscription has not heard what was said meanwhile
+	told    bool        // the person knows that this model answers, or that the one they have chosen does not
+	away    time.Time   // until then the chosen one is not asked, because it gave no answer
 }
 
-// insteadModel is the cheapest one that its source marks for Agenity itself (speaks) and that the
-// daemon can call.
+// insteadModel is the model that answers without a program: the one that the person has chosen, else
+// the cheapest that its source marks for Agenity itself (speaks).
 func (r *Runtime) insteadModel() (best modelSource, ok bool) {
+	chosen, has := r.chosenPaid()
+	if has && r.answersOnChosen() {
+		return chosen, true
+	}
 	out := func(s modelSource) float64 {
 		if s.model.Price == nil {
 			return 0
 		}
 		return s.model.Price.Out
 	}
-	for _, p := range register.Current().Providers {
-		if p.Offers[register.OpenAIChat] == "" {
-			continue
-		}
-		for _, m := range p.Models {
-			s := modelSource{provider: p, model: m, via: register.OpenAIChat, env: cmp.Or(p.Env, "AGENITY_MODEL_KEY")}
-			if m.Speaks && (!ok || out(s) < out(best)) && r.gateKey(s, "") != "" {
-				best, ok = s, true
-			}
+	for _, s := range r.paidSpeakers(func(_ register.Provider, m register.Model) bool { return m.Speaks }) {
+		if (!has || s.choice() != chosen.choice()) && (!ok || out(s) < out(best)) {
+			best, ok = s, true
 		}
 	}
 	return best, ok
 }
 
-// InsteadCall is the way for one call of it.
+// InsteadCall is the way for one call of it. A turn ends on the model on which it has begun.
 func (r *Runtime) InsteadCall() (ModelCall, error) {
-	s, ok := r.insteadModel()
+	r.itself.mu.Lock()
+	s, ok := r.itself.instead.on, r.itself.instead.answers
+	r.itself.mu.Unlock()
+	if !ok {
+		s, ok = r.insteadModel()
+	}
 	if !ok {
 		return ModelCall{}, fmt.Errorf("%w that can answer in place of a subscription", ErrNoModel)
 	}
@@ -65,23 +70,30 @@ func (r *Runtime) InsteadCall() (ModelCall, error) {
 	return ModelCall{Address: address, Via: s.via, Key: r.gateKey(s, ""), Model: s.model, source: s.provider.ID, agent: itselfID}, nil
 }
 
+// asksItself says whether the daemon lets a model answer without a program at all.
+func (r *Runtime) asksItself() bool {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	return r.itself.hooks.Instead != nil
+}
+
 // canInstead says whether there is such a model here.
 func (r *Runtime) canInstead() bool {
-	r.itself.mu.Lock()
-	ask := r.itself.hooks.Instead
-	r.itself.mu.Unlock()
-	if ask == nil {
+	if !r.asksItself() {
 		return false
 	}
 	_, ok := r.insteadModel()
 	return ok
 }
 
-// onInstead says whether that model answers now: a subscription has refused a short while ago, or
-// Agenity does not run on one and is not about to.
+// onInstead says whether that model answers now: the person has chosen it, a subscription has refused
+// a short while ago, or Agenity does not run on one and is not about to.
 func (r *Runtime) onInstead() bool {
 	if !r.canInstead() {
 		return false
+	}
+	if r.answersOnChosen() {
+		return true
 	}
 	t := &r.itself
 	t.mu.Lock()
@@ -113,13 +125,14 @@ func (r *Runtime) goesInstead(lost []Heard, what, helps string) bool {
 		return false
 	}
 	s, _ := r.insteadModel()
+	chosen := r.answersOnChosen()
 	t := &r.itself
 	t.mu.Lock()
 	t.hearsAgainLocked()
 	t.waits = slices.Concat(lost, t.waits)
 	t.instead.until, t.instead.missed = time.Now().Add(triesAgain), true
-	told := t.instead.told
-	t.instead.told = true
+	told := t.instead.told || chosen
+	t.instead.told = t.instead.told || !chosen
 	t.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[agenity-itself] %s/%s answers for now\n", s.provider.ID, s.model.ID)
 	if !told {
@@ -154,7 +167,11 @@ func faultForLog(err error) string {
 
 // answersInstead gives that model the next message when the turn before is over.
 func (r *Runtime) answersInstead() {
-	t := &r.itself
+	s, ok := r.insteadModel()
+	if !ok {
+		return
+	}
+	t, chosen := &r.itself, r.answersOnChosen()
 	r.mu.Lock()
 	t.mu.Lock()
 	if r.itselfRunsLocked() == "" {
@@ -170,10 +187,13 @@ func (r *Runtime) answersInstead() {
 		return
 	}
 	heard, ask := t.nextTurnLocked(), t.hooks.Instead
-	told := t.instead.told
-	t.instead.answers, t.instead.missed, t.instead.told = true, true, true
+	told := t.instead.told || chosen
+	t.instead.answers, t.instead.missed, t.instead.on = true, true, s
+	t.instead.told = t.instead.told || !chosen
+	t.notesLocked("on", s.shownModel())
+	t.notesLocked("hears", heard)
 	t.mu.Unlock()
-	if s, ok := r.insteadModel(); ok && !told { // nobody has refused: there is no subscription, or the program does not run
+	if !told { // nobody has refused: there is no subscription, or the program does not run
 		r.HumanInbox(Itself, paidByUse(strings.TrimSuffix(what, ".")+".", s, ""))
 	}
 	go func() {
@@ -181,10 +201,20 @@ func (r *Runtime) answersInstead() {
 		defer cancel()
 		words, err := ask(ctx, heard)
 		if err == nil {
+			t.mu.Lock()
+			t.notesLocked("says", words)
+			if chosen {
+				t.instead.told = false // when it fails some day, the person reads it
+			}
+			t.mu.Unlock()
 			r.itselfSaid(words, true)
 			return
 		}
+		r.ItselfDid("fails", err.Error())
 		fmt.Fprintf(os.Stderr, "[agenity-itself] the model that is paid by use gave no answer: %s\n", faultForLog(err))
+		if chosen && r.leavesChosen(s, err) {
+			return
+		}
 		t.mu.Lock()
 		now, left := t.now, ""
 		if len(now) > 0 {
@@ -195,10 +225,62 @@ func (r *Runtime) answersInstead() {
 		defer r.wakeItself()
 		if len(now) > 0 && now[0].forPerson() {
 			says := fmt.Sprintf("[failure] I cannot answer: no subscription answers me, and the model that is paid by use does not either: %v", err)
+			if chosen {
+				says = fmt.Sprintf("[failure] I cannot answer: %s, the model that you have chosen for me, gives no answer: %v", s.shownModel(), err)
+			}
 			if left != "" {
 				says = strings.TrimSuffix(says, ".") + ". " + left
 			}
 			r.HumanInbox(Itself, says)
 		}
 	}()
+}
+
+// leavesChosen lets something else answer for a while, because the model that the person has chosen
+// gave none: a subscription, or another model that is marked for it. What has set nothing going is
+// heard once more there. false when there is nothing else, and then the person reads the fault.
+func (r *Runtime) leavesChosen(s modelSource, err error) bool {
+	t := &r.itself
+	t.mu.Lock()
+	t.instead.away = time.Now().Add(triesAgain)
+	t.mu.Unlock()
+	next, other := r.insteadModel()
+	program, model, runs := r.programCould()
+	t.mu.Lock()
+	if !other && !runs {
+		t.instead.away = time.Time{}
+		t.mu.Unlock()
+		return false
+	}
+	t.instead.answers = false
+	t.hearsAgainLocked()
+	told := t.instead.told
+	t.instead.told = !runs // else a subscription that refuses now is one more thing to tell
+	t.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "[agenity-itself] %s/%s was chosen and gives no answer, so something else answers for now\n", s.provider.ID, s.model.ID)
+	if !told {
+		on := program + " with " + model
+		if !runs {
+			on = next.shownModel() + ", which is paid by use"
+		}
+		r.HumanInbox(Itself, fmt.Sprintf("[note] %s, the model that you have chosen for me, gives no answer: %s. For now I answer on %s.", s.shownModel(), strings.TrimSuffix(err.Error(), "."), on))
+	}
+	r.wakeItself()
+	return true
+}
+
+// programCould says on what the program of Agenity itself could answer now: somebody is signed in to
+// a subscription that has room.
+func (r *Runtime) programCould() (program, model string, ok bool) {
+	r.itself.mu.Lock()
+	runs := r.itself.hooks.Runs
+	r.itself.mu.Unlock()
+	if program, model, ok = runs(); !ok {
+		return "", "", false
+	}
+	if p, known := register.Current().Program(program); known {
+		program = cmp.Or(p.Name, program)
+	}
+	mine := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.maker != "" })
+	return program, model, len(mine) == 0 || slices.ContainsFunc(mine, func(s room) bool { return s.works && !s.closed })
 }

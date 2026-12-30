@@ -18,6 +18,9 @@
   import Icon from '../Icon.svelte';
   import Face from '../chat/Face.svelte';
   import WsItself from './WsItself.svelte';
+  import WsItselfWork from './WsItselfWork.svelte';
+  import WsItselfDetails from './WsItselfDetails.svelte';
+  import { isItself, seenItself } from '../../lib/itself.svelte.js';
   import { chatOf } from '../../lib/chats.svelte.js';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
@@ -123,17 +126,19 @@
     });
   }
 
-  let agentOptions = $derived(
-    [...sessions].sort((a, b) => {
+  // Agenity itself has a screen to look at, and changes no files.
+  let agentOptions = $derived([
+    ...(node.widget === 'terminal' && seenItself() ? [seenItself()] : []),
+    ...[...sessions].sort((a, b) => {
       const al = a.exited ? 1 : 0, bl = b.exited ? 1 : 0;
       if (al !== bl) return al - bl;
       return (a.name || '').localeCompare(b.name || '');
-    })
-  );
+    }),
+  ]);
 
   // The changes are those of the agent that the person looked at last, in any tab.
-  let boundName = $derived(node.widget === 'changes' ? selectedAgent : node.config?.agent || '');
-  let boundSession = $derived(sessions.find((s) => s.name === boundName) || null);
+  let boundName = $derived(node.widget !== 'changes' ? node.config?.agent || '' : isItself(selectedAgent) ? '' : selectedAgent);
+  let boundSession = $derived((isItself(boundName) ? seenItself() : sessions.find((s) => s.name === boundName)) || null);
   let cur = $derived(paneMeta(node.widget));
 
   // Pick a repo-bearing agent for a kanban pane when none bound.
@@ -147,7 +152,7 @@
 
   // menuAt opens the menu of the right click under a "⋯" button.
   // An agent as Face wants it, and what stands under its name.
-  const faceOf = (s) => ({ name: s.name, team: s.team, lead: !!chatOf(s.name)?.lead });
+  const faceOf = (s) => ({ name: s.name, team: s.team, lead: !!chatOf(s.name)?.lead, itself: isItself(s.name) });
   const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, s.model].filter(Boolean).join(' · ') || 'agent';
   function menuAt(e, open, name) {
     e.stopPropagation();
@@ -159,6 +164,7 @@
   function chooseWidget(w) { onsetwidget(w); widgetMenuOpen = false; }
   function statusLabel(s) {
     if (!s) return '';
+    if (s.itself) return { off: 'halted', starts: 'offline' }[s.state] ?? 'live';
     if (s.exited) return 'exited';
     if (isStopped(s)) return 'stopped';
     if (agentHalt(s)) return 'halted';
@@ -175,7 +181,7 @@
   }
   // The place of an agent that runs on another computer. The daemon names it.
   const placeOf = (s) => s?.far?.place ?? s?.where ?? '';
-  const statusText = (s) => agentHalt(s).split(',')[0] || statusLabel(s);
+  const statusText = (s) => (s?.itself ? { off: 'cannot answer', starts: 'starting' }[s.state] ?? 'live' : agentHalt(s).split(',')[0] || statusLabel(s));
   function fmtTime(t) { if (!t) return ''; try { return new Date(t).toLocaleTimeString(); } catch { return String(t); } }
 
   // ---------------- Events pane (the LIVE event stream) ----------------
@@ -258,7 +264,7 @@
           <input type="text" placeholder="Filter agents…" bind:value={sQuery} aria-label="Filter agents" onclick={(e) => e.stopPropagation()} />
           <span class="sess-count">{liveCount} live</span>
         </div>
-        <div class="itself"><WsItself /></div>
+        <div class="itself"><WsItself selected={isItself(selectedAgent)} onpick={onpickagent} onmenu={onagentctxmenu} /></div>
         <div class="sess-scroll">
           {#if sessionGroups.length === 0 || !sessions.length}
             <div class="hollow sm">{sessions.length ? 'No matches' : 'No agents yet'}</div>
@@ -310,7 +316,7 @@
       </div>
     {:else if node.widget === 'terminal'}
       {#key node.id + '|' + (boundName || '')}
-        <WidgetTerminal selectedAgent={boundName} {sessions} {node} {refused} />
+        {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WidgetTerminal selectedAgent={boundName} {sessions} {node} {refused} />{/if}
       {/key}
     {:else if node.widget === 'project'}
       <div class="full-host"><ProjectPage {sessions} {teams} {onpickagent} /></div>
@@ -349,7 +355,7 @@
     {:else if node.widget === 'changes'}
       <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} {sessions} onpick={onsetagent} /></div>
     {:else if node.widget === 'inspector'}
-      <CalmInspector boundSession={boundSession || focusedSession} {sessions} />
+      {#if isItself(selectedAgent) && seenItself()}<WsItselfDetails />{:else}<CalmInspector boundSession={boundSession || focusedSession} {sessions} />{/if}
     {:else if node.widget === 'mesh'}
       <div class="feed">
         <div class="feed-lede">Other programs that have announced themselves here. People with an Agenity of their own are under Projects.</div>
@@ -460,7 +466,7 @@
 
   /* ---- Sessions pane (the agent list; replaces the old roster) ---- */
   .sessions { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .itself { flex: 0 0 auto; padding: 0.55rem 0.55rem 0; }
+  .itself { flex: 0 0 auto; padding: 0.4rem 0.4rem 0; }
   .itself:empty { display: none; }
   .sess-search { flex: 0 0 auto; padding: 0.5rem 0.55rem; display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px solid var(--calm-border); }
   .sess-search input { flex: 1; min-width: 0; padding: 0.38rem 0.55rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.78rem; }

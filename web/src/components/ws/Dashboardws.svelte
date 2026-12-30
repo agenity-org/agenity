@@ -19,6 +19,8 @@
   import WsPlan from './WsPlan.svelte';
   import WsAloud from './WsAloud.svelte';
   import WsItself from './WsItself.svelte';
+  import WsItselfModel from './WsItselfModel.svelte';
+  import { ITSELF, askModel, asksModel, isItself, seenItself, setItself } from '../../lib/itself.svelte.js';
   import Begin from '../setup/Begin.svelte';
   import { stepOfAddress } from '../../lib/setup.js';
   import WsSettings from './WsSettings.svelte';
@@ -202,6 +204,7 @@
       evRetries = 0;
       const renamed = T.newNames(sessions, s.sessions);
       const first = noneSince === null;
+      setItself(s.itself);
       sessions = s.sessions || [];
       if (opensOn) {
         // The Chat is where a person goes on when there is nothing in the view of last time.
@@ -225,7 +228,7 @@
       memberships = m.memberships || [];
       events = ev.events || [];
 
-      if (selectedAgent && !sessions.find((x) => x.name === selectedAgent)) {
+      if (selectedAgent && !(isItself(selectedAgent) ? s.itself : sessions.find((x) => x.name === selectedAgent))) {
         const fb = mruFocus.find((n) => n !== selectedAgent && sessions.find((x) => x.name === n && !x.exited));
         selectedAgent = fb || '';
       }
@@ -394,15 +397,21 @@
   // just the whole roster (no selector shown). With >4 it is the chosen subset,
   // defaulting to the first 4 on first run.
   function visibleAgentsFor(wsId, roster) {
-    if (roster.length <= MAX_TERMINAL_PANES) return roster.slice();
+    const most = panesIn(workspaces.find((w) => w.id === wsId)?.layout);
+    if (roster.length <= most) return roster.slice();
     const chosen = (wsVisibleAgents[wsId] || []).filter((n) => roster.includes(n));
-    const out = chosen.slice(0, MAX_TERMINAL_PANES);
+    const out = chosen.slice(0, most);
     for (const n of roster) {
-      if (out.length >= MAX_TERMINAL_PANES) break;
+      if (out.length >= most) break;
       if (!out.includes(n)) out.push(n);   // backfill first-by-spawn-order
     }
     return out;
   }
+
+  // Agenity itself has one of the panes where a person opened it: it gets none by itself, for it is no
+  // worker. It keeps that until the person closes it, also while the daemon has not said yet that it is there.
+  const showsItself = (layout) => !!terminalOf(layout, ITSELF);
+  const panesIn = (layout) => MAX_TERMINAL_PANES - (showsItself(layout) ? 1 : 0);
 
   // Per-workspace selection of which agents occupy the ≤4 auto panes when the
   // roster exceeds MAX_TERMINAL_PANES. Empty / unset → default (first N by
@@ -439,7 +448,7 @@
       const region = T.findAutoRegionSplit(w.layout);
       if (!region) continue;                        // not a Work-style desktop
       const have = regionAgentNames(region.a);
-      const want = visibleAgentsFor(w.id, roster);  // ≤4 chosen/default agents
+      const want = [...(showsItself(region.a) ? [ITSELF] : []), ...visibleAgentsFor(w.id, roster)];  // ≤4 chosen/default agents
       // Already in sync (same count + same bindings, in order)? Skip — don't
       // churn ids/focus. The empty case: have===[''] (one unbound terminal),
       // want===[] → rebuild to one empty pane only if not already a lone empty.
@@ -490,7 +499,7 @@
   let showAgentSelector = $derived(
     !!activeWs && !activeWs.workManual
     && !!T.findAutoRegionSplit(activeWs.layout)
-    && workRoster.length > MAX_TERMINAL_PANES
+    && workRoster.length > panesIn(activeWs.layout)
   );
   // The ≤4 currently-visible agents on the active desktop (for chip highlight).
   let visibleAgents = $derived(activeWs ? visibleAgentsFor(activeWs.id, workRoster) : []);
@@ -515,6 +524,15 @@
     flash(`${name} is shown in place of ${old}`);
     return true;
   }
+  // showItself gives Agenity itself the first pane of a desktop that fills itself, and that goes on doing so.
+  function showItself() {
+    const region = !activeWs.workManual && T.findAutoRegionSplit(activeWs.layout);
+    if (!region) return false;
+    const names = [ITSELF, ...regionAgentNames(region.a).filter(Boolean)].slice(0, MAX_TERMINAL_PANES);
+    setCurLayout(T.setAutoRegionChild(activeWs.layout, T.gridOf(names.map((agent) => ({ agent })))));
+    showPane(terminalOf(curLayout(), ITSELF));
+    return true;
+  }
   function showPane(id) {
     setFocusedLeaf(id);
     if (maximizedLeafId) setMaxLeaf(id);   // one pane fills the desktop: now this one
@@ -528,7 +546,7 @@
       if (work) { selectWorkspace(work.id); tick().then(() => selectAgent(name)); return; }
     }
     const pane = activeWs && terminalOf(activeWs.layout, name);
-    const swapped = !pane && showAgentSelector && workRoster.includes(name) && showInstead(name);
+    const swapped = !pane && !!activeWs && (isItself(name) ? showItself() : showAgentSelector && workRoster.includes(name) && showInstead(name));
     pushMRU(name);
     if (pane) showPane(pane);
     if (pane || swapped) return;
@@ -617,6 +635,13 @@
     setCurLayout(tree); setFocusedLeaf(newId);
   }
   function onCloseLeaf(leafId) {
+    const region = !activeWs?.workManual && T.findAutoRegionSplit(curLayout());
+    if (region && isItself(T.findLeaf(region.a, leafId)?.config?.agent)) { // the desktop goes on filling itself, without it
+      if (maximizedLeafId === leafId) setMaxLeaf('');
+      setCurLayout(T.setAutoRegionChild(curLayout(), T.gridOf(regionAgentNames(region.a).filter((n) => n && !isItself(n)).map((agent) => ({ agent })))));
+      setFocusedLeaf(firstTerminalLeafId(curLayout()));
+      return;
+    }
     if (T.countLeaves(curLayout()) <= 1) { flash('At least one pane stays open'); return; }
     markWorkManual(activeWs?.id);   // manual close → stop auto-managing (#4)
     if (maximizedLeafId === leafId) setMaxLeaf('');
@@ -1010,8 +1035,21 @@
     refresh();
   }
 
+  // Agenity itself cannot be stopped or deleted here: the person would have nobody to speak with.
+  function openItselfMenu(x, y) {
+    ctxMenu = {
+      x, y,
+      items: [
+        { label: 'Open the terminal', onpick: () => selectAgent(ITSELF) },
+        { label: 'Open the chat', onpick: () => page.showsChat(ITSELF) },
+        { label: 'Change the model', onpick: () => askModel() },
+        { label: 'Start again', disabled: seenItself()?.paid, onpick: () => agentLifecycle(ITSELF, 'restart') },
+      ],
+    };
+  }
   function openAgentMenu(name, x, y) {
     closeAllMenus();
+    if (isItself(name)) { openItselfMenu(x, y); return; }
     const s = sessions.find((x2) => x2.name === name);
     const pick = (kind) => {
       const q = question(kind, s);
@@ -1184,7 +1222,7 @@
   });
   // Without agents the panes for them are empty: then the page says how to begin.
   // Agenity itself is there to speak with also then.
-  let nobody = $derived(none && !!activeWs && !(itself() && T.leaves(activeWs.layout).every((l) => l.widget === 'chat'))
+  let nobody = $derived(none && !!activeWs && !(seenItself() && showsItself(activeWs.layout)) && !(itself() && T.leaves(activeWs.layout).every((l) => l.widget === 'chat'))
     && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });
@@ -1459,10 +1497,10 @@
     <main class="center">
       <div class="canvas-body">
         {#if nobody}
-          {#if !setsUp && T.hasPane(activeWs, 'sessions')}<div class="above"><WsItself /></div>{/if}
+          {#if !setsUp && (T.hasPane(activeWs, 'sessions') || T.hasPane(activeWs, 'terminal'))}<div class="above"><WsItself onpick={selectAgent} onmenu={openAgentMenu} /></div>{/if}
           {#if !showStart}<Begin {sessions} onstarted={onLeadStarted} bind:asks={setsUp} />{/if}
         {:else if phoneLeaf}
-          {#if phoneLeaf.widget !== 'chat' || T.leaves(activeWs.layout).length > 1}<PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />{/if}
+          {#if phoneLeaf.widget !== 'chat' || T.leaves(activeWs.layout).length > 1}<PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={seenItself() ? [ITSELF, ...workRoster] : workRoster} onpane={phonePane} onagent={selectAgent} />{/if}
         {:else if showAgentSelector}
           <!-- More agents than panes: a click shows one that has none. -->
           <div class="agent-selector" role="toolbar" aria-label="Choose which agents fill the terminal panes" data-testid="ws-agent-selector">
@@ -1525,6 +1563,7 @@
     {/if}
 
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
+    {#if asksModel()}<WsItselfModel onclose={(words) => { askModel(false); if (words) { flash(words); refresh(); loadChats(); } }} />{/if}
 
     {#if refused || notice}
       <div class="toast" role="status">

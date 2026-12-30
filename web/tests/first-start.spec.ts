@@ -57,6 +57,7 @@ const call = async (name, args) => {
 // It is not one of those that may do everything.
 const has = process.argv;
 if (has.includes('--dangerously-skip-permissions') || has[has.indexOf('--permission-mode') + 1] !== 'dontAsk' || has[has.indexOf('--allowedTools') + 1] !== 'mcp__agenity__*') throw new Error('it may do too much: ' + has.join(' '));
+console.log('I run on ' + has[has.indexOf('--model') + 1]);
 console.log('bypass permissions on (shift+tab to cycle)');
 for await (const line of createInterface({ input: process.stdin })) {
   const [, by, text] = line.match(/^\\[([^\\]]+)\\] (.*)/) ?? [];
@@ -213,4 +214,27 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await says('Good morning');
   await expect(page.getByTestId('message').last()).toContainText('I hear you.', soon);
   await page.screenshot({ path: info.outputPath('agenity-itself-alone.png') });
+
+  // It is seen among the agents, with its own screen. A person looks at that, and what they type
+  // there comes to it as their word. Another model answers from the next message on.
+  await page.getByRole('button', { name: 'See its work' }).click();
+  const screen = page.getByTestId('itself-work'), rows = screen.locator('.xterm-rows');
+  await expect(rows).toContainText('Good morning', soon);
+  await expect(rows).toContainText('I run on claude-sonnet-5-6');
+  await screen.locator('.xterm-screen').click();
+  await page.keyboard.type('Good evening');
+  await expect(rows).not.toContainText('Good evening');
+  await page.keyboard.press('Enter');
+  await expect(rows).toContainText(/\[the person,[^\]]*\] Good evening/, soon);
+  await page.screenshot({ path: info.outputPath('itself-real-screen.png') });
+  await screen.getByRole('button', { name: 'Change the model' }).click();
+  await page.getByRole('radio', { name: 'claude-opus-5-6' }).check();
+  await page.getByRole('button', { name: 'Use this model' }).click();
+  await expect(rows).toContainText('I run on claude-opus-5-6', soon);
+  await expect(page.getByTestId('agent-itself')).toContainText('claude-opus-5-6');
+  await screen.getByRole('textbox', { name: 'Write to Agenity' }).fill('Good night');
+  await page.keyboard.press('Enter');
+  await expect(rows).toContainText(/\[the person,[^\]]*\] Good night/, soon);
+  await a.restart('SIGTERM');
+  await expect(rows, 'the choice is kept').toContainText('I run on claude-opus-5-6', soon);
 });

@@ -13,8 +13,8 @@ An agent that answers at once is a small, quick model. It must not be taken for 
 
 ## The decision
 
-**1. Agenity itself is an agent.** The program starts it, not a person. It belongs to no project, is in no list of agents and counts for no team. It is the first
-conversation in the Chat, and there is one for each installation (`internal/runtime/itself.go`).
+**1. Agenity itself is an agent.** The program starts it, not a person. It belongs to no project and counts for no team. No other agent has it in a list: they reach it
+only by their tools. A person sees it above their agents (point 10). It is the first conversation in the Chat, and there is one for each installation (`internal/runtime/itself.go`).
 
 **2. It does no work.** It has no files, no shell, no web and no tool but four: look at the projects, pass something on, begin a new project, open the person's own chat with an agent
 (`internal/mcpserver/itself.go`). Everybody else is told that these tools do not exist. Other agents may do everything in their container without a question; this one runs in the mode of Claude Code that refuses everything but these four. So it cannot do what it should not, whatever a model makes of its instructions.
@@ -41,7 +41,7 @@ Agenity runs before each message (`UserPromptSubmit`, `hearsHook` in `internal/r
 Every agent on Claude Code has the same hook, for a lead reads the message of the person with such a tool. A lead also has Claude Code's search for tools, which Agenity itself has not. With it Claude Code
 writes down which servers still connect before the hook runs, so the first request can still say that ours does. The search that it asks for then finds the tools at once.
 
-**8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It needs a Claude Code that hands over the end of a turn
+**8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It answers as long as the person has chosen no other one (point 11). It needs a Claude Code that hands over the end of a turn
 ([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.
 
 **9. When no subscription answers, another model does.** A subscription can end, be unpaid or be full, and then the person sat in front of three dots. Claude Code reports that by a hook of its own
@@ -50,6 +50,18 @@ source marks it (`speaks: true`). No second program runs for that: the daemon as
 (`internal/runtime/itself_instead.go`, `internal/mcpserver/itself_instead.go`). So all limits of this decision hold there too, and the word on which something is passed on still comes from the daemon.
 The person reads once why, and the head of the chat names the model. What it costs counts against the limit of its source for the day. After ten minutes the subscription is asked again. When nothing answers, the person reads the reason
 within seconds. We have not yet put the questions below to a model of this kind.
+
+**10. A person sees its work, and types nothing into its terminal.** It stands first among the agents, with what it runs on, what it does and how much of its subscription is used, and with a menu like theirs:
+terminal, chat, another model, start again (`internal/runtimehttp/itself_seen.go`). It cannot be stopped or deleted there, for the page would have nobody left to speak with and no way back.
+Its terminal is the real one, and only its size goes the other way. The program types there, and says each time who speaks (point 4). A key says nothing of that: what a person typed while a request of an agent is
+answered would be done on the word of that agent, and Escape would end a turn that the program still waits for. So what the person types goes into a line below the terminal and comes to it as a message of the chat, in its turn and as the word
+of the person. The program holds to that itself, whatever a page sends (`typeInto` in `internal/runtimehttp/attach.go`). Agents have no way to it: they cannot read its screen, write into it, stop it or pause it.
+
+**11. The person chooses its model.** The choice is what is connected, as the register names it: the models of the Claude subscription, with Claude Code, and those that are paid by use, each with what an answer costs, about
+(9,000 tokens in and 300 out, `internal/runtime/itself_choice.go`). A plan that its maker sells only for some programs is not among them. The choice is stored with the setup, the last one counts. An answer that is on its way ends
+on the model on which it began. The next message begins a new conversation on the new one, with the last messages, as in point 7. A model that is paid by use answers as in point 9, without a program. So there is no terminal, and what it hears,
+uses and says stands in that pane as text: the last 200 steps, stored nowhere. When a chosen one gives no answer, the subscription, or else another model as in point 9, answers for ten minutes, and the person reads which one and why.
+We have put the questions below to two models only. No other one is forbidden.
 
 ## What we measured
 

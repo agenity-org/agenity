@@ -19,7 +19,8 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, fullTitle, itself, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import Face from './Face.svelte';
@@ -137,7 +138,7 @@
       <h2>{title}</h2>
       <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || 'Above all your projects' : [chat.team, model].filter(Boolean).join(' · ')}</p>
     </div>
-    {#if !chat.itself}<button class="look" type="button" onclick={() => onwork(name)}>See its work</button>{/if}
+    {#if !chat.itself || seenItself()}<button class="look" type="button" onclick={() => onwork(name)}>See its work</button>{/if}
   </header>
 
   <div class="paper" bind:this={paper} {onscroll} role="log" aria-label="Messages">
