@@ -161,7 +161,8 @@ test("the page says on what Agenity runs, in its chat and among the agents", asy
   await expect(card).toContainText(runs);
   await expect(card).toContainText("Ready");
   await page.screenshot({ path: info.outputPath("agents.png") });
-  await card.click();
+  await page.getByRole("button", { name: "More for Agenity", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open the chat" }).click();
   await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
   // With other agents it stands above them.
   api.sessions = [agent("lead", { team: "shop", role: "orchestrator" })];

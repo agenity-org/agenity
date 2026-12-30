@@ -104,14 +104,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		if c.Itself {
 			c.Lead = false
 			c.Program, c.Model, c.Account = s.rt.ItselfOn()
-			switch _, up, why := s.rt.ItselfState(); {
-			case up && s.rt.ItselfWorks():
-				c.State = "works"
-			case !up && why == "":
-				c.State = "starts"
-			case !up:
-				c.State, c.Why = "off", plain(errors.New(why))
-			}
+			c.State, c.Why = s.itselfState()
 		} else if s.rt.IsStopped(name) {
 			c.State = "stopped"
 		} else if atWork(runs[name]) {

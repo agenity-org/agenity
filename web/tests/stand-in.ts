@@ -81,7 +81,11 @@ export async function standIn() {
     phoneComes(name: string) { s.phones.unshift({ id: s.phoneCode.id, name, added: new Date().toISOString(), seen: new Date().toISOString(), here: true }); s.phoneCode = null; },
     economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
     skillFit: { skills: [], models: [], checks: true } as any,
-    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string; program?: string; model?: string; account?: string } | null, // Agenity itself, when it is there
+    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string; program?: string; model?: string; account?: string; paid?: boolean; used?: number; reset?: string } | null, // Agenity itself, when it is there
+    itselfOptions: [] as any[], // the models that it can answer on here
+    itselfSteps: [] as any[], // what it did on one that is paid by use
+    itselfChosen: [] as any[], // bodies of the calls that choose one
+    itselfNo: '', // why it cannot answer on the chosen one
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -128,6 +132,7 @@ export async function standIn() {
   const ticks: ServerResponse<IncomingMessage>[] = [];
   const leadOf = (team?: string) => { const all = s.sessions.filter((x) => x.team === team); return (all.find((x) => x.plan) ?? all.find((x) => x.role === 'orchestrator') ?? all[0])?.name; };
   let runs = 1; // the number of the last run of an agent
+  const seen = () => { const runsNow = !s.itself!.paid && s.itself!.state !== 'off'; return { name: 'Agenity', itself: true, live: runsNow, ...(runsNow ? { id: `Agenity-${runs}`, agent: 'claude-code' } : {}), ...s.itself }; };
   let accounts = 1;
   let held: { text: string; until: Promise<void> } | null = null;
 
@@ -251,6 +256,20 @@ export async function standIn() {
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
     const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, ...state } : x)); };
     if (one && s.refuses) return json({ error: s.refuses.error }, s.refuses.code);
+    if (one === 'Agenity' && s.itself) {
+      if (call !== 'restart') return json({ error: 'Agenity itself is always here, so that you have somebody to speak with. You can start it again and choose its model.' }, 409);
+      runs++;
+      return json(seen());
+    }
+    if (path === '/api/v1/itself') {
+      if (method !== 'PUT') return json({ options: s.itselfOptions, steps: s.itselfSteps });
+      s.itselfChosen.push(body);
+      if (s.itselfNo) return json({ error: s.itselfNo }, 422);
+      const now = s.itselfOptions.find((o) => o.program === body.program && o.model === body.model);
+      s.itselfOptions = s.itselfOptions.map((o) => ({ ...o, chosen: o === now || undefined }));
+      s.itself = now.program ? { program: now.runs, model: now.model, account: 'my plan' } : { paid: true, model: now.name, account: now.from };
+      return json({ itself: seen() });
+    }
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }
     if (call) {
       if (s.startTakes) now({ live: false, coming_back: { state: 'starting' } });
@@ -339,7 +358,7 @@ export async function standIn() {
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions },
+      '/api/v1/sessions': { sessions: s.sessions, ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': s.economy,
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

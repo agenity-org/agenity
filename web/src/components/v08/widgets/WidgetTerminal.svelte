@@ -13,8 +13,8 @@
   import { onMount, onDestroy } from 'svelte';
   import { comingBack } from '../../../lib/comingBack.js';
   // refused: why the page is, and what to do. at: where the terminal is that is no agent's,
-  // the window of a sign-in to Claude (ClaudeAccountConnect).
-  let { selectedAgent, sessions, node, refused = '', at: elsewhere = '' } = $props();
+  // the window of a sign-in to Claude (ClaudeAccountConnect). looks: nothing can be typed into it.
+  let { selectedAgent, sessions, node, refused = '', at: elsewhere = '', looks = false } = $props();
 
   // Per-pane override: if node.config.agent is set, that wins; otherwise
   // fall back to the workspace-wide selectedAgent. This widget only shows an
@@ -194,6 +194,10 @@
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
     term.open(termContainer);
+    if (looks) { // also no keyboard of a phone comes up for it
+      term.options.disableStdin = true;
+      Object.assign(term.textarea, { readOnly: true, inputMode: 'none' });
+    }
     // An agent draws anew after a change of size, a long history too. When that is cleared
     // and comes back in a later frame, xterm takes the jump of the browser's scroll bar for
     // the person's and stays far up. At the lower end of the bar belongs the newest line.
@@ -320,7 +324,7 @@
     };
     openWS();
     if (refused) signedOut();
-    term.onData((d) => typeIn?.(d));
+    if (!looks) term.onData((d) => typeIn?.(d));
     // #142 — opt out of clipboard side-effects. Selecting text in the
     // terminal no longer silently writes to the host clipboard; user
     // must explicitly Ctrl-C/Cmd-C through the browser's native path.

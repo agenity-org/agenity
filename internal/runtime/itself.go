@@ -89,6 +89,8 @@ type itself struct {
 
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 	instead instead         // it answers on another model for a while
+	anew    bool            // the person wants a new conversation, on what they have chosen
+	steps   []ItselfStep    // what it did without a program
 	clock   *time.Location  // of the person, nil while nobody has said it
 }
 
@@ -145,15 +147,26 @@ func (r *Runtime) keepItself() {
 	if stopping {
 		return
 	}
-	if d == nil {
+	t, chosen := &r.itself, r.answersOnChosen() // a model that is paid by use: it needs no program
+	if d == nil && !chosen {
 		r.startItself()
+	}
+	t.mu.Lock()
+	anew := d != nil && (t.anew || chosen) && (len(t.now) == 0 || t.instead.answers)
+	if d == nil && chosen {
+		t.anew = false // nothing runs that could be on something else
+	}
+	t.mu.Unlock()
+	if anew {
+		_ = r.beginItselfAnew(d)
+		r.typeToItself()
+		return
 	}
 	if d == nil || state != stateRuns { // else BringBack starts it
 		r.typeToItself()
 		return
 	}
 	on := r.onInstead()
-	t := &r.itself
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
@@ -169,11 +182,11 @@ func (r *Runtime) keepItself() {
 		}
 		lost, t.now = t.now, nil
 	}
-	anew := hangs || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
+	anew = hangs || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
-		r.beginItselfAnew(d)
+		_ = r.beginItselfAnew(d)
 		what := fmt.Sprintf("My model has not answered for %d seconds, and nobody told me why.", int(mostTurn.Seconds()))
 		if hangs && !r.goesInstead(lost, what, "") && left != "" {
 			r.HumanInbox(Itself, "[failure] "+what+" I have begun anew. "+left)
@@ -185,6 +198,9 @@ func (r *Runtime) keepItself() {
 
 func (r *Runtime) startItself() {
 	t := &r.itself
+	t.mu.Lock()
+	t.anew = false // before it is read what the person has chosen: whoever chooses later wants the next one
+	t.mu.Unlock()
 	program, model, ok := t.hooks.Runs()
 	if !ok {
 		return
@@ -251,7 +267,7 @@ func itselfCanLeave(all []room, on string) bool {
 }
 
 // beginItselfAnew ends it. The next look starts it, on the subscription with the most room.
-func (r *Runtime) beginItselfAnew(d *desired) {
+func (r *Runtime) beginItselfAnew(d *desired) error {
 	r.mu.Lock()
 	r.itself.mu.Lock()
 	still := r.desired[itselfID] == d
@@ -259,7 +275,7 @@ func (r *Runtime) beginItselfAnew(d *desired) {
 	r.itself.mu.Unlock()
 	r.mu.Unlock()
 	if !still {
-		return // somebody else has just ended it, and the next one is new already
+		return nil // somebody else has just ended it, and the next one is new already
 	}
 	r.tellsWhatBrokeOff()
 	if err := r.Stop(d.spec.Name); err != nil {
@@ -267,9 +283,10 @@ func (r *Runtime) beginItselfAnew(d *desired) {
 		r.itself.ends = false
 		r.itself.mu.Unlock()
 		fmt.Fprintf(os.Stderr, "[agenity-itself] it goes on with its long conversation: %v\n", err)
-		return
+		return err
 	}
 	r.wakeItself()
+	return nil
 }
 
 func (r *Runtime) wakeItself() {
@@ -449,7 +466,7 @@ func (r *Runtime) typeToItself() {
 	r.mu.Lock()
 	id, t := r.itselfRunsLocked(), &r.itself
 	t.mu.Lock()
-	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
+	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.anew || t.instead.missed {
 		t.mu.Unlock()
 		r.mu.Unlock()
 		return // it hears them when it runs and has answered
@@ -673,7 +690,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		r.isBadLocked(on, time.Now())
 		r.itselfOff = on
 		r.mu.Unlock()
-		go r.beginItselfAnew(d) // Claude Code waits until this call has ended
+		go func() { _ = r.beginItselfAnew(d) }() // Claude Code waits until this call has ended
 		return
 	}
 	t.mu.Lock()
@@ -732,13 +749,17 @@ func (r *Runtime) ItselfOn() (program, model, account string) {
 		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
 	}
 	r.mu.Lock()
-	d := r.desired[itselfID]
-	if d == nil {
-		r.mu.Unlock()
-		return "", "", ""
+	d, on := r.desired[itselfID], ""
+	if d != nil {
+		program, model, on = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
 	}
-	program, model, on := d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
 	r.mu.Unlock()
+	r.itself.mu.Lock()
+	runs, anew := r.itself.hooks.Runs, r.itself.anew
+	r.itself.mu.Unlock()
+	if (d == nil || anew) && runs != nil { // on this it is about to start
+		program, model, _ = runs()
+	}
 	if p, ok := register.Current().Program(program); ok {
 		program = cmp.Or(p.Name, program)
 	}

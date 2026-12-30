@@ -92,7 +92,7 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case sub == "attach" && r.Method == http.MethodGet:
-		s.handleAttach(w, r, l.Session)
+		s.handleAttach(w, r, l.Session, false)
 	case sub == "" && r.Method == http.MethodGet:
 		over, signedIn := l.Over()
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "account": l.Account, "over": over, "signed_in": signedIn})

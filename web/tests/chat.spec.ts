@@ -243,7 +243,7 @@ test('the page opens on Agenity itself, which stands above the projects', async 
   await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
   await expect(page.getByRole('navigation', { name: 'Your conversations' }).getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']);
   await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'See its work' })).toHaveCount(0); // it has no terminal to look at
+  await expect(page.getByRole('button', { name: 'See its work' })).toBeVisible(); // its terminal, as with every agent (itself-seen.spec.ts)
   await expect(page.getByText('Agenity writes')).toBeAttached();
   await page.screenshot({ path: info.outputPath('agenity-itself.png') });
   await page.getByRole('button', { name: 'Start a new project:' }).click();
