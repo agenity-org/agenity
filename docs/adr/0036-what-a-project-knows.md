@@ -64,6 +64,12 @@ when these lines are not in that file any more. A replaced decision says by what
 has changed and reads only what has. The tickets come from the reader of the log (0032), which asks for them anyway, so the server is not asked twice
 (`internal/board/librarian.go`). The log never waits for the memory. GitLab counts tickets and merge requests apart, the others together; the address of each follows its server.
 
+While the built-in Git server starts, nobody asks it: whoever starts it says so (`BuiltInGitStarts` in `internal/runtime/embedded_gitea.go`), and tells
+when it stands (`OnBuiltInGit`). Then the tickets and the repositories are read at once, and not at the next turn of the clock. Until then the page says that Agenity is
+starting, a question asked meanwhile is asked again by the page itself, and an agent reads the same in `not_asked`. The address of this server stands in no sentence and in
+no link for a person, because nobody but Agenity and its agents gets there. A project that was never read is read when somebody looks at it for the first time. A server that
+fails is named with its reason, and "Try again" asks it now (`POST .../memory/read`, for the page only: a phone reads, and has nothing asked).
+
 **9. For agents** three tools: `agenity.search`, `agenity.fetch`, `agenity.related`, with the names and fields that others use for the same. The code graph
 (`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library: one asks, sees the places that say it with
 the words marked, and opens a source at its place. The map shows one thing with what it names above it and what speaks of it below it, at most three each, and all others in a list.

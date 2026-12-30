@@ -28,6 +28,8 @@ type Scribe struct {
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
+
+	soon chan struct{} // the servers are asked again at once, see Soon
 }
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
@@ -68,7 +70,7 @@ const (
 
 // NewScribe is one for the accounts in a state folder.
 func NewScribe(stateDir string, log ledger.Log, holders func(repo string) map[int]string) *Scribe {
-	return &Scribe{stateDir: stateDir, log: log, holders: holders, repos: map[string]*kept{}}
+	return &Scribe{stateDir: stateDir, log: log, holders: holders, repos: map[string]*kept{}, soon: make(chan struct{}, 1)}
 }
 
 func (s *Scribe) of(project string) *kept {
@@ -173,7 +175,16 @@ func (s *Scribe) Follow(ctx context.Context, repos func() []string) {
 		case <-ctx.Done():
 			return
 		case <-time.After(eachTime):
+		case <-s.soon:
 		}
+	}
+}
+
+// Soon lets the servers be asked again at once. It does not wait.
+func (s *Scribe) Soon() {
+	select {
+	case s.soon <- struct{}{}:
+	default: // it is said already
 	}
 }
 

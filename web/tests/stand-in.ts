@@ -480,12 +480,13 @@ export async function standIn() {
     if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
-    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
+    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related|read))?$/) ?? [];
     if (knows) {
       const is = s.library[decodeURIComponent(knows)];
       await later(s.libraryTakes);
       if (is?.error) return json({ error: is.error }, 500);
       if (!is) return part ? json({ error: 'This project has no repository at a Git server, so there is nothing to look in.' }, 404) : json({ repo: '', sources: [], newest: [] });
+      if (part === 'read') { is.reads?.(); return json(is.library); }
       const found = !part ? is.library : part === 'search' ? is.search[query.get('q')!] ?? { results: [], unknown: [query.get('q')] } : is[part][query.get('id')!];
       return found ? json(found) : json({ error: 'There is nothing at this place that you can read.' }, 404);
     }

@@ -31,6 +31,9 @@ type Options struct {
 	Mirror func(ctx context.Context, project string) (dir, commit string, err error)
 	// Server is the kind of Git server of a project ("github", "gitea", "gitlab"), for the links.
 	Server func(project string) string
+	// Starts says whether the Git server of a project starts at this moment. It is not asked then, and
+	// whoever knows that it stands calls Soon.
+	Starts func(project string) bool
 }
 
 // Keeper reads the sources of the projects, and answers.
@@ -57,6 +60,24 @@ type known struct {
 	project Project // its files
 	commit  string  // of them
 	dir     string
+	rung    bool // somebody looked for what was never read, and Soon was called for it
+}
+
+func (k *Keeper) starts(project string) bool { return k.o.Starts != nil && k.o.Starts(project) }
+
+// wanted has a project read at once that was never read, because somebody looks at it now.
+func (k *Keeper) wanted(project string, origins []persistence.MemoryOrigin) {
+	if slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == Repository }) || k.starts(project) {
+		return
+	}
+	n := k.of(project)
+	n.mu.Lock()
+	was := n.rung
+	n.rung = true
+	n.mu.Unlock()
+	if !was {
+		k.Soon()
+	}
 }
 
 const (
@@ -150,6 +171,9 @@ func (k *Keeper) origin(ctx context.Context, project, of string) (persistence.Me
 
 // Read brings the index of a repository up to date. It reads only what is new.
 func (k *Keeper) Read(ctx context.Context, project string) error {
+	if k.starts(project) {
+		return nil
+	}
 	n := k.of(project)
 	n.reading.Lock()
 	defer n.reading.Unlock()

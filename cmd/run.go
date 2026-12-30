@@ -39,8 +39,8 @@ import (
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
-	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -424,7 +424,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
-	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server})
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
@@ -472,9 +472,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 	}()
 	go rt.FollowUse(shepCtx)
-	go scribe.Follow(shepCtx, rt.TicketRepos)
 	go librarian.Work(shepCtx)
-	go knows.Follow(shepCtx, rt.TicketRepos)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -711,7 +709,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	signal.Notify(stop, ends...)
 	rt.StartVoice()
 	rt.KeepSkillsMeasured()
+	// These two ask the Git servers. The built-in one tells when it stands, and until then nobody asks it.
+	runtime.OnBuiltInGit(func() { scribe.Soon(); knows.Soon() })
 	rt.StartBuiltInGit(false)
+	go scribe.Follow(shepCtx, rt.TicketRepos)
+	go knows.Follow(shepCtx, rt.TicketRepos)
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}

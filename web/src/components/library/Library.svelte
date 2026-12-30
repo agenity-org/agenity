@@ -10,6 +10,7 @@
     opened     the source that lies open, to bind: its address, with the place in it
 -->
 <script>
+  import { tick, untrack } from 'svelte';
   import Belongs from './Belongs.svelte';
   import Source from './Source.svelte';
   import Button from '../../parts/Button.svelte';
@@ -27,20 +28,37 @@
   let { team, question = $bindable(''), center = $bindable(''), opened = $bindable('') } = $props();
   const t = w.library, FEW = 6, MANY = 20;
 
-  // What there is. Again every minute, and every few seconds while the first reading runs.
+  // What there is. Again every minute, and every few seconds while something is still to come: the Git server starts, the
+  // repository is read for the first time, or the last try has failed.
   let has = $state(null), trouble = $state(''), now = $state(Date.now());
   async function read() {
     const of = team;
     try { const answer = await ask(about(of)); if (of === team) { has = answer; trouble = ''; now = Date.now(); } }
     catch (e) { if (of === team) trouble = e.message; }
   }
-  const reads = $derived(!!has?.repo && !has.sources.some((s) => s.read || s.said));
+  const something = $derived(!!has?.sources.some((s) => s.read || s.said)); // there is something to show
+  const early = $derived(!!has?.repo && (!!has.starts || !has.sources.some((s) => s.source === 'repository' && (s.read || s.said))));
+  const fails = $derived(!!has && !early && has.sources.some((s) => s.said));
   $effect(() => {
     team;
-    has = null; trouble = '';
+    has = null; trouble = ''; waited = false;
     read();
   });
-  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, reads ? 4000 : 60_000); return () => clearInterval(again); });
+  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early ? 2000 : fails ? 10_000 : 60_000); return () => clearInterval(again); });
+  async function tries() {
+    const of = team, answer = await ask(about(of, 'read'), 'POST').catch((e) => { if (of === team) trouble = e.message; });
+    if (!answer || of !== team) return;
+    has = answer; trouble = ''; now = Date.now();
+    if (question.trim()) await find(question.trim(), most);
+    await tick();
+    if (document.activeElement === document.body) root?.focus({ preventScroll: true }); // the button that was pressed can be gone
+  }
+  // What was asked before all was read is asked again as soon as it is.
+  let waited = false;
+  $effect(() => {
+    if (early) waited = true;
+    else if (has && waited) { waited = false; untrack(() => { if (question.trim()) find(question.trim(), most); }); }
+  });
 
   // The answer to the question. A slow one that comes after the next question is not shown any more.
   let answer = $state(null), refused = $state(''), most = $state(FEW), near = $state(false), turn = 0;
@@ -58,6 +76,7 @@
   });
   let text = $state('');
   const found = $derived(bySource(answer?.results || []));
+  const soon = $derived(early && !!question.trim() && !refused && !!answer && !found.length); // nothing yet, and not all was read
   // The map shows where the person went; else what answers the question, and without one what most others speak of.
   const middle = $derived(center || (question.trim() ? thing(found[0]?.[0].id || '') : has?.center) || '');
   function asks(words) { center = ''; question = words.trim(); }
@@ -66,12 +85,14 @@
   let wanted = null;
   $effect(() => { if (!opened && wanted) { const { chat, id } = wanted; wanted = null; goToMessage(chat, id); } });
 
+  let trying = $state(false), root = $state();
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
   const counts = (s) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => s.count[k]).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
   const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said && t.failedToRead(s.said)].filter(Boolean).join('. ') || t.notRead;
 </script>
 
+{#snippet again()}<Button busy={trying} onclick={async () => { trying = true; try { await tries(); } finally { trying = false; } }}>{trying ? w.parts.trying : w.parts.tryAgain}</Button>{#if trouble}<p class="silent" role="alert">{trouble}</p>{/if}{/snippet}
 {#snippet comesNear()}<Button onclick={() => (near = true)}>{t.near}</Button>{/snippet}
 
 {#snippet hits(groups, label)}
@@ -94,7 +115,7 @@
   </ol>
 {/snippet}
 
-<div class="library" data-testid="library">
+<div class="library" data-testid="library" tabindex="-1" bind:this={root}>
   {#if has && !has.repo}
     <Empty title={t.noRepository}>{t.noRepositoryWhy}</Empty>
   {:else if !has && trouble}
@@ -111,18 +132,25 @@
           {#if found.length}
             {@render hits(found, t.answer)}
             {#if found.length >= most && most < MANY}<Button onclick={() => find(question.trim(), (most = MANY))}>{t.more}</Button>{/if}
+          {:else if soon}<Empty title={t.soon}>{has.starts ? t.soonStarts : t.soonReads}</Empty>
           {:else}
-            <Empty title={t.nothing} action={answer.near?.length && !near ? comesNear : undefined}>{answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty>
+            <Empty title={answer.not_asked?.length ? t.nothingInRest : t.nothing} action={answer.near?.length && !near ? comesNear : undefined}>{answer.not_asked?.length ? t.nothingInRestWhy : answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty>
             {#if near}<h3>{t.nearIs}</h3>{@render hits(bySource(answer.near), t.nearIs)}{/if}
           {/if}
-          {#each answer.not_asked || [] as s (s.source)}<p class="silent">{t.notAsked(s.source, s.why)}</p>{/each}
+          {#if !early && answer.not_asked?.length}
+            {#each answer.not_asked as s (s.source)}<p class="silent">{t.notAsked(s.source, s.why)}</p>{/each}
+            {@render again()}
+          {/if}
         {/if}
       </section>
     {/if}
 
     {#if !has}<Waiting what={t.looking} />
-    {:else if reads}<section><Empty title={t.first}>{t.firstWhy}</Empty></section>
-    {:else}
+    {:else if soon}<!-- the answer says it -->
+    {:else if has.starts}<section><Empty title={t.starts}>{something ? t.startsBefore : t.startsWhy}</Empty></section>
+    {:else if !something}<section><Empty title={t.first}>{t.firstWhy}</Empty></section>
+    {/if}
+    {#if something}
       {#if !question.trim() && has.newest.length}
         <section>
           <h2>{t.newest}</h2>
@@ -139,6 +167,7 @@
       <section>
         <h2>{t.sources}</h2>
         <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')} />{/each}</Rows>
+        {#if fails && !question.trim()}{@render again()}{/if}
       </section>
     {/if}
   {/if}
@@ -148,6 +177,7 @@
 
 <style>
   .library { width: 100%; max-width: 45rem; padding: var(--s4) var(--side, var(--size-side)) var(--s6); color: var(--ink); }
+  .library:focus { outline: 0; } /* it only holds the place of the keyboard */
   section { margin-top: var(--s5); }
   .answer h2 { overflow-wrap: anywhere; }
   .answer h3 { margin-top: var(--s4); }

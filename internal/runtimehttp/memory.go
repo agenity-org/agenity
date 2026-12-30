@@ -8,6 +8,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
@@ -21,8 +23,9 @@ import (
 //	/memory/search?q=…       passages with their address; kind= and about= as often as needed
 //	/memory/open?id=…        a source, or the lines around a place in it
 //	/memory/related?id=…     what it rests on and what speaks of it
+//	/memory/read             POST: asks its Git server again now, and answers with what there is then
 func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part string) {
-	if r.Method != http.MethodGet {
+	if (r.Method == http.MethodPost) != (part == "read") || r.Method != http.MethodGet && r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
@@ -40,8 +43,11 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 	limit = max(limit, 0)
 	var answer any
 	var err error
+	if part == "read" {
+		s.readsAgain(r.Context(), who.Project)
+	}
 	switch part {
-	case "":
+	case "", "read":
 		var is *memory.Library
 		if is, err = s.Memory.Library(r.Context(), who); err == nil {
 			answer = struct {
@@ -72,6 +78,23 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 	}
 }
 
+// readsAgain asks the Git server of a project once more, because somebody wants to know it now. What went
+// wrong stands in what the memory knows of it.
+func (s *Server) readsAgain(ctx context.Context, project string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var both sync.WaitGroup
+	both.Go(func() {
+		if err := s.Memory.Read(ctx, project); err != nil {
+			fmt.Fprintf(os.Stderr, "http: %s could not be read: %v\n", project, err)
+		}
+	})
+	if s.Scribe != nil {
+		both.Go(func() { _ = s.Scribe.Read(ctx, project) }) // it says so itself
+	}
+	both.Wait()
+}
+
 // source is one as the page shows it: with the chat in which its message stands.
 type source struct {
 	*memory.Opened
@@ -96,6 +119,9 @@ func (s *Server) opensSource(ctx context.Context, who memory.Reader, id string) 
 	o, err := s.Memory.Open(ctx, who, id)
 	if err != nil {
 		return nil, err
+	}
+	if runtime.IsBuiltInGit(who.Project) {
+		o.Link = "" // no person gets there
 	}
 	out := &source{Opened: o}
 	if o.Shown != nil {

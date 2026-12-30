@@ -154,6 +154,10 @@ func (e *GitRefusal) Error() string { return e.Words }
 func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 	server := strings.TrimPrefix(strings.TrimPrefix(GitServer(address), "https://"), "http://")
 	server = cmp.Or(server, "The git server")
+	silent := BuiltInGitSilent(address)
+	if silent != "" {
+		server = "The built-in Git server"
+	}
 	has := func(any ...string) bool {
 		for _, s := range any {
 			if strings.Contains(said, s) {
@@ -173,7 +177,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 	case has("No space left on device", "no space left on device", "quota exceeded"):
 		return &GitRefusal{Words: "The disk is full. Make room and try again."}
 	case has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
-		return &GitRefusal{Words: server + " does not answer. Check the address and the connection, and try again."}
+		return &GitRefusal{Words: cmp.Or(silent, server+" does not answer. Check the address and the connection, and try again.")}
 	case has("certificate"):
 		return &GitRefusal{Words: server + " has a certificate that this computer does not trust, so nothing was copied."}
 	case errors.Is(err, errGitStalled):
@@ -182,6 +186,8 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 		return &GitRefusal{Private: true, Words: "This repository is private, or there is none at this address. For a private one, choose the service where it lies, under “Where's the code?”, and connect your account."}
 	case has("Authentication failed", "could not read Username", "returned error: 401"):
 		return &GitRefusal{Private: true, Words: server + " does not accept the token of your account any more. Go back to “Where's the code?” and connect the account again."}
+	case private && silent != "":
+		return &GitRefusal{Words: "This repository is not at the built-in Git server any more."}
 	case private:
 		return &GitRefusal{Private: true, Words: "Your account does not see this repository, or it is gone. Check on " + server + " whether the token of the account may read it."}
 	case has("is this a git repository", "not valid: ", "' does not exist"):

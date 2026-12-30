@@ -1,11 +1,16 @@
 // The page Library (docs/adr/0036): one asks, and gets the places that speak of it; how things belong together; and
 // from where all this comes. The stand-in answers with library.json, which the program itself writes about a made-up
 // bakery (internal/memory/page_test.go), so an answer that changes there is seen here.
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { around, boxes, called, lines, pieces, rows, said, server, when } from '../src/lib/library.js';
 import { paleTexts } from './contrast';
 import { bar, place } from './page';
+import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 
 const BAKERY = JSON.parse(readFileSync(new URL('./library.json', import.meta.url), 'utf8'));
@@ -263,6 +268,141 @@ test('no repository, a first reading, a server that fails and one that is slow e
   delete api.library.shop.error;
   await answer(page).getByRole('button', { name: 'Try again' }).click();
   await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+});
+
+/** The library as it is before its Git server has been read. */
+const before = (library: any, not_asked: any[]) => ({ ...structuredClone(BAKERY), library: { repo: BAKERY.library.repo, sources: [], newest: [], ...library }, search: { [ASK.times]: { results: [], unknown: ['18', '00'], not_asked } } });
+
+test('while the Git server starts, or the first reading runs, nobody reads that there is nothing, and the answer comes by itself', async ({ page }) => {
+  const why = 'The Git server of this project is starting. What it has is read in a moment.';
+  api.library.shop = before({ starts: true }, [{ source: 'repository', why }, { source: 'tickets', why }]);
+  await open(page);
+  await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible();
+  await find(page, ASK.times);
+  await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+  await expect(library(page)).not.toContainText(/nothing|nowhere|Not looked in|Try again/);
+  api.library.shop = before({ sources: [{ source: 'tickets', count: { ticket: 3 }, read: NOW }] }, [{ source: 'repository', why: 'It has not been read yet.' }]);
+  await expect(answer(page)).toContainText('Agenity still reads the repository.', { timeout: 6000 });
+  await expect(library(page)).not.toContainText(/nothing about|nowhere|Not looked in|Try again/);
+  api.library.shop = structuredClone(BAKERY);
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible({ timeout: 6000 });
+  await expect(answer(page).locator('.name b').first()).toContainText('0002');
+
+  // What was read before the start is there all the while.
+  api.library.shop.library.starts = true;
+  await page.reload();
+  await expect(library(page)).toContainText('Here stands what was read before.');
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+});
+
+test('what could not be read is said, and one press asks again', async ({ page }) => {
+  const why = 'GitHub does not answer.';
+  api.library.shop = before({ sources: [{ source: 'repository', count: {}, said: why }, { source: 'tickets', count: { ticket: 11 }, read: NOW }] }, [{ source: 'repository', why }]);
+  await open(page);
+  await expect(library(page)).toContainText('The last try failed. GitHub does not answer.');
+  const asks = library(page).getByRole('button', { name: 'Try again' }), posts = () => api.calls.filter((c) => c.includes('POST') && c.includes('/memory/read')).length;
+  await asks.press('Enter');
+  await expect.poll(posts).toBe(1);
+  await expect(asks, 'it is still so').toBeFocused();
+  await find(page, ASK.times);
+  await expect(answer(page).getByRole('heading', { name: 'I find nothing about this in what I could read' })).toBeVisible();
+  await expect(answer(page)).toContainText('Not looked in: the repository. GitHub does not answer.');
+  await expect(answer(page)).not.toContainText('stand nowhere');
+  api.library.shop.reads = () => { api.library.shop = structuredClone(BAKERY); };
+  await asks.press('Enter');
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+  await expect(asks).toHaveCount(0);
+  await expect(library(page), 'the keyboard goes on from here').toBeFocused();
+});
+
+for (const size of WIDTHS) for (const look of ['light', 'dark']) {
+  test(`how it looks before all is read (${size[0]}, ${look})`, async ({ page }, info) => {
+    const why = 'GitHub does not answer. Check the address and the connection, and try again.';
+    api.library.shop = before({ starts: true }, []);
+    await open(page, size, look);
+    await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-1-starts.png`) });
+    await find(page, ASK.times);
+    await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-2-soon.png`) });
+    api.library.shop = before({ sources: [{ source: 'repository', count: {}, said: why }, { source: 'tickets', count: { ticket: 11 }, read: NOW }] }, [{ source: 'repository', why }]);
+    await page.reload();
+    await expect(answer(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect((await answer(page).getByRole('button', { name: 'Try again' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await paleTexts(page, '[data-testid="library"]')).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size[0]);
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-3-fails.png`) });
+  });
+}
+
+// The built-in Git server is a stand-in here: it has the files of one repository, and answers only from the moment
+// on that the test says so.
+const GITEA = `#!/usr/bin/env node
+const fs = require('fs'), path = require('path'), args = process.argv.slice(2), dir = path.dirname(args[args.indexOf('--config') + 1]);
+if (!args.includes('web')) process.exit(0);
+const port = Number(/HTTP_PORT = (\\d+)/.exec(fs.readFileSync(dir + '/app.ini', 'utf8'))[1]);
+const stands = () => require('http').createServer((asked, answer) => {
+  const at = new URL(asked.url, 'http://x').pathname;
+  if (at.startsWith('/api/')) return answer.writeHead(200, { 'content-type': 'application/json' }).end(at === '/api/v1/user' ? '{"login":"agenity"}' : '[]');
+  fs.readFile(dir + '/repositories' + at.replace(/^(.[^/]+.[^/.]+)(?:.git)?[/]/, '$1.git/'), (no, file) => { answer.writeHead(no ? 404 : 200).end(no ? '' : file); });
+}).listen(port, '127.0.0.1');
+const waits = () => (fs.existsSync(dir + '/stands') ? stands() : setTimeout(waits, 20));
+waits();
+`;
+
+test.describe('with the real program', () => {
+  test.skip(notBuilt, 'the program is not built');
+  let bin = '';
+  test.beforeEach(() => { bin = mkdtempSync(join(tmpdir(), 'agenity-gitea-')); });
+  test.afterEach(async () => { await endAll(); rmSync(bin, { recursive: true, force: true }); });
+
+  test('a Git server that starts slowly: the page waits for it, and has the answer without a hand', async ({ page }) => {
+    test.setTimeout(120_000);
+    writeFileSync(join(bin, 'gitea'), GITEA);
+    chmodSync(join(bin, 'gitea'), 0o755);
+    const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
+    // Somebody has used it before: it has an account and a project.
+    const own = join(a.home, 'state', 'built-in-git'), shop = join(a.work, 'shop'), inner = createServer();
+    await new Promise<void>((done) => inner.listen(0, '127.0.0.1', done));
+    const port = (inner.address() as AddressInfo).port;
+    await new Promise((done) => inner.close(done));
+    mkdirSync(join(own, 'repositories', 'agenity'), { recursive: true });
+    writeFileSync(join(own, 'app.ini'), `HTTP_PORT = ${port}\n`);
+    writeFileSync(join(own, 'credentials.json'), JSON.stringify({ clone_url_base: `http://127.0.0.1:${port}`, admin_user: 'agenity', admin_pass: 'made up' }));
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Ann', '-c', 'user.email=ann@example.org', '-c', 'commit.gpgsign=false', ...args]);
+    mkdirSync(join(shop, 'docs', 'adr'), { recursive: true });
+    writeFileSync(join(shop, 'docs', 'adr', '0001-orders.md'), '# 0001: Orders close at 18:00\n\nWhy do orders close at 18:00? The oven needs the night for the sourdough.\n');
+    git('init', '-q', '-b', 'main', shop);
+    git('-C', shop, 'add', 'docs');
+    git('-C', shop, 'commit', '-q', '-m', 'When orders close');
+    const bare = join(own, 'repositories', 'agenity', 'shop.git');
+    git('clone', '-q', '--bare', shop, bare);
+    git('-C', bare, 'update-server-info');
+    git('-C', shop, 'remote', 'add', 'origin', `http://127.0.0.1:${port}/agenity/shop.git`);
+    await a.restart('SIGTERM');
+    const from = a.said.length;
+    const started = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'mine', agent: 'sovereign-shell', cwd: shop }) });
+    expect(started.status, await started.text()).toBe(201);
+
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.goto(`http://localhost:${a.port}/app/#/library`);
+    await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible(soon);
+    await find(page, 'Why do orders close at 18:00?');
+    await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+    await page.waitForTimeout(3000); // longer than from one look to the next
+    await expect(library(page)).not.toContainText(/127\.0\.0\.1|does not answer|nothing|Try again/);
+    expect(a.said.slice(from), 'nobody has asked it').not.toMatch(/could not be read|does not answer/);
+
+    writeFileSync(join(own, 'stands'), '');
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('Orders close at 18:00', soon);
+    await expect(library(page)).toContainText('Read this minute');
+    await expect(library(page)).not.toContainText(/127\.0\.0\.1|does not answer|Agenity is starting|Try again/);
+    await answer(page).locator('.text').first().click();
+    await expect(sheet(page)).toContainText('The oven needs the night');
+    await expect(sheet(page).getByRole('link')).toHaveCount(0); // no person gets to this server
+    await expect(sheet(page)).not.toContainText('127.0.0.1');
+  });
 });
 
 test('a slow answer says that it is on its way, and one that comes too late is not shown', async ({ page }) => {

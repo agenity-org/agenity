@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Librarian gives the memory of each project (docs/adr/0036) its tickets and pull requests, with what
@@ -67,7 +68,7 @@ func (l *Librarian) Server(project string) string {
 
 // hear takes what the Scribe has read. It keeps nobody waiting.
 func (l *Librarian) hear(project string, b *Board, issues []Issue, works []work, whole bool, err error) {
-	if l == nil {
+	if l == nil || err != nil && runtime.BuiltInGitStarts(project) { // it is asked again when it stands
 		return
 	}
 	l.mu.Lock()
