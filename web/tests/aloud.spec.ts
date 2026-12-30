@@ -493,9 +493,13 @@ test.describe("who speaks is measured against the room", () => {
   });
 
   test("who becomes quieter is heard to the end", () => {
-    const { messages } = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.005), silence(3)), noise(12, ROOM)));
+    const { messages } = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.03), silence(3)), noise(12, ROOM)));
     expect(messages.length).toBe(1);
     expect(messages[0]).toBeGreaterThan(4);
+    // A twentieth of it is somebody else, or something else: what was said is sent, and does not wait for that.
+    const far = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.005), silence(3)), noise(12, ROOM))).messages;
+    expect(far.length).toBe(1);
+    expect(far[0]).toBeLessThan(2);
     // A bang before the first word is not the person.
     const bang = heard(over(joined(silence(5), noise(0.06, 0.9), silence(1), voice(3, 0.003), silence(3)), noise(13, ROOM))).messages;
     expect(bang.length).toBe(1);
