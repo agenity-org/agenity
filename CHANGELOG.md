@@ -19,7 +19,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **Agenity itself hears each message once, and each gets its own answer below it.** What you wrote while Agenity itself was starting could reach it twice. Then the first answer stood in the chat twice, and the one to your last message was missing.
 - **Agenity itself comes back when its program ends by itself**, and answers what you had said last. Until now it stayed away until the next start of Agenity, and the chat showed three dots.
 - **Silence is no message any more.** The model that listens writes down a sound without words as "[BLANK_AUDIO]", and the page sent that to Agenity as if you had said it.
+- **Your names are written down as you know them.** The service that writes down what you say never heard of your projects and agents, so it wrote other words for them. Agenity now gives it their names with the sound, and what you said just before when you go on after a pause. They go to the listening service that you have chosen, to nobody else, and only when its model hears by them. A voice that runs beside Agenity gets none.
+- **You can think while you speak.** In a live conversation each pause of a second cut what you said, and Agenity got it as several messages, each written down from a scrap of two or three seconds, with wrong words. A thought with pauses of up to two seconds is one message now, and the words are found in all that you said. The text is prepared during the pause, so the answer comes about half a second later than before.
 - On a phone the empty message box could stand there as high as half the screen.
+- The sound of your microphone reaches the listening service cleaner: high tones, as in s, f and t, no longer come through as other tones, and nothing is added where a microphone works with 44.1 kHz.
 - With two or more subscriptions "New work" said "First connect your account" and waited for a choice. It takes the one with the most room now, and you can still change it.
 
 ### Added

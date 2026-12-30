@@ -91,6 +91,7 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 	if !spokenLanguage.MatchString(language) {
 		language = ""
 	}
+	v.Near = near(s.namesToSay(), saidBefore(r))
 	said, err := v.WriteDown(r.Context(), sound, language)
 	if err != nil {
 		speechFailed(w, r, v, err)
