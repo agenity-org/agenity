@@ -70,7 +70,13 @@ type Order struct {
 	// Arguments take the place of those of the image. Settings are its environment.
 	Arguments []string          `json:"arguments,omitempty"`
 	Settings  map[string]string `json:"settings,omitempty"`
+	// SignIn is the account whose folder with the sign-in the program gets, at SignInAt. Only a
+	// place that has these folders itself takes it. It is the name of a folder and no secret.
+	SignIn string `json:"sign_in,omitempty"`
 }
+
+// SignInAt is where a program finds the folder of Order.SignIn.
+const SignInAt = "/run/claude-login"
 
 // State is where a program is.
 type State string
@@ -184,6 +190,8 @@ func (o Order) check() error {
 		return bad("memory_mib", "A program needs at least 128 MB of memory.")
 	case o.Stays == (o.EndsAfter > 0):
 		return bad("stays", "A program stays, or it has a time after which it ends.")
+	case o.SignIn != "" && !IsSignIn(o.SignIn):
+		return bad("sign_in", "This is no account.")
 	case !slices.Contains(levels, o.Level.or()):
 		return bad("level", fmt.Sprintf("Nobody knows the level %q.", o.Level))
 	}
@@ -195,6 +203,9 @@ func (o Order) Check() error { return o.check() }
 
 // validID: a part of a host name, so that it can be the name of a Pod.
 var validID = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$`)
+
+// IsSignIn says whether an account can be named in an order: it becomes a part of a path.
+func IsSignIn(account string) bool { return validID.MatchString(account) }
 
 // lastOf reads the last bytes of a log.
 func lastOf(r io.Reader, most int) (string, error) {

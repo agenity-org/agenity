@@ -39,6 +39,8 @@ func init() {
 	f.StringVar(&s.Disk, "most-disk", "10Gi", "the most disk space for one Pod")
 	f.IntVar(&s.Pods, "most-pods", 20, "the most Pods at the same time")
 	f.StringSliceVar(&s.PullSecrets, "pull-secret", nil, "a Secret with which the cluster fetches the images")
+	f.StringVar(&s.SignIns, "sign-ins", "", "the claim of the volume with the sign-ins of Claude, one folder for each account")
+	f.StringToStringVar(&s.Beside, "beside", nil, "the labels of the Pod of Agenity, when that volume can be on one node only")
 	rootCmd.AddCommand(podsCmd)
 }
 

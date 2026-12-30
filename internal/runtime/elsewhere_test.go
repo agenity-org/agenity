@@ -41,8 +41,9 @@ type computers struct {
 	changed chan struct{}
 
 	usd  float64
-	says error // to an order
-	none bool  // it takes orders, and no container ever comes
+	says error                // to an order
+	none bool                 // it takes orders, and no container ever comes
+	sees func(account string) // gives a container the folder of an account
 }
 
 func (c *computers) set(s places.Status) {
@@ -62,6 +63,9 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 	c.mu.Unlock()
 	if c.says != nil {
 		return places.Status{}, c.says
+	}
+	if o.SignIn != "" {
+		c.sees(o.SignIn)
 	}
 	s := places.Status{ID: "at-" + o.ID, Name: o.Name, State: places.Ready, Runs: 1}
 	var door line.Door

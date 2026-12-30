@@ -33,8 +33,13 @@ type Settings struct {
 	Disk        string // the most for the files of one Pod
 	Pods        int    // the most at the same time, 0: no limit
 	PullSecrets []string
-	Keep        time.Duration // how long a Pod that ended is still there, for whoever asks why
-	Say         func(format string, args ...any)
+	// SignIns is the claim of the volume with the sign-ins, one folder for each account, "" when
+	// there is none. Beside are the labels of the Pod of Agenity when that volume can be on one
+	// node only: then the Pods with a sign-in go to the same node.
+	SignIns string
+	Beside  map[string]string
+	Keep    time.Duration // how long a Pod that ended is still there, for whoever asks why
+	Say     func(format string, args ...any)
 }
 
 // Pods follows the Pods of one installation. The cluster has the truth; what is here is a copy

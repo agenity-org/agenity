@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	limits "github.com/agenity-org/agenity/internal/quota"
@@ -50,7 +51,7 @@ const (
 	accountsFolder = "claude-accounts"
 	signInFileName = ".credentials.json"
 	// signInAt is where an agent in a container has the folder of its account.
-	signInAt = "/run/claude-login"
+	signInAt = places.SignInAt
 
 	// signInFolderEnv names the folder of the sign-in, when it is not that of the settings.
 	// It stands in no page of Anthropic, so claudeApart tries it.

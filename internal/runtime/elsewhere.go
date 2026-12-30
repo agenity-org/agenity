@@ -48,6 +48,7 @@ var (
 	farHome    = "/home/agent"
 	farFolder  = farHome + "/work"
 	farAddress = "http://127.0.0.1:9090" // where it finds Agenity, see line.Guest
+	farClaude  = signInAt                // the folder with the sign-in of its account, where the place has it
 )
 
 const (
@@ -75,6 +76,9 @@ type FarPlace struct {
 	Stranger bool
 	// Brought: the installation set this place up. See Setup.MayRunIn.
 	Brought bool
+	// SignIns: it is the cluster of this installation, and has the folders of the Claude accounts
+	// as this installation has them. See signInThere.
+	SignIns bool
 }
 
 // elsewhere is what the daemon needs for them. mu of the Runtime guards runs and offers.
@@ -99,6 +103,8 @@ type farRun struct {
 	Account   boundAccount `json:"account,omitzero"`
 	NoAccount bool         `json:"no_account,omitempty"`
 	Paid      time.Time    `json:"paid,omitzero"` // until when its computer is counted
+	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
+	SignIn string `json:"sign_in,omitempty"`
 
 	place      FarPlace
 	order      places.Order
@@ -386,12 +392,18 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	if err != nil {
 		return fail(fmt.Errorf("%w %q: %w", errUnknownAgent, spec.AgentSlug, err))
 	}
-	if err := r.willStart(d, talk{}); err != nil {
-		return fail(err)
-	}
 	run, goes := r.farOfBefore(d, place)
 	if !goes {
-		run = &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount}
+		if err := r.signInThere(&spec, place); err != nil {
+			if errors.Is(err, errNoClaudeAccount) {
+				r.waitsForSignIn(d, "", spec)
+			}
+			return fail(err)
+		}
+		run = &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account}
+	}
+	if err := r.willStart(d, talk{}); err != nil {
+		return fail(err)
 	}
 	run.place, run.agent, run.session, run.begins = place, d, id, make(chan struct{})
 	run.credential = r.newCredential(id, d.id, spec.Name)
@@ -416,7 +428,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	if goes {
 		r.far.host.Admit(run.ID, run.Key)
 	} else {
-		order.ID, order.Name, order.Image = run.ID, r.farName()+farWord(d.place), place.Image
+		order.ID, order.Name, order.Image, order.SignIn = run.ID, r.farName()+farWord(d.place), place.Image, run.SignIn
 		door := line.Door{To: place.Door, As: run.ID, Token: r.far.host.Invite(run.ID, r.far.pace.patience), Key: r.far.host.Fingerprint()}
 		order.Settings = map[string]string{line.Variable: door.String()}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -454,6 +466,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: "It is ordered."},
 		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn,
 	}
+	info.ClaudeAccount = run.SignIn
 	if !register.IsClaude(spec.AgentSlug) {
 		info.ClaudeTokenID = spec.ClaudeTokenID // the key that somebody picked for its model
 	}
@@ -467,6 +480,24 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	}
 	go r.watchFar(run, s)
 	return info, s, nil
+}
+
+// signInThere chooses the Claude account of an agent whose place has the folders of the accounts,
+// as for an agent here. Its Claude Code reads and renews the sign-in in that folder itself:
+// Agenity names the folder, and neither opens the file nor sends anything of it. Without such
+// folders, and with an account that no order can name, somebody signs in in the terminal.
+func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
+	if !place.SignIns || place.Stranger || !register.IsClaude(spec.AgentSlug) || !r.claudeApart() {
+		return nil
+	}
+	if err := r.chooseAccount(spec); err != nil {
+		return err
+	}
+	if spec.account == hostAccount || !places.IsSignIn(spec.account) {
+		spec.account = ""
+		return nil
+	}
+	return r.signInIsHere(spec.account)
 }
 
 // farOfBefore is the run that an Agenity before this one has left, when it still goes on.
@@ -501,6 +532,10 @@ func (r *Runtime) farOfBefore(d *desired, place FarPlace) (*farRun, bool) {
 	} else if run.At != "" && err == nil && !now.State.Over() { // it never came, and its token is lost
 		_ = place.Stop(ctx, run.At)
 	}
+	r.mu.Lock() // it is over, and is said once, also when the next start has to wait
+	d.far = nil
+	_ = r.saveLocked(d)
+	r.mu.Unlock()
 	return nil, false
 }
 
@@ -547,6 +582,7 @@ mkdir -p .local/bin
 if [ "$AGENITY_PROGRAM" = claude ]; then
   ln -sf "$(command -v claude)" .local/bin/claude
   if ! claude auth status >/dev/null 2>&1; then
+    [ -z "$CLAUDE_SECURESTORAGE_CONFIG_DIR" ] || fail "The sign-in of the Claude account of this agent has ended. Sign in again in Agenity, under Accounts, and start this agent again."
     curl -fsS -X POST "$home/sign-in"
     echo "Sign in to Claude for this agent. The sign-in stays on this computer and goes away with it."
     echo
@@ -589,6 +625,9 @@ func (r *Runtime) farCommand(agent agentcatalog.Agent, p register.Program, spec 
 		"CHEPHERD_TOKEN=over-the-line", // the programs want one; the line says who it is
 		"GIT_TERMINAL_PROMPT=0", "HOME=" + farHome,
 		"AGENITY_HOME=" + farAddress, "AGENITY_WORK=" + farFolder, "AGENITY_PROGRAM=" + kind, "AGENITY_REPOSITORY=" + dotGit(run.Repo), "AGENITY_BRANCH=" + run.Branch,
+	}
+	if run.SignIn != "" {
+		env = append(env, signInFolderEnv+"="+farClaude)
 	}
 	return argv, append(env, modelEnv(p, spec.runsOn)...)
 }

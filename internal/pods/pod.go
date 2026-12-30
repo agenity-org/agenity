@@ -71,6 +71,7 @@ const (
 	homeFolder = "/home/agent"      // of the image of agents
 	claude     = homeFolder + "/.claude"
 	claudeMost = "512Mi" // its settings and conversations, besides the sign-in
+	signIns    = "sign-in"
 )
 
 // form is the one form that a Pod of this program has. From an order come the image out of the
@@ -93,6 +94,8 @@ func (s *Settings) form(o places.Order) (object, error) {
 		return no(places.BadOrder, "cpus", fmt.Sprintf("This installation gives a program at most %d processors.", s.CPUs))
 	case s.MemoryMiB > 0 && o.MemoryMiB > s.MemoryMiB:
 		return no(places.BadOrder, "memory_mib", fmt.Sprintf("This installation gives a program at most %d MB of memory.", s.MemoryMiB))
+	case o.SignIn != "" && (s.SignIns == "" || kind != "agent"):
+		return no(places.NotAllowed, "sign_in", "This installation has no sign-in for this program.")
 	case o.Port < 0 || o.Port > 65535 || o.Port > 0 && o.Port < 1024:
 		return no(places.BadOrder, "port", "A program without the rights of root takes requests at a port from 1024 on.")
 	case o.Ready != "" && (o.Port == 0 || !strings.HasPrefix(o.Ready, "/")):
@@ -122,6 +125,12 @@ func (s *Settings) form(o places.Order) (object, error) {
 		// A person signs in to Claude there. That stays in memory, and on no disk of a node.
 		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": "claude", "mountPath": claude})
 		volumes = append(volumes, object{"name": "claude", "emptyDir": object{"medium": "Memory", "sizeLimit": claudeMost}})
+	}
+	if o.SignIn != "" {
+		// The folder of one account, in which Claude Code reads and renews its sign-in itself, as
+		// it does beside Agenity. Of the others the Pod sees nothing.
+		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": signIns, "mountPath": places.SignInAt, "subPath": o.SignIn + "/.claude"})
+		volumes = append(volumes, object{"name": signIns, "persistentVolumeClaim": object{"claimName": s.SignIns}})
 	}
 	if len(o.Arguments) > 0 {
 		container["args"] = o.Arguments
@@ -155,6 +164,12 @@ func (s *Settings) form(o places.Order) (object, error) {
 		},
 		"containers": []object{container},
 		"volumes":    volumes,
+	}
+	if o.SignIn != "" && len(s.Beside) > 0 {
+		// The claim alone does not do that: elsewhere the Pod would wait for its volume for ever.
+		spec["affinity"] = object{"podAffinity": object{"requiredDuringSchedulingIgnoredDuringExecution": []object{
+			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": s.Beside}},
+		}}}
 	}
 	if o.Processor != "" {
 		spec["nodeSelector"] = object{"kubernetes.io/arch": o.Processor}

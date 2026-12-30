@@ -60,3 +60,16 @@ An image with a tag that stays the same, else the chart does not render.
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+The claim with the sign-ins of Claude. Empty when there is none.
+*/}}
+{{- define "chepherd.signIns" -}}
+{{- $k := .Values.elsewhere.kubernetes -}}
+{{- if and $k.enabled $k.signIns.enabled -}}
+{{- if and $k.namespace (ne $k.namespace .Release.Namespace) -}}
+{{- fail "elsewhere.kubernetes.signIns: a volume belongs to one namespace, so the Pods of agents have to be in the namespace of this release" -}}
+{{- end -}}
+{{- $k.signIns.existingClaim | default (printf "%s-sign-ins" (include "chepherd.fullname" .)) -}}
+{{- end -}}
+{{- end }}

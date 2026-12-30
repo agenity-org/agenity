@@ -98,6 +98,7 @@ var kinds = map[string]string{
 	"Deployment": "/apis/apps/v1/namespaces/%s/deployments", "StatefulSet": "/apis/apps/v1/namespaces/%s/statefulsets",
 	"Role": "/apis/rbac.authorization.k8s.io/v1/namespaces/%s/roles", "RoleBinding": "/apis/rbac.authorization.k8s.io/v1/namespaces/%s/rolebindings",
 	"ClusterRole": "/apis/rbac.authorization.k8s.io/v1/clusterroles", "ClusterRoleBinding": "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings",
+	"PersistentVolumeClaim":            "/api/v1/namespaces/%s/persistentvolumeclaims",
 	"NetworkPolicy":                    "/apis/networking.k8s.io/v1/namespaces/%s/networkpolicies",
 	"ValidatingAdmissionPolicy":        "/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies",
 	"ValidatingAdmissionPolicyBinding": "/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicybindings",
@@ -105,13 +106,16 @@ var kinds = map[string]string{
 
 // install puts the chart into the cluster, as Helm would, and says with which arguments the
 // second program runs there.
-func install(t *testing.T, admin *Cluster, namespace string) (args []string) {
+func install(t *testing.T, admin *Cluster, namespace string, set ...string) (args []string) {
 	t.Helper()
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("there is no helm here")
 	}
-	out, err := exec.Command("helm", "template", "agents", "../../deploy/chart", "--namespace", namespace, "--set", "elsewhere.kubernetes.enabled=true",
-		"--set", "elsewhere.kubernetes.images={example.org/speech:1}").Output()
+	with := []string{"template", "agents", "../../deploy/chart", "--namespace", namespace}
+	for _, one := range append([]string{"elsewhere.kubernetes.enabled=true", "elsewhere.kubernetes.images={example.org/speech:1}"}, set...) {
+		with = append(with, "--set", one)
+	}
+	out, err := exec.Command("helm", with...).Output()
 	if err != nil {
 		t.Fatalf("helm template: %v", err)
 	}
@@ -527,6 +531,73 @@ func TestTheClusterTakesOneFormOnly(t *testing.T) {
 	// It holds this account only: the Pods of others are not its business.
 	must(t, admin.call(t.Context(), "POST", p.path(""), map[string][]string{"dryRun": {"All"}}, object{"apiVersion": "v1", "kind": "Pod", "metadata": object{"name": "b"},
 		"spec": object{"containers": []object{{"name": "b", "image": "example.org/other"}}}}, nil))
+}
+
+// With the volume of the sign-ins the cluster takes that one volume more, for agents only, and of
+// it the folder of one account.
+func TestTheClusterTakesTheFolderOfOneAccount(t *testing.T) {
+	admin := apiServer(t)
+	const ns = "agents"
+	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces", nil, object{"apiVersion": "v1", "kind": "Namespace", "metadata": object{"name": ns}}, nil))
+	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces/"+ns+"/serviceaccounts", nil, object{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": object{"name": "default"}}, nil))
+	args := install(t, admin, ns, "elsewhere.kubernetes.signIns.enabled=true", "elsewhere.kubernetes.signIns.accessMode=ReadWriteOnce")
+	own, _ := as(t, admin, ns, "agents-chepherd-pods")
+	p := New(own, Settings{Namespace: ns, Owner: flag(args, "owner"), AgentImage: flag(args, "agent-image"), Images: []string{flag(args, "image")}, SignIns: flag(args, "sign-ins"),
+		Beside: map[string]string{"app.kubernetes.io/instance": "agents"}})
+	if p.SignIns == "" || flag(args, "beside") != "app.kubernetes.io/name=chepherd,app.kubernetes.io/instance=agents" {
+		t.Fatalf("the program runs with %q", args)
+	}
+	owner, err := own.itself()
+	must(t, err)
+	try := func(o places.Order, change func(spec, main object)) error {
+		form, err := p.form(o)
+		must(t, err)
+		b, _ := json.Marshal(form)
+		var pod object
+		must(t, json.Unmarshal(b, &pod))
+		pod["metadata"].(object)["ownerReferences"] = []any{owner}
+		spec := pod["spec"].(object)
+		change(spec, spec["containers"].([]any)[0].(object))
+		return own.call(t.Context(), "POST", p.path(""), map[string][]string{"dryRun": {"All"}, "fieldValidation": {"Strict"}}, pod, nil)
+	}
+	agent := places.Order{ID: "a", Name: "Ada", CPUs: 2, MemoryMiB: 4096, Stays: true, SignIn: "claude-1a2b3c4d"}
+	mount := func(name string, v any) func(spec, main object) {
+		return func(_, main object) {
+			all := main["volumeMounts"].([]any)
+			if last := all[len(all)-1].(object); v == nil {
+				delete(last, name)
+			} else {
+				last[name] = v
+			}
+		}
+	}
+	const says = "no other volume"
+	eventually(t, "the policy holds", func() bool {
+		err := try(agent, mount("subPath", nil))
+		return err != nil && strings.Contains(err.Error(), says)
+	})
+	without := agent
+	without.SignIn = ""
+	for name, o := range map[string]places.Order{"an agent with an account": agent, "an agent without one": without} {
+		if err := try(o, func(_, _ object) {}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, change := range map[string]func(spec, main object){
+		"all accounts":                  mount("subPath", nil),
+		"the note of Agenity about one": mount("subPath", "claude-1a2b3c4d/account.json"),
+		"all of one account":            mount("subPath", "claude-1a2b3c4d"),
+		"the folder of something else":  mount("subPath", ".run-1/.claude"),
+		"a program that is no agent":    func(_, main object) { main["image"] = "example.org/speech:1" },
+		"the volume with the data of Agenity": func(spec, _ object) {
+			all := spec["volumes"].([]any)
+			all[len(all)-1].(object)["persistentVolumeClaim"] = object{"claimName": "state-agents-chepherd-0"}
+		},
+	} {
+		if err := try(agent, change); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v, want %q", name, err, says)
+		}
+	}
 }
 
 func patch(t *testing.T, c *Cluster, path, body string) {

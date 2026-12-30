@@ -105,6 +105,21 @@ elsewhere:
       memoryMiB: 8192
       disk: 10Gi
       pods: 20
+    # The sign-ins of Claude on a volume of their own, so that an agent in a Pod uses the
+    # subscription that is signed in in Agenity. Without it somebody signs in in the terminal of
+    # each new Pod. The volume has one folder for each account and nothing else, a Pod sees the
+    # folder of its own account only, and Claude Code reads and renews the sign-in there itself.
+    # Whoever turns this on later signs in once more for each account.
+    signIns:
+      enabled: false
+      # A class whose volumes several nodes can use at the same time. Empty: that of the cluster.
+      storageClass: ""
+      # With ReadWriteOnce, as disks of a cloud are, all Pods with a sign-in of Claude run on the
+      # node of Agenity: each has its own memory, but the cluster cannot spread them.
+      accessMode: ReadWriteMany
+      size: 1Gi
+      # A claim that is there already, in this namespace. Then the class and the size do not count.
+      existingClaim: ""
     # A Pod always reaches Agenity and the DNS of the cluster.
     network:
       # The internet: a Claude agent talks with the servers of Anthropic itself, and most work

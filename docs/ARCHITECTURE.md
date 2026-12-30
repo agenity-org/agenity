@@ -220,6 +220,8 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
   program creates the Pods, with five rights for Pods in one namespace and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
+  With `elsewhere.kubernetes.signIns.enabled=true` a Claude agent there works on the subscription that is signed in in Agenity; without it a
+  person signs in in the terminal of each new Pod. See *Claude accounts* below.
 - **One Pod for all,** as in the table: `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws` and an image that also holds the agents' programs. The
   daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
 
@@ -482,6 +484,10 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - **Each account has one folder,** `claude-accounts/<id>/.claude`, mode 0700. All agents on the account use it, writable, and Claude Code
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
+- **In a Pod of its own an agent gets the same folder** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). `claude-accounts/` is then a volume
+  of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
+  nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use
+  (`accessMode: ReadWriteOnce`) keeps these Pods on the node of Agenity. The computer of a stranger never gets such a folder.
 - **All else of an agent is its own:** settings, conversations, history. `CLAUDE_SECURESTORAGE_CONFIG_DIR` leads Claude Code to the folder of
   the account. No page of Anthropic names that variable, so the daemon tries it once at its start, with a made-up sign-in in an empty
   folder. When it does not work, the agents work in the whole folder of their account (`CLAUDE_CONFIG_DIR`), and the output says so.
