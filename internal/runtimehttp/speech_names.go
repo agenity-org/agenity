@@ -10,10 +10,13 @@ import (
 
 // The best models that listen take no names with the sound, so they write "Igenity" and "talent
 // mesh". named puts right only what can be nothing else: a word that no language has, and a name in
-// parts. "Agency" stays, for a person can mean it; who gets the message knows that it was spoken.
+// parts. A word such as "eternity" is the name only where somebody is spoken to or spoken about by
+// name. "Agency" and "each entity" stay, for a person can mean them; who gets the message knows that
+// it was spoken.
 
 var (
 	soundsLikeItself = regexp.MustCompile(`(?i)\b(?:(?:a[ -]|[a-z]{0,2})gen{1,2}it(?:y|ie|ee)|[aei]g[ei]?n{1,2}it(?:y|ie|ee)?)\b`)
+	whoIsCalled      = regexp.MustCompile(`(?i)(^|[.!?] +|\b(?:hey|hi|hello|okay|ok|ask|tell|thanks|thank you),? )(?:eternity|virginity|the genit|the janet)(,| (?:is|was|has|had|can|could|will|would|should|does|did|says|said|thinks|itself|please|to)\b)`)
 	word             = regexp.MustCompile(`[\p{L}\p{N}]+`)
 )
 
@@ -24,6 +27,7 @@ const (
 
 func named(said string, names []string) string {
 	said = soundsLikeItself.ReplaceAllString(said, runtime.Itself)
+	said = whoIsCalled.ReplaceAllString(said, "${1}"+runtime.Itself+"${2}")
 	whole := map[string]string{}
 	for _, name := range names {
 		if small := letters(name); len([]rune(small)) >= shortestOne && whole[small] == "" {
