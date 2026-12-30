@@ -3,6 +3,8 @@ package board
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +25,12 @@ import (
 
 func newLog(t *testing.T) ledger.Log {
 	t.Helper()
-	store, err := sqlite.NewStore(context.Background(), filepath.Join(t.TempDir(), "log.db"))
+	return logIn(t, filepath.Join(t.TempDir(), "log.db"))
+}
+
+func logIn(t *testing.T, file string) ledger.Log {
+	t.Helper()
+	store, err := sqlite.NewStore(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +70,7 @@ func (s scribed) read() (news []string) {
 		return slices.ContainsFunc(before, func(b ledger.Event) bool { return b.ID == e.ID })
 	})
 	for _, e := range all {
-		if e.Kind == ledger.ProofsBegan { // see TestFromWhenOnClosingProvesNothing
+		if e.Kind == ledger.ProofsBegan { // see TestTheLogSaysOnceFromWhenOnClosingProvesNothing
 			continue
 		}
 		if e.From != s.h.Kind && !e.Data.Estimated { // a time that is ours, see read
@@ -374,6 +382,118 @@ func TestTheLogOfOneTicket(t *testing.T) {
 	}
 }
 
+// together lets nobody write before two want to.
+type together struct {
+	came atomic.Int32
+	all  chan struct{}
+}
+
+type meets struct {
+	ledger.Log
+	at *together
+}
+
+func (m meets) Append(ctx context.Context, events ...ledger.Event) error {
+	if m.at.came.Add(1) == 2 {
+		close(m.at.all)
+	}
+	select {
+	case <-m.at.all:
+	case <-time.After(10 * time.Second):
+		return errors.New("the other one did not come")
+	}
+	return m.Log.Append(ctx, events...)
+}
+
+// From when on closing a ticket proves nothing stands once in the log of a project, from the first reading
+// on: before there is a ticket, when several read at the same moment, and when a reading was cut off.
+func TestTheLogSaysOnceFromWhenOnClosingProvesNothing(t *testing.T) {
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		ctx, state := context.Background(), connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token})
+		reader := func(log ledger.Log) *Scribe {
+			return NewScribe(state, log, func(string) map[int]string { return nil })
+		}
+		has := func(what string, log ledger.Log, want ...string) {
+			t.Helper()
+			all, err := log.Read(ctx, runtime.RepoAddress(h.Repo()), time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, e := range all {
+				got = append(got, fmt.Sprintf("#%d %s", e.Ticket, e.Kind))
+			}
+			same(t, what, got, want)
+		}
+		read := func(s *Scribe) {
+			t.Helper()
+			if err := s.Read(ctx, h.Repo()); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		log := newLog(t)
+		s := reader(log)
+		read(s)
+		has("nobody has touched it yet", log, "#0 proofs.began")
+		h.Add(boardtest.Issue{Title: "The door opens"})
+		read(s)
+		read(reader(log)) // the Agenity after this one
+		has("with a ticket, and read again", log, "#0 proofs.began", "#1 ticket.created")
+
+		// Two Agenities on one store, each with several who ask. Both have looked into the empty log, and
+		// have the same to write, before the first one writes.
+		file := filepath.Join(t.TempDir(), "log.db")
+		log = logIn(t, file)
+		both := &together{all: make(chan struct{})}
+		errs := make(chan error, 8)
+		for _, one := range []*Scribe{reader(meets{log, both}), reader(meets{logIn(t, file), both})} {
+			for range cap(errs) / 2 {
+				go func() { errs <- one.Read(ctx, h.Repo()) }()
+			}
+		}
+		for range cap(errs) {
+			if err := <-errs; err != nil {
+				t.Errorf("one of them could not read: %v", err)
+			}
+		}
+		has("two at the same moment", log, "#0 proofs.began", "#1 ticket.created")
+
+		// Cut off while the server is asked, and between the two entries. Half of a reading is none.
+		file = filepath.Join(t.TempDir(), "log.db")
+		log = logIn(t, file)
+		s = reader(log)
+		answers := make(chan struct{})
+		h.Hold(answers)
+		short, end := context.WithTimeout(ctx, 50*time.Millisecond)
+		if err := s.Read(short, h.Repo()); err == nil {
+			t.Error("a reading without an answer went well")
+		}
+		end()
+		close(answers)
+		has("cut off before the answer", log)
+		rows, err := sql.Open("sqlite", file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		do := func(statement string) {
+			t.Helper()
+			if _, err := rows.ExecContext(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		do(`CREATE TRIGGER cut BEFORE INSERT ON ledger WHEN NEW.kind = 'proofs.began' BEGIN SELECT RAISE(ABORT, 'cut off'); END`)
+		if err := s.Read(ctx, h.Repo()); err == nil || !strings.Contains(err.Error(), "cut off") {
+			t.Errorf("a reading that could not be written: %v", err)
+		}
+		has("cut off between the two", log)
+		do(`DROP TRIGGER cut`)
+		read(s)
+		has("read again after that", log, "#0 proofs.began", "#1 ticket.created")
+	})
+}
+
 // A Gitea that runs, see scripts/board-real-gitea.sh.
 func TestTheLogAtARealGitea(t *testing.T) {
 	address := os.Getenv("AGENITY_TEST_GITEA")
@@ -428,6 +548,8 @@ func TestTheLogAtARealGitea(t *testing.T) {
 		time.Sleep(1100 * time.Millisecond) // the server counts in seconds
 	}
 
+	// The first reading says from when on closing a ticket proves nothing, also before there is one.
+	then("nobody has touched it yet", nil, "#0 proofs.began")
 	_, err = b.Create(ctx, "The door opens", "Now it does not.")
 	then("a ticket", err, "#1 ticket.created by a person")
 	_, err = b.Create(ctx, "A window", "It is dark.")

@@ -336,6 +336,7 @@ More about messages:
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
   again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
   but not stored in the moment of the end is given a second time.
+  A repository that it made for a new project stands in `<state>/half-begun.json`, and the same project goes on in it within the hour when it has no lead yet (`internal/runtimehttp/begun.go`).
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -423,14 +424,14 @@ it. Agenity tells an agent that came back to go on when its turn was cut off, wh
 unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
 branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
 open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
-An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing. One whose container is a new one and that has not heard why (`cut.Why`) is told all the same: it began anew there.
 
 | What could go wrong | What holds |
 |---|---|
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed. Such ends can lie so far apart that three never fall into one hour, so there six times within 12 hours are a limit too (`allNight`). Its lead hears once that it stands still, and nothing of later ends while nobody gives it something to do. Start and Restart are a word of the person too |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |

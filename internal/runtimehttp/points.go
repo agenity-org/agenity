@@ -89,6 +89,20 @@ func (p *points) take(dir string, of waiter) (all []point) {
 	return all
 }
 
+// newest is when the last of the points came.
+func (p *points) newest(dir string) map[waiter]time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loadLocked(dir)
+	at := map[waiter]time.Time{}
+	for name, all := range p.kept {
+		for _, one := range all {
+			at[waiter{name, one.Person}] = one.At
+		}
+	}
+	return at
+}
+
 // waiting is since when the first of the points waits, and what they say in short.
 func (p *points) waiting(dir string) (since map[waiter]time.Time, short map[waiter][]string) {
 	p.mu.Lock()
