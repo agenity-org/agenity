@@ -42,10 +42,12 @@ type cut struct {
 	At     time.Time `json:"at,omitzero"` // zero when nobody knows
 	Mid    bool      `json:"mid,omitempty"`
 	Unread []string  `json:"unread,omitempty"`
-	Own    bool      `json:"own,omitempty"`   // only its own program had ended
-	Older  bool      `json:"older,omitempty"` // an Agenity that ran before did not note what it did
-	Stays  bool      `json:"stays,omitempty"` // it was to be replaced, and is not
-	Holds  bool      `json:"holds,omitempty"` // its plan waited for a yes until then, see holdsNow
+	Own    bool      `json:"own,omitempty"`    // only its own program had ended
+	Older  bool      `json:"older,omitempty"`  // an Agenity that ran before did not note what it did
+	Stays  bool      `json:"stays,omitempty"`  // it was to be replaced, and is not
+	Holds  bool      `json:"holds,omitempty"`  // its plan waited for a yes until then, see holdsNow
+	Why    string    `json:"why,omitempty"`    // its container ended with it, for this reason, see lost
+	Memory bool      `json:"memory,omitempty"` // that was its memory
 }
 
 const (
@@ -329,6 +331,8 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 		return strings.TrimPrefix(err.Error(), ErrSpent.Error()+": ")
 	}
 	switch {
+	case d.work.Stands && d.work.Cut != nil && d.work.Cut.Own:
+		return "it ended again and again within an hour in the middle of its work. It goes on when the person writes. " + d.work.Cut.Why
 	case d.work.Stands:
 		return "Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes"
 	case d.paused:
@@ -484,7 +488,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	o.unanswered = o.unanswered && o.order.ID != again
 	tell := o.cut.Mid || o.cut.Holds || o.unanswered || len(o.unread) > 0
 
-	if sees := o.leads && !o.cut.Own; sees || o.cut.Older && !tell {
+	if sees := o.sees(); sees || o.cut.Older && !tell {
 		board, err := r.ticketsNow(ctx, hooks, is)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-goes-on] the tickets of %s cannot be read now: %v\n", info.Name, err)
@@ -672,6 +676,8 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []ag
 
 func (r *Runtime) goesOnLocked(d *desired, info *SessionInfo) string {
 	switch why := cmp.Or(r.quietLockedWhy(d), d.quiet); {
+	case d.work.Cut != nil && d.work.Stands:
+		return "It stays quiet: " + strings.TrimSuffix(why, ".")
 	case r.toldNowLocked(d) && info.Resumed:
 		return "Agenity has told it to go on"
 	case r.toldNowLocked(d):
@@ -810,14 +816,26 @@ func clock(t time.Time) string { return t.UTC().Format("15:04 UTC on 2 January")
 // text is the message. The agent reads it with agenity.get_task, so it can have many lines.
 func (o open) text() string {
 	var b strings.Builder
-	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. The person has read that Agenity was started again: tell them nothing about it.\n\n")
+	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. ")
+	if !o.cut.Own || o.cut.Why == "" {
+		b.WriteString("The person has read that Agenity was started again: tell them nothing about it.")
+	}
+	b.WriteString("\n\n")
 	switch {
+	case o.cut.Own && o.cut.Why != "":
+		fmt.Fprintf(&b, "Your container ended at %s. ", clock(o.cut.At))
 	case o.cut.Own:
 		fmt.Fprintf(&b, "Your program ended at %s and was started again. ", clock(o.cut.At))
 	case o.cut.At.IsZero():
 		fmt.Fprintf(&b, "Agenity was started again at %s. ", clock(o.again))
 	default:
 		fmt.Fprintf(&b, "Agenity was interrupted at %s and runs again since %s. ", clock(o.cut.At), clock(o.again))
+	}
+	if o.cut.Why != "" {
+		if !o.cut.Own {
+			b.WriteString("Your container ended meanwhile. ")
+		}
+		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and what you had not pushed is gone. ", o.cut.Why)
 	}
 	switch {
 	case o.cut.Mid:
@@ -835,6 +853,9 @@ func (o open) text() string {
 	}
 	if o.cut.Stays {
 		b.WriteString(" The change to another model does not happen, and you stay.")
+	}
+	if o.cut.Memory {
+		b.WriteString(" But do not run that step again as it was: it would end you once more. Do it in smaller parts, or with less at the same time, such as fewer tests beside each other. If it cannot be done with this much memory, say so.")
 	}
 	b.WriteString("\n\n")
 	if o.cut.Holds && o.plan != nil {
@@ -871,7 +892,7 @@ func (o open) text() string {
 		b.WriteString("\n")
 	}
 	b.WriteString("## Your folder\n\n" + o.folderText() + "\n\n")
-	if o.leads && !o.cut.Own {
+	if o.sees() {
 		o.leadText(&b)
 	}
 	if o.folderIs == folderNew {
@@ -891,6 +912,10 @@ func (o open) text() string {
 	}
 	return b.String()
 }
+
+// sees is whether it has to know how its project stands: a lead, but one that knows it still,
+// because only its own program had ended.
+func (o open) sees() bool { return o.leads && (!o.cut.Own || o.cut.Why != "") }
 
 // waits says whether the whole plan of a lead waits for a yes.
 func (o open) waits() bool { return o.plan != nil && o.plan.State == PlanWaits && !o.plan.partly() }

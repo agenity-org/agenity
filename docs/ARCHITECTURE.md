@@ -227,6 +227,19 @@ to a place (`internal/places/`), and its container runs the image of `Dockerfile
 4. When Agenity ends, the agent goes on, and the next Agenity finds it. When its computer goes away, whoever started it is told, and the next
    agent of that name goes on from the branch.
 
+In the installation's own cluster nobody has to do that. When the container of an agent ends against its will (its memory is used up, its
+node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
+reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
+memory was used up (`OOMKilled`), the person and the agent read that with the size of the container, and the agent reads not to run that step
+again as it was. At a program that a signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered
+by itself; when a person starts the agent there again, it reads the same.
+
+A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
+last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
+all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. When a container runs for two
+minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
+(`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
+
 Claude Code and OpenCode run there. The others need a key of the person beside them. The page shows the place of such an agent and what it
 waits for. A conversation does not move between computers, so *Handoff* refuses there.
 
@@ -283,7 +296,9 @@ More about messages:
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
   what was heard (`internal/runtime/itself_quoted.go`). When it begins a project it says where the code lies, from the account that was used (`whereCodeLies`), and the person can name another Git server. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
-  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
+  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
+  again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
+  but not stored in the moment of the end is given a second time.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -371,7 +386,7 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
