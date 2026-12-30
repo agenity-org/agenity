@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,9 +87,11 @@ func TestAFrontIsForItsOwnGuestsAlone(t *testing.T) {
 		t.Errorf("strangers left %d rooms and %d bytes, before that it was %d", rooms, bytes, before)
 	}
 
-	// A guest has nothing to offer here, and the same request opens no second line.
-	if got := signed(h, guest, here, "POST", room, "/frames", frame{Talk: "x", Payload: []byte("1")}); got != http.StatusNotFound {
-		t.Errorf("a guest leaves something: %d", got)
+	// A guest of an older version offers a way as over a hub, and hears what to do. The same request
+	// opens no second line.
+	err = (Room{Hub: srv.URL, Name: room, Key: guest}).ask(t.Context(), "POST", "/frames", frame{Talk: "x", Payload: []byte("1")}, nil)
+	if refused := (*Refused)(nil); !errors.As(err, &refused) || refused.Status != http.StatusUpgradeRequired || !strings.Contains(err.Error(), "update your Agenity") {
+		t.Errorf("a guest leaves something: %v", err)
 	}
 	again, _ := (Room{Hub: srv.URL, Name: room, Key: guest}).request(t.Context(), "GET", "/line", nil)
 	for n, want := range []bool{true, false} {

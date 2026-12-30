@@ -33,48 +33,57 @@ type led struct {
 
 // ledFile is what of it is written down.
 type ledFile struct {
-	ID      string               `json:"id"`
-	Name    string               `json:"name"`
-	Repo    string               `json:"repo"`
-	Code    bool                 `json:"code"` // others may see it, so others may join
-	Team    string               `json:"team"` // whose lead leads the project
-	Me      string               `json:"me"`   // the name of the person here in the project
-	Key     []byte               `json:"key"`  // of the room and the lines of this project, and of nothing else
-	Members []*member            `json:"members,omitempty"`
-	Claims  []*claim             `json:"claims,omitempty"`
-	Gone    map[string]time.Time `json:"gone,omitempty"` // keys that open nothing any more, see rooms.Farewell
-	Ended   time.Time            `json:"ended,omitzero"`
-	In      inbox                `json:"in"`
+	ID       string               `json:"id"`
+	Name     string               `json:"name"`
+	Repo     string               `json:"repo"`
+	Code     bool                 `json:"code"` // others may see it, so others may join
+	Team     string               `json:"team"` // whose lead leads the project
+	Me       string               `json:"me"`   // the name of the person here in the project
+	Key      []byte               `json:"key"`  // of the room and the lines of this project, and of nothing else
+	Members  []*member            `json:"members,omitempty"`
+	Claims   []*claim             `json:"claims,omitempty"`
+	Gone     map[string]time.Time `json:"gone,omitempty"`      // keys that open nothing any more on the hub, see rooms.Farewell
+	GoneHere map[string]time.Time `json:"gone_here,omitempty"` // the same at the address of this Agenity
+	Ended    time.Time            `json:"ended,omitzero"`
+	In       inbox                `json:"in"`
 }
 
 // ledNow is what a project has while Agenity runs.
 type ledNow struct {
-	repo    string // it never changes
-	ctx     context.Context
-	stop    context.CancelFunc
-	host    *line.Host
-	owner   *rooms.Owner // nil until somebody is invited
+	repo     string // it never changes
+	ctx      context.Context
+	stop     context.CancelFunc
+	host     *line.Host
+	hub      way
+	straight way
+	rings    bell
+	disk     []byte // the file
+	asks     paces  // of each member
+	busy     map[int]bool
+	later    map[int]pause
+}
+
+// way is one of the two on which others come to a project: over the hub, or straight to this
+// Agenity. Each has a room of its own, with those who come on it and nobody else.
+type way struct {
+	owner   *rooms.Owner // nil until somebody is invited there
 	letting sync.Mutex
 	trouble string
-	rings   bell
-	disk    []byte // the file
-	asks    paces  // of each member
-	busy    map[int]bool
-	later   map[int]pause
 }
 
 // member is somebody with an Agenity of their own, and before that an invitation.
 type member struct {
-	ID     string    `json:"id"`
-	Token  []byte    `json:"token,omitempty"` // of the invitation, as a hash
-	Knock  string    `json:"knock,omitempty"` // the name of the key with which it comes into the room
-	Until  time.Time `json:"until,omitzero"`  // of the invitation
-	Key    string    `json:"key,omitempty"`   // of the Agenity that opened it
-	Name   string    `json:"name,omitempty"`
-	Joined time.Time `json:"joined,omitzero"`
-	Heard  int64     `json:"heard,omitempty"` // the last message that came
-	Sent   int64     `json:"sent,omitempty"`  // the last one for them
-	Out    []Message `json:"out,omitempty"`   // those that they have not fetched
+	ID       string    `json:"id"`
+	Token    []byte    `json:"token,omitempty"`    // of the invitation, as a hash
+	Knock    string    `json:"knock,omitempty"`    // the name of the key with which it comes into the room
+	Until    time.Time `json:"until,omitzero"`     // of the invitation
+	Straight bool      `json:"straight,omitempty"` // the invitation names the address of this Agenity, not a hub
+	Key      string    `json:"key,omitempty"`      // of the Agenity that opened it
+	Name     string    `json:"name,omitempty"`
+	Joined   time.Time `json:"joined,omitzero"`
+	Heard    int64     `json:"heard,omitempty"` // the last message that came
+	Sent     int64     `json:"sent,omitempty"`  // the last one for them
+	Out      []Message `json:"out,omitempty"`   // those that they have not fetched
 }
 
 func (m *member) in() bool { return !m.Joined.IsZero() }
@@ -224,21 +233,46 @@ func (p *Projects) beginLocked(l *led) error {
 		}, func() error { return p.keepLedLocked(l) })
 	})
 	p.goLocked(func() { p.look(l) })
-	if len(l.Members)+len(l.Gone) > 0 {
-		p.openRoomLocked(l)
+	for _, straight := range []bool{false, true} {
+		if len(*l.goneOn(straight)) > 0 || l.comes(straight) {
+			p.openRoomLocked(l, straight)
+		}
 	}
 	return nil
 }
 
-// openRoomLocked keeps the room of a project on the hub from now on.
-func (p *Projects) openRoomLocked(l *led) {
-	if l.now.owner != nil || p.o.Hub == "" {
+func (l *led) way(straight bool) *way {
+	if straight {
+		return &l.now.straight
+	}
+	return &l.now.hub
+}
+
+func (l *led) goneOn(straight bool) *map[string]time.Time {
+	if straight {
+		return &l.GoneHere
+	}
+	return &l.Gone
+}
+
+// comes says whether somebody is in the project, or invited, who comes on this way.
+func (l *led) comes(straight bool) bool {
+	return slices.ContainsFunc(l.Members, func(m *member) bool { return m.Straight == straight })
+}
+
+// openRoomLocked keeps the room of a project from now on, on the hub or here.
+func (p *Projects) openRoomLocked(l *led, straight bool) {
+	on, room := l.way(straight), rooms.Room{Hub: p.o.Hub, Key: l.private(), Home: p.o.Home, ICE: p.o.ICE}
+	if straight {
+		room = rooms.Room{Hub: p.o.Address, Key: l.private(), Front: p.o.Front}
+	}
+	if on.owner != nil || room.Hub == "" {
 		return
 	}
-	l.now.owner = rooms.NewOwner(rooms.Room{Hub: p.o.Hub, Key: l.private(), Home: p.o.Home, ICE: p.o.ICE}, func(c net.Conn) { _ = l.now.host.Serve(c) })
-	owner := l.now.owner
+	owner := rooms.NewOwner(room, func(c net.Conn) { _ = l.now.host.Serve(c) })
+	on.owner = owner
 	p.goLocked(func() {
-		_ = p.let(l.now.ctx, l) // Keep says what is wrong
+		_ = p.let(l.now.ctx, l, straight) // Keep says what is wrong
 		owner.Keep(l.now.ctx, func(err error) {
 			trouble := ""
 			if err != nil {
@@ -246,8 +280,8 @@ func (p *Projects) openRoomLocked(l *led) {
 			}
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			was := l.now.trouble
-			if l.now.trouble = trouble; was == trouble {
+			was := on.trouble
+			if on.trouble = trouble; was == trouble {
 				return
 			}
 			if trouble == "" && l.graceLocked(p.o.hour) { // nobody could say a word in between
@@ -267,16 +301,19 @@ func sentence(err error) string {
 	return strings.TrimRight(strings.ToUpper(string(text[0]))+string(text[1:]), ".") + "."
 }
 
-// let tells the hub who may come in.
-func (p *Projects) let(ctx context.Context, l *led) error {
-	l.now.letting.Lock() // the newest list goes last
-	defer l.now.letting.Unlock()
+// let says who may come in on one of the two ways.
+func (p *Projects) let(ctx context.Context, l *led, straight bool) error {
+	on := l.way(straight)
+	on.letting.Lock() // the newest list goes last
+	defer on.letting.Unlock()
 	p.mu.Lock()
-	owner, list := l.now.owner, rooms.List{Gone: map[string]string{}}
+	owner, list := on.owner, rooms.List{Gone: map[string]string{}}
 	for _, m := range l.Members {
-		list.Guests = append(list.Guests, m.room())
+		if m.Straight == straight {
+			list.Guests = append(list.Guests, m.room())
+		}
 	}
-	for key := range l.Gone {
+	for key := range *l.goneOn(straight) {
 		list.Gone[key] = rooms.Farewell(l.private(), key)
 	}
 	p.mu.Unlock()
@@ -287,27 +324,30 @@ func (p *Projects) let(ctx context.Context, l *led) error {
 }
 
 func (p *Projects) letLocked(l *led) {
-	p.goLocked(func() {
-		ctx, cancel := context.WithTimeout(l.now.ctx, 30*time.Second)
-		defer cancel()
-		_ = p.let(ctx, l) // when the hub does not hear it now, Keep says it again
-	})
+	for _, straight := range []bool{false, true} { // one does not wait for the other
+		p.goLocked(func() {
+			ctx, cancel := context.WithTimeout(l.now.ctx, 30*time.Second)
+			defer cancel()
+			_ = p.let(ctx, l, straight) // when the hub does not hear it now, Keep says it again
+		})
+	}
 }
 
-// goneLocked notes that a key opens nothing any more.
-func (l *led) goneLocked(key string) {
-	if l.Gone == nil {
-		l.Gone = map[string]time.Time{}
+// goneLocked notes that the key of somebody opens nothing any more.
+func (l *led) goneLocked(m *member, key string) {
+	gone := l.goneOn(m.Straight)
+	if *gone == nil {
+		*gone = map[string]time.Time{}
 	}
-	l.Gone[key] = time.Now().UTC()
-	for len(l.Gone) > mostGone {
+	(*gone)[key] = time.Now().UTC()
+	for len(*gone) > mostGone {
 		oldest := key
-		for k, at := range l.Gone {
-			if at.Before(l.Gone[oldest]) {
+		for k, at := range *gone {
+			if at.Before((*gone)[oldest]) {
 				oldest = k
 			}
 		}
-		delete(l.Gone, oldest)
+		delete(*gone, oldest)
 	}
 }
 
@@ -318,18 +358,32 @@ func (p *Projects) ledLocked(id string) (*led, error) {
 	return nil, no(http.StatusNotFound, "There is no such project here (any more).")
 }
 
-// Invite makes a link with which one other Agenity can join, once and for a day.
+// alone is what somebody hears who wants to invite others while nobody can reach this Agenity.
+const alone = "Others cannot reach this Agenity yet, so you cannot invite anybody. Whoever runs it can change that. Where it has an address on the internet, start it with --direct-listen and --direct-address. Where it has none, as at home, it needs a hub, a place where two Agenities meet: start it with --hub-url and the address of one."
+
+// notInvited is why there is no invitation, and what to do.
+func notInvited(err error) error {
+	var said *rooms.Refused
+	if errors.As(err, &said) && said.Status == http.StatusForbidden {
+		return no(http.StatusConflict, "%s The hub that it has now does not let it in.", alone)
+	}
+	return no(http.StatusBadGateway, "There is no invitation: %s", sentence(err))
+}
+
+// Invite makes a link with which one other Agenity can join, once and for a day. Where this
+// Agenity has an address of its own the link leads there, and else to the hub.
 func (p *Projects) Invite(ctx context.Context, id string) (string, Invitation, error) {
 	token, sum := line.NewToken()
-	m := &member{ID: newID(), Token: sum[:], Knock: rooms.Name(rooms.KeyOf(token).Public().(ed25519.PublicKey)), Until: time.Now().UTC().Add(invited)}
+	at, straight := p.Hub(), p.o.Front != nil
+	m := &member{ID: newID(), Straight: straight, Token: sum[:], Knock: rooms.Name(rooms.KeyOf(token).Public().(ed25519.PublicKey)), Until: time.Now().UTC().Add(invited)}
 	p.mu.Lock()
 	l, err := p.ledLocked(id)
 	switch {
 	case err != nil:
 	case !l.Code:
 		err = no(http.StatusConflict, "This project says that others may not see its code, so nobody can join.")
-	case p.o.Hub == "":
-		err = no(http.StatusConflict, "This Agenity has no hub, and two Agenities find each other there. Start it with --hub-url and the address of one.")
+	case at == "":
+		err = no(http.StatusConflict, "%s", alone)
 	case len(l.Members) >= mostMembers:
 		err = no(http.StatusConflict, "The project has %d members and open invitations, and there can be no more.", len(l.Members))
 	}
@@ -342,16 +396,16 @@ func (p *Projects) Invite(ctx context.Context, id string) (string, Invitation, e
 		return "", Invitation{}, err
 	}
 	l.now.host.Expect(m.ID, sum, m.Until)
-	p.openRoomLocked(l)
-	door := line.Door{To: "hub+" + p.o.Hub, As: m.ID, Token: token, Key: l.now.host.Fingerprint()}
+	p.openRoomLocked(l, straight)
+	door := line.Door{To: "hub+" + at, As: m.ID, Token: token, Key: l.now.host.Fingerprint()}
 	p.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := p.let(ctx, l); err != nil {
+	if err := p.let(ctx, l, straight); err != nil {
 		_ = p.Remove(id, m.ID)
-		return "", Invitation{}, no(http.StatusBadGateway, "There is no invitation: %s", sentence(err))
+		return "", Invitation{}, notInvited(err)
 	}
-	return p.o.Hub + "/join#" + base64.RawURLEncoding.EncodeToString([]byte(door.String())), Invitation{ID: m.ID, Until: m.Until}, nil
+	return at + "/join#" + base64.RawURLEncoding.EncodeToString([]byte(door.String())), Invitation{ID: m.ID, Until: m.Until}, nil
 }
 
 // opened is told by the line when the key of another Agenity has used an invitation.
@@ -363,7 +417,7 @@ func (p *Projects) opened(l *led, id, key string) {
 		return
 	}
 	m.Key = key
-	l.goneLocked(m.Knock) // whoever else has the link hears that it was used
+	l.goneLocked(m, m.Knock) // whoever else has the link hears that it was used
 	_ = p.keepLedLocked(l)
 	p.letLocked(l)
 }
@@ -390,7 +444,7 @@ func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 	for _, m := range all {
 		l.now.host.Drop(m.ID)
 		l.Members = slices.DeleteFunc(l.Members, func(o *member) bool { return o.ID == m.ID })
-		l.goneLocked(m.room())
+		l.goneLocked(m, m.room())
 		for _, c := range l.Claims {
 			if c.Who != m.ID {
 				continue
@@ -479,13 +533,15 @@ func (p *Projects) tidyLocked(l *led) {
 	if len(out) > 0 && p.outLocked(l, "", "", out...) != nil {
 		return
 	}
-	for key, at := range l.Gone {
-		if now.Sub(at) > keepsGone {
-			delete(l.Gone, key)
-			changed = true
+	for _, gone := range []map[string]time.Time{l.Gone, l.GoneHere} {
+		for key, at := range gone {
+			if now.Sub(at) > keepsGone {
+				delete(gone, key)
+				changed = true
+			}
 		}
 	}
-	if !l.Ended.IsZero() && len(l.Gone)+len(l.Claims) == 0 {
+	if !l.Ended.IsZero() && len(l.Gone)+len(l.GoneHere)+len(l.Claims) == 0 {
 		delete(p.led, l.ID)
 		p.forget(l.ID)
 		l.now.stop()
@@ -524,7 +580,13 @@ func (p *Projects) viewLocked(l *led, of string) View {
 }
 
 func (p *Projects) shownLocked(l *led) Shown {
-	s := Shown{ID: l.ID, State: "led", Local: l.Name, Team: l.Team, View: p.viewLocked(l, ""), Code: l.Code, Hub: p.o.Hub, Trouble: l.now.trouble, Messages: l.In.shown()}
+	s := Shown{ID: l.ID, State: "led", Local: l.Name, Team: l.Team, View: p.viewLocked(l, ""), Code: l.Code, Hub: p.Hub(), Trouble: l.now.straight.trouble, Messages: l.In.shown()}
+	if s.Trouble == "" && l.comes(false) { // else the hub is nobody's way
+		s.Trouble = l.now.hub.trouble
+	}
+	if l.comes(true) && p.o.Front == nil || l.comes(false) && p.o.Hub == "" {
+		s.Trouble = "This Agenity was started without the address over which somebody here was invited, so they cannot come. Start it with that again, or take them out and invite them again."
+	}
 	for _, m := range l.Members {
 		if !m.in() {
 			s.Invitations = append(s.Invitations, Invitation{ID: m.ID, Until: m.Until, Opened: m.Key != ""})

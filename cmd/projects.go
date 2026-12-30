@@ -28,8 +28,9 @@ func hubFromStart() string {
 }
 
 // openProjects opens the projects that this Agenity shares with others. home is how a hub
-// knows it that lets only some of them in, "" for one that asks nobody for it.
-func openProjects(rt *runtime.Runtime, to a2a.Deliverer, tasks persistence.TaskRepository, stateDir, hub, home string) (*project.Projects, error) {
+// knows it that lets only some of them in, "" for one that asks nobody for it. front and address
+// are where others come straight to this Agenity, if they can.
+func openProjects(rt *runtime.Runtime, to a2a.Deliverer, tasks persistence.TaskRepository, stateDir, hub, home string, front *rooms.Front, address string) (*project.Projects, error) {
 	if hub != "" {
 		if err := rooms.CheckHub(hub); err != nil {
 			return nil, fmt.Errorf("--hub-url: %w", err)
@@ -37,6 +38,7 @@ func openProjects(rt *runtime.Runtime, to a2a.Deliverer, tasks persistence.TaskR
 	}
 	p, err := project.New(project.Options{
 		Dir: filepath.Join(stateDir, "projects"), Hub: hub, Home: home, Here: here{rt, to, tasks},
+		Front: front, Address: address,
 		Board: func(repo string) (*board.Board, error) { return board.Open(stateDir, repo) },
 	})
 	if err != nil {

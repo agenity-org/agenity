@@ -336,7 +336,7 @@ func TestAnotherServerInThePlaceOfAHub(t *testing.T) {
 		srv.Close()
 	}
 	err := Room{Hub: "http://127.0.0.1:1", Name: name, Key: k}.ask(t.Context(), "GET", "/frames", nil, nil)
-	if err == nil || strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "the hub 127.0.0.1:1 does not answer") || !strings.Contains(err.Error(), "has to add this one") {
+	if err == nil || strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "127.0.0.1:1 does not answer") || !strings.Contains(err.Error(), "has to add this one") {
 		t.Errorf("nobody there: %v", err)
 	}
 	for _, bad := range []string{"", "hub.example.org", "file:///etc/passwd", "https://", "https://a@b", "https://hub?x", "ftp://hub"} {

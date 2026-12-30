@@ -4,7 +4,7 @@
 
   Props:
     p           the project, as GET /api/v1/projects says it
-    hub         the address of the hub of this Agenity, '' for none
+    hub         where others find this Agenity, its own address or a hub, '' when they cannot
     teams       the names of the teams here
     ask(method, path, body)   calls the workspace, and throws what it says about a no
     onchanged() something is different now
@@ -69,6 +69,15 @@
   const who = (m) => (m.news ? 'Agenity' : m.mine ? (m.by || 'You') + ' to ' + m.to : m.from + (m.by ? ` (${m.by})` : ''));
 </script>
 
+{#snippet what()}
+  <ul class="what" data-testid="what">
+    <li>They see this project, its tickets and who works on them, and nothing else of yours.</li>
+    <li>Their agents take tickets that your lead has marked as free, and write to your lead.</li>
+    <li>Their work comes back as a pull request. Nothing is merged before your lead has said yes.</li>
+    <li>You can take them out at any time. That works at once.</li>
+  </ul>
+{/snippet}
+
 <section aria-label={`Project ${p.local}`} data-testid="project">
   <h3>{p.local}</h3>
   <p class="note">{led ? 'You lead it' : `${p.lead} leads it`}, and your name in it is {p.you}. {#if link(p.repo)}<a href={link(p.repo)} target="_blank" rel="noreferrer">{p.repo}</a>{:else}{p.repo}{/if}</p>
@@ -105,15 +114,18 @@
     {#if led && p.code}
       {#if invitation}
         <div class="invitation">
-          <label>For one person, once, until {when(invitation.until)}. Whoever has this address can join, so send it only to them.
+          <label>Send this link to one person, who opens it in their own Agenity. It works once, until {when(invitation.until)}. Whoever has it first is in, so show it to nobody else.
             <input readonly value={invitation.link} onfocus={(e) => e.currentTarget.select()} data-testid="invitation" />
           </label>
           <button type="button" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
+        {@render what()}
       {:else if hub}
         <button type="button" disabled={busy} onclick={invite}>Invite somebody</button>
+        {#if !others.length}{@render what()}{/if}
       {:else}
-        <p class="note">This Agenity was started without a hub, and two Agenities find each other there. To invite others, start it with <code>--hub-url</code> and the address of one.</p>
+        <p class="note">Others cannot reach this Agenity yet, so you cannot invite anybody.</p>
+        <p class="note">Whoever runs it can change that. Where it has an address on the internet, start it with <code>--direct-listen</code> and <code>--direct-address</code>. Where it has none, as at home, start it with <code>--hub-url</code> and the address of a hub, where the two Agenities meet.</p>
       {/if}
     {/if}
 
@@ -198,6 +210,8 @@
   .trouble { padding: 0.4rem 0.6rem; border-left: 3px solid var(--calm-warn); }
   ul, ol { list-style: none; margin: 0 0 0.5rem; padding: 0; }
   ul li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.2rem 1rem; padding: 0.35rem 0; border-top: 1px solid var(--calm-border); overflow-wrap: anywhere; }
+  ul.what { list-style: disc; margin: 0.6rem 0 0.5rem; padding-left: 1.2rem; color: var(--calm-fg-muted); }
+  .what li { display: list-item; padding: 0.1rem 0; border-top: 0; }
   .side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
   .messages { max-height: 16rem; overflow-y: auto; }
   .messages li { padding: 0.35rem 0; border-top: 1px solid var(--calm-border); }

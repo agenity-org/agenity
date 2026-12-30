@@ -103,7 +103,7 @@ func (r Room) askFor(parent context.Context, open time.Duration, method, path st
 		if parent.Err() != nil {
 			return parent.Err()
 		}
-		return fmt.Errorf("the hub %s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), short(err))
+		return fmt.Errorf("%s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), short(err))
 	}
 	defer resp.Body.Close()
 	if resp.Header.Get(speaks) == "" {
@@ -111,7 +111,7 @@ func (r Room) askFor(parent context.Context, open time.Duration, method, path st
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
 			return ErrOldHub
 		}
-		return fmt.Errorf("there is no hub at %s, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
+		return fmt.Errorf("there is no hub at %s and no Agenity, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
 	}
 	text, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {

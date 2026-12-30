@@ -38,6 +38,7 @@ runs the same SSH as over a hub, with the same check of both keys. No UDP, no re
 ## What follows
 
 - A phone that came in over a hub does not know the address. Connect it again after the first start with `--phones-address`.
-- Projects with other Agenities ([0009](0009-projects-of-several-agenities.md)) still meet on the hub of `--hub-url`.
+- Projects with other Agenities use the same address since [0024](0024-others-come-straight-to-a-project.md). The two flags are called `--direct-listen` and
+  `--direct-address` there; the names here go on working.
 - The proxy in front has to let a WebSocket through, and a question that is open for four minutes ([0022](0022-a-closed-phone-waits-for-a-bell.md)). Where it ends such a
   question earlier, the phone asks again after a pause and looks for itself.

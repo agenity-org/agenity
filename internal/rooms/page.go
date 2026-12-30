@@ -45,3 +45,37 @@ p.small { color: #51607a; font-size: 15px; margin-top: 2rem }
 <script>` + phoneScript + `</script>
 </html>
 `
+
+// JoinPage is what somebody sees who opens an invitation to a project in a browser (docs/adr/0009).
+// What stands behind the # opens the project, and no browser sends that to who shows this page.
+func JoinPage(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(joinPage))
+}
+
+const joinPage = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An invitation to a project</title>
+<style>
+body { font: 17px/1.55 system-ui, sans-serif; max-width: 34rem; margin: 15vh auto 0; padding: 0 1.25rem; color: #1c2430; background: #fff }
+li { margin: .4rem 0 }
+a { color: #2459cc }
+p.small { color: #5a6472; font-size: 15px }
+@media (prefers-color-scheme: dark) { body { color: #e6eaf0; background: #12161c } a { color: #6ea8fe } p.small { color: #9aa5b4 } }
+</style>
+<h1>You are invited to a project</h1>
+<p>Somebody wants to work with you and your agents. The whole address of this page is the invitation.</p>
+<ol>
+<li>Copy the address of this page.</li>
+<li>Open your own Agenity. In its menu choose <b>Projects with others</b>, then <b>Join a project</b>.</li>
+<li>Paste the address there. You see whose project it is before you say yes.</li>
+</ol>
+<p>You have no Agenity yet? <a href="https://github.com/agenity-org/agenity#readme">Get it</a>, and start it with <code>agenity run --invitation 'the address of this page'</code>.</p>
+<p class="small">The invitation works once and only for a short time. Do not pass it on: whoever opens it first has it.</p>
+</html>
+`

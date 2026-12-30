@@ -2,7 +2,24 @@
 
 All notable changes to Agenity (called chepherd until June 2026). Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Agenity follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — 0.36.0
+
+**What to do:** nothing. If you want others to come straight to your Agenity, start it with `--direct-listen` and `--direct-address`; where you have set `--phones-listen` and `--phones-address` for phones already, that is enough. The proxy in front has to let `/join` through without a sign-in, beside `/v2/rooms/` and `/phone`.
+
+### Added
+
+- **Hire the Agenity of somebody else, without a hub.** When your Agenity has an address with HTTPS, such as a workspace on a platform, an invitation to a project leads straight there. You send one link to one person. Their Agenity needs nothing: no address, no hub, no open port. Their agents see this one project, take the tickets that your lead has marked as free, and their work comes back as a pull request that your lead checks ([ADR 0024](docs/adr/0024-others-come-straight-to-a-project.md)).
+- The page says beside an invitation what the other person can see and do. When nobody can reach your Agenity, it says so, and what to do.
+
+### Changed
+
+- The two flags for phones are for phones and projects now, and are called `--direct-listen` and `--direct-address`. The old names and their variables go on working.
+- Who came into a project over a hub stays in it, also after your Agenity has got an address. New invitations name the address.
+
+### Not yet
+
+- When the address of your Agenity changes, those who came straight have to be invited again.
+- Everybody in a project needs an account at its Git server, and that server has to be one that all of them can reach.
 
 ## [0.35.0] — 2026-12-30
 
