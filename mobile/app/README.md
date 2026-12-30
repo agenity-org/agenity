@@ -44,3 +44,6 @@ the job stops when the package carries another one.
 bash scripts/ios-build.sh               # out/Agenity.ipa, not signed
 bash scripts/ios-build.sh --simulator   # out/Agenity.app
 ```
+
+Each package gets a number of its own, the UTC time of its build, such as `20261230.1405`. So an iPhone takes
+the newer one of two packages of the same version.

@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Repaired
+
+- **An iPhone takes a newer package of the app over an older one of the same version.** Each package has a number of its own now, the time of its build. Until now two packages of one version had the same number, and the iPhone saw nothing new.
+
 ## [0.35.2] — 2026-12-30
 
 **What to do:** nothing for the program.

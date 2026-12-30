@@ -27,7 +27,7 @@ const config: ExpoConfig = {
   backgroundColor: LOOK.light,
   ios: {
     bundleIdentifier: 'org.agenity.app',
-    buildNumber: String(NUMBER),
+    buildNumber: process.env.IOS_BUILD_NUMBER || String(NUMBER), // ios-build.sh gives each package its own
     supportsTablet: true,
     infoPlist: {
       NSLocalNetworkUsageDescription: NETWORK,
