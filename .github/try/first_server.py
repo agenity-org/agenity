@@ -48,7 +48,7 @@ def said(c): return [t for t in texts(c) if not t.lstrip().startswith('<')]  # n
 
 def itself(told, tools):
     """Agenity itself: what stands behind the name of who speaks, and what the tool said"""
-    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and re.search(r'\[(the person|[^\]\n]+ of the project [^\]\n]+)\] ', '\n'.join(texts(m.get('content'))))), default=-1)
+    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and re.search(r'\[(the person(?:, [^\]\n]+)?|[^\]\n]+ of the project [^\]\n]+)\] ', '\n'.join(texts(m.get('content'))))), default=-1)
     if at < 0: return PLAIN
     asked = '\n'.join(texts(told[at]['content'])).rsplit('] ', 1)[-1]
     got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
