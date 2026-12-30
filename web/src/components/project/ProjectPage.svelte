@@ -21,9 +21,10 @@
   import { linesAt, momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { isPast, seen } from '../../lib/moment.svelte.js';
   import { want } from '../../lib/work.svelte.js';
-  import w from '../../words/state.js';
+  import { w as words } from '../../words/index.js';
 
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
+  const w = words.state;
 
   const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['room', 'Team room'], ['costs', 'Costs']];
   // What an agent left undone after Agenity told it so.
