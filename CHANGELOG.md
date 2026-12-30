@@ -10,6 +10,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.
 - **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.
 - **An agent on Claude Code waits for its tools before it hears your message.** When many programs started at once, as after a start of the computer, your first message could reach a lead before the tools with which it reads the message and answers you. When they took more than about ten seconds, no answer came. Now it waits up to 20 seconds for them, as Agenity itself does since 0.35.2.

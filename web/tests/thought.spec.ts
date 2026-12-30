@@ -83,7 +83,7 @@ async function speaks(more: object = {}) {
   while (!ear?.port.onmessage) await turns();
   return {
     said, calls, track,
-    leaves: (says?: boolean) => stop.leave(says),
+    leaves: (says?: boolean | string) => stop.leave(says),
     async fails() { calls.at(-1)!.fails(); for (let i = 0; i < 20; i++) await turns(); },
     async hears(...parts: Float32Array[]) {
       const all = joined(...parts);
@@ -195,6 +195,23 @@ test.describe("without a browser", () => {
     none.leaves(true);
     expect(none.calls, "nobody has said anything").toEqual([]);
     none.ends();
+  });
+
+  test("who turns the microphone off had finished, or was in the middle of it", async () => {
+    const how = async (...parts: Float32Array[]) => {
+      const heard: unknown[] = [], one = await speaks({ onSaid: (...all: unknown[]) => heard.push(all) });
+      await one.hears(silence(1), ...parts);
+      one.leaves("aside");
+      await turns();
+      await one.answers("Ask the lead.");
+      await one.answers("Ask the lead."); // the click is heard too, in a call of its own
+      one.ends();
+      return heard;
+    };
+    expect(await how(voice(2), silence(1))).toEqual([["Ask the lead.", true, ""]]);
+    expect(await how(voice(2), silence(0.6), voice(0.1)), "the click is no word").toEqual([["Ask the lead.", true, ""]]);
+    expect(await how(voice(2)), "in the middle of it").toEqual([["Ask the lead.", true, "aside"]]);
+    expect(await how(voice(1.75), silence(0.2)), "between two words").toEqual([["Ask the lead.", true, "aside"]]);
   });
 
   test("a minute without a word ends nothing while something is read", async () => {

@@ -465,6 +465,39 @@ test("who presses Stop in the middle of a sentence has said what came before", a
   await expect(line(page)).toHaveCount(0);
 });
 
+// The microphone of these tests hears 1.2 seconds of a voice, and then nothing.
+test("who presses Mute right after the last word has said it", async ({ page }) => {
+  const ear = await ourEar(page);
+  await opens(page, { hears: false, speaks: false });
+  await wave(page).click();
+  await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
+  await expect(state(page), "the thought could still go on").toHaveText(SAYS);
+  await page.getByTestId("talk-mute").click();
+  ear.answers();
+  await expect.poll(() => sent).toEqual(["Agenity: Sentence 1."]);
+  await expect(state(page)).toHaveText("Agenity thinks. Your microphone is off.");
+  await expect(page.getByTestId("talk-lost")).toHaveCount(0);
+});
+
+test("who presses Mute in the middle of a sentence reads it, and can send it", async ({ page }, info) => {
+  const ear = await ourEar(page), lost = page.getByTestId("talk-lost");
+  await opens(page, { hears: false, speaks: false });
+  await wave(page).click();
+  await expect(state(page)).toHaveText(SAYS);
+  await page.waitForTimeout(700);
+  expect(ear.asked).toBe(0);
+  await page.getByTestId("talk-mute").click();
+  ear.answers();
+  await expect(lost.getByRole("alert")).toHaveText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
+  await expect(lost.locator("q")).toHaveText("Sentence 1.");
+  await expect(state(page)).toHaveText("Your microphone is off.");
+  await page.screenshot({ path: info.outputPath("aside.png") });
+  expect(sent).toEqual([]);
+  await lost.getByRole("button", { name: "Send it", exact: true }).click();
+  await expect.poll(() => sent).toEqual(["Agenity: Sentence 1."]);
+  await expect(lost).toHaveCount(0);
+});
+
 test("a browser that listens still gives the last words after Stop, and the microphone is off at once", async ({ page }) => {
   await nobodySpeaks(page);
   await page.addInitScript(() => {
