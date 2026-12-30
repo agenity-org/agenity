@@ -157,6 +157,10 @@ and from the notes of git what was done, and at the Git server whether a ticket 
 missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
 is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 
+**One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
+to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
+subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
+
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles

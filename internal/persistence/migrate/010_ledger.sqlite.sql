@@ -1,4 +1,4 @@
--- 010_ledger.sqlite.sql — the log of what happened to the work of the projects (docs/adr/0028).
+-- 010_ledger.sqlite.sql — the log of what happened to the work of the projects (docs/adr/0032).
 --
 -- Rows are only added. What was wrong is put right by a new row. at is when something happened,
 -- and learned is when this Agenity came to know it. who and data are JSON.

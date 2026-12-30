@@ -266,7 +266,7 @@ type EventListOpts struct {
 
 // ─── 8b. LedgerRepository ─────────────────────────────────────────
 
-// LedgerRepository keeps the log of what happened to the work of the projects (docs/adr/0028).
+// LedgerRepository keeps the log of what happened to the work of the projects (docs/adr/0032).
 // internal/ledger owns the shape of what stands in it. Rows are only added.
 type LedgerRepository interface {
 	// Append adds all rows in one step, or none. One whose ID is there already changes nothing.

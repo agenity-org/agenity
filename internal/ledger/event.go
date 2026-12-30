@@ -1,5 +1,5 @@
 // Package ledger is the one log of what happened to the work of a project, with its times. Every
-// chart, price and date is counted from it, and from nothing else (docs/adr/0028).
+// chart, price and date is counted from it, and from nothing else (docs/adr/0032).
 //
 // Events are only added. A correction is a new event. No money, no account, no name of a person
 // and no text that somebody wrote stands in one: all of that stays where it is.
@@ -53,7 +53,7 @@ const (
 	TicketReopened Kind = "ticket.reopened" //
 
 	WorkStarted    Kind = "work.started"
-	WorkHandedOver Kind = "work.handed_over" // To, ToModel, Why
+	WorkHandedOver Kind = "work.handed_over" // To, ToModel, Why. A lead can have no ticket
 	WorkSubmitted  Kind = "work.submitted"   // Pull
 	WorkBuilt      Kind = "work.built"       // Pull. It is merged
 
@@ -79,7 +79,7 @@ const (
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true,
-	WorkStarted: true, WorkHandedOver: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true,
+	WorkStarted: true, WorkHandedOver: false, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofPassed: true, ProofFailed: true,
 	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,
 	TokensUsed: false, LimitReached: false, LimitReset: false,
@@ -116,11 +116,11 @@ type Data struct {
 }
 
 // Closed is How a proof passed that nobody has looked at: the ticket was closed. That counts as
-// long as the last step of the work has no proof of its own (docs/adr/0028).
+// long as the last step of the work has no proof of its own (docs/adr/0032).
 const Closed = "closed"
 
 // Asked is Why a size changes after the work has begun: what was asked for is another thing now.
-// That it was more work than somebody thought is no reason (docs/adr/0028).
+// That it was more work than somebody thought is no reason (docs/adr/0032).
 const Asked = "asked"
 
 // Why the work of an agent goes on with another one.

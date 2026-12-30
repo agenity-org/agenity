@@ -42,8 +42,8 @@ func stream(lines ...string) func(http.ResponseWriter) {
 }
 
 // gate starts a server with a source of models "house" that offers the interface, and gives a
-// function that starts an agent for a model of it.
-func gate(t *testing.T, via string) (*maker, *runtime.Runtime, string, func(name, model string, most float64) string) {
+// function that starts an agent for a model of it. programs are more entries of the register.
+func gate(t *testing.T, via string, programs ...string) (*maker, *runtime.Runtime, string, func(name, model string, most float64) string) {
 	t.Helper()
 	m := &maker{}
 	srv := httptest.NewServer(m)
@@ -58,6 +58,11 @@ func gate(t *testing.T, via string) (*maker, *runtime.Runtime, string, func(name
 			"command: {binary: /bin/sh, args: [-c, 'printf %s \"$CHEPHERD_TOKEN\" > part; mv part credential; exec cat > /dev/null']}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n, text := range programs {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("more-%d.yaml", n)), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

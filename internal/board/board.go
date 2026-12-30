@@ -59,6 +59,7 @@ type Issue struct {
 	Points  int        `json:"points,omitempty"`    // 0 when nobody has estimated it
 	Ended   *time.Time `json:"closed_at,omitempty"` // when it was closed
 	Dropped bool       `json:"dropped,omitempty"`   // closed, but not because it was done
+	Why     string     `json:"-"`                   // it was closed, as GitHub says it
 }
 
 // Comment is one at an issue.

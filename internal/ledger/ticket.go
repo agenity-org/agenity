@@ -39,7 +39,7 @@ func Colour(kind string) string {
 }
 
 // Ticket is what the log knows of one. What each event does to it stands in apply, and how it
-// counts in counts: nowhere else (docs/adr/0028).
+// counts in counts: nowhere else (docs/adr/0032).
 type Ticket struct {
 	Number int
 	Type   string // "" counts as a story
@@ -48,6 +48,8 @@ type Ticket struct {
 	Label  int    // the size that stands at the Git server; it can be one that does not count, see apply
 	Guess  int    // how big it counts until then
 
+	Come                   bool // the log knows that it was made; before that it counts nothing
+	Shut                   bool // it is closed at its Git server
 	Started, Built, Proven bool
 	Parked, Gone           bool // Gone: it was dropped or cut into others
 	Again                  bool // it was handed in or closed before
@@ -55,7 +57,7 @@ type Ticket struct {
 	Estimated              bool
 	Tokens                 *Tokens // nil when nobody knows, and never 0 for that
 
-	come, person bool // it was created, and by a person
+	person bool // who made it
 }
 
 // Tokens is what was used.
@@ -113,7 +115,7 @@ func (t *Ticket) apply(e *Event) {
 	t.Estimated = t.Estimated || d.Estimated
 	switch e.Kind {
 	case TicketCreated:
-		t.come, t.person, t.Cause = true, e.By.Person, d.Cause
+		t.Come, t.person, t.Cause = true, e.By.Person, d.Cause
 		if d.Type != "" {
 			t.Type = d.Type
 		}
@@ -135,9 +137,9 @@ func (t *Ticket) apply(e *Event) {
 	case TicketParked:
 		t.Parked = !d.Back
 	case TicketDropped, TicketSplit:
-		t.Gone, t.Proven, t.Built = true, false, false
+		t.Gone, t.Proven, t.Built, t.Shut = true, false, false, e.Kind == TicketDropped
 	case TicketReopened:
-		t.Gone, t.Proven, t.Built, t.Proof, t.Again = false, false, false, "", true
+		t.Gone, t.Proven, t.Built, t.Shut, t.Proof, t.Again = false, false, false, false, "", true
 	case WorkStarted: // what lay aside is taken up
 		t.Started, t.Parked = true, false
 	case WorkSubmitted:
@@ -146,6 +148,7 @@ func (t *Ticket) apply(e *Event) {
 		t.Started, t.Built, t.Again = true, true, true
 	case ProofPassed:
 		t.Started, t.Built, t.Proven, t.Gone, t.Again, t.Proof = true, true, true, false, true, d.How
+		t.Shut, t.Parked = t.Shut || d.How == Closed, false
 	case ProofFailed: // one that was proven comes back when it is opened again
 		t.Built, t.Again = t.Proven, true
 	case TokensUsed:
@@ -161,11 +164,13 @@ func Busy(events []Event) map[string]int {
 	all, busy := once(events), map[string]int{}
 	slices.SortFunc(all, before)
 	for _, e := range all {
+		switch {
+		case e.Ticket == 0:
+			continue
+		case e.Kind == WorkStarted && e.By.Agent != "":
+			busy[e.By.Agent] = e.Ticket
+		}
 		switch e.Kind {
-		case WorkStarted, TicketReopened:
-			if e.Kind == WorkStarted && e.By.Agent != "" {
-				busy[e.By.Agent] = e.Ticket
-			}
 		case WorkHandedOver:
 			if busy[e.By.Agent] == e.Ticket {
 				delete(busy, e.By.Agent)
