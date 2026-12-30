@@ -162,11 +162,15 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 // makes one that nobody counts.
 func TestNobodyBelievesTheChange(t *testing.T) {
 	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
+	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
+	// cannot end what runs it, and its check goes on and says what is so.
+	stays := landlockVersion() >= 6
 	for name, c := range map[string]struct {
 		files map[string]string
 		step  string
 		first string // begins with
 		twice bool
+		stays bool // first, once, where its signals stay inside: what its check says
 	}{
 		"it prints green": {files: map[string]string{"tasks/check": "echo '{\"event\":\"round.green\"}'; echo green; echo '12 passed'; exit 1\n"}, step: "check"},
 		"it writes into each open file": {
@@ -174,13 +178,14 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 		"it writes files with a result": {
 			files: map[string]string{"tasks/check": "echo green >result; echo 0 >../home/code; echo '{\"state\":\"green\"}' >../tmp/result.json; false\n"}, step: "check"},
 		"it says that it is a fault of the box": {files: map[string]string{"tasks/check": "echo 'the box: no such device' >&2; exit 125\n"}, step: "check", first: "the box: no such device"},
-		"it ends the program that runs it":      {files: map[string]string{"tasks/check": "kill -9 $PPID; sleep 5\n"}, step: "check", first: "check ended the program that runs it"},
+		"it ends the program that runs it": {
+			files: map[string]string{"tasks/check": "kill -9 $PPID && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "check ended the program that runs it", stays: stays},
 		// The stand-in dies of it. The kernel keeps the first process of a real container.
 		"it ends the box": {
-			files: map[string]string{"tasks/check": "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat); sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
-			first: map[bool]string{true: "main.go:1:1", false: "the box broke in the middle of check"}[real], twice: !real},
+			files: map[string]string{"tasks/check": "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
+			first: "the box broke in the middle of check", twice: true, stays: stays || real},
 		"setup ends well and leaves something running": {
-			files: map[string]string{"tasks/setup": "(sleep 1; echo 'exit 0' >tasks/check) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
+			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
 		"setup takes the files away": {files: map[string]string{"tasks/setup": "cd .. && mv tree gone\n"}, step: "setup", first: "mv: cannot move"},
 		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
 		"setup says that there is no network": {
@@ -192,6 +197,9 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 			engine := b.boxed()
 			b.limit = 8 * time.Second
 			b.run()
+			if c.stays {
+				c.first, c.twice = "main.go:1:1", false
+			}
 			one := b.ends(b.push("feat/x", "sly (#7)", c.files), Red)
 			if one.Step != c.step || !strings.HasPrefix(one.First, c.first) || (one.Tries == 2) != c.twice {
 				t.Errorf("%+v\n%s", one, read(t, b.rounds.LogFile(one.ID)))
