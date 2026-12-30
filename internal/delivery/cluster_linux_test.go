@@ -195,8 +195,8 @@ func TestAPodHasNoKeyAndNoWayOut(t *testing.T) {
 	c := b.inCluster()
 	b.run()
 	// The mounts name a token also where a step may not look into its folder.
-	look := "env | sort\nls -laR /var/run/secrets /run/secrets 2>&1\ncat /proc/mounts\nfirst=$(cut -d' ' -f4 /proc/$PPID/stat)\n" +
-		"for p in $PPID $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; done\n"
+	look := ours + "env | sort\nls -laR /var/run/secrets /run/secrets 2>&1\ncat /proc/mounts\nfirst=$(cut -d' ' -f4 /proc/$p/stat)\n" +
+		"for p in $p $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; done\n"
 	if _, real := c.(jobsOf); real {
 		// In a real cluster also: its API, its name server, the tools of Agenity, the internet. The same
 		// curl hears the way that a step has, so silence is not that of a program that is not there.

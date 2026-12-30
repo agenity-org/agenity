@@ -206,6 +206,10 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 	}
 }
 
+// ours is what a check writes to find the program of ours that runs it, as $p: mise and its shell are
+// between the two, and they are on the side of the change.
+const ours = "p=$PPID\nwhile case $(cat /proc/$p/comm) in mise | sh | bash) true ;; *) false ;; esac; do p=$(cut -d' ' -f4 /proc/$p/stat); done\n"
+
 // What the code of a change does to be believed. None of it makes a round green, and none of it
 // makes one that nobody counts.
 func TestNobodyBelievesTheChange(t *testing.T) {
@@ -231,10 +235,10 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 			files: map[string]string{"tasks/check": "echo green >result; echo 0 >../home/code; echo '{\"state\":\"green\"}' >../tmp/result.json; false\n"}, step: "check"},
 		"it says that it is a fault of the box": {files: map[string]string{"tasks/check": "echo 'the box: no such device' >&2; exit 125\n"}, step: "check", first: "the box: no such device"},
 		"it ends the program that runs it": {
-			files: map[string]string{"tasks/check": "kill -9 $PPID && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "check ended the program that runs it", stays: stays},
+			files: map[string]string{"tasks/check": ours + "kill -9 $p && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "check ended the program that runs it", stays: stays},
 		// The stand-in dies of it. The kernel keeps the first process of a real container.
 		"it ends the box": {
-			files: map[string]string{"tasks/check": "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
+			files: map[string]string{"tasks/check": ours + "kill -9 $(cut -d' ' -f4 /proc/$p/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
 			first: "the box broke in the middle of check", twice: true, stays: stays || real},
 		"setup ends well and leaves something running": {
 			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
@@ -269,7 +273,7 @@ func TestTheChangeReadsNothingOfOurPrograms(t *testing.T) {
 	b := newBench(t)
 	b.boxed()
 	b.run()
-	look := "first=$(cut -d' ' -f4 /proc/$PPID/stat)\nfor p in $PPID $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; ls /proc/$p/fd/ && echo READ fd; done\n" +
+	look := ours + "first=$(cut -d' ' -f4 /proc/$p/stat)\nfor p in $p $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; ls /proc/$p/fd/ && echo READ fd; done\n" +
 		"env | sort\n[ -r /proc/$first/stat ] || exit 1\n" + honest
 	one := b.ends(b.push("feat/x", "curious (#7)", map[string]string{"tasks/check": look}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
