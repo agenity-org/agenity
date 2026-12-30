@@ -50,7 +50,8 @@ answer, which could repeat what was said.
 the person said just before when they go on. The page sends those last words with the sound, in a header, and the daemon keeps none. They go in
 the field `prompt`, only to the service that listens and only to a model that hears by it, which is one with `whisper` or `transcribe` in
 its name. The server of llama.cpp puts that field in place of its own order to write down, so a program that Agenity runs gets none. A
-service that refuses the field (400 or 422) is asked again without it.
+service that refuses the field (400 or 422) is asked again without it. Whisper writes such names down for a noise too, so a text
+made of them is heard once more without them. When less than half as much comes back, or nothing, that counts.
 
 **8. A graphics card can be rented at ioGrid** (added on 28 December 2026). ioGrid sells voice in two ways: as a service, by the minute of
 sound, and as a computer with a card, by the minute that it is switched on. The second is an entry of the register too (`listens` and

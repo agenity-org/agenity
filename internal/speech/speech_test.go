@@ -190,9 +190,15 @@ func TestNamesThatNobodySaid(t *testing.T) {
 	}{
 		{" OpenOva, ioGrid, Agenity.", " [BLANK_AUDIO]", "", 2},
 		{" Ask the team to wait.", "(wind blowing)", "", 2},
+		{" OpenOva, Agenity.", "", "", 2},
+		{" Tester, Agenity, ioGrid, Tester.", "", "", 2},
+		{" Tester, OpenOva, iGrid, Tester, Agenity.", " Thank you.", "Thank you.", 2},
+		{" The team.", " Thetim.", "The team.", 2}, // a name of two words is no list
+		{" Tester, OpenOva, ioGrid, Agenity.", " you", "you", 2},
 		{" Agenity.", " A gent ity.", "Agenity.", 2},
+		{" OpenOva, ioGrid and Agenity.", " Open over, I owe Greet and a gent.", "OpenOva, ioGrid and Agenity.", 2},
 		{" Agenity, stop.", "", "Agenity, stop.", 1},
-		{" Ask ioGrid.", "", "Ask ioGrid.", 1},
+		{" Ask ioGrid.", " Ask I owe grid.", "Ask ioGrid.", 2},
 		{" [BLANK_AUDIO]", "Thank you.", "", 1},
 	} {
 		with, without, calls = c.with, c.without, 0
