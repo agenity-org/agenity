@@ -37,6 +37,12 @@ RUN apt-get update && apt-get install -y \
 COPY --from=chepherd-builder /chepherd /usr/local/bin/chepherd
 RUN ln -s chepherd /usr/local/bin/agenity
 
+# mise runs the commands of a project. Agenity itself fetches the version that it uses, and takes it
+# only with the right checksum (internal/delivery/mise.go).
+RUN HOME=/tmp/mise agenity mise --version \
+ && install -m 755 /tmp/mise/.cache/agenity/mise-*/mise /usr/local/bin/mise && rm -rf /tmp/mise
+ENV AGENITY_MISE=/usr/local/bin/mise
+
 # Node.js
 RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
     && apt-get install -y nodejs \
@@ -136,4 +142,7 @@ USER agent
 WORKDIR /home/agent
 # `agenity doctor` reads this. An image without it is from before 0.9.8.
 LABEL org.agenity.claude-code=$CLAUDE_VERSION
+# A round of checks can have a container of this image for itself (docs/adr/0039): its agenity knows
+# how, and mise is in it.
+LABEL org.agenity.box=1
 ENTRYPOINT ["/usr/local/bin/agent-entrypoint"]

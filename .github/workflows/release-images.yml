@@ -50,7 +50,7 @@ jobs:
       - name: Ask the programs in it, as an agent finds them
         run: |
           podman run --rm --network none "$IMAGE" sh -c \
-            'agenity version && agenity elsewhere --help && claude --version && opencode --version && git --version && curl --version && grep disableRemoteControl /etc/claude-code/managed-settings.json'
+            'agenity version && agenity elsewhere --help && mise --version && claude --version && opencode --version && git --version && curl --version && grep disableRemoteControl /etc/claude-code/managed-settings.json'
       - uses: redhat-actions/podman-login@v1
         with:
           registry: ghcr.io
