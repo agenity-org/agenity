@@ -79,6 +79,9 @@ type FarPlace struct {
 	// SignIns: it is the cluster of this installation, and has the folders of the Claude accounts
 	// as this installation has them. See signInThere.
 	SignIns bool
+	// Apart, with SignIns: it has folders of its own for them, which Agenity does not see. Somebody
+	// signs in once for each account, in the terminal of the first agent. See accountThere.
+	Apart bool
 }
 
 // elsewhere is what the daemon needs for them. mu of the Runtime guards runs and offers.
@@ -493,7 +496,11 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 // Agenity names the folder, and neither opens the file nor sends anything of it. Without such
 // folders, and with an account that no order can name, somebody signs in in the terminal.
 func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
-	if !place.SignIns || place.Stranger || !register.IsClaude(spec.AgentSlug) || !r.claudeApart() {
+	if !place.SignIns || place.Stranger || !register.IsClaude(spec.AgentSlug) {
+		return nil
+	} else if place.Apart {
+		return r.accountThere(spec)
+	} else if !r.claudeApart() {
 		return nil
 	}
 	if err := r.chooseAccount(spec); err != nil {
@@ -504,6 +511,27 @@ func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
 		return nil
 	}
 	return r.signInIsHere(spec.account)
+}
+
+// firstAccount is the account of agents in the cluster where Agenity itself has none.
+const firstAccount = "claude"
+
+// accountThere chooses the account of an agent whose place has folders of its own for them. It is
+// that of an agent here, but whether somebody is signed in to it here says nothing about there, so
+// nobody waits for that: the first agent of an account asks for a sign-in in its terminal.
+func (r *Runtime) accountThere(spec *SpawnSpec) error {
+	named := func(id string) bool { return id != "" && id != hostAccount && places.IsSignIn(id) }
+	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == firstAccount || r.hasAccount(want)) {
+		spec.account = want
+		return nil
+	}
+	if err := r.chooseAccount(spec); err != nil && !errors.Is(err, errNoClaudeAccount) {
+		return err
+	}
+	if !named(spec.account) { // nobody is signed in here, or to this computer only
+		spec.account = firstAccount
+	}
+	return nil
 }
 
 // farOfBefore is the run that an Agenity before this one has left, when it still goes on.
@@ -585,14 +613,26 @@ fail() { echo; echo "$1"; exit 1; }
 cd || exit 1
 curl -fsS --retry 3 "$home/start" | tar -xmf - || fail "The briefing of the agent did not arrive."
 mkdir -p .local/bin
+touch .local/came
 if [ "$AGENITY_PROGRAM" = claude ]; then
   ln -sf "$(command -v claude)" .local/bin/claude
   if ! claude auth status >/dev/null 2>&1; then
-    [ -z "$CLAUDE_SECURESTORAGE_CONFIG_DIR" ] || fail "The sign-in of the Claude account of this agent has ended. Sign in again in Agenity, under Accounts, and start this agent again."
+    [ -z "$CLAUDE_SECURESTORAGE_CONFIG_DIR" ] || [ -n "$AGENITY_SIGN_IN" ] || fail "The sign-in of the Claude account of this agent has ended. Sign in again in Agenity, under Accounts, and start this agent again."
     curl -fsS -X POST "$home/sign-in"
-    echo "Sign in to Claude for this agent. The sign-in stays on this computer and goes away with it."
+    others=
+    if [ -n "$AGENITY_SIGN_IN" ]; then
+      echo "Sign in to Claude here once, for all agents of this account in the cluster. The sign-in stays on a disk of the cluster that only they have."
+      # Several can wait at the same time. When somebody signs in in the terminal of another one, this one goes on too:
+      # it looks when that file was written, and not into it. This login gets the time to end by itself first.
+      (until [ "$CLAUDE_SECURESTORAGE_CONFIG_DIR/.credentials.json" -nt .local/came ]; do sleep 3; done; sleep 5; kill "$(cat .local/login)") 2>/dev/null &
+      others=$!
+    else
+      echo "Sign in to Claude for this agent. The sign-in stays on this computer and goes away with it."
+    fi
     echo
-    claude auth login || fail "Nobody signed in, so the agent does not start."
+    (echo $BASHPID > .local/login; exec claude auth login)
+    [ -z "$others" ] || kill "$others" 2>/dev/null
+    claude auth status >/dev/null 2>&1 || fail "Nobody signed in, so the agent does not start."
     curl -fsS -X DELETE "$home/sign-in"
   fi
 fi
@@ -603,7 +643,7 @@ if [ -n "$AGENITY_REPOSITORY" ]; then
 else
   mkdir -p "$work" && cd "$work" || exit 1
 fi
-unset AGENITY_PROGRAM AGENITY_REPOSITORY AGENITY_BRANCH AGENITY_HOME AGENITY_WORK
+unset AGENITY_SIGN_IN AGENITY_PROGRAM AGENITY_REPOSITORY AGENITY_BRANCH AGENITY_HOME AGENITY_WORK
 curl -fsS -X POST "$home/begins"
 exec "$@"
 `
@@ -634,6 +674,9 @@ func (r *Runtime) farCommand(agent agentcatalog.Agent, p register.Program, spec 
 	}
 	if run.SignIn != "" {
 		env = append(env, signInFolderEnv+"="+farClaude)
+		if run.place.Apart {
+			env = append(env, "AGENITY_SIGN_IN=there")
+		}
 	}
 	return argv, append(env, modelEnv(p, spec.runsOn)...)
 }
@@ -722,8 +765,8 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			if req.Method == http.MethodDelete {
 				return
 			}
-			r.farSays(run, "sign_in", farSignIn)
-			r.tell("agent_waits_for_sign_in", fmt.Sprintf("agent %q waits until somebody signs in to Claude in its terminal. No sign-in is copied to another computer.", r.farAgent(run)))
+			r.farSays(run, "sign_in", run.asksSignIn())
+			r.tell("agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), run.asksSignIn()))
 		case at == "/begins" && req.Method == http.MethodPost:
 			r.mu.Lock()
 			if !run.Begun {
@@ -781,7 +824,13 @@ func (r *Runtime) farSays(run *farRun, state, says string) {
 	r.broadcast()
 }
 
-const farSignIn = "Somebody has to sign in to Claude in its terminal."
+// asksSignIn says for people where somebody has to sign in, and for whom.
+func (run *farRun) asksSignIn() string {
+	if run.place.Apart && run.SignIn != "" {
+		return "Somebody has to sign in to Claude in its terminal, once for all agents of its account in the cluster."
+	}
+	return "Somebody has to sign in to Claude in its terminal."
+}
 
 var farWords = map[places.State]string{
 	places.Waiting:  "It waits for a free computer.",
@@ -814,7 +863,7 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 		case up && begun:
 			r.farSays(run, "runs", "")
 		case up && signIn:
-			r.farSays(run, "sign_in", farSignIn)
+			r.farSays(run, "sign_in", run.asksSignIn())
 		case up:
 			r.farSays(run, string(places.Starting), "It gets its briefing and its repository.")
 		case !up && came && time.Since(since) > pace.away:

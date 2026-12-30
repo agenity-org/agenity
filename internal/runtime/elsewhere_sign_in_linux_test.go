@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
 
 // sharesSignIns gives the places the folders of the accounts, as a volume does: the container
@@ -186,5 +188,148 @@ func TestNoSignInForAStranger(t *testing.T) {
 				t.Errorf("the order names %q, and the page %q", order.SignIn, info.ClaudeAccount)
 			}
 		})
+	}
+}
+
+// hasFoldersOfItsOwn gives the places a folder for each account that Agenity does not see, as the
+// claims of accounts are.
+func (a *afar) hasFoldersOfItsOwn(r *Runtime) (disks string) {
+	a.t.Helper()
+	a.sharesSignIns(r)
+	disks = filepath.Join(a.state, "disks-of-the-cluster")
+	a.there.sees = func(account string) {
+		_ = os.Remove(farClaude)
+		if err := errors.Join(os.MkdirAll(filepath.Join(disks, account), 0o700), os.Symlink(filepath.Join(disks, account), farClaude)); err != nil {
+			a.t.Error(err)
+		}
+	}
+	for id, p := range r.far.places {
+		p.Apart = true
+		r.far.places[id] = p
+	}
+	return disks
+}
+
+// The first agent of an account in the cluster asks for a sign-in in its terminal, whatever is
+// signed in here. The later ones find it, and an agent of another account does not.
+func TestOneSignInForAllAgentsOfAnAccountInTheCluster(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	disks := a.hasFoldersOfItsOwn(r)
+	start := func(name, account string) (*SessionInfo, *session.Session) {
+		t.Helper()
+		info, s, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", Where: "kubernetes", RepoURL: a.git, ClaudeTokenID: account})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info, s
+	}
+	stop := func(name string) {
+		t.Helper()
+		if err := errors.Join(r.Stop(name), os.RemoveAll(farHome)); err != nil { // the next one has an empty Pod
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(farHome, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const asks = "Sign in to Claude here once, for all agents of this account in the cluster."
+	const card = "Somebody has to sign in to Claude in its terminal, once for all agents of its account in the cluster."
+	info, s := start("ada", "work")
+	a.shows(s, asks)
+	a.shows(s, "Paste code")
+	until(t, "the card says who has to do what", func() bool {
+		now := infoOf(r, "ada")
+		return now != nil && now.Far != nil && now.Far.State == "sign_in" && now.Far.Says == card
+	})
+	if info.ClaudeAccount != "work" || a.there.orders[0].SignIn != "work" {
+		t.Errorf("the page has the account %q, the order %q", info.ClaudeAccount, a.there.orders[0].SignIn)
+	}
+	if _, err := s.Write([]byte("max\r")); err != nil {
+		t.Fatal(err)
+	}
+	a.shows(s, "I am ada")
+	if !isThere(filepath.Join(disks, "work", signInFileName)) {
+		t.Error("the sign-in is not in the folder of the account in the cluster")
+	}
+	if env := a.in(r.farOf(info.ID), `cat "$HOME/env-of-the-agent"`); !strings.Contains(env, signInFolderEnv+"="+farClaude+"\n") || strings.Contains(env, "AGENITY_SIGN_IN") {
+		t.Errorf("the agent begins with %s", env)
+	}
+	stop("ada")
+
+	_, s = start("bob", "work")
+	a.shows(s, "I am bob")
+	if text := string(s.RingSnapshot()); strings.Contains(text, "Sign in to Claude") || strings.Contains(text, "Paste code") {
+		t.Errorf("somebody has to sign in once more: %s", text)
+	}
+	stop("bob")
+
+	// Another account. While it waits, somebody signs in in the terminal of another agent of it.
+	_, s = start("eve", "newest")
+	a.shows(s, "Paste code")
+	write(t, filepath.Join(disks, "newest", signInFileName), "max")
+	a.shows(s, "I am eve")
+	stop("eve")
+
+	// Whoever signs in with a wrong code has an agent that did not start, and nothing is kept.
+	signIn := filepath.Join(disks, "newest", signInFileName)
+	if err := os.Remove(signIn); err != nil {
+		t.Fatal(err)
+	}
+	_, s = start("joe", "newest")
+	a.shows(s, "Paste code")
+	if _, err := s.Write([]byte("wrong\r")); err != nil {
+		t.Fatal(err)
+	}
+	a.shows(s, "Nobody signed in, so the agent does not start.")
+	<-s.Done()
+	if isThere(signIn) {
+		t.Error("a sign-in that nobody finished is there")
+	}
+}
+
+// Which account it is does not depend on a sign-in here. Where there is none at all, all agents in
+// the cluster share one, and they stay on it.
+func TestTheAccountOfAnAgentInTheCluster(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	a.hasFoldersOfItsOwn(r)
+	place := r.far.places["kubernetes"]
+	on := func(spec SpawnSpec) string {
+		t.Helper()
+		spec.AgentSlug = "claude-code"
+		if err := r.signInThere(&spec, place); err != nil {
+			t.Fatal(err)
+		}
+		return spec.account
+	}
+	if got := on(SpawnSpec{ClaudeTokenID: "work"}); got != "work" {
+		t.Errorf("the one that a person chose: %q", got)
+	}
+	if got := on(SpawnSpec{}); got != "work" && got != "newest" {
+		t.Errorf("nobody chose one: %q", got)
+	}
+	signedOut(t, a.state, "work")
+	signedOut(t, a.state, "newest")
+	r.claude.said = nil
+	if got := on(SpawnSpec{ClaudeAccount: "work"}); got != "work" {
+		t.Errorf("one whose sign-in here has ended: %q", got)
+	}
+	if got := on(SpawnSpec{}); got != firstAccount {
+		t.Errorf("nobody is signed in here: %q", got)
+	}
+	for _, was := range []string{firstAccount, hostAccount, "gone"} {
+		if got := on(SpawnSpec{ClaudeAccount: was}); got != firstAccount {
+			t.Errorf("after %q it is on %q", was, got)
+		}
+	}
+	spec := SpawnSpec{AgentSlug: "opencode"}
+	if err := r.signInThere(&spec, place); err != nil || spec.account != "" {
+		t.Errorf("OpenCode: %q, %v", spec.account, err)
+	}
+	place.Stranger = true
+	spec = SpawnSpec{AgentSlug: "claude-code", ClaudeTokenID: "work"}
+	if err := r.signInThere(&spec, place); err != nil || spec.account != "" {
+		t.Errorf("the computer of a stranger: %q, %v", spec.account, err)
 	}
 }

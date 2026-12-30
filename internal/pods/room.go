@@ -97,6 +97,7 @@ func full(message string) *places.Refusal {
 		}
 		return names, of
 	}
+	again := "" // a disk stays when its agents end
 	names, needs := amounts(m[2])
 	_, used := amounts(m[3])
 	_, most := amounts(m[4])
@@ -107,6 +108,8 @@ func full(message string) *places.Refusal {
 		switch resource := name[strings.LastIndexAny(name, "./")+1:]; {
 		case resource == "pods":
 			is = "Pods"
+		case resource == "persistentvolumeclaims":
+			is = "disks"
 		case resource == "cpu":
 			is, words = "processors", processors
 		case resource == "memory":
@@ -114,11 +117,14 @@ func full(message string) *places.Refusal {
 		case strings.HasSuffix(resource, "storage"):
 			is = "disk space"
 		}
+		if is != "disks" && name != "requests.storage" && !strings.HasSuffix(name, "/requests.storage") {
+			again = " There is room again when an agent ends."
+		}
 		what = append(what, fmt.Sprintf("%s (%s): %s of %s are taken, and this needs %s", is, name, words(used[name]), words(most[name]), words(needs[name])))
 	}
 	slices.Sort(what)
-	return &places.Refusal{Code: places.NoRoom, Later: true, Message: fmt.Sprintf("The share of the cluster that this installation has is full. %s. There is room again when an agent ends. Whoever runs the cluster can raise the quota %q.",
-		strings.Join(what, "; "), m[1])}
+	return &places.Refusal{Code: places.NoRoom, Later: true, Message: fmt.Sprintf("The share of the cluster that this installation has is full. %s.%s Whoever runs the cluster can raise the quota %q.",
+		strings.Join(what, "; "), again, m[1])}
 }
 
 // noNode says why no computer of the cluster takes a Pod now. It waits there until one does.
@@ -129,7 +135,16 @@ func noNode(message string) string {
 			lacks = append(lacks, l[1])
 		}
 	}
+	of := "enough " + strings.Join(lacks, " and ") + " free"
 	if len(lacks) == 0 {
+		of = "room for it"
+	}
+	switch {
+	case strings.Contains(message, "didn't match pod affinity rules"): // see form
+		return fmt.Sprintf("All agents of one Claude account share one computer of the cluster, and that one does not have %s now. It begins as soon as another one of them ends. One on OpenCode or on another account can run on another computer.", of)
+	case strings.Contains(message, "had volume node affinity conflict"):
+		return fmt.Sprintf("The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has %s now. It begins as soon as one has. Whoever runs the cluster can add one there.", of)
+	case len(lacks) == 0:
 		return message
 	}
 	return fmt.Sprintf("No computer of the cluster has enough %s free now. It begins as soon as one has. Whoever runs the cluster can add one.", strings.Join(lacks, " and "))
