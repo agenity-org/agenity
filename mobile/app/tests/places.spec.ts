@@ -504,7 +504,7 @@ test('an answer belongs to what was read: it is asked again when more was read, 
 });
 
 test('what an agent has shown opens in its parts, and leads to the message in which it did', async ({ app, agenity, page }) => {
-  const known = agenity.state.memory = memoryOf(), [id, is] = Object.entries(known.open).find(([at, o]) => o.passages && o.part && at.startsWith('file:'))!;
+  const known = agenity.state.memory = memoryOf(), [id, is] = Object.entries(known.open).find(([at, o]) => o.passages && o.part && o.shown && at.startsWith('file:'))!;
   const said = agenity.state.said.ada[0].id;
   agenity.state.said.ada.push(...Array.from({ length: 60 }, (_, i) => ({ id: `later${i}`, body: `Word ${i} after it.`, at: new Date(Date.now() - (60 - i) * 1000).toISOString() })));
   known.open[id] = { ...is, chat: 'ada', shown: { ...is.shown, message: `message:${said}` } };
