@@ -5,6 +5,7 @@
 -->
 <script>
   import Board from '../board/Board.svelte';
+  import OneMoment from '../state/OneMoment.svelte';
   import { nameOf } from '../../lib/board.svelte.js';
   import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
@@ -178,7 +179,7 @@
   let eventFeed = $derived.by(() => {
     const f = (evQuery || '').trim().toLowerCase();
     return (events || [])
-      .filter((e) => !f || [e.kind, e.actor, e.body].filter(Boolean).join(' ').toLowerCase().includes(f))
+      .filter((e) => !f || [e.kind, e.actor, e.by, e.body].filter(Boolean).join(' ').toLowerCase().includes(f))
       .slice(-300)
       .reverse();
   });
@@ -311,7 +312,7 @@
       {#if hasRepo(kanbanAgent)}
         {@const repo = kanbanAgent.repo_url || kanbanAgent.github_url}
         {@const of = { project: kanbanAgent.team || 'default', agent: (kanbanAgent.team || 'default') === 'default' ? kanbanAgent.name : '' }}
-        <div class="widget-host"><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></div>
+        <div class="widget-host"><OneMoment><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></OneMoment></div>
       {:else}
         <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
       {/if}
@@ -326,7 +327,7 @@
             <div class="ev-row">
               <span class="ev-time">{fmtTime(e.at)}</span>
               <span class="ev-kind">{e.kind || 'event'}</span>
-              <span class="ev-actor">{e.actor || ''}</span>
+              <span class="ev-actor">{(e.actor === 'operator' && e.by) || e.actor || ''}</span>
               <span class="ev-body">{e.body || ''}</span>
             </div>
           {/each}

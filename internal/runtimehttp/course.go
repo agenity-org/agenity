@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -39,15 +40,16 @@ func (s *Server) repoOf(team string) (repo string, names []string) {
 func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
 	repo, names := s.repoOf(team)
 	answer := struct {
-		Repo   string       `json:"repo,omitempty"`
-		Server string       `json:"server,omitempty"` // as a person calls it
-		Error  string       `json:"error,omitempty"`  // why it does not show the tickets now
-		AsOf   *time.Time   `json:"as_of,omitempty"`  // and when it did the last time
-		Cards  []card       `json:"cards"`
-		When   *ledger.When `json:"when,omitempty"` // when it is done, as far as that can be said
-		Alone  []alone      `json:"alone"`          // in work, and nobody works on them
+		Repo   string            `json:"repo,omitempty"`
+		Server string            `json:"server,omitempty"` // as a person calls it
+		Error  string            `json:"error,omitempty"`  // why it does not show the tickets now
+		AsOf   *time.Time        `json:"as_of,omitempty"`  // and when it did the last time
+		Cards  []card            `json:"cards"`
+		When   *ledger.When      `json:"when,omitempty"` // when it is done, as far as that can be said
+		Alone  []alone           `json:"alone"`          // in work, and nobody works on them
+		Models map[string]string `json:"models"`         // what a person reads for each model in State.Cost
 		*ledger.State
-	}{Repo: repo, Cards: []card{}, Alone: []alone{}}
+	}{Repo: repo, Cards: []card{}, Alone: []alone{}, Models: map[string]string{}}
 	if repo != "" {
 		now := time.Now().In(zone(r))
 		is, err := s.Scribe.Known(r.Context(), repo, false, now)
@@ -59,15 +61,35 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 			answer.Server = b.Server
 		}
 		end := s.Scribe.End(repo, is, now)
-		answer.When, answer.Alone = &end, s.leftAlone(runtime.RepoAddress(repo), names, is.State, now)
+		answer.When, answer.Alone = &end, s.leftAlone(r.Context(), runtime.RepoAddress(repo), names, is.State, now)
 		if answer.Error, answer.State = is.Said, &is.State; is.Said != "" && !is.AsOf.IsZero() {
 			answer.AsOf = &is.AsOf
 		}
 		for _, i := range is.Issues {
 			answer.Cards = append(answer.Cards, card{i.Number, i.Title, i.URL})
 		}
+		for name := range is.Cost.Until(now) {
+			if model, by := strings.CutPrefix(name, ledger.ByModel); by && model != "" {
+				answer.Models[model] = runtime.ShownModel(model)
+			}
+		}
 	}
 	writePacked(w, r, answer)
+}
+
+// teamWaited answers GET /api/v1/teams/{name}/waited: how many questions wait for whoever asks, and for each of
+// the last days how many came for them and how long they waited, as Home counts them. What the others were asked is not in it. ?at= is a moment that is over. It is not
+// in the course, because it changes with every minute while a question waits.
+func (s *Server) teamWaited(w http.ResponseWriter, r *http.Request, team string) {
+	at, past, ok := s.momentOf(w, r)
+	if !ok {
+		return
+	}
+	open := s.waiting(r.Context(), foryou.Question, &team)
+	if past {
+		open = s.waitedThen(r.Context(), foryou.Question, &team, at)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"open": len(open), "days": s.wasNeeded(r.Context(), &team, at)})
 }
 
 // writePacked answers with JSON that can be long: packed where the asker can read that, and with

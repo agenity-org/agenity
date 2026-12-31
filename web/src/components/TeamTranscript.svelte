@@ -211,7 +211,7 @@
     return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
   // Consecutive same-author messages within 3 min group under one chip.
-  const faceOf = (name) => (name === 'operator' ? { name: 'You' } : chatOf(name) || { name });
+  const faceOf = (name, by) => (name === 'operator' ? { name: by || 'You' } : chatOf(name) || { name }); // by: another person
 
   function isGrouped(msgs, i) {
     // #709.9 (review fix) — compute the row's POSITION within its
@@ -228,7 +228,7 @@
   function isGroupedShallow(msgs, i) {
     if (i === 0) return false;
     const prev = msgs[i - 1], cur = msgs[i];
-    return prev && prev.author === cur.author &&
+    return prev && prev.author === cur.author && prev.by === cur.by &&
       (new Date(cur.created_at) - new Date(prev.created_at)) < 180000;
   }
   // Body rendering: @-mention highlight + #-ticket auto-link.
@@ -558,15 +558,15 @@
         <!-- #695 — one-line compact rows: [identity chip | inline content | HH:MM].
              Consecutive same-author messages (3-min window) suppress the chip;
              recipient appears inline (▸ name) ONLY when not a broadcast. -->
-        {#if m.kind === 'alert:shift'}
+        {#if ['alert:shift', 'theirs'].includes(m.kind)}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
         <article class="msg compact {kindClass(m)}" class:grouped={isGrouped(msgs, mi)} data-testid="transcript-row" data-kind={m.kind || 'message'}>
-          {#if !isGrouped(msgs, mi)}<span class="face-col"><Face chat={faceOf(m.author)} size={34} /></span>{/if}
+          {#if !isGrouped(msgs, mi)}<span class="face-col"><Face chat={faceOf(m.author, m.by)} size={34} /></span>{/if}
           <span class="chip-col">
             <!-- #709.9 — chip always rendered; grouped rows reveal it on
                  hover so orphaned runs keep their author reachable. -->
-            <span class="chip from" class:ghost={isGrouped(msgs, mi)} title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}>{m.author === 'operator' ? 'You' : m.author}</span>
+            <span class="chip from" class:ghost={isGrouped(msgs, mi)} title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}>{m.author === 'operator' ? m.by || 'You' : m.author}</span>
           </span>
           <span class="content-col">
             <!-- #695 row was "<author> > <team> ▸ <recipient> <body>" — the

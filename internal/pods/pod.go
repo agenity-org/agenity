@@ -93,6 +93,10 @@ const (
 	// overDisk is how much more a job can write than it may, in MB. Its own first process ends the step
 	// that does it, and says so. The cluster, which ends all of the Pod, is the second one.
 	overDisk = 1 << 10
+
+	// silent is for how many seconds the cluster lets a Pod wait for a computer that does not answer.
+	// By itself it lets it wait for 300, and a person waits for the agent as long.
+	silent = 60
 )
 
 func kindOf(o places.Order) string {
@@ -220,6 +224,12 @@ func (s *Settings) form(o places.Order) (object, error) {
 			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": with}},
 		}}}
 	}
+	if o.SignIn == "" { // else no other computer can take it, and it goes on when that one is back
+		away := func(taint string) object {
+			return object{"key": "node.kubernetes.io/" + taint, "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": silent}
+		}
+		spec["tolerations"] = []object{away("unreachable"), away("not-ready")}
+	}
 	if o.SignIn != "" {
 		// Else the cluster opens every file of the volume for the group again at each start, also the
 		// sign-in, while the other Pods work with it.
@@ -305,12 +315,10 @@ func (p *pod) status() places.Status {
 	scheduled := false
 	for _, c := range p.Status.Conditions {
 		moved = moved || c.Type == "DisruptionTarget" && c.Status == "True"
-		if c.Type == "PodScheduled" {
-			scheduled = c.Status == "True"
-			if !scheduled {
-				s.Reason = noNode(c.Message)
-			}
-		}
+		scheduled = scheduled || c.Type == "PodScheduled" && c.Status == "True"
+	}
+	if message := p.unplaced(); message != "" {
+		s.Reason = noNode(message, false)
 	}
 	// The cluster ends a Pod that has written more than it may, and one whose computer has no room any
 	// more. Only its words tell the two apart.
@@ -356,6 +364,16 @@ func (p *pod) status() places.Status {
 		}
 	}
 	return s
+}
+
+// unplaced is why the scheduler finds no computer for it, in its own words, "" when it does not say so.
+func (p *pod) unplaced() string {
+	for _, c := range p.Status.Conditions {
+		if c.Type == "PodScheduled" && c.Status != "True" {
+			return c.Message
+		}
+	}
+	return ""
 }
 
 // memory is the most that its container gets, for people.

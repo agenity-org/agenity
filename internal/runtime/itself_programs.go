@@ -143,10 +143,10 @@ func (r *Runtime) isHeld(spec SpawnSpec, home string) error {
 }
 
 // itselfFlags are the arguments of its program. mayAll and mayAllOfCodex are taken out.
-func (r *Runtime) itselfFlags(program string) []string {
+func (r *Runtime) itselfFlags(program, person string) []string {
 	switch register.Adapter(program) {
 	case register.ClaudeCode:
-		return r.itselfArgs()
+		return r.itselfArgs(person)
 	case register.Codex:
 		return []string{"--strict-config"} // a switch that it does not know would hold nothing
 	}

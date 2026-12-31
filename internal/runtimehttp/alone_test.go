@@ -78,8 +78,11 @@ func TestWhatIsLeftAlone(t *testing.T) {
 	has := func(w *ledger.Way) string { return w.Steps[len(w.Steps)-1].Who }
 	says := func(does map[string]string, helpers []string, asks ...foryou.Item) string {
 		var said []string
-		for _, a := range leftAlone(is, []string{"ada", "ben", "dan"}, has, func(who string) alone { return alone{Why: does[who]} }, func(string) []string { return helpers }, asks) {
+		for _, a := range leftAlone(is, []string{"ada", "ben", "dan"}, has, func(who string) alone { return alone{Why: does[who]} }, func(string) []string { return helpers }, asks, func(q foryou.Item) string { return q.Person }) {
 			line := fmt.Sprint(a.Ticket, " ", a.Who, " ", a.Why)
+			if a.For != "" {
+				line += " for " + a.For
+			}
 			if a.Needs {
 				line += "!"
 			}
@@ -88,6 +91,7 @@ func TestWhatIsLeftAlone(t *testing.T) {
 		return strings.Join(said, ", ")
 	}
 	question := foryou.Item{Ticket: 1, From: "dan", At: at}
+	hers := foryou.Item{Ticket: 1, From: "dan", At: at, Person: "Grace"}
 	for name, c := range map[string]struct{ got, want string }{
 		"all work":                              {says(map[string]string{"cem": isGone}, nil), "3 cem gone, 4  nobody"},
 		"one is still":                          {says(map[string]string{"ada": isQuiet, "cem": isGone}, nil), "1 ada quiet, 3 cem gone, 4  nobody"},
@@ -97,6 +101,9 @@ func TestWhatIsLeftAlone(t *testing.T) {
 		"all wait for their subscription":       {says(map[string]string{"ada": isResting, "ben": startsAgain, "dan": isResting, "cem": isResting}, nil), "1 ada rests, 2 ben again, 3 cem rests, 4  nobody!"},
 		"one needs a sign-in":                   {says(map[string]string{"ben": isHalted, "cem": isGone}, nil), "2 ben halted!, 3 cem gone, 4  nobody"},
 		"it waits for an answer":                {says(map[string]string{"ada": isQuiet, "cem": isGone}, nil, question), "1 dan waits!, 3 cem gone, 4  nobody"},
+		"it waits for somebody else":            {says(map[string]string{"ada": isQuiet, "cem": isGone}, nil, hers), "1 dan waits for Grace, 3 cem gone, 4  nobody"},
+		"all wait for somebody else":            {says(map[string]string{"ada": isQuiet, "ben": isResting, "dan": isQuiet, "cem": isResting}, nil, hers), "1 dan waits for Grace, 2 ben rests, 3 cem rests, 4  nobody!"},
+		"both were asked":                       {says(map[string]string{"ada": isQuiet, "cem": isGone}, nil, question, hers), "1 dan waits!, 3 cem gone, 4  nobody"},
 		"it asked and goes on with other parts": {says(map[string]string{"cem": isGone}, nil, question), "3 cem gone, 4  nobody"},
 	} {
 		if c.got != c.want {
@@ -141,18 +148,45 @@ func TestTheCourseSaysWhatIsLeftAlone(t *testing.T) {
 	if asks(); tag != before {
 		t.Error("nothing has changed, and the answer is another one")
 	}
-	if err := h.rt.StopAndKeep("", "bob"); err != nil {
+	if err := h.rt.StopAndKeep(runtime.Doer{}, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	delete(busy, "bob")
 	if got := asks(); got != "2 bob stopped false, 3 eve gone false, " {
 		t.Errorf("bob is stopped: %s", got)
 	}
-	if err := h.rt.StopAndKeep("", "ann"); err != nil {
+	if err := h.rt.StopAndKeep(runtime.Doer{}, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	delete(busy, "ann")
 	if got := asks(); got != "2 bob stopped true, 3 eve gone true, " {
 		t.Errorf("both are stopped: %s", got)
 	}
+}
+
+// A question belongs to one person: the ticket waits for them, and the others read for whom, and nothing of what was asked.
+func TestATicketWaitsForOnePerson(t *testing.T) {
+	h := theTwo(t, "link")
+	h.can.Store(true)
+	git, log := h.sells()
+	h.person.steps = func() map[string]bool { return nil }
+	asks := func(token string) (said string) {
+		t.Helper()
+		var got struct{ Alone []alone }
+		answer(t, h.person, token, "GET", "/api/v1/teams/shop/course", "", 200, &got)
+		for _, a := range got.Alone {
+			said += fmt.Sprintf("%d %s %s %q %v %v, ", a.Ticket, a.Who, a.Why, a.For, a.Since != nil, a.Needs)
+		}
+		return said
+	}
+	asks(h.ada()) // the log learns what was
+	h.works("to begin", h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: 2}))
+	h.works("the log", log.Append(t.Context(), ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: 2, Kind: ledger.WorkStarted, By: ledger.By{Agent: "bob"}, At: time.Now(), From: ledger.Own}))
+	h.works("to stop", h.rt.StopAndKeep(runtime.Doer{}, "bob"))
+	eventually(t, "bob is stopped", func() bool { return asks(h.ada()) == `2 bob stopped "" false false, ` })
+	h.rt.AsksPerson("ann", foryou.Item{Text: "Which moonbeam?", Ticket: 2, Repo: git.Repo()})
+	if a, g := asks(h.ada()), asks(h.grace()); a != `2 ann waits "" true true, ` || g != `2 ann waits "Ada" true false, ` {
+		t.Errorf("Ada reads %s\nGrace reads %s", a, g)
+	}
+	h.nobodyElse("Grace", h.grace(), "moonbeam")
 }

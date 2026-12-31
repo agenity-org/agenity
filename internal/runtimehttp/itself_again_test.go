@@ -21,7 +21,7 @@ func (h *aboveAll) next() {
 	h.above = above{h.person}
 	ctx, stop := context.WithCancel(h.t.Context())
 	hooks := h.person.itsHooks(ctx)
-	hooks.Runs = func() (string, string, bool) { return "sovereign-shell", "", true }
+	hooks.Runs = func(string) (string, string, bool) { return "sovereign-shell", "", true }
 	rt, ended := h.rt, make(chan struct{})
 	go func() { defer close(ended); rt.KeepItself(ctx, hooks) }()
 	h.t.Cleanup(func() { stop(); <-ended; _ = rt.Stop(runtime.Itself) })
@@ -60,13 +60,13 @@ func TestAQuestionToAgenityOutlivesARestart(t *testing.T) {
 		if open := h.person.cutOff(t.Context(), time.Now().Add(2*time.Hour)); len(open) > 0 {
 			t.Errorf("hours later it hears %+v", open)
 		}
-		eventually(t, "Agenity answers", h.rt.ItselfWorks)
+		eventually(t, "Agenity answers", func() bool { return h.rt.ItselfWorks("") })
 		_, err := h.above.PassOn(t.Context(), "ann", "Sell gloves.", nil, false)
 		h.works("the word of the person", err)
 		h.next()
 		const left = "Agenity (failure): I was started again before I could answer you. Before that I had given something to ann. Please say once more what is still open."
 		eventually(t, "the person reads what was done", func() bool { return h.rt.HasItself() && slices.Contains(h.chat(runtime.Itself), left) })
-		if open := h.person.cutOff(t.Context(), time.Now()); len(open) > 0 || h.rt.ItselfWorks() {
+		if open := h.person.cutOff(t.Context(), time.Now()); len(open) > 0 || h.rt.ItselfWorks("") {
 			t.Errorf("busy %v: it hears once more what was passed on: %+v %q", busy, open, h.typed())
 		}
 		if waits, _ := h.person.points.waiting(h.rt.StateDir()); len(waits) > 0 != busy {
@@ -143,16 +143,19 @@ func TestAProjectThatWasBegunHalfGoesOnInItsRepository(t *testing.T) {
 	begins("Gloves", "hats", "gloves")
 
 	dir, nobody := h.rt.StateDir(), func(string) bool { return false }
-	half, ok := h.person.begun.find(dir, h.rt.DefaultGitAccount(false), "gloves", nobody)
+	half, ok := h.person.begun.find(dir, h.rt.DefaultGitAccount(false), "gloves", "", nobody)
 	if !ok || half.FullName != "ada/gloves" {
 		t.Fatalf("it knows %+v, %v", half, ok)
 	}
-	if _, ok := h.person.begun.find(dir, half.Account, "gloves", func(name string) bool { return name == "gloves" }); ok {
+	if _, ok := h.person.begun.find(dir, half.Account, "gloves", "", func(name string) bool { return name == "gloves" }); ok {
 		t.Error("a project that has its lead is begun half")
+	}
+	if _, ok := h.person.begun.find(dir, half.Account, "gloves", "p-2", nobody); ok {
+		t.Error("somebody else who wants a project of this name gets the repository of the first person")
 	}
 	half.At = half.At.Add(-2 * time.Hour)
 	h.person.begun.keep(dir, half)
-	if _, ok := h.person.begun.find(dir, half.Account, "gloves", nobody); ok {
+	if _, ok := h.person.begun.find(dir, half.Account, "gloves", "", nobody); ok {
 		t.Error("what was begun hours ago still counts")
 	}
 }

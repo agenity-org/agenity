@@ -47,6 +47,10 @@ func TestTheFormOfAJob(t *testing.T) {
  "restartPolicy": "Never",
  "securityContext": {"fsGroup": 1000, "runAsGroup": 1000, "runAsNonRoot": true, "runAsUser": 1000, "seccompProfile": {"type": "RuntimeDefault"}},
  "terminationGracePeriodSeconds": 1,
+ "tolerations": [
+  {"effect": "NoExecute", "key": "node.kubernetes.io/unreachable", "operator": "Exists", "tolerationSeconds": 60},
+  {"effect": "NoExecute", "key": "node.kubernetes.io/not-ready", "operator": "Exists", "tolerationSeconds": 60}
+ ],
  "volumes": [{"emptyDir": {"sizeLimit": "11264Mi"}, "name": "home"}, {"emptyDir": {"medium": "Memory", "sizeLimit": "512Mi"}, "name": "tmp"}]
 }`
 	var a, z any

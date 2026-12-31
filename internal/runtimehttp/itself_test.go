@@ -34,7 +34,7 @@ func newAboveAll(t *testing.T, first ...func(*Server)) *aboveAll {
 	}
 	h.person.steps = func() map[string]bool { return nil } // a shell that has just echoed is at no work
 	hooks := h.person.itsHooks(t.Context())
-	hooks.Runs = func() (string, string, bool) { return "sovereign-shell", "", h.can.Load() }
+	hooks.Runs = func(string) (string, string, bool) { return "sovereign-shell", "", h.can.Load() }
 	finished := true
 	if err := h.rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestAgenityItselfStandsBetweenThePersonAndTheLeads(t *testing.T) {
 		t.Errorf("another agent with its name: %d %s", rec.Code, rec.Body)
 	}
 	// What was said is in the briefing of the next start.
-	if text := h.person.itsHooks(t.Context()).Briefing(); !strings.Contains(text, "- the person, just now: good night\n- you, just now: Good night.\n") {
+	if text := h.person.itsHooks(t.Context()).Briefing(""); !strings.Contains(text, "- the person, just now: good night\n- you, just now: Good night.\n") {
 		t.Errorf("the briefing ends with %q", text[len(text)-200:])
 	}
 }
@@ -228,7 +228,7 @@ func TestAgenityItselfKnowsTheTime(t *testing.T) {
 		}
 	}
 	// What it knows of before says how long ago that was, and a conversation can go on for days.
-	briefing := h.person.itsHooks(t.Context()).Briefing()
+	briefing := h.person.itsHooks(t.Context()).Briefing("")
 	if _, from, _ := strings.Cut(briefing, "The last messages between the person and you"); !strings.Contains(strings.SplitN(from, "\n", 2)[0], theirs) {
 		t.Errorf("the briefing does not say when it was written: %q", from)
 	}
@@ -252,7 +252,7 @@ func (h *aboveAll) projectsWith(text string) string {
 	if !strings.Contains(h.typed(), ", PROJECTS in the last line] "+text) {
 		return ""
 	}
-	line := h.person.itsHooks(h.t.Context()).Projects()
+	line := h.person.itsHooks(h.t.Context()).Projects("")
 	eventually(h.t, "Agenity gets the projects with "+text, func() bool {
 		return strings.Contains(h.typed(), "\nPROJECTS "+strings.ReplaceAll(line, " @/", " @ /")+"\n")
 	})
@@ -392,7 +392,7 @@ func TestTheTicketsGoAlongWithThePerson(t *testing.T) {
 	wait := make(chan struct{})
 	holds.Store(&wait)
 	began := time.Now()
-	line := h.person.projectsInShort(t.Context())
+	line := h.person.projectsInShort(t.Context(), "")
 	if took := time.Since(began); took > 2*waitsForTickets || !strings.Contains(line, `"tickets_not_read":true`) || strings.Contains(line, `"tickets":`) {
 		t.Errorf("while the Git server is silent the person waits %v, and the line is %q", took, line)
 	}
@@ -533,7 +533,7 @@ func TestThePersonReadsWhatWasDoneBeforeTheModelBrokeOff(t *testing.T) {
 		_, info := h.rt.Get(runtime.Itself)
 		h.rt.NoAnswer(runtime.Caller{ID: info.AgentID, Name: runtime.Itself}, "server_error", "API Error: Overloaded")
 		all := h.chat(runtime.Itself)
-		if last := all[len(all)-1]; !strings.Contains(last, " gave no answer. "+left) || h.rt.ItselfWorks() {
+		if last := all[len(all)-1]; !strings.Contains(last, " gave no answer. "+left) || h.rt.ItselfWorks("") {
 			t.Errorf("the person reads %q, want %q", last, left)
 		}
 	}

@@ -7,21 +7,32 @@ import (
 	"testing"
 )
 
-func TestOnlyLocalAndNoneAreModes(t *testing.T) {
-	for _, c := range []struct{ mode, env, profile, want string }{
+func TestTheModesOfTheSignIn(t *testing.T) {
+	company := [2]string{"https://id.example.org/realm", "gate"}
+	for _, c := range []struct {
+		mode, env, profile, want string
+		company                  [2]string
+	}{
 		{want: "local"},
 		{mode: "local", want: "local"},
 		{mode: "none", want: "none"},
 		{env: "none", want: "none"},
 		{env: "none", profile: "enterprise", want: "none"},
-		{profile: "enterprise"},
+		{profile: "enterprise"}, // whose sign-ins count was not said
 		{mode: "oidc"},
+		{mode: "oidc", company: [2]string{company[0], ""}},
+		{mode: "oidc", company: [2]string{"", company[1]}},
+		{mode: "oidc", company: company, want: "oidc"},
+		{profile: "enterprise", company: company, want: "oidc"},
+		{env: "local", profile: "enterprise", company: company, want: "local"},
 		{mode: "off"},
 		{mode: "None"},
 		{env: "keycloak"},
 	} {
 		t.Setenv("CHEPHERD_AUTH_MODE", c.env)
 		t.Setenv("CHEPHERD_PROFILE", c.profile)
+		t.Setenv("CHEPHERD_OIDC_ISSUER", c.company[0])
+		t.Setenv("CHEPHERD_OIDC_AUDIENCE", c.company[1])
 		ap, err := New(c.mode, t.TempDir())
 		switch {
 		case c.want == "" && err == nil:

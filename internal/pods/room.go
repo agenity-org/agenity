@@ -143,8 +143,9 @@ func full(message string) *places.Refusal {
 		strings.Join(what, "; "), again, m[1])}
 }
 
-// noNode says why no computer of the cluster takes a Pod now. It waits there until one does.
-func noNode(message string) string {
+// noNode says why no computer of the cluster takes a Pod now. It waits there until one does. silent is
+// that the computer with the disk of its account is known not to answer.
+func noNode(message string, silent bool) string {
 	var lacks []string
 	for _, l := range [][2]string{{"Insufficient memory", "memory"}, {"Insufficient cpu", "processors"}, {"Insufficient ephemeral-storage", "disk space"}, {"Too many pods", "places for Pods"}} {
 		if strings.Contains(message, l[0]) {
@@ -157,11 +158,19 @@ func noNode(message string) string {
 	}
 	beside := strings.Contains(message, "didn't match pod affinity rules") // see form
 	disk := strings.Contains(message, "had volume node affinity conflict") || strings.Contains(message, "didn't match PersistentVolume's node affinity")
-	silent := strings.Contains(message, "node.kubernetes.io/unreachable") || strings.Contains(message, "node.kubernetes.io/not-ready")
+	// Computers that take no Pods of Agenity have a taint too, and the scheduler of 1.37 names none.
+	taint := strings.Contains(message, "had untolerated taint") && !strings.Contains(message, "were unschedulable")
+	named := strings.Contains(message, "node.kubernetes.io/unreachable") || strings.Contains(message, "node.kubernetes.io/not-ready")
 	switch {
-	case silent && len(lacks) == 0 && (beside || disk):
+	case (silent || named && len(lacks) == 0) && (beside || disk):
 		// Two computers must not write one sign-in, and only somebody who sees that one knows that it is off.
 		return "All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+	case taint && len(lacks) == 0 && (beside || disk):
+		where := "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there takes it now"
+		if beside {
+			where = "All agents of one Claude account share one computer of the cluster, and that one takes nobody now"
+		}
+		return where + ": it does not answer, or it is kept for something else. Whoever runs the cluster can see which (kubectl get nodes). An agent on OpenCode or on another account can run on another computer meanwhile."
 	case beside:
 		return fmt.Sprintf("All agents of one Claude account share one computer of the cluster, and that one does not have %s now. It begins as soon as another one of them ends. One on OpenCode or on another account can run on another computer.", of)
 	case disk:

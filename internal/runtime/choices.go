@@ -64,10 +64,11 @@ type SkillChoice struct {
 	What string `json:"what"`
 }
 
-// Choices reads the registers and the library.
-func (r *Runtime) Choices() Choices {
-	set := register.Current()
-	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: r.roleChoices(), Skills: r.skillChoices(), Problems: set.Problems, setup: r.Setup(), marked: r.asksItself() && len(r.paidSpeakers(isMarked)) > 0}
+// Choices reads the registers and the library. The accounts are those that the work of this order may run on.
+func (r *Runtime) Choices(by Order) Choices {
+	set, setup := register.Current(), r.Setup()
+	setup.Itself = setup.itselfOf(by.Person)
+	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: r.roleChoices(), Skills: r.skillChoices(), Problems: set.Problems, setup: setup, marked: r.asksItself() && len(r.paidSpeakers(isMarked, by)) > 0}
 	for _, p := range set.Programs {
 		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}, held: r.canBeHeld(p)}
 		for _, s := range set.Providers {
@@ -78,7 +79,7 @@ func (r *Runtime) Choices() Choices {
 		c.Programs = append(c.Programs, one)
 	}
 	for _, s := range set.Providers {
-		c.Providers = append(c.Providers, ProviderChoice{s, r.accountsOf(s.Account)})
+		c.Providers = append(c.Providers, ProviderChoice{s, r.accountsFor(s.Account, by)})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -132,7 +133,7 @@ func (r *Runtime) whoGoesTo(place string) string {
 // here, else in the first other place that takes it.
 func (r *Runtime) PlaceFor(slug string) string {
 	program, _ := register.Current().Program(slug)
-	all := r.Choices().ForAgents().Places
+	all := r.Choices(Order{}).ForAgents().Places
 	if !runsElsewhere(program) {
 		return ""
 	}
@@ -156,7 +157,12 @@ func (r *Runtime) PlaceFor(slug string) string {
 // may run here.
 func (r *Runtime) OnlyElsewhere(slug string) bool {
 	program, _ := register.Current().Program(slug)
-	return runsElsewhere(program) && (!r.installed(program) || !slices.ContainsFunc(r.Choices().ForAgents().Places, func(p PlaceChoice) bool { return p.ID == "here" }))
+	return runsElsewhere(program) && (!r.installed(program) || !slices.ContainsFunc(r.Choices(Order{}).ForAgents().Places, func(p PlaceChoice) bool { return p.ID == "here" }))
+}
+
+// accountsFor are those of them on which the work of this order may run.
+func (r *Runtime) accountsFor(kind string, by Order) []AccountChoice {
+	return slices.DeleteFunc(r.accountsOf(kind), func(a AccountChoice) bool { return !r.MayRunOn(a.ID, by) })
 }
 
 func (r *Runtime) accountsOf(kind string) []AccountChoice {

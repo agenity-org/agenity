@@ -117,14 +117,14 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 	}
 	source, own := ownPlan(program)
 	if !own {
-		s, ok := sourceOf(program, cmp.Or(r.modelOf(program, *spec), r.firstModel(program)))
+		s, ok := sourceOf(program, cmp.Or(r.modelOf(program, *spec), r.firstModel(program, spec.order())))
 		if source = s.provider; !ok || source.Plan == nil {
 			return nil
 		}
 	}
-	all := slices.DeleteFunc(r.rooms(time.Now()), func(one room) bool { return one.maker != source.ID })
+	all := slices.DeleteFunc(forOrder(r.rooms(time.Now()), spec.order()), func(one room) bool { return one.maker != source.ID })
 	if len(all) == 0 && own {
-		return fmt.Errorf("no %s is signed in. Connect it in the settings, under Accounts", source.Name)
+		return r.noneFor(spec.order(), fmt.Errorf("no %s is signed in. Connect it in the settings, under Accounts", source.Name))
 	} else if len(all) == 0 {
 		return nil // its key comes another way, and nobody can ask how full it is
 	}
@@ -137,7 +137,7 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 			if had != "" && spec.desired != nil && !spec.asked {
 				return fmt.Errorf("its %s is not here any more, and %w", source.Name, errGetsNoOther)
 			}
-			one = r.planAccountsOf(source.ID)[0].ID
+			one = slices.MinFunc(all, func(a, b room) int { return cmp.Compare(a.nth, b.nth) }).id
 		}
 		all = slices.DeleteFunc(all, func(s room) bool { return s.id != one })
 	}
@@ -379,7 +379,7 @@ func (r *Runtime) askNow(a planAccount, now time.Time, refuses bool) {
 	if SignsIn(a.of.Account) {
 		all, err = r.limitsOf(a.ID)
 	} else {
-		all, err = ask(*a.of.Plan, r.keyFor(a.of.Account, a.ID))
+		all, err = ask(*a.of.Plan, r.keyOf(a.of.Account, a.ID))
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

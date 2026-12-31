@@ -22,7 +22,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, modelOf, onNews, page, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, messageFound, modelOf, ofTheProgram, onNews, page, runsOn, soughtMessage, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
@@ -122,15 +122,29 @@
     if (below) fresh = false;
   }
   // The news can bring a message before its own answer is here. Then it is in the rows already.
-  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before?.has(r.id)));
+  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && !r.by && r.body === m.body && !m.before?.has(r.id)));
   const all = $derived([...(rows || []), ...[...mine, ...said].filter((m) => !arrived(m)).sort((a, b) => (a.at < b.at ? -1 : 1))]);
+  // From elsewhere on the page to one message: it comes into sight and stands out. Before the next line, which goes to the end.
+  let sought = $state('');
+  $effect(() => {
+    const { name: whose, id } = soughtMessage();
+    if (whose !== name || !rows) return;
+    untrack(() => {
+      messageFound();
+      const m = all.find((o) => isRow(o, id));
+      sought = m?.id || '';
+      if (!m) { trouble = w.chat.notThere; return; }
+      below = false;
+      tick().then(() => { lookAt(m); document.getElementById(`m-${m.id}`)?.focus({ preventScroll: true }); });
+    });
+  });
   $effect(() => { shown; works; helpers.length; if (untrack(() => below)) toEnd(); });
 
   // One heading for each day, and the time under the last of what one wrote at once.
   const AT_ONCE = 5 * 60 * 1000;
   const shown = $derived(all.map((m, i) => {
     const t = new Date(m.at), p = all[i - 1], q = all[i + 1];
-    const same = (o) => o && o.kind !== 'shift' && !!o.by_person === !!m.by_person && Math.abs(new Date(o.at) - t) < AT_ONCE;
+    const same = (o) => o && !ofTheProgram(o) && !!o.by_person === !!m.by_person && o.by === m.by && Math.abs(new Date(o.at) - t) < AT_ONCE;
     return { ...m, day: !p || new Date(p.at).toDateString() !== t.toDateString() ? dayOf(t) : '', first: !same(p), last: !same(q), time: t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
   }));
   function dayOf(t) {
@@ -199,13 +213,13 @@
       {/if}
       {#each shown as m, i (m.id)}
         {#if m.day}<p class="day">{m.day}</p>{/if}
-        {#if m.kind === 'shift'}
+        {#if ofTheProgram(m)}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
           <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
           {@const to = about(m, i)}
-          <article id={`m-${m.id}`} class:person={m.by_person} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
-            <span class="unseen">{m.by_person ? 'You' : title}:</span>
+          <article id={`m-${m.id}`} class:person={m.by_person} class:other={m.by} class:first={m.first} class:waits={m.waits || m.says} class:sought={m.id === sought} tabindex={m.id === sought ? -1 : undefined} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
+            {#if m.by && m.first}<p class="by">{m.by}</p>{:else}<span class="unseen">{m.by_person ? m.by || 'You' : title}:</span>{/if}
             {#if to}<button type="button" class="about" title={w.chat.goTo} onclick={() => lookAt(to)}>{inOneLine(to.body, 90)}</button>{/if}
             {#if w.chat.kinds[m.kind]}<p class="kind" data-kind={m.kind}>{w.chat.kinds[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
@@ -316,10 +330,14 @@
   .shift { margin: 1rem auto; max-width: 34rem; text-align: center; font-size: 0.82rem; color: var(--calm-fg-muted); }
   article { margin-top: 0.45rem; }
   article.first { margin-top: 1.35rem; }
+  article.sought { padding: var(--s2) var(--s3); margin-inline: calc(-1 * var(--s3)); background: var(--sun-wash); box-shadow: inset 4px 0 0 var(--sun); outline: none; }
+  :global([dir='rtl']) article.sought { box-shadow: inset -4px 0 0 var(--sun); }
   article.person { display: flex; flex-direction: column; align-items: flex-end; }
   .bubble { max-width: min(85%, 36rem); box-sizing: border-box; padding: 0.6rem 1rem; border-radius: 20px; background: color-mix(in srgb, var(--calm-accent) 17%, var(--calm-surface)); white-space: pre-wrap; overflow-wrap: anywhere; }
   .waits .bubble { opacity: 0.75; }
   time { display: block; margin-top: 0.3rem; font-size: 0.74rem; color: var(--calm-fg-muted); }
+  .other .bubble { background: var(--calm-surface-2); box-shadow: inset 0 0 0 1px var(--calm-border-strong); }
+  .by { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-fg-muted); }
   .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
   .kind[data-kind=failure] { color: var(--calm-danger-text); }
   .kind:is([data-kind=finished], [data-kind=look], [data-kind=decision]) { color: var(--calm-fg-muted); }

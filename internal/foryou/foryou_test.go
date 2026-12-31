@@ -82,13 +82,13 @@ func TestItIsKept(t *testing.T) {
 	l.Add(Item{ID: "2", Kind: Decision, Team: "shop", Text: "Prices with tax", At: noon})
 	l.Belongs("3", "1")
 	l.Went("a", "Draws the page", noon)
-	l.Visits("shop", noon)
+	l.Visits("", "shop", noon)
 	l.Renamed("shop", "bakery")
 	l = In(dir) // after a restart
 	if open := l.Waiting(Question); len(open) != 1 || open[0].Text != "Which bank?" || open[0].Team != "bakery" || l.To("3") != "1" || l.LastStep("a").Text != "Draws the page" {
 		t.Errorf("after a restart: %+v, %q, %+v", open, l.To("3"), l.LastStep("a"))
 	}
-	if before := l.Visits("bakery", noon.Add(time.Hour)); !before.Equal(noon) {
+	if before := l.Visits("", "bakery", noon.Add(time.Hour)); !before.Equal(noon) {
 		t.Errorf("the visit before: %s", before)
 	}
 
@@ -107,16 +107,16 @@ func TestItIsKept(t *testing.T) {
 
 func TestWhatIsNewStaysSoDuringAVisit(t *testing.T) {
 	l := In(t.TempDir())
-	if before := l.Visits("shop", noon); !before.IsZero() {
+	if before := l.Visits("", "shop", noon); !before.IsZero() {
 		t.Errorf("the first visit: %s", before)
 	}
 	evening := noon.Add(6 * time.Hour)
 	for _, minutes := range []int{0, 1, 20, 45, 70} { // the page is open all the time
-		if before := l.Visits("shop", evening.Add(time.Duration(minutes)*time.Minute)); !before.Equal(noon) {
+		if before := l.Visits("", "shop", evening.Add(time.Duration(minutes)*time.Minute)); !before.Equal(noon) {
 			t.Errorf("after %d minutes: %s", minutes, before)
 		}
 	}
-	if before := l.Visits("shop", evening.Add(5*time.Hour)); !before.Equal(evening.Add(70 * time.Minute)) {
+	if before := l.Visits("", "shop", evening.Add(5*time.Hour)); !before.Equal(evening.Add(70 * time.Minute)) {
 		t.Errorf("the next one: %s", before)
 	}
 }
@@ -135,7 +135,7 @@ func TestHowLongThePersonWasNeeded(t *testing.T) {
 		{&shop, "[{2026-12-29 0 0} {2026-12-30 1 12} {2026-12-31 1 5}]"},
 		{nil, "[{2026-12-29 0 0} {2026-12-30 1 12} {2026-12-31 2 6}]"},
 	} {
-		if got := fmt.Sprint(l.Days(one.team, noon, 3)); got != one.want {
+		if got := fmt.Sprint(l.Days(func(i Item) bool { return one.team == nil || i.Team == *one.team }, noon, 3)); got != one.want {
 			t.Errorf("%s, want %s", got, one.want)
 		}
 	}

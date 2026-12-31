@@ -12,6 +12,9 @@ export const boardOf = boards.of, followBoard = boards.follow, askBoard = boards
 export const sheetAt = ({ project, number, agent = '' }) => `/api/v1/teams/${encodeURIComponent(project)}/tickets/${number}${agent ? `?agent=${encodeURIComponent(agent)}` : ''}`;
 export const sheetOf = sheets.of, followSheet = sheets.follow, askSheet = sheets.again;
 
+/** Whether whoever reads it is to look at it. With several people it can wait for one of the others, see internal/runtimehttp/board.go. */
+export const waitsForMe = (card) => card?.asked === 'person' && !card.waits_for;
+
 let moving = $state.raw({}); // by repository and number: the column in which the person has just put a card
 const key = (repo, number) => `${repo} ${number}`;
 

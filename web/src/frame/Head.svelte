@@ -26,7 +26,7 @@
   {#if back}<a class="back" href={back.to}><Icon name="back" size={20} /><span>{back.name}</span></a>{/if}
   {#if name}{@render name()}{:else}<h1>{title}</h1>{/if}
   {#if about && project.all.length > 1}
-    <label class="project"><select aria-label={w.frame.project} value={now} onchange={(e) => choose(e.currentTarget.value)}>
+    <label class="project"><select data-leads aria-label={w.frame.project} value={now} onchange={(e) => choose(e.currentTarget.value)}>
       {#if all}<option value="">{w.frame.allProjects}</option>{/if}
       {#each project.all as p (p)}<option value={p}>{p}</option>{/each}
     </select><Icon name="down" size={18} /></label>
