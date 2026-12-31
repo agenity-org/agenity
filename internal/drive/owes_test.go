@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // atPoint is a conversation that stands at some point, without a carrier.
@@ -117,5 +118,31 @@ func TestTwoMessagesWithTheSameWords(t *testing.T) {
 	talk.takes(Message{ID: "m2", Text: "go on"})
 	if a, b := talk.st.Owes[0].Text, talk.st.Owes[1].Text; a == b || !strings.HasSuffix(a, "\ngo on") {
 		t.Errorf("they are %q and %q", a, b)
+	}
+}
+
+// And after a death only its words tell which giving of a message the program has kept.
+func TestEachGivingHasItsOwnWords(t *testing.T) {
+	o, had := one("m1", waits), map[string]bool{}
+	for o.Again = range 4 {
+		text := o.given()
+		if had[text] || isAgain(text) != (o.Again > 0) || nameOf(text) != "m1" {
+			t.Errorf("the giving %d says %q", o.Again+1, text)
+		}
+		had[text] = true
+	}
+}
+
+// A turn that the program began by itself can end with a call that never ended, and nothing says so. It is asked, else all that waits
+// would wait for ever.
+func TestAnOwnTurnWithAnOpenCallIsAskedToo(t *testing.T) {
+	now := time.Now()
+	for still, want := range map[time.Duration]int{quietTurn / 2: 0, quietTurn + time.Second: 1} {
+		talk := atPoint(&turn{ID: "own:1", Own: true}, one("m2", waits))
+		talk.attached, talk.askedWho, talk.helloSeen, talk.heard = true, now, now, now.Add(-still)
+		talk.st.Open = map[string]opencl{"c1": {About: "c1"}}
+		if talk.looks(now); talk.waitsFor("runs") != want {
+			t.Errorf("still for %s: it is asked %d times, not %d", still, talk.waitsFor("runs"), want)
+		}
 	}
 }
