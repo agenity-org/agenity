@@ -115,7 +115,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   if (home.all && !home.projects.length) return <View style={{ margin: SIZE.side }}><Empty title={t.none}>{t.noneWhy}</Empty></View>;
   return (
     <>
-      <Part title={past ? t.forYouThen : t.forYou} badge={home.questions.length}>
+      <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : home.questions.length} count={past ? home.questions.length : 0}>
         {home.questions.length ? <Text of="small" soft>{t.only}</Text> : <Text of="small" soft>{past ? t.nothingThen : home.at_work ? t.goesOn : t.nothing}</Text>}
         {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
         {past ? null : <Offer />}
@@ -123,7 +123,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
       {home.look.length ? <Part title={t.look} count={home.look.length}>{home.look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} />)}</Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
-          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={p.name || t.noProject} more={p.says} tail={<Badge count={p.for_you} />} onPress={() => { choose(p.name); }} />)}
+          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={p.name || t.noProject} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
         </Rows></Part>
       ) : null}
       <Part title={past ? t.workThen : t.work} count={home.work.length}>

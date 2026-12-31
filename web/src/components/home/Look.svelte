@@ -45,7 +45,7 @@
 
 {#snippet choice(whom, words, full = false)}<Button {full} busy={waits === whom} disabled={!!waits && waits !== whom} onclick={() => keep(whom)}>{waits === whom ? t.keeping : words}</Button>{/snippet}
 
-<div class="look" class:pictured={small && shows} data-testid="look">
+<div class="look" class:pictured={small && shows} data-testid="look" {...(who ? { id: `card-${l.id}`, tabindex: -1 } : {})}>
   {#if small && shows}
     <div class="small">
       <div class="screen" inert><WsPreview address={(id) => at + id} file={small} lying={all} bare /></div>
@@ -62,7 +62,7 @@
     {:else if is.ended}
       <p class="kept" role="status">
         {#if is.how === 'kept'}{t.keptProject} {#if is.link}<a href={is.link} target="_blank" rel="noopener noreferrer">{is.where}</a>{:else}{is.where}{/if} {t.inRepo}
-        {:else}{is.how === 'kept for me' ? t.keptMe(is.where) : t.notKept}{/if}
+        {:else}{is.how === 'kept for me' ? t.keptMe : t.notKept}{/if}
       </p>
     {:else}<div class="keep">{@render choice('project', t.keepProject, true)}{@render choice('me', t.keepMe)}{@render choice('nobody', t.keepNo)}</div>{/if}
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}

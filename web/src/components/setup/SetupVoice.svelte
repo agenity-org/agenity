@@ -17,6 +17,8 @@
   import { spokenLanguage } from "../../lib/talk.js";
   import { browserCan, listenerSays } from "../../lib/voice.js";
   import MicLevel from "../ws/MicLevel.svelte";
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
 
   let { onchange = () => {} } = $props();
 
@@ -277,11 +279,11 @@
         {#if foreign(v)}<small>{foreign(v)}</small>{/if}
         {#if id === "own"}
           <div class="fields">
-            <label>Address <input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></label>
-            <label>Key, if it needs one <input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? "It is stored" : ""} autocomplete="off" /></label>
-            <label>Model that listens <input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></label>
-            <label>Model that speaks <input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></label>
-            <label>Name of its voice <input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></label>
+            <Field label="Address"><input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></Field>
+            <Field label="Key, if it needs one"><input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? "It is stored" : ""} autocomplete="off" /></Field>
+            <Field label="Model that listens"><input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></Field>
+            <Field label="Model that speaks"><input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></Field>
+            <Field label="Name of its voice"><input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></Field>
             <small>What you leave empty, your browser does.</small>
           </div>
         {:else if p.connect}
@@ -293,34 +295,34 @@
         {:else if p.needs_key}
           <div class="fields">
             {#if p.missing}<small class="why">{p.missing} Enter another one.</small>{/if}
-            <label>Your {p.key_for} key <input type="password" bind:value={key} autocomplete="off" /></label>
+            <Field label={`Your ${p.key_for} key`}><input type="password" bind:value={key} autocomplete="off" /></Field>
             {#if p.get_key}<a href={p.get_key} target="_blank" rel="noopener noreferrer">Get one at {p.key_for}</a>{/if}
           </div>
         {/if}
         {#if busy && p.files}<p role="status">It is being fetched. That can take a moment, and is only once.</p>{/if}
         {#if error}<p class="bad" role="alert">{error}</p>{/if}
         {#if p.connect}
-          {#if !p.connect.url}<button class="go" type="button" disabled={asks} onclick={() => connect(id, p)}>{asks ? "One moment…" : `Connect ${p.key_for}`}</button>{/if}
+          {#if !p.connect.url}<Button full disabled={asks} onclick={() => connect(id, p)}>{asks ? "One moment…" : `Connect ${p.key_for}`}</Button>{/if}
         {:else if active !== id || p.needs_key || failed || error || (id === "own" && changed)}
-          <button class="go" type="submit" disabled={busy || !complete(id)}>{busy ? "One moment…" : p.needs_key ? "Connect" : active === id && id === "own" && changed ? "Save" : failed && active === id || (error && plain(id)) ? "Try again" : "Switch it on"}</button>
+          <Button full type="submit" {busy} disabled={!complete(id)}>{busy ? "One moment…" : p.needs_key ? "Connect" : active === id && id === "own" && changed ? "Save" : failed && active === id || (error && plain(id)) ? "Try again" : "Switch it on"}</Button>
         {/if}
         <div role="status" data-testid="voice-state">{#if active === id}{#each lines as l}<p>{l}</p>{/each}{/if}</div>
         {#if active === id}
           <p class="try">
-            {#if tries}<button class="link" type="button" onclick={quiet}>Stop</button>{:else}<button class="link" type="button" onclick={tryIt} disabled={busy}>Try it</button>{/if}
+            {#if tries}<Button quiet onclick={quiet}>Stop</Button>{:else}<Button quiet onclick={tryIt} disabled={busy}>Try it</Button>{/if}
             <span role="status" data-testid="voice-try">{note}
               {#if tries === "speaks"}You hear: “{TRY}”{:else if tries === "listens"}{heard ? `You are saying: “${heard}”` : "Now say a sentence."} {listenerSays(listener)}{:else if heard}You said: “{heard}”{/if}</span>
             {#if tries === "listens" && microphone}{#key microphone}<MicLevel {level} name={microphone} />{/key}{/if}
           </p>
         {/if}
       </div>
-    {:else if on && error}<p class="bad body" role="alert">{error} <button class="link" type="submit" disabled={busy}>Try again</button></p>{/if}
+    {:else if on && error}<p class="bad body" role="alert">{error} <Button quiet type="submit" disabled={busy}>Try again</Button></p>{/if}
   </div>
 {/snippet}
 
 <section class="voice" aria-label="Voice" data-testid="setup-voice">
   {#if !now}
-    {#if error}<p class="bad" role="alert">{error} <button class="link" type="button" onclick={begin}>Try again</button></p>{:else}<p>Looking what there is…</p>{/if}
+    {#if error}<p class="bad" role="alert">{error} <Button quiet onclick={begin}>Try again</Button></p>{:else}<p>Looking what there is…</p>{/if}
   {:else}
     <form onsubmit={save}>
       <fieldset>
@@ -340,36 +342,27 @@
 </section>
 
 <style>
-  .voice { max-width: 42rem; color: var(--calm-fg); line-height: 1.5; }
-  fieldset { display: flex; flex-direction: column; gap: 0.5rem; margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
-  legend { padding: 0; margin: 0 0 0.5rem; font-weight: 600; }
-  .card { margin: 0; padding: 0; box-shadow: none; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
-  .card.on { border-color: var(--calm-accent); }
-  .card.shut { border-style: dashed; }
-  .card:has(input[type="radio"]:focus-visible) { outline: 3px solid var(--calm-accent); outline-offset: 1px; }
-  .card > label { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.9rem; cursor: pointer; }
+  .voice { max-width: 44rem; }
+  fieldset { min-width: 0; margin: 0 0 var(--s4); padding: 0; border: 0; }
+  legend { margin-bottom: var(--s2); padding: 0; font-weight: var(--w-strong); }
+  .card { border-top: 1px solid var(--line); }
+  .card.on { border-top-color: transparent; background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
+  .card:has(input[type="radio"]:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 0; }
+  .card > label { display: flex; align-items: flex-start; gap: var(--s3); min-height: 60px; padding: var(--s3); padding-inline-start: 0; cursor: pointer; }
+  .card.on > label { padding-inline-start: var(--s4); }
   .card.shut > label { cursor: default; }
-  .card > label input { margin: 0.3rem 0 0; }
+  .card > label input { flex: 0 0 auto; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ink); }
   .card > label span { min-width: 0; }
-  .card em { margin-left: 0.6rem; font-style: normal; font-size: 0.8rem; color: var(--calm-ok-text); }
-  .body { display: grid; gap: 0.55rem; justify-items: start; padding: 0 0.9rem 0.8rem 2.5rem; }
-  small { display: block; font-size: 0.85rem; color: var(--calm-fg-muted); }
-  .why { color: var(--calm-fg); }
-  .fields { display: grid; gap: 0.6rem; width: 100%; }
-  .fields label { display: grid; gap: 0.25rem; font-size: 0.9rem; }
-  .fields input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
-  .fields input::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  .fields input:focus-visible, .go:focus-visible, .link:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  details { display: block; }
-  details .card { margin-top: 0.5rem; }
-  summary { display: inline-block; min-height: 44px; line-height: 44px; padding: 0 0.2rem; color: var(--calm-accent-2-text, #87ceeb); text-decoration: underline; cursor: pointer; list-style: none; }
+  .card em { margin-inline-start: var(--s3); font-style: normal; font-size: var(--small); color: var(--sea); }
+  .body { display: grid; gap: var(--s3); justify-items: start; padding: 0 var(--s4) var(--s4); padding-inline-start: 50px; }
+  small { display: block; color: var(--soft); }
+  .why { color: var(--ink); }
+  .fields { display: grid; gap: var(--s3); width: 100%; }
+  details .card:first-of-type { border-top: 1px solid var(--line); }
+  summary { display: inline-flex; align-items: center; min-height: var(--size-tap); font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  a { justify-self: start; font-size: 0.9rem; color: var(--calm-accent-2-text, #87ceeb); }
-  .go { min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 10px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
-  .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
-  p { margin: 0; color: inherit; }
-  .try { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8rem; }
-  .bad { color: var(--calm-danger-text, #e74c3c); }
-  .link { min-height: 32px; padding: 0.2rem 0; border: 0; background: none; color: var(--calm-accent-2-text, #87ceeb); font: inherit; text-decoration: underline; cursor: pointer; }
-  @media (max-width: 480px) { .body { padding-left: 0.9rem; } .go { width: 100%; } .fields input { font-size: 16px; } }
+  .try { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
+  .try > :global(.button) { margin: 0; }
+  .bad { color: var(--red); font-weight: var(--w-strong); }
+  @media (max-width: 480px) { .body { padding-inline-start: var(--s4); } }
 </style>

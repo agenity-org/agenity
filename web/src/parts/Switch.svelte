@@ -5,15 +5,16 @@
     options    [{ id, label }]
     value      the ID of the chosen one, to bind
     onchange   (id)
+    disabled   it cannot be changed at the moment
 -->
 <script>
-  let { label, options, value = $bindable(), onchange = () => {}, ...rest } = $props();
+  let { label, options, value = $bindable(), onchange = () => {}, disabled = false, ...rest } = $props();
   const id = $props.id();
 </script>
 
 <div class="switch" role="radiogroup" aria-label={label} {...rest}>
   {#each options as o (o.id)}
-    <label class:on={value === o.id}><input type="radio" name={id} value={o.id} checked={value === o.id} onchange={() => { value = o.id; onchange(o.id); }} />{o.label}</label>
+    <label class:on={value === o.id}><input type="radio" name={id} value={o.id} checked={value === o.id} {disabled} onchange={() => { value = o.id; onchange(o.id); }} />{o.label}</label>
   {/each}
 </div>
 
@@ -23,6 +24,7 @@
   label + label { border-inline-start: var(--size-stroke) solid var(--ink); }
   @media (hover: hover) { label:hover:not(.on) { background: var(--tint); } }
   .on { background: var(--ink); color: var(--ground); }
+  label:has(:disabled) { cursor: progress; }
   input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   label:has(:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 4px; z-index: 1; }
 </style>

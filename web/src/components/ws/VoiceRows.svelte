@@ -9,6 +9,7 @@
     onlisten(browser)  this browser shall listen, or the chosen voice itself
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
   import { onDestroy, onMount, tick } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { canChooseSpeaker, canHearChosen, choose, chosen, devicesOf, idOf } from "../../lib/devices.js";
@@ -100,7 +101,7 @@
         </label>
       {:else}
         <div class="label"><span>Microphone</span>
-          {#if ears === EMPTY}<span></span>{:else if other}<button type="button" aria-label="Choose a microphone" onclick={() => ask("audioinput")}>Choose</button>{:else}<span class="fixed">Standard</span>{/if}</div>
+          {#if ears === EMPTY}<span></span>{:else if other}<Button quiet aria-label="Choose a microphone" onclick={() => ask("audioinput")}>Choose</Button>{:else}<span class="fixed">Standard</span>{/if}</div>
         {#if !other}<small>Your browser always uses the one that is set in your computer.</small>{/if}
       {/if}
       {#if name}<div class="hears">{#key name}<MicLevel {level} {name} />{/key}</div>{/if}
@@ -111,7 +112,7 @@
     {#if reader && canChooseSpeaker() && speakers.all.length}
       <label><span>Speakers</span>{@render devices("audiooutput", speakers, "Speakers")}</label>
     {:else}
-      <div class="label"><span>Speakers</span>{#if speakers === EMPTY}<span></span>{:else if reader && canChooseSpeaker() && canRecord()}<button type="button" aria-label="Choose speakers" onclick={() => ask("audiooutput")}>Choose</button>{:else}<span class="fixed">{speakers.standard || "Standard"}</span>{/if}</div>
+      <div class="label"><span>Speakers</span>{#if speakers === EMPTY}<span></span>{:else if reader && canChooseSpeaker() && canRecord()}<Button quiet aria-label="Choose speakers" onclick={() => ask("audiooutput")}>Choose</Button>{:else}<span class="fixed">{speakers.standard || "Standard"}</span>{/if}</div>
       {#if !reader}<small>Your browser's voice always uses the ones that are set in your computer.</small>{/if}
     {/if}
   </div>
@@ -159,24 +160,21 @@
 </div>
 
 <style>
-  .rows { max-width: 42rem; margin: 0 0 1.8rem; color: var(--calm-fg); }
-  .row { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); }
-  label, .label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; margin: 0; }
+  .rows { max-width: 44rem; margin: 0 0 var(--s5); }
+  .row { padding: var(--s1) 0; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  label, .label { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 48px; }
   label { cursor: pointer; }
-  label > span:first-child, .label > span:first-child { flex: 0 0 auto; }
-  small { display: block; margin: 0 0 0.45rem; font-size: 0.82rem; color: var(--calm-fg-muted); }
-  .fixed { color: var(--calm-fg-muted); text-align: right; }
-  .hears { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; margin: 0 0 0.45rem; font-size: 0.85rem; }
-  .bad { color: var(--calm-danger-text, #e74c3c); }
-  select, button { min-width: 0; max-width: 100%; min-height: 40px; padding: 0.3rem 0.5rem; font: inherit; text-align: right; text-overflow: ellipsis; color: var(--calm-fg); background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
-  select { flex: 0 1 auto; text-align-last: right; }
-  option { text-align: left; color: var(--calm-fg); background: var(--calm-surface); }
-  select:hover, button:hover { border-color: var(--calm-border-strong); }
-  select:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  input[role="switch"] { appearance: none; flex: 0 0 auto; position: relative; width: 44px; height: 24px; margin: 0 0.5rem 0 0; border-radius: 12px; background: var(--calm-fg-muted); cursor: pointer; transition: background 120ms; }
-  input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ground); transition: left 120ms; }
-  input[role="switch"]:checked { background: var(--calm-accent); }
-  input[role="switch"]:checked::after { left: 23px; }
-  @media (prefers-reduced-motion: reduce) { input[role="switch"], input[role="switch"]::after { transition: none; } }
-  @media (max-width: 480px) { label, .label { gap: 0.6rem; } select { font-size: 16px; } }
+  label > span:first-child, .label > span:first-child { flex: 0 0 auto; font-weight: var(--w-strong); }
+  small { display: block; margin-bottom: var(--s2); color: var(--soft); }
+  .fixed { color: var(--soft); text-align: end; }
+  .hears { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s2); font-size: var(--small); }
+  .bad { color: var(--red); font-weight: var(--w-strong); }
+  select { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); text-overflow: ellipsis; cursor: pointer; }
+  select:focus-visible, input:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; }
+  input[role="switch"] { appearance: none; flex: 0 0 auto; position: relative; width: 52px; height: 30px; margin: 0; border: var(--size-stroke) solid var(--ink); border-radius: 15px; background: var(--ground); cursor: pointer; transition: background var(--quick); }
+  input[role="switch"]::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); transition: inset-inline-start var(--quick); }
+  input[role="switch"]:checked { background: var(--ink); }
+  input[role="switch"]:checked::after { inset-inline-start: 26px; background: var(--ground); }
+  @media (max-width: 480px) { label, .label { gap: var(--s3); } }
 </style>

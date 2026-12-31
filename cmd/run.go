@@ -44,6 +44,7 @@ import (
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
@@ -300,6 +301,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
 		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
 		rt.IsFirstNow(c.Was)
+		if mine := rt.Own(); mine != nil { // else it is not open yet, and settles then
+			settles(mine, known)
+		}
 	})
 	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions
 		if err := rt.TrustFolder(cwd); err != nil {
@@ -456,6 +460,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
+	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"))) // docs/adr/0042
+	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
+	}
+	settles(mine, known) // also when the program ended while somebody became the first person
+	rt.KeepOwn(mine)
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
 	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
@@ -858,6 +868,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 				return errors.New("nobody reads the output any more")
 			}
 		}
+	}
+}
+
+// settles puts what each person has said for themselves under the ID that they have now.
+func settles(mine *own.Own, known *people.People) {
+	ids := []string{""}
+	for _, one := range known.List() {
+		ids = append(ids, known.IDsOf(one.ID)...)
+	}
+	slices.Sort(ids)
+	if err := mine.Settles(slices.Compact(ids), known.WhoIs); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] what somebody has here lies still under the ID that they had before, and nobody else reads it: %v\n", err)
 	}
 }
 

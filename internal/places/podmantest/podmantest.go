@@ -9,6 +9,7 @@ package podmantest
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -64,11 +65,25 @@ func Folder(t testing.TB) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
+		if err := removes(dir); err != nil {
 			t.Error(err)
 		}
 	})
 	return dir
+}
+
+// removes takes a folder away in which a job has shut some, as podman can.
+func removes(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(at string, e fs.DirEntry, _ error) error {
+		if e != nil && e.IsDir() {
+			_ = os.Chmod(at, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // Call is how the engine is called.
@@ -81,7 +96,8 @@ func (e *Engine) Call() []string {
 }
 
 // Put changes what it knows: "facts" is what podman info says, "image" the ID and the label of the
-// image, "fault" what each call ends with. An empty text takes it away.
+// image, "fault" what each call ends with, and "locked" what looking at the image ends with. An empty
+// text takes it away.
 func (e *Engine) Put(name, text string) {
 	e.t.Helper()
 	at := filepath.Join(e.Dir, name)
@@ -188,6 +204,15 @@ func info(dir string, args []string) (int, error) {
 }
 
 func image(dir string, args []string) (int, error) {
+	if len(args) == 2 && args[0] == "exists" { // podman says it with the code alone
+		if read(dir, "image") == "" {
+			return 1, nil
+		}
+		return 0, nil
+	}
+	if locked := read(dir, "locked"); locked != "" {
+		return 125, errors.New(locked)
+	}
 	if len(args) != 4 || args[0] != "inspect" || args[1] != "--format" || args[2] != `{{.Id}} {{index .Labels "org.agenity.box"}}` {
 		return 125, fmt.Errorf("the stand-in does not know this call of image: %q", args)
 	}
@@ -236,7 +261,7 @@ func run(dir string, args []string) (int, error) {
 		return 125, fmt.Errorf("creating container storage: the container name %q is already in use", name)
 	}
 	if len(got["--rm"]) > 0 {
-		defer os.RemoveAll(at)
+		defer removes(at)
 	}
 	home := filepath.Join(at, "home")
 	if err := os.Mkdir(home, 0o755); err != nil {
@@ -252,6 +277,9 @@ func run(dir string, args []string) (int, error) {
 	cmd := exec.Command(me, rest[1:]...)
 	cmd.Dir = home
 	cmd.Env = append([]string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + home}, strings.Fields(read(dir, "env"))...)
+	if race := os.Getenv("GORACE"); race != "" { // the first process of a container is this program too
+		cmd.Env = append(cmd.Env, "GORACE="+race)
+	}
 	for _, name := range got["--env"] {
 		if strings.Contains(name, "=") {
 			return 125, errors.New("a value stands in the arguments, where everybody reads it")
@@ -356,5 +384,5 @@ func remove(dir string, args []string) (int, error) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return 0, os.RemoveAll(at)
+	return 0, removes(at)
 }

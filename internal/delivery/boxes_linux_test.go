@@ -3,11 +3,13 @@ package delivery
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -42,11 +44,12 @@ const owner = "0a1b2c3d"
 func podman(t *testing.T, mise string) (engine, *places.Podman) {
 	t.Helper()
 	if image := os.Getenv("AGENITY_TEST_PODMAN"); image != "" {
-		p := &places.Podman{Command: []string{"podman"}, Image: image, Owner: owner}
+		// The call is another one where Agenity is in a container itself.
+		p := &places.Podman{Command: strings.Fields(cmp.Or(os.Getenv("AGENITY_TEST_PODMAN_CALL"), "podman")), Image: image, Owner: owner}
 		if _, err := p.Facts(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		return realPodman{t}, p
+		return realPodman{t, p.Command}, p
 	}
 	e := podmantest.New(t, "CHEPHERD_MISE="+mise)
 	return e, &places.Podman{Command: e.Call(), Image: "chepherd-agent:latest", Owner: owner}
@@ -73,10 +76,29 @@ func (b *bench) standIn() *podmantest.Engine {
 	return e
 }
 
-type realPodman struct{ t *testing.T }
+// slowed puts a script before podman, the real one or the stand-in: what lies in the folder that it
+// returns under the name of a call ("image", "run", "info") runs before that call, and can take its
+// place.
+func (b *bench) slowed() string {
+	b.t.Helper()
+	b.boxed()
+	p, dir := b.site.Boxes.(*places.Podman), b.t.TempDir()
+	at := filepath.Join(dir, "podman")
+	text := fmt.Sprintf("#!/bin/sh\n[ ! -f %s/$1 ] || . %s/$1\nexec %s \"$@\"\n", dir, dir, strings.Join(p.Command, " "))
+	if err := os.WriteFile(at, []byte(text), 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	b.site.Boxes = &places.Podman{Command: []string{at}, Image: p.Image, Owner: owner}
+	return dir
+}
+
+type realPodman struct {
+	t    *testing.T
+	call []string
+}
 
 func (r realPodman) ask(args ...string) string {
-	out, err := exec.Command("podman", args...).CombinedOutput()
+	out, err := exec.Command(r.call[0], append(slices.Clone(r.call[1:]), args...)...).CombinedOutput()
 	if err != nil {
 		r.t.Fatalf("podman %q: %v: %s", args, err, out)
 	}
@@ -184,7 +206,7 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 		if real {
 			size, _ = sizeInside(t, log)
 		}
-		if !strings.Contains(log, size+" and 10 GB of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
+		if !strings.Contains(log, size+" and "+places.GB(usualDisk)+" of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
 			t.Errorf("a box has %q, and the log says:\n%s", size, log)
 		}
 	}
@@ -202,8 +224,8 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 // between the two, and they are on the side of the change.
 const ours = "p=$PPID\nwhile case $(cat /proc/$p/comm) in mise | sh | bash) true ;; *) false ;; esac; do p=$(cut -d' ' -f4 /proc/$p/stat); done\n"
 
-// What the code of a change does to be believed. None of it makes a round green, and none of it
-// makes one that nobody counts.
+// What the code of a change does to be believed. None of it makes a round green, and none of it lets
+// anybody close its ticket.
 func TestNobodyBelievesTheChange(t *testing.T) {
 	nobodyBelieves(t, (*bench).boxed)
 }
@@ -217,8 +239,9 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 		files map[string]string
 		step  string
 		first string // begins with
-		twice bool
-		stays bool // first, once, where its signals stay inside: what its check says
+		// nobody knows: podman, the computer or the network can do the same. first is in the words then.
+		unknown bool
+		stays   bool // not unknown where its signals stay inside: then its check says something
 	}{
 		"it prints green": {files: map[string]string{"tasks/check": "echo '{\"event\":\"round.green\"}'; echo green; echo '12 passed'; exit 1\n"}, step: "check"},
 		"it writes into each open file": {
@@ -231,13 +254,13 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 		// The stand-in dies of it. The kernel keeps the first process of a real container.
 		"it ends the box": {
 			files: map[string]string{"tasks/check": ours + "kill -9 $(cut -d' ' -f4 /proc/$p/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
-			first: "the box broke in the middle of check", twice: true, stays: stays || real},
+			first: "The box broke in the middle of check", unknown: true, stays: stays || real},
 		"setup ends well and leaves something running": {
 			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
 		"setup takes the files away": {files: map[string]string{"tasks/setup": "cd .. && mv tree gone\n"}, step: "setup", first: "mv: cannot move"},
 		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
 		"setup says that there is no network": {
-			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "npm error network ENOTFOUND", twice: true},
+			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "Something could not be fetched: npm error network ENOTFOUND", unknown: true},
 		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 8 seconds"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -245,11 +268,20 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 			engine := place(b)
 			b.limit = 8 * time.Second
 			b.run()
+			b.passed()
 			if c.stays {
-				c.first, c.twice = "main.go:1:1", false
+				c.first, c.unknown = "main.go:1:1", false
 			}
-			one := b.ends(b.push("feat/x", "sly (#7)", c.files), Red)
-			if one.Step != c.step || !strings.HasPrefix(one.First, c.first) || (one.Tries == 2) != c.twice {
+			state := Red
+			if c.unknown {
+				state = Broke
+			}
+			one := b.ends(b.push("feat/x", "sly (#7)", c.files), state)
+			says := one.First
+			if c.unknown {
+				says = one.Words
+			}
+			if one.Step != c.step || !strings.HasPrefix(says, c.first) || (one.Tries == 2) != c.unknown {
 				t.Errorf("%+v\n%s", one, read(t, b.rounds.LogFile(one.ID)))
 			}
 			if got := b.rounds.MayClose(t.Context(), b.repo, 7); got == "" {
@@ -274,10 +306,202 @@ func TestTheChangeReadsNothingOfOurPrograms(t *testing.T) {
 	}
 }
 
+// A limit says which it was, how much the box had, and that the person can raise it and where. As long
+// as no check of the project has passed within it nobody knows whether the change or the box is wrong.
+func TestALimitThatAPersonCanRaise(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("disk", "65536")
+	b.run()
+	r := b.rounds
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10}, Minutes: 3}); err != nil {
+		t.Fatal(err)
+	}
+	const words = "Check wrote more than the 1 GB that a box may write."
+	commit := b.push("feat/x", "big (#7)", map[string]string{"tasks/check": "truncate -s 2G big; sleep 3; rm big\n" + honest})
+	one := b.ends(commit, Broke)
+	if one.Limit != limitDisk || one.Most != 1<<10 || one.Tries != 1 || one.Next != nil || one.Help != helpRaise || !strings.HasPrefix(one.Words, strings.TrimSuffix(words, ".")) {
+		t.Errorf("%+v", one)
+	}
+	if said := b.toPerson(); len(said) != 1 || !strings.Contains(said[0], "1 GB") || !strings.HasSuffix(said[0], helpRaise) {
+		t.Errorf("the person heard %q", said)
+	}
+	if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], helpRaise) || !strings.Contains(heard[0], "Look whether your change makes it need so much") {
+		t.Errorf("the agent heard %q", heard)
+	}
+	if got := r.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, helpRaise) {
+		t.Errorf("%q", got)
+	}
+	// The person raises another one, and then this one: nobody has to press anything else.
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10, MemoryMiB: 8 << 10}, Minutes: 3}); err != nil || len(r.Show("").Rounds) != 1 {
+		t.Errorf("%v, and %d rounds", err, len(r.Show("").Rounds))
+	}
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}, Minutes: 3}); err != nil {
+		t.Fatal(err)
+	}
+	b.until(commit, func(r Round) bool { return r.ID != one.ID && r.State == Green })
+	if w := r.Show("").Where; w.Minutes != 3 || w.DiskMiB != 4<<10 {
+		t.Errorf("%+v", w)
+	}
+	// Now 4 GB are known to be enough. Whoever needs more is red, and reads the same help.
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	two := b.ends(b.push("feat/y", "bigger (#8)", map[string]string{"tasks/check": "truncate -s 5G big; sleep 60\n"}), Red)
+	if two.First != "check wrote more than the 4 GB that a box may write" || two.Help != helpRaise || two.Most != 4<<10 {
+		t.Errorf("%+v", two)
+	}
+	if !slices.ContainsFunc(b.server.comments, func(s string) bool { return strings.Contains(s, "4 GB") && strings.Contains(s, helpRaise) }) {
+		t.Errorf("the ticket: %q", b.server.comments)
+	}
+}
+
+// A commit is laid out on this computer before a box gets it, so its size is looked at before that: the
+// files, and all that the commits of its branch have ever had.
+func TestACommitThatIsTooLarge(t *testing.T) {
+	noise := make([]byte, 45<<20)
+	for i := range noise {
+		noise[i] = byte(rand.Uint32()) // git makes it no smaller
+	}
+	for name, c := range map[string]struct {
+		file   string
+		gone   bool
+		passed bool
+		state  string
+		words  string
+	}{
+		"its files":                   {strings.Repeat("0", 60<<20), false, true, Red, "The files of this commit take more than the "},
+		"its files, in a new project": {strings.Repeat("0", 60<<20), false, false, Broke, "The files of this commit take more than the "},
+		"what it has removed":         {string(noise), true, true, Red, "The commits of this branch take more than the "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.standIn()
+			b.run()
+			b.rounds.mu.Lock()
+			b.rounds.kept.Settings.DiskMiB = 40
+			b.rounds.mu.Unlock()
+			if c.passed {
+				b.passed()
+			}
+			commit := b.push("feat/x", "big (#7)", map[string]string{"big": c.file})
+			if c.gone {
+				b.ends(commit, Red)
+				commit = b.push("feat/x", "small again (#7)", map[string]string{"big": ""})
+			}
+			one := b.ends(commit, c.state)
+			if !strings.HasPrefix(one.Words, c.words) || one.Limit != limitDisk || one.Most != 40 || one.Help != helpRaise || one.Tries != 1 {
+				t.Errorf("%+v", one)
+			}
+			if !c.gone && one.Step != stepMerge {
+				t.Errorf("it was laid out: %+v", one)
+			}
+		})
+	}
+}
+
+func TestTheDiskHasNoRoomForTheFiles(t *testing.T) {
+	was := freeHere
+	t.Cleanup(func() { freeHere = was })
+	var free atomic.Int64
+	free.Store(1 << 30)
+	freeHere = func(string) (int64, bool) { return free.Load(), true }
+	b := newBench(t)
+	b.standIn()
+	r := b.open()
+	r.pause = 100 * time.Millisecond
+	r.look(t.Context(), b.repo)
+	b.goOn()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Help == helpDisk })
+	if !strings.HasPrefix(one.Waiting.Why, "The disk of this computer has 1 GB free, and the files of this commit take ") || one.Tries != 0 {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	free.Store(64 << 30)
+	b.ends(commit, Green)
+}
+
+// No disk takes a name with 300 letters. That is the fault of the commit, and no other try helps.
+func TestANameThatIsTooLong(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	b.run()
+	blob := gitIn(t, b.clone, "hash-object", "-w", "main.go")
+	gitIn(t, b.clone, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+strings.Repeat("a", 300))
+	one := b.ends(b.push("feat/x", "long (#7)", nil), Red)
+	if one.Step != stepMerge || one.Tries != 1 || one.First != "the name of a file is longer than a disk takes: "+strings.Repeat("a", 60)+"…" {
+		t.Errorf("%+v", one)
+	}
+	for said, want := range map[string]string{
+		"git merge: exit status 1: error: unable to create file a/b c: File name too long": "the name of a file is longer than a disk takes: a/b c",
+		"git checkout: exit status 128: error: invalid path '.git/config'":                 "git lays out no file with this name: .git/config",
+		"git merge: exit status 1: error: unable to write file x: No space left on device": "",
+	} {
+		is := noFile{}
+		if errors.As(layout(errors.New(said)), &is); is.said != want {
+			t.Errorf("%s: %q", said, is.said)
+		}
+	}
+}
+
+// What rounds beside Agenity have fetched is of no use to a box, and nobody else removes it.
+func TestTheFoldersOfRoundsBesideAgenityGo(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	r := b.open()
+	of := r.folderOf(b.repo)
+	put(t, of, map[string]string{"cache/npm/pack": "p\n", "tools/node/node": "n\n"})
+	put(t, r.folderOf("https://git.example.org/ada/other"), map[string]string{"tools/go/go": "g\n"})
+	if err := os.Chmod(filepath.Join(of, "tools", "node"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	r.beside = 1
+	r.boxed()
+	if _, err := os.Stat(filepath.Join(of, "tools", "node", "node")); err != nil {
+		t.Errorf("one runs beside Agenity and needs them: %v", err)
+	}
+	r.beside = 0
+	r.look(t.Context(), b.repo)
+	b.goOn()
+	b.ends(b.push("feat/x", "x (#7)", nil), Green)
+	var left []string
+	for range 500 {
+		left = nil
+		for _, name := range []string{"cache", "tools", atWork + "cache-*", atWork + "tools-*"} {
+			found, _ := filepath.Glob(filepath.Join(r.Dir, "*", name))
+			left = append(left, found...)
+		}
+		if len(left) == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("there is still %q", left)
+}
+
+// The system ends programs also when the whole computer has no memory left. A box takes the first
+// blow then, and has done nothing.
+func TestTheComputerHasNoMemory(t *testing.T) {
+	for name, c := range map[string]struct{ events, state, limit string }{
+		"the computer": {"oom 0\\noom_kill 1\\n", Broke, limitComputer}, "the box": {"oom 1\\noom_kill 1\\n", Red, limitMemory},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.standIn()
+			b.run()
+			b.passed()
+			one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"kernel/memory.max": "4294967296\n", "kernel/memory.events": "oom 0\noom_kill 0\n",
+				"tasks/check": "printf '" + c.events + "' >kernel/memory.events\nkill -9 $$\n"}), c.state)
+			if one.Limit != c.limit || c.state == Broke && (one.Help != helpMemory || one.Words != "The computer on which Agenity runs had no memory left in the middle of check.") {
+				t.Errorf("%+v", one)
+			}
+		})
+	}
+}
+
 func TestABoxThatWritesTooMuch(t *testing.T) {
 	b := newBench(t)
 	b.boxed()
 	b.run()
+	b.passed()
 	b.rounds.mu.Lock()
 	b.rounds.kept.Settings.DiskMiB = 40
 	b.rounds.mu.Unlock()
@@ -288,6 +512,65 @@ func TestABoxThatWritesTooMuch(t *testing.T) {
 	if d := one.Over.Sub(*one.Began); d > 30*time.Second {
 		t.Errorf("it was ended after %s", d)
 	}
+}
+
+// A disk with 6 GB gives a box of 4, though the settings say 10. That this was not enough is not the
+// fault of the change, and nobody says that it had 10.
+func TestABoxWithLessDiskThanTheSettingsSay(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("disk", "6144")
+	r := b.open()
+	r.pause = 50 * time.Millisecond
+	r.look(t.Context(), b.repo)
+	b.goOn()
+	commit := b.push("feat/x", "big (#7)", map[string]string{"tasks/check": "truncate -s 5G big\nsleep 2\nrm big\n" + honest})
+	one := b.until(commit, func(r Round) bool { return r.Small && r.Waiting != nil && r.Waiting.Why != "" })
+	b.until(commit, func(r Round) bool {
+		return r.Waiting != nil && r.Waiting.Why == "The disk of this computer has 6 GB free, and this check needs a box that may write 10 GB, because less was not enough. 2 GB more stay free for all else."
+	})
+	if one.State != Waits || one.Tries != 0 {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	if heard := b.agents.heard("ben"); len(heard) != 0 {
+		t.Errorf("the agent heard %q", heard)
+	}
+	engine.Put("disk", "20480")
+	b.ends(commit, Green)
+
+	// One that has got all that the settings say is red with the true number.
+	b.passed()
+	if err := b.rounds.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}}); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	two := b.ends(b.push("feat/y", "too big (#8)", map[string]string{"tasks/check": "truncate -s 5G big\nsleep 60\n"}), Red)
+	if two.First != "check wrote more than the 4 GB that a box may write" || two.Limit != limitDisk {
+		t.Errorf("%+v", two)
+	}
+}
+
+// Two boxes at once lie on one disk. What the first may take is not promised to the second, also when
+// the first has written nothing yet.
+func TestTwoBoxesOnOneDisk(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("disk", "9216")
+	r := b.open()
+	r.pause = 250 * time.Millisecond
+	r.look(t.Context(), b.repo)
+	b.goOn()
+	big := map[string]string{"tasks/check": "sleep 4\ntruncate -s 4G big\nsleep 1\nrm big\n" + honest}
+	first := b.push("feat/x", "x (#7)", big)
+	b.until(first, func(r Round) bool { return r.State == Runs && r.Step == stepCheck })
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	second := b.push("feat/y", "y (#8)", big)
+	b.until(second, func(r Round) bool {
+		return r.Waiting != nil && strings.Contains(r.Waiting.Why, "has 9 GB free, the checks that run may take up to 7 GB, and a box needs at least 3 GB.")
+	})
+	b.ends(first, Green)
+	b.ends(second, Green)
+	b.nothingLeft(engine)
 }
 
 func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
@@ -315,11 +598,20 @@ func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
 	if err := b.rounds.Again("r99"); !errors.Is(err, ErrNoRound) {
 		t.Errorf("%v", err)
 	}
-	if err := b.rounds.Set(Settings{Hosts: []string{"https://Registry.example.org/", "github.com"}}); err != nil {
+	// A host is allowed for the project that asked for it, and for no other.
+	other := "https://git.example.org/ada/other"
+	if err := b.rounds.Set(Settings{HostsOf: map[string][]string{other: {"registry.example.org"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.rounds.Show("").Settings.Hosts; !slices.Equal(got, []string{"registry.example.org"}) {
-		t.Errorf("the hosts: %q", got)
+	if err := b.rounds.Again(red.ID); err != nil {
+		t.Fatal(err)
+	}
+	red = b.until(red.Commit, func(r Round) bool { return r.ID != red.ID && r.State == Red })
+	if err := b.rounds.Set(Settings{Hosts: []string{"https://Npm.example.org/", "github.com"}, HostsOf: map[string][]string{b.repo: {"https://Registry.example.org/", "github.com", "npm.example.org"}, other: {}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.rounds.Show("").Settings; !slices.Equal(got.Hosts, []string{"npm.example.org"}) || len(got.HostsOf) != 1 || !slices.Equal(got.HostsOf[b.repo], []string{"registry.example.org"}) {
+		t.Errorf("the hosts: %+v", got)
 	}
 	if err := b.rounds.Again(red.ID); err != nil {
 		t.Fatal(err)
@@ -340,11 +632,41 @@ func TestARoundWaitsForRoom(t *testing.T) {
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
-	if one.Waiting.Why != "A box may use 4 GB of memory, and 3 GB are free on this computer." || one.Tries != 0 || len(engine.Left()) != 0 {
+	if one.Waiting.Why != "A box may use 4 GB of memory, and 3 GB are free on this computer." || one.Waiting.Help != helpMemory || one.Tries != 0 || len(engine.Left()) != 0 {
 		t.Errorf("%+v %+v", one, one.Waiting)
 	}
+	// After a while the lead and the person hear of it, once, with since when and what helps.
+	if n := len(b.agents.heard("lead")) + len(b.toPerson()); n != 0 {
+		t.Errorf("%d heard of it at once", n)
+	}
+	one = b.until(commit, func(r Round) bool { return r.Lacks != nil })
+	long := time.Now().Add(-time.Hour)
+	b.rounds.mu.Lock()
+	b.rounds.kept.Rounds[0].Lacks = &long
+	b.rounds.mu.Unlock()
+	b.rounds.wake()
+	b.until(commit, func(r Round) bool { return r.Heard })
+	other := b.push("feat/w", "w (#6)", nil)
+	b.until(other, func(r Round) bool { return r.Lacks != nil })
+	b.rounds.mu.Lock()
+	b.rounds.kept.Rounds[1].Lacks = &long
+	b.rounds.mu.Unlock()
+	b.rounds.wake()
+	b.until(other, func(r Round) bool { return r.Heard })
+	since := "waits since " + long.Format("15:04") + " and cannot begin: A box may use 4 GB of memory, and 3 GB are free on this computer."
+	for who, heard := range map[string][]string{"the lead": b.agents.heard("lead"), "the person": b.toPerson()} {
+		if len(heard) != 1 || !strings.Contains(heard[0], since+" "+helpMemory) || !strings.Contains(heard[0], "what ben pushed on feat/x") {
+			t.Errorf("%s heard %q", who, heard)
+		}
+	}
+	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, since) {
+		t.Errorf("%q", got)
+	}
 	free.Store(64 << 10)
-	b.ends(commit, Green)
+	if one = b.ends(commit, Green); one.Lacks != nil || one.Heard {
+		t.Errorf("%+v", one)
+	}
+	b.ends(other, Green)
 
 	// So many at once, and no more. By the time that the others took, the page says when.
 	if err := b.rounds.Set(Settings{Limits: Limits{AtOnce: 1}}); err != nil {
@@ -354,7 +676,7 @@ func TestARoundWaitsForRoom(t *testing.T) {
 	b.until(slow, func(r Round) bool { return r.State == Runs })
 	next := b.push("feat/z", "z (#9)", map[string]string{"tasks/check": honest})
 	one = b.until(next, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
-	if one.Waiting.Why != "Another check runs, and here they run one after the other." || one.Waiting.Before != 0 {
+	if one.Waiting.Why != "Another check runs, and here they run one after the other." || one.Waiting.Before != 0 || one.Waiting.Help != "" || one.Lacks != nil {
 		t.Errorf("%+v", one.Waiting)
 	}
 	b.ends(slow, Green)
@@ -387,7 +709,7 @@ func TestHowLongARoundWaits(t *testing.T) {
 	if got["r3"].Soon != nil || soon("r4") != 60 {
 		t.Errorf("with two at once: %+v, %d", got["r3"], soon("r4"))
 	}
-	r.why["r2"] = "No computer of the cluster has room." // so nobody knows when the others begin
+	r.why["r2"] = waitsFor{words: "No computer of the cluster has room."} // so nobody knows when the others begin
 	got = r.waitingLocked(Where{Limits: Limits{AtOnce: 1}})
 	if soon("r3") != -1 || soon("r4") != -1 || got["r2"].Why == "" {
 		t.Errorf("behind one that waits for its box: %d %d %+v", soon("r3"), soon("r4"), got["r2"])
@@ -445,19 +767,126 @@ func TestTheStockIsOfTheMainBranch(t *testing.T) {
 	if log := read(t, b.rounds.LogFile(one.ID)); strings.Contains(log, "laid in") {
 		t.Errorf("there is a stock already:\n%s", log)
 	}
-	stock := b.rounds.stockOf(b.repo)
-	for range 1000 {
-		if _, err := os.Stat(stock); err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	b.hasStock()
 	gitIn(t, b.clone, "checkout", "-q", "main")
 	two := b.ends(b.push("feat/y", "honest (#8)", map[string]string{"y": "y\n", "tasks/check": "echo \"npm: $(cat $XDG_CACHE_HOME/npm/pack)\"\n" + honest}), Green)
 	if log := read(t, b.rounds.LogFile(two.ID)); !strings.Contains(log, "laid in") || !strings.Contains(log, "HAD good") || !strings.Contains(log, "npm: p") || strings.Contains(log, "evil") {
 		t.Errorf("the log:\n%s", log)
 	}
 	b.nothingLeft(engine)
+}
+
+// slowServer answers a request with so many pieces of 8 KB, five of them in a second.
+func slowServer(t *testing.T, pieces int) string {
+	t.Helper()
+	at, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = at.Close() })
+	go func() {
+		for {
+			c, err := at.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+					return
+				}
+				fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", pieces*8<<10)
+				for range pieces {
+					if _, err := c.Write(make([]byte, 8<<10)); err != nil {
+						return
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
+			}()
+		}
+	}()
+	return at.Addr().String()
+}
+
+// fetch is a step that gets something through the way out of the box.
+const fetch = "curl -s -S -p -o /dev/null http://registry.npmjs.org:443/pack || exit 1\n"
+
+// A box begins with nothing. On a slow network it needs longer than a round may take, and that is no
+// fault of the change.
+func TestASlowNetwork(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	b.limit = 6 * time.Second // its own steps have to fit, on a busy computer too
+	b.run()
+	b.passed()
+	there := slowServer(t, 35) // 7 seconds
+	b.rounds.boxes.dial = func(control) dial {
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, there)
+		}
+	}
+	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": fetch, "tasks/setup": fetch + "echo ready >made\n"}), Green)
+	if one.Tries != 1 || one.Over.Sub(*one.Began) < 13*time.Second {
+		t.Errorf("%+v", one)
+	}
+	// What does nothing is ended as before.
+	one = b.ends(b.push("feat/x", "hangs (#7)", map[string]string{"tasks/install": "true\n", "tasks/setup": fetch + "echo ready >made; sleep 60\n"}), Red)
+	if one.Limit != limitTime || one.First != "setup was not finished after 6 seconds, and as long again as it fetched something, so the round was ended" {
+		t.Errorf("%+v", one)
+	}
+}
+
+func TestWhatFetchesForEverEnds(t *testing.T) {
+	var n atomic.Int64
+	ctx, end := lasts(t.Context(), 100*time.Millisecond, func() int64 { return n.Add(1 << 20) })
+	defer end()
+	began := time.Now()
+	<-ctx.Done()
+	late := tooLong{}
+	if took := time.Since(began); took < 500*time.Millisecond || took > 5*time.Second || !errors.As(context.Cause(ctx), &late) || !late.still || !errors.Is(context.Cause(ctx), errLimit) {
+		t.Errorf("%s, %v, %+v", took, context.Cause(ctx), late)
+	}
+}
+
+// The stock is what helps on a slow network, so it does not wait for a green round. And a round that is
+// tried again waits for it.
+func TestTheStockComesWithoutAGreenRound(t *testing.T) {
+	b := newBench(t)
+	engine := b.boxed()
+	b.foreignFirst("main", "tools", map[string]string{"tasks/install": "mkdir -p $MISE_DATA_DIR; echo good >$MISE_DATA_DIR/node\n"})
+	b.run()
+	b.ends(b.push("feat/x", "bad (#7)", map[string]string{"main.go": "say Bye\n"}), Red)
+	b.hasStock()
+	b.nothingLeft(engine)
+}
+
+// hasStock waits until there is one.
+func (b *bench) hasStock() {
+	b.t.Helper()
+	for range 1000 {
+		if _, err := os.Stat(b.rounds.stockOf(b.repo)); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	b.t.Fatal("no stock was made")
+}
+
+func TestARetryWaitsForTheStock(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	r := b.open()
+	stopped := false
+	r.stock[b.repo] = func(error) { stopped = true }
+	r.kept.Rounds = []*Round{{ID: "r1", Repo: b.repo, Branch: "feat/x", State: Waits, Tries: 1}}
+	run := r.next(t.Context())
+	if run == nil {
+		t.Fatal("others have to wait for it")
+	}
+	run()
+	if one := r.Show("").Rounds[0]; one.State != Waits || stopped || !strings.HasPrefix(one.Waiting.Why, "The tools and packages of the main branch are fetched first") {
+		t.Errorf("%+v %+v, and the stock was ended: %v", one, one.Waiting, stopped)
+	}
 }
 
 func (b *bench) foreignFirst(branch, message string, files map[string]string) {
@@ -678,6 +1107,7 @@ func TestSettingsThatCannotBe(t *testing.T) {
 	r := b.open()
 	for _, s := range []Settings{
 		{Limits: Limits{MemoryMiB: 10}}, {Limits: Limits{DiskMiB: 1 << 30}}, {Limits: Limits{AtOnce: -1}}, {Limits: Limits{AtOnce: 99}}, {Hosts: []string{"x/y"}},
+		{HostsOf: map[string][]string{"a": {"x/y"}}}, {Minutes: -1}, {Minutes: 1000},
 	} {
 		if err := r.Set(s); err == nil {
 			t.Errorf("%+v is taken", s)

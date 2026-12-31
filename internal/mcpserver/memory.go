@@ -31,10 +31,11 @@ func memoryTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	id := map[string]any{"type": "string", "description": "as a result of agenity.search has it, or '#57', or the path of a file"}
 	return []map[string]any{
-		{"name": "agenity.search", "description": "What is known in this project: its decisions, texts, commit messages, tickets and pull requests. Ask it before you ask a person why something is as it is, before you decide something again, and before you change what others have built. Args: query (a question in the words that the texts can have), kinds (only of these), about (paths or ids: what speaks of them comes first), limit (default 5). Each result has its id, the passage, when its source was last changed and its state: 'replaced' holds no more, and 'by' says what holds now; 'source-changed' speaks of lines that are not in their file any more. No results means that no text has it: then say so and do not guess. not_asked names what could not be read. " + fromOthers, "inputSchema": map[string]any{
+		{"name": "agenity.search", "description": "What is known in this project: its decisions, texts, commit messages, tickets and pull requests. Ask it before you ask a person why something is as it is, before you decide something again, and before you change what others have built. With where = person it looks in what the person for whom you work has said that holds longer, and in what they kept. Args: query (a question in the words that the texts can have), where (project, or person), kinds (only of these), about (paths or ids: what speaks of them comes first), limit (default 5). Each result has its id, the passage, when its source was last changed and its state: 'replaced' holds no more, and 'by' says what holds now; 'source-changed' speaks of lines that are not in their file any more. No results means that no text has it: then say so and do not guess. not_asked names what could not be read. " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query": text, "about": map[string]any{"type": "array", "items": text}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": mostHits},
+				"where": map[string]any{"type": "string", "enum": []string{"project", inPerson}},
 				"kinds": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": memoryKinds}},
 			},
 		}},
@@ -54,7 +55,7 @@ func memoryTools() []map[string]any {
 // memoryCall does what one of the three tools is asked for.
 func (s *Server) memoryCall(tool string, args json.RawMessage, w who) (any, *rpcErr) {
 	var a struct {
-		Query, ID         string
+		Query, ID, Where  string
 		Kinds, About, How []string
 		Limit             int
 	}
@@ -68,6 +69,12 @@ func (s *Server) memoryCall(tool string, args json.RawMessage, w who) (any, *rpc
 		return nil, &rpcErr{Code: -32602, Message: "query is needed, or about"}
 	case tool != "search" && strings.TrimSpace(a.ID) == "":
 		return nil, &rpcErr{Code: -32602, Message: "id is needed"}
+	}
+	if w.agent && (tool == "search" && a.Where == inPerson || tool != "search" && strings.HasPrefix(strings.TrimSpace(a.ID), memory.Own+":")) {
+		if a.Limit <= 0 {
+			a.Limit = usualHits
+		}
+		return s.personCall(tool, a.Query, strings.TrimSpace(a.ID), min(a.Limit, mostHits), w)
 	}
 	if s.Memory == nil {
 		return nil, &rpcErr{Code: -32000, Message: "there is no memory of projects here"}

@@ -4,6 +4,7 @@
     when   of lib/course.js, with a date
 -->
 <script>
+  import { endsOf } from '../../lib/questions.js';
   import { w as words } from '../../words/index.js';
 
   let { when } = $props();
@@ -13,16 +14,8 @@
   const floor = HIGH - FOOT;
   let wide = $state(354), here = $state(-1);
 
-  const likely = $derived((when.likely - when.at) / HOUR), safe = $derived((when.safe - when.at) / HOUR);
-  // Some courses can take very long. The picture ends where nearly all have, and never before the safe end.
-  const until = $derived(Math.max(1, safe, when.ends[Math.floor(when.ends.length * 0.97)]));
-  const size = $derived(Math.max(1, Math.ceil(until / Math.max(6, Math.floor(wide / 18))))); // hours of a bar
-  const bars = $derived.by(() => {
-    const all = Array.from({ length: Math.ceil((until + 0.01) / size) }, (_, i) => ({ from: i * size, to: (i + 1) * size, many: 0 }));
-    for (const end of when.ends) { const i = Math.ceil(end / size) - 1; if (all[Math.max(0, i)]) all[Math.max(0, i)].many++; }
-    return all;
-  });
-  const span = $derived(bars.length * size), most = $derived(Math.max(...bars.map((b) => b.many)));
+  const is = $derived(endsOf(when, Math.max(6, Math.floor(wide / 18)))), bars = $derived(is.bars), span = $derived(is.span), likely = $derived(is.likely), safe = $derived(is.safe);
+  const size = $derived(bars[0].to), most = $derived(Math.max(...bars.map((b) => b.many)));
   const x = $derived((hours) => (hours / span) * wide);
   const at = (hours) => when.at + hours * HOUR;
   const look = (e) => { const i = Math.floor(((e.clientX - e.currentTarget.getBoundingClientRect().left) / wide) * bars.length); here = bars[i] ? i : -1; };

@@ -1,6 +1,6 @@
 // What Home says, and the questions and the things to look at that stand in the chat too.
+import { long } from './state.js';
 const times = (n) => (n === 1 ? 'once' : `${n} times`);
-const some = (n) => `${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)}`;
 
 export default {
   title: 'Home',
@@ -40,7 +40,7 @@ export default {
   nothing: 'Nothing waits for you.',
   goesOn: 'Nothing waits for you. The team goes on.',
   nothingThen: 'Nothing.',
-  waited: (days, asked, hours) => `In the last ${days} days you were asked ${times(asked)}, and that waited ${hours < 1 ? `${Math.max(1, Math.round(hours * 60))} minutes` : `${some(hours)} hours`} in all.`,
+  waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
   youDecide: 'You decide',
   answer: 'Answer …',
   somethingElse: 'Something else …',
@@ -61,11 +61,11 @@ export default {
   keeping: 'Keeping it …',
   keptProject: 'Kept for the project:',
   inRepo: 'in its repository.',
-  keptMe: (where) => `Kept for you ${where}.`,
+  keptMe: 'Kept for you. It stands in the library, under Mine.',
   notKept: 'Not kept.',
   mine: 'Kept for you',
   mineCount: (n) => `Kept for you: ${n}`,
-  mineAt: (folder) => `It lies in the folder ${folder}, on the computer where Agenity runs. Nobody else sees it here.`,
+  mineAt: 'Nobody else sees it here. It stands in the library too, under Mine: there you find it by its words.',
   mineWhat: 'what you have kept',
   mineTrouble: 'What you have kept cannot be shown now',
   mineNone: 'Nothing is kept here any more',
