@@ -117,7 +117,8 @@ func (t *talk) userSaid() {
 	r := t.replay
 	text := r.user.text
 	r.user.id, r.user.text = "", ""
-	if text != "" && (t.st.Turn != nil && t.st.Turn.Text == text ||
+	on := t.st.Turn
+	if text != "" && (on != nil && (on.Text == text || slices.ContainsFunc(on.Joined, func(j joined) bool { return j.Text == text })) ||
 		slices.ContainsFunc(t.st.Queue, func(w waiting) bool { return w.Joins && w.Text == text })) {
 		r.users = append(r.users, text)
 	}
@@ -133,9 +134,6 @@ func (t *talk) begins() {
 		t.limited = false
 		t.add(Limit, "free:"+t.place(), "", "", LimitData{Over: true})
 	}
-	if t.st.Turn != nil && len(t.st.Turn.Joined) > 0 {
-		t.st.Turn.Joined = nil
-	}
 }
 
 // piece is a piece of a text. A text only grows, so what is new is what goes beyond its end.
@@ -144,6 +142,10 @@ func (t *talk) piece(kind string, u update) {
 	if text == "" {
 		return
 	}
+	if t.replay != nil {
+		t.replay.answered = len(t.replay.users)
+	}
+	named := id
 	if id == "" {
 		if t.replay != nil {
 			return // nobody can tell which one it is
@@ -174,6 +176,7 @@ func (t *talk) piece(kind string, u update) {
 		}
 	} else {
 		t.begins()
+		t.st.Turn.writes(kind == Said, named, at == 0)
 	}
 	t.have[key] = at + int64(len(text))
 	if kind == Said {
@@ -214,6 +217,7 @@ func (t *talk) calling(u update) {
 	open, calls := t.st.Open, t.calls
 	if t.replay != nil {
 		open, calls = t.replay.open, t.replay.calls
+		t.replay.answered = len(t.replay.users)
 	}
 	c, is := open[id]
 	if !is {
@@ -246,10 +250,16 @@ func (t *talk) calling(u update) {
 			c.Tool.Input = nil
 		}
 		open[id] = c
+		if t.replay == nil {
+			t.st.Turn.calls(!is, false)
+		}
 		return
 	}
 	text, size := outputText(u.Content)
 	delete(open, id)
+	if t.replay == nil {
+		t.st.Turn.calls(!is, len(open) == 0)
+	}
 	t.endCall(id, c, u.Status == "completed", text, size)
 }
 
@@ -281,6 +291,7 @@ func (t *talk) plans(u update) {
 		p.Steps = append(p.Steps, Step{Text: shorten(clean(e.Content), mostField), State: clean(e.Status)})
 	}
 	t.begins()
+	t.st.Turn.calls(true, false)
 	t.add(Plan, "plan:"+t.place(), "", "", p)
 }
 

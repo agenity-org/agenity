@@ -58,6 +58,26 @@ does not go this way: the program is not told that we could show one, and then s
 **8. A program that hangs.** Each call but a turn has a time in which it has to be answered (60 seconds). A turn can take hours, so when nothing has come for two minutes the program is asked something that it does not know. Any
 answer means that it lives. Without one in 60 seconds it is ended and started again, as in 4.
 
+**9. A message is never lost, and is given again when nobody can know.** What goes into a turn is read by the next call of the model. The program says that it has taken the message, but not when that call
+begins. When the turn ends before it (somebody presses Esc, no answer comes, the program dies), nobody would ever answer. So a message counts as not read until something proves that it was, and what was not read when the turn ends gets
+a turn of its own, before all that waits. [joined.go](../../internal/drive/joined.go) decides:
+
+| What came after the message | The turn ended by itself | It was stopped, or it failed |
+|---|---|---|
+| nothing, or more of the words that ran | given again: it came after the last look | given again |
+| words with an ID that is new, after words that had still gone on behind the message | read | read: each answer of a model has its own ID |
+| any text after the last call of a tool has ended | read | read: that is a new answer |
+| only a call of a tool, or only what the model thinks | read: a program looks for messages after each answer | **nobody knows: given again** |
+| the first words, when none ran as the message came | read, the same | **nobody knows: given again.** That answer can have begun before |
+
+- **Calls of a tool have no ID of an answer.** One answer can have several calls, and ACP does not say which belong together. OpenCode 2.6.7 says all calls of one answer before it runs the first (measured), but another program need not. So a call proves nothing.
+  Neither does a thought: OpenCode gives what a model thinks an ID of its own within the same answer (measured).
+- **Where nobody can know we choose twice, and not never.** Who gets no answer cannot see why. A second giving costs one short turn, and it comes with a line of Agenity: the agent may have had the message before, and is to do nothing twice. The
+  model has its whole conversation in front of it, so it can tell what Agenity cannot. This is carrying at least once to a reader that knows what it has done.
+- **After a death the program tells it.** Until a call of the model takes a message, OpenCode keeps it apart, and it is missing when all is said again. So: something stands behind the message, then it was read; else it is given again.
+- OpenCode gives a message that nobody took to its model beside the next prompt, whatever that is (measured). So the model can have it twice, one right behind the other. That is the second reason for the line in front.
+- **Each time that a message is offered to a turn has a name of its own**, on the wire and in the log. The carrier gives on once what has one name, so the second offer under the old name would reach nobody.
+
 ## Going back, and what is older
 
 - An agent of an earlier version goes on: the way is chosen at a start, and a run in another cluster that began in a terminal stays there until it ends.
@@ -78,4 +98,5 @@ answer means that it lives. Without one in 60 seconds it is ended and started ag
 ## What is not proven, and where it ends
 
 - A provider that gives two calls of a tool the same ID, in a conversation that the program has made shorter, and a crash just then: the second call can be missing in the log.
+- A model that says words, calls a tool, and says more words in the same answer, while a call has ended and a message has come in between: the later words count as a new answer, and when the turn is stopped just then, that message stays unread. We know of no model that does it.
 - The power of the computer goes off: the file of the carrier is not forced to the disk with each line. What the program has stored comes with the load.

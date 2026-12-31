@@ -11,17 +11,20 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/runtime/knock"
 )
 
 // coder stands in for the model of an agent that works. What it does stands in the last line of the
@@ -131,6 +134,18 @@ func (c *coder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	say([]output{{"index": 0, "delta": output{}, "finish_reason": ends}})
 	say([]output{})
 	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+// aKnock is one that is typed. The briefing explains the line too, with "<uuid>" in the place of the ID.
+var aKnock = regexp.MustCompile(`-knock taskID=[0-9a-f]{8}-[0-9a-f-]+ from=[A-Za-z0-9_-]+`)
+
+func TestAKnockThatIsTypedIsSeen(t *testing.T) {
+	if got := aKnock.FindString("[agenity-knock taskID=<uuid> from=<name>]"); got != "" {
+		t.Errorf("the example in the briefing counts as %q", got)
+	}
+	if aKnock.FindString(fmt.Sprintf(knock.Marker, uuid.NewString(), "ada")) == "" {
+		t.Error("nobody would see a real one")
+	}
 }
 
 // TestTheRealOpenCodeIsSpokenWith runs where AGENITY_REAL_PROGRAMS names a folder with the OpenCode of the agent
@@ -333,8 +348,8 @@ func TestTheRealOpenCodeIsSpokenWith(t *testing.T) {
 			t.Errorf("after the restart the model does not know %q any more", before)
 		}
 	}
-	if all := strings.Join(c.asked, "\n"); strings.Contains(all, "knock taskID=") {
-		t.Error("something was typed for it")
+	if typed := aKnock.FindString(strings.Join(c.asked, "\n")); typed != "" {
+		t.Errorf("%q was typed for it", typed)
 	}
 	t.Logf("its tools: %s", must(json.Marshal(c.offered)))
 	t.Logf("it wanted to ask %q, and %d answers were cut off", slices.Compact(slices.Sorted(slices.Values(c.out))), c.slow)

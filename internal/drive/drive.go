@@ -53,6 +53,8 @@ type Message struct {
 	// and two equal texts could not be told apart.
 	Text string
 	Says string // what stands in the chat, when that is not the same
+	// Before is how often it was offered to the turn that ran. The driver counts that.
+	Before int `json:",omitempty"`
 }
 
 // Answer is that to a question of the program.

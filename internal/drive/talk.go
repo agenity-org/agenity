@@ -104,7 +104,7 @@ type turn struct {
 	Took   bool     `json:"took,omitempty"`   // the program was given the message
 	Off    bool     `json:"off,omitempty"`    // somebody ended it
 	Tries  int      `json:"tries,omitempty"`  // the program died, and has not kept the message
-	Joined []string `json:"joined,omitempty"` // messages that came into it and that nothing has followed
+	Joined []joined `json:"joined,omitempty"` // see joined.go
 }
 
 type waiting struct {
@@ -143,7 +143,9 @@ type replay struct {
 	calls map[string]int
 	open  map[string]opencl
 	user  struct{ id, text string }
-	users []string // the messages of ours that were in it
+
+	users    []string // the messages of ours that were in it
+	answered int      // so many of them had something behind them
 }
 
 type command struct {
@@ -157,7 +159,7 @@ type arrived struct {
 	n    int64
 	text []byte
 	rest []string
-	err  error
+	code int // of its program, at the end of a terminal
 }
 
 type sent struct {
@@ -198,7 +200,11 @@ func (t *talk) reads() {
 		n, err := t.spec.Line.Read(b)
 		_, _ = in.Write(b[:n])
 		if err != nil {
-			gives(arrived{verb: "end", err: err})
+			end := arrived{verb: "end"}
+			if p, ok := t.spec.Line.(interface{ ExitCode() int }); ok {
+				end.code = p.ExitCode() // it waits until the program has ended
+			}
+			gives(end)
 			return
 		}
 	}
@@ -318,6 +324,10 @@ func (t *talk) remember(ctx context.Context) error {
 				t.calls[id] = max(t.calls[id], k)
 			}
 		}
+	}
+	for id, c := range t.st.Open { // it may not have begun yet: it waits for an answer
+		_, k := callOf(c.About)
+		t.calls[id] = max(t.calls[id], k)
 	}
 	return t.rememberTurn(ctx)
 }
@@ -514,12 +524,8 @@ func (t *talk) arrives(one arrived) (over bool) {
 		if t.helloSeen.IsZero() {
 			t.notFit(ErrNoCarrier)
 		}
-		var code int
-		if p, ok := t.spec.Line.(interface{ ExitCode() int }); ok {
-			code = p.ExitCode()
-		}
 		if t.opened {
-			t.add(Closed, "closed:"+t.st.Run, "", "", ClosedData{Code: code})
+			t.add(Closed, "closed:"+t.st.Run, "", "", ClosedData{Code: one.code})
 		}
 		return true
 	}
@@ -767,18 +773,7 @@ func (t *talk) isOpen(m message) {
 
 // afterCut looks at what the last program left open.
 func (t *talk) afterCut(was *replay) {
-	saw := func(text string) bool { return was != nil && slices.Contains(was.users, clean(text)) }
-	// First what went into the turn: its end forgets that.
-	var rest []waiting
-	for _, m := range t.st.Queue {
-		if m.Joins && saw(m.Text) {
-			t.add(SteeredNow, "joined:"+m.ID, m.ID, "", ToldData{From: m.From, Talk: m.Talk})
-			continue
-		}
-		m.Joins = false
-		rest = append(rest, m)
-	}
-	t.st.Queue = rest
+	t.afterReplay(was)                             // first what went into the turn: its end forgets that
 	if t.st.Turn == nil && len(t.st.Helpers) > 0 { // the work of the agent was with them
 		t.beginTurn(&turn{Message: Message{ID: "own:" + t.place()}, Own: true})
 	}
@@ -787,8 +782,9 @@ func (t *talk) afterCut(was *replay) {
 		if on.Took { // else it cannot have died of it
 			on.Tries++
 		}
+		kept, _ := was.has(on.Text)
 		switch {
-		case on.Own || saw(on.Text) || was == nil && on.Took: // it has the message, and it can have done half of it
+		case on.Own || kept || was == nil && on.Took: // it has the message, and it can have done half of it
 			t.endTurn(Cut)
 		case on.Tries >= mostTries: // it dies of it
 			t.add(NotTaken, "not.taken:"+on.ID, on.ID, "The program has ended "+strconv.Itoa(on.Tries)+" times when it was given this.", nil)
@@ -851,7 +847,7 @@ func (t *talk) prompts() {
 func (t *talk) joins(i int) {
 	m := &t.st.Queue[i]
 	m.Joins, t.changed = true, true
-	id := "steer:" + m.ID
+	id := "steer:" + m.offer()
 	delete(t.tolds, id)
 	t.tell(id, call(id, steering, map[string]any{"sessionId": t.st.Session, "prompt": textBlock(m.Text)}))
 }
@@ -859,8 +855,8 @@ func (t *talk) joins(i int) {
 // steering is what OpenCode and the adapter of Codex call it.
 const steering = "_session/steering"
 
-func (t *talk) joined(id string, m message) {
-	i := slices.IndexFunc(t.st.Queue, func(w waiting) bool { return w.ID == id })
+func (t *talk) joined(offer string, says message) {
+	i := slices.IndexFunc(t.st.Queue, func(w waiting) bool { return w.offer() == offer })
 	if i < 0 || !t.st.Queue[i].Joins {
 		return
 	}
@@ -868,19 +864,24 @@ func (t *talk) joined(id string, m message) {
 	var is struct {
 		Outcome string `json:"outcome"`
 	}
-	_ = fits(m.Result, &is)
+	_ = fits(says.Result, &is)
+	t.st.Queue[i].Before++ // the next one is another offer
+	m, in := t.st.Queue[i].Message, says.Error == nil && is.Outcome == "injected"
 	switch {
-	case m.Error == nil && is.Outcome == "injected" && t.st.Turn != nil:
-		t.add(SteeredNow, "joined:"+id, id, "", ToldData{From: t.st.Queue[i].From, Talk: t.st.Queue[i].Talk})
+	case in && t.st.Turn != nil:
+		t.add(SteeredNow, "joined:"+offer, m.ID, "", ToldData{From: m.From, Talk: m.Talk})
 		t.st.Queue = slices.Delete(t.st.Queue, i, i+1)
-		t.st.Turn.Joined = append(t.st.Turn.Joined, id)
-	case t.st.Turn != nil && t.st.Turn.Own && m.Error == nil: // no turn runs
+		t.st.Turn.Joined = append(t.st.Turn.Joined, joined{Message: m})
+	case t.st.Turn != nil && t.st.Turn.Own && says.Error == nil: // no turn runs
 		t.st.Queue[i].Joins = false
 		t.endTurn(Done)
 	case t.st.Turn != nil: // its end is on the way, and then it is the next one
-		t.st.Can.Steer = m.Error == nil
+		t.st.Can.Steer = says.Error == nil
 	default: // the turn has ended meanwhile, and nobody reads it there
-		t.st.Queue[i].Joins = false
+		if in {
+			m = m.again()
+		}
+		t.st.Queue[i] = waiting{Message: m}
 	}
 }
 
@@ -924,25 +925,9 @@ func (t *talk) endTurn(reason string) {
 	}
 	delete(t.tolds, turnID(on.ID))
 	for i, m := range t.st.Queue { // the program has not taken it any more, unless its answer is on the way
-		t.st.Queue[i].Joins = m.Joins && t.tolds["steer:"+m.ID] != nil
+		t.st.Queue[i].Joins = m.Joins && t.tolds["steer:"+m.offer()] != nil
 	}
-	if reason == Done && !on.Own {
-		t.asksAgain(on.Joined)
-	}
-}
-
-// asksAgain gives a message that came into the last moment of a turn, and that nothing has followed, a
-// turn of its own.
-func (t *talk) asksAgain(ids []string) {
-	for _, id := range ids {
-		row, err := t.a.log.Find(context.Background(), string(t.id), "told:"+id)
-		if err != nil || row == nil {
-			continue
-		}
-		var d ToldData
-		_ = json.Unmarshal(row.Data, &d)
-		t.st.Queue = append([]waiting{{Message: Message{ID: id, From: d.From, Talk: d.Talk, Text: row.Text}}}, t.st.Queue...)
-	}
+	t.comeNext(on.unread(reason))
 }
 
 func (t *talk) cancels() {

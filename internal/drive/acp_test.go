@@ -348,26 +348,22 @@ func (r *rig) same() {
 		}
 		ids[e.ID] = true
 	}
-	files, _ := filepath.Glob(filepath.Join(r.dir, "*.kept"))
-	files = slices.DeleteFunc(files, func(f string) bool { return len(drivetest.KeptBy(f)) <= 1 }) // it died as soon as it had begun that one
-	if len(files) != 1 {
-		bad("the program began %d conversations", len(files))
-		return
-	}
+	kept := r.kept()
 	said, thought := texts(all, Said), texts(all, Thought)
-	began, ended := map[string]int{}, map[string]int{}
+	began, ended, own := map[string]int{}, map[string]int{}, map[string]string{}
 	for _, e := range only(all, ToolBegan) {
 		began[e.About]++
+		var d ToolData
+		if e.Read(&d); len(d.Paths) == 1 {
+			own[e.About] = d.Paths[0]
+		}
 	}
 	for _, e := range only(all, ToolEnded) {
 		ended[e.About]++
 	}
-	users, tools, saids, thoughts := map[string]int{}, map[string]int{}, 0, 0
-	for _, k := range drivetest.KeptBy(files[0]) {
+	tools, saids, thoughts := map[string]int{}, 0, 0
+	for _, k := range kept {
 		switch k.Kind {
-		case "user":
-			first, _, _ := strings.Cut(k.Text, "\n")
-			users[strings.TrimPrefix(first, "message ")]++
 		case "said", "thought":
 			in := said
 			if k.Kind == "thought" {
@@ -384,22 +380,16 @@ func (r *rig) same() {
 			tools[id]++
 			about := aboutCall(id, tools[id])
 			if began[about] != 1 || ended[about] != 1 {
-				bad("the call %s began %d times and ended %d times", about, began[about], ended[about])
+				bad("the call %s (%s) began %d times and ended %d times", about, k.ID, began[about], ended[about])
+			} else if own[about] != k.ID {
+				r.Fatalf("the call %s is %s in the log, and the program made %s then\n%s", about, own[about], k.ID, around(all, kept, about, k.ID))
 			}
 		}
 	}
 	if len(said) != saids || len(thought) != thoughts {
 		bad("the log has %d answers and %d thoughts, the program said %d and %d", len(said), len(thought), saids, thoughts)
 	}
-	notTaken := texts(all, NotTaken)
-	for _, e := range only(all, Told) {
-		if notTaken[e.About] != "" && users[e.About] == 0 {
-			continue // and the log says so
-		}
-		if users[e.About] != 1 {
-			bad("the program got %s %d times", e.About, users[e.About])
-		}
-	}
+	r.heard(kept, all)
 	calls := 0
 	for _, n := range tools {
 		calls += n
@@ -409,8 +399,21 @@ func (r *rig) same() {
 	}
 }
 
-// The proof that nothing is lost and nothing comes twice: the program, the carrier or Agenity dies
-// at any moment, a hundred times, and at the end the log says what the program said.
+// around is what stands in the log, and in what the program has kept, around something.
+func around(all []Event, kept []drivetest.Kept, about, id string) string {
+	const lines = 14
+	var b strings.Builder
+	i := max(slices.IndexFunc(all, func(e Event) bool { return e.About == about }), 0)
+	b.WriteString("the log:\n" + show(all[max(i-lines, 0):min(i+lines, len(all))]) + "the program:\n")
+	i = max(slices.IndexFunc(kept, func(k drivetest.Kept) bool { return k.ID == id || nameOf(k.Text) == id }), 0)
+	for _, k := range kept[max(i-lines, 0):min(i+lines, len(kept))] {
+		fmt.Fprintf(&b, "     %-8s %-45s %-10s %.60q\n", k.Kind, k.ID, k.Over, k.Text)
+	}
+	return b.String()
+}
+
+// The proof that nothing is lost and nothing comes twice: the program, the carrier or Agenity dies, or somebody
+// ends the turn, at any moment, a hundred times, and at the end the log says what the program said.
 func TestAHundredDeaths(t *testing.T) {
 	deaths := 100
 	if testing.Short() {
@@ -436,7 +439,7 @@ func TestAHundredDeaths(t *testing.T) {
 			tells()
 		}
 		time.Sleep(time.Duration(by.IntN(90_000)) * time.Microsecond)
-		switch by.IntN(4) {
+		switch by.IntN(5) {
 		case 0, 1:
 			if pid := r.pid(); pid > 0 {
 				how["program"]++
@@ -453,6 +456,11 @@ func TestAHundredDeaths(t *testing.T) {
 			r.goes(by.IntN(2) == 0)
 			time.Sleep(time.Duration(by.IntN(60_000)) * time.Microsecond) // the program works on
 			r.comes()
+		case 4:
+			how["Esc"]++
+			if err := r.acp.Cancel(context.Background(), r.id); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	tells()
@@ -486,15 +494,20 @@ func TestAHundredDeaths(t *testing.T) {
 func (r *rig) quiet() {
 	r.Helper()
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		if !r.acp.Now(r.id).Turn {
+		if r.rests() {
 			before := len(r.all())
 			time.Sleep(300 * time.Millisecond)
-			if !r.acp.Now(r.id).Turn && len(r.all()) == before {
+			if r.rests() && len(r.all()) == before {
 				return
 			}
 		}
 	}
-	r.Fatal("a turn still runs")
+	r.Fatalf("a turn still runs: %+v\n%s", r.acp.Now(r.id), show(r.all()))
+}
+
+func (r *rig) rests() bool {
+	now := r.acp.Now(r.id)
+	return now.Open && !now.Turn && now.Waits == 0
 }
 
 func TestAgenityDiesInAReplay(t *testing.T) {
@@ -626,6 +639,22 @@ func TestAQuestionIsAnsweredOnce(t *testing.T) {
 func TestAQuestionWaitsWhileAgenityIsAway(t *testing.T) {
 	r := newRig(t, func(s *Spec) { s.Rule = nil })
 	r.tell("m1", "ask c1", "say 2")
+	asks := r.until("the question", is(Asks, ""))
+	r.goes(false)
+	r.comes()
+	if err := r.acp.Answer(context.Background(), r.id, strings.TrimPrefix(asks.ID, "asks:"), Answer{Option: "once", By: "ada"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.ended("m1"); got != Done {
+		t.Errorf("it ended with %q", got)
+	}
+	r.same()
+}
+
+// Agenity ends while a call waits for its answer. The next call with the same ID is another one.
+func TestACallWaitsWhileAgenityIsAway(t *testing.T) {
+	r := newRig(t, func(s *Spec) { s.Rule = nil })
+	r.tell("m1", "tool c1", "ask c1", "tool c1", "say 2")
 	asks := r.until("the question", is(Asks, ""))
 	r.goes(false)
 	r.comes()

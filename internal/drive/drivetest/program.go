@@ -33,6 +33,10 @@ type message struct {
 // made is a made-up program. As OpenCode does, it keeps what is said in a file before it says it,
 // and says it all again when the conversation is loaded. What it does stands in the message, after
 // a line of its own: "say 20", "think 5", "tool c1", "ask c2", "wait 50ms", "die" and so on.
+//
+// Each of those that says something stands for one call of its model. What comes into a turn is kept apart until
+// the next one begins, and that takes it into the conversation. What nobody took goes into the next turn. All this is as
+// OpenCode 2.6.7 does it.
 type made struct {
 	dir     string
 	session string
@@ -46,16 +50,18 @@ type made struct {
 
 type madeTurn struct {
 	todo    []string
+	unread  []Kept // messages that came into it
+	leaves  bool   // it looks for no message any more
 	cancel  chan struct{}
 	stopped bool
 }
 
 // Kept is one line in the file of the made-up program.
 type Kept struct {
-	Kind string `json:"kind"` // user, said, thought, tool
+	Kind string `json:"kind"` // user, put, said, thought, tool, ended. A message is put into a turn first, and a user's when the model has it
 	ID   string `json:"id"`
 	Text string `json:"text,omitempty"`
-	Over string `json:"over,omitempty"` // of a tool: completed
+	Over string `json:"over,omitempty"` // of a tool: completed. Of a message: began, when a turn began with it, late, when it was put into an earlier one. Of a turn: why
 }
 
 func (p *made) cannot(what string) bool { return strings.Contains(os.Getenv(Plain), what) }
@@ -93,6 +99,33 @@ func (p *made) raw(b []byte) {
 	p.out.Lock()
 	defer p.out.Unlock()
 	_, _ = os.Stdout.Write(b)
+}
+
+// reads is the beginning of a call of the model.
+func (p *made) reads(on *madeTurn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, k := range on.unread {
+		p.keep(k)
+	}
+	on.unread = nil
+}
+
+// late are the messages that were put into an earlier turn, and that nobody took.
+func (p *made) late() (all []Kept) {
+	taken := map[string]bool{}
+	for _, k := range slices.Backward(KeptBy(p.file())) {
+		switch k.Kind {
+		case "user":
+			taken[k.ID] = true
+		case "put":
+			if !taken[k.ID] {
+				all = append(all, Kept{Kind: "user", ID: k.ID, Text: k.Text, Over: "late"})
+			}
+		}
+	}
+	slices.Reverse(all)
+	return all
 }
 
 func (p *made) answer(id json.RawMessage, result any) {
@@ -198,7 +231,10 @@ func (p *made) hears(m message) {
 		}
 		on := &madeTurn{todo: todo(text), cancel: make(chan struct{})}
 		p.runs = on
-		p.keep(Kept{Kind: "user", ID: uuid.NewString(), Text: text})
+		for _, k := range p.late() {
+			p.keep(k)
+		}
+		p.keep(Kept{Kind: "user", ID: uuid.NewString(), Text: text, Over: "began"})
 		p.mu.Unlock()
 		go p.turn(on, m.ID)
 	case "_session/steering":
@@ -210,8 +246,9 @@ func (p *made) hears(m message) {
 		case len(with.Prompt) == 1 && with.Prompt[0].Type != "text":
 			p.fault(m.ID, -32602, "Invalid params", nil)
 		default:
-			p.keep(Kept{Kind: "user", ID: uuid.NewString(), Text: text})
-			on.todo = append(on.todo, todo(text)...)
+			id := uuid.NewString()
+			p.keep(Kept{Kind: "put", ID: id, Text: text})
+			on.todo, on.unread = append(on.todo, todo(text)...), append(on.unread, Kept{Kind: "user", ID: id, Text: text})
 			p.answer(m.ID, map[string]any{"outcome": "injected"})
 		}
 		p.mu.Unlock()
@@ -254,7 +291,7 @@ func (p *made) sayAgain() {
 			}
 		case "tool":
 			id, _, _ := strings.Cut(k.ID, "@")
-			p.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "name": "shell", "status": "pending"})
+			p.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "name": "shell", "status": "pending", "locations": at(k.ID)})
 			status := "completed"
 			if k.Over == "" {
 				status = "failed"
@@ -270,11 +307,12 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 	twice := false
 	for {
 		p.mu.Lock()
-		if len(on.todo) == 0 || on.stopped || broke != "" {
+		if len(on.todo) == 0 || on.stopped || on.leaves || broke != "" {
 			if on.stopped {
 				reason = "cancelled"
 			}
 			p.runs = nil
+			p.keep(Kept{Kind: "ended", ID: uuid.NewString(), Over: reason + broke})
 			if id != nil {
 				if broke != "" {
 					p.fault(id, -32603, "Internal error", map[string]any{"status": 402, "message": broke})
@@ -295,12 +333,16 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 		what, of, _ := strings.Cut(strings.TrimSpace(does), " ")
 		n, _ := strconv.Atoi(of)
 		switch what {
-		case "say", "think":
+		case "say", "think", "slowly", "last": // slowly begins after a while, and last is the end of the turn whatever comes meanwhile
 			kind, as := "agent_message_chunk", "said"
 			if what == "think" {
 				kind, as = "agent_thought_chunk", "thought"
 			}
+			p.reads(on)
 			of := "msg_" + uuid.NewString()
+			if what == "slowly" {
+				time.Sleep(300 * time.Millisecond)
+			}
 			for i := range n {
 				select {
 				case <-on.cancel:
@@ -310,6 +352,9 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 					p.update(map[string]any{"sessionUpdate": kind, "messageId": of, "content": map[string]any{"type": "text", "text": word}})
 				}
 				time.Sleep(200 * time.Microsecond)
+				if on.leaves = what == "last"; on.leaves {
+					time.Sleep(20 * time.Millisecond)
+				}
 			}
 		case "unkept": // it says a call and dies before it has kept that
 			p.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": of, "name": "shell", "status": "pending"})
@@ -321,8 +366,11 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 			p.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": of}})
 		case "tool", "ask":
 			own := of + "@" + uuid.NewString()
+			if !strings.HasPrefix(of, "and-") { // those come from the same call of the model as the one before
+				p.reads(on)
+			}
 			p.keep(Kept{Kind: "tool", ID: own})
-			p.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": of, "name": "shell", "title": "shell", "kind": "execute", "status": "pending"})
+			p.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": of, "name": "shell", "title": "shell", "kind": "execute", "status": "pending", "locations": at(own)})
 			if what == "ask" && !p.asked(on, of) {
 				p.keep(Kept{Kind: "tool", ID: own, Over: "no"})
 				p.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": of, "status": "failed"})
@@ -347,6 +395,12 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 		case "deaf": // it reads nothing any more, also the next time when that is not taken away
 			_ = os.WriteFile(filepath.Join(p.dir, "deaf"), nil, 0o600)
 			time.Sleep(time.Hour)
+		case "ends": // the turn is over, and the program says so only after a while
+			p.mu.Lock()
+			p.runs, on.leaves = nil, true
+			p.mu.Unlock()
+			d, _ := time.ParseDuration(of)
+			time.Sleep(d)
 		case "still": // it reads, but the turn never ends
 			<-on.cancel
 		case "rubbish":
@@ -384,6 +438,9 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 		}
 	}
 }
+
+// at lets the log say which call it was: the ID of the program can come again.
+func at(own string) []any { return []any{map[string]any{"path": own}} }
 
 // asked asks for a permission, and says its question twice.
 func (p *made) asked(on *madeTurn, call string) bool {
