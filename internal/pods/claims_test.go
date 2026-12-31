@@ -2,12 +2,14 @@ package pods
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/places"
 )
@@ -231,11 +233,62 @@ func TestTheComputerOfAnAccountIsFull(t *testing.T) {
 		"0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 2 node(s) didn't match PersistentVolume's node affinity." + more:          "All agents of one Claude account share one computer of the cluster, and that one does not answer.",
 		"0/3 nodes are available: 1 Insufficient memory, 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 1 node(s) didn't match pod affinity rules." + more: "All agents of one Claude account share one computer of the cluster, and that one does not have enough memory free now.",
 		"0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 2 Insufficient memory." + more:                                            "No computer of the cluster has enough memory free now.",
+		"0/3 nodes are available: 1 Insufficient memory, 1 node(s) didn't match PersistentVolume's node affinity, 1 node(s) had untolerated taint(s)." + more:                   "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has enough memory free now.",
+		"0/3 nodes are available: 1 node(s) didn't match pod affinity rules, 2 node(s) had untolerated taint(s)." + more:                                                        "All agents of one Claude account share one computer of the cluster, and that one takes nobody now: it does not answer, or it is kept for something else.",
+		"0/3 nodes are available: 1 node(s) didn't match PersistentVolume's node affinity, 1 node(s) had untolerated taint(s), 1 node(s) were unschedulable." + more:            "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has room for it now.",
 		"0/3 nodes are available: 3 Insufficient memory." + more:                                                                                                                "No computer of the cluster has enough memory free now.",
 		"0/3 nodes are available: 3 node(s) had untolerated taint {a: b}.":                                                                                                      "0/3 nodes are available: 3 node(s) had untolerated taint",
 	} {
-		if got := noNode(message); !strings.HasPrefix(got, want) {
+		if got := noNode(message, false); !strings.HasPrefix(got, want) {
 			t.Errorf("%s\nis said as: %s\nwant: %s", message, got, want)
 		}
 	}
+}
+
+// The computer with the disk of an account dies. The scheduler does not say so: these are its words in
+// a real cluster (1.37), where the other taint is that of the control plane. But another Pod of the
+// account cannot end there. So whoever waits reads the reason, also when it waited before that was
+// known, and nobody on another account reads it.
+func TestTheComputerOfAnAccountIsSilent(t *testing.T) {
+	const words = "0/3 nodes are available: 1 node(s) didn't match PersistentVolume's node affinity, 2 node(s) had untolerated taint(s). preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling."
+	const silent, unknown = "that one does not answer. It begins as soon as that computer is back.", "no computer there takes it now: it does not answer, or it is kept for something else."
+	p := New(&Cluster{}, Settings{Namespace: "agents", Owner: "agenity", Late: 100 * time.Millisecond})
+	take := func(id, account, more, status string) {
+		t.Helper()
+		var one pod
+		must(t, json.Unmarshal([]byte(fmt.Sprintf(`{"metadata":{"name":"agenity-%s","labels":{"agenity.org/order":%q,"agenity.org/account":%q}%s},"status":%s}`, id, id, account, more, status)), &one))
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.takeLocked(&one)
+		p.changedLocked()
+	}
+	reads := func(id, want string) {
+		t.Helper()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if s := p.known[id].status; s.State != places.Waiting || !strings.Contains(s.Reason, want) {
+			t.Errorf("%s: %s, %q, want %q", id, s.State, s.Reason, want)
+		}
+	}
+	const runs = `{"phase":"Running","containerStatuses":[{"ready":true,"state":{"running":{}}}]}`
+	waits := fmt.Sprintf(`{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","message":%q}]}`, words)
+	take("old", madeUpAccount, "", runs)
+	take("before", madeUpAccount, "", waits)
+	take("other", "claude-0f0f0f0f", "", waits)
+	reads("before", unknown)
+	take("old", madeUpAccount, `,"deletionTimestamp":"2026-12-31T00:00:00Z","deletionGracePeriodSeconds":0`, runs)
+	reads("before", unknown) // it still has time to end
+	eventually(t, "its computer counts as gone", func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.known["old"].status.State == places.Gone
+	})
+	reads("before", silent)
+	take("after", madeUpAccount, "", waits)
+	reads("after", silent)
+	reads("other", unknown)
+	p.mu.Lock() // the computer is back, or somebody took it out of the cluster
+	p.awayLocked("old")
+	p.mu.Unlock()
+	reads("after", unknown)
 }

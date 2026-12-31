@@ -73,6 +73,10 @@ type entry struct {
 	pod    string    // its name, "" when it is not there any more
 	over   time.Time // when it was seen to be over
 	goes   bool      // it has to go, and somebody looks whether it does
+
+	account  string // the Claude account whose sign-in it works with
+	unplaced string // why the scheduler finds no computer for it, in its own words
+	silent   bool   // its computer did not say in time that it has ended
 }
 
 // New makes one that knows nothing yet. Run fills it.
@@ -204,6 +208,8 @@ func (p *Pods) takeLocked(one *pod) (id string) {
 	if e.status = s; s.State.Over() {
 		e.over = time.Now()
 	}
+	e.account, e.unplaced = one.Metadata.Labels[labelAccount], one.unplaced()
+	p.waitsLocked(e.account)
 	if s.State == places.Stopping && !e.goes {
 		e.goes = true
 		time.AfterFunc(time.Duration(one.Metadata.Grace)*time.Second+p.Late, func() { p.late(s.ID, e) })
@@ -221,11 +227,30 @@ func (p *Pods) late(id string, e *entry) {
 	if p.known[id] != e || e.status.State != places.Stopping {
 		return
 	}
-	e.status.State, e.status.Reason, e.over = places.Gone, wentAway, time.Now()
+	e.status.State, e.status.Reason, e.over, e.silent = places.Gone, wentAway, time.Now(), true
 	if p.stopped[id] {
 		e.status.State, e.status.Reason = places.Stopped, ""
 	}
+	p.waitsLocked(e.account)
 	p.changedLocked()
+}
+
+// waitsLocked says of the Pods of an account that find no computer why that is. That the computer with
+// the disk of the account does not answer is known from another Pod there that cannot end: the scheduler
+// speaks of a taint, and not of whose or of which.
+func (p *Pods) waitsLocked(account string) {
+	if account == "" {
+		return
+	}
+	silent := false
+	for _, e := range p.known {
+		silent = silent || e.account == account && e.silent && e.pod != ""
+	}
+	for _, e := range p.known {
+		if e.account == account && e.status.State == places.Waiting && e.unplaced != "" {
+			e.status.Reason = noNode(e.unplaced, silent)
+		}
+	}
 }
 
 // awayLocked: the Pod is not there any more.
@@ -235,6 +260,7 @@ func (p *Pods) awayLocked(id string) {
 		return
 	}
 	e.pod = ""
+	p.waitsLocked(e.account)
 	if !e.status.State.Over() {
 		if e.status.State = places.Gone; p.stopped[id] {
 			e.status.State = places.Stopped

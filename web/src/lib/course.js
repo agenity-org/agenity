@@ -23,7 +23,8 @@ export function unpack(answer) {
   });
   const own = new Set(c.own ?? []);
   for (const t of tickets) if (own.has(t.number)) t.own = true; // Agenity itself has put it there, and it counts apart
-  const w = answer?.when ?? {}, when = w.likely || w.no ? { ...w, held: w.held ?? 0, of: w.of ?? 0, hours: w.hours ?? 0, done: w.done ?? 0 } : null;
+  tickets.forEach((t, i) => { t.begun = c.begun?.[i] ?? -1; });
+  const w = answer?.when ?? {}, when = w.likely || w.no ? { ...w, ends: w.ends ?? [], held: w.held ?? 0, of: w.of ?? 0, hours: w.hours ?? 0, done: w.done ?? 0 } : null;
   if (when) for (const key of ['at', 'likely', 'safe', 'since']) when[key] = w[key] ? +new Date(w[key]) : 0;
   return {
     /** When it is done, or why nobody can say (internal/ledger/when.go). null when nothing is left. */
@@ -31,9 +32,30 @@ export function unpack(answer) {
     many: n, at, lines, tickets, days: answer?.days ?? [], error: answer?.error ?? '', asOf: answer?.as_of ? +new Date(answer.as_of) : 0,
     server: answer?.server ?? '', repo: answer?.repo ?? '', estimated: !!answer?.estimated,
     byNumber: new Map(tickets.map((t) => [t.number, t])),
+    /** In work now, and nobody works on them (internal/runtimehttp/alone.go), each with one reason. */
+    alone: (answer?.alone ?? []).map((a) => ({ ...a, since: a.since ? +new Date(a.since) : 0, until: a.until ? +new Date(a.until) : 0 })),
+    /** What moves no line (internal/ledger/tally.go), for tallyAt; and what a person reads for a model. */
+    checks: tally(answer?.checks), cost: tally(answer?.cost), took: tally(answer?.took), models: answer?.models ?? {},
     /** What happened at a moment. */
     event: (i) => ({ i, at: at[i], happened: at[i] - (late.get(i) ?? 0), kind: c.kinds[c.kind[i]], ticket: c.ticket[i], byPerson: c.by[i] === 1, ...who(c.by[i]) }),
   };
+}
+
+/** Sums with times of their own, unpacked: { at, sums: Map of a name to the rows that changed it and what it was from then on }. */
+function tally(t) {
+  const sums = new Map((t?.names ?? []).map((name) => [name, { rows: [], is: [] }])), names = [...sums.values()];
+  let at = 0;
+  return { sums, at: (t?.rows ?? []).map(([seconds, ...by], row) => {
+    for (let i = 0; i < by.length; i += 2) { const s = names[by[i]]; s.is.push((s.is.at(-1) ?? 0) + by[i + 1]); s.rows.push(row); }
+    return (at += seconds) * 1000;
+  }) };
+}
+
+/** Each sum as it stood at a time, 0 for now: { name: number }. */
+export function tallyAt({ at, sums }, t) {
+  const row = t ? last(at, t) : at.length - 1, all = {};
+  for (const [name, s] of sums) all[name] = s.is[last(s.rows, row)] ?? 0;
+  return all;
 }
 
 /** The place of the last one that is not after `t`, -1 when all are. */
@@ -80,6 +102,13 @@ export function ticketsAt(course, i) {
   return all;
 }
 
+/** Of these (ticketsAt), the ones that somebody has begun and nobody has proven, each with when that was. */
+export const begunOf = (course, tickets) => tickets.filter((t) => ['work', 'review', 'built'].includes(t.place))
+  .map((t) => ({ ...t, begins: t.begun < 0 ? t.since : course.at[t.begun] }));
+
+/** Of these, the proven ones in the order in which that happened. */
+export const provenOf = (course, tickets, i) => tickets.filter((t) => t.place === 'proven').map((t) => ({ ...t, proven: sinceWhen(course, t, i) })).sort((a, b) => a.proven - b.proven);
+
 /** Since when a ticket has been where it stands at a moment. A change of its size is no new place. */
 export function sinceWhen(course, ticket, i) {
   let n = last(ticket.steps, i, (s) => s.from);
@@ -116,19 +145,60 @@ export function thinned(px, list) {
  * it already, and the time that goes on makes a new one only when that would move something by a quarter of a pixel.
  */
 export function drawing(course, end, wide) {
+  return kept(drawn, course, end, wide, (px) => {
+    const { left, scope, built } = course.lines, marks = []; // where something happened, as many as can be told apart
+    let most = 1;
+    for (let i = 0; i < px.length; i++) {
+      if (!marks.length || px[i] - marks.at(-1) >= 8) marks.push(px[i]);
+      if (scope[i] > most) most = scope[i];
+    }
+    return { most, marks, left: thinned(px, left), scope: thinned(px, scope), unproven: thinned(px, left.map((n, i) => n - built[i])) };
+  });
+}
+const drawn = new WeakMap(), banded = new WeakMap();
+
+function kept(of, course, end, wide, makes) {
   const begin = course.at[0], grain = Math.max(1, (end - begin) / wide / 4), step = 2 ** Math.floor(Math.log2(grain)), until = Math.ceil(end / step) * step;
-  const old = drawn.get(course);
+  const old = of.get(course);
   if (old?.until === until && old.wide === wide) return old.is;
-  const px = new Uint16Array(course.many), scale = wide / Math.max(until - begin, 60_000), { left, scope, built } = course.lines;
+  const px = new Uint16Array(course.many), scale = wide / Math.max(until - begin, 60_000);
   for (let i = 0; i < px.length; i++) px[i] = Math.max(0, Math.min(wide, Math.round((course.at[i] - begin) * scale)));
-  const marks = []; // where something happened, as many as can be told apart
-  let most = 1;
-  for (let i = 0; i < px.length; i++) {
-    if (!marks.length || px[i] - marks.at(-1) >= 8) marks.push(px[i]);
-    if (scope[i] > most) most = scope[i];
-  }
-  const is = { most, marks, left: thinned(px, left), scope: thinned(px, scope), unproven: thinned(px, left.map((n, i) => n - built[i])) };
-  drawn.set(course, { until, wide, is });
+  const is = makes(px);
+  of.set(course, { until, wide, is });
   return is;
 }
-const drawn = new WeakMap();
+
+/** The same for how much stood where, one on the other: { most, edges }, the edges over what is proven, waits for its proof, is in work, and over all. */
+export function bandsOf(course, end, wide) {
+  return kept(banded, course, end, wide, (px) => {
+    const { proven, built, work, review, scope } = course.lines;
+    const edges = [proven, proven.map((n, i) => n + built[i]), proven.map((n, i) => n + built[i] + work[i] + review[i]), scope].map((edge) => thinned(px, edge));
+    return { edges, most: Math.max(1, ...edges[3].map(([, n]) => n)) };
+  });
+}
+
+/**
+ * Who had which ticket in work between two times: [{ name, tickets, rows, bars: [{ number, title, from, to, open, row }] }], whoever
+ * worked last first. Two bars of one agent that lie over each other in time are in two rows.
+ */
+export function lanesOf(course, from, to) {
+  const lanes = new Map();
+  for (const t of course.tickets) {
+    let bar = null;
+    for (let i = 0; i < t.steps.length; i++) {
+      const s = t.steps[i], begins = course.at[s.from], ends = t.steps[i + 1] ? course.at[t.steps[i + 1].from] : Infinity;
+      if (begins > to) break;
+      const has = s.place === 'work' || s.place === 'review' ? s.name : '';
+      if (!has || bar?.name !== has) bar = null;
+      if (!has || (ends <= from && !bar)) continue;
+      if (!bar) { bar = { number: t.number, title: t.title, name: has, from: Math.max(begins, from) }; lanes.set(has, [...(lanes.get(has) ?? []), bar]); }
+      bar.to = Math.min(ends, to);
+      bar.open = ends > to;
+    }
+  }
+  return [...lanes].map(([name, bars]) => {
+    const rows = [];
+    for (const b of bars.sort((a, b) => a.from - b.from)) { const free = rows.findIndex((end) => end <= b.from); b.row = free < 0 ? rows.length : free; rows[b.row] = b.to; }
+    return { name, bars, rows: rows.length, tickets: new Set(bars.map((b) => b.number)).size, last: Math.max(...rows) };
+  }).sort((a, b) => b.last - a.last || a.name.localeCompare(b.name));
+}

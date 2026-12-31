@@ -10,13 +10,19 @@
     onchanged() an agent has more money
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
+  import Notice from '../../parts/Notice.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import Sheet from '../../parts/Sheet.svelte';
+  import { w } from '../../words/index.js';
   import { ask } from '../../lib/setup.js';
   import { to } from '../../lib/here.svelte.js';
   import { chatOf } from '../../lib/chats.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
   import { planOf, readPlan } from '../../lib/plan.svelte.js';
-  import PlanSheet from '../home/PlanSheet.svelte';
 
+  const p = w.plan;
   let { sessions = [], onchanged } = $props();
 
   const READ = 'ws-plans-read'; // lead → the time of its plan that was read here
@@ -29,10 +35,8 @@
   const lead = $derived(planOf()); // whose plan is open
   let shown = $state(null); // the plan as it was opened; the list is read again every few seconds
 
-  const money = (n) => '$' + (n || 0).toFixed(2);
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
   const most = (s) => s.stat_sheet?.token_budget_usd ?? 0;
-  const limits = (p) => (p.agents?.length ? `at most ${p.together} ${p.together === 1 ? 'helper' : 'helpers'} at the same time` : 'alone') + (p.usd ? `, and at most ${money(p.usd)} in all` : '');
 
   let empty = $derived(sessions.filter((s) => most(s) > 0 && used(s) >= most(s)));
   let more = $state({});     // agent → the new sum that the person wrote
@@ -58,7 +62,6 @@
 
   // Another browser has come in as them. Each of their own says so, until it is read there.
   const came = $derived((people().browsers ?? []).filter((b) => b.new));
-  const cameIn = (b) => `${b.what || 'A browser'} on ${new Date(b.since).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}${b.by ? `, with a link that ${b.by} has made` : ''}`;
   async function itWasMe() { try { await ask('/people/me', 'PATCH', { browsers: true }); } finally { await loadPeople().catch(() => {}); } }
 
   const open = (s) => readPlan(s.name);
@@ -79,61 +82,64 @@
 </script>
 
 {#if people().found}
-  <div class="plan-line" role="status" data-testid="found-line">
-    <span>You are the first who signed in here, so all from before is yours: the conversation with Agenity, the phones and the subscriptions. If that is wrong, tell whoever runs this Agenity before you go on.</span>
-    <button type="button" onclick={hasReadIt}>I have read it</button>
-  </div>
+  <Notice needs data-testid="found-line">
+    {w.people.found}
+    {#snippet actions()}<Button onclick={hasReadIt}>{w.people.haveRead}</Button>{/snippet}
+  </Notice>
 {/if}
 
 {#if came.length}
-  <div class="plan-line" role="status" data-testid="browser-line">
-    <span>Somebody has signed in here as you: {came.map(cameIn).join('; ')}. If that was not you, sign it out <a href={to('settings', 'people')}>under People</a>.</span>
-    <button type="button" onclick={itWasMe}>It was me</button>
-  </div>
+  <Notice needs data-testid="browser-line">
+    {w.people.came(came)} <a href={to('settings', 'people')}>{w.people.cameWhere}</a>.
+    {#snippet actions()}<Button onclick={itWasMe}>{w.people.wasMe}</Button>{/snippet}
+  </Notice>
 {/if}
 
 {#each waiting as s (s.name)}
-  <div class="plan-line" role="status" data-testid="plan-line">
-    {#if partly(s.plan)}
-      <span><strong>{s.name}</strong> works, and wants more than you have set: {limits(s.plan)}. Say yes in the conversation, or what should be different.</span>
-    {:else}
-      <span><strong>{s.name}</strong> has a plan. Say yes in the conversation, or what should be different.</span>
-    {/if}
-    <button type="button" onclick={() => open(s)}>Read the plan</button>
-  </div>
+  <Notice needs data-testid="plan-line">
+    <b>{s.name}</b>{partly(s.plan) ? p.wantsMore(s.plan) : p.has}
+    {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
+  </Notice>
 {/each}
 
 {#each begun as s (s.name)}
-  <div class="plan-line" role="status" data-testid="plan-begun">
-    <span><strong>{s.name}</strong> works by a plan, {limits(s.plan)}. If something should be different, say so in the conversation.</span>
-    <button type="button" onclick={() => open(s)}>Read the plan</button>
-  </div>
+  <Notice data-testid="plan-begun">
+    <b>{s.name}</b>{p.begun(s.plan)}
+    {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
+  </Notice>
 {/each}
 
 {#each empty as s (s.name)}
-  <div class="plan-line" role="status" data-testid="money-line">
-    <span><strong>{s.name}</strong> has used its {money(most(s))} and waits.</span>
-    <label>Up to, in US dollars <input type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
-    <button type="button" onclick={() => give(s)}>Let it go on</button>
-    {#if refused[s.name]}<span class="err" role="alert">{refused[s.name]}</span>{/if}
-  </div>
+  <Notice needs trouble={refused[s.name]} data-testid="money-line">
+    <b>{s.name}</b>{p.spent(most(s))}
+    {#snippet actions()}
+      <label>{p.upTo} <input type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
+      <Button onclick={() => give(s)}>{p.goOn}</Button>
+    {/snippet}
+  </Notice>
 {/each}
 
-{#if shown}<PlanSheet {lead} plan={shown} used={used(sessions.find((s) => s.name === lead))} onclose={close} />{/if}
+{#if shown}
+  <Sheet title={p.title(lead)} onclose={close}>
+    <blockquote>{shown.goal}</blockquote>
+    <p>{shown.how}</p>
+    {#if shown.agents?.length}
+      <h3>{p.helps}</h3>
+      <Rows label={p.helps}>{#each shown.agents as a}<Row title={a.does} more={p.runs(a)} />{/each}</Rows>
+    {:else}<p>{p.alone(lead)}</p>{/if}
+    {#if p.most(shown)}<p>{p.most(shown)}</p>{/if}
+    {#if partly(shown)}<p data-testid="until-yes">{p.untilYes(shown.before)}</p>{/if}
+    {#if shown.usd}<p class="soft">{p.used(used(sessions.find((s) => s.name === lead)))}</p>{/if}
+    {#if shown.uncounted?.length}<p class="soft" data-testid="uncounted">{p.uncounted(shown.uncounted)}</p>{/if}
+  </Sheet>
+{/if}
 
 <style>
-  .plan-line {
-    flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.8rem;
-    padding: 0.4rem 0.8rem; font-size: 0.84rem; color: var(--calm-fg);
-    background: color-mix(in srgb, var(--calm-accent) 14%, var(--calm-surface)); border-bottom: 1px solid var(--calm-border);
-  }
-  button {
-    font: inherit; font-size: 0.82rem; cursor: pointer; padding: 0.4rem 0.9rem; border-radius: 6px;
-    color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong);
-  }
-  .plan-line a { color: inherit; }
-  .plan-line input { width: 5rem; margin-left: 0.4rem; }
-  input { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
-  .err { color: var(--calm-danger-text); }
-  @media (max-width: 719px) { input { font-size: 16px; } button { min-height: 40px; } }
+  p { margin-top: var(--s3); white-space: pre-wrap; }
+  h3 { margin: var(--s5) 0 var(--s1); font-size: 1.0625rem; }
+  blockquote { margin: 0; max-height: 9rem; padding-inline-start: var(--s3); border-inline-start: 4px solid var(--line); color: var(--soft); white-space: pre-wrap; overflow-y: auto; }
+  a { color: inherit; }
+  .soft { color: var(--soft); font-size: var(--small); }
+  label { display: flex; align-items: center; gap: var(--s2); }
+  input { width: 6rem; min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); }
 </style>

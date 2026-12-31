@@ -8,8 +8,8 @@ import { want } from '../lib/work.svelte.js';
 import { choose as chooseProject } from '../lib/project.svelte.js';
 import { newWork, showTicket } from './does.svelte.js';
 
-/** The conversation stands beside the place. Not beside the terminals: they need the width. */
-export const beside = () => size.talk && here.under.place !== 'watch';
+/** The conversation stands beside the place. Not beside the terminals: they need the width. Not while there is nobody: then the page itself asks what to do. */
+export const beside = () => size.talk && here.under.place !== 'watch' && !(live.none && !itself());
 
 /** The last conversation, else the one with Agenity itself, else '': then the list. */
 export const lastTalk = () => (chatOf(openChat()) ? openChat() : itself()?.name || '');

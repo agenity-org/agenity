@@ -64,7 +64,7 @@ const choose = (page: Page, path: string) => page.locator('button.file', { hasTe
 const one = (page: Page) => page.locator('.changes .one');
 const frame = (page: Page) => one(page).locator('iframe');
 const inside = (page: Page) => one(page).frameLocator('iframe');
-const way = (page: Page, name: string) => one(page).getByRole('button', { name, exact: true });
+const way = (page: Page, name: string) => one(page).getByRole(name === 'Download' ? 'button' : 'radio', { name, exact: true });
 
 /** All that a page can try, by itself and when somebody clicks. `at` is the other server, `here` Agenity. */
 function hostile(at: string, here: string) {
@@ -249,7 +249,7 @@ for (const theme of ['light', 'dark']) {
     await way(page, 'Code').click();
     await expect(frame(page)).toHaveCount(0);
     await expect(one(page).locator('.line').first()).toContainText('<!doctype html>');
-    await expect(way(page, 'Code')).toHaveAttribute('aria-pressed', 'true');
+    await expect(way(page, 'Code')).toBeChecked();
     await page.screenshot({ path: info.outputPath(`code-${theme}.png`) });
     await way(page, 'Preview').click();
     await expect(inside(page).getByRole('heading', { name: 'Good morning' })).toBeVisible();
@@ -311,7 +311,7 @@ test('what changed comes first for a changed file, and what is gone or a link ha
   await open(page);
   await choose(page, 'index.html');
   await expect(one(page).locator('.line')).toHaveCount(2);
-  await expect(way(page, 'What changed')).toHaveAttribute('aria-pressed', 'true');
+  await expect(way(page, 'What changed')).toBeChecked();
   await way(page, 'Preview').click();
   await expect(inside(page).getByRole('heading')).toHaveText('Now');
   await choose(page, 'new.html');

@@ -1,13 +1,11 @@
 // What the board and the sheet of a ticket say. A sentence with a number or a name in it is a function (see
 // the folder's index).
-import state from './state.js';
+import state, { tokens } from './state.js';
 
 const { number: say, when } = state;
 const many = (n, one, more = `${one}s`) => `${say(n)} ${n === 1 ? one : more}`;
 const list = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 const points = (n) => many(n, 'point');
-/** So many tokens as a person reads them: "930 thousand". */
-const tokens = (n) => (n < 1000 ? say(n) : n < 999_500 ? `${say(Math.round(n / 1000))} thousand` : `${say(Math.round(n / 100_000) / 10)} million`);
 
 /** The log says of a person only that it was one, so with several people nobody reads "you" there. */
 const you = (several) => (several ? 'one of you' : 'you');

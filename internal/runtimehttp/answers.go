@@ -111,6 +111,9 @@ func (s *Server) authors(messages []*persistence.ChannelMessage) map[string]stri
 	return names
 }
 
+// ofAgenity are the kinds of lines that stand in the name of an agent, but that Agenity wrote.
+var ofAgenity = map[string]bool{"alert:shift": true, "alert:passed": true, theirs: true}
+
 // answerRow is the row of something that an agent told the person.
 func answerRow(id, author, body string, at time.Time) transcriptRow {
 	kind := "alert"

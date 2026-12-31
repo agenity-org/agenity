@@ -19,13 +19,17 @@ export function courseOf(name: 'shop' | 'year', until = COURSES[name].now) {
     for (let i = 0, from = 0; i < rest.length && (from += rest[i]) < n; i += 6) steps.push(...rest.slice(i, i + 6));
     return [number, type, ...steps];
   }).filter((w: number[]) => w.length > 2);
+  let been = 0; // the rows of a tally until that time
+  const until_ = ({ names, rows }: any) => { been = 0; return { names, rows: rows.filter(([s]: number[]) => (been += s) * 1000 <= until) }; };
+  const begun = c.begun.filter((_: number, i: number) => ways.some((w: number[]) => w[0] === c.ways[i][0])).map((at: number) => (at < n ? at : -1));
   const late = (c.late ?? []).filter((_: number, i: number, all: number[]) => all[i - (i % 2)] < n);
   return {
-    repo: REPO, server: 'GitHub',
+    repo: REPO, server: 'GitHub', alone: [], models: { 'claude-opus-5-5': 'Opus 5.5', 'glm-5.2': 'GLM 5.2', 'kimi-k2.5': 'Kimi K2.5' },
     cards: ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })),
     ...answer,
+    checks: until_(answer.checks), cost: until_(answer.cost), took: until_(answer.took),
     days: answer.days.filter((d: any) => +new Date(`${d.day}T00:00:00+04:00`) <= until),
-    course: { ...c, at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late, lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways },
+    course: { ...c, at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late, lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways, begun },
   };
 }
 export const nowOf = (name: 'shop' | 'year') => COURSES[name].now;

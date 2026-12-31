@@ -1,8 +1,6 @@
 // What Home says, and the questions and the things to look at that stand in the chat too.
+import { long } from './state.js';
 const times = (n) => (n === 1 ? 'once' : `${n} times`);
-const some = (n) => `${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)}`;
-
-const dollars = (n) => `$${(n || 0).toFixed(2)}`;
 
 export default {
   title: 'Home',
@@ -42,23 +40,12 @@ export default {
   nothing: 'Nothing waits for you.',
   goesOn: 'Nothing waits for you. The team goes on.',
   nothingThen: 'Nothing.',
-  waited: (days, asked, hours) => `In the last ${days} days you were asked ${times(asked)}, and that waited ${hours < 1 ? `${Math.max(1, Math.round(hours * 60))} minutes` : `${some(hours)} hours`} in all.`,
+  waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
   youDecide: 'You decide',
   answer: 'Answer …',
   somethingElse: 'Something else …',
   yourAnswer: 'Your answer',
   readPlan: 'Read the plan',
-  plan: {
-    of: (lead) => `The plan of ${lead}`,
-    helps: 'Who helps',
-    runs: (program, model, skills) => [program, model, skills.length && `with the skills ${skills.join(', ')}`].filter(Boolean).join(', '),
-    alone: (lead) => `${lead} does it alone.`,
-    /** How much it takes: so many helpers at the same time, 0 for none, and so many dollars. */
-    size: (helpers, usd) => [helpers && `At most ${helpers} ${helpers === 1 ? 'helper' : 'helpers'} at the same time`, usd && `${helpers ? 'and at' : 'At'} most ${dollars(usd)} in all`].filter(Boolean).join(', '),
-    untilYes: (size) => `Until you say yes the work goes on with less: ${size ? size[0].toLowerCase() + size.slice(1) : 'without a helper'}.`,
-    used: (usd) => `${dollars(usd)} are used so far. When the money is used up, all of them stop asking their models.`,
-    uncounted: (programs) => `${programs.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.`,
-  },
   answered: (text) => `Your answer: ${text}`,
   untilThen: 'Until then:',
 

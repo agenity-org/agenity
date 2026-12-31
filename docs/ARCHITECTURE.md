@@ -182,9 +182,10 @@ subscriptions and the tokens of each ticket come from `internal/runtime/ledger.g
 
 **One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
 project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
-waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. `when.go` says when it is
+waiting for the Git server; the event `course` says that there is news, and what is new is counted on from what was counted before (`Counting`). An event counts from when it was learned, so what is over does not change. `when.go` says when it is
 done, from what the project proved in its last days and from how good such dates were, or why nobody can say. The page only looks up
-(`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app does the
+(`web/src/lib/course.js`): how far it is, the board, what stands still, what it costs and who worked on what (`components/state/Questions.svelte`), for now or for the moment in its address (`web/src/lib/moment.svelte.js`). At an earlier one
+nothing on these pages can act (`components/state/OneMoment.svelte`). `alone.go` in `internal/runtimehttp` finds the tickets in work on which nobody works, and `tally.go` in `internal/ledger` counts what moves no line: checks, tokens, how long tickets took. The phone app does the
 same (`mobile/app/src/course.ts`, `moment.ts`). Only with an Agenity from before that it counts from the tickets (`web/src/lib/progress.js`).
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
@@ -262,7 +263,8 @@ memory was used up (`OOMKilled`), the person and the agent read that with the si
 again as it was. When a computer dies, only that computer could say that its Pods have ended, so the cluster keeps them as `Terminating`. The
 program that creates Pods counts one as gone 15 seconds after its time to end is over (`late` in `internal/pods/pods.go`). A Pod waits for a
 silent computer for 60 seconds, and not for the 300 of the cluster (`silent` in `internal/pods/pod.go`), but not one whose sign-in lies on a
-disk of that computer: no other computer could take it, and it goes on when that one is back. At a program that a
+disk of that computer: no other computer could take it, and it goes on when that one is back. That it is silent the program knows from the
+Pods of the same account that cannot end there (`waitsLocked`). The scheduler only says that some computers have a taint. At a program that a
 signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
 agent there again, it reads the same.
 
@@ -340,6 +342,8 @@ More about messages:
   a project stands, what waits for the person, who is at work and what is new, with one such page above all projects. The points come from the log
   (`board.Scribe.Known`), also those of an earlier moment (`?at=`): both are looked up in the same course that the chart shows. `Home.svelte` only shows what it is given;
   `HomeView.svelte` reads it, and follows the moment of the page.
+- Team and the details of an agent say what it is for and which ticket it is on (`GET /api/v1/crew`, `internal/runtimehttp/crew.go`, `web/src/lib/crew.svelte.js`): the roles
+  by their names in the library, and the ticket by the same function as on Home. `GET /api/v1/tasks?to=<agent>` says which of the messages to it wait to be read (`Runtime.Unread`).
 - What an agent shows the person comes with its files. The daemon copies them from the place of the agent at once (`internal/runtime/shown.go`), and gives them out as downloads
   only (`internal/runtimehttp/look.go`). The person keeps it for the project, which is a commit into `docs/kept/` over the API of the Git server (`internal/board/keep.go`), or
   for themselves (`internal/foryou/kept.go`).

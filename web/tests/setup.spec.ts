@@ -475,7 +475,7 @@ test('an installation with agents and no Git account is asked for one with the n
   await isOpen(page, 'Git accounts');
   await page.reload();
   await isOpen(page, 'Git accounts');
-  await setup(page).getByRole('button', { name: 'close' }).click();
+  await page.getByRole('dialog', { name: 'New work' }).getByRole('button', { name: 'Close' }).first().click();
   await expect(setup(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/setup=/);
   await page.reload();

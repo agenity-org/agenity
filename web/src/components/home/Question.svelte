@@ -1,7 +1,7 @@
 <!--
   Question: what only the person can answer (docs/adr/0031). It says why, and what goes on until the answer
   is there, and it has answers to tap. "You decide" is always one of them. It stands on Home, and in the chat
-  under the words of the question. Whether a ticket works (q.proof) is asked with what they saw when it does not, and
+  under the words of the question where Home is not beside it (onHome). Whether a ticket works (q.proof) is asked with what they saw when it does not, and
   their answer is the proof. Of a plan that waits for a yes (q.plan) the first paragraph is the question, below it stands what
   the lead wants to do, and all of it opens with a tap.
 
@@ -14,7 +14,7 @@
 -->
 <script>
   import { tick } from 'svelte';
-  import { answerIt } from '../../lib/home.svelte.js';
+  import { answerIt, doneWith } from '../../lib/home.svelte.js';
   import Button from '../../parts/Button.svelte';
   import Card from '../../parts/Card.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -28,22 +28,22 @@
   const t = w.home, YOURS = t.youDecide;
   const choices = $derived((q.choices || []).filter((c) => c.toLowerCase() !== YOURS.toLowerCase()));
 
-  let sent = $state(''), wrong = $state(''), writes = $state(false), own = $state(''), field = $state();
+  const sent = $derived(doneWith(q.id)); // also when they have answered it in another place of this page
+  let wrong = $state(''), writes = $state(false), own = $state(''), field = $state();
   const parts = $derived(q.plan ? [q.text.split('\n\n', 1)[0], q.text.split('\n\n').slice(1).join('\n\n')] : [q.text]);
   const which = $derived({ project: q.team || 'default', number: q.ticket, agent: q.team ? '' : q.from });
   const saw = (text) => answer(`${choices[1]}: ${text.trim()}`, text); // what does not work
   async function answer(text, typed = text) {
     if (sent) return;
-    sent = text.trim(); wrong = '';
-    wrong = await answerIt(q.id, sent);
-    if (!wrong) { onsent(); return; }
-    if (writes) own = typed;
-    sent = '';
+    wrong = '';
+    wrong = await answerIt(q.id, text.trim());
+    if (!wrong) onsent();
+    else if (writes) own = typed;
   }
   async function write() { writes = !writes; await tick(); field?.focus(); }
 </script>
 
-<Card ask data-testid="question">
+<Card ask data-testid="question" {...(who ? { id: `card-${q.id}`, tabindex: -1 } : {})}>
   {#if who}
     <p class="who">{t.of(who, when)}</p>
     <div class="asks" role="heading" aria-level="3"><Words text={parts[0]} repo={q.repo} by={q.from} /></div>

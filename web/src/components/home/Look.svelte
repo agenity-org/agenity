@@ -45,19 +45,19 @@
 
 {#snippet choice(whom, words, full = false)}<Button {full} busy={waits === whom} disabled={!!waits && waits !== whom} onclick={() => keep(whom)}>{waits === whom ? t.keeping : words}</Button>{/snippet}
 
-<div class="look" class:pictured={small && shows} data-testid="look">
+<div class="look" class:pictured={small && shows} data-testid="look" {...(who ? { id: `card-${l.id}`, tabindex: -1 } : {})}>
   {#if small && shows}
     <div class="small">
       <div class="screen" inert><WsPreview address={(id) => at + id} file={small} lying={all} bare /></div>
-      <button type="button" aria-label={t.large(small.path)} onclick={() => { large = true; }}></button>
+      <button type="button" data-leads aria-label={t.large(small.path)} onclick={() => { large = true; }}></button>
     </div>
   {/if}
   <div class="says">
     {#if who}
       <div class="text"><Words text={l.text} repo={l.repo} by={l.from} /></div>
-      <p class="by"><button type="button" onclick={onwho}>{who}</button> · {when}{#if l.ticket}&nbsp;· {t.ticket(l.ticket)}{/if}</p>
+      <p class="by"><button type="button" data-leads onclick={onwho}>{who}</button> · {when}{#if l.ticket}&nbsp;· {t.ticket(l.ticket)}{/if}</p>
     {/if}
-    {#if all.length > (small && shows ? 1 : 0)}<p class="by"><button type="button" class="all" onclick={() => { large = true; }}>{t.files(all.length)}</button></p>{/if}
+    {#if all.length > (small && shows ? 1 : 0)}<p class="by"><button type="button" data-leads class="all" onclick={() => { large = true; }}>{t.files(all.length)}</button></p>{/if}
     {#if past}<!-- nothing can be pressed there -->
     {:else if is.ended}
       <p class="kept" role="status">

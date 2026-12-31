@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -124,7 +125,7 @@ type standing struct {
 	last    map[int]time.Time // when the server did something to a ticket itself
 }
 
-// standing counts the log again when there is more in it than the last time.
+// standing goes on when there is more in the log than the last time.
 func (s *Scribe) standing(repo string) *standing {
 	k, now := s.of(runtime.RepoAddress(repo)), time.Now()
 	k.book.Lock()
@@ -132,8 +133,11 @@ func (s *Scribe) standing(repo string) *standing {
 	if k.stood != nil && len(k.stood.events) == len(k.events) {
 		return k.stood
 	}
-	is := &standing{events: k.events, tickets: k.fold(k.events, now).Tickets, last: map[int]time.Time{}}
-	for _, e := range is.events {
+	is, had := &standing{events: k.events, tickets: k.fold(now).Tickets, last: map[int]time.Time{}}, 0
+	if k.stood != nil {
+		is.last, had = maps.Clone(k.stood.last), len(k.stood.events)
+	}
+	for _, e := range is.events[had:] {
 		if e.From != ledger.Own && e.Data.Pull == 0 {
 			is.last[e.Ticket] = later(is.last[e.Ticket], e.At)
 		}

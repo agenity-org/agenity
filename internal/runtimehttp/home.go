@@ -99,6 +99,24 @@ const (
 func (s *Server) homeRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/home", s.home)
 	mux.HandleFunc("POST /api/v1/home/visit", s.visitsHome)
+	mux.HandleFunc("GET /api/v1/crew", s.crew)
+}
+
+// momentOf is the moment that ?at= names, on the clock of whoever asks, or now. Where it names none it has said so.
+func (s *Server) momentOf(w http.ResponseWriter, r *http.Request) (at time.Time, past, ok bool) {
+	at = s.rt.PersonsClock(s.who(r.Context()))
+	if !r.URL.Query().Has("at") {
+		return at, false, true
+	}
+	then, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "at is a moment that is over, like 2027-01-10T14:30:00Z."})
+		return at, true, false
+	}
+	if then.Before(at) { // the clock of a browser can be ahead
+		at = then.In(at.Location())
+	}
+	return at, true, true
 }
 
 // home answers with one project. Where the address names none it is all of them, or the only one.
@@ -106,17 +124,9 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if !s.keepsChats(w) {
 		return
 	}
-	at := s.rt.PersonsClock(s.who(r.Context()))
-	past := r.URL.Query().Has("at")
-	if past {
-		then, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "at is a moment that is over, like 2027-01-10T14:30:00Z."})
-			return
-		}
-		if then.Before(at) { // the clock of a browser can be ahead
-			at = then.In(at.Location())
-		}
+	at, past, ok := s.momentOf(w, r)
+	if !ok {
+		return
 	}
 	agents := s.whoIsWhere()
 	all := s.itsTeams(r.Context(), agents)
@@ -199,7 +209,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	} else {
 		since = s.rt.ForYou().Since(s.who(ctx), where, now)
 		h.Questions, h.Look = s.waiting(ctx, foryou.Question, one), s.waiting(ctx, foryou.Look, one)
-		h.Waited = s.rt.ForYou().Days(func(i foryou.Item) bool { return (one == nil || i.Team == *one) && s.isFor(ctx, i) }, now, waitedDays)
+		h.Waited = s.wasNeeded(ctx, one, now)
 		h.Kept = len(s.kept(ctx))
 	}
 	if h.First = since.IsZero(); h.First {
@@ -300,7 +310,12 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	return h
 }
 
-// waitedThen is what waited at a moment that is over.
+// wasNeeded are the last days until now: how much whoever asks was needed on each. team is nil for all projects.
+func (s *Server) wasNeeded(ctx context.Context, team *string, now time.Time) []foryou.Day {
+	return s.rt.ForYou().Days(func(i foryou.Item) bool { return (team == nil || i.Team == *team) && s.isFor(ctx, i) }, now, waitedDays)
+}
+
+// waitedThen is what waited for whoever asks at a moment that is over.
 func (s *Server) waitedThen(ctx context.Context, kind foryou.Kind, team *string, at time.Time) []foryou.Item {
 	all := s.rt.ForYou().All(func(i foryou.Item) bool {
 		return i.Kind == kind && s.isFor(ctx, i) && (team == nil || i.Team == *team) && !i.At.After(at) && (i.Open() || i.Ended.After(at))
@@ -334,11 +349,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	if at := slices.IndexFunc(agents, func(a anAgent) bool { return a.Leads() }); p.lead == "" && at >= 0 {
 		p.lead = agents[at].name // it leads without a goal
 	}
-	for _, is := range agents { // the lead has it first, else whoever does
-		if repo := s.rt.TicketRepo(is.Standing); repo != "" && (p.repo == "" || is.name == p.lead) {
-			p.repo = repo
-		}
-	}
+	p.repo = s.repoOfProject(agents, p.lead)
 	var holds map[int]string
 	if p.repo != "" {
 		is, err := s.Scribe.Known(ctx, p.repo, false, s.rt.PersonsClock(s.who(ctx)))
@@ -362,7 +373,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	}
 	said := map[string]foryou.Step{} // the newest that each has written to anybody
 	for _, row := range s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks) {
-		if row.CreatedAt.After(said[row.Author].At) {
+		if !ofAgenity[row.Kind] && row.CreatedAt.After(said[row.Author].At) {
 			said[row.Author] = foryou.Step{Text: row.Body, At: row.CreatedAt}
 		}
 	}
@@ -380,13 +391,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 		if !busy[is.name] {
 			continue
 		}
-		one := worksNow{Name: is.name, Team: team, Lead: is.name == p.lead, Model: models[is.name], Step: beginning(step.Text), At: step.At}
-		for _, i := range p.issues {
-			if holds[i.Number] == is.name && !i.Closed && (one.Ticket == nil || i.Column == "in-progress") {
-				one.Ticket = &homeTicket{i.Number, i.Title, i.URL}
-			}
-		}
-		p.work = append(p.work, one)
+		p.work = append(p.work, worksNow{Name: is.name, Team: team, Lead: is.name == p.lead, Model: models[is.name], Ticket: ticketOf(is.name, p.issues, holds), Step: beginning(step.Text), At: step.At})
 	}
 	slices.SortFunc(p.work, func(a, b worksNow) int {
 		if a.Lead != b.Lead {
