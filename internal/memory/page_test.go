@@ -196,7 +196,14 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		}
 		return
 	}
-	if want, err := os.ReadFile(path); err != nil || string(want) != says {
-		t.Errorf("%s is not what the daemon says any more (%v); run this test with -update", path, err)
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, now := strings.Split(string(want), "\n"), strings.Split(says, "\n")
+	for i := range max(len(was), len(now)) {
+		if a, b := strings.Join(was[min(i, len(was)):min(i+4, len(was))], "\n"), strings.Join(now[min(i, len(now)):min(i+4, len(now))], "\n"); a != b {
+			t.Fatalf("%s is not what the daemon says any more; run this test with -update. From line %d on it has\n%s\nand now\n%s", path, i+1, a, b)
+		}
 	}
 }
