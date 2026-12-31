@@ -40,10 +40,7 @@ func (r *Runtime) OnOwn(h OwnHooks) { r.ownHooks.Store(&h) }
 // worksFor is the person for whom an agent works (docs/adr/0029), and the project in which it does. For Agenity
 // itself it is the one with whom it speaks. shared says that others take part in that project.
 func (r *Runtime) worksFor(by Caller) (_ own.Who, shared, known bool) {
-	is, known := r.StandingOf(by)
-	if !known || by.ID == "" {
-		return own.Who{}, false, false
-	}
+	is, _ := r.StandingOf(by)
 	several, here, who := r.several(), r.hereNow(), own.Who{Agent: true}
 	r.mu.Lock()
 	d := r.desired[by.ID]

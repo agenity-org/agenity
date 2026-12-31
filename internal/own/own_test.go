@@ -736,13 +736,18 @@ func TestWhatIsMineComesAlong(t *testing.T) {
 		t.Fatal(err)
 	}
 	notes("p-2", "One of Eve.")
-	err := o.OffRecord("", true)
-	time.Sleep(time.Millisecond)
-	then := time.Now()
-	time.Sleep(time.Millisecond)
-	if err := errors.Join(err, o.OffRecord("", false)); err != nil {
-		t.Fatal(err)
+	off := func(person string) (then time.Time) {
+		t.Helper()
+		err := o.OffRecord(person, true)
+		time.Sleep(time.Millisecond)
+		then = time.Now()
+		time.Sleep(time.Millisecond)
+		if err := errors.Join(err, o.OffRecord(person, false)); err != nil {
+			t.Fatal(err)
+		}
+		return then
 	}
+	then, eves := off(""), off("p-2")
 	// Ada was the first one until now, and is p-1 from here on. Eve is the first one, and was p-2.
 	time.Sleep(time.Millisecond)
 	now := time.Now()
@@ -782,10 +787,12 @@ func TestWhatIsMineComesAlong(t *testing.T) {
 			if _, content, err := o.File("p-1", "0190-a", 0); string(content) != "# Simit" || err != nil {
 				t.Errorf("start %d: the file of Ada is %q, %v", start, content, err)
 			}
-			hers, _ := o.Off("p-1", then)
-			eves, _ := o.Off("", then)
-			if !hers || eves {
-				t.Errorf("start %d: what was said then is off the record for Ada: %v, for Eve: %v", start, hers, eves)
+			for person, want := range map[string][2]bool{"p-1": {true, false}, "": {false, true}} {
+				ofAda, _ := o.Off(person, then)
+				ofEve, _ := o.Off(person, eves)
+				if is := [2]bool{ofAda, ofEve}; is != want {
+					t.Errorf("start %d: off the record for %q: what Ada said and what Eve said %v, want %v", start, person, is, want)
+				}
 			}
 		}
 	}
@@ -795,5 +802,25 @@ func TestWhatIsMineComesAlong(t *testing.T) {
 	// What somebody finds is theirs then too.
 	if found, err := o.Search(t.Context(), Who{Person: ""}, memory.Question{Words: "Ada simit"}); err != nil || len(found.Results) > 0 {
 		t.Errorf("Eve finds something of Ada: %+v, %v", found, err)
+	}
+	// And once more: Bob is the first one now, and Eve is p-2 again, with all that came to the first place while it was hers.
+	time.Sleep(time.Millisecond)
+	bobs := time.Now()
+	if err := o.Settles([]string{"", "p-1", "p-2"}, func(id string, at time.Time) string {
+		if id != "" || !at.Before(bobs) {
+			return id
+		}
+		if at.Before(now) {
+			return "p-1"
+		}
+		return "p-2"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ada, eve, bob := texts(o, "p-1"), texts(o, "p-2"), texts(o, ""); ada != "Kept by Ada. One of Ada." || eve != "Another one of Eve. One of Eve." || bob != "" {
+		t.Errorf("Ada has %q, Eve %q, and Bob %q", ada, eve, bob)
+	}
+	if hers, _ := o.Off("p-2", eves); !hers {
+		t.Error("what Eve said off the record is not any more")
 	}
 }

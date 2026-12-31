@@ -147,7 +147,15 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 			}
 			cards("Grace takes part in the cafe", map[string]string{"eli": "", "ann": "", "cat": ""})
 			notes("eli", "Olives in all my projects.", "Olives in all my projects.")
-			notes("eli", "Tea at five.", "") // it would hold for all who take part
+			// It would hold for all who take part.
+			if got, err := h.rt.Remember(h.caller("eli"), "Tea at five."); err == nil || !strings.Contains(err.Error(), "several people take part") {
+				t.Errorf("eli notes a rule for the cafe as %q, %v", got.Text, err)
+			}
+			answer(t, h.person, h.grace(), "PUT", "/api/v1/mine/off-the-record", `{"off":true}`, 200, nil)
+			h.writes(h.grace(), "eli", "No pepper in all my projects.")
+			h.reads("eli")
+			notes("eli", "No pepper in all my projects.", "") // she said it off the record, and Ada, for whom eli works, says nothing
+			answer(t, h.person, h.grace(), "PUT", "/api/v1/mine/off-the-record", `{"off":false}`, 200, nil)
 			if said, refused := h.call("eli", "search", map[string]any{"query": "garlic", "where": "person"}); !refused || strings.Contains(said, "garlic") {
 				t.Errorf("an agent in a project of several finds %s", said)
 			}
