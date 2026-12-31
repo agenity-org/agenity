@@ -134,6 +134,7 @@ func TestATurnEndsWithAMessageInIt(t *testing.T) {
 		"in what it had begun without a word":        {"slowly 4000", TurnBegan, other(Said), true, Cancelled},
 		"in what it had begun after a call":          {"tool c1/slowly 4000", ToolEnded, other(Said), true, Cancelled},
 		"it had thought, and speaks":                 {"think 800/say 4000", Thought, other(Said), true, Cancelled},
+		"it had thought, thinks on, and speaks":      {"think 800/think 3/say 4000", Thought, other(Said), true, Cancelled},
 		"it thinks again, or still":                  {"say 800/think 4000", Said, other(Thought), true, Cancelled},
 		"it thinks again, and speaks":                {"say 800/think 3/say 4000", Said, other(Said), false, Cancelled},
 		"it thinks after a call":                     {"say 800/tool c1/think 4000", Said, other(Thought), false, Cancelled},

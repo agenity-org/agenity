@@ -214,3 +214,30 @@ func TestItHasGoneOnOnlyWhenItRan(t *testing.T) {
 		})
 	}
 }
+
+// The line was away for an hour, and the program has said more than the carrier gives on at once. So the carrier answers before the
+// answer of the program is here, and that one has its whole time once more.
+func TestAnAnswerBehindMuchElseIsWaitedFor(t *testing.T) {
+	now := time.Now()
+	before := now.Add(-time.Hour)
+	one := &talk{
+		opened: true, attached: true, begun: true, expect: 6, heard: before, helloSeen: before, awaits: before.Add(time.Minute), askedWho: now,
+		st:    state{Store: "s", Kept: 5, Run: "r", Stage: stageOpen},
+		tolds: map[string]*sent{"cancel:1": {at: before, again: before, took: before, most: 30 * time.Second}},
+	}
+	one.looks(now)
+	if one.hung != "" {
+		t.Fatal("it is ended while its line is away")
+	}
+	one.helloed("s", "90000", "r", true, now)
+	one.looks(now.Add(time.Second))
+	if one.hung != "" {
+		t.Fatal("it is ended, and its answer is on the way")
+	}
+	later := now.Add(31 * time.Second)
+	one.helloed("s", "90000", "r", true, later)
+	one.looks(later.Add(time.Second))
+	if one.hung != "r" {
+		t.Error("its carrier answers, and it does not: nobody ends it")
+	}
+}
