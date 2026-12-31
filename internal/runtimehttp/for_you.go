@@ -306,6 +306,7 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
+	s.rt.NoProject()
 	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })

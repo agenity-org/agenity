@@ -273,6 +273,23 @@ func (l *List) End(id string, how How, said string, now time.Time) (Item, bool) 
 	return *o, true
 }
 
+// EndsAll ends all that still waits and for which is says so, and returns it.
+func (l *List) EndsAll(is func(Item) bool, how How, said string, now time.Time) (all []Item) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	for i := range l.kept.Items {
+		if o := &l.kept.Items[i]; o.Open() && is(*o) {
+			o.Ended, o.How, o.Said = now, how, said
+			all = append(all, *o)
+		}
+	}
+	if len(all) > 0 {
+		l.saveLocked()
+	}
+	return all
+}
+
 // Again lets it wait as before, because the answer did not get to the agent.
 func (l *List) Again(id string) {
 	l.mu.Lock()

@@ -329,7 +329,10 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			}
 		}
 	}
-	for _, i := range s.rt.ForYou().All(func(i foryou.Item) bool { return (one == nil || i.Team == *one) && s.isFor(ctx, i) }) {
+	there := s.rt.KnownProjects() // what is new in one that is deleted leads nowhere
+	for _, i := range s.rt.ForYou().All(func(i foryou.Item) bool {
+		return (one == nil && there(i.Team) || one != nil && i.Team == *one) && s.isFor(ctx, i)
+	}) {
 		i = s.asItIsNow(i)
 		ticket := tickets[fmt.Sprint(i.Repo, "#", i.Ticket)]
 		if ticket == nil && i.Ticket > 0 {
