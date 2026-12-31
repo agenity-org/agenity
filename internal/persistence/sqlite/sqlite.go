@@ -7,6 +7,7 @@ package sqlite
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"path/filepath"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -53,7 +54,7 @@ func Open(path string) (*sql.DB, error) {
 	}
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-		path,
+		(&url.URL{Path: path}).EscapedPath(), // a # or a ? in it would end the path
 	)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
