@@ -596,6 +596,9 @@ and nobody proves a ticket by them.
 - `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
   with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
   (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.
+- How big a ticket is say agents that have no part in it (the same record, points 13 to 19). `internal/poker` has the rules of a hand and all its words, without a clock, a network or a model.
+  `internal/board/deal.go` finds the tickets without a size, deals, and writes what came out; `cmd/run.go` starts it. `internal/runtime/seat.go` is a seat: an agent on the subscription of a helper that has no
+  tool, is in no list, and answers with the last words of its turn. `internal/memory/code.go` names the files where the code of a ticket is. The person's own card goes to `POST /api/v1/kanban/size`.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of

@@ -112,6 +112,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/git-accounts/sign-in":  aPerson,
 	"/api/v1/kanban":                     aPerson,
 	"/api/v1/kanban/move":                aPerson,
+	"POST /api/v1/kanban/size":           aPerson,
 	"GET /api/v1/register":               aPerson,
 	"GET /api/v1/speech":                 aPerson,
 	"POST /api/v1/speech/listen":         aPerson,

@@ -372,6 +372,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanTable))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
+	mux.HandleFunc("POST /api/v1/kanban/size", s.kanbanSize)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
 	s.peopleRoutes(mux)

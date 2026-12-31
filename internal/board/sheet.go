@@ -25,8 +25,10 @@ type Sheet struct {
 	Hands  []ledger.Hand `json:"hands"`
 	Proofs []Proof       `json:"proofs"` // the newest first
 	Asked  *Ask          `json:"asked,omitempty"`
+	Poker  *Poker        `json:"poker,omitempty"` // how it got its size, nil when nobody has voted
+	Yours  bool          `json:"yours,omitempty"` // its size is the word of the person
 	Pulls  []Pull        `json:"pulls"`
-	Talk   []Remark      `json:"talk"`               // the comments, the oldest first, without those of the proofs
+	Talk   []Remark      `json:"talk"`               // the comments, the oldest first, without those of the proofs and the cards
 	Older  int           `json:"older,omitempty"`    // so many older ones are only at the server
 	Said   string        `json:"error,omitempty"`    // why the words are not here
 	NoPull string        `json:"no_pulls,omitempty"` // why the pull requests are not
@@ -49,6 +51,21 @@ type Ask struct {
 	By    ledger.By `json:"by"`
 	At    time.Time `json:"at"`
 	Words string    `json:"words,omitempty"`
+}
+
+// Poker is the last vote about a ticket.
+type Poker struct {
+	At      time.Time `json:"at"`
+	Points  int       `json:"points"` // what came out, 0 when it went back
+	Cards   []Cast    `json:"cards"`  // the first round before the second one
+	Missing []string  `json:"missing,omitempty"`
+	Like    int       `json:"like,omitempty"` // it is proven, and in the end it was like one of so many points: see ledger.WasLike
+}
+
+// Cast is a card with its reason.
+type Cast struct {
+	ledger.Card
+	Because string `json:"because,omitempty"`
 }
 
 // Remark is a comment. Agent wrote it, or else Author, whose account all agents of a project share.
@@ -133,6 +150,9 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 		sheet.Pulls = append(sheet.Pulls, pulls[i])
 	}
 	sheet.words(is, log, comments)
+	if sheet.Poker != nil {
+		sheet.Poker.Like, _ = ledger.WasLike(log, s.standing(project).tickets, number)
+	}
 	if sheet.Older = max(0, issue.Comments-len(comments)); unread != nil {
 		sheet.Older = 0
 	}
@@ -157,6 +177,15 @@ func (sheet *Sheet) words(is ledger.Ticket, log []ledger.Event, comments []Comme
 			text = strings.TrimSpace(strings.TrimPrefix(text, b))
 		}
 		return strings.TrimSpace(strings.TrimSuffix(text, hangsHere))
+	}
+	sheet.Yours = !sheet.Card.Guessed && ledger.PersonSaid(log, sheet.Card.Number) == sheet.Card.Points
+	vote := ledger.Votes(log)[sheet.Card.Number]
+	if vote.ID != "" {
+		because, missing := readsVote(take(vote.Data.Note), vote.Data.Cards)
+		sheet.Poker = &Poker{At: vote.At, Points: vote.Data.Points, Missing: missing}
+		for i, c := range vote.Data.Cards {
+			sheet.Poker.Cards = append(sheet.Poker.Cards, Cast{c, because[i]})
+		}
 	}
 	for _, e := range log {
 		switch {

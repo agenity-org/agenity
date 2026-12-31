@@ -52,7 +52,7 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it and without points a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident or debt), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), why (with points for a ticket on which work has begun: what is asked for now that was not before; it becomes a comment. Without it the old size goes on counting, because that it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident or debt), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
@@ -239,6 +239,15 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			change.Text = &written
 		}
 	}
+	if a.Points != nil && *a.Points != issue.Points && w.agent && a.Why == "" { // docs/adr/0035, point 13
+		said, err := s.othersSay(ctx, repo, issue)
+		if err != nil {
+			return nil, &rpcErr{Code: -32000, Message: err.Error()}
+		}
+		if said != "" {
+			a.Points, notes = nil, append(notes, said)
+		}
+	}
 	done := a.Closed != nil && *a.Closed && !issue.Closed || a.Column == board.Done.ID && issue.Column != a.Column
 	if done && w.agent && s.Rounds != nil { // before anything is changed
 		if why := s.Rounds.MayClose(ctx, repo, ticket.Number); why != "" {
@@ -283,13 +292,17 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	}
 	estimate := func() error {
 		d := ledger.Data{Points: *a.Points}
-		if a.Why != "" {
+		if a.Why != "" && issue.Points > 0 {
 			d.Why = ledger.Asked
 		}
 		s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketSized, By: by, Data: d})
 		err := b.Estimate(ctx, ticket.Number, *a.Points)
 		if err == nil && a.Why != "" {
-			_, err = b.Comment(ctx, ticket.Number, signed(fmt.Sprintf("%d points now, and not %d: %s", *a.Points, issue.Points, a.Why), w))
+			words := fmt.Sprintf("%d points now, and not %d: %s", *a.Points, issue.Points, a.Why)
+			if issue.Points == 0 {
+				words = fmt.Sprintf("%d points: %s", *a.Points, a.Why)
+			}
+			_, err = b.Comment(ctx, ticket.Number, signed(words, w))
 		}
 		return err
 	}
@@ -380,7 +393,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	s.changed(w, "ticket_changed", "%s: ticket #%d in %s", strings.Join(did, ", "), ticket.Number, repo)
 	answer := map[string]any{"number": ticket.Number, "url": issue.URL, "did": did}
 	if a.Number == 0 {
-		notes = append(notes, isAWish(written, a.Points != nil && *a.Points > 0)...)
+		notes = append(notes, s.isAWish(repo, written, a.Points != nil && *a.Points > 0)...)
 	}
 	if a.Column == board.Columns[2].ID && s.Scribe != nil {
 		notes = append(notes, "It is handed in, and not done yet: when it is in, somebody who did not build it has to see it work. Whoever leads asks them with agenity.prove (number, by).")
@@ -391,19 +404,39 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	return answer, nil
 }
 
-// isAWish says what a new ticket lacks before somebody can begin with it.
-func isAWish(text string, sized bool) []string {
-	named := board.ProvenWhen(text) != ""
-	lacks := "It does not say yet when it is proven (proven_when), and how big it is (points)"
-	switch {
-	case named && sized:
-		return nil
-	case named:
-		lacks = "It does not say yet how big it is (points)"
-	case sized:
-		lacks = "It does not say yet when it is proven (proven_when)"
+// othersSay is why the points that an agent gives a ticket are not taken: others say how big it is, who
+// have no part in it. "" when they are.
+func (s *Server) othersSay(ctx context.Context, repo string, issue board.Issue) (string, error) {
+	if s.Scribe == nil || s.rt == nil {
+		return "", nil
 	}
-	return []string{lacks + ". Until then it is a wish and not ready."}
+	if issue.Points == 0 && len(s.rt.SeatsFree(repo, time.Now())) > 0 {
+		return "Your points were not taken: others who have no part in it say how big it is, in a few minutes. If the person has said it, write that in why.", nil
+	}
+	if issue.Number == 0 {
+		return "", nil
+	}
+	_, log, err := s.Scribe.Standing(ctx, repo, issue)
+	if err != nil {
+		return "", err
+	}
+	if v := ledger.Votes(log)[issue.Number]; v.Data.Points > 0 && v.Data.Points == issue.Points {
+		return fmt.Sprintf("Your points were not taken: others who have no part in it have said %d, and their reasons stand in a comment. If the person has said something else, or something else is asked for now, write that in why.", v.Data.Points), nil
+	}
+	return "", nil
+}
+
+// isAWish says what a new ticket lacks before somebody can begin with it.
+func (s *Server) isAWish(repo, text string, sized bool) []string {
+	switch named := board.ProvenWhen(text) != ""; {
+	case !named:
+		return []string{"It does not say yet when it is proven (proven_when). Until then it is a wish and not ready."}
+	case sized:
+		return nil
+	case s.rt != nil && len(s.rt.SeatsFree(repo, time.Now())) > 0:
+		return []string{"Others say how big it is in a few minutes. Nobody has to wait for that."}
+	}
+	return []string{"It does not say yet how big it is, and nobody else has room now to say it: give it points (1, 2, 3, 5 or 8, measured against the other tickets; what is bigger, split)."}
 }
 
 // beforeItIsProven is why an agent may not close a ticket, or change what proves it. keep is the
