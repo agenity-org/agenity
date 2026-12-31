@@ -62,6 +62,7 @@
 <style>
   .all { container: way / inline-size; }
   ul, ol { margin: 0; padding: 0; list-style: none; }
+  section { margin-top: var(--s5); }
   .line { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--n) * 6.5rem); align-items: center; gap: 0 var(--s4); min-height: 52px; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); }
   .head { grid-template-columns: minmax(0, 1fr) repeat(var(--n), 6.5rem); gap: 0; min-height: 36px; color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); text-align: center; }
   a { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: var(--size-tap); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
