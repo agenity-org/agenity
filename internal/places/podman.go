@@ -207,7 +207,10 @@ func (p *Podman) arguments(is Facts, o Order) []string {
 	args := []string{"run", "--interactive", "--rm", "--name", p.name(o.ID), "--label", labelJobOf + "=" + p.Owner,
 		"--pull", "never", "--log-driver", "none", "--network", "none", "--hostname", "box",
 		"--http-proxy=false", // else podman puts those of Agenity in, and a password can be in them
-		"--cap-drop", "all", "--security-opt", "no-new-privileges",
+		// No program of the change can get new rights: each step takes that from itself before it turns into one (box_linux.go).
+		// With no-new-privileges here crun lays the rules of AppArmor for a container over its own ones, as
+		// root on Ubuntu, and then no program of the box may end another one: what a step left would run on.
+		"--cap-drop", "all",
 		"--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=" + strconv.Itoa(JobTmp) + "m", "--volume", JobFolder, "--workdir", JobFolder,
 		"--stop-signal", "KILL", // the first process asks for no other one
 		"--timeout", strconv.Itoa(max(int(o.EndsAfter/time.Second), 1)), // also when nobody is there any more who ends it
