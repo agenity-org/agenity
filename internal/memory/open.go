@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -39,6 +40,8 @@ func (k *Keeper) missing(p Project, address string) Thing {
 		t.Link = k.link(p, persistence.MemorySource{Address: address}, "")
 	case a.Kind == Ticket || a.Kind == Change:
 		t.Title = "#" + a.Name
+	case a.Kind == Message: // it is there, and only the person can open it
+		t.Title, t.There = "Message", true
 	}
 	return t
 }
@@ -67,6 +70,9 @@ func (k *Keeper) link(p Project, s persistence.MemorySource, place string) strin
 		}
 		if place != "" {
 			place = "#" + place
+		}
+		if isWebpage(a.Name) { // its paragraphs have no name there
+			place = ""
 		}
 		if server == "gitea" {
 			if a.Version == "" {
@@ -199,11 +205,19 @@ type Opened struct {
 	Place string    `json:"place,omitempty"` // that was asked for
 	From  int       `json:"from,omitempty"`  // the line with which the text begins
 	Cut   bool      `json:"cut,omitempty"`   // it is longer than this
+	Part  bool      `json:"part,omitempty"`  // there is more above or below
 	State string    `json:"state"`
 	By    *Thing    `json:"by,omitempty"`
 	Moved []string  `json:"moved,omitempty"`
 	Newer *Thing    `json:"newer,omitempty"` // this is an old version of it
 	Parts []Passage `json:"passages,omitempty"`
+	Shown *Shows    `json:"shown,omitempty"` // of what was kept from a message
+}
+
+// Shows says which message something comes from, and what was said there.
+type Shows struct {
+	Message string `json:"message"` // its address
+	Quote   string `json:"quote"`
 }
 
 // Passage is one of a ticket or a commit, by its place there.
@@ -269,11 +283,26 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 			}
 			o.ID = Address{Kind: File, Name: a.Name, Version: a.Version}.String()
 		}
-		if !utf8.Valid(text) || strings.Contains(string(text), "\x00") {
-			o.Text = "This file is no text."
-			return o, nil
+		if strings.HasPrefix(a.Name, KeptIn) {
+			if o.Shown, err = k.shown(ctx, ids, a.Now()); err != nil {
+				return nil, err
+			}
 		}
-		o.part(clean(string(text)))
+		switch {
+		case !utf8.Valid(text) || strings.Contains(string(text), "\x00"):
+			o.Text = "This file is no text."
+		case isWebpage(a.Name):
+			if _, pieces := webpage(clean(string(text))); len(pieces) > 0 {
+				for i := range pieces {
+					pieces[i].head, pieces[i].body = credential.Without(pieces[i].head), credential.Without(pieces[i].body)
+				}
+				o.paragraphs(pieces)
+			} else {
+				o.Text = "There is nothing to read on this page."
+			}
+		default:
+			o.part(credential.Without(clean(string(text))))
+		}
 		return o, nil
 	}
 	if s == nil {
@@ -303,12 +332,63 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 	return o, nil
 }
 
+// KeptIn is the folder of a repository in which lies what a person has kept for the project
+// (docs/adr/0031).
+const KeptIn = "docs/kept/"
+
+// shown finds the message from which a file was kept: the commit that brought the file names it.
+func (k *Keeper) shown(ctx context.Context, ids []int64, address string) (*Shows, error) {
+	commits, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: []string{address}, Kinds: []string{Changes}, Limit: mostLines})
+	if err != nil || len(commits) == 0 {
+		return nil, err
+	}
+	of := make([]int64, len(commits))
+	for i, r := range commits {
+		of[i] = r.Source
+	}
+	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: of, Kinds: []string{Shown}, Limit: 1})
+	if err != nil || len(says) == 0 {
+		return nil, err
+	}
+	return &Shows{Message: says[0].Target, Quote: says[0].Quote}, nil
+}
+
 // differs says whether a file is another one in two commits.
 func (k *Keeper) differs(ctx context.Context, dir, name, one, two string) (bool, error) {
 	var texts [2][]byte
 	err := repository{dir}.read(ctx, []string{one + ":" + name, two + ":" + name}, func(i int, t []byte) { texts[i] = t })
 	return string(texts[0]) != string(texts[1]), err
 }
+
+// paragraphs takes the pieces of a page: those around the place, or all.
+func (o *Opened) paragraphs(pieces []piece) {
+	const around = 3
+	begin, end := 0, len(pieces)
+	if from, to := countedOf(o.Place); from > 0 {
+		at := slices.IndexFunc(pieces, func(p piece) bool { _, last := countedOf(p.place); return last >= from })
+		if at >= 0 {
+			last := at
+			for last+1 < len(pieces) && firstOf(pieces[last+1].place) <= to {
+				last++
+			}
+			begin, end = max(0, at-around), min(len(pieces), last+around+1)
+			o.Place = pieces[at].place
+		}
+	}
+	o.Part = begin > 0 || end < len(pieces)
+	size := 0
+	for i, p := range pieces[begin:end] {
+		if size += len(p.body); size > longestOpen && i > 0 {
+			o.Cut = true
+			end = begin + i
+			break
+		}
+		o.Parts = append(o.Parts, Passage{p.place, p.body})
+	}
+	o.Text = wholeOf(pieces[begin:end])
+}
+
+func firstOf(place string) int { from, _ := countedOf(place); return from }
 
 // part takes the lines of the place, with a few around them, or all.
 func (o *Opened) part(text string) {
@@ -318,7 +398,7 @@ func (o *Opened) part(text string) {
 	if from, to := linesOf(o.Place); from > 0 && from <= len(all) {
 		begin, end = max(1, from-around), min(len(all), to+around)
 	}
-	o.From = begin
+	o.From, o.Part = begin, begin > 1 || end < len(all)
 	text = strings.Join(all[begin-1:end], "\n")
 	if o.Text = short(text, longestOpen); o.Text != text {
 		o.Cut = true
@@ -344,7 +424,7 @@ type Around struct {
 }
 
 // The order in which a person reads them.
-var weight = map[string]int{Replaces: 0, ReplacedBy: 0, Repeals: 1, BasedOn: 2, Implements: 3, Refers: 4, Changes: 6}
+var weight = map[string]int{Replaces: 0, ReplacedBy: 0, Repeals: 1, BasedOn: 2, Implements: 3, Refers: 4, Shown: 5, Changes: 6}
 
 const mostLines = 200 // that are looked at, for one thing
 
@@ -375,7 +455,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	if err != nil {
 		return nil, err
 	}
-	if s == nil && len(down) == 0 && !out.Thing.There {
+	if s == nil && len(down) == 0 && (!out.Thing.There || a.Kind == Message) {
 		return nil, ErrNotHere
 	}
 	// All that they name, in one question.
@@ -440,6 +520,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 
 // Library is what a project has: from where, how much, how new.
 type Library struct {
+	Starts  bool    `json:"starts,omitempty"` // the Git server starts now, and is read as soon as it stands
 	Sources []From  `json:"sources"`
 	Newest  []Thing `json:"newest"`           // decisions that hold, the newest first
 	Center  string  `json:"center,omitempty"` // the one of which others speak most
@@ -460,14 +541,18 @@ func (k *Keeper) Library(ctx context.Context, who Reader) (*Library, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Library{Sources: []From{}, Newest: []Thing{}}
+	out := &Library{Starts: k.starts(who.Project), Sources: []From{}, Newest: []Thing{}}
 	origins, err := k.o.Store.Origins(ctx, who.Project)
 	if err != nil {
 		return nil, err
 	}
+	k.wanted(who.Project, origins)
 	kinds := map[string]string{Ticket: Tickets, Change: Tickets}
 	for _, o := range origins {
 		_, version, _ := strings.Cut(o.Version, ":")
+		if out.Starts {
+			o.Said = "" // of the last time that it was asked
+		}
 		out.Sources = append(out.Sources, From{Source: o.Origin, Count: map[string]int{}, Read: o.Learned, Version: version, Said: o.Said})
 	}
 	counts, err := k.o.Store.Counts(ctx, ids)

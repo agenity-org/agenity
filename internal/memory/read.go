@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -28,6 +29,7 @@ const (
 const (
 	passageSize = 900  // letters, about; a longer paragraph is cut at the end of a sentence or a line
 	longestText = 1e6  // bytes of a file
+	longestPage = 4e6  // of a web page, which has its pictures in it
 	mostHead    = 300  // letters of the headings
 	longestLine = 4000 // a line that is longer is no text
 )
@@ -35,6 +37,8 @@ const (
 // Text files, and the folders in which they belong to somebody else.
 var (
 	textEndings = []string{".md", ".markdown", ".mdx", ".txt", ".rst", ".adoc", ".org"}
+	pageEndings = []string{".html", ".htm", ".xhtml"}
+	documents   = regexp.MustCompile(`(?i)(^|/)(docs?|documentation)/`) // elsewhere a page is a part of a program
 	notOurs     = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist|build|\.venv|graphify-out)/`)
 	decisions   = regexp.MustCompile(`(?i)(^|/)(adrs?|decisions?|decision-records?)/[^/]+$`)
 	lessons     = regexp.MustCompile(`(?i)(^|/)lessons?/[^/]+$`)
@@ -44,7 +48,7 @@ var (
 
 // isText says whether a file of a repository is read, and as what.
 func isText(name string) (kind string, is bool) {
-	if notOurs.MatchString(name) || legal.MatchString(name) || !slices.Contains(textEndings, strings.ToLower(path.Ext(name))) {
+	if notOurs.MatchString(name) || legal.MatchString(name) || !isWebpage(name) && !slices.Contains(textEndings, strings.ToLower(path.Ext(name))) {
 		return "", false
 	}
 	switch {
@@ -56,6 +60,26 @@ func isText(name string) (kind string, is bool) {
 		return Rule, true
 	}
 	return Text, true
+}
+
+func isWebpage(name string) bool {
+	return slices.Contains(pageEndings, strings.ToLower(path.Ext(name))) && documents.MatchString(name)
+}
+
+// mostOf is how many bytes of a file are read.
+func mostOf(name string) int {
+	if isWebpage(name) {
+		return longestPage
+	}
+	return longestText
+}
+
+// apart takes the text of a file apart, by what it is.
+func apart(name, text string) (title string, pieces []piece) {
+	if isWebpage(name) {
+		return webpage(text)
+	}
+	return markdown(text)
 }
 
 // sumOf says whether two texts are the same.
@@ -186,6 +210,12 @@ const between = "|"
 
 // source is one with its passages and what it points to.
 func source(project Project, a Address, kind, title, address, text string, pieces []piece, changed, now time.Time, readers string) persistence.MemorySource {
+	// Nothing of a secret comes into the index, whoever wrote it down where.
+	title = credential.Without(title)
+	pieces = slices.Clone(pieces)
+	for i := range pieces {
+		pieces[i].head, pieces[i].body = credential.Without(pieces[i].head), credential.Without(pieces[i].body)
+	}
 	language := languageOf(text)
 	return persistence.MemorySource{
 		Address: a.Now(), Version: a.Version, Readers: readers, Kind: kind, Title: short(plain(title), 200), Link: address, Sum: sumOf(text), Language: language,

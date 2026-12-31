@@ -2,9 +2,10 @@
 // new since they were here. With several projects there is one such page above them. An Agenity from before that shows the
 // projects as it knows them.
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import frame from '../../../../../web/src/words/frame.js';
 import t from '../../../../../web/src/words/home.js';
 import { AsOf } from '../../parts/AsOf';
 import { Badge } from '../../parts/Badge';
@@ -25,6 +26,7 @@ import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
 import { Waiting } from '../../parts/Waiting';
 import { useCourse } from '../../course';
+import { useFocused } from '../../focus';
 import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
 import { useMoment } from '../../moment';
 import { inOneLine, whenWas } from '../../said';
@@ -53,7 +55,7 @@ export default function Home() {
       <PastBar over={s.c.sun} />
       <On surface="sun"><Above home={home} /></On>
       <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={[s.all, { paddingBottom: edge.bottom + SPACE[6] }]} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await loadHome(); pull(false); }} />}>
-        {home && !home.all ? <Project home={home} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
+        {home && !home.all ? <Project home={home} onopen={() => router.push('/state')} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
         <LineNote />
         {home && (trouble ? away : kept) ? <AsOf at={at} /> : null}
         <Under>{home && fits ? <>{trouble && !away ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
@@ -69,7 +71,7 @@ function Above({ edge = 0, home }: { edge?: number; home: Is | null }) {
   const s = useStyles();
   return (
     <View style={[s.head, { paddingTop: edge }]}>
-      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject} back={!!home && !home.all && home.names.length > 1} />
+      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : t.called(home.name)} back={!!home && !home.all && home.names.length > 1} />
       {home?.all && home.projects.length ? <Text of="title" style={s.says} testID="home-says">{home.says}</Text> : null}
     </View>
   );
@@ -85,9 +87,9 @@ function Top({ title, back }: { title: string; back?: boolean }) {
   );
 }
 /** How far this project is: with its burn-down, or in one sentence where there is no course of it. */
-function Project({ home, onticket }: { home: Is; onticket(n: number): void }) {
+function Project({ home, onticket, onopen }: { home: Is; onticket(n: number): void; onopen(): void }) {
   const s = useStyles('sun'), known = useCourse(home.name);
-  if (known?.course?.many) return <Hero team={home.name} onticket={onticket} />;
+  if (known?.course?.many) return <Hero team={home.name} onticket={onticket} onopen={onopen} />;
   return (
     <On surface="sun">
       <View style={s.head}>
@@ -95,6 +97,7 @@ function Project({ home, onticket }: { home: Is; onticket(n: number): void }) {
         <Text of="title" testID="home-says">{home.says}</Text>
         {home.of > 0 ? <View style={s.far}><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(pointsOf(home.proven), pointsOf(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></View> : null}
         {home.tickets === 'old' ? <Text>{home.tickets_read ? t.oldTickets(whenWas(home.tickets_read)) : t.noServer}</Text> : null}
+        <View style={s.far}><Button onPress={onopen}>{frame.toState}</Button></View>
       </View>
     </On>
   );
@@ -108,22 +111,27 @@ function Part({ title, count, badge, children }: { title?: string; count?: numbe
 function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   const router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined;
   const leads = new Set([home.lead, ...home.projects.map((p) => p.lead)].filter(Boolean));
-  const whoIs = (name: string, team: string) => { const is = leads.has(name) ? t.lead : name; return home.all && team ? t.of(is, team) : is; };
+  const whoIs = (name: string, team: string) => { const is = t.agent(name, leads.has(name)); return home.all && team ? t.of(is, team) : is; };
   const when = (at: string) => whenWas(at, now), line = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
   const older = home.decided.filter((d) => !home.news.some((n) => n.id === d.id));
   const [all, showAll] = useState(false);
+  // What they have just kept stays here until they go, so that they can read what became of it.
+  const [kept, setKept] = useState<Item[]>([]), here = useFocused();
+  useEffect(() => { if (!here) setKept([]); }, [here]);
+  const look = [...home.look, ...(past ? [] : kept.filter((k) => !home.look.some((l) => l.id === k.id) && (home.all || k.team === home.name)))].sort((a, b) => (a.at < b.at ? -1 : 1));
   if (home.all && !home.projects.length) return <View style={{ margin: SIZE.side }}><Empty title={t.none}>{t.noneWhy}</Empty></View>;
   return (
     <>
-      <Part title={past ? t.forYouThen : t.forYou} badge={home.questions.length}>
+      <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : home.questions.length} count={past ? home.questions.length : 0}>
         {home.questions.length ? <Text of="small" soft>{t.only}</Text> : <Text of="small" soft>{past ? t.nothingThen : home.at_work ? t.goesOn : t.nothing}</Text>}
         {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
         {past ? null : <Offer />}
       </Part>
-      {home.look.length ? <Part title={t.look} count={home.look.length}>{home.look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} />)}</Part> : null}
+      {look.length ? <Part title={t.look} count={home.look.length}>{look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} onkept={(k) => setKept((was) => [...was, k])} />)}</Part> : null}
+      {home.kept && !past ? <Part><Button onPress={() => router.navigate({ pathname: '/library', params: { whose: 'mine' } })}>{t.mineCount(home.kept)}</Button></Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
-          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={p.name || t.noProject} more={p.says} tail={<Badge count={p.for_you} />} onPress={() => { choose(p.name); }} />)}
+          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
         </Rows></Part>
       ) : null}
       <Part title={past ? t.workThen : t.work} count={home.work.length}>

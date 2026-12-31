@@ -4,34 +4,46 @@
   button in the top bar opens it.
 
   What the lead runs on, its account and the project have defaults. A person sees them in two
-  lines and can change them. The project is a repository on one of the Git accounts, or a new
-  one that is made there when the message is sent.
+  lines and can change them. The project is the one that the page is about, never another one; while there
+  is none, the one of their last work. It is a repository on one of the Git accounts, or a new one that is
+  made there when the message is sent.
+
+  When a lead works on that repository already, the wish goes to it as one more message, and nothing new begins. A second
+  project on the same repository exists only when the person says so.
 
   Props:
     sessions              as the workspace told them last
     onstarted(name, team) the lead runs and has the message
-    onclose()             given where it is opened over something else
+    inside                it lies on a sheet that has a name of its own
 -->
 <script>
-  import Icon from '../Icon.svelte';
   import Face from '../chat/Face.svelte';
   import RunsOn from './RunsOn.svelte';
+  import Button from '../../parts/Button.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
   import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
-  import { free, startLead, there, trustFolder } from '../../lib/lead.js';
-  import { EMBEDDED, pathOf, repositoriesOf } from '../../lib/git.js';
+  import { free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
+  import { haltAdvice } from '../../lib/agentHalt.js';
+  import { EMBEDDED, agentsOn, choiceOf, pathOf, repositoriesOf } from '../../lib/git.js';
+  import { project as standing, projectName } from '../../lib/project.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
   import { spokenLanguage } from '../../lib/talk.js';
   import { listenerSays } from '../../lib/voice.js';
   import MicButton from './MicButton.svelte';
+  import { w } from '../../words/index.js';
 
-  let { sessions = [], onstarted = () => {}, onclose = null } = $props();
+  let { sessions = [], onstarted = () => {}, inside = false } = $props();
+  const b = w.begin.lead;
 
   const ME = 'lead';
 
   let says = $state('');
+  let field = $state(); // with a keyboard one writes at once
+  onMount(() => { if (inside && matchMedia('(pointer: fine)').matches) field.focus(); });
   let register = $state(EMPTY);
   let registerError = $state('');
   let read = $state(false);
@@ -60,7 +72,8 @@
         const full_name = pathOf(p.address);
         return { account: p.account, on: on(p.account).name, full_name, name: full_name.split('/').at(-1), clone_url: p.address };
       });
-      if (!project || !on(project.account)) project = recent[0] ? { ...recent[0] } : { create: true, account: git.default, name: '', private: true };
+      const its = standing.first, there = standing.now ? its && choiceOf(its.repo_url || its.github_url, recent, git.accounts) : recent[0] && { ...recent[0] };
+      if (!project || !on(project.account)) project = there || { create: true, account: git.default, name: '', private: true };
       gitError = '';
     } catch (e) { gitError = e?.message || String(e); }
   }
@@ -71,9 +84,21 @@
   const NAME = /^[a-z0-9][a-z0-9-]{2,39}$/;
   const newName = $derived(asName(project?.name || '') || nameFor(says));
   const named = $derived(!!project && (!project.create || NAME.test(newName)));
-  const ready = $derived(runs && !!says.trim() && named);
 
-  const mine = $derived(sessions.filter((s) => s.plan));
+  // Who has the project already. Several leads can be there: that of the project where one is goes first, then one that runs.
+  const leadsOn = (all) => agentsOn(project, all).filter((s) => s.plan)
+    .sort((a, b) => ((b.team === standing.now) - (a.team === standing.now)) || ((takes(a) === 'starts') - (takes(b) === 'starts')));
+  const leads = $derived(leadsOn(sessions));
+  let who = $state('');        // the one that the person took of several
+  let second = $state(false);  // they want one more project on the same repository
+  let asks = $state(false);
+  const which = $derived(project && !project.create ? `${project.account} ${project.full_name}` : '');
+  $effect(() => { which; untrack(() => { who = ''; second = asks = false; }); }); // it was about that project, not about the next one
+  const nameOf = (s) => (w.home.agent(s.name, true) === s.name ? s.name : ''); // "lead-2" is no name that a person gave
+  const goesTo = $derived(second ? undefined : leads.find((s) => s.name === who) || leads[0]);
+  const ready = $derived(!!says.trim() && (!!goesTo || (runs && named)));
+
+  const mine = $derived(sessions.filter((s) => s.plan).sort((a, b) => (b.team === standing.now) - (a.team === standing.now)));
 
   // The name of the new folder and of the team, out of the first words that say something.
   const EMPTY_WORDS = new Set('a an and are as at be can could do for from help i in is it me my of on our please so some that the this to us want we with would you your build create make need new'.split(' '));
@@ -95,7 +120,7 @@
   // Who is quicker than the page: what is sent before the accounts and the project are known
   // goes out as soon as they are.
   let waits = $state(false);
-  const looks = $derived(!registerError && !gitError && (!read || !project || (!!leadOn(register) && !settled)));
+  const looks = $derived(!gitError && (!project || (!goesTo && !registerError && (!read || (!!leadOn(register) && !settled)))));
   $effect(() => {
     if (!waits || (looks && !ready)) return;
     waits = false;
@@ -111,12 +136,20 @@
     const spoke = !!ear;
     quiet();
     try {
-      const { names, used } = await there();
+      const { sessions: now, names, used } = await there(); // what the page knows can be seconds old
+      const has = second ? [] : leadsOn(now), lead = goesTo ? has.find((s) => s.name === goesTo.name) : has[0];
+      if (goesTo && !lead) throw new Error(b.gone(nameOf(goesTo)));
+      if (lead) {
+        await tellLead(lead, says.trim(), { anyway: all.anyway });
+        if (spoke) aloud.start(lead.name, [], b.leadSpoken(lead.team));
+        return onstarted(lead.name, lead.team);
+      }
       if (project.create) project = await make(used); // a second try goes on in it
-      const team = free(nameFor(project.name), used);
+      // Agents without a lead get one. Nobody meant a second project.
+      const team = (!second && agentsOn(project, now).find((s) => s.team && s.team !== 'default')?.team) || free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
       await startLead({ name, team, goal: says.trim(), project, program, model, account, anyway: all.anyway });
-      if (spoke) aloud.start(name, [], `the lead of ${team}`); // the conversation goes on as it began
+      if (spoke) aloud.start(name, [], b.leadSpoken(team)); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);
@@ -134,7 +167,7 @@
     const on = git.accounts.find((a) => a.id === account).name;
     if (account === EMBEDDED) { // it is made there when the lead starts
       const names = (await repositoriesOf({ id: account, name: on })).map((p) => p.name);
-      if (typed.trim() && names.includes(newName)) throw new Error(`There is a project ${newName} already. Choose it in the list, or take another name.`);
+      if (typed.trim() && names.includes(newName)) throw new Error(b.isTaken(newName));
       const name = typed.trim() ? newName : free(newName, (n) => names.includes(n) || used(n));
       return { account, on, name, full_name: name, clone_url: '' };
     }
@@ -179,83 +212,91 @@
   }
 </script>
 
-<section class="start" aria-labelledby="ws-start-title" data-testid="ws-start">
-  <div class="card">
-    {#if onclose}<button class="x" type="button" onclick={() => onclose()} aria-label="close"><Icon name="close" size={20} /></button>{/if}
-    <h1 id="ws-start-title">What do you want to get done?</h1>
-    <p>Your lead asks what it needs to know and begins. It starts more agents when the work needs them.</p>
+<section class="start" class:inside aria-labelledby="ws-start-title" data-testid="ws-start">
+  <svelte:element this={inside ? 'h3' : 'h1'} id="ws-start-title">{b.ask}</svelte:element>
+  <p class="why">{b.why}</p>
 
-    {#each mine as s (s.name)}
-      <button class="on" type="button" onclick={() => onstarted(s.name, s.team)}><Face chat={{ ...s, lead: true }} size={28} /><span>Go on with <b>{s.name}</b> in {s.team}</span></button>
-    {/each}
-
-    <textarea rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy || waits}
-      placeholder="For example: a website for my coffee shop, with the menu and the opening hours"></textarea>
-
-    {#if canSpeak}
-      <p class="speak">
-        <MicButton label={ear ? 'Stop listening' : 'Speak instead of typing'} pressed={!!ear} onclick={speak} disabled={busy} />
-        <span role="status">{deafWhy} {#if ear}{hearing === 'hears' ? 'You are speaking.' : hearing === 'writes' ? 'Writing down what you said.' : 'Listening.'} {listenerSays(listener)}{/if}</span>
-      </p>
-    {/if}
-
-    {#if gitError}
-      <p class="bad" role="alert">Your Git accounts are not known: {gitError} <button class="link" type="button" onclick={readGit}>Try again</button></p>
-    {:else if project}
-      <p class="project">
-        {#if project.create}
-          {#if says.trim() || project.name}A new project, <b>{newName}</b>,{:else}A new project{/if} on {git.accounts.find((a) => a.id === project.account)?.name}.
-        {:else}
-          Project <b>{project.full_name}</b>{git.accounts.length > 1 ? ` on ${project.on}` : ''}.
-        {/if}
-        <button class="link" type="button" aria-expanded={picks} aria-label={picks ? 'Done with the project' : 'Change the project'} onclick={() => (picks = !picks)} disabled={busy}>{picks ? 'Done' : 'Change'}</button>
-      </p>
-      {#if !named}<p class="bad" role="status">The name of a project has 3 to 40 letters, digits or hyphens.</p>{/if}
-      {#if picks}<ProjectPicker {git} {recent} bind:choice={project} suggested={nameFor(says)} onaccounts={readGit} />{/if}
-    {/if}
-
-    {#if registerError}
-      <p class="bad" role="alert">Agenity did not say what is there: {registerError} <button class="link" type="button" onclick={readRegister}>Try again</button></p>
-    {:else}
-      <RunsOn chooses who={ME} says="Your lead is" what="the lead" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} bind:settled />
-    {/if}
-
-    {#if error}
-      <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}{#if anyway} <button class="link" type="button" onclick={() => start({ anyway: true })} disabled={busy}>Start it anyway</button>{/if}</p>
-    {/if}
-    <div class="foot">
-      <button class="go" type="button" onclick={start} disabled={!ready || busy || writes}>{busy || waits ? 'Your lead is starting…' : 'Send'}</button>
-    </div>
+  <div class="say">
+    <textarea bind:this={field} rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy || waits} placeholder={b.example}></textarea>
+    {#if canSpeak}<MicButton label={ear ? b.stopListening : b.speak} pressed={!!ear} onclick={speak} disabled={busy} />{/if}
   </div>
+  {#if canSpeak}<p class="heard" role="status">{deafWhy} {#if ear}{hearing === 'hears' ? b.hears : hearing === 'writes' ? b.writes : b.listens} {listenerSays(listener)}{/if}</p>{/if}
+
+  {#if gitError}
+    <p class="bad" role="alert">{b.gitUnknown(gitError)} <Button quiet onclick={readGit}>{w.parts.tryAgain}</Button></p>
+  {:else if project}
+    <p class="project">
+      <span>{#if project.create}
+        {#if says.trim() || project.name}{b.newProject}, <b>{newName}</b>,{:else}{b.newProject}{/if} {b.onAccount(git.accounts.find((a) => a.id === project.account)?.name)}.
+      {:else}
+        {b.project} <b>{project.full_name}</b>{git.accounts.length > 1 ? ` ${b.onAccount(project.on)}` : ''}.
+      {/if}</span>
+      <Button quiet aria-expanded={picks} label={picks ? b.doneProject : b.changeProject} onclick={() => (picks = !picks)} disabled={busy}>{picks ? w.begin.done : w.begin.change}</Button>
+    </p>
+    {#if !named}<p class="bad" role="status">{b.nameFault}</p>{/if}
+    {#if picks}<ProjectPicker {git} {recent} bind:choice={project} suggested={nameFor(says)} onaccounts={readGit} />{/if}
+  {/if}
+
+  {#if leads.length}
+    <p class="goes" data-testid="goes-to">
+      <span role="status">{goesTo ? b.goesTo(nameOf(goesTo), goesTo.team) : b.second(leads[0].team)}
+        {goesTo && (haltAdvice(goesTo) || { starts: b.startsAgain(nameOf(goesTo)), later: b.readsLater(nameOf(goesTo)) }[takes(goesTo)] || '')}</span>
+      <Button quiet aria-expanded={asks} label={asks ? b.doneWho : b.changeWho} onclick={() => (asks = !asks)} disabled={busy}>{asks ? w.begin.done : w.begin.change}</Button>
+    </p>
+    {#if asks}
+      <fieldset class="setup who">
+        <legend>{b.who}</legend>
+        {#each leads as s (s.name)}
+          <label class="tick"><input type="radio" name="who" checked={s === goesTo} onchange={() => { who = s.name; second = false; }} disabled={busy} /> <b>{b.leadOf(nameOf(s), s.team)}</b></label>
+        {/each}
+        <label class="tick"><input type="radio" name="who" checked={second} onchange={() => { second = true; }} disabled={busy} /> <span><b>{b.asSecond}</b><small>{b.whatSecond(leads[0].team)}</small></span></label>
+      </fieldset>
+    {/if}
+  {/if}
+  {#if goesTo}
+    <!-- What it runs on is settled. -->
+  {:else if registerError}
+    <p class="bad" role="alert">{w.begin.notSaid(registerError)} <Button quiet onclick={readRegister}>{w.parts.tryAgain}</Button></p>
+  {:else}
+    <RunsOn chooses who={ME} says={b.is} what={b.what} {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} bind:settled />
+  {/if}
+
+  {#if error}
+    <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway: true })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
+  {/if}
+  <div class="go"><Button full onclick={() => start()} disabled={!ready || writes} busy={busy || waits}>{busy || waits ? (goesTo ? b.sending : b.starting) : b.send}</Button></div>
+
+  {#if mine.length}
+    <svelte:element this={inside ? 'h4' : 'h2'}>{b.orGoOn}</svelte:element>
+    <Rows label={b.orGoOn}>
+      {#each mine as s (s.name)}<Row title={b.goOn(nameOf(s), projectName(s.team))} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
+    </Rows>
+  {/if}
 </section>
 
 <style>
-  .start {
-    --accent-2: var(--calm-accent-text); --success: var(--calm-ok-text, #5fd75f); --warn: var(--calm-warn-text, #ffa500); --danger: var(--calm-danger-text, #e74c3c); --fg-faint: var(--fg-muted, #888);
-    flex: 1 1 auto; min-height: 0; max-height: 100%; overflow: auto; display: flex; padding: 1.5rem 1rem; box-sizing: border-box;
-  }
-  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 18px; color: var(--calm-fg); line-height: 1.55; }
-  h1 { margin: 0 1.5rem 0.6rem 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.01em; }
-  p { margin: 0 0 1rem; color: var(--calm-fg-muted); }
-  textarea { display: block; box-sizing: border-box; width: 100%; padding: 0.7rem 0.8rem; resize: vertical; font: inherit; color: var(--calm-fg); background: var(--calm-input); border: 1px solid var(--calm-border-strong); border-radius: 14px; }
-  textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  textarea:focus-visible, .go:focus-visible, .link:focus-visible, .on:focus-visible, .x:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  .speak { display: flex; align-items: center; gap: 0 0.8rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
-  .project { margin: 0.7rem 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
-  .bad { color: var(--danger); }
-  .link { padding: 0.35rem 0.2rem; border: 0; background: none; color: var(--accent-2); font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }
-  .on { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 48px; margin: 0 0 0.6rem; padding: 0.4rem 0.8rem; text-align: left; font: inherit; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 14px; cursor: pointer; }
-  .on:hover { background: var(--calm-chip-hover); }
-  .foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-  .go { min-height: 44px; padding: 0 1.6rem; border: 0; border-radius: 12px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
-  .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
-  .x { position: absolute; top: 0.8rem; right: 0.9rem; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--calm-fg-muted); cursor: pointer; }
-  .x:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
-  @media (max-width: 480px) {
-    .start { padding: 0; background: var(--calm-surface); }
-    .card { margin: 0 auto auto; padding: 1.1rem 1rem; border: 0; border-radius: 0; }
-    .go { width: 100%; }
-    /* Safari enlarges the whole page when one taps into a field with smaller letters. */
-    .start :global(:is(input:not([type='checkbox']), select, textarea)) { font-size: 16px !important; }
-  }
+  .start { box-sizing: border-box; width: 100%; max-width: 44rem; margin: 0 auto; padding: var(--s5) var(--side, 0px) var(--s6); }
+  .inside { padding: 0; }
+  h1 { font-size: var(--title); }
+  h2, h4 { margin: var(--s5) 0 var(--s1); font-size: 1rem; }
+  .why { margin: var(--s2) 0 var(--s4); color: var(--soft); }
+  /* The microphone lies in the corner of the field. */
+  .say { position: relative; }
+  textarea { display: block; width: 100%; padding: var(--s3); border: var(--size-stroke) solid var(--ink); border-radius: 0; resize: vertical; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); line-height: 1.45; }
+  .say:has(:global(.mic)) textarea { padding-inline-end: 54px; }
+  .say > :global(.mic) { position: absolute; inset-block-end: 5px; inset-inline-end: 5px; }
+  textarea::placeholder { color: var(--soft); opacity: 1; }
+  textarea:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 0; }
+  .heard { min-height: 1.45em; margin: var(--s1) 0 0; color: var(--soft); font-size: var(--small); }
+  .project, .goes { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 52px; margin-top: var(--s2); }
+  .project span, .goes span { min-width: 0; overflow-wrap: anywhere; }
+  .project > :global(.button), .goes > :global(.button) { flex: 0 0 auto; margin: 0; }
+  .who { min-width: 0; margin: var(--s1) 0 var(--s4); padding: var(--s4); border: 0; background: var(--tint); }
+  .who legend { float: inline-start; width: 100%; padding: 0; margin-bottom: var(--s2); font-weight: var(--w-strong); }
+  .who legend + label { clear: both; }
+  .who small { display: block; color: var(--soft); }
+  .bad { margin: var(--s2) 0; color: var(--red); font-weight: var(--w-strong); }
+  .bad :global(.button) { color: var(--ink); }
+  .go { margin-top: var(--s3); }
+  @media (max-width: 759px) { .go > :global(.button) { width: 100%; } }
 </style>

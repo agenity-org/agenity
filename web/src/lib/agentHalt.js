@@ -1,21 +1,20 @@
 import { makerOf } from './signIn.js';
+import w from '../words/works.js';
 
 // Why an agent does not answer (GET /api/v1/sessions, halt): the sign-in to its subscription has
 // ended, the plan's limit is reached, or its account does not have its model. '' for every other agent. One that waits for a
 // sign-in to start has a halt, too.
 export function agentHalt(s) {
   if (!s?.halt || s.exited || s.live === false && !s.coming_back || s.unknown) return '';
-  return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : s.halt.kind === 'model' ? 'Its model is not there' : s.halt.kind === 'plan' ? 'Its subscription is refused' : 'Sign-in ended';
+  return s.halt.kind === 'limit' ? w.halt.limit(clock(s.halt.until)) : w.halt[s.halt.kind] ?? w.halt.signIn;
 }
 
 // What that means for the person who looks at the agent.
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
-  if (s.halt.kind === 'model') return `Its account has no model "${s.stat_sheet?.model_tier ?? ''}". Its lead was told. An agent on another model can take its place.`;
-  if (s.halt.kind === 'plan') return `${makerOf(s)} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under Settings, Accounts.`;
-  return s.halt.kind === 'limit'
-    ? `${agentHalt(s)}. The agent goes on by itself then.`
-    : `Its ${makerOf(s)} sign-in has ended. The agent goes on after you sign in again.`;
+  if (s.halt.kind === 'model') return w.advice.model(s.stat_sheet?.model_tier ?? '');
+  if (s.halt.kind === 'plan') return w.advice.plan(makerOf(s));
+  return s.halt.kind === 'limit' ? w.advice.limit(agentHalt(s)) : w.advice.signIn(makerOf(s));
 }
 
 // timesHere writes the times in a line of Agenity as the person's clock shows them.
@@ -29,19 +28,17 @@ export function notAnswered(m, sessions) {
   for (const s of sessions) {
     if (!m.delivered?.includes(s.name) || !agentHalt(s) || Date.parse(s.halt.answered) >= at) continue;
     const why = s.halt.kind === 'limit'
-      ? `the limit of the ${makerOf(s)} plan is reached, free again ${clock(s.halt.until)}.`
-      : s.halt.kind === 'model' ? 'its account does not have the model that it was started on.'
-      : s.halt.kind === 'plan' ? `${makerOf(s)} refuses its subscription: it has ended, or a payment is due.`
-      : `the ${makerOf(s)} sign-in has ended. Sign in again to get it.`;
+      ? w.silent.limit(makerOf(s), clock(s.halt.until))
+      : s.halt.kind === 'model' ? w.silent.model : s.halt.kind === 'plan' ? w.silent.plan(makerOf(s)) : w.silent.signIn(makerOf(s));
     (who[why] ??= []).push(s.name);
   }
-  return Object.entries(who).map(([why, names]) => `No answer yet from ${names.join(', ')}: ${why}`);
+  return Object.entries(who).map(([why, names]) => w.silent.from(names, why));
 }
 
 // "at 15:08" where the person is, with the day when that is not today.
 export function clock(until) {
   const t = new Date(until);
   const time = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (t.toDateString() === new Date().toDateString()) return `at ${time}`;
-  return `on ${t.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} at ${time}`;
+  if (t.toDateString() === new Date().toDateString()) return w.at(time);
+  return w.onAt(t.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }), time);
 }

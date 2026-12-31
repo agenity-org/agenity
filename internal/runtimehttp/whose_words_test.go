@@ -320,7 +320,7 @@ func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
 	if len(h.finds(ada(), "cormorant")) == 0 {
 		t.Error("Ada does not read what Eve wanted before")
 	}
-	h.reads("ann", "Close the shop of the narwhal.")
+	h.readsOne("ann", "Close the shop of the narwhal.")
 	next := h.agent("ann", "question", "Which doctor shall the seahorse see?", "why=It is your knee.")
 	var ids []string
 	waits, _ := h.forYouOf(eve())
@@ -342,8 +342,8 @@ func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
 	}
 }
 
-// reads is an agent that reads the message with these words, as its tool does.
-func (h *twoPeople) reads(name, words string) {
+// readsOne is an agent that reads the message with these words, as its tool does.
+func (h *twoPeople) readsOne(name, words string) {
 	h.t.Helper()
 	tasks, err := h.store.Tasks().List(h.t.Context(), persistence.TaskListOpts{})
 	h.works("the messages", err)

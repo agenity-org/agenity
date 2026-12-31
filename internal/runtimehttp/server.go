@@ -256,6 +256,7 @@ type Server struct {
 	transcripts *transcriptBroadcaster
 	courses     *transcriptBroadcaster // by the address of the repository, see course.go
 	moved       chan struct{}          // something is new in a project, see KeepsForYou
+	hand        inHand                 // the tickets that a person puts somewhere now
 	talks       talksAloud             // see speechBegins
 	read        readMarks              // of the first person, see chats.go
 	readMu      sync.Mutex             // for readOf
@@ -341,6 +342,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
 	mux.HandleFunc("/api/v1/teams/", s.teamByName)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", few(s.teamTicket))
+	mux.HandleFunc("POST /api/v1/teams/{name}/flow", s.teamFlow)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
 	// #668 — multi-team merged transcript endpoint. Replaces N per-team
 	// fetches with one round-trip for the frontend's "all" scope. Each
@@ -348,6 +350,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
 	s.forYouRoutes(mux)
+	s.allOfMineRoutes(mux)
 	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)
@@ -370,6 +373,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanTable))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
+	mux.HandleFunc("POST /api/v1/kanban/size", s.kanbanSize)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
 	s.peopleRoutes(mux)
@@ -1312,15 +1316,19 @@ type badAgent struct{ error }
 // placeOf is where an agent of a person starts. When nobody named a place, what a container has
 // goes with it: without a repository nothing would be left of the work. And what the person began
 // here goes on here.
-func (s *Server) placeOf(req beginAgent) string {
+//
+// An agent on Claude stays here until somebody has signed in to its account there, see
+// Runtime.StartsIn.
+func (s *Server) placeOf(ctx context.Context, req beginAgent, role runtime.Role) string {
+	spec := runtime.SpawnSpec{AgentSlug: req.Agent, Team: req.Team, For: s.who(ctx), ClaudeTokenID: req.ClaudeTokenID, Role: role, Goal: req.Goal, ByPerson: true}
 	if req.Place != "" {
-		return req.Place
+		return s.rt.StartsIn(req.Place, &spec)
 	}
 	bound := req.CloneURL == "" || req.Beside != "" || req.ResumeUUID != "" || len(req.AgentArgs) > 0
 	if bound && !s.rt.OnlyElsewhere(req.Agent) {
 		return ""
 	}
-	return s.rt.PlaceFor(req.Agent)
+	return s.rt.StartsIn(s.rt.PlaceFor(req.Agent), &spec)
 }
 
 // beginAgent starts the agent that a person wants.
@@ -1341,7 +1349,15 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 			return nil, badAgent{err}
 		}
 	}
-	if req.Place = s.placeOf(req); req.Place != "" && req.Place != "here" {
+	role := runtime.Role(req.Role)
+	if role == "" || role == runtime.RoleWorker {
+		role = runtime.RightsByPerson(req.Roles)
+	}
+	if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
+		role = runtime.Role(runtime.RoleMemberOrchestrator)
+	}
+	stays := req.Place == "here" // somebody wants it here, and it does not move by itself
+	if req.Place = s.placeOf(ctx, req, role); req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
 	} else if cwd != "" {
@@ -1351,13 +1367,6 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 	}
 	if err != nil {
 		return nil, badAgent{err}
-	}
-	role := runtime.Role(req.Role)
-	if role == "" || role == runtime.RoleWorker {
-		role = runtime.RightsByPerson(req.Roles)
-	}
-	if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
-		role = runtime.Role(runtime.RoleMemberOrchestrator)
 	}
 	args := req.AgentArgs
 	if req.ResumeUUID != "" {
@@ -1392,6 +1401,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		// from the cwd-encoded path).
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
+		Stays:   stays,
 		Anyway:  req.Anyway,
 		Goal:    req.Goal,
 		Skills:  req.Skills,
@@ -1418,6 +1428,9 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if s.rt != nil {
 			if low := s.rt.MemoryIsLow(); low != "" {
 				all["memory_is_low"] = low
+			}
+			if asks := s.rt.SignInsThere(s.who(r.Context())); len(asks) > 0 {
+				all["sign_ins_there"] = asks
 			}
 		}
 		writeJSON(w, http.StatusOK, all)
@@ -1503,11 +1516,12 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // busyOr400 is the status for a stop, a restart or a handoff that was refused: 409
-// when one of the agents is only just being started, restarted or handed off, or when
-// a person has to sign in to Claude first, 500 when a stop could not be saved.
+// when one of the agents is only just being started, restarted or handed off, when
+// a person has to sign in to Claude first, or when something lies only in its container,
+// 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)):
 		return http.StatusConflict
 	case errors.Is(err, runtime.ErrNotSaved):
 		return http.StatusInternalServerError
@@ -1640,7 +1654,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if sub == "" && r.Method == http.MethodDelete {
-					if err := s.rt.StopFor(s.doer(r.Context()), name); err != nil {
+					if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); err != nil {
 						refuse(w, err)
 						return
 					}
@@ -1715,7 +1729,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		if err := s.rt.StopFor(s.doer(r.Context()), name); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) {
+		if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) || errors.As(err, new(*runtime.NotKept)) {
 			refuse(w, err)
 			return
 		}
@@ -1746,10 +1760,17 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 	case sub == "attach" && r.Method == http.MethodGet:
 		s.handleAttach(w, r, sess, false)
 	case sub == "stat-sheet" && r.Method == http.MethodPatch:
-		var patch runtime.AgentStatSheet
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		sent := struct {
+			runtime.AgentStatSheet
+			USD *float64 `json:"token_budget_usd"`
+		}{}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
+		}
+		patch := sent.AgentStatSheet
+		if sent.USD != nil { // a 0 that was sent takes the limit away
+			patch.TokenBudgetUSD = cmp.Or(*sent.USD, runtime.NoLimit)
 		}
 		if err := s.rt.UpdateStatSheet(name, patch); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1771,7 +1792,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
 	case sub == "restart" && r.Method == http.MethodPost:
-		info2, err := s.rt.Restart(s.doer(r.Context()), name)
+		info2, err := s.rt.RestartNow(s.doer(r.Context()), name, anyway(r))
 		if err != nil {
 			refuse(w, err)
 			return
@@ -2195,6 +2216,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 	}
 	if sub == "course" && r.Method == http.MethodGet {
 		s.teamCourse(w, r, name)
+		return
+	}
+	if sub == "waited" && r.Method == http.MethodGet {
+		s.teamWaited(w, r, name)
 		return
 	}
 	if sub == "progress" && r.Method == http.MethodGet {
@@ -2639,7 +2664,10 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 				results = append(results, spawned{Name: m.Name, Role: string(m.Role)})
 				continue
 			}
-			_ = s.rt.Stop(m.Name)
+			if err := s.rt.StopFor(s.doer(r.Context()), m.Name); errors.As(err, new(*runtime.NotKept)) {
+				results = append(results, spawned{Name: m.Name, Role: string(m.Role), Err: plain(err)})
+				continue
+			}
 		}
 		// #651 — carry the team's Stage 2 clone_url as the lossless repo
 		// URL, but only for members landing in the shared apply-time cwd (a
@@ -3025,7 +3053,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // globalMDHandler returns the content of ~/.claude/CLAUDE.md (the user-global
 // instruction file that Claude Code reads on every session). Read-only; used
-// by the AgentSettings Prompt tab to show all three instruction sources.
+// by the settings of an agent, under what it was told.
 func (s *Server) globalMDHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3320,6 +3348,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		To        string    `json:"to,omitempty"`
 		Text      string    `json:"text,omitempty"`
 		Answered  bool      `json:"answered"`
+		Unread    bool      `json:"unread,omitempty"` // it was given that and has not read it yet
 		CreatedAt time.Time `json:"createdAt"`
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
@@ -3336,6 +3365,10 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 	}
 	to := r.URL.Query().Get("to")
 	wrote := map[[2]string]bool{} // who has written to whom after the one that is looked at
+	var unread []string
+	if to != "" && s.rt != nil {
+		unread = s.rt.Unread(to)
+	}
 	for _, task := range tasks {
 		if s.isTheirs(r.Context(), task) {
 			continue
@@ -3348,7 +3381,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 			if cut := []rune(one.Text); len(cut) > letters {
 				one.Text = string(cut[:letters]) + " …"
 			}
-			one.Answered = wrote[[2]string{one.To, one.From}]
+			one.Answered, one.Unread = wrote[[2]string{one.To, one.From}], slices.Contains(unread, one.ID)
 			wrote[[2]string{one.From, one.To}] = true
 		}
 		if to != "" && (one.To != to || one.From == "" || one.From == to || runtime.IsPerson(one.From)) {

@@ -133,7 +133,7 @@ func TestOnlyWhatIsAboveALimitWaits(t *testing.T) {
 			if p.State != PlanWaits || p.Together != c.over.Together || p.USD != c.over.USD || p.Before == nil || p.Before.Together != c.together || p.Before.USD != usd {
 				t.Fatalf("over the limit: %+v, and what holds is %+v", p, p.Before)
 			}
-			if next := p.Next(); !strings.Contains(next, fmt.Sprintf("%d helpers at the same time at most and $%d.00 in all", c.together, c.usd)) || !strings.Contains(next, "Then go on") {
+			if next := p.Next(); !strings.Contains(next, fmt.Sprintf("%d helpers at the same time at most and $%d.00 in all", c.together, c.usd)) || !strings.Contains(next, "Go on in the same turn") {
 				t.Errorf("the lead hears %q", next)
 			}
 			moneyIs(t, r, "lead", usd)
@@ -142,7 +142,7 @@ func TestOnlyWhatIsAboveALimitWaits(t *testing.T) {
 					t.Errorf("helper %d of %d while the rest waits: %v", i+1, c.together, err)
 				}
 			}
-			if _, err := r.AnswerPlan(lead, true, "I believe so", "", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "go on with the work") {
+			if _, err := r.AnswerPlan(lead, true, "I believe so", "", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "Go on with the work") {
 				t.Errorf("a yes that nobody has said: %v", err)
 			}
 			if p, err := answers(r, true, 0, 0); err != nil || p.State != PlanApproved || p.Together != c.over.Together || p.USD != c.over.USD {

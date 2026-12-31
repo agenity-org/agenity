@@ -7,11 +7,15 @@ package sqlite
 import (
 	"database/sql"
 	"fmt"
-	"net/url"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
+
+// inAddress writes what a path may hold and an address reads as its own. A "#" ends the path there: a
+// folder "C#" would otherwise have its database in a file "C" beside it, and without the settings above.
+var inAddress = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
 
 // Open returns a *sql.DB connected to the SQLite file at path.
 // The parent directory is created if missing. The DB is configured
@@ -54,7 +58,7 @@ func Open(path string) (*sql.DB, error) {
 	}
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-		(&url.URL{Path: path}).EscapedPath(), // a # or a ? in it would end the path
+		inAddress.Replace(path),
 	)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

@@ -60,7 +60,7 @@ rules:
   # A disk for the sign-in of each account of Claude. Not delete: only a person takes one away.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
-    verbs: ["create", "get", "list"]
+    verbs: ["create", "get"]
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -103,6 +103,9 @@ spec:
   variables:
     - name: main
       expression: object.spec.containers[0]
+    # A round of checks: a program of Agenity itself, which runs code that nobody has read yet.
+    - name: job
+      expression: object.metadata.?labels[?"agenity.org/runs"].orValue("") == "job"
     {{- if $each }}
     # Over 63 characters it is cut and ends with a part of its hash. Nothing here can compute that,
     # so of such a name the first 52 characters count, and the program reads the labels of the claim.
@@ -117,10 +120,10 @@ spec:
         dyn(object.spec).filter(k, !(k in ["containers", "volumes", "restartPolicy", "terminationGracePeriodSeconds", "activeDeadlineSeconds",
         "securityContext", "automountServiceAccountToken", "enableServiceLinks", "imagePullSecrets", "nodeSelector",
         "serviceAccountName", "serviceAccount", "dnsPolicy", "schedulerName", "tolerations", "affinity", "topologySpreadConstraints",
-        "priority", "priorityClassName", "preemptionPolicy"]))
+        "priority", "priorityClassName", "preemptionPolicy"]) && !(variables.job && k == "dnsConfig"))
         + dyn(object.spec.securityContext).filter(k, !(k in ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "fsGroupChangePolicy", "seccompProfile"]))
         + dyn(variables.main).filter(k, !(k in ["name", "image", "imagePullPolicy", "args", "workingDir", "env", "ports", "resources", "resizePolicy",
-        "volumeMounts", "securityContext", "readinessProbe", "terminationMessagePath", "terminationMessagePolicy"]))
+        "volumeMounts", "securityContext", "readinessProbe", "terminationMessagePath", "terminationMessagePolicy"]) && !(variables.job && k == "command"))
         + dyn(variables.main.securityContext).filter(k, !(k in ["allowPrivilegeEscalation", "privileged", "readOnlyRootFilesystem", "capabilities"]))
         + dyn(variables.main).?readinessProbe.orValue({}).filter(k, !(k in ["httpGet", "tcpSocket", "periodSeconds", "timeoutSeconds", "successThreshold", "failureThreshold"]))
         + dyn(variables.main).?readinessProbe.?httpGet.orValue({}).filter(k, !(k in ["port", "path", "scheme"]))
@@ -131,7 +134,8 @@ spec:
       expression: >-
         object.metadata.labels.all(k, k in ["agenity.org/pods-of", "agenity.org/order", "agenity.org/runs", "app.kubernetes.io/component", "app.kubernetes.io/name", "app.kubernetes.io/managed-by"{{ if $each }}, "agenity.org/account"{{ end }}])
         && object.metadata.labels["agenity.org/pods-of"] == {{ include "chepherd.fullname" . | toJson }}
-        && object.metadata.labels["app.kubernetes.io/name"] in ["agenity-agent", "agenity-program"]
+        && object.metadata.labels[?"agenity.org/runs"].orValue("") in ["agent", "program", "job"]
+        && object.metadata.labels["app.kubernetes.io/name"] == "agenity-" + object.metadata.labels["agenity.org/runs"]
         && object.metadata.labels[?"app.kubernetes.io/component"].orValue("") == "agent-pod"
     - message: These Pods belong to the account that creates them, and go with it.
       expression: >-
@@ -169,6 +173,13 @@ spec:
       expression: >-
         variables.main.image in {{ $images | toJson }}
         && object.spec.?imagePullSecrets.orValue([]).all(s, s.name in {{ $secrets | toJson }})
+    - message: A round of checks is the program of Agenity for it, for a limited time, with no volume but empty folders and nobody to ask for a name.
+      expression: >-
+        !variables.job || variables.main.image == {{ $agents | toJson }}
+        && variables.main.?command.orValue([]) == ["/usr/local/bin/agenity"] && variables.main.?args.orValue([]) == ["round-box", "first"]
+        && object.spec.?activeDeadlineSeconds.orValue(0) > 0 && object.spec.?volumes.orValue([]).all(v, has(v.emptyDir))
+        && object.spec.dnsPolicy == "None" && object.spec.dnsConfig.nameservers == ["127.0.0.1"]
+        && !has(object.spec.dnsConfig.searches) && !has(object.spec.dnsConfig.options)
     - message: These Pods read no Secret and no ConfigMap.
       expression: >-
         size(variables.main.?envFrom.orValue([])) == 0 && variables.main.?env.orValue([]).all(e, !has(e.valueFrom))
@@ -408,6 +419,10 @@ spec:
   podSelector:
     matchLabels:
       agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+    matchExpressions:
+      - key: agenity.org/runs
+        operator: NotIn
+        values: ["job"]
   policyTypes: ["Ingress", "Egress"]
   egress:
     - to:
@@ -441,6 +456,33 @@ spec:
     {{- with $k.network.alsoTo }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+---
+# The boxes of the checks: nobody reaches them, and they reach the one port of Agenity where they
+# call. Nothing else is behind it. They ask nobody for a name and have no internet: what they fetch
+# comes through that port, from the hosts of a list.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-jobs
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+      agenity.org/runs: job
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: 9092
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

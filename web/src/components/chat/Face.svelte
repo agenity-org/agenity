@@ -1,13 +1,15 @@
-<!-- Face: the round sign of an agent, the same wherever it stands: the first letter of a project for its lead, that of the name for the others. Agenity itself has the sound wave: it is the one to speak with. -->
+<!-- Face: the round sign of an agent, the same wherever it stands: the first letter of its name, and that of the project for a lead to whom nobody gave one. Agenity itself has the sound wave: it is the one to speak with. -->
 <script>
   import Icon from '../Icon.svelte';
+  import { w } from '../../words/index.js';
   let { chat, size = 40 } = $props();
+  const name = $derived(w.home.agent(chat.name || '', chat.lead) !== (chat.name || '') && w.home.called(chat.team) === chat.team ? chat.team : chat.name);
 </script>
 
 {#if chat.itself}
   <span class="face itself" style:--size={`${size}px`} aria-hidden="true"><Icon name="wave" size={size * 0.55} /></span>
 {:else}
-  <span class="face" class:lead={chat.lead} style:--size={`${size}px`} aria-hidden="true">{((chat.lead ? chat.team : chat.name) || '?')[0].toUpperCase()}</span>
+  <span class="face" class:lead={chat.lead} style:--size={`${size}px`} aria-hidden="true">{(name || '?')[0].toUpperCase()}</span>
 {/if}
 
 <style>

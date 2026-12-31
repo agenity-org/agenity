@@ -31,6 +31,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // a day and a sprint end by the clock of the person, also where the computer knows no zones
 
 	"github.com/spf13/cobra"
 
@@ -42,6 +43,7 @@ import (
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
@@ -299,6 +301,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
 		rt.WasFirst(c.Left)
 		rt.IsFirstNow(c.Was)
+		if mine := rt.Own(); mine != nil { // else it is not open yet, and settles then
+			settles(mine, known)
+		}
 	})
 	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions
 		if err := rt.TrustFolder(cwd); err != nil {
@@ -438,15 +443,21 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, runFlagListen, mcpListen, runFlagDirectListen)
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
 	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
+	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"))) // docs/adr/0042
+	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
+	}
+	settles(mine, known) // also when the program ended while somebody became the first person
+	rt.KeepOwn(mine)
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
-	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server})
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
@@ -494,9 +505,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 	}()
 	go rt.FollowUse(shepCtx)
-	go scribe.Follow(shepCtx, rt.TicketRepos)
 	go librarian.Work(shepCtx)
-	go knows.Follow(shepCtx, rt.TicketRepos)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -739,7 +748,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	signal.Notify(stop, ends...)
 	rt.StartVoice()
 	rt.KeepSkillsMeasured()
+	// These two ask the Git servers. The built-in one tells when it stands, and until then nobody asks it.
+	runtime.OnBuiltInGit(func() {
+		for _, repo := range rt.TicketRepos() {
+			if runtime.IsBuiltInGit(repo) {
+				scribe.Soon(repo)
+			}
+		}
+		knows.Soon()
+	})
 	rt.StartBuiltInGit(false)
+	go scribe.Follow(shepCtx, rt.TicketRepos)
+	go knows.Follow(shepCtx, rt.TicketRepos)
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}
@@ -786,6 +806,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go above.KeepItself(shepCtx)
 	}
 	rt.KeepProofs(scribe.Unproven)
+	dealer := board.NewDealer(scribe, knows, board.AtTheTable{Runtime: rt})
+	rt.KeepSizes(dealer.Returned)
+	go dealer.Work(shepCtx, rt.TicketRepos)
+	rt.KeepReviews(scribe.ToReview)
+	go scribe.KeepSprints(shepCtx, rt.TicketRepos)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if rounds != nil {
 		go rounds.Run(shepCtx)
@@ -837,6 +862,26 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 				return errors.New("nobody reads the output any more")
 			}
 		}
+	}
+}
+
+// settles puts what each person has said for themselves under the ID that they have now.
+func settles(mine *own.Own, known *people.People) {
+	ids := []string{""}
+	for _, one := range known.List() {
+		ids = append(ids, known.IDsOf(one.ID)...)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if err := mine.Settles(ids, known.WhoIs); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] what somebody has here lies still under the ID that they had before, and nobody else reads it: %v\n", err)
+	}
+	gone, err := mine.Cleans(ids)
+	if gone > 0 {
+		fmt.Fprintf(os.Stderr, "[own] %d of the sentences that were noted looked like a password or a key, and are gone\n", gone)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[own] whether a password is noted could not be looked at everywhere: %v\n", err)
 	}
 }
 

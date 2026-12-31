@@ -2,6 +2,8 @@
 // The right-click menu and the Details panel both take it from here, so that they
 // offer the same, ask the same and say the same.
 
+import w from '../words/works.js';
+
 const API = '/api/v1/sessions/';
 
 export const isStopped = (s) => s?.coming_back?.state === 'stopped';
@@ -16,30 +18,32 @@ export function lifecycle(s) {
   // The program of an agent from elsewhere is not in our hands, and one that is starting has to come up first.
   const off = !s || s.external || s.agent === 'external-a2a' || state === 'starting';
   const list = [
-    runs ? { kind: 'restart', label: 'Restart' } : { kind: 'start', label: 'Start' },
-    { kind: 'fresh', label: 'Start fresh' },
+    runs ? { kind: 'restart', label: w.does.restart } : { kind: 'start', label: w.does.start },
+    { kind: 'fresh', label: w.does.fresh },
   ];
-  if (runs || state === 'queued' || state === 'waiting') list.push({ kind: 'stop', label: 'Stop' });
-  list.push({ kind: 'delete', label: 'Delete', danger: true });
+  if (runs || state === 'queued' || state === 'waiting') list.push({ kind: 'stop', label: w.does.stop });
+  list.push({ kind: 'delete', label: w.does.delete, danger: true });
   return off ? list.map((x) => ({ ...x, disabled: true })) : list;
 }
 
 // question is what a person is asked first: { title, text, yes, danger? }. null: nothing
 // is lost, so nothing is asked.
-export function question(kind, s) {
-  const name = s?.name;
+export function question(kind, s, name = s?.name) {
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
+  // One in a container of its own gets a new container, and its folder goes along (internal/runtime/keeps_work.go).
+  const files = s?.where ? w.files.goAlong : w.files.stay;
   switch (kind) {
-    case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' };
-    case 'delete': return {
-      title: `Delete ${name}?`,
-      text: `${name} goes out of the list and its conversation ends for good. ` + (s?.own_folder ? `The files it made stay in ${s.cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.` : 'The files it worked on stay.') + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
-      yes: 'Delete', danger: true,
-    };
-    case 'restart': return goesOn ? null : { title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. Its files stay.`, yes: 'Restart' };
-    case 'stop': return goesOn ? null : { title: `Stop ${name}?`, text: `${name} cannot go on with its conversation. When you start it again, it begins a new one. Its files stay.`, yes: 'Stop' };
+    case 'fresh': return w.asks.fresh(name, files);
+    case 'delete': return { ...w.asks.delete(name, kept(s), isStopped(s) || s?.exited), danger: true };
+    case 'restart': case 'stop': return goesOn ? null : w.asks[kind](name, files);
     default: return null;
   }
+}
+
+// kept is what stays of an agent that somebody deletes.
+function kept(s) {
+  if (s?.where) return w.kept.there;
+  return s?.own_folder ? w.kept.folder(s.cwd) : w.kept.files;
 }
 
 const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh: ['POST', '/start-fresh'], stop: ['POST', '/stop'], delete: ['DELETE', ''] };
@@ -48,26 +52,26 @@ const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh:
 export const sentence = (text) => text && text[0].toUpperCase() + text.slice(1) + (/[.!?…]$/.test(text) ? '' : '.');
 
 // callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
-// memory is missing and nobody would be ended for it, `ask` gets the question for AskFirst; after a
-// yes the caller comes again with `anyway`.
-export async function callAgent(name, kind, { anyway = false, ask } = {}) {
+// memory is missing and nobody would be ended for it, or something of the agent lies nowhere else, `ask`
+// gets the question for AskFirst; after a yes the caller comes again with `anyway`.
+export async function callAgent(name, kind, { anyway = false, ask, called = name } = {}) {
   const [method, path] = calls[kind];
   try {
     const r = await fetch(API + encodeURIComponent(name) + path + (anyway ? '?anyway=true' : ''), { method });
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
-      ask({ title: `Start ${name} anyway?`, text: sentence(e.error), yes: 'Start it anyway' });
-      return `${name} has not started.`;
+      ask({ ...w.asks.anyway[kind](called), text: sentence(e.error), danger: kind === 'delete' });
+      return w.notDone[kind](called);
     }
-    return sentence(e.error) || `This did not work (${r.status}). Try again.`;
+    return sentence(e.error) || w.didNot(r.status);
   } catch {
-    return 'No connection to Agenity. Try again.';
+    return w.noLine;
   }
 }
 
-export const doing = (kind, name) => ({ start: `Starting ${name} …`, restart: `Restarting ${name} …`, fresh: `Starting ${name} fresh …`, stop: `Stopping ${name} …`, delete: `Deleting ${name} …` })[kind];
-export const done = (kind, name) => ({ start: `${name} is started.`, restart: `${name} is restarted.`, fresh: `${name} begins anew.`, stop: `${name} is stopped.`, delete: `${name} is deleted.` })[kind];
+export const doing = (kind, name) => w.doing[kind]?.(name);
+export const done = (kind, name) => w.done[kind]?.(name);
 
 // keyboardTo gives the keyboard to the terminal of an agent that is about to start, when
 // a pane shows it. The pane keeps it over the new run, so a person can write on.

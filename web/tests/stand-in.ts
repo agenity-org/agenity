@@ -45,6 +45,7 @@ export async function standIn() {
     logins: [] as any[], // the windows in which a person signs in to one
     handOver: true, // agents hand over to the next subscription by themselves
     accountInUse: '', // why the daemon does not remove a Claude account
+    refused: [] as string[], // the messages of which something was not noted
     messages: [] as any[], // of the team, in the Team room, and with one agent in the Chat
     seen: {} as Record<string, string>, // until when the person has read, by agent
     talks: 0, // the number of the last conversation aloud, on whatever device
@@ -84,6 +85,7 @@ export async function standIn() {
     told: '', // who has what the person said of a ticket that does not work
     named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
     moved: [] as any[], // bodies of the calls that move a ticket
+    sized: [] as any[], // what the person has said how big it is
     phones: [] as any[],
     people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
     owners: {} as Record<string, string>, // who else has connected a subscription
@@ -119,10 +121,21 @@ export async function standIn() {
     forYouNo: '', // why an answer does not go out
     shown: {} as Record<string, Record<string, string | Buffer>>, // the files of what there is to look at, by its ID
     kept: [] as any[], // for the person themselves
+    mine: [] as any[], // what they have said (docs/adr/0042), the newest first
+    minePlace: 'folder', // where the key of it lies
+    mineOff: false, // they speak off the record
+    mineShared: [] as string[], // the projects in which others take part
+    mineSeveral: false, // more than one person uses this Agenity
+    mineNo: null as null | [number, string], // why nothing of it can be read or changed now
+    mineFinds: {} as Record<string, any>, // what a search in it answers, by the question
+    mineTakes: 0, // milliseconds until it answers
     roundLogs: {} as Record<string, string>, // of the checks after each push
     rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
-    course: {} as Record<string, any>, // how it stood at each moment
+    course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
+    flows: [] as any[], // what somebody has said of the sprints
+    flowNo: '', // why that is not taken
+    waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -134,7 +147,10 @@ export async function standIn() {
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
     noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
+    notKept: '', // why the container of an agent does not end
     memoryLow: '', // what a person reads while the memory is nearly used up
+    asksThere: [] as any[], // the Claude accounts that nobody has signed in to in the cluster yet
+    moves: null as null | { place: string; on: boolean; share: number }, // who shares the one container
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
@@ -145,6 +161,7 @@ export async function standIn() {
       const login = s.logins.find((l) => l.id === id);
       Object.assign(login, { over: true, signed_in: signedIn });
       if (!signedIn) return;
+      if (login.there) { s.asksThere = s.asksThere.filter((a) => a.account !== login.account); return; }
       const before = s.claude.find((a) => a.id === login.account);
       if (before) { delete before.ended; delete before.barred; }
       else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
@@ -155,7 +172,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, not_noted: s.refused.includes(m.id) || undefined, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {
@@ -207,7 +224,7 @@ export async function standIn() {
       done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
-      places: { done: !missing.includes('places'), all: places },
+      places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}), ...(s.moves ? { moves: s.moves } : {}) },
       voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
   }
@@ -231,6 +248,7 @@ export async function standIn() {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
         if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
+        if (s.moves && body.moves !== undefined) s.moves.on = body.moves;
         Object.assign(s.chosen, body);
       }
       return json(setup());
@@ -334,6 +352,7 @@ export async function standIn() {
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
     const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, exited: false, chat: undefined, ...state } : x)); };
     if (one && s.refuses) return json({ error: s.refuses.error }, s.refuses.code);
+    if (one && s.notKept && (call || method === 'DELETE') && query.get('anyway') !== 'true' && s.sessions.find((x) => x.name === one)?.where) return json({ error: s.notKept, anyway: true }, 409);
     if (one === 'Agenity' && s.itself) {
       if (call !== 'restart') return json({ error: 'Agenity itself is always here, so that you have somebody to speak with. You can start it again and choose its model.' }, 409);
       runs++;
@@ -358,7 +377,7 @@ export async function standIn() {
     }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
     if (path === '/api/v1/claude-logins') {
-      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, over: false, signed_in: false };
+      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, there: body.there, over: false, signed_in: false };
       s.logins.push(login);
       await s.beginWaits;
       return json({ id: login.id, account: login.account });
@@ -417,6 +436,17 @@ export async function standIn() {
       s.news();
       return json({ ok: true, column, ...(body.said && s.told ? { told: s.told } : {}) });
     }
+    if (path === '/api/v1/kanban/size') {
+      if (s.boardError) return json({ error: s.boardError }, 422);
+      s.sized.push(body);
+      const card = s.board.cards.find((c: any) => c.number === body.number);
+      card.points = body.points;
+      delete card.guessed;
+      if (card.column === 'wishes' && card.named) card.column = 'ready';
+      s.sheets[body.number] = { ...s.sheets[body.number], yours: true };
+      s.news();
+      return json({ ok: true });
+    }
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : tagged(tableOf(query.get('repo')!, s.board, query.has('all')));
     const [, ofTeam, number, proof] = path.match(/^\/api\/v1\/teams\/([^/]+)\/tickets\/(\d+)(?:\/pictures\/([^/]+))?$/) ?? [];
     if (ofTeam) {
@@ -443,7 +473,8 @@ export async function standIn() {
     if (path === '/api/v1/chats') {
       return json({ talks: s.talks, for_you: s.openOnes('question').length, to_look_at: s.openOnes('look').length, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift' && m.kind !== 'theirs'), last = all.at(-1);
-        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, by: last.by, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
+        const is = x as any, needs = is.exited ? undefined : is.far?.state === 'sign_in' ? 'sign_in' : ['sign_in', 'plan'].includes(is.halt?.kind) ? is.halt.kind : undefined; // as needsOf in needs.go
+        return { needs, ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : is.chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, by: last.by, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });
     }
     if (path === '/api/v1/home/visit') { s.visits.push(body.project); return json({ ok: true }); }
@@ -472,12 +503,33 @@ export async function standIn() {
       if (s.forYouNo) return json({ error: s.forYouNo }, 422);
       if (item.ended) return json({ error: 'You have kept this already.', item }, 409);
       s.sent.push(body);
-      Object.assign(item, { ended: new Date().toISOString() }, { project: { how: 'kept', where: 'docs/kept/order.html', link: 'https://git.example.org/ada/shop/blob/main/docs/kept/order.html' }, me: { how: 'kept for me', where: 'in the folder /state/kept-for-me/1, on the computer where Agenity runs' }, nobody: { how: 'not kept' } }[body.for as string]);
-      if (body.for === 'me') s.kept.unshift({ ...item, kept: item.ended });
+      Object.assign(item, { ended: new Date().toISOString() }, { project: { how: 'kept', where: 'docs/kept/order.html', link: 'https://git.example.org/ada/shop/blob/main/docs/kept/order.html' }, me: { how: 'kept for me', where: '' }, nobody: { how: 'not kept' } }[body.for as string]);
+      if (body.for === 'me') s.kept.unshift({ ...item, kind: 'kept', noted: item.ended });
       s.news();
       return json({ item });
     }
-    if (path === '/api/v1/kept') return json({ kept: s.kept, folder: '/state/kept-for-me' });
+    if (path === '/api/v1/kept') return json({ kept: s.kept });
+    if (/^\/api\/v1\/mine(\/|$)/.test(path)) {
+      if (s.mineTakes) await new Promise((r) => setTimeout(r, s.mineTakes));
+      if (s.mineNo) return json({ error: s.mineNo[1] }, s.mineNo[0]);
+      const which = decodeURIComponent(path.split('/')[4] ?? ''), all = [...s.mine, ...s.kept], it = all.find((x) => x.id === which);
+      const repo = s.sessions.find((x) => x.team === body?.team && (x.repo_url || x.github_url));
+      const nowhere = { error: 'This project has no repository at a Git server, so nothing can hold only there. Say it for all your projects, or give the project a repository first.' };
+      const holds = body?.team ? { project: repo?.repo_url || repo?.github_url, team: body.team } : { project: undefined, team: undefined };
+      const receipt = (of: any[], copies: string) => ({ things: of.length, files: of.reduce((n, x) => n + (x.files?.length ?? 0), 0), stays: [...(of.some((x) => x.message) ? ['conversation'] : []), 'maker', copies] });
+      if (method !== 'GET') s.sent.push([method, path.replace('/api/v1/mine', ''), body]);
+      if (which === 'search') return json(s.mineFinds[query.get('q')!] ?? { results: [], near: [] });
+      if (which === 'along') { res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="agenity-mine-2027-01-06.zip"' }); return res.end('PK'); }
+      if (which === 'off-the-record') { s.mineOff = body.off; s.news(); return json({ off: s.mineOff }); }
+      if (!which && method === 'GET') return json({ things: all, place: all.length ? s.minePlace : '', off: s.mineOff, shared: s.mineShared, several: s.mineSeveral });
+      if (body?.team && !repo) return json(nowhere, 422);
+      if (!which && method === 'POST') { s.mine.unshift({ id: `own-${s.mine.length + 1}`, kind: 'said', text: body.text, ...holds, at: new Date().toISOString(), noted: new Date().toISOString() }); return json(s.mine[0], 201); }
+      if (!which) { const r = receipt(all, 'sealed'); s.mine = []; s.kept = []; s.news(); return json(r); }
+      if (!it) return json({ error: 'There is nothing at this place that you can read.' }, 404);
+      if (method === 'DELETE') { s.mine = s.mine.filter((x) => x !== it); s.kept = s.kept.filter((x) => x !== it); s.news(); return json(receipt([it], 'copies')); }
+      Object.assign(it, body.team === undefined ? {} : holds, body.text ? { text: body.text } : {}, { changed: new Date().toISOString() });
+      return json(it);
+    }
     if (path.startsWith('/api/v1/kept/') && method === 'DELETE') { s.kept = s.kept.filter((k) => k.id !== path.split('/').at(-1)); s.news(); return json({ ok: true }); }
     const [, thing, does] = path.match(/^\/api\/v1\/for-you\/([^/]+)\/(answer|take-back)$/) ?? [];
     if (thing) {
@@ -494,7 +546,7 @@ export async function standIn() {
       const name = decodeURIComponent(talker);
       if (!s.sessions.some((x) => x.name === name) && !(s.itself && name === 'Agenity')) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
       if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
-      if (method === 'GET') return json({ messages: s.chat(name) });
+      if (method === 'GET') return json({ messages: s.chat(name), off: s.mineOff });
       s.sent.push(body);
       const ended = s.openOnes('question').filter((q) => body.answers?.includes(q.id));
       if (ended.length) for (const q of ended) s.answered(q.id, body.body);
@@ -509,27 +561,43 @@ export async function standIn() {
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
       return json(s.skillFit);
     }
+    const [, flows] = path.match(/^\/api\/v1\/teams\/([^/]+)\/flow$/) ?? [];
+    if (flows && method === 'POST') {
+      if (s.flowNo) return json({ error: s.flowNo }, 500);
+      s.flows.push(body);
+      Object.assign(s.course[flows].sprints, { off: !!body.off }, body.off ? {} : body);
+      return json({ ok: true });
+    }
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
-    if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
+    const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
+    if (waits) return json(s.waited(query.get('at')));
+    if (run) {
+      const is = s.course[run], answer = (typeof is === 'function' ? is(query.get('since') ?? '') : is) ?? { cards: [], course: { at: [], lines: {}, ways: [] } }, tag = `"${answer.mark}"`;
+      if (answer.mark) res.setHeader('etag', tag);
+      if (answer.mark && res.req.headers['if-none-match'] === tag) { res.writeHead(304); res.end(); return; }
+      return json(answer);
+    }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
     if (path === '/api/v1/rounds') return json(s.rounds);
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
       if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
       const { hosts, ...sizes } = body;
-      s.rounds.settings = body;
-      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2 });
+      s.rounds.settings = { ...body, ...(body.hosts_of && { hosts_of: Object.fromEntries(Object.entries(body.hosts_of as Record<string, string[]>).filter(([, its]) => its.length)) }) };
+      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
       return json({ ...s.rounds, rounds: [] });
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
     if (once) { s.again.push(once); return json({ ok: true }); }
-    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
+    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related|read))?$/) ?? [];
     if (knows) {
       const is = s.library[decodeURIComponent(knows)];
       await later(s.libraryTakes);
       if (is?.error) return json({ error: is.error }, 500);
       if (!is) return part ? json({ error: 'This project has no repository at a Git server, so there is nothing to look in.' }, 404) : json({ repo: '', sources: [], newest: [] });
+      if (part === 'read') { is.reads?.(); return json(is.library); }
       const found = !part ? is.library : part === 'search' ? is.search[query.get('q')!] ?? { results: [], unknown: [query.get('q')] } : is[part][query.get('id')!];
       return found ? json(found) : json({ error: 'There is nothing at this place that you can read.' }, 404);
     }
@@ -537,7 +605,7 @@ export async function standIn() {
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': s.economy,
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

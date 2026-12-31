@@ -282,6 +282,8 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 		if w.agent && s.rt != nil {
 			if me, _ := s.rt.StandingOf(w.Caller); me.Itself() {
 				tools = itsTools()
+			} else if me.Sits() {
+				tools = []map[string]any{}
 			}
 		}
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))
@@ -597,11 +599,12 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.stop_session", "description": "Delete a session that you spawned: its program ends and it leaves the list for good, while its files stay. An orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Only a person can stop an agent so that it stays in the list and can be started again. Args: name (string).", "inputSchema": map[string]any{
+		{"name": "agenity.stop_session", "description": "Delete a session that you spawned: its program ends and it leaves the list for good, while its files stay. An orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Only a person can stop an agent so that it stays in the list and can be started again. What one in a container of its own has nowhere else goes away with it: then this says what that is, and nothing ends without anyway. Args: name (string), anyway (boolean, optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
-				"name": map[string]any{"type": "string"},
+				"name":   map[string]any{"type": "string"},
+				"anyway": map[string]any{"type": "boolean"},
 			},
 		}},
 		{"name": "agenity.graph_explain", "description": "Query YOUR repo's code knowledge graph (#725): a plain-language explanation of a code node (function/class/symbol) and its neighbors — calls, dependencies, definitions. Prefer this over grepping/reading files to understand structure (far fewer tokens). Scoped to your own session's repo. Args: node (string, required — e.g. a function or symbol name).", "inputSchema": map[string]any{
@@ -614,7 +617,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, slices.Concat(ticketTools(), memoryTools(), shiftTools())...)
+	}, slices.Concat(ticketTools(), memoryTools(), ownTools(), shiftTools())...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -682,7 +685,7 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 		body = []byte(`{"error":"marshal failed"}`)
 	}
 	return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
-		"content": []map[string]any{{"type": "text", "text": string(body)}},
+		"content": s.withCard(tool, []map[string]any{{"type": "text", "text": string(body)}}, w),
 		"isError": false,
 	}}
 }
@@ -883,7 +886,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
 			saved.Person = s.rt.WhoIsPerson(saved.Person, rec.CreatedAt)
-			s.rt.AnswersTo(w.Caller, inputMsg.Talk, saved.Person)
+			s.rt.AnswersTo(w.Caller, saved.Talk, saved.Person)
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller, inputMsg.From)
 		}
@@ -1314,9 +1317,15 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{"ok": true, "name": a.Name, "team": callerTeam}
 	case "stop_session":
 		// Terminate a session.
-		var a struct{ Name string }
+		var a struct {
+			Name   string
+			Anyway bool
+		}
 		_ = json.Unmarshal(args, &a)
-		if err := s.rt.StopFor(runtime.Doer{Actor: caller}, a.Name); err != nil {
+		if err := s.rt.RemoveNow(runtime.Doer{Actor: caller}, a.Name, a.Anyway); errors.As(err, new(*runtime.NotKept)) {
+			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error() + ". Let it commit and push what is needed first. With anyway: true it goes all the same."}
+			return resp
+		} else if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error()}
 			return resp
 		}
@@ -1365,12 +1374,16 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
+	case "remember":
+		resp.Result, resp.Error = s.rememberCall(args, w)
 	case "search", "fetch", "related":
 		resp.Result, resp.Error = s.memoryCall(name, args, w)
 	case "tickets", "ticket", "write_ticket":
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	case "prove":
 		resp.Result, resp.Error = s.proveCall(args, w)
+	case "sprint":
+		resp.Result, resp.Error = s.sprintCall(args, w)
 	case "project_ticket":
 		resp.Result, resp.Error = s.projectTicket(args, w)
 	case "hand_over", "take_over", "look_back":

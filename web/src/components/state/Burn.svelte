@@ -55,10 +55,13 @@
   const place = $derived(momentAt(course, at));
   const lines = $derived(linesAt(course, place));
   const px = $derived(at ? x(at) : width), py = $derived(y(lines.left));
-  // The words beside the point stand under the line where the two lines are close together, and before it where there is no room behind it.
-  // The words beside the point stand over the way that comes, and over the words of its end. In the past they stand
-  // under the point where the dotted line is in their way.
-  const low = $derived(at && py - y(lines.scope) < 40 && px > width - 130 && lines.scope > lines.left);
+  // The words beside the point stand over the way that comes, and over the words of its end. In the past they stand under the
+  // point where the dotted line is in their way, or the words that stand over it.
+  let leftWide = $state(70), waitsWide = $state(90);
+  const besideWide = $derived(Math.max(leftWide, lines.built ? waitsWide : 0));
+  const measured = (says, set) => (el) => { void says; set(el.getComputedTextLength() * 1.04); };
+  const low = $derived(at && ((py - y(lines.scope) < 40 && px > width - 130 && lines.scope > lines.left)
+    || (px + 13 + besideWide > width - 14 - inAllWide && py - 6 > above - 24 && py - (lines.built ? 40 : 23) < above - 5)));
   const beside = $derived(low ? py + (lines.built ? 41 : 24) : Math.min(py - 6, floor - (ahead && !at ? flag + 22 : 6)));
 
   // The time of the point stands on the axis under it, so that nothing else has to make room while it moves.
@@ -144,7 +147,7 @@
       <path class="tick" d={`M${comes(t.at)} ${floor}v14`} />
       {#if !covered(t.at)}<text x={comes(t.at) + 4} y={floor + 18}>{w[t.says](t.at)}</text>{/if}
     {/each}
-    <text class="scope" x={width - 14} y={above - 9} text-anchor="end" {@attach (el) => { void inAll; inAllWide = el.getComputedTextLength() * 1.04; }}>{inAll}</text>
+    <text class="scope" x={width - 14} y={above - 9} text-anchor="end" {@attach measured(inAll, (n) => (inAllWide = n))}>{inAll}</text>
     {#if overLines}
       <path class="tick" d={`M${over} ${TOP}V${floor}`} />
       <circle class="spot" cx={over} cy={y(overLines.left)} r="4" />
@@ -155,13 +158,13 @@
       <text class="time" x={tag + TAG / 2} y={floor + 19} text-anchor="middle">{w.when(at)}</text>
     {/if}
     <circle class="point" cx={px} cy={py} r="7" />
-    <text class="now" x={px + 13} y={lines.built ? beside - 17 : beside}>{w.isLeft(lines.left)}</text>
-    {#if lines.built}<text class="waits" x={px + 13} y={beside}>{w.waits(lines.built)}</text>{/if}
+    <text class="now" x={px + 13} y={lines.built ? beside - 17 : beside} {@attach measured(lines.left, (n) => (leftWide = n))}>{w.isLeft(lines.left)}</text>
+    {#if lines.built}<text class="waits" x={px + 13} y={beside} {@attach measured(lines.built, (n) => (waitsWide = n))}>{w.waits(lines.built)}</text>{/if}
   </svg>
   {#if overLines}<p class="tip" style={over > wide / 2 ? `right:${wide - over + 10}px` : `left:${over + 10}px`}><b>{w.isLeft(overLines.left)}</b>{w.when(overAt)}</p>{/if}
 </div>
 <div class="scrub">
-  <input type="range" min={begin} max={end} step="any" value={at || end} style={`width:${width + 30}px`} aria-label={w.slider} aria-valuetext={w.atMoment(at, lines, unit)}
+  <input type="range" data-leads min={begin} max={end} step="any" value={at || end} style={`width:${width + 30}px`} aria-label={w.slider} aria-valuetext={w.atMoment(at, lines, unit)}
     oninput={(e) => goes(x(e.currentTarget.valueAsNumber))} onchange={onrest} onkeydown={key} />
   {@render side?.()}
 </div>

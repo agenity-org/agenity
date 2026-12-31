@@ -29,7 +29,7 @@ func (r *Runtime) runningAgents() (all []*SessionInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, info := range r.info {
-		if !info.Exited && info.AgentID != itselfID {
+		if !info.Exited && !unseen(info) {
 			all = append(all, copyOf(info))
 		}
 	}
@@ -140,7 +140,8 @@ func (r *Runtime) AgentsAreContained() bool {
 // name of the main one, "" when it has no commit yet.
 func (r *Runtime) BranchesOf(ctx context.Context, repo string) (heads map[string]string, main string, err error) {
 	var out firstBytes
-	err = r.withAccount(repo, func(address, user, password string) error {
+	address := strings.TrimSuffix(repo, "/") + ".git"
+	err = r.withAccount(address, func(user, password string) error {
 		out = firstBytes{most: 8 << 20}
 		return gitTo(ctx, &out, address, user, password, "", gitReply, "ls-remote", "--symref", "--", address, "HEAD", "refs/heads/*")
 	})
@@ -161,7 +162,8 @@ func (r *Runtime) BranchesOf(ctx context.Context, repo string) (heads map[string
 
 // FetchBranches brings branches of a repository into a bare one that belongs to Agenity alone.
 func (r *Runtime) FetchBranches(ctx context.Context, repo, into string, branches ...string) error {
-	return r.withAccount(repo, func(address, user, password string) error {
+	address := strings.TrimSuffix(repo, "/") + ".git"
+	return r.withAccount(address, func(user, password string) error {
 		args := []string{"-C", into, "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--force", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head", "--", address}
 		for _, b := range branches {
 			args = append(args, "+refs/heads/"+b+":refs/heads/"+b)
@@ -170,34 +172,15 @@ func (r *Runtime) FetchBranches(ctx context.Context, repo, into string, branches
 	})
 }
 
-// withAccount does something at the Git server of a repository with one account after the other,
-// until one may do it. The last try is without any.
-func (r *Runtime) withAccount(repo string, do func(address, user, password string) error) error {
-	accounts, err := GitAccounts(r.stateDir, repo)
+// withAccount is how the daemon itself reads a repository: with the accounts that GitAccounts has for
+// it, so also with the login of the built-in Git server. do gets that account and hands it to nobody.
+func (r *Runtime) withAccount(address string, do func(user, password string) error) error {
+	accounts, err := GitAccounts(r.stateDir, address)
 	if err != nil {
 		return err
 	}
-	address := strings.TrimSuffix(repo, "/") + ".git"
-	var refused error
-	for _, p := range accounts {
-		if p.Token == "" || GitServer(p.RepoURL) != GitServer(address) {
-			continue
-		}
-		if err := p.Fresh(r.stateDir); err != nil {
-			refused = errors.Join(refused, err)
-			continue
-		}
-		err := do(address, p.User, p.Token)
-		var refusal *GitRefusal
-		if err == nil || !errors.As(err, &refusal) || !refusal.Private {
-			return err
-		}
-		refused = errors.Join(refused, err)
-	}
-	if err := do(address, "", ""); err != nil {
-		return errors.Join(refused, err)
-	}
-	return nil
+	_, err = r.whoMay(accounts, address, do)
+	return err
 }
 
 // gitTo is gitFrom with the output of git, and with an end from outside.

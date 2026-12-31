@@ -701,6 +701,7 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 		Talk:  msg.ID,
 
 		Person: person, Private: private,
+		Place: placeIn(ctx),
 	}
 	delivered := []string{}
 	undelivered := []string{}

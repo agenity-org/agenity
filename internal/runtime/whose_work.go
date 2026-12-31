@@ -21,7 +21,12 @@ import (
 // Order is who ordered a piece of work, "" for the first person, and in which project it is.
 type Order struct{ Person, Team string }
 
-func (s SpawnSpec) order() Order { return Order{s.For, s.Team} }
+func (s SpawnSpec) order() Order {
+	if s.seat != nil { // it is in no project, and works for one
+		return s.seat.by
+	}
+	return Order{s.For, s.Team}
+}
 
 // orderOf is who ordered what an agent works on, by its ID.
 func (r *Runtime) orderOf(agent string) Order {
@@ -140,7 +145,7 @@ func forOrder(all []room, by Order) []room {
 type needsTheirs struct{ who string }
 
 func (e needsTheirs) Error() string {
-	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one in the settings, under Accounts, or somebody lends theirs to this project", e.who, e.who)
+	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one under More, Accounts, or somebody lends theirs to this project", e.who, e.who)
 }
 
 func (needsTheirs) Is(target error) bool { return target == errNoClaudeAccount }
@@ -275,8 +280,21 @@ func (r *Runtime) leavesNotTheirs() {
 }
 
 func (r *Runtime) leavesAccount(name string) error {
-	_, err := r.restart(itDoes, name, true, true)
-	if !errors.Is(err, errNoClaudeAccount) {
+	r.mu.Lock()
+	is, far := r.wantedLocked(name), false
+	if is != nil && is.far != nil {
+		if far = true; time.Now().Before(is.far.again) {
+			r.mu.Unlock()
+			return nil
+		}
+		is.far.anew = true // whose subscription it is does not wait for a decision of somebody else
+	}
+	r.mu.Unlock()
+	_, err := r.restart(itDoes, name, true, !far) // memory may be missing for it, and nothing may be lost
+	if not := (*NotKept)(nil); errors.As(err, &not) {
+		r.staysThere(is, not)
+		return nil
+	} else if !errors.Is(err, errNoClaudeAccount) {
 		return err
 	}
 	why := errNoClaudeAccount
@@ -296,7 +314,7 @@ func (r *Runtime) leavesAccount(name string) error {
 			return busy
 		}
 		defer release()
-		if gone := r.stop(name, agents[0].ID); gone != nil {
+		if gone := r.stop(name, agents[0].ID); gone != nil && !errors.As(gone, new(*NotKept)) {
 			return gone
 		}
 		r.notStarted(d, why)

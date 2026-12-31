@@ -29,6 +29,7 @@ func (s *Server) forYouRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
 	s.lookRoutes(mux)
+	s.mineRoutes(mux)
 }
 
 func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {
@@ -85,17 +86,32 @@ func about(what, text, more string) string {
 	return fmt.Sprintf("(%s “%s”%s)\n", what, short(text, 300), more)
 }
 
+// answersTo stands over an answer of whoever asks to a question that an agent asked them. With several people it says that
+// it is between the two, but for what a ticket keeps in any case: whether it works. A lead reads whether the answer to its
+// plan is noted already.
+func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
+	more := ""
+	if between := s.rt.BetweenYou(s.who(ctx)); between != "" && !q.Proof {
+		more = "." + between
+	}
+	if q.Plan != "" {
+		more = ". " + s.rt.NextOnPlan(q) + strings.TrimPrefix(more, ".")
+	}
+	return about("Answers your question", q.Text, more)
+}
+
 // answers ends the questions that the person has just answered, and returns them. ids are the ones that
 // they meant. When whoever sends the message does not say it (nil), it is the only open question of that
 // agent, unless the person asks something themselves.
 //
 // Whether a ticket works they say in so many words, see board.Verdict: that is its proof, and nothing is
-// taken for it that only could be meant.
+// taken for it that only could be meant. Nor is it for the yes to a plan: the lead reads what they write, and notes it.
 func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words string) (ended []foryou.Item) {
 	how := foryou.Answered
 	verdict, passed, seen := board.Verdict(words)
 	open := s.asksNow(ctx, agent)
 	if ids == nil {
+		open = slices.DeleteFunc(open, func(q foryou.Item) bool { return q.Plan != "" })
 		if how = foryou.InTheChat; len(open) != 1 || runtime.IsQuestion(words) {
 			return nil
 		}
@@ -116,6 +132,9 @@ func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words
 				s.rt.ForYou().Again(q.ID)
 				continue
 			}
+		}
+		if err := s.saysToPlan(ctx, q, words); err != nil {
+			continue
 		}
 		ended = append(ended, q)
 	}
@@ -140,14 +159,14 @@ func (s *Server) belongs(message string, ended []foryou.Item, err error) {
 // answersQuestion sends the answer that the person gave under a question.
 func (s *Server) answersQuestion(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Question, foryou.Answered, func(q foryou.Item, words string) string {
-		return about("Answers your question", q.Text, "") + "\n" + words
+		return s.answersTo(r.Context(), q) + "\n" + words
 	})
 }
 
 // takesBack tells the agent that a decision does not hold any more.
 func (s *Server) takesBack(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Decision, foryou.TakenBack, func(d foryou.Item, words string) string {
-		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again.") + "\n" + words
+		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again."+s.rt.BetweenYou(s.who(r.Context()))) + "\n" + words
 	})
 }
 
@@ -195,6 +214,10 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 			return
 		}
 	}
+	if err := s.saysToPlan(r.Context(), is, a.Text); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Your answer does not count: " + err.Error() + "."})
+		return
+	}
 	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
@@ -204,6 +227,22 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	}
 	s.belongs(sent["id"].(string), []foryou.Item{is}, nil)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": sent["id"], "at": sent["created_at"], "to": to, "missed": len(sent["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(to)})
+}
+
+// saysToPlan lets a plan hold, or takes it away, when that is what the person has answered to the question about it. Other
+// words the lead reads and notes. When it cannot be, the question waits again.
+func (s *Server) saysToPlan(ctx context.Context, q foryou.Item, words string) error {
+	is, yes := runtime.PlanWord(words)
+	if q.Plan == "" || !is {
+		return nil
+	}
+	err := s.rt.SaysToPlan(q, s.who(ctx), yes)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[for-you] the answer to the plan of %s: %v\n", q.From, err)
+		s.rt.ForYou().Again(q.ID)
+		s.rt.AsksAboutPlans()
+	}
+	return err
 }
 
 // over says why something does not wait any more.
@@ -240,8 +279,9 @@ const looksEach = time.Minute
 
 // KeepsForYou ends the questions that nobody needs an answer to any more, until ctx ends: their
 // ticket is closed, also by somebody at the Git server, or the agent is gone. Whether a ticket works
-// nobody asks any more the moment that it goes back.
+// nobody asks any more the moment that it goes back. And it asks about the plans that wait since before this program began.
 func (s *Server) KeepsForYou(ctx context.Context) {
+	s.rt.AsksAboutPlans()
 	round := time.NewTicker(looksEach)
 	defer round.Stop()
 	for {
@@ -259,11 +299,13 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
+	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
 }
 
-// endsAbout asks the Git server about the tickets of these questions, and ends those that are over.
+// endsAbout asks the Git server about the tickets of these questions, and ends those that are over. Whoever asked hears
+// that: somebody can have closed the ticket at the Git server, and an agent that waits for an answer waits for good.
 func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 	looked := map[string]bool{}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
@@ -278,14 +320,32 @@ func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 		}
 		asks, cancel := context.WithTimeout(ctx, 10*time.Second)
 		issue, err := b.Read(asks, q.Ticket)
-		if err == nil && issue.Closed {
-			s.rt.TicketClosed(q.Repo, q.Ticket)
-		} else if err == nil && s.Scribe != nil {
-			if is, _, err := s.Scribe.Standing(asks, q.Repo, issue); err == nil && is.Looks() != ledger.Person { // it is in work again
-				s.rt.NoProof(q.Repo, q.Ticket, noProof(q.Ticket))
-			}
+		again := false
+		if err == nil && !issue.Closed && s.Scribe != nil {
+			is, _, err := s.Scribe.Standing(asks, q.Repo, issue)
+			again = err == nil && is.Looks() != ledger.Person
 		}
 		cancel()
+		switch {
+		case err != nil || s.hand.has(q.Repo, q.Ticket): // the person says it now, and then they hear that
+		case issue.Closed:
+			s.noAnswer(ctx, s.rt.TicketClosed(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” is closed now, so nobody answers what you asked about it. Go on with what comes next.", q.Ticket, issue.Title))
+		case again:
+			s.noAnswer(ctx, s.rt.NoProof(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” does not wait for its proof any more, so nobody says now whether it works. Look at how it stands, and ask again when it is built.", q.Ticket, issue.Title))
+		}
+	}
+}
+
+// noAnswer lets everybody who had asked one of these hear why no answer comes.
+func (s *Server) noAnswer(ctx context.Context, ended []foryou.Item, why string) {
+	heard := map[string]bool{"": true}
+	for _, q := range ended {
+		if to := s.rt.NameNow(q.By); !heard[to] {
+			heard[to] = true
+			if err := s.fromItself(ctx, to, why); err != nil {
+				fmt.Fprintf(os.Stderr, "[for-you] %s does not hear that nobody answers about ticket #%d: %v\n", to, q.Ticket, err)
+			}
+		}
 	}
 }
 

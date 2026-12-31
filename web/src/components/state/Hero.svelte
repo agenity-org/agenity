@@ -12,6 +12,7 @@
   import Empty from '../../parts/Empty.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { askAgain, courseOf, follow } from '../../lib/courses.svelte.js';
   import { linesAt, momentAt, stoodAt, unitOf } from '../../lib/course.js';
   import { goTo, kept, seen } from '../../lib/moment.svelte.js';
@@ -33,10 +34,11 @@
   const at = $derived(seen()), place = $derived(course ? momentAt(course, at) : -1);
   const lines = $derived(course ? linesAt(course, place) : null);
   const last = $derived(course?.many ? linesAt(course, course.many - 1) : null);
-  const stands = (l, now) => [l.scope === 0 ? w.nothingOpen : l.left === 0 ? w.allDone : w.left(l), now && unit === 'point' && l.guessed ? w.notSized(l.guessed) : ''].join(' ').trim();
+  const planned = $derived(!!course?.lines.scope.some((n) => n > 0)); // else there is no way to draw yet
   const event = $derived(place >= 0 ? course.event(place) : null);
   const ticket = $derived(event?.ticket ? course.byNumber.get(event.ticket) : null);
-  const what = $derived(event ? w.happened(event, ticket, ticket && stoodAt(ticket, place)) : '');
+  const what = $derived(event ? w.happened({ ...event, name: calledOf(event.name) }, ticket, ticket && stoodAt(ticket, place)) : '');
+  const whys = $derived(course ? [...new Set(course.alone.map((a) => w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now)))] : []); // one reason for all of them is said here
   const none = $derived(course?.repo ? w.noTickets : w.noRepo);
 
   // The film of the project: nine seconds from its first moment to now. Whoever wants less motion gets twelve pictures.
@@ -62,9 +64,10 @@
   {#if course?.many}
     <!-- What is said of now keeps its place while an earlier moment is shown, so that the picture stays where the hand is. -->
     <div class="both">
-      <h2>{place < 0 ? w.before : w.far(lines.proven, lines.scope, unit)}</h2>
-      {#if at}<p class="far hides" aria-hidden="true">{w.far(last.proven, last.scope, unit)}</p>{/if}
+      <h2>{place < 0 ? w.before : w.head(lines, unit)}</h2>
+      {#if at}<p class="far hides" aria-hidden="true">{w.head(last, unit)}</p>{/if}
     </div>
+    {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1}{' '}{whys[0]}{/if}</p>{/if}
     {#if course.when}
       {@const end = w.done(course.when, now)}
       <div class="both ends">
@@ -73,24 +76,27 @@
       </div>
     {/if}
     <div class="both">
-      <p class="says">{place < 0 ? '' : stands(lines, !at)}</p>
-      {#if at}<p class="says hides" aria-hidden="true">{stands(last, true)}</p>{/if}
+      <p class="says">{place < 0 ? '' : w.stands(lines, unit, !at)}</p>
+      {#if at}<p class="says hides" aria-hidden="true">{w.stands(last, unit, true)}</p>{/if}
     </div>
-    <Burn {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
-      {#snippet side()}<Button onclick={replay}>{plays ? w.stop : w.replay}</Button>{/snippet}
-    </Burn>
-    <p class="hint">{w.drag}</p>
+    {#if planned}
+      <Burn {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
+        {#snippet side()}<Button onclick={replay} data-leads>{plays ? w.stop : w.replay}</Button>{/snippet}
+      </Burn>
+      <p class="hint">{w.drag}</p>
+    {/if}
     {#if event}
-      <button class="event" data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>
+      <button class="event" data-leads data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>
         <b>{at ? w.here : w.last}</b><span title={what}>{what}</span><small>{w.when(event.happened)}</small>
       </button>
     {/if}
-    {#if known.failed}<p class="note" role="status">{w.notFresh(known.at)}</p>
+    {#if at && at <= (course.error ? +new Date(course.asOf) : known.at)}<!-- the log has all of that moment -->
+    {:else if known.failed}<p class="note" role="status">{w.notFresh(known.at)}</p>
     {:else if course.error}<p class="note" role="status">{w.noServer(course.server, course.asOf)}</p>{/if}
   {:else if course}
     <Empty title={none[0]}>{course.repo && course.error ? w.noServer(course.server, course.asOf) : none[1]}</Empty>
   {:else if known?.failed}
-    <Trouble title={w.failed} why={known.failed} onagain={() => askAgain(team)} />
+    <div data-leads><Trouble title={w.failed} why={known.failed} onagain={() => askAgain(team)} /></div>
   {:else}
     <Waiting what={w.what} />
   {/if}
@@ -103,6 +109,7 @@
   .both { display: grid; }
   .both > * { grid-area: 1 / 1; }
   .ends { max-width: 72ch; font-weight: var(--w-strong); }
+  .alone { max-width: 60ch; margin: 0 0 var(--s1); font-size: var(--name); font-weight: var(--w-strong); line-height: var(--l-head); }
   .hides { visibility: hidden; }
   .says { min-height: 2.9em; max-width: 60ch; } /* two lines, so that nothing jumps while the point moves */
   .hint { margin: 2px 0 6px; font-size: var(--small); }

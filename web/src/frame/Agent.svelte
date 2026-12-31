@@ -13,7 +13,7 @@
   import Button from '../parts/Button.svelte';
   import Empty from '../parts/Empty.svelte';
   import { doesNow, faceOf } from '../lib/agent.js';
-  import { chatOf } from '../lib/chats.svelte.js';
+  import { calledOf, chatOf } from '../lib/chats.svelte.js';
   import { go, here, stays, to } from '../lib/here.svelte.js';
   import { ITSELF, isItself, seenItself } from '../lib/itself.svelte.js';
   import { live, onAgents } from '../lib/live.svelte.js';
@@ -32,6 +32,7 @@
   // Its name changes when a person gives it another one, or a lead hands over: the address goes with it.
   $effect(() => onAgents(({ renamed }) => { if (renamed.has(name)) go(to('agent', renamed.get(name), part), { replace: true }); }));
 
+  const called = $derived(calledOf(name, true));
   const node = $derived({ id: 'agent', kind: 'leaf', widget: 'terminal', config: { agent: name } });
   const now = $derived(!session ? null : its ? { says: '' } : doesNow(session, f));
   const others = $derived([...(seenItself() ? [ITSELF] : []), ...paneAgents(live.sessions)]);
@@ -41,7 +42,7 @@
 
 {#snippet who()}
   {#if session}<Face chat={its ? session : faceOf(session)} size={36} />{/if}
-  <div class="who"><h1>{part === 'files' ? f.filesOf(name) : name}</h1>{#if now?.says && !part}<p class:needs={now.needs}>{now.says}</p>{/if}</div>
+  <div class="who"><h1>{part === 'files' ? f.filesOf(called) : called}</h1>{#if now?.says && !part}<p class:needs={now.needs}>{now.says}</p>{/if}</div>
 {/snippet}
 
 <Head name={who} back={part ? { to: to('agent', name), name: f.screen } : { to: to('team'), name: f.team }}>
@@ -50,13 +51,13 @@
       {#if !beside() && chatOf(name)}<Button onclick={() => showTalk(name)}>{f.talk}</Button>{/if}
       {#if !its}<Button href={to('agent', name, 'files')} aria-current={part === 'files' ? 'page' : undefined}>{f.files}</Button>{/if}
       <Button href={to('agent', name, 'about')} aria-current={part === 'about' ? 'page' : undefined}>{f.about}</Button>
-      <Button sign="more" label={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, agentMenu, name)} />
+      <Button sign="more" label={f.moreFor(called)} aria-haspopup="menu" onclick={(e) => menuAt(e, agentMenu, name)} />
     {/if}
   {/snippet}
 </Head>
 {#if !size.rail && !part && others.length > 1}
   <nav class="strip" aria-label={f.agentsHere} bind:this={strip} data-testid="agents-strip">
-    {#each others as o (o)}<a href={to('agent', o)} aria-current={o === name ? 'page' : undefined}><Face chat={chatOf(o) || { name: o, itself: isItself(o) }} size={24} />{o}</a>{/each}
+    {#each others as o (o)}<a href={to('agent', o)} aria-current={o === name ? 'page' : undefined}><Face chat={chatOf(o) || { name: o, itself: isItself(o) }} size={24} />{calledOf(o, true)}</a>{/each}
   </nav>
 {/if}
 
@@ -66,7 +67,7 @@
   <div class="fills"><WsChanges agent={name} running={!session.exited && session.live !== false} sessions={live.shown} onpick={(n) => go(to('agent', n, 'files'))} /></div>
 {:else if part === 'about'}
   <div class="about" {@attach stays('about')}>
-    <div class="known">{#if its}<WsItselfDetails />{:else}<CalmInspector boundSession={session} sessions={live.shown} named={false} />{/if}</div>
+    <div class="known">{#if its}<WsItselfDetails named={false} />{:else}<CalmInspector boundSession={session} sessions={live.shown} named={false} />{/if}</div>
     <Asked {name} />
   </div>
 {:else}

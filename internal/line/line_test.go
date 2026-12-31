@@ -333,6 +333,79 @@ func TestWhoIsNotLetIn(t *testing.T) {
 	}
 }
 
+// Agenity is started again and comes to one agent after the other. A container whose turn has not come
+// keeps what it has, however often it asks. One that nobody comes back to ends.
+func TestAContainerWaitsForItsTurn(t *testing.T) {
+	h := newHost(t, 1)
+	keys := make(chan string, 1)
+	h.OnKey = func(_, key string) { keys <- key }
+	w, _, end := container(t, h, doorOf(h, "ada"))
+	s := start(t, h, "ada", "t", `echo begun; while read x; do echo "heard $x"; done`)
+	shows(t, s, "begun")
+	w.away.Store(true)
+	h.Close()
+
+	again, asked, gone := newHost(t, 1), atomic.Int32{}, atomic.Bool{}
+	again.OnRefused = func(id, why string) {
+		if !gone.Load() {
+			t.Errorf("%s hears: %s", id, why)
+		}
+	}
+	again.Later = func(id string) bool { asked.Add(1); return id == "ada" && !gone.Load() }
+	w.to.Store(again)
+	w.away.Store(false)
+	for limit := time.Now().Add(20 * time.Second); asked.Load() < int32(3*refusals); time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-end:
+			t.Fatalf("it ended after it had asked %d times: %v", asked.Load(), err)
+		default:
+		}
+		if time.Now().After(limit) {
+			t.Fatalf("it has asked %d times", asked.Load())
+		}
+	}
+	again.Admit("ada", <-keys)
+	found := session.Of("t", again.Terminal("ada", "t", nil), session.Spec{})
+	shows(t, found, "begun")
+	_, _ = found.Write([]byte("two\r"))
+	shows(t, found, "heard two")
+
+	gone.Store(true)
+	again.Drop("ada")
+	select {
+	case err := <-end:
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("it ends with %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("nobody comes back to it, and it goes on")
+	}
+}
+
+// The network of a container was gone for so long that it asks only now and then. Agenity has another
+// one for its agent meanwhile. It hears that soon after its first question, and ends.
+func TestAContainerThatIsTooLateEndsAtOnce(t *testing.T) {
+	first, most := firstPause, mostPause
+	mostPause = 3 * time.Second
+	t.Cleanup(func() { firstPause, mostPause = first, most }) // after the container has ended: it is made later
+	h := newHost(t, 1)
+	w, _, end := container(t, h, doorOf(h, "ada"))
+	if _, err := h.Await(t.Context(), "ada"); err != nil {
+		t.Fatal(err)
+	}
+	w.away.Store(true)
+	w.cut()
+	h.Drop("ada")
+	time.Sleep(6 * time.Second) // with 20 ms first and twice as long each time, it pauses three seconds now
+	refused := make(chan time.Time, refusals)
+	h.OnRefused = func(string, string) { refused <- time.Now() }
+	w.away.Store(false)
+	err := <-end
+	if took := time.Since(<-refused); !errors.Is(err, ErrRefused) || took > time.Second {
+		t.Errorf("it ends %s after it has heard it for the first time, with %v", took, err)
+	}
+}
+
 // Whoever guards the way to Agenity hears who may come in: the token of one that is invited,
 // then its key, and at the end nothing.
 func TestWhoMayComeInIsTold(t *testing.T) {

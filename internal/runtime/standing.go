@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	guard "github.com/agenity-org/agenity/internal/credential"
 )
 
 // KindOf is what a role counts as where somebody asks what an agent may do. Roles have
@@ -62,7 +64,11 @@ type Standing struct {
 	Led, Takes string
 
 	id, startedBy string
+	sits          bool
 }
+
+// Sits says that it is a seat, see seat.go. Only the caller itself can be one: nobody else hears of it.
+func (s Standing) Sits() bool { return s.sits }
 
 // Itself says that it is Agenity itself, see itself.go.
 func (s Standing) Itself() bool { return s.id == itselfID }
@@ -71,6 +77,9 @@ func (s Standing) Itself() bool { return s.id == itselfID }
 func (r *Runtime) Standing(name string) (Standing, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if isSeat(name) {
+		return Standing{}, false
+	}
 	return r.standingLocked(name)
 }
 
@@ -102,7 +111,7 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	out := false
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
-		s.Stopped, s.Tickets, s.Carries = d.stopped, d.tickets, d.spec.Carries
+		s.Stopped, s.Tickets, s.Carries, s.sits = d.stopped, d.tickets, d.spec.Carries, d.spec.seat != nil
 		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
 		if next := r.desired[d.led]; next != nil {
 			s.Led = next.spec.Name
@@ -244,6 +253,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 				} else if d.took.From == "" && strings.HasPrefix(d.took.Text, leadHead) && r.leadsNowLocked(d) {
 					spec.tookOver += tookOverSince
 				}
+				spec.Goal = guard.Without(spec.Goal) // no password goes to who comes after somebody
 			}
 		}
 		r.mu.Unlock()

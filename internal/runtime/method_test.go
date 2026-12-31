@@ -174,7 +174,7 @@ func TestAStepIsNotOverWithoutTicketAndCommit(t *testing.T) {
 	r.HeardPerson(the("mine"))
 	write(t, filepath.Join(dir, "index.html"), "x")
 	wants(t, "the first step", r.StepEnds(t.Context(), the("mine")),
-		"This is Agenity, not the person", "No ticket", "agenity.write_ticket", "points", "1 file is in no commit", "push", "unless the person said otherwise")
+		"This is Agenity, not the person", "No ticket", "agenity.write_ticket", "1 file is in no commit", "push", "unless the person said otherwise")
 
 	// It does that, and what it did for it is no new step.
 	*tickets = []string{"#1"}

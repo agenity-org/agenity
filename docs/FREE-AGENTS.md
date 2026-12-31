@@ -28,7 +28,7 @@ no-credit-card) options, how each authenticates, and how to add them.
   one account → one agent. (Multi-accounting one workload across several accounts to
   pool quota violates provider ToS — don't.)
 - **API-key → vault → env** (Groq, Cerebras; optional for Gemini/Qwen): paste the key
-  in the setup or in the settings under **"Accounts"** (or `POST /api/v1/vault {provider, env_var,
+  in the setup or under More, **"Accounts"** (or `POST /api/v1/vault {provider, env_var,
   label, value}`); it's injected as the env var at spawn.
 
 Vault provider ids: `google-api`→`GEMINI_API_KEY`, `groq-api`→`GROQ_API_KEY`,

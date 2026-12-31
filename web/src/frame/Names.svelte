@@ -6,19 +6,20 @@
     talk      the conversation has a name here: it does not stand beside the page
     forYou    how many things wait for this person; only Home says it
     fresh     there is something to read in a conversation
+    calls     an agent goes on only when this person does something, such as sign in again: Team says it in red
     bare      Agenity is being set up: there is nowhere to go yet
 -->
 <script>
   import Icon from '../components/Icon.svelte';
   import Badge from '../parts/Badge.svelte';
   import { here, plain, to } from '../lib/here.svelte.js';
-  import { choose, project } from '../lib/project.svelte.js';
+  import { choose, project, projectName } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
   import { newWork } from './does.svelte.js';
   import { lastAgent } from './last.svelte.js';
   import { lastTalk } from './leads.svelte.js';
 
-  let { phone = false, talk = false, forYou = 0, fresh = false, bare = false } = $props();
+  let { phone = false, talk = false, forYou = 0, fresh = false, calls = false, bare = false } = $props();
   const f = w.frame, MOST = 5; // names of projects in the list
 
   const again = $derived({ talk: here.lit === 'talk', team: here.lit === 'team' });
@@ -43,6 +44,7 @@
     <span>{f[p.id]}</span>
     {#if p.id === 'home'}<span class="count"><Badge count={forYou} /></span>{/if}
     {#if p.id === 'talk' && fresh}<b class="fresh" role="img" aria-label={f.fresh}></b>{/if}
+    {#if p.id === 'team' && calls}<b class="fresh calls" role="img" aria-label={f.calls}></b>{/if}
   </a>
 {/snippet}
 
@@ -57,7 +59,7 @@
       {#if project.all.length > 1}
         <div class="projects" role="group" aria-label={f.projects}>
           {#each project.all.slice(0, MOST) as name (name)}
-            <a href={ofProject(name)} aria-current={here.project === name ? 'true' : undefined} onclick={(e) => toProject(e, name)}><i class="sign"><Icon name="project" size={20} /></i><span>{name}</span></a>
+            <a href={ofProject(name)} aria-current={here.project === name ? 'true' : undefined} onclick={(e) => toProject(e, name)}><i class="sign"><Icon name="project" size={20} /></i><span>{projectName(name)}</span></a>
           {/each}
         </div>
       {/if}
@@ -81,6 +83,7 @@
   .rail .fresh { flex: 0 0 auto; margin-inline-start: auto; }
   .rail [aria-current='page'] { background: var(--sun); color: var(--on-sun); font-weight: var(--w-strong); }
   .rail [aria-current='page'] .fresh { background: var(--on-sun); }
+  .fresh.calls, .rail [aria-current='page'] .fresh.calls { background: var(--badge); }
   .rail [aria-current='true'] { font-weight: var(--w-strong); }
   .rail [aria-current='true'] span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
   .rail .projects { display: contents; }
@@ -93,6 +96,7 @@
   .bar [aria-current] { color: var(--ink); font-weight: var(--w-strong); }
   .bar .count { position: absolute; top: 3px; inset-inline-start: calc(50% + 8px); }
   .bar .fresh { position: absolute; top: 2px; inset-inline-start: calc(50% + 20px); box-shadow: 0 0 0 2px var(--ground); }
+  .bar .calls { inset-inline-start: calc(50% + 10px); }
   .bar .talk { color: var(--ink); }
   .bar .talk .sign { width: 50px; height: 36px; margin-top: -4px; border-radius: 18px; background: var(--sun); color: var(--on-sun); }
 </style>

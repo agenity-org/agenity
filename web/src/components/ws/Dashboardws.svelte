@@ -10,6 +10,8 @@
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
   import WsAloud from './WsAloud.svelte';
+  import Door from '../../frame/Door.svelte';
+  import Button from '../../parts/Button.svelte';
   import WsClosed from './WsClosed.svelte';
   import WsComeIn from './WsComeIn.svelte';
   import WsPlan from './WsPlan.svelte';
@@ -22,7 +24,6 @@
   import Later from '../../frame/Later.svelte';
   import Library from '../../frame/Library.svelte';
   import Names from '../../frame/Names.svelte';
-  import Over from '../../frame/Over.svelte';
   import Projects from '../../frame/Projects.svelte';
   import Room from '../../frame/Room.svelte';
   import State from '../../frame/State.svelte';
@@ -33,10 +34,12 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { forYou, itself, unread } from '../../lib/chats.svelte.js';
+  import { calledOf, forYou, goesWith, itself, oneNeedsYou, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
+  import Sheet from '../../parts/Sheet.svelte';
+  import { overThePage } from '../../parts/over.svelte.js';
   import { cameIn, live, refresh, signedIn, signIn, startLive, stays } from '../../lib/live.svelte.js';
-  import { choose, project } from '../../lib/project.svelte.js';
+  import { choose, project, projectName } from '../../lib/project.svelte.js';
   import { says } from '../../lib/says.svelte.js';
   import { stepOfAddress } from '../../lib/setup.js';
   import { follow, seesField, size } from '../../lib/size.svelte.js';
@@ -51,11 +54,17 @@
   // What was said aloud and did not go out waits in the conversation too.
   const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
 
+  // What Team shows in red.
+  const calls = $derived(oneNeedsYou());
+
   const ofProject = ['state', 'board', 'room', 'library'];
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
   // The room of a team in which nobody is any more can still be read.
   const isRoom = $derived(here.under.place === 'room' && live.teams.some((t) => (t.name || t) === here.project));
   $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject.includes(here.under.place) && !isRoom && !ticket.now) choose(project.now, { replace: true }); });
+  // Before the conversation is drawn: one that is drawn has been read.
+  const about = $derived(isRoom ? here.project : ofProject.includes(here.under.place) ? project.now : here.under.place === 'home' ? here.project : here.under.place === 'agent' ? live.sessions.find((s) => s.name === here.under.what)?.team || '' : '');
+  $effect.pre(() => { if (beside()) goesWith(about); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && stepOfAddress() && here.place !== 'new') newWork(); });
 
@@ -68,8 +77,8 @@
   });
 
   // The name of the page says where one is, and whoever does not see it hears it.
-  const where = $derived(here.under.place === 'agent' ? here.under.what : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
-  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now, f.agenity].filter(Boolean).join(' · '); });
+  const where = $derived(here.under.place === 'agent' ? calledOf(here.under.what, true) : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
+  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now && projectName(project.now), f.agenity].filter(Boolean).join(' · '); });
   // The icon of an installed page has the number too: how many questions wait for this person.
   $effect(() => { (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {}); });
 
@@ -88,6 +97,7 @@
   }
 
   onMount(() => {
+    overThePage.words = toast;
     const ends = [appear(), startLive(() => {
       nowhere = !location.hash;
       ends.push(followAddress(), follow(), fetchAll());
@@ -121,23 +131,21 @@
 {:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
 {:else if live.closed}<WsClosed {...live.closed} />
 {:else if live.needLogin}
-  <main class="alone login">
+  <Door title={f.welcome} class="login">
     <form onsubmit={(e) => { e.preventDefault(); enter(); }}>
-      {@render brand()}
-      <h1>{f.welcome}</h1>
       <p>{f.pasteToken[0]} <code>auth.printed</code>{f.pasteToken[1]}</p>
       <textarea bind:value={token} rows="3" aria-label={f.token} placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
       {#if live.loginError}<p class="wrong" role="alert">{live.loginError}</p>{/if}
-      <button class="full">{f.enter}</button>
+      <Button full type="submit">{f.enter}</Button>
     </form>
-  </main>
+  </Door>
 {:else}
-  <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField} inert={here.place === 'new' || !!does.addTo}>
+  <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
-    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
+    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
-      <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
+      <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
       <WsPlan sessions={live.sessions} onchanged={refresh} />
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>
@@ -149,20 +157,24 @@
         {:else if here.under.place === 'team'}<Team {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
         {:else if here.under.place === 'agent'}<Later is="agent" />
         {:else if here.under.place === 'watch'}<Later is="watch" {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
-        {:else if here.under.place === 'library'}<Library />
+        {:else if ['library', 'mine'].includes(here.under.place)}<Library />
         {:else if here.under.place === 'projects'}<Projects />
         {:else}<Later is="settings" section={here.under.place === 'settings' ? here.under.what : ''} />{/if}
       </main>
       <WsAloud />
     </div>
     {#if beside()}<Beside />{/if}
-    {#if !size.rail}<Names phone forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
+    {#if !size.rail}<Names phone forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
   </div>
   <p class="heard" aria-live="polite">{where}</p>
 
   <Dialogs />
   {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
-  {#if here.place === 'new'}<Over label={f.newWork}><Later is="begin" sessions={live.sessions} onstarted={onLeadStarted} onclose={away} /></Over>{/if}
+  {#if here.place === 'new'}<Sheet title={f.newWork} fixed onclose={away}><Later is="begin" inside sessions={live.sessions} onstarted={onLeadStarted} /></Sheet>{/if}
+  {#if overThePage.nothing}{@render toast()}{/if}
+{/if}
+
+{#snippet toast()}
   {#if live.refused || says.now}
     <div class="toast" role="status">
       <span>{live.refused || says.now}</span>
@@ -170,18 +182,19 @@
       {#if live.refused}<button onclick={() => location.reload()}>{f.loadAgain}</button>{/if}
     </div>
   {/if}
-{/if}
+{/snippet}
 
 <style>
-  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: hidden; }
+  /* Clip, not hidden: what is hidden can still be moved by whatever brings something into sight, and then the whole page stands too high. */
+  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: clip; }
   .frame.rail { flex-direction: row; }
   @media (min-width: 760px) { .frame { --side: var(--size-sideWide); } }
   .middle { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; }
+  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: clip; outline: none; }
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: var(--s2); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */
-  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip)) { display: none; }
+  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip, .offers)) { display: none; }
   .frame:not(.rail) :global(.xterm-helper-textarea) { font-size: 16px; }
 
   .toast { position: fixed; z-index: 1400; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }
@@ -190,10 +203,8 @@
   .alone { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: var(--s4); background: var(--ground); color: var(--ink); overflow-y: auto; }
   .alone p { margin: 0; color: var(--soft); }
   .brand { font-size: 1.375rem; font-weight: var(--w-head); }
-  form { display: grid; gap: var(--s3); width: min(30rem, 100%); }
-  h1 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
+  form { display: grid; gap: var(--s3); width: 100%; }
   textarea { box-sizing: border-box; width: 100%; padding: var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: var(--small) var(--code); resize: vertical; }
-  .alone .wrong { color: var(--red); font-weight: var(--w-strong); }
+  form .wrong { color: var(--red); font-weight: var(--w-strong); }
   :is(.alone, .toast) button { min-height: var(--size-tap); padding: 0 var(--s4); border: 2px solid currentColor; background: none; color: inherit; font: inherit; font-weight: var(--w-strong); cursor: pointer; }
-  .alone .full { border-color: var(--ink); background: var(--ink); color: var(--ground); }
 </style>

@@ -11,18 +11,22 @@
 -->
 <script>
   import { tick } from 'svelte';
-  import ClaudeAccountConnect from '../v09/ClaudeAccountConnect.svelte';
+  import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
   import Entry from './Entry.svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
   import { calledBy, several } from '../../lib/people.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { SIGN_INS, signInOf } from '../../lib/signIn.js';
   import { clock } from '../../lib/agentHalt.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
+  import w from '../../words/setup.js';
 
   let { onchange = () => {} } = $props();
 
-  const OWN = 'own';
+  const OWN = 'own', m = w.models;
   let register = $state(EMPTY);
   let vault = $state([]);
   let claude = $state([]); // the subscriptions, also the plans of other makers: those have a maker
@@ -54,22 +58,20 @@
   const look = () => ask('/claude-accounts').then(take).catch(() => {});
   $effect(() => { const every = setInterval(look, 30000); return () => clearInterval(every); });
 
-  const saysOf = (a) => (a.ended ? 'Sign-in ended' : !a.barred ? 'Connected'
-    : `Claude does not let Agenity use it. Sign in to it again${a.id === 'host' ? '' : ', or take it out'}.`);
-  const full = (q, of) => q && `${Math.round(q.used)} % of ${of} used${q.reset ? `, fresh again ${clock(q.reset)}` : ''}.`;
+  const saysOf = (a) => (a.ended ? m.ended : !a.barred ? w.connected : m.barred(a.id === 'host'));
+  const full = (q, of) => q && m.full(Math.round(q.used), of, q.reset && clock(q.reset));
   const linesOf = (a) => (owners[a.id] ? linesOfTheirs(a) : linesOfMine(a));
   const linesOfTheirs = (a) => [
-    lent[a.id] ? `Only the work that ${owners[a.id]} has ordered runs on it, and all work of ${lent[a.id].length > 1 ? 'the projects' : 'the project'} ${lent[a.id].join(', ')}.`
-      : `Only the work that ${owners[a.id]} has ordered runs on it.`,
-    left.includes(a.id) && `${owners[a.id]} is not here any more, so nothing runs on it. You can remove it.`,
+    m.theirs(owners[a.id], lent[a.id]),
+    left.includes(a.id) && m.gone(owners[a.id]),
   ].filter(Boolean);
   const linesOfMine = (a) => [
-    [full(a.five_hours, 'the five hours'), full(a.week, 'the week')].filter(Boolean).join(' ') || (a.agents && 'Nobody knows yet how full it is.'),
-    a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.join(', ')}.`,
-    a.next && mine.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
-    a.use === 'itself' && mine.length > 1 && 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
-    a.alone && a.use !== 'itself' && mine.filter((x) => x.maker === a.maker).length > 1 && 'No work comes here by itself from the other subscription of the same maker, which does not allow that.',
-    lent[a.id] && `You have lent it to ${lent[a.id].join(', ')}: all work there may run on it, whoever has ordered it.`,
+    [full(a.five_hours, m.fiveHours), full(a.week, m.week)].filter(Boolean).join(' ') || (a.agents && m.unknown),
+    a.agents && m.works(a.agents.map((name) => calledOf(name, true)), a.moves),
+    a.next && mine.length > 1 && m.next,
+    a.use === 'itself' && mine.length > 1 && m.itself,
+    a.alone && a.use !== 'itself' && mine.filter((x) => x.maker === a.maker).length > 1 && m.alone,
+    lent[a.id] && m.youLent(lent[a.id]),
   ].filter(Boolean);
   let wrong = $state('');
   async function set(call) {
@@ -80,11 +82,11 @@
   const use = (a, value) => set(() => ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'PATCH', { use: value }));
   const handOverNow = (a) => set(async () => {
     await ask(`/claude-accounts/${encodeURIComponent(a.id)}/hand-over`, 'POST', {});
-    news = `The agents on ${a.label} hand over. That takes some minutes.`;
+    news = m.handsOver(a.label);
   });
   const takeBack = (a, project) => set(async () => {
     await ask(`/claude-accounts/${encodeURIComponent(a.id)}/lent/${encodeURIComponent(project)}`, 'DELETE');
-    news = `${a.label} is not lent to ${project} any more.`;
+    news = m.tookBack(a.label, project);
   });
   const byItself = (on) => set(() => ask('/claude-accounts', 'PATCH', { hand_over: on }));
 
@@ -95,13 +97,13 @@
     const kind = (a) => (a.maker ? register.providers.find((p) => p.id === a.maker)?.account : 'claude-oauth');
     return [
       ...claude.filter((a) => a.maker && !a.sign_in).map((a) => ({
-        id: a.id, name: a.label, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Its key is not accepted any more' : 'Connected', about: a.plan,
+        id: a.id, name: a.label, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? m.keyEnded : w.connected, about: a.plan,
         installation: a.id.startsWith('installation:'),
         remove: async () => { await ask(`/vault/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
       ...claude.filter((a) => !a.maker || a.sign_in).map((a) => ({
         id: a.id, name: a.label, again: kind(a), claude: a, lines: linesOf(a), wrong: !!(a.ended || a.barred), says: saysOf(a),
-        about: [a.sign_in ? a.plan : 'Claude', !a.sign_in && a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
+        about: [a.sign_in ? a.plan : 'Claude', !a.sign_in && a.plan && m.plan(a.plan), a.email !== a.label && a.email, a.id === 'host' && m.ofHost].filter(Boolean).join(', '),
         // The one of this computer a person ends in their own terminal.
         remove: a.id === 'host' ? null : async () => { await ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
@@ -119,7 +121,7 @@
         if (!of) return row;
         // Whoever has connected it decides about it, and nobody else signs in to it, changes it or removes it.
         const mayGo = left.includes(row.id) || key?.left;
-        return { ...row, theirs: true, again: '', about: [row.about, `connected by ${of}`].filter(Boolean).join(', '), remove: mayGo ? row.remove : null };
+        return { ...row, theirs: true, again: '', about: [row.about, m.by(of)].filter(Boolean).join(', '), remove: mayGo ? row.remove : null };
       });
   });
 
@@ -180,7 +182,7 @@
     let label = name;
     for (let n = 2; vault.some((v) => v.label === label); n++) label = `${name} ${n}`;
     await ask('/vault', 'POST', { provider: account, label, value: key.trim() });
-    await changed(`${label} is connected.`);
+    await changed(w.isConnected(label));
   });
   const saveOwn = (event) => send(event, async () => {
     const answer = await ask('/setup/models', 'POST', own);
@@ -189,110 +191,107 @@
       own.model = models[0];
       return;
     }
-    await changed(`${own.name.trim() || own.address} is connected, with ${answer.model}.`);
+    await changed(m.ownWith(own.name.trim() || own.address, answer.model));
   });
   function otherAddress() { models = []; own.model = refused = ''; }
 </script>
 
 <div class="setup" data-testid="setup-models">
   {#if error}
-    <p class="bad" role="alert">{error} <button class="link" type="button" onclick={load}>Try again</button></p>
+    <p class="bad" role="alert">{error} <Button quiet onclick={load}>{w.again}</Button></p>
   {:else if !known}
-    <p role="status">Loading…</p>
+    <p role="status">{w.loading}</p>
   {/if}
 
   {#if rows.length}
-    <ul class="entries" aria-label="Connected subscriptions">
+    <ul class="entries" aria-label={m.list}>
       {#each rows as r (r.id)}
         <Entry {...r}>
-          {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(r.again, r.id)}>Sign in again</button>{/if}
+          {#if r.again}<Button quiet aria-label={m.signInTo(r.name)} onclick={() => choose(r.again, r.id)}>{m.signIn}</Button>{/if}
           {#if r.claude && !r.theirs && mine.length > 1}
-            <label class="for">For <select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
-              <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option><option value="itself">only what I start on it</option>
+            <label class="for">{m.use}&nbsp;<select aria-label={m.useOf(r.name)} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
+              {#each Object.entries(m.uses) as [value, says] (value)}<option {value}>{says}</option>{/each}
             </select></label>
-            {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<button class="link" type="button" aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</button>{/if}
+            {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<Button quiet aria-label={m.handOverOf(r.name)} onclick={() => handOverNow(r.claude)}>{m.handOver}</Button>{/if}
           {/if}
           {#if r.claude && !r.theirs}
-            {#each lent[r.id] ?? [] as p (p)}<button class="link" type="button" aria-label={`Take ${r.name} back from ${p}`} onclick={() => takeBack(r.claude, p)}>Take back from {p}</button>{/each}
+            {#each lent[r.id] ?? [] as p (p)}<Button quiet aria-label={m.takeBackOf(r.name, p)} onclick={() => takeBack(r.claude, p)}>{m.takeBack(p)}</Button>{/each}
           {/if}
         </Entry>
       {/each}
     </ul>
   {/if}
   {#if several() && known}
-    <p>Your work runs on your own subscriptions only. To let a project use one of them whoever orders the work, open the project and lend it there.</p>
+    <p>{m.ownOnly}</p>
   {/if}
   {#if mine.length > 1 && rules}
     <label class="tick"><input type="checkbox" checked={handOver} onchange={(e) => byItself(e.currentTarget.checked)} />
-      When a subscription is nearly used up, its agents hand their work over to the next one{several() ? ' of the same person' : ''}. Without this they pause until it is fresh again.</label>
+      {m.byItself(several())}</label>
   {:else if mine.length > 1}
-    <p>When a subscription is nearly used up, its agents {handOver ? 'hand their work over to your next one' : 'pause until it is fresh again'}. {calledBy('')} has chosen that for everybody here.</p>
+    <p>{m.chosen(handOver, calledBy(''))}</p>
   {/if}
   {#if wrong}<p class="bad" role="alert">{wrong}</p>{/if}
   <p role="status" hidden={!news}>{news}</p>
 
   {#if known && rows.length}
-    <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => (open ? (open = false, what = '') : (open = true, news = ''))}>{adding ? 'Close' : 'Add a subscription'}</button></p>
+    <p><Button bind:element={adder} quiet aria-expanded={adding} onclick={() => (open ? (open = false, what = '') : (open = true, news = ''))}>{adding ? w.close : m.add}</Button></p>
   {/if}
   {#if known && adding}
-    <div class="choices" role="group" aria-label="What do you want to connect?">
+    <div class="choices" role="group" aria-label={m.what}>
       {#each signIns as [kind, s] (kind)}
-        <button class="choice" type="button" disabled={busy} aria-pressed={what === kind} onclick={() => choose(kind)}>{s.maker} <small>your subscription</small></button>
+        <button class="choice" type="button" disabled={busy} aria-pressed={what === kind} onclick={() => choose(kind)}>{s.maker} <small>{m.yours}</small></button>
       {/each}
       {#each plans as s (s.id)}
-        <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>your subscription</small></button>
+        <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>{m.yours}</small></button>
       {/each}
-      <button class="choice" type="button" disabled={busy} aria-pressed={what === OWN} onclick={() => choose(OWN)}>An address of your own <small>models in your company</small></button>
+      <button class="choice" type="button" disabled={busy} aria-pressed={what === OWN} onclick={() => choose(OWN)}>{m.own} <small>{m.ownWhy}</small></button>
     </div>
     {#if services.length}
-      <p><button class="link" type="button" aria-expanded={others} onclick={() => { others = !others; if (source && !source.plan) what = ''; }}>{others ? 'Fewer' : 'Other model services'}</button></p>
+      <p><Button quiet aria-expanded={others} onclick={() => { others = !others; if (source && !source.plan) what = ''; }}>{others ? m.fewer : m.others}</Button></p>
     {/if}
     {#if others}
-      <div class="choices" role="group" aria-label="Other model services">
+      <div class="choices" role="group" aria-label={m.others}>
         {#each services as s (s.id)}
-          <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>a key</small></button>
+          <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>{m.aKey}</small></button>
         {/each}
       </div>
     {/if}
 
     {#if SIGN_INS[what]}
       {#key what + again}
-        <ClaudeAccountConnect kind={what} account={again} oncomplete={() => changed(`${signInOf(what).maker} is connected.`)} oncancel={() => { what = ''; open = false; }} />
+        <ClaudeAccountConnect kind={what} account={again} oncomplete={() => changed(w.isConnected(signInOf(what).maker))} oncancel={() => { what = ''; open = false; }} />
       {/key}
     {:else if what === OWN}
       <form class="form" onsubmit={saveOwn}>
-        <h3>Models at an address of your own</h3>
-        <p>Any server that speaks the interface of OpenAI, as nearly all of them do.</p>
+        <h3>{m.ownTitle}</h3>
+        <p>{m.ownHow}</p>
         {#if models.length}
-          <label class="field">Which model shall your lead use?
-            <select bind:value={own.model}>{#each models as m (m)}<option>{m}</option>{/each}</select>
-          </label>
+          <Field label={m.which}><select bind:value={own.model}>{#each models as id (id)}<option>{id}</option>{/each}</select></Field>
         {:else}
-          <label class="field">Address <input type="text" inputmode="url" bind:value={own.address} placeholder="https://models.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-          <label class="field">Key, if the server wants one <input type="password" bind:value={own.key} autocomplete="off" /></label>
-          <label class="field">A name for it <input type="text" bind:value={own.name} placeholder="Our models" autocomplete="off" /></label>
+          <Field label={m.address}><input type="text" inputmode="url" bind:value={own.address} placeholder="https://models.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+          <Field label={m.keyIf}><input type="password" bind:value={own.key} autocomplete="off" /></Field>
+          <Field label={m.name}><input type="text" bind:value={own.name} placeholder={m.example} autocomplete="off" /></Field>
         {/if}
         {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
         <div class="buttons">
-          <button class="main" disabled={busy || !own.address.trim()}>{busy ? 'Asking the server…' : 'Connect'}</button>
-          {#if models.length}<button class="link" type="button" onclick={otherAddress}>Another address</button>{/if}
+          <Button full {busy} disabled={!own.address.trim()} type="submit">{busy ? w.asking : w.connect}</Button>
+          {#if models.length}<Button quiet onclick={otherAddress}>{m.another}</Button>{/if}
         </div>
       </form>
     {:else if source}
       <form class="form" onsubmit={saveKey}>
         <h3>{source.name}</h3>
         {#if source.about}<p>{source.about}</p>{/if}
-        {#if source.get_key}<p><a class="link" href={source.get_key} target="_blank" rel="noreferrer">{source.plan ? 'The key of your plan is there' : 'Get a key there'}</a></p>{/if}
-        <label class="field">The key for {source.name} <input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></label>
+        {#if source.get_key}<p><a href={source.get_key} target="_blank" rel="noreferrer">{source.plan ? m.planKey : w.getKey}</a></p>{/if}
+        <Field label={w.keyFor(source.name)}><input type="password" bind:value={key} placeholder={w.pasteKey} autocomplete="off" /></Field>
         {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
-        <div class="buttons"><button class="main" disabled={busy || !key.trim()}>{busy ? 'Saving…' : source.plan ? 'Connect' : 'Save key'}</button></div>
+        <div class="buttons"><Button full {busy} disabled={!key.trim()} type="submit">{busy ? w.saving : source.plan ? w.connect : w.saveKey}</Button></div>
       </form>
     {/if}
   {/if}
 </div>
 
 <style>
-  .for { color: var(--calm-fg-muted); }
-  .setup .for select { width: auto; min-height: 1.8rem; padding: 0.1rem 0.4rem; font-size: inherit; }
-  .tick { margin: 0 0 0.8rem; color: var(--calm-fg-muted); font-size: 0.85rem; }
+  .for { display: inline-flex; align-items: center; gap: var(--s1); color: var(--soft); }
+  .for select { min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
 </style>

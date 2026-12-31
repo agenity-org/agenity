@@ -31,6 +31,11 @@ type Options struct {
 	Mirror func(ctx context.Context, project string) (dir, commit string, err error)
 	// Server is the kind of Git server of a project ("github", "gitea", "gitlab"), for the links.
 	Server func(project string) string
+	// Starts says whether the Git server of a project starts at this moment. It is not asked then, and
+	// whoever knows that it stands calls Soon.
+	Starts func(project string) bool
+	// AskTickets has the tickets of a project asked for soon, when none of them were ever read. It does not wait.
+	AskTickets func(project string)
 }
 
 // Keeper reads the sources of the projects, and answers.
@@ -38,6 +43,15 @@ type Keeper struct {
 	o     Options
 	mu    sync.Mutex
 	known map[string]*known
+	soon  chan struct{}
+}
+
+// Soon lets the repositories be read again at once, because something new lies there. It does not wait.
+func (k *Keeper) Soon() {
+	select {
+	case k.soon <- struct{}{}:
+	default: // it is said already
+	}
 }
 
 // known is what the Keeper knows of a project without asking the database.
@@ -48,6 +62,60 @@ type known struct {
 	project Project // its files
 	commit  string  // of them
 	dir     string
+	rung    bool            // somebody looked for what was never read, and it was asked for
+	waits   map[string]bool // what could not be read because the server starts: Repository, Tickets
+}
+
+// Waits notes that a source of a project could not be read, because its Git server starts. Until it is
+// read the next time, whoever asks hears that it starts.
+func (k *Keeper) Waits(project, source string) {
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.waits == nil {
+		n.waits = map[string]bool{}
+	}
+	n.waits[source] = true
+}
+
+func (k *Keeper) waited(project, source string) {
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.waits, source)
+}
+
+// starts says whether the Git server of a project starts, or stands and is not read yet since.
+func (k *Keeper) starts(project string) bool {
+	if k.o.Starts != nil && k.o.Starts(project) {
+		return true
+	}
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.waits) > 0
+}
+
+// wanted has a project read at once that was never read, because somebody looks at it now.
+func (k *Keeper) wanted(project string, origins []persistence.MemoryOrigin) {
+	was := func(origin string) bool {
+		return slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == origin })
+	}
+	if was(Repository) && was(Tickets) || k.starts(project) {
+		return
+	}
+	n := k.of(project)
+	n.mu.Lock()
+	again := n.rung
+	n.rung = true
+	n.mu.Unlock()
+	if again {
+		return
+	}
+	k.Soon()
+	if k.o.AskTickets != nil {
+		k.o.AskTickets(project)
+	}
 }
 
 const (
@@ -61,7 +129,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "1"
+const rulesNow = "5"
 
 // Where sources come from.
 const (
@@ -69,7 +137,9 @@ const (
 	Tickets    = "tickets"
 )
 
-func New(o Options) *Keeper { return &Keeper{o: o, known: map[string]*known{}} }
+func New(o Options) *Keeper {
+	return &Keeper{o: o, known: map[string]*known{}, soon: make(chan struct{}, 1)}
+}
 
 func (k *Keeper) project(address string, files []string) Project {
 	p := NewProject(address, files)
@@ -113,6 +183,7 @@ func (k *Keeper) Follow(ctx context.Context, projects func() []string) {
 		case <-ctx.Done():
 			return
 		case <-time.After(eachTime):
+		case <-k.soon:
 		}
 	}
 }
@@ -138,6 +209,11 @@ func (k *Keeper) origin(ctx context.Context, project, of string) (persistence.Me
 
 // Read brings the index of a repository up to date. It reads only what is new.
 func (k *Keeper) Read(ctx context.Context, project string) error {
+	if k.o.Starts != nil && k.o.Starts(project) {
+		k.Waits(project, Repository)
+		return nil
+	}
+	defer k.waited(project, Repository)
 	n := k.of(project)
 	n.reading.Lock()
 	defer n.reading.Unlock()
@@ -229,7 +305,7 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	var read []entry
 	for _, f := range files {
 		kind, is := isText(f.name)
-		if !is || f.size > longestText {
+		if !is || f.size > mostOf(f.name) {
 			continue
 		}
 		address := Address{Kind: File, Name: f.name}.Now()
@@ -297,25 +373,55 @@ func file(p Project, name, version string, changed time.Time, text string) (s pe
 	if text = clean(text); !is || strings.TrimSpace(text) == "" {
 		return s, false
 	}
-	title, pieces := markdown(text)
+	title, pieces := apart(name, text)
+	if len(pieces) == 0 { // a page with nothing to read on it
+		return s, false
+	}
+	if isWebpage(name) {
+		text = wholeOf(pieces)
+	}
 	return source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(title, name), "", text, pieces, changed, time.Now(), persistence.Everybody), true
 }
 
+func wholeOf(pieces []piece) string {
+	all := make([]string, len(pieces))
+	for i, p := range pieces {
+		all[i] = p.body
+	}
+	return strings.Join(all, "\n\n")
+}
+
+// ShownIn begins the line of a commit that says in which message an agent has shown what the commit
+// keeps (docs/adr/0031). The person has kept it, so the way back to that message is kept too.
+const ShownIn = "Shown-in: "
+
+var shownIn = regexp.MustCompile(`(?m)^` + ShownIn + `([\w-]{6,64})\s*$`)
+
 // Lines at the end of a message that say who and with what: names and addresses of persons have no
 // place in the index.
-var trailer = regexp.MustCompile(`(?im)^\s*(?:[a-z-]+-by|co-author|claude-session|change-id|session|signature)\s*:.*$|^.*\bGenerated with\b.*$`)
+var trailer = regexp.MustCompile(`(?im)^\s*(?:[a-z-]+-by|co-author|claude-session|change-id|session|signature|shown-in)\s*:.*$|^.*\bGenerated with\b.*$`)
 
 func commitSource(p Project, c commit) persistence.MemorySource {
 	text := strings.TrimSpace(trailer.ReplaceAllString(clean(c.message), ""))
 	title, _, _ := strings.Cut(text, "\n")
 	_, pieces := markdown(text)
 	s := source(p, Address{Kind: Commit, Name: shortHash(c.hash)}, Commit, cmp.Or(title, shortHash(c.hash)), "", text, pieces, c.at, time.Now(), persistence.Everybody)
+	if m := shownIn.FindStringSubmatch(clean(c.message)); m != nil {
+		s.Relations = append(s.Relations, persistence.MemoryRelation{Kind: Shown, Quote: said(text), Target: Address{Kind: Message, Name: m[1]}.Now(), MadeBy: "git", State: Checked})
+	}
 	if len(c.files) <= mostChanged {
 		for _, f := range c.files {
 			s.Relations = append(s.Relations, persistence.MemoryRelation{Kind: Changes, Quote: s.Title, Target: Address{Kind: File, Name: f}.Now(), MadeBy: "git", State: Checked})
 		}
 	}
 	return s
+}
+
+// said is the first paragraph below the title of a commit, or its title.
+func said(text string) string {
+	title, rest, _ := strings.Cut(text, "\n")
+	first, _, _ := strings.Cut(strings.TrimSpace(rest), "\n\n")
+	return short(plain(strings.Join(strings.Fields(cmp.Or(first, title)), " ")), mostQuote)
 }
 
 // Talk is a ticket or a pull request with what was said to it.
@@ -342,10 +448,17 @@ func (k *Keeper) Talks(ctx context.Context, project string) (map[string]string, 
 	all, err := k.o.Store.Sources(ctx, ids, persistence.MemorySourceQuery{Kinds: []string{Ticket, Change}})
 	versions := map[string]string{}
 	for _, s := range all {
-		versions[s.Address] = s.Version
+		version, by, _ := strings.Cut(s.Version, readBy)
+		if by != rulesNow { // it was read in another way, so it is read again
+			version = ""
+		}
+		versions[s.Address] = version
 	}
 	return versions, err
 }
+
+// readBy stands between the version of a ticket at its server and the rules by which it was read.
+const readBy = " by "
 
 // Said is a comment. Its time is its name: a Git server gives the newest ones without a number.
 type Said struct {
@@ -355,6 +468,7 @@ type Said struct {
 
 // Hear takes tickets and pull requests as their Git server has them. said is why it could not be asked.
 func (k *Keeper) Hear(ctx context.Context, project string, talks []Talk, said string) error {
+	defer k.waited(project, Tickets)
 	p, _, _ := k.of(project).now()
 	for some := range slices.Chunk(talks, atOnce) {
 		var sources []persistence.MemorySource
@@ -403,5 +517,5 @@ func talkSource(p Project, t Talk) persistence.MemorySource {
 	if len(pieces) == 0 {
 		pieces = []piece{{place: "text", body: t.Title}}
 	}
-	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number), Version: t.Version}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
+	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number), Version: t.Version + readBy + rulesNow}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
 }

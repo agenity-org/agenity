@@ -242,6 +242,9 @@ func Sums(tickets []Ticket) []Sum {
 	for _, t := range tickets {
 		if at := slices.Index(Columns, t.Column()); at >= 0 {
 			sums[at].Tickets++
+			if t.Own { // it lies there, and counts apart
+				continue
+			}
 			if size, guessed := t.Size(); guessed {
 				sums[at].Unsized++
 				sums[at].Guessed += size

@@ -749,7 +749,7 @@ func TestThePersonIsAskedFirst(t *testing.T) {
 func TestATicketIsFreeAgainAfterAWhile(t *testing.T) {
 	_, git, ada, id := project(t)
 	ada.now.Close()
-	ada.o.hour = 40 * time.Millisecond // so 48 of them are two seconds
+	ada.o.hour = 100 * time.Millisecond // so 48 of them are five seconds, and Ben has two and a half for his word
 	ada.start()
 	ben := newHome(t, "", "token-ben", git)
 	joins(t, ada, id, ben, "ben", true)
@@ -760,7 +760,7 @@ func TestATicketIsFreeAgainAfterAWhile(t *testing.T) {
 	at := time.Now()
 	ada.hears("I am at it.")
 	ben.hears("Ticket #1 is not yours any more")
-	if after := time.Since(at); after < 1500*time.Millisecond {
+	if after := time.Since(at); after < 3500*time.Millisecond {
 		t.Errorf("a word of Ben held it for %s only", after)
 	}
 	ada.hears("Nothing was heard from “ben” about ticket #1 for 48 hours")
@@ -773,7 +773,7 @@ func TestATicketIsFreeAgainAfterAWhile(t *testing.T) {
 	// Ada's Agenity was away for longer than that. Ben has not lost the ticket at once.
 	until(t, "the ticket can be taken again", func() bool { _, err := ben.now.Take(ctx, boss, "", 1); return err == nil })
 	ada.now.Close()
-	time.Sleep(2100 * time.Millisecond)
+	time.Sleep(5 * time.Second)
 	ada.o.hour = 10 * time.Second // time enough to look
 	ada.start()
 	time.Sleep(300 * time.Millisecond)

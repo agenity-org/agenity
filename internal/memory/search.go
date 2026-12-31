@@ -209,6 +209,14 @@ func (k *Keeper) howNew(ctx context.Context, who Reader, answer *Answer) error {
 		return nil
 	}
 	origins, err := k.o.Store.Origins(ctx, who.Project)
+	if err == nil {
+		k.wanted(who.Project, origins)
+	}
+	if k.starts(who.Project) {
+		const why = "The Git server of this project is starting. What it has is read in a moment."
+		answer.Silent = append(answer.Silent, Silent{Repository, why}, Silent{Tickets, why})
+		return err
+	}
 	for _, from := range []string{Repository, Tickets} {
 		if !slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == from }) {
 			answer.Silent = append(answer.Silent, Silent{from, "It has not been read yet."})

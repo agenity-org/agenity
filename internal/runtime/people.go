@@ -68,11 +68,24 @@ func (r *Runtime) nameOfGone(id string) string {
 	return cmp.Or(p.NameOf(id), "Somebody")
 }
 
-func (r *Runtime) isHere(id string) bool {
+// BetweenYou is what an agent reads behind something that one of several people has told it alone, and "" when there is
+// only one. What it writes where everybody reads is found there by everybody, for good (docs/adr/0036).
+func (r *Runtime) BetweenYou(person string) string {
+	name := r.NameOfPerson(person)
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" Only %s and you read this. Everybody here reads the tickets, the commits, the files and the team room: write there what follows for the work, and not what %[1]s has told you.", name)
+}
+
+func (r *Runtime) isHere(id string) bool { return r.hereNow()(id) }
+
+// hereNow is isHere, to ask while mu is held.
+func (r *Runtime) hereNow() func(id string) bool {
 	r.itself.mu.Lock()
 	p := r.itself.people
 	r.itself.mu.Unlock()
-	return id == "" || p != nil && id != NoPerson && p.IsHere(id)
+	return func(id string) bool { return id == "" || p != nil && id != NoPerson && p.IsHere(id) }
 }
 
 func (r *Runtime) several() bool {
@@ -177,7 +190,7 @@ func (r *Runtime) itselfCan(person string) bool {
 }
 
 // needsForItself is what somebody reads who has nothing on which Agenity itself could answer them.
-const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one in the settings, under Accounts, and I answer what you have written."
+const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one under More, Accounts, and I answer what you have written."
 
 // putsAside keeps what nobody can answer now out of the way of what can be answered, and brings it back as soon as a
 // subscription is there: what one person lacks holds up nobody else. An agent does not wait: it hears what it can do
@@ -274,8 +287,12 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 	}
 	r.personLeavesItself(person)
 	defer r.wakeShifts() // nothing runs on their subscriptions any more, see leavesNotTheirs
+	defer r.AsksAboutPlans()
 	name := r.nameOfGone(person)
 	for _, q := range r.askedNoMore(person) { // everybody reads what an agent hears, so it says when that was, and not what was asked
+		if q.Plan != "" { // Agenity asks somebody who is here
+			continue
+		}
 		waits = append(waits, Unanswered{q.By, fmt.Sprintf("%s, whom you asked something at %s, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, clock(q.At))})
 	}
 	r.mu.Lock()
@@ -292,7 +309,7 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 		if p.Voices = without(p.Voices, person); len(p.Voices) == 0 {
 			p.Heard = time.Time{}
 			if p.State == PlanWaits || p.partly() {
-				waits = append(waits, Unanswered{d.id, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Tell them with agenity.send_to_session what waits for their yes.", name)})
+				waits = append(waits, Unanswered{d.id, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Agenity asks somebody who is.", name)})
 			}
 		}
 		_ = r.planLocked(d, &p)
@@ -340,8 +357,8 @@ func (r *Runtime) IsFirstNow(was string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
-		through := slices.Contains(d.through, was)
-		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through {
+		through, others := slices.Contains(d.through, was), slices.Contains(d.others, was)
+		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through && !others {
 			continue
 		}
 		if d.wish.With == was {
@@ -355,6 +372,9 @@ func (r *Runtime) IsFirstNow(was string) {
 		}
 		if through {
 			d.through = append(without(without(d.through, was), ""), "")
+		}
+		if others {
+			d.others = append(without(without(d.others, was), ""), "")
 		}
 		if err := r.saveLocked(d); err != nil {
 			fmt.Fprintf(os.Stderr, "[people] what %q works on cannot be written down as that of the first person: %v\n", d.spec.Name, err)
@@ -406,7 +426,10 @@ func (r *Runtime) WasFirst(id string) {
 		if d.wish.Of != "" && d.wish.With == "" {
 			d.wish.With = id
 		}
-		d.through, d.plan = named(d.through, id), saidTo(d.plan)
+		d.through, d.plan, d.others = named(d.through, id), saidTo(d.plan), named(d.others, id)
+		if d.id != itselfID && d.spec.For == "" && !slices.Contains(d.others, id) {
+			d.others = append(d.others, id) // it was their project, and its agents can know what is theirs alone, see sharedLocked
+		}
 		if err := r.saveLocked(d); err != nil {
 			fmt.Fprintf(os.Stderr, "[people] whom %q answers cannot be written down: %v\n", d.spec.Name, err)
 		}

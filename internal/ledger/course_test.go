@@ -104,6 +104,32 @@ func TestEachMomentIsAsItWas(t *testing.T) {
 	}
 }
 
+// The small line of a project goes through the same moments as the big one, and ends where one looks.
+func TestTheSmallLineIsTheBigOne(t *testing.T) {
+	for seed := range uint64(20) {
+		c := Fold(anything(seed, 80), noon.Add(14*day)).Course
+		first := c.Moments[0].At
+		for _, end := range []time.Time{first.Add(time.Minute), first.Add(5 * day), noon.Add(14 * day)} {
+			got := c.LeftUntil(end, 40)
+			if len(got) != 40 || got[0] != c.Moments[c.At(first)].Left || got[39] != c.Moments[c.At(end)].Left {
+				t.Fatalf("seed %d, until %s: %v", seed, end, got)
+			}
+			for i, n := range got {
+				near := end.Sub(first) * time.Duration(i) / 39 // to the nanosecond, so the moment before it is right too
+				if a, b := c.Moments[c.At(first.Add(near))].Left, c.Moments[max(0, c.At(first.Add(near-time.Microsecond)))].Left; n != a && n != b {
+					t.Fatalf("seed %d, until %s: %d were left at step %d, and it says %d", seed, end, a, i, n)
+				}
+			}
+		}
+		if before := c.LeftUntil(first, 40); before != nil {
+			t.Errorf("before there was anything: %v", before)
+		}
+	}
+	if none := (Course{}).LeftUntil(noon, 40); none != nil {
+		t.Errorf("a project without tickets: %v", none)
+	}
+}
+
 // A day is what its last moment says, and what moved in it is what moved in its moments.
 func TestTheMomentsOfADayAreThatDay(t *testing.T) {
 	for seed := range uint64(20) {
@@ -199,6 +225,15 @@ func TestHowBigACourseIs(t *testing.T) {
 		t.Error("that is too much for a page that is to stand at once")
 	}
 	folded.within(t, "to fold", len(events), 80<<20, time.Second/2)
+	for i := range shownSprints + 10 { // and as many sprints as a page shows
+		from := noon.Add(time.Duration(i) * 4 * time.Hour)
+		o := event(fmt.Sprint("o", i), 0, SprintOpened, from, Data{Until: from.Add(4 * time.Hour), Hours: 4, Tickets: []int{1, 2, 3, 4, 5}, Goal: 1})
+		events = append(events, o, event(fmt.Sprint("c", i), 0, SprintClosed, o.Data.Until, Data{Of: from}))
+	}
+	var all []Sprint
+	counted := works(func() { _, all = Sprints(events, s, end) })
+	t.Logf("%d sprints, counted with %s", len(all), counted)
+	counted.within(t, "to count the sprints", 20_000, 20<<20, 50*time.Millisecond)
 	wrote.within(t, "to write", 10_000, 60<<20, time.Second/2)
 }
 

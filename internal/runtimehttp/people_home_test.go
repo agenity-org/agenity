@@ -19,6 +19,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
@@ -201,6 +202,54 @@ func TestAQuestionBelongsToOnePerson(t *testing.T) {
 			h.nobodyElse("Ada", h.ada(), "sweet")
 		})
 	}
+}
+
+// An agent of Ada reads what Grace has written to it, with its own tool as it does in life. What it asks and says then is
+// for Grace, and stands under her words.
+func TestAnAgentAnswersWhoeverHasWrittenToIt(t *testing.T) {
+	h := theTwo(t, "link")
+	h.can.Store(true)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.itsOwn("ann")
+	reads := func() {
+		t.Helper()
+		_, all := h.rt.WorksForTest("ann")
+		if len(all) == 0 {
+			t.Fatal("nothing waits for ann")
+		}
+		for _, id := range all {
+			if said, refused := h.call("ann", "get_task", map[string]any{"taskID": id}); refused {
+				t.Fatal(said)
+			}
+		}
+	}
+	waits := func(token string) (texts []string) {
+		questions, _ := h.forYouOf(token)
+		for _, q := range questions {
+			texts = append(texts, q.Text)
+		}
+		return texts
+	}
+	last := func(token string) chatRow {
+		t.Helper()
+		var got struct{ Messages []chatRow }
+		answer(t, h.person, token, "GET", "/api/v1/chats/ann/messages", "", 200, &got)
+		return got.Messages[len(got.Messages)-1]
+	}
+	h.writes(h.grace(), "ann", "Can we sell simit?")
+	hers := last(h.grace()).ID
+	reads()
+	h.talkers.tells("ann", "answer", "Yes, from Monday on.")
+	if is := last(h.grace()); is.Body != "Yes, from Monday on." || is.Answers != hers {
+		t.Errorf("Grace reads %q as the answer to %q, and has written %q", is.Body, is.Answers, hers)
+	}
+	h.writes(h.grace(), "ann", "And who bakes them?")
+	reads()
+	h.talkers.tells("ann", "question", "Shall your aunt bake them?", "why=Only you know her.")
+	same(t, "for Grace, who has written to ann", waits(h.grace()), "Shall your aunt bake them?")
+	same(t, "for Ada, for whom ann works", waits(h.ada()))
+	h.nobodyElse("Ada", h.ada(), "aunt")
 }
 
 // A phone in the pocket shows what waits for whoever it belongs to: the note, its buttons and the number at the icon.
@@ -498,17 +547,14 @@ func TestWhatIsKeptForMeNobodyElseSees(t *testing.T) {
 		}
 		return look[0].ID
 	}
-	kept := func(token string) (ids []string, folder string) {
+	kept := func(token string) (ids []string) {
 		t.Helper()
-		var got struct {
-			Kept   []foryou.Mine
-			Folder string
-		}
+		var got struct{ Kept []own.Thing }
 		answer(t, h.person, token, "GET", "/api/v1/kept", "", 200, &got)
 		for _, m := range got.Kept {
 			ids = append(ids, m.ID)
 		}
-		return ids, got.Folder
+		return ids
 	}
 	secret := []string{"starfish", "moonbeam", "ring.html"}
 	id := shows("ann", h.ada())
@@ -521,17 +567,15 @@ func TestWhatIsKeptForMeNobodyElseSees(t *testing.T) {
 	}
 	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+id+"/keep", `{"for":"me"}`, 200, nil)
 
-	all, folder := kept(h.ada())
-	same(t, "kept by Ada", all, id)
-	if folder != h.rt.ForYou().MineAt() || h.homeOf(h.ada(), "").Kept != 1 || h.homeOf(h.grace(), "").Kept != 0 {
-		t.Errorf("Ada reads that it lies in %q", folder)
+	same(t, "kept by Ada", kept(h.ada()), id)
+	if a, g := h.homeOf(h.ada(), "").Kept, h.homeOf(h.grace(), "").Kept; a != 1 || g != 0 {
+		t.Errorf("Home counts %d for Ada and %d for Grace", a, g)
 	}
 	mine := "/api/v1/kept/" + id
 	answer(t, h.person, h.ada(), "GET", mine+"/files/0", "", 200, nil)
 	answer(t, h.person, h.grace(), "GET", mine+"/files/0", "", 404, nil)
-	answer(t, h.person, h.grace(), "DELETE", mine, "", 200, nil) // as for one that is gone: she does not learn that it is there
-	all, _ = kept(h.ada())
-	same(t, "kept by Ada, whom Grace cannot take it from", all, id)
+	answer(t, h.person, h.grace(), "DELETE", mine, "", 404, nil) // as for one that is gone: she does not learn that it is there
+	same(t, "kept by Ada, whom Grace cannot take it from", kept(h.ada()), id)
 	h.nobodyElse("Grace", h.grace(), secret...)
 
 	// Neither through Agenity itself, nor through an agent of Grace that works in the shop.
@@ -544,7 +588,7 @@ func TestWhatIsKeptForMeNobodyElseSees(t *testing.T) {
 		said, _ := h.call("dora", tool, map[string]any{"team": "shop"})
 		know += said
 	}
-	for _, word := range append(secret, h.rt.ForYou().MineAt()) {
+	for _, word := range append(secret, filepath.Join(h.state, "own")) {
 		if strings.Contains(know, word) {
 			t.Errorf("Agenity or the agent of Grace knows %q: %s", word, know)
 		}
@@ -554,19 +598,14 @@ func TestWhatIsKeptForMeNobodyElseSees(t *testing.T) {
 	hers := shows("cat", h.grace())
 	var is struct{ Item foryou.Item }
 	answer(t, h.person, h.grace(), "POST", "/api/v1/for-you/"+hers+"/keep", `{"for":"me"}`, 200, &is)
-	if strings.Contains(is.Item.Where, h.rt.ForYou().MineAt()) {
+	if strings.Contains(is.Item.Where, h.state) {
 		t.Errorf("Grace, whose computer that is not, reads %q", is.Item.Where)
 	}
-	all, folder = kept(h.grace())
-	same(t, "kept by Grace", all, hers)
-	if folder != "" {
-		t.Errorf("Grace reads that it lies in %q", folder)
-	}
-	all, _ = kept(h.ada())
-	same(t, "kept by Ada then", all, id)
+	same(t, "kept by Grace", kept(h.grace()), hers)
+	same(t, "kept by Ada then", kept(h.ada()), id)
 	answer(t, h.person, h.ada(), "GET", "/api/v1/kept/"+hers+"/files/0", "", 404, nil)
 	answer(t, h.person, h.grace(), "DELETE", "/api/v1/kept/"+hers, "", 200, nil)
-	if all, _ = kept(h.grace()); len(all) > 0 {
+	if all := kept(h.grace()); len(all) > 0 {
 		t.Errorf("Grace has thrown hers away: %q", all)
 	}
 }

@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type Card struct {
 	Points    int       `json:"points"`
 	Guessed   bool      `json:"guessed,omitempty"`   // nobody has said how big it is
 	Named     bool      `json:"named,omitempty"`     // its text says when it is proven
+	Own       bool      `json:"own,omitempty"`       // Agenity itself has put it there, and its points are not those of the project
 	Handed    bool      `json:"handed,omitempty"`    // whoever built it says that it is done
 	Asked     string    `json:"asked,omitempty"`     // who is to look whether it works, see ledger.Ticket
 	WaitsFor  string    `json:"waits_for,omitempty"` // of several people whom it waits for, when that is not who reads this. The log knows no names
@@ -45,6 +47,8 @@ type Table struct {
 	Columns []ledger.Sum `json:"columns"`
 	Cards   []Card       `json:"cards"`    // the newest first
 	Left    int          `json:"left_out"` // so many proven ones are not among them
+
+	Sprint *ledger.Sprint `json:"sprint,omitempty"` // that runs now
 }
 
 var noLog = Refusal{http.StatusConflict, "This Agenity keeps no log, so it has no board."}
@@ -78,6 +82,9 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 		}
 	}
 	t.Columns = ledger.Sums(tickets)
+	if events, state, err := s.history(ctx, repo, time.Now()); err == nil {
+		t.Sprint = ledger.Runs(events, state, time.Now())
+	}
 	if !all {
 		t.Cards, t.Left = fewer(t.Cards)
 	}
@@ -105,7 +112,7 @@ func fewer(cards []Card) (some []Card, left int) {
 
 func (i Issue) card(is ledger.Ticket, agent string) Card {
 	size, guessed := is.Size()
-	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named,
+	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named, Own: is.Own,
 		Handed: is.Handed, Asked: is.Looks(), Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
 		Assignees: i.Assignees, Comments: i.Comments, Created: i.Created, Updated: i.Updated, Agent: agent}
 	for _, l := range i.Labels {
@@ -123,7 +130,7 @@ type standing struct {
 	last    map[int]time.Time // when the server did something to a ticket itself
 }
 
-// standing counts the log again when there is more in it than the last time.
+// standing goes on when there is more in the log than the last time.
 func (s *Scribe) standing(repo string) *standing {
 	k, now := s.of(runtime.RepoAddress(repo)), time.Now()
 	k.book.Lock()
@@ -131,8 +138,11 @@ func (s *Scribe) standing(repo string) *standing {
 	if k.stood != nil && len(k.stood.events) == len(k.events) {
 		return k.stood
 	}
-	is := &standing{events: k.events, tickets: k.fold(k.events, now).Tickets, last: map[int]time.Time{}}
-	for _, e := range is.events {
+	is, had := &standing{events: k.events, tickets: k.fold(now).Tickets, last: map[int]time.Time{}}, 0
+	if k.stood != nil {
+		is.last, had = maps.Clone(k.stood.last), len(k.stood.events)
+	}
+	for _, e := range is.events[had:] {
 		if e.From != ledger.Own && e.Data.Pull == 0 {
 			is.last[e.Ticket] = later(is.last[e.Ticket], e.At)
 		}

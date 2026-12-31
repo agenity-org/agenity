@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -82,6 +83,9 @@ const (
 // /proc/<pid>/mem, /proc/<pid>/fd and the like. A program that is started has it no more.
 func hide() error { return unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) }
 
+// kill is how this program ends another one in its box. Tests change it.
+var kill = syscall.Kill
+
 func outside(in io.Reader) (e ending, err error) {
 	if err := hide(); err != nil {
 		return e, err
@@ -103,10 +107,6 @@ func outside(in io.Reader) (e ending, err error) {
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
 		return e, err
 	}
-	// The agents go first, at the processor and at the disk.
-	_ = unix.Setpriority(unix.PRIO_PROCESS, 0, 19)
-	const idle, ofProcess = 3 << 13, 1
-	_, _, _ = unix.Syscall(unix.SYS_IOPRIO_SET, ofProcess, 0, idle)
 
 	reads, writes, err := os.Pipe()
 	if err != nil {
@@ -116,7 +116,7 @@ func outside(in io.Reader) (e ending, err error) {
 	if err != nil {
 		return e, err
 	}
-	killed := oomKills()
+	before := memoryNow()
 	child, err := syscall.ForkExec(self, []string{self, BoxCommand, boxInside}, &syscall.ProcAttr{
 		Env: []string{}, Files: []uintptr{nothing.Fd(), 1, 1, reads.Fd(), 2}, Sys: &syscall.SysProcAttr{Setsid: true},
 	})
@@ -124,10 +124,17 @@ func outside(in io.Reader) (e ending, err error) {
 	if err != nil {
 		return e, err
 	}
+	refused := make(chan struct{})
+	refuse := sync.OnceFunc(func() { close(refused) })
+	ends := func(pid int) {
+		if no := kill(pid, syscall.SIGKILL); (errors.Is(no, syscall.EACCES) || errors.Is(no, syscall.EPERM)) && runs(pid) {
+			refuse()
+		}
+	}
 	var gone atomic.Bool // then its number can belong to another process
 	end := func() {
 		if !gone.Load() {
-			_ = syscall.Kill(child, syscall.SIGKILL)
+			ends(child)
 		}
 	}
 	go func() {
@@ -140,6 +147,31 @@ func outside(in io.Reader) (e ending, err error) {
 	if spec.Folder != "" {
 		go watchDisk(spec, func(limit string) { full.Store(limit); end() })
 	}
+	over := make(chan ending, 1)
+	go func() {
+		e := untilNobodyIsLeft(child, &gone, ends)
+		if e.Code == 0 { // it got over it
+		} else if limit, _ := full.Load().(string); limit != "" {
+			e.Limit = limit
+		} else {
+			e.Limit = memoryNow().since(before, spec)
+		}
+		over <- e
+	}()
+	select {
+	case e = <-over:
+	case <-refused:
+	}
+	select {
+	case <-refused: // also when it has ended by itself meanwhile: until then it could do anything
+		return ending{}, errNoEnd
+	default:
+		return e, nil
+	}
+}
+
+// untilNobodyIsLeft waits for the program, ends what it has left behind, and says how the program ended.
+func untilNobodyIsLeft(child int, gone *atomic.Bool, ends func(pid int)) (e ending) {
 	over, killedNow := false, map[int]bool{}
 	for {
 		var is syscall.WaitStatus
@@ -149,15 +181,7 @@ func outside(in io.Reader) (e ending, err error) {
 		case errors.Is(err, syscall.EINTR):
 			continue
 		case err != nil: // nobody is left
-			if e.Code == 0 { // it got over it
-				return e, nil
-			}
-			if limit, _ := full.Load().(string); limit != "" {
-				e.Limit = limit
-			} else if spec.Folder != "" && oomKills() > killed {
-				e.Limit = limitMemory
-			}
-			return e, nil
+			return e
 		case ended == child:
 			gone.Store(true)
 			e.Code, over = is.ExitStatus(), true
@@ -169,20 +193,65 @@ func outside(in io.Reader) (e ending, err error) {
 		// of one that has just ended. To look again after each one took minutes with 2,000 of them.
 		if over && len(killedNow) == 0 {
 			for _, pid := range childrenOf(os.Getpid()) {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
+				ends(pid)
 				killedNow[pid] = true
 			}
 		}
 	}
 }
 
-// oomKills is how often the system has ended a program of this container because its memory was used
-// up. A computer that does not say it says 0.
-func oomKills() (n int) {
-	text, _ := os.ReadFile("/sys/fs/cgroup/memory.events")
-	for line := range strings.Lines(string(text)) {
-		if count, is := strings.CutPrefix(line, "oom_kill "); is {
-			n, _ = strconv.Atoi(strings.TrimSpace(count))
+// ofContainer and ofComputer are where the kernel counts how often there was no memory. Tests change it.
+var ofContainer, ofComputer = "/sys/fs/cgroup", "/proc/vmstat"
+
+// noMemory is how often there was none left: own when this container was at its limit, killed when one
+// of its programs was ended for memory, by whichever limit, and computer when one was ended anywhere
+// on this computer. A computer that does not say it says 0. The kernel counts own at the group whose limit
+// it was and at those around it, and killed at the group of the program and at those around it.
+type noMemory struct{ own, killed, computer int64 }
+
+func memoryNow() noMemory {
+	events := filepath.Join(ofContainer, "memory.events")
+	return noMemory{own: countIn(events, "oom"), killed: countIn(events, "oom_kill"), computer: countIn(ofComputer, "oom_kill")}
+}
+
+// since is the limit of the memory at which a step ended, "" for none.
+func (now noMemory) since(before noMemory, spec Spec) string {
+	if spec.Folder == "" { // beside Agenity, where no program has a limit of its own
+		if now.computer > before.computer {
+			return limitComputer
+		}
+		return ""
+	}
+	switch {
+	case now.own > before.own:
+		return limitMemory
+	case now.killed == before.killed:
+		return ""
+	}
+	// One was ended, and this group did not come to its limit. The computer had no memory, or a group around
+	// this one came to its limit first: with the same limit it does so each time, because it holds a little
+	// more. It counts that for itself, and nobody sees it from in here. places.Podman starts a box
+	// without such a group; not every place can. A box that was never near its limit was not ended by it.
+	limit := spec.Memory
+	if own, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.max")), 10, 64); err == nil {
+		limit = own
+	}
+	if most, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.peak")), 10, 64); err == nil && most < limit/10*9 {
+		return limitComputer
+	}
+	return limitUnclear
+}
+
+func oneLine(file string) string {
+	text, _ := os.ReadFile(file)
+	return strings.TrimSpace(string(text))
+}
+
+// countIn is the number behind a name in a file of the kernel.
+func countIn(file, name string) (n int64) {
+	for line := range strings.Lines(oneLine(file)) {
+		if count, is := strings.CutPrefix(line, name+" "); is {
+			n, _ = strconv.ParseInt(strings.TrimSpace(count), 10, 64)
 		}
 	}
 	return n
@@ -191,18 +260,32 @@ func oomKills() (n int) {
 func childrenOf(parent int) (all []int) {
 	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
 	for _, name := range stats {
-		text, err := os.ReadFile(name)
-		if err != nil {
-			continue // it has ended
-		}
-		// "pid (name) state parent ...", and the name can have anything in it
-		fields := strings.Fields(string(text[strings.LastIndexByte(string(text), ')')+1:]))
-		if len(fields) > 1 && fields[1] == strconv.Itoa(parent) {
+		if _, of := standing(name); of == strconv.Itoa(parent) {
 			pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(name)))
 			all = append(all, pid)
 		}
 	}
 	return all
+}
+
+// runs says whether a process is there and has not ended.
+func runs(pid int) bool {
+	state, _ := standing(fmt.Sprintf("/proc/%d/stat", pid))
+	return state != "" && state != "Z" && state != "X"
+}
+
+// standing is the state of a process and its parent, "" when it has ended.
+func standing(stat string) (state, parent string) {
+	text, err := os.ReadFile(stat)
+	if err != nil {
+		return "", ""
+	}
+	// "pid (name) state parent ...", and the name can have anything in it
+	fields := strings.Fields(string(text[strings.LastIndexByte(string(text), ')')+1:]))
+	if len(fields) < 2 {
+		return "", ""
+	}
+	return fields[0], fields[1]
 }
 
 // inside reads what to run from the pipe that the first half left, takes the rights away and turns
@@ -224,7 +307,16 @@ func inside() error {
 	if err := os.Chdir(spec.Dir); err != nil {
 		return err
 	}
-	runtime.LockOSThread() // the rights are those of a thread, and this one becomes the program
+	runtime.LockOSThread() // the rights and the rank are those of a thread, and this one becomes the program
+	// The agents go first, at the processor and at the disk.
+	_ = unix.Setpriority(unix.PRIO_PROCESS, 0, 19)
+	const idle, ofProcess = 3 << 13, 1
+	_, _, _ = unix.Syscall(unix.SYS_IOPRIO_SET, ofProcess, 0, idle)
+	// The kernel hands the memory of one that crashes to a program of the computer, also out of a container,
+	// and that one keeps it on the disk of the computer.
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil {
+		return err
+	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return err
 	}

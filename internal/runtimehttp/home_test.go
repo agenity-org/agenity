@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +66,42 @@ func (h *talkers) firstPage() http.Handler {
 	return mux
 }
 
+// A new project begins with a ticket that Agenity itself puts there. The person has asked for nothing yet, and that is what
+// they read. When their first wish is done, all of what they asked for is done, whatever of that ticket is still open.
+func TestWhatNobodyAskedForIsNoPointOfTheProject(t *testing.T) {
+	h := newTalkers(t)
+	git, log := boardtest.New(t, "github"), someLog(t)
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.Holding)
+	git.Add(boardtest.Issue{Title: "Each change is tried out by itself before it counts", Labels: []string{"points/2", "type/chore"}})
+	project := runtime.RepoAddress(git.Repo())
+	if err := log.Append(t.Context(), ledger.Event{ID: "own", Project: project, Ticket: 1, Kind: ledger.TicketOwn, At: time.Now(), From: ledger.Own}); err != nil {
+		t.Fatal(err)
+	}
+	says := func(when, want string, proven, of int) {
+		t.Helper()
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.home(h.firstPage(), "?project=shop"); got.Says != want || got.Proven != proven || got.Of != of {
+			t.Errorf("%s: %q, %d of %d", when, got.Says, got.Proven, got.Of)
+		}
+	}
+	says("a new project", "Nothing is planned yet, and nobody is at work now.", 0, 0)
+	git.Add(boardtest.Issue{Title: "Order bread", Labels: []string{"points/3", "type/story"}})
+	says("the first wish", "0 of 3 points are proven, and nobody is at work now.", 0, 3)
+	if err := log.Append(t.Context(), ledger.Event{ID: "seen", Project: project, Ticket: 2, Kind: ledger.ProofPassed, At: time.Now(), From: ledger.Own, By: ledger.By{Person: true}, Data: ledger.Data{How: ledger.Seen}}); err != nil {
+		t.Fatal(err)
+	}
+	git.Edit(2, func(i *boardtest.Issue) { i.Closed = true })
+	says("it is done", "Finished: all 3 points are proven.", 3, 3)
+}
+
 // The first page says what is, and each number on it is the one that stands elsewhere: the points are
 // those of the log, the questions those of the red number.
 func TestTheFirstPage(t *testing.T) {
@@ -85,6 +122,8 @@ func TestTheFirstPage(t *testing.T) {
 	h.tells("ann", "decision", "Prices are shown with tax.")
 	h.tells("ann", "finished", "The menu is online.")
 	h.tells("bob", "progress", "The page is there, and I check it on a small phone.")
+	h.rt.HumanInbox("bob", "[shift] Agenity was interrupted at 2026-12-31T00:01:00Z and came back at 2026-12-31T00:02:00Z. The work goes on where it was.")
+	h.rt.HumanInbox("bob", "[passed] Your message went to ann.")
 	h.rt.AsksPerson("ann", foryou.Item{Text: "Until when?", Ticket: 1, Repo: git.Repo()})
 	h.rt.TicketClosed(git.Repo(), 1)
 
@@ -145,8 +184,83 @@ func TestTheFirstPageOfAllProjects(t *testing.T) {
 	if len(got.Projects) != 2 || got.Projects[0].Name != "blog" || got.Projects[0].ForYou != 1 || got.Projects[1].AtWork != 1 {
 		t.Errorf("what needs the person stands first: %+v", got.Projects)
 	}
+	if shop := got.Projects[1].Left; len(shop) != smallLine || shop[0] != 10 || shop[smallLine-1] != 5 {
+		t.Errorf("what is left of 10 points, as a small line: %v", shop)
+	}
 	if one := h.home(h.firstPage(), "?project=shop"); one.ForYou != 0 || one.Says != "5 of 10 points are proven, and one agent is at work." {
 		t.Errorf("the shop: %+v", one.homeInShort)
+	}
+
+	// An agent without a project makes no third project of it, and where it works too, it is not said that all work in them.
+	h.asked("max", "", "backend-developer")
+	if got := h.home(h.firstPage(), ""); len(got.Projects) != 3 || got.Says != "One agent is at work in your 2 projects, and one question waits for you." {
+		t.Errorf("with an agent beside the projects: %q, %+v", got.Says, got.Projects)
+	}
+	h.person.steps = func() map[string]bool { return map[string]bool{"bob": true, "max": true} }
+	if got := h.home(h.firstPage(), ""); got.Says != "2 agents are at work, and one question waits for you." {
+		t.Errorf("one of them works beside the projects: %q", got.Says)
+	}
+}
+
+// After a night with many finished tickets, what went wrong would be the first to fall off the end of the list.
+func TestWhatWentWrongIsNeverCutOff(t *testing.T) {
+	list := func(kinds string) (all []news) {
+		for i, k := range kinds {
+			all = append(all, news{ID: fmt.Sprint(i), Kind: map[rune]string{'f': "finished", 'p': "problem"}[k]})
+		}
+		return all
+	}
+	for _, one := range []struct {
+		kinds, want string
+		most, more  int
+	}{
+		{"fffpfp", "0 3 5", 3, 3},
+		{"ffp", "0 1 2", 3, 0},
+		{"pppp", "0 1", 2, 2},
+		{"", "", 3, 0},
+	} {
+		some, more := theNewest(list(one.kinds), one.most)
+		ids := []string{}
+		for _, n := range some {
+			ids = append(ids, n.ID)
+		}
+		if got := strings.Join(ids, " "); got != one.want || more != one.more {
+			t.Errorf("%s: %q and %d more, want %q and %d", one.kinds, got, more, one.want, one.more)
+		}
+	}
+}
+
+// Two projects in one repository: on what nobody works there, nobody works in either, and above them that is still one ticket.
+func TestHomeSaysOnWhatNobodyWorks(t *testing.T) {
+	h, git, log := aShop(t)
+	h.asked("cem", "blog", "tech-lead")
+	h.person.steps = func() map[string]bool { return map[string]bool{"bob": true} }
+	h.tells("cem", "question", "Who may write?", "why=These are people that you know.")
+	then := time.Now()
+	if err := log.Append(t.Context(), ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: 3, Kind: ledger.WorkStarted, By: ledger.By{Agent: "eve"}, At: then, From: ledger.Own}); err != nil {
+		t.Fatal(err)
+	}
+	const nobody = " Nobody works on one ticket that is in work."
+	eventually(t, "Home says that nobody works on it", func() bool { return strings.HasSuffix(h.home(h.firstPage(), "").Says, nobody) })
+	got := h.home(h.firstPage(), "")
+	if want := "One agent is at work in your 2 projects, and one question waits for you." + nobody; got.Says != want {
+		t.Errorf("all of them: %q, want %q", got.Says, want)
+	}
+	for _, p := range got.Projects {
+		if strings.Count(p.Says, nobody) != 1 {
+			t.Errorf("%s: %q", p.Name, p.Says)
+		}
+	}
+	if past := h.home(h.firstPage(), "?at="+then.Add(-time.Hour).UTC().Format(time.RFC3339)); strings.Contains(past.Says, "obody works") || past.Projects[0].Left == nil {
+		t.Errorf("nobody knows who worked at an earlier moment, and the line ends there: %q %v", past.Says, past.Projects[0].Left)
+	}
+}
+
+func TestOnWhatNobodyWorks(t *testing.T) {
+	for n, want := range map[int]string{0: "", 1: " Nobody works on one ticket that is in work.", 4: " Nobody works on 4 tickets that are in work."} {
+		if got := standStill(n); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
+		}
 	}
 }
 
@@ -166,6 +280,61 @@ func TestWhatIsNewOnTheFirstPage(t *testing.T) {
 	h.rt.ForYou().Visits("", "shop", time.Now().Add(2*time.Hour)) // they come again later
 	if got := h.home(h.firstPage(), ""); len(got.News) != 0 || got.First {
 		t.Errorf("what they have seen is new again: %+v", got.News)
+	}
+}
+
+// The page and the phone take each list of an answer as a list. An empty one is [] and never null, for one
+// project and for all of them, now and at each moment before.
+func TestAnEmptyListIsAList(t *testing.T) {
+	h, _, _ := aShop(t)
+	h.asked("eve", "bakery", "tech-lead") // a project without a repository
+	h.home(h.firstPage(), "")
+	before := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	id, _ := h.tells("ann", "question", "Which bank account?", "why=The contract is yours.")["question"].(string)
+	asked := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	if rec := h.ask(h.page().ServeHTTP, http.MethodPost, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "Mine"}); rec.Code != 201 {
+		t.Fatal(rec.Body)
+	}
+	var nulls func(at string, v any) []string
+	nulls = func(at string, v any) (all []string) {
+		switch v := v.(type) {
+		case nil:
+			return []string{at}
+		case map[string]any:
+			for k, one := range v {
+				all = append(all, nulls(at+"."+k, one)...)
+			}
+		case []any:
+			for i, one := range v {
+				all = append(all, nulls(fmt.Sprint(at, "[", i, "]"), one)...)
+			}
+		}
+		return all
+	}
+	waited := 0
+	for _, of := range []string{"", "project=shop", "project=bakery"} {
+		for _, at := range []time.Time{{}, before.Add(-90 * 24 * time.Hour), before.Add(-30 * time.Hour), before, asked, time.Now()} {
+			query := "?" + of
+			if !at.IsZero() {
+				query += "&at=" + url.QueryEscape(at.Format(time.RFC3339Nano))
+			}
+			rec := h.ask(h.firstPage().ServeHTTP, http.MethodGet, "/api/v1/home"+query, nil)
+			var got map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", query, rec.Code, rec.Body)
+			}
+			if is := nulls("home", got); len(is) > 0 {
+				t.Errorf("%s has null at %v", query, is)
+			}
+			if questions, _ := got["questions"].([]any); len(questions) > 0 {
+				waited++
+			}
+		}
+	}
+	if waited != 2 {
+		t.Errorf("a question waited in %d answers: that of the shop and that of all projects at that moment were to have it", waited)
 	}
 }
 
@@ -322,20 +491,34 @@ func TestTheFirstPageOfALongProject(t *testing.T) {
 	began := time.Now()
 	h.home(page, "")
 	t.Logf("%d events, the first time: %s", len(all), time.Since(began).Round(time.Millisecond))
+	// What it asks the memory for is the same on every machine, and the time is not. The history was counted once, and
+	// no question counts it again. The middle of nine, for the program does other things meanwhile.
+	asks := func(do func()) int {
+		var before, after goruntime.MemStats
+		goruntime.ReadMemStats(&before)
+		do()
+		goruntime.ReadMemStats(&after)
+		return int(after.TotalAlloc - before.TotalAlloc)
+	}
+	whole := asks(func() { ledger.Show(all, time.Now()) })
 	took := func(what, query string, before func(i int)) {
 		var each []time.Duration
+		var bytes []int
 		for i := range 9 {
 			before(i)
 			began := time.Now()
-			if got := h.home(page, query); got.Of < 1500 {
-				t.Fatalf("%s: %d of %d", what, got.Proven, got.Of)
-			}
+			bytes = append(bytes, asks(func() {
+				if got := h.home(page, query); got.Of < 1500 {
+					t.Fatalf("%s: %d of %d", what, got.Proven, got.Of)
+				}
+			}))
 			each = append(each, time.Since(began))
 		}
 		slices.Sort(each)
-		t.Logf("%d events, %s: %s in the middle, %s at most", len(all), what, each[4].Round(time.Microsecond), each[8].Round(time.Microsecond))
-		if each[4] > 150*time.Millisecond {
-			t.Errorf("%s takes %s, and the page needs time too", what, each[4])
+		slices.Sort(bytes)
+		t.Logf("%d events, %s: %s and %d kB in the middle, %s at most; to count all of them takes %d kB", len(all), what, each[4].Round(time.Microsecond), bytes[4]>>10, each[8].Round(time.Microsecond), whole>>10)
+		if bytes[4] > whole/10 {
+			t.Errorf("%s asks for %d kB, and to count the whole history again takes %d kB", what, bytes[4]>>10, whole>>10)
 		}
 	}
 	took("now", "", func(int) {})
@@ -377,6 +560,7 @@ func TestHowAProjectStands(t *testing.T) {
 		"There is no ticket yet, and one agent is at work.":                               {with(0, 0, work(1)), 0},
 		"The tickets cannot be read now, and nobody is at work now.":                      {aProject{repo: "r", agents: 1}, 0},
 		"The tickets are not counted yet, and nobody is at work now.":                     {aProject{repo: "r", agents: 1, read: now, issues: []board.Issue{{Number: 1}}}, 0},
+		"Nothing is planned yet, and one agent is at work.":                               {aProject{repo: "r", agents: 1, read: now, work: make([]worksNow, 1), issues: []board.Issue{{Number: 1}}, own: map[int]bool{1: true}, counted: ledger.Lines{Own: 2, OwnLeft: 2}}, 0},
 		"0 of 1 ticket is proven, and nobody is at work now.":                             {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
 	} {
 		if got := howItStands(one.p, one.forYou, nil, now); got != want {
@@ -388,14 +572,16 @@ func TestHowAProjectStands(t *testing.T) {
 		"24 of 32 points are proven, and nobody is at work: one question waits for you. ":        howItStands(with(24, 32, nil), 1, []string{"Ada"}, now) + " ",
 		"All 32 points are proven, and nobody is at work: it has asked Ada something.":           howItStands(with(32, 32, nil), 0, []string{"Ada"}, now),
 
-		"Nobody is at work now in your 3 projects, and nothing waits for you.":                                         howAllStand(3, nil, 0, 0, false),
-		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":              howAllStand(2, []string{"shop"}, 1, 1, false),
-		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and nothing waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, 0, false),
-		"3 of your 5 projects are finished. 2 agents are at work in your 2 other projects, and nothing waits for you.": howAllStand(5, []string{"a", "b", "c"}, 2, 0, false),
-		"Your 2 projects are finished.": howAllStand(2, []string{"shop", "blog"}, 0, 0, false),
-		"“shop” is finished.":           howAllStand(1, []string{"shop"}, 0, 0, false),
-		"4 agents are at work in your 3 projects, and one question waits for you.":              howAllStand(3, nil, 4, 1, false),
-		"One ticket was in work in your 3 projects, and 2 questions waited for you.":            howAllStand(3, nil, 1, 2, true),
+		"Nobody is at work now in your 3 projects, and nothing waits for you.":                                         howAllStand(3, nil, 0, 0, false, false),
+		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":              howAllStand(2, []string{"shop"}, 1, 1, false, false),
+		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and nothing waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, 0, false, false),
+		"3 of your 5 projects are finished. 2 agents are at work in your 2 other projects, and nothing waits for you.": howAllStand(5, []string{"a", "b", "c"}, 2, 0, false, false),
+		"Your 2 projects are finished.":                                                         howAllStand(2, []string{"shop", "blog"}, 0, 0, false, false),
+		"“shop” is finished.":                                                                   howAllStand(1, []string{"shop"}, 0, 0, false, false),
+		"2 agents are at work, and nothing waits for you.":                                      howAllStand(3, nil, 2, 0, false, true),
+		"“shop” is finished. One agent is at work, and nothing waits for you.":                  howAllStand(1, []string{"shop"}, 1, 0, false, true),
+		"4 agents are at work in your 3 projects, and one question waits for you.":              howAllStand(3, nil, 4, 1, false, false),
+		"One ticket was in work in your 3 projects, and 2 questions waited for you.":            howAllStand(3, nil, 1, 2, true, false),
 		"24 of 32 points were proven, 0 tickets were in work, and one question waited for you.": howItStood(with(24, 32, nil), 1),
 	} {
 		if got != want {

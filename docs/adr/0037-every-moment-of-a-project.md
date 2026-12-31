@@ -2,8 +2,8 @@
 
 - Status: accepted, 31 December 2026. It builds on [0032](0032-one-log-and-the-rules-of-counting.md) and ends what stayed open there: the page does not count
   any more
-- Patterns: a read model (projection) of an event log, sent whole; column store with differences, packed; conditional GET; stale-while-revalidate; news as
-  a sign that says "ask again", not as a difference; M4 aggregation (first, lowest, highest and last of each pixel) for the lines; for the end a
+- Patterns: a read model (projection) of an event log; column store with differences, packed; conditional GET; stale-while-revalidate; news as a sign that
+  says "ask again"; whoever asks says how much they have and gets what is behind it (a cursor in an append-only list, kept by the asker), else all; M4 aggregation (first, lowest, highest and last of each pixel) for the lines; for the end a
   Monte Carlo simulation over a block bootstrap, with a back-test on the project's own past
 
 ## The problem
@@ -30,7 +30,7 @@ project like this repository, 455 tickets in seven months, is far below that.
 | A request for each moment | 60 a second, and each one late. With a rest between them the board follows the hand after a pause |
 | The events go to the page, and it counts | A second `Fold` in another language, which has to stay the same for ever |
 | Only the days | On most days of a project of agents twenty things happen. What a person looks for lies between two days |
-| News as differences | One lost and the page is wrong until it is loaded again. Asking again costs 9 ms and nothing when nothing changed (`ETag`) |
+| What is new in the stream of events itself | One lost and the page is wrong until it is loaded again. The page asks, and says what it has: see 14 |
 
 **3. A moment shows what was known then.** That is the rule of 0032, and it is why the past never moves. What was learned later stands at the moment at which it
 was learned, and says when it happened. Times go to the page in whole seconds, rounded up, so that nothing is there too early.
@@ -40,12 +40,22 @@ says "there is news" when there is. The stream of events then says `course`, and
 each time its stream opens, for news can come between its first answer and that, and once more when news comes while an answer is on its way, for that
 answer can be from before it. Only when nothing at all is
 known yet it waits, five seconds at most. When the server is down everything stays, and the page says since when it is not up to date.
+The history is counted once. News are counted on from there (`ledger.Counting`), and only when something in between was learned earlier than the last event all of it is counted
+again. `Fold` begins one and ends it, so there is no second way to count; a test compares both after each step of 25 histories. In a project with 50,000 events the first page asks for
+0.4 MB after news and stands in 1 ms, where counting everything takes 56 MB. Until then each news cost each open page and phone 100 ms and more.
 Titles are not in the log, by its own rule. They come from the last answer of the server, so after a restart while it is down a ticket reads "Ticket 12".
 
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
 nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
-picture stays where the hand is. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
+picture stays where the hand is. On Home and State each part is of that moment, or it is not there: no limits of today, no button that changes something.
+No part has to remember that. Home, State and Board stand in `components/state/OneMoment.svelte`, and at an earlier moment every button and field in it is held, except a link and what
+says of itself that it only leads somewhere (`data-leads`): a new button that nobody thought of does nothing there, and the page says why. When a place cannot be drawn, all of it goes and it
+says so, for what stood there before is of another moment. A test goes over all parts of these pages by their names, and presses all that can be pressed. The sheet of a ticket says what is now,
+so its address has no earlier moment.
+An answer says of which moment it is, and what was said of another one goes as soon as the page is elsewhere (`HomeView.svelte`): from now to the past and back at once, and while
+somebody drags when the next answer takes longer than 300 ms. It keeps its place, so that nothing moves under the hand. `web/tests/past.spec.ts` goes over every part of both pages and
+has the words of each at an earlier moment: a new part that is not in its list is red. Team, Library and the conversations are of now, and the red bar says so.
 
 **6. "What happened here" names the last thing that happened before the point,** not the nearest one. The nearest one may lie just after it, and then the
 sentence would name something that the numbers beside it do not have yet.
@@ -98,19 +108,48 @@ log knows beside what each agent does at this moment, and gives for each such ti
 | Why | When |
 |---|---|
 | `waits` | whoever has it has asked a person something about this ticket, and does nothing meanwhile. To everybody but the one who was asked `for` says who that is, and they need not do anything ([0029](0029-people-sign-in-as-themselves.md)) |
-| `nobody`, `gone`, `stopped`, `paused` | no agent has it, it is no agent any more, its program does not run and nothing starts it but a person, the person has paused it |
+| `nobody`, `gone`, `stopped`, `paused` | no agent has it, it is no agent any more, its program does not run and nothing starts it but a person, a person has paused it |
 | `halted` | its model does not answer: the sign-in, the model or the subscription |
 | `rests`, `again` | it goes on by itself at a known time: its subscription is used up, or it is started again |
 | `quiet` | it runs and has done nothing for 10 minutes. The limit is the one by which Home says it, and there is one constant for both |
 
 An agent that is still because it lets a helper do the work is not on this list while a helper works. A ticket that is handed in, or that waits for its proof, is not "in work". `needs`
 says that nothing goes on before the person does something: a question, a subscription, or nobody in the whole project who works. Only that is red. It is said for now and never for an
-earlier moment: what an agent did then is not known.
+earlier moment: what an agent did then is not known. Above all projects each says it in its own sentence, beside a small line of what is left (`Course.LeftUntil`). `GET /api/v1/home` counts
+both from the course that the page of that project has, so they cannot differ.
 
-**12. What moves no line has times of its own** (`internal/ledger/tally.go`): how the checks of each push ended (`checks`) and what the work cost (`cost`). They are no moments, or the point
+**12. What moves no line has times of its own** (`internal/ledger/tally.go`): how the checks of each push ended (`checks`), what the work cost (`cost`), and how long tickets took (`took`). They are no moments, or the point
 would stop at each token. A push is a first try unless the one before it, of the same agent for the same ticket, was red. Tokens are what went in and out, as on the sheet of a ticket; what was
 read again from the cache stands beside them. They belong to the ticket, and are "proven" only while it is: when it comes back they go back to the open ones. Where nobody told of any tokens the
-points are in no sum, so "not known" never becomes 0. By model only those tickets count that one model did alone.
+points are in no sum, so "not known" never becomes 0. By model only those tickets count that one model did alone. How long a ticket took is from its first beginning to its last proof, by spans
+of time, and half of a size once three of that size are proven. A ticket went over to another agent when it was with one already: a lead that puts it into work and gives it away within two
+minutes has not worked at it.
+
+**13. State answers questions** (`components/state/Questions.svelte`): what stands still, when it is done, how fast it goes, whether it is good, what it costs, whether it waits for me, where work
+piles up, who worked on what, how long a ticket takes. Each is one sentence with its numbers, one picture on one scale, and the tickets behind it. What the project does not know is said
+in that place, and no picture is drawn of it. Work on which nobody works goes to the top. The rules of the pictures: a length means the same amount in all rows, the value stands beside it in
+words, nothing is told by a colour alone, red only waits for this person, and blue is in work.
+
+- *Burn-up and queue are one picture* (`Flow.svelte`): what is proven at the bottom, over it what waits for proof, what is in work and what nobody has begun. The edge over the lowest band is the
+  burn-up, the top is all there was to do, and a band that grows wider is a queue.
+- *At an earlier moment* all of them are looked up in the same course as the picture above. When it is done, the checks of the last pushes, who does what and the limits are of now, and are not there.
+- *Whom it waited for* is not in the course: it changes with each minute, and it is of whoever asks ([0029](0029-people-sign-in-as-themselves.md)). `GET .../waited` has it for now and for `?at=`. Ada
+  reads neither how often Grace was asked nor what.
+- *What each sprint brought* has four patterns and not four colours: yellow, blue and red mean other things on this page. At an earlier moment those stand there that were over by then
+  ([0035](0035-proven-poker-and-sprints.md), 20 to 26).
+- *How often a new version goes live and fails* is not on the page. Nothing writes `deploy.*` into the log yet.
+
+**14. After news a page gets what is new** (`internal/ledger/since.go`). Each answer has a mark, and the page asks with it: `?since=`. The mark says which counting the
+answer is of and how much of each of its lists the page has, for these lists only grow at their end while a counting goes on (4). So the daemon keeps nothing about
+any page. It answers with the moments, days and rows behind the mark, with the tickets to which something happened since, and with `after`, the mark that this goes on from. What
+can be another one without news, the end and the tickets on which nobody works, is always whole. The page puts it behind what it has (`unpack` in `web/src/lib/course.js`) and
+has the same then as with all of it at once.
+
+A page gets all of it again when what it has is no part of the course any more: something was learned that happened earlier, a ticket has another title, sizes came to a project that was
+counted in tickets, the daemon was started again. It need not know why. It asks, and `after` is not there. The mark stands for all that is counted, so when nothing is new the
+daemon says so (`304`) before it writes any of it. Of a project with 100,000 events, of which 31,000 are moments, one more event is 1.1 kB and a tenth of a millisecond, and all of it 4.3 MB and
+80 ms. Ten open pages in a project of 50,000 events take 41 ms of the daemon together after one more event, of which 15 are for the end of the project, once for all of them, and
+2.4 kB each. With all of it each time it was 820 ms, and 0.5 MB each.
 
 ## What it costs
 
@@ -122,6 +161,8 @@ points are in no sum, so "not known" never becomes 0. By model only those ticket
 
 - 200 moments of the example of the method, and of a real public history (455 tickets, 2,372 events, other numbers and times, no names), as
   `Fold` counts them when that moment is now, against what the page looks up. The same file (`web/tests/courses.json`) is checked on both sides.
+- What came in parts is compared with all of it at once: after each news of 26 histories for three pages, of which two ask only now and then (`since_test.go`), and on the page with the
+  example as the daemon gives it in parts (`web/tests/course-in-parts.json`). What the page had before must stay as it was.
 - Programs that would be wrong have to be found out by these tests: one that shows today at each moment, one whose board stays behind its numbers, one that is a moment late.
 - What a view costs is measured as the time that the processor gives to the page, with 50,000 events and 500 tickets on a processor four times slower, so the
   neighbours of the test do not count. The picture goes through all moments once for each width and is kept with its course. On a build machine a change to the

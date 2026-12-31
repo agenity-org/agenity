@@ -17,25 +17,33 @@ of npm, then the usual ones of the language. They run without Agenity too. A com
 One workflow file calls the same commands at GitHub, Gitea and Forgejo, and a short one at GitLab. It runs only where the repository has the variable
 `AGENITY_RUNNER`, so nobody pays for a runner without knowing.
 
-**2. The first ticket of a new project is "Each change is tried out by itself before it counts"** (until December 2026 "The line stands"), with two points. The person has not asked for it, so its text begins with why it is first. Agenity makes it for each repository that it makes itself, before the lead starts. Its
+**2. The first ticket of a new project is "Each change is tried out by itself before it counts"** (until December 2026 "The line stands"), with two points, which count apart from those of the project ([0032](0032-one-log-and-the-rules-of-counting.md), point 8). The person has not asked for it, so its text begins with why it is first. Agenity makes it for each repository that it makes itself, before the lead starts. Its
 proof is the green status, not a sentence of an agent. Projects that run already get no such ticket.
 
 **3. A round follows each push of an agent.** Every 20 seconds the daemon asks the Git servers for the newest commits of the branches in whose repositories agents work,
 and the folders of the agents for who pushed them. It merges the commit with the main branch in a folder of its own, installs the tools, and runs `setup`, `check`, and
-`walk` where there is one: 10 minutes in total, one round at a time for the whole installation. A newer push ends the older round of that branch. A round that a
+`walk` where there is one: 10 minutes in total or what the person sets, one round at a time for the whole installation. A newer push ends the older round of that branch. A round that a
 restart has cut off runs once more, not twice. What a person pushes gets none, and a project without `check` in its `mise.toml` has none at all until it has
-had a green round; from then on a push that takes the check away is red.
+had a green round; from then on a push that takes the check away is red. A push that comes while no round can run, or of which nobody can say yet who made it, stays new and has its round
+later. A round names both commits that it has checked, that of the push and that of the main branch (`onto`): what came out is true for these two and for no other pair.
 
 **4. The result stands where people look for it:** as the status "Agenity: check" at the commit, under the ticket, on the page of the project. The agent that pushed is told
 once, in at most 20 lines: the step, the first error, how to run it again. It neither waits nor asks. After two red rounds in a row the lead hears it, once.
-A network that does not answer is no red round: it runs again, and then says that nobody knows.
 
-**5. A ticket with a red round is not closed by the word of an agent**, nor while the round runs. A person can always close it.
+**5. A ticket with a red round is not closed by the word of an agent**, nor while the round runs, nor when nobody knows. A person can always close it.
+
+**6. "Nobody knows" is an answer of its own.** A round is red only for what the change did. What podman, the computer, the network or a server did, or can have done, is neither green nor red.
+Such a round closes no ticket and proves nothing, and nobody is told to repair the project. It runs again a minute later, then after 5, 10, 20, 40 and 60 minutes, for three days, as long as
+nobody has pushed since. Its agent hears it once. Its lead hears what stands in the way and what helps, and the person reads the same in the talk of the team, each kind of help once a day.
+
+Until now a ticket could be closed then, so that a server that is down holds up nobody. That made it worth something to bring a round to that point, and a file with a name of 300 letters
+was enough. Therefore the second time counted as red, which was wrong too: a register that is overloaded for an hour made good work red. Where it closes nothing, nobody wins by it, and the
+second time needs no other answer than the first.
 
 ## A check that checks nothing
 
 `true` as the check is the first thing that a lazy program writes. Two things stand against it. A check that only says yes (`true`, `:`, `exit 0`, `echo ...`) is red without a run.
-And after each green round Agenity writes nonsense into all source files of the copy, except those that the commands call by name, and runs the check once more. If it still says
+And after each green round Agenity writes nonsense into all source files of the copy, except those that the commands call by name, and runs the check once more. It opens the folders that the check has shut; where the files are gone by then, the round is red. If it still says
 yes, the round is red: "The check says yes also when all source files are broken, so it checks nothing." So `npm test || true` and a script that prints "12 passed" are found.
 It costs one more run, which mostly ends at the first file. It does not find a check that only compiles, or tests that somebody has made weaker; and where Agenity knows no source file (a
 project of shell scripts alone) the result says that it was not tried.

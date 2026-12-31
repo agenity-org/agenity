@@ -44,7 +44,7 @@ type server struct {
 	trouble func() string
 }
 
-const whereAccounts = "in the settings, under “Accounts”"
+const whereAccounts = "under More, Accounts"
 
 // known are the servers whose kind their address tells. A repository there can be public,
 // so it may be seen without an account.
@@ -98,7 +98,9 @@ func Open(stateDir, address string) (*Board, error) {
 	}
 
 	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys, lacks: lacks}
-	s.trouble = func() string { return runtime.BuiltInGitTrouble(stateDir, home) }
+	s.trouble = func() string {
+		return cmp.Or(runtime.BuiltInGitTrouble(stateDir, home), runtime.BuiltInGitSilent(home))
+	}
 	if known[u.Host] != kind || u.Host == "codeberg.org" {
 		s.name += " at " + u.Host
 	}

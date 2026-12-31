@@ -73,6 +73,10 @@ type Message struct {
 
 	// Private says who else reads what a person wrote (docs/adr/0029, 6d). As with Talk, no request can say it.
 	Private string `json:"-"`
+
+	// Place is what the person had in front of them on the page, as one line of JSON. Only a message to Agenity
+	// itself has it, and the daemon writes it.
+	Place string `json:"-"`
 }
 
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
@@ -85,6 +89,8 @@ type SavedMessage struct {
 	Person string `json:"agenity_person,omitempty"`
 	// Private is Message.Private. It is "" in a row of an earlier version.
 	Private string `json:"agenity_private,omitempty"`
+	// Place is Message.Place.
+	Place string `json:"agenity_place,omitempty"`
 	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row
 	// that does not say so: one of a version before, or a task that came another way.
 	Channels []string `json:"chepherd_channels"`

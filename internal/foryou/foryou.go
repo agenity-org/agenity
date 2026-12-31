@@ -85,6 +85,7 @@ type Item struct {
 	Ticket int    `json:"ticket,omitempty"`
 	Repo   string `json:"repo,omitempty"`  // of that ticket, and where something to look at can be kept
 	Proof  bool   `json:"proof,omitempty"` // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
+	Plan   string `json:"plan,omitempty"`  // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
 
 	// Of a question: why nobody else can answer it, what there is to choose from, and what the
 	// agents do until the answer is there.
@@ -175,7 +176,13 @@ func (l *List) Ask(q Item) (Item, Was) {
 	l.loadLocked()
 	words := meaning(q.Text)
 	for i, o := range slices.Backward(l.kept.Items) {
-		if o.Kind != Question || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
+		if q.Plan != "" { // each plan is asked about once, whatever words it has
+			if o.Plan == q.Plan && o.Team == q.Team && (o.Open() || o.How == Answered || o.How == InTheChat) {
+				return o, Known
+			}
+			continue
+		}
+		if o.Kind != Question || o.Plan != "" || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
 			continue
 		}
 		switch {
@@ -285,8 +292,9 @@ func (l *List) WasFirst(then func(at time.Time) string) {
 	l.saveLocked()
 }
 
-// All are those for which is says so, the oldest first.
-func (l *List) All(is func(Item) bool) (all []Item) {
+// All are those for which is says so, the oldest first. None is an empty list, for the answers that carry it.
+func (l *List) All(is func(Item) bool) []Item {
+	all := []Item{}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
@@ -434,13 +442,14 @@ func (l *List) Since(person, project string, now time.Time) time.Time {
 type Day struct {
 	Day   string  `json:"day"` // 2026-12-31
 	Asked int     `json:"asked"`
-	Hours float64 `json:"hours"` // that questions waited in this day, all of them together
+	Hours float64 `json:"hours"` // of this day in which at least one of them waited
 }
 
-// Days are the last so many, today last, on the clock of now: how many of these questions came, and how long
-// they waited.
+// Days are the last so many, today last, on the clock of now: how many of these questions came, and for how long
+// something waited. Two that wait side by side wait the same hour.
 func (l *List) Days(is func(Item) bool, now time.Time, days int) []Day {
 	asked := l.All(func(i Item) bool { return i.Kind == Question && is(i) })
+	slices.SortStableFunc(asked, func(a, b Item) int { return a.At.Compare(b.At) })
 	all := make([]Day, days)
 	for n := range all {
 		from := time.Date(now.Year(), now.Month(), now.Day()-(days-1-n), 0, 0, 0, 0, now.Location())
@@ -448,7 +457,7 @@ func (l *List) Days(is func(Item) bool, now time.Time, days int) []Day {
 		if to.After(now) {
 			to = now
 		}
-		day := Day{Day: from.Format(time.DateOnly)}
+		day, counted := Day{Day: from.Format(time.DateOnly)}, from
 		for _, q := range asked {
 			until := q.Ended
 			if q.Open() || until.After(to) {
@@ -458,11 +467,12 @@ func (l *List) Days(is func(Item) bool, now time.Time, days int) []Day {
 			if !begins.Before(from) && begins.Before(to) {
 				day.Asked++
 			}
-			if begins.Before(from) {
-				begins = from
+			if begins.Before(counted) {
+				begins = counted
 			}
 			if until.After(begins) {
 				day.Hours += until.Sub(begins).Hours()
+				counted = until
 			}
 		}
 		all[n] = day

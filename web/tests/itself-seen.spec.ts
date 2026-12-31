@@ -77,6 +77,7 @@ test('Agenity itself is the first of the agents, with what a person can do with 
 });
 
 test('a click shows its screen, and what a person types there goes to it as their word', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1080 }); // room for three that one can read
   await open(page);
   await expect.poll(() => panes(page)).toEqual(['lead', 'tester']);
   await card(page).click();
@@ -121,9 +122,9 @@ test('it can be chosen in a terminal like every agent', async ({ page }) => {
   await open(page);
   await show(page, 'Terminal');
   await pane(page, 'tester').locator('.agent-pill').click();
-  const list = page.locator('.agent-menu');
-  await expect(list.getByRole('button').first()).toContainText('Agenity');
-  await list.getByRole('button', { name: /Agenity/ }).click();
+  const list = page.getByRole('menu', { name: /^Choose which agent this/ });
+  await expect(list.getByRole('menuitemcheckbox').first()).toContainText('Agenity');
+  await list.getByRole('menuitemcheckbox', { name: /Agenity/ }).click();
   await expect(work(page)).toContainText('I am Agenity');
   await expect.poll(() => panes(page)).toEqual(['lead', 'Agenity']);
   await show(page, 'Changes'); // it changes no files
@@ -190,7 +191,7 @@ test('from Claude to GPT and to Kimi: each subscription brings its program', asy
   expect(api.itselfChosen).toEqual([{ program: 'codex', model: 'gpt-6.3-astra' }, { program: 'opencode', model: 'kimi-plan/k3.1-pro' }]);
   await work(page).getByRole('button', { name: 'Change the model' }).click();
   await expect(question(page).getByRole('radio')).toHaveCount(8);
-  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
+  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.');
   await page.setViewportSize({ width: 390, height: 844 });
   const box = await restsAt(question(page));
   expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);

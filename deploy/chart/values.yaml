@@ -45,6 +45,13 @@ register:
   # `client_id_file` and `client_secret_file`.
   keysSecret: ""
 
+# What opens the things that each person has said and kept for themselves (docs/adr/0042). They lie encrypted on the
+# disk below, so this has to come from another place: 32 random bytes or more in one entry with the name `secret`.
+# Name one of the two. Without it the page "Mine" says that the key lies beside the things. When it is lost, so are they.
+own:
+  secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of OpenBao
+  secret: ""               # or a Secret of this namespace
+
 # Persistence — SQLite file lives here; agent state dirs hang off it.
 persistence:
   enabled: true
@@ -99,13 +106,19 @@ elsewhere:
       tag: ""          # default: image.tag, else that of the version of this chart
     # Other images that Agenity may start, for example of a program that listens and speaks.
     images: []
+    # Each round of checks after a push gets such a Pod too (docs/adr/0039), with the image of agents. It
+    # runs code that nobody has read, so it reaches one port of Agenity and nothing else, and has no name
+    # server. The network of the cluster has to hold a NetworkPolicy for that. Agenity tries it, and
+    # where it does not hold, it checks beside itself and says so.
+
     # What the cluster keeps for each agent (the request of its Pod). It can use more for a while,
     # as a build does: up to 2 processors and 4096 MiB (its limit), as long as its node has them.
     # A quota of the namespace counts both. Claude Code keeps about 80 MiB, OpenCode 570.
     ask:
       cpu: 500m
       memoryMiB: 1024
-    # The most for one Pod, and the most Pods at the same time.
+    # The most for one Pod, and the most Pods at the same time. The cluster keeps for a round all the
+    # memory and disk that it may use: 4 GB and 11 GB, when nobody sets anything else in Agenity.
     most:
       cpus: 4
       memoryMiB: 8192
@@ -144,7 +157,7 @@ elsewhere:
       # An agent's own repository needs none: that way goes through Agenity.
       alsoTo: []
 
-# Talking aloud. A person chooses under Settings, Voice, who listens and speaks.
+# Talking aloud. A person chooses under More, Voice, who listens and speaks.
 voice:
   # The small voice in a Pod of its own, so that what people say stays on the cluster. It fetches
   # its models from huggingface.co at each start, about 700 MB.

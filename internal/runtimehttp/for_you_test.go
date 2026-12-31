@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -35,7 +36,7 @@ func aTeam(t *testing.T) *talkers {
 func (h *talkers) gives() {
 	h.t.Helper()
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
-	tools.Scribe = h.person.Scribe
+	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
 	tools.SetTaskStore(h.store.Tasks())
 	tools.SetAuthToken("person")
 	if err := tools.StartHTTP("127.0.0.1:0"); err != nil {
@@ -93,6 +94,7 @@ func (h *talkers) page() http.Handler {
 	mux := http.NewServeMux()
 	h.person.chatRoutes(mux)
 	h.person.forYouRoutes(mux)
+	h.person.allOfMineRoutes(mux)
 	return mux
 }
 
@@ -584,6 +586,132 @@ func TestTheAnswerIsTheProof(t *testing.T) {
 		says(mux, "/api/v1/for-you/"+q.ID+"/answer", map[string]any{"text": words}, 201)
 	}
 	stands(n, ledger.Proven, "0 0")
+}
+
+// broughtTo keeps what Agenity itself brings to its agents.
+type broughtTo struct {
+	a2a.Deliverer
+	all []string
+}
+
+func (b *broughtTo) Deliver(ctx context.Context, m a2a.Message) (*a2a.Task, error) {
+	if text, err := a2a.ExtractText(m); err == nil && m.From == runtime.Itself {
+		b.all = append(b.all, m.ContextID+": "+text)
+	}
+	return b.Deliverer.Deliver(ctx, m)
+}
+
+// Whoever asked hears what became of it, whoever ends the question. The person's own words win against whoever ends the
+// questions that nobody needs an answer to: that one looks the moment that the ticket is closed.
+func TestWhoeverAskedAlwaysHears(t *testing.T) {
+	h := newTalkers(t)
+	git := boardtest.New(t, "gitea")
+	git.Clock = time.Now
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.asked("bob", "shop", "backend-developer")
+	h.itsOwn("ann")
+	h.itsOwn("bob")
+	s := h.person.Scribe
+	if s == nil {
+		s = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
+		h.person.Scribe = s
+	}
+	h.rt.KeepLog(s.Log())
+	page := http.NewServeMux()
+	page.Handle("/", h.page())
+	page.HandleFunc("/api/v1/kanban/move", h.person.kanbanMove)
+	made := 0
+	asks := func() (int, string) {
+		t.Helper()
+		made++
+		git.Add(boardtest.Issue{Title: fmt.Sprint("Piece ", made), Text: "Proven when: it is there", Labels: []string{"status/completed", "points/3"}})
+		if err := h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: made}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AsksForProof(t.Context(), git.Repo(), made, ledger.By{Agent: "ann"}, ledger.By{Person: true}, ledger.By{Agent: "bob"}, "Look at the colour of the front page in your shop.", strings.TrimSpace); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, Piece %d: does it work?", made, made), Choices: []string{board.Works, board.WorksNot}, Ticket: made, Repo: git.Repo(), Proof: true})
+		return made, q.ID
+	}
+	ends := func(id string, how foryou.How, said string) {
+		t.Helper()
+		if is, _ := h.rt.ForYou().One(id); is.How != how || !strings.Contains(is.Said, said) {
+			t.Errorf("it ends as %q with %q, and not as %q with %q", is.How, is.Said, how, said)
+		}
+	}
+	itself := &broughtTo{Deliverer: h.person.Deliverer}
+	h.person.Deliverer = itself
+	hears := func(when string, want ...string) {
+		t.Helper()
+		if !slices.Equal(itself.all, want) {
+			t.Errorf("%s they hear %q, want %q", when, itself.all, want)
+		}
+		itself.all = nil
+	}
+
+	// Whoever ends the questions looks at the worst moment: the ticket is closed, and the person's words are not on their way yet.
+	looks := 0
+	s.OnNews(func(string) {
+		looks++
+		h.person.endsWhatIsOver(t.Context())
+	})
+	for _, to := range []string{ledger.Proven, ledger.InWork} {
+		n, id := asks()
+		before := looks
+		body := map[string]any{"repo": git.Repo(), "number": n, "to": to}
+		says := board.Works
+		if to == ledger.InWork {
+			body["said"], says = "the button is gone", board.WorksNot+": the button is gone"
+		}
+		if rec := h.ask(page.ServeHTTP, http.MethodPost, "/api/v1/kanban/move", body); rec.Code != 200 {
+			t.Fatal(rec.Body)
+		}
+		if looks == before {
+			t.Fatal("nobody has looked while it was put there, so this tries nothing")
+		}
+		ends(id, foryou.Answered, says)
+		if !slices.ContainsFunc(h.talk("shop"), func(row string) bool {
+			return strings.Contains(row, fmt.Sprintf("Ticket %d, Piece %d: does it work?”)", n, n)) && strings.Contains(row, "delivered ann")
+		}) {
+			t.Errorf("%s: the lead does not hear it: %q", to, h.talk("shop"))
+		}
+	}
+	s.OnNews(func(string) {})
+	hears("when the person has said it")
+
+	// Somebody closes it at the Git server, or puts it back there. The person has said nothing, and the lead hears that nobody will.
+	n, id := asks()
+	git.Edit(n, func(i *boardtest.Issue) { i.Closed = true })
+	h.person.endsWhatIsOver(t.Context())
+	h.person.endsWhatIsOver(t.Context())
+	ends(id, foryou.Closed, "is closed")
+	hears("when it is closed at the Git server", fmt.Sprintf("ann: Ticket #%d “Piece %d” is closed now, so nobody answers what you asked about it. Go on with what comes next.", n, n))
+	n, id = asks()
+	git.Edit(n, func(i *boardtest.Issue) { i.Labels = []string{"status/in-progress", "points/3"} })
+	if err := s.Read(t.Context(), git.Repo()); err != nil {
+		t.Fatal(err)
+	}
+	h.person.endsWhatIsOver(t.Context())
+	ends(id, foryou.Closed, "does not wait for its proof any more")
+	hears("when it is put back at the Git server", fmt.Sprintf("ann: Ticket #%d “Piece %d” does not wait for its proof any more, so nobody says now whether it works. Look at how it stands, and ask again when it is built.", n, n))
+
+	// Nobody hears of their own doing.
+	n, id = asks()
+	if said, refused := h.call("ann", "write_ticket", map[string]any{"number": n, "column": "in-progress"}); refused {
+		t.Fatal(said)
+	}
+	h.person.endsWhatIsOver(t.Context())
+	ends(id, foryou.Closed, "does not wait for its proof any more")
+	hears("when the lead takes it back itself")
 }
 
 // The whole way, with the tools of the agents and the line of a phone: a lead asks the person whether a ticket

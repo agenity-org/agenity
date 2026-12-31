@@ -1,13 +1,9 @@
 // The first steps of a person, and the same parts later in the settings. The daemon says what
 // is there and what is missing (GET /api/v1/setup); no component keeps that for itself.
 import { NO_ANSWER } from './answer.js';
+import w from '../words/setup.js';
 
-export const STEPS = [
-  { id: 'subscriptions', name: 'Subscriptions', why: 'Your agents work with your own subscriptions. One is enough to begin.', need: 'Connect a subscription first. Without one no agent can start.' },
-  { id: 'git', name: 'Git accounts', why: 'A Git server keeps the code, the tasks and the board of your projects. You choose the project later, for each piece of work.', need: 'Connect a Git account first. Your agents keep their work there.' },
-  { id: 'places', name: 'Where agents run', why: 'Your lead chooses one of these places for each agent.', need: 'Choose at least one place first.' },
-  { id: 'voice', name: 'Voice', why: 'Talk with your agents, or keep typing. You can just go on, and change this later.' },
-];
+export const STEPS = ['subscriptions', 'git', 'places', 'voice'].map((id) => ({ id, ...w.steps[id] }));
 
 /** Asks the daemon. What it refuses is an error with its own words. */
 export async function ask(path, method = 'GET', body = undefined) {
@@ -17,19 +13,18 @@ export async function ask(path, method = 'GET', body = undefined) {
   let answer = null;
   try { answer = JSON.parse(text); } catch {}
   if (r.ok) return answer ?? {};
-  throw Object.assign(new Error(answer?.error || (!answer && text && !text.startsWith('<') ? text : NO_ANSWER)), { status: r.status });
+  throw Object.assign(new Error(answer?.error || (!answer && text && !text.startsWith('<') ? text : NO_ANSWER)), { status: r.status, anyway: !!answer?.anyway });
 }
 
 /** What a step that is done holds, in one line. */
 export function holds(setup, step) {
-  const some = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '));
   switch (step) {
-    case 'subscriptions': return some(setup.subscriptions.accounts.map((a) => (a.label && !a.installation && a.label !== a.name ? `${a.name} (${a.label})` : a.name)));
-    case 'git': return some(setup.git.accounts.map((a) => a.name));
-    case 'places': return some(setup.places.all.filter((p) => p.chosen).map((p) => p.name));
+    case 'subscriptions': return w.some(setup.subscriptions.accounts.map((a) => (a.label && !a.installation && a.label !== a.name ? `${a.name} (${a.label})` : a.name)));
+    case 'git': return w.some(setup.git.accounts.map((a) => a.name));
+    case 'places': return w.some(setup.places.all.filter((p) => p.chosen).map((p) => p.name));
     default: {
-      const { listen, speak } = setup.voice, name = (h) => (h.state === 'off' ? '' : h.name || 'Your browser');
-      return [...new Set([name(listen), name(speak)])].filter(Boolean).join(', ') || 'Off';
+      const { listen, speak } = setup.voice, name = (h) => (h.state === 'off' ? '' : h.name || w.browser);
+      return [...new Set([name(listen), name(speak)])].filter(Boolean).join(', ') || w.off;
     }
   }
 }

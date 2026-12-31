@@ -26,7 +26,9 @@ text for ever, and opens also when it has changed since.
 | A commit | `commit:a7b7d26b9c01` |
 | A ticket, one of its comments | `ticket:57`, `ticket:57#comment-20261230T141502` (its time: a Git server gives the newest without a number) |
 | A pull request | `change:752` |
-| Later: a message, a page or a clause of a document | `message:…`, `document:c-2027-04@v1#page_12`, `document:c-2027-04@v1#art_6__para_2` |
+| A web page in the repository, and paragraphs in it | `file:docs/kept/order.html@a7b7d26b#p_5-p_9` |
+| A message in which an agent has shown something | `message:0190a5c2-…` (only its address is here, see 10) |
+| Later: a page or a clause of a document | `document:c-2027-04@v1#page_12`, `document:c-2027-04@v1#art_6__para_2` |
 
 **3. Three tables: sources, passages, relations.** They are the same in SQLite and PostgreSQL, and the same code asks both; only the index of the words is
 each one's own (FTS5, GIN). No graph database and no other store: a relation, its text and its rights are written in one transaction. That was measured before
@@ -46,6 +48,9 @@ An agent asks for the project that it works in. The daemon takes that from who t
 team that is here; the daemon looks up its repository, and nobody can name one. A phone only reads, and what is a person's own (later) goes to that person's
 phone alone.
 
+A line that gives a password or a key away comes into no table, whoever has written it into a file or a ticket: in its place stands that it was left out, also when the file is opened from here
+([0042](0042-what-agenity-knows-about-you.md), 4a). In the repository it still stands, and it is the repository that has to be cleaned.
+
 **5. Asked in words, answered with passages.** Nothing is summed up here. The search takes the words of the question without those that every question has, in
 the forms of their language (English, Turkish and Arabic have their own rules, all others only capital letters and accents), and also the pieces
 of names in code. A number of a ticket, a path or the number of a decision goes straight there. Then come the relations: what several hits point to moves
@@ -62,10 +67,58 @@ when these lines are not in that file any more. A replaced decision says by what
 has changed and reads only what has. The tickets come from the reader of the log (0032), which asks for them anyway, so the server is not asked twice
 (`internal/board/librarian.go`). The log never waits for the memory. GitLab counts tickets and merge requests apart, the others together; the address of each follows its server.
 
+While the built-in Git server starts, nobody asks it: whoever starts it says so (`BuiltInGitStarts` in `internal/runtime/embedded_gitea.go`), and tells
+when it stands (`OnBuiltInGit`). Then the tickets and the repositories are read at once, and not at the next turn of the clock. Until that is done the page says that Agenity is
+starting, a question asked meanwhile is asked again by the page itself, and an agent reads the same in `not_asked`. The address of this server stands in no sentence and in
+no link for a person, because nobody but Agenity and its agents gets there. A project that was never read is read when somebody looks at it for the first time. A server that
+fails is named with its reason, and "Try again" asks it now (`POST .../memory/read`, for the page only: a phone reads, and has nothing asked).
+
+The projects at the built-in Git server are private, and no account of a person is for them. So the memory reads
+every repository the way the daemon reads it for its rounds and tickets (`withAccount` in `internal/runtime`): with
+the account that the project has, with the other connected accounts of that server where it has none, and at the
+built-in server with the login that Agenity made there. That login goes to its own server alone. It is in no settings
+of the copy, and `RepositoryAccess`, whose account goes into a clone and so to agents, never gives it. Which
+repository an agent asks about is what a person started its folder with. What the agent writes into the settings of
+its clone counts only for a server whose login its clone has anyway.
+
+A project that comes while Agenity runs is read when somebody looks at it for the first time, the repository and the
+tickets. An answer belongs to what had been read when it was given, and it says when that was. So when a source was
+read again, the page asks its open question again by itself. An answer that is the same is not noticed. One that is
+another one says so in one quiet line; what one reads stays where it stands, and so does the keyboard
+(`web/src/lib/still.js`).
+
 **9. For agents** three tools: `agenity.search`, `agenity.fetch`, `agenity.related`, with the names and fields that others use for the same. The code graph
 (`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library: one asks, sees the places that say it with
 the words marked, and opens a source at its place. The map shows one thing with what it names above it and what speaks of it below it, at most three each, and all others in a list.
 The stand-in of its tests answers with a file that the program itself writes, so the page and the program cannot part.
+
+**10. What was kept for the project** ([0031](0031-each-kind-of-message-has-its-own-way.md), 11) is a source like every other one. It lies in `docs/kept/`, and what an agent shows is
+often a web page. So web pages are read, up to 4 MB, when they lie in a folder of documents (`docs`, `doc`, `documentation`); elsewhere they are a part of a program.
+
+- A page is read as somebody sees it: headings, paragraphs, lists and tables. Programs, styles, comments and all that is hidden stay out, because a sentence that only a machine
+  reads is the way to give an agent orders. What hides a text only through a style sheet is not noticed.
+- It has no lines that one could cite, so its paragraphs are counted: `p_5-p_9`.
+- The commit that keeps a thing holds what the agent said about it, and `Shown-in:` with the ID of the message. That makes the relation "was shown in", so a picture, whose content
+  nobody can read yet, is found by these words, and everything that was kept leads back to its message. No person writes it down, and it survives the index, because it is in Git.
+- The message itself is not in the memory of the project. It belongs to the person to whom it was shown ([0029](0029-people-sign-in-as-themselves.md), 6c), so only their page and their phone get
+  its words and its chat from the list of 0031, and only when this project kept it. The others read the file, and of the message what stands in the commit: its first 500 letters, which that
+  person gave to the project with it. No line leads them to the rest.
+  An agent that asks for the address hears that it is not here. After 30 days that list forgets the message, and the sentence in the commit remains.
+- What is kept is read at once and not at the next look at the Git server.
+
+**10a. With several people** the Library of a project is one for all of them, and three things of each are not in it. Pattern: what nobody writes down nobody can find, and no filter has to hide it.
+
+- *What somebody asks.* No question is kept: not in the database, not in the list of what happened, not in the log. That holds too for what an agent asks for somebody. Agenity itself has no way
+  into the Library: it gives a lead its own short text (0029, 6b), and the lead asks in its own words.
+- *What somebody keeps for themselves.* It lies in the state folder and is no source of a project. Its words get everybody, the agent that has shown it too, the answer of a word that nobody ever
+  wrote, letter for letter, and its address that of one that there never was.
+- *What somebody told an agent or Agenity alone.* The memory reads a repository and its tickets, and no conversation. Nothing that Agenity writes there itself has such words, but for what 0029 gives to
+  all: what is kept "for the project", and what somebody saw when they looked whether a ticket works. An agent could write them there, above all when it hands its work over and sums it up in a ticket. So as
+  soon as there are several people it reads, at each answer that one of them gives it alone and before it hands over, what everybody here reads and what it leaves out there.
+  That is an instruction and no wall: what an agent has read it can write down, and whoever pushes to the repository of a project writes for all.
+
+**11. A model that reads** (scans, and later meaning) is not there yet, and two things about it are settled. In an installation it comes with an image or a volume; a running
+Agenity never fetches one. And without it the page says in plain words what it cannot read, by kind and number, so that nobody takes "I find nothing" for "it is not there".
 
 ## What we did not take
 
@@ -76,6 +129,8 @@ The stand-in of its tests answers with a file that the program itself writes, so
   sign in as themselves (0029).
 - **Reading the work trees of the agents.** They can write there what they like, also into the settings of Git, and it is not agreed yet. What counts is the main branch.
 - **A dependency for the forms of words.** Three rules of 20 to 120 lines do it, and both stores get the same words from them.
+- **A web page taken apart by rules of our own.** Browsers mend broken pages in a way that a standard describes, and `golang.org/x/net/html` does the same (BSD, by the makers of Go;
+  it is in the program already, through others). Whoever reads a page differently than a browser finds texts that nobody sees, or misses some.
 
 ## What follows
 

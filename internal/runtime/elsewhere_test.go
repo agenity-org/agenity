@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/line"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
@@ -41,14 +42,18 @@ type computers struct {
 	changed chan struct{}
 
 	usd   float64
-	fresh bool                 // each order gets an empty computer; without it, the one of before
-	says  error                // to an order
-	none  bool                 // it takes orders, and no container ever comes
-	lost  string               // the containers call home there, where nobody is
-	full  atomic.Bool          // it takes no order now
-	waits chan struct{}        // until then no computer has room
-	keeps string               // what it answers to an order
-	sees  func(account string) // gives a container the folder of an account
+	fresh bool                  // each order gets an empty computer; without it, the one of before
+	says  error                 // to an order
+	none  bool                  // it takes orders, and no container ever comes
+	lost  string                // the containers call home there, where nobody is
+	full  atomic.Bool           // it takes no order now
+	waits chan struct{}         // until then no computer has room
+	cut   map[string]chan error // containers that nobody can end from outside, and how each ends
+	keeps string                // what it answers to an order
+	sees  func(account string)  // gives a container the folder of an account
+
+	// guest says how the container of an order is, when each has a home of its own. See moves_linux_test.go.
+	guest func(o places.Order) *line.Guest
 }
 
 func (c *computers) set(s places.Status) {
@@ -103,10 +108,20 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 		}
 		if !c.none {
 			g := &line.Guest{Door: door, At: strings.TrimPrefix(farAddress, "http://")}
+			if c.guest != nil {
+				g = c.guest(o)
+				g.Door = door
+			}
 			if c.lost != "" {
 				g.Door.To, g.Arrive = c.lost, 200*time.Millisecond
 			}
-			if err := g.Run(ctx); c.lost != "" && ctx.Err() == nil {
+			err := g.Run(ctx)
+			c.mu.Lock()
+			cut := c.cut[s.ID]
+			c.mu.Unlock()
+			if cut != nil {
+				cut <- err
+			} else if c.lost != "" && ctx.Err() == nil {
 				c.set(places.Status{ID: s.ID, Name: s.Name, State: places.Ended, Reason: err.Error(), Runs: 1})
 			} else if err != nil && ctx.Err() == nil && !errors.Is(err, line.ErrRefused) {
 				c.t.Errorf("the container %s ended: %v", o.Name, err)
@@ -145,6 +160,9 @@ func (c *computers) State(ctx context.Context, id string, known places.Status) (
 func (c *computers) over(id string, state places.State, why string) {
 	c.mu.Lock()
 	end, was := c.ends[id], c.now[id]
+	if c.cut[id] != nil {
+		end = nil
+	}
 	c.mu.Unlock()
 	if end != nil {
 		end()
@@ -210,12 +228,13 @@ func (c *computers) runs() (all []string) {
 // afar is a daemon with a place somewhere else, and what outlives it.
 type afar struct {
 	*place
-	there *computers
-	door  string
-	host  atomic.Pointer[line.Host]
-	calls chan *http.Request // that came to the tool server
-	git   string             // the address of the repository
-	bare  string             // and where it lies
+	there  *computers
+	door   string
+	host   atomic.Pointer[line.Host]
+	knocks atomic.Int32       // how often a container has called home
+	calls  chan *http.Request // that came to the tool server
+	git    string             // the address of the repository
+	bare   string             // and where it lies
 }
 
 const gitPassword = "the-password-of-the-git-server"
@@ -248,6 +267,7 @@ func newAfar(t *testing.T) *afar {
 	text := strings.NewReplacer("/usr/bin/claude", filepath.Join(p.bin, "claude"), "/usr/local/bin/opencode", filepath.Join(p.bin, "opencode")).Replace(string(b))
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "programs.yaml"), text)
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "places.yaml"), "version: agenity.org/v1\nkind: place\nid: iogrid\nname: ioGrid\ntrust: stranger\naccount: iogrid-api\nready: true\n")
+	register.Changed() // an Agenity of the test before may have looked before the files were there
 	if c, _ := register.Current().Program("claude-code"); c.Command.Binary != filepath.Join(p.bin, "claude") {
 		t.Fatalf("the program is %s", c.Command.Binary)
 	}
@@ -259,7 +279,10 @@ func newAfar(t *testing.T) *afar {
 	farAddress = "http://" + freeAddress(t)
 
 	a := &afar{place: p, there: &computers{t: t, now: map[string]places.Status{}, ends: map[string]func(){}, changed: make(chan struct{})}, calls: make(chan *http.Request, 20)}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.host.Load().ServeHTTP(w, r) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.knocks.Add(1)
+		a.host.Load().ServeHTTP(w, r)
+	}))
 	t.Cleanup(func() { a.host.Load().Close(); srv.CloseClientConnections(); srv.Close() })
 	a.door = "ws" + strings.TrimPrefix(srv.URL, "http") + "/line"
 	a.git, a.bare = aGitServer(t, "ada", gitPassword)
@@ -328,13 +351,13 @@ func (a *afar) daemon() *Runtime {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	if was := a.host.Swap(h); was != nil {
-		was.Close()
-	}
 	r.RunElsewhere(h, map[string]FarPlace{
 		"kubernetes": {Place: a.there, Door: a.door, Brought: true},
 		"iogrid":     {Place: a.there, Door: a.door, Image: "example.org/agents:1", Stranger: true},
 	})
+	if was := a.host.Swap(h); was != nil {
+		was.Close()
+	}
 	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond, time.Minute}
 	go h.ServeHome(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		a.calls <- req
@@ -657,6 +680,126 @@ func TestAgenityEndsAndTheAgentGoesOn(t *testing.T) {
 	until(t, "the lost one is stopped", func() bool { return !slices.Contains(a.there.runs(), "lost") })
 	if left := a.there.runs(); len(left) != 2 {
 		t.Errorf("there run %v", left)
+	}
+}
+
+// Agenity is started again and has many agents. It comes to each after the one before has started up,
+// so to the last one after minutes. Until then the container of that one calls in vain, and does not
+// end itself with all that was not pushed.
+func TestTheLastAgentIsStillThere(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	a.begin(r, SpawnSpec{RepoURL: a.git})
+	r.Shutdown(5 * time.Second)
+
+	r = a.daemon()
+	ok(t, r.LoadAgents(t.Context(), true)) // before anything listens: it knows them, and has not come to any
+	from := a.knocks.Load()
+	for limit := time.Now().Add(40 * time.Second); a.knocks.Load() < from+3 && time.Now().Before(limit); { // so many are enough to end one
+		time.Sleep(50 * time.Millisecond)
+	}
+	bring(t, r)
+	until(t, "ada is back", func() bool { return len(r.Waiting()) == 0 && len(running(r)) == 1 })
+	s, info := r.Get("ada")
+	a.shows(s, "I am ada")
+	types(t, r, "ada", "still there?")
+	a.shows(s, "heard: still there?")
+	if a.there.mu.Lock(); len(a.there.orders) != 1 || !info.Resumed {
+		t.Errorf("after %d calls in vain it is in another container, the %d. one: %q", a.knocks.Load()-from, len(a.there.orders), info.Note)
+	}
+	a.there.mu.Unlock()
+}
+
+// unreadable is a list of the agents that the database does not give.
+type unreadable struct {
+	persistence.DesiredAgentRepository
+}
+
+func (unreadable) List(context.Context) ([]*persistence.DesiredAgent, error) {
+	return nil, errors.New("database disk image is malformed")
+}
+
+// An Agenity that cannot read its agents, or one of them, does not know whose a container is. It turns
+// none away and stops none, and the next one that can read them goes on with each.
+func TestAnAgenityThatCannotReadItsAgents(t *testing.T) {
+	for _, what := range []string{"all of them", "one of them"} {
+		t.Run(what, func(t *testing.T) {
+			a := newAfar(t)
+			r := a.daemon()
+			run, _ := a.begin(r, SpawnSpec{RepoURL: a.git})
+			r.Shutdown(5 * time.Second)
+			rows, err := a.store.DesiredAgents().List(t.Context())
+			ok(t, err)
+			if len(rows) != 1 {
+				t.Fatalf("%d agents are saved", len(rows))
+			}
+			save := func(spec []byte) {
+				row := *rows[0]
+				row.Spec = spec
+				ok(t, a.store.DesiredAgents().Change(t.Context(), persistence.DesiredChange{SaveAgents: []*persistence.DesiredAgent{&row}}))
+			}
+
+			r = a.daemon()
+			later := a.host.Load().Later
+			if !later(run.ID) {
+				t.Error("it is turned away before anybody has looked whose it is")
+			}
+			if what == "one of them" {
+				save([]byte(`{"far":`))
+				ok(t, r.LoadAgents(t.Context(), true))
+			} else {
+				r.desiredRepo = unreadable{r.desiredRepo}
+				if err := r.LoadAgents(t.Context(), true); err == nil {
+					t.Fatal("they were read")
+				}
+			}
+			if !later(run.ID) {
+				t.Error("it is turned away")
+			}
+			r.sweep("kubernetes")
+			if left := a.there.runs(); len(left) != 1 {
+				t.Fatalf("there run %v", left)
+			}
+			if what == "one of them" {
+				if _, err := r.Start("ada"); err == nil {
+					t.Error("one starts that nobody can read")
+				}
+				now, err := a.store.DesiredAgents().List(t.Context())
+				ok(t, err)
+				if len(now) != 1 || string(now[0].Spec) != `{"far":` {
+					t.Errorf("what nobody could read is written over: %s", now[0].Spec)
+				}
+				if !later(run.ID) {
+					t.Error("it is turned away after somebody has tried to start its agent")
+				}
+			}
+			r.far.ended["old"] = true
+			if later("old") {
+				t.Error("one that this Agenity itself has given up waits for its turn")
+			}
+			r.Shutdown(5 * time.Second)
+
+			save(rows[0].Spec)
+			r = a.daemon()
+			comeBack(t, r, 1)
+			s, info := r.Get("ada")
+			a.shows(s, "I am ada")
+			if a.there.mu.Lock(); len(a.there.orders) != 1 || !info.Resumed {
+				t.Errorf("ada is in another container, the %d. one: %q", len(a.there.orders), info.Note)
+			}
+			a.there.mu.Unlock()
+
+			// Whoever deletes the agent that nobody can read has decided about its container too.
+			if what == "one of them" {
+				save([]byte(`{"far":`))
+				r = a.daemon()
+				ok(t, r.LoadAgents(t.Context(), true))
+				ok(t, r.Stop("ada"))
+				if a.host.Load().Later(run.ID) {
+					t.Error("its container waits for an agent that somebody has deleted")
+				}
+			}
+		})
 	}
 }
 

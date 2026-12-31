@@ -118,8 +118,8 @@ at the one place where rows and items are read, not in each view.
   proof, and never "you" to each of them. What a project knows ([0036](0036-what-a-project-knows.md)) is read from its repository and its tickets, and from no conversation.
 - When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. It hears from when its question was, and not what it said: what is written to it
   then, everybody in the project reads. A yes of theirs that no lead has noted yet does not hold.
-- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room what
-  somebody has told it; its instructions say that it does not, and nothing enforces that.
+- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room, a ticket or a file what
+  somebody has told it alone; it reads at each such answer, and before it hands over, that it does not ([0036](0036-what-a-project-knows.md), 10a), and nothing enforces that.
 
 **6d. Whose words a message has in it is a mark, and no text.** The daemon sets it when it sends the message, for only then it is known: an answer to what one person was asked alone, or their own
 words to Agenity. It stands in a column of the message (`private`) and in its task, no request can set it, and one function (`withoutWords` in `internal/runtimehttp/whose_words.go`) decides by it what

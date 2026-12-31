@@ -13,16 +13,14 @@
   import { ask } from '../../lib/setup.js';
   import { EMBEDDED, hostOf, howItWas, signInAt } from '../../lib/git.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
+  import w from '../../words/setup.js';
 
   let { onchange = () => {} } = $props();
 
-  const KINDS = [
-    { kind: 'github', name: 'GitHub', about: 'github.com or your company\'s own' },
-    { kind: 'gitlab', name: 'GitLab', about: 'gitlab.com or your own' },
-    { kind: 'gitea', name: 'Gitea', about: 'your own server' },
-    { kind: 'bitbucket', name: 'Bitbucket', about: 'bitbucket.org' },
-  ];
-  const named = (kind) => KINDS.find((k) => k.kind === kind)?.name ?? kind;
+  const g = w.git;
+  const KINDS = Object.entries(g.kinds).map(([kind, [name, about]]) => ({ kind, name, about }));
+  const named = (kind) => g.kinds[kind]?.[0] ?? kind;
 
   let git = $state(null);
   let error = $state('');
@@ -79,45 +77,45 @@
   }
   const remove = (a) => async () => {
     await ask(`/git-providers/?id=${encodeURIComponent(a.id)}`, 'DELETE');
-    await changed(`${a.name} is removed. What your agents have pushed stays on the server.`);
+    await changed(g.removed(a.name));
   };
 </script>
 
 <div class="setup" data-testid="setup-git">
   {#if error}
-    <p class="bad" role="alert">{error} <button class="link" type="button" onclick={load}>Try again</button></p>
+    <p class="bad" role="alert">{error} <Button quiet onclick={load}>{w.again}</Button></p>
   {:else if !git}
-    <p role="status">Loading…</p>
+    <p role="status">{w.loading}</p>
   {/if}
 
   {#if git?.accounts.length}
-    <ul class="entries" aria-label="Connected Git accounts">
+    <ul class="entries" aria-label={g.list}>
       {#each git.accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : `${named(a.kind)}${a.name.includes(hostOf(a.address)) ? '' : ` at ${hostOf(a.address)}`}`} says={a.trouble ? 'Does not run' : a.ended ? 'Sign-in ended' : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
           {#if git.accounts.length > 1}
-            <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={`New projects on ${a.name}`} /> for new projects</label>
+            <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={g.forNewOn(a.name)} /> {g.forNew}</label>
           {/if}
           {#if door(a)}
-            <button class="link" type="button" aria-label={`Sign in again for ${a.name}`} onclick={() => again(door(a))}>Sign in again</button>
+            <Button quiet aria-label={g.signInFor(a.name)} onclick={() => again(door(a))}>{g.signIn}</Button>
           {:else if !a.installation}
-            <button class="link" type="button" aria-label={`New token for ${a.name}`} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address }; }}>New token</button>
+            <Button quiet aria-label={g.newTokenFor(a.name)} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address }; }}>{g.newToken}</Button>
           {/if}
         </Entry>
       {/each}
     </ul>
   {/if}
-  <div bind:this={words} tabindex="-1">
+  <div class="told" bind:this={words} tabindex="-1">
     <p role="status" hidden={!news}>{news}</p>
     {#if trouble}<p class="bad" role="alert">{trouble}</p>{/if}
   </div>
 
   {#if git?.accounts.length}
-    <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? 'Close' : 'Add a Git account'}</button></p>
+    <p><Button bind:element={adder} quiet aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? w.close : g.add}</Button></p>
   {/if}
   {#if git && adding}
-    <div class="choices" role="group" aria-label="Where is your Git account?">
+    <div class="choices" role="group" aria-label={g.where}>
       {#each git.servers as s (s.id)}
-        <button class="choice" type="button" aria-pressed={!!what && what.address === s.address} onclick={() => (what = of(s))}>{s.name} <small>from your installation</small></button>
+        <button class="choice" type="button" aria-pressed={!!what && what.address === s.address} onclick={() => (what = of(s))}>{s.name} <small>{w.fromInstallation}</small></button>
       {/each}
       {#each KINDS as k (k.kind)}
         <button class="choice" type="button" aria-pressed={what?.kind === k.kind && !what.address} onclick={() => (what = { kind: k.kind, address: '' })}>{k.name} <small>{k.about}</small></button>
@@ -125,8 +123,12 @@
     </div>
     {#if what}
       {#key what}
-        <GitAccountForm kind={what.kind} address={what.address} signIn={what.signIn} onconnected={(a) => (a.left ? load().then(onchange) : changed(`${a.name} is connected.`))} />
+        <GitAccountForm kind={what.kind} address={what.address} signIn={what.signIn} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
       {/key}
     {/if}
   {/if}
 </div>
+
+<style>
+  .told:has(p:not([hidden])) { margin-block: var(--s2) var(--s4); } /* the ring of the keyboard lies around it, and not over the button below */
+</style>

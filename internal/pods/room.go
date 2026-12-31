@@ -17,7 +17,7 @@ import (
 // size is what the cluster keeps for the program of an order, and never more than its most.
 func (s *Settings) size(o places.Order, kind string) (milliCPU, memoryMiB int) {
 	milliCPU, memoryMiB = o.CPUs*250, o.MemoryMiB
-	if kind == "agent" { // the models of another program are in its memory all the time
+	if kind == agent { // the models of another program are in its memory all the time, and a job works all the time
 		if s.AskMilliCPU > 0 {
 			milliCPU = s.AskMilliCPU
 		}
@@ -30,13 +30,29 @@ func (s *Settings) size(o places.Order, kind string) (milliCPU, memoryMiB int) {
 
 // keeps says the size for whoever started the program.
 func (s *Settings) keeps(o places.Order) string {
-	kind := "agent"
-	if o.Image != "" {
-		kind = "program"
-	}
-	cpu, memory := s.size(o, kind)
+	cpu, memory := s.size(o, kindOf(o))
 	return fmt.Sprintf("The cluster keeps %s of memory and %s for it. It can use up to %s and %s.",
 		inWords(fmt.Sprintf("%dMi", memory)), processors(fmt.Sprintf("%dm", cpu)), inWords(fmt.Sprintf("%dMi", o.MemoryMiB)), processors(strconv.Itoa(o.CPUs)))
+}
+
+// most is what one job can have. How many processes a Pod may start is a setting of each computer of
+// the cluster (podPidsLimit), which no Pod can ask for and nobody can read.
+func (s *Settings) most() places.Facts {
+	return places.Facts{Cores: s.CPUs, MemoryMiB: s.MemoryMiB, DiskMiB: mebibytes(s.disk()), Each: true, NotLimited: []string{"pids"}}
+}
+
+// mebibytes reads an amount of bytes as Kubernetes writes it, 0 when it is none or less than one.
+func mebibytes(amount string) int {
+	at := strings.IndexFunc(amount, func(r rune) bool { return r != '.' && (r < '0' || r > '9') })
+	if at < 0 {
+		at = len(amount)
+	}
+	n, err := strconv.ParseFloat(amount[:at], 64)
+	unit, is := map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}[amount[at:]]
+	if err != nil || !is || n*unit > 1<<60 {
+		return 0
+	}
+	return int(n * unit / (1 << 20))
 }
 
 // Millis reads an amount of processors as Kubernetes writes it: 500m, 0.5 or 2.
@@ -127,8 +143,9 @@ func full(message string) *places.Refusal {
 		strings.Join(what, "; "), again, m[1])}
 }
 
-// noNode says why no computer of the cluster takes a Pod now. It waits there until one does.
-func noNode(message string) string {
+// noNode says why no computer of the cluster takes a Pod now. It waits there until one does. silent is
+// that the computer with the disk of its account is known not to answer.
+func noNode(message string, silent bool) string {
 	var lacks []string
 	for _, l := range [][2]string{{"Insufficient memory", "memory"}, {"Insufficient cpu", "processors"}, {"Insufficient ephemeral-storage", "disk space"}, {"Too many pods", "places for Pods"}} {
 		if strings.Contains(message, l[0]) {
@@ -139,10 +156,24 @@ func noNode(message string) string {
 	if len(lacks) == 0 {
 		of = "room for it"
 	}
+	beside := strings.Contains(message, "didn't match pod affinity rules") // see form
+	disk := strings.Contains(message, "had volume node affinity conflict") || strings.Contains(message, "didn't match PersistentVolume's node affinity")
+	// Computers that take no Pods of Agenity have a taint too, and the scheduler of 1.37 names none.
+	taint := strings.Contains(message, "had untolerated taint") && !strings.Contains(message, "were unschedulable")
+	named := strings.Contains(message, "node.kubernetes.io/unreachable") || strings.Contains(message, "node.kubernetes.io/not-ready")
 	switch {
-	case strings.Contains(message, "didn't match pod affinity rules"): // see form
+	case (silent || named && len(lacks) == 0) && (beside || disk):
+		// Two computers must not write one sign-in, and only somebody who sees that one knows that it is off.
+		return "All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+	case taint && len(lacks) == 0 && (beside || disk):
+		where := "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there takes it now"
+		if beside {
+			where = "All agents of one Claude account share one computer of the cluster, and that one takes nobody now"
+		}
+		return where + ": it does not answer, or it is kept for something else. Whoever runs the cluster can see which (kubectl get nodes). An agent on OpenCode or on another account can run on another computer meanwhile."
+	case beside:
 		return fmt.Sprintf("All agents of one Claude account share one computer of the cluster, and that one does not have %s now. It begins as soon as another one of them ends. One on OpenCode or on another account can run on another computer.", of)
-	case strings.Contains(message, "had volume node affinity conflict"):
+	case disk:
 		return fmt.Sprintf("The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has %s now. It begins as soon as one has. Whoever runs the cluster can add one there.", of)
 	case len(lacks) == 0:
 		return message

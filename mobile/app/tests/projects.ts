@@ -1,6 +1,7 @@
 // What the daemon says of the projects of the tests. The courses are those with which the page is tested too
 // (web/tests/courses.json): internal/ledger has counted them, with 200 moments of each, so that a screen that counts by
 // itself, or stays behind, is found out.
+import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -19,25 +20,38 @@ export function courseOf(name: 'shop' | 'year') {
   };
 }
 
-/** An hour of a day from today, where the browser of the tests is (playwright.config.ts). */
-export const time = (days: number, hour: number) => new Date((Math.floor((Date.now() + 4 * HOUR) / (24 * HOUR)) + days) * 24 * HOUR + (hour - 4) * HOUR);
-/** When it is done, as the daemon says it (internal/ledger/when.go). */
-export const endOf = (likely = time(1, 5), safe = time(3, 22)) => ({ at: time(0, 0).toISOString(), likely: likely.toISOString(), safe: safe.toISOString(), held: 17, of: 20 });
-/** The project at the moment at which the daemon said for the first time when it is done. That moment is now. */
-export function openOf(name: 'shop' | 'year') {
-  const { answer, dated: [first] } = COURSES[name], c = answer.course, until = +new Date(first.at), by = Date.now() - until;
+/** A project as it was at a time, from its own days (web/tests/courses.ts cuts the same), and when that is. */
+export function countedOf(name: 'shop' | 'year', now = COURSES[name].now) {
+  const { answer } = COURSES[name], c = answer.course;
   let at = c.from, n = 0;
-  while (n < c.at.length && (at += c.at[n]) * 1000 <= until) n++;
-  const cut = (list: number[]) => list.slice(0, n), later = (t: string) => new Date(+new Date(t) + by).toISOString();
+  while (n < c.at.length && (at += c.at[n]) * 1000 <= now) n++;
+  const cut = (list: number[]) => list.slice(0, n), tally = ({ names, rows }: { names: string[]; rows: number[][] }) => { let been = 0; return { names, rows: rows.filter(([s]) => (been += s) * 1000 <= now) }; };
   const ways = c.ways.map(([number, type, ...rest]: number[]) => { // each step has six numbers, the first says after how many moments
     const steps: number[] = [];
     for (let i = 0, from = 0; i < rest.length && (from += rest[i]) < n; i += 6) steps.push(...rest.slice(i, i + 6));
     return [number, type, ...steps];
   }).filter((w: number[]) => w.length > 2);
   return {
-    ...answer, repo: REPO, server: 'Gitea', days: [], cards: ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })),
-    when: { ...first, at: later(first.at), likely: later(first.likely), safe: later(first.safe) },
-    course: { ...c, from: c.from + Math.floor(by / 1000), at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late: (c.late ?? []).filter((_: number, i: number, all: number[]) => all[i - (i % 2)] < n), lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways },
+    now, answer: {
+      ...answer, repo: REPO, server: 'Gitea', alone: [], models: { 'claude-opus-5-5': 'Opus 5.5', 'glm-5.2': 'GLM 5.2', 'kimi-k2.5': 'Kimi K2.5' }, cards: ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })),
+      checks: tally(answer.checks), cost: tally(answer.cost), took: tally(answer.took), days: answer.days.filter((d: { day: string }) => dayAt(d.day) <= now),
+      course: { ...c, at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late: (c.late ?? []).filter((_: number, i: number, all: number[]) => all[i - (i % 2)] < n), lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways },
+    },
+  };
+}
+const dayAt = (day: string) => Date.parse(`${day}T00:00:00+04:00`);
+
+/** An hour of a day from today, where the browser of the tests is (playwright.config.ts). */
+export const time = (days: number, hour: number) => new Date((Math.floor((Date.now() + 4 * HOUR) / (24 * HOUR)) + days) * 24 * HOUR + (hour - 4) * HOUR);
+/** When it is done, as the daemon says it (internal/ledger/when.go). */
+export const endOf = (likely = time(1, 5), safe = time(3, 22)) => ({ at: time(0, 0).toISOString(), likely: likely.toISOString(), safe: safe.toISOString(), held: 17, of: 20 });
+/** The project at the moment at which the daemon said for the first time when it is done. That moment is now. */
+export function openOf(name: 'shop' | 'year') {
+  const { dated: [first] } = COURSES[name], until = +new Date(first.at), by = Date.now() - until, { answer } = countedOf(name, until), later = (t: string) => new Date(+new Date(t) + by).toISOString();
+  const tally = ({ names, rows }: { names: string[]; rows: number[][] }) => ({ names, rows: rows.map((r, i) => (i ? r : [r[0] + Math.floor(by / 1000), ...r.slice(1)])) });
+  return {
+    ...answer, when: { ...first, at: later(first.at), likely: later(first.likely), safe: later(first.safe) }, checks: tally(answer.checks), cost: tally(answer.cost), took: tally(answer.took),
+    days: answer.days.map((d: { day: string }) => ({ ...d, day: new Date(dayAt(d.day) + by + 4 * HOUR).toISOString().slice(0, 10) })), course: { ...answer.course, from: answer.course.from + Math.floor(by / 1000) },
   };
 }
 
@@ -100,6 +114,25 @@ export const sheetOf = () => ({
 });
 /** The library of a project, as GET .../memory and what lies below it answers. internal/memory has written it itself, for the page's tests too. */
 export type Memory = { library: any; search: Record<string, any>; open: Record<string, any>; related: Record<string, any>; places: Record<string, string> };
+/** State lies below the Home of a project: from any of the five places to it, and back to the bar. */
+export async function toState(page: Page, name = 'bookshop') {
+  await page.getByRole('tab', { name: 'Home' }).click();
+  const row = page.getByTestId('project-row').filter({ hasText: name });
+  await expect(row.or(page.getByRole('button', { name: 'How far it is' }))).toBeVisible();
+  if (await row.isVisible()) await row.click();
+  await page.getByRole('button', { name: 'How far it is' }).click();
+  await expect(page.getByRole('heading', { name: 'State', exact: true })).toBeVisible();
+}
+export const toBar = async (page: Page) => { await page.getByRole('button', { name: 'Back', exact: true }).click(); await expect(page.getByRole('heading', { name: 'State', exact: true })).toHaveCount(0); };
+/** What a person has said and kept (docs/adr/0042), and the chat with the messages in which they said it. */
+export function ownOf() {
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  return [
+    { id: 'own-a', kind: 'said', text: 'Write prices without cents.', from: 'ada', chat: 'ada', message: 'm4', at: at(30) },
+    { id: 'own-b', kind: 'said', text: 'Ask me before you change the letters of the shop.', project: REPO, team: 'bookshop', from: 'kim', chat: 'kim', message: 'k1', at: at(50), changed: at(40) },
+    { id: 'own-c', kind: 'kept', text: 'The **drawing** of the order page.', project: REPO, team: 'bookshop', from: 'kim', at: at(90), files: [{ name: 'order.html', size: 4100 }] },
+  ] as any[];
+}
 export const memoryOf = () => JSON.parse(readFileSync(join(__dirname, '../../../web/tests/library.json'), 'utf8')) as Memory;
 /** Twenty minutes after Agenity has read that project. */
 export const THEN = new Date('2027-01-06T09:20:00Z');

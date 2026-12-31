@@ -94,6 +94,11 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 		r.mu.Unlock()
 		return false
 	}
+	if d.spec.seat != nil {
+		r.mu.Unlock()
+		d.spec.seat.says(saidThere{words: words})
+		return false
+	}
 	if d.spec.itself {
 		on := d.spec.ClaudeAccount
 		r.mu.Unlock()

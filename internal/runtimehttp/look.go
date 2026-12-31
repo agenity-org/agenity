@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,13 +12,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/own"
 )
 
 // What agents show the person (docs/adr/0031): they look at it, and keep it for the project, for
@@ -25,14 +28,14 @@ import (
 // which ticket. The agent hears nothing of it: that would be one more turn, and nothing follows from it.
 
 // keptIn is the folder of the repository.
-const keptIn = "docs/kept/"
+const keptIn = memory.KeptIn
 
 func (s *Server) lookRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/for-you/{id}/files/{n}", s.shownFile)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/keep", s.keepsIt)
 	mux.HandleFunc("GET /api/v1/kept", s.keptForMe)
 	mux.HandleFunc("GET /api/v1/kept/{id}/files/{n}", s.keptFile)
-	mux.HandleFunc("DELETE /api/v1/kept/{id}", s.dropsKept)
+	mux.HandleFunc("DELETE /api/v1/kept/{id}", s.mineForget)
 }
 
 func (s *Server) shownFile(w http.ResponseWriter, r *http.Request) {
@@ -48,12 +51,21 @@ func (s *Server) shownFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) keptFile(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil || !s.hasKept(r.Context(), r.PathValue("id")) {
+	if err != nil {
 		noFile(w)
 		return
 	}
-	f, name, err := s.rt.ForYou().MyFile(r.PathValue("id"), n)
-	givesFile(w, f, name, err)
+	if !s.hasMine(w) {
+		return
+	}
+	name, content, err := s.rt.Own().File(s.asks(r), r.PathValue("id"), n)
+	if errors.Is(err, own.ErrNotThere) {
+		noFile(w)
+		return
+	}
+	if !s.noMine(w, err) {
+		sendsFile(w, bytes.NewReader(content), name, int64(len(content)))
+	}
 }
 
 func noFile(w http.ResponseWriter) {
@@ -72,6 +84,14 @@ func givesFile(w http.ResponseWriter, f *os.File, name string, err error) {
 		return
 	}
 	defer f.Close()
+	size := int64(-1)
+	if is, err := f.Stat(); err == nil {
+		size = is.Size()
+	}
+	sendsFile(w, f, name, size)
+}
+
+func sendsFile(w http.ResponseWriter, f io.Reader, name string, size int64) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Type", "application/octet-stream")
@@ -81,8 +101,8 @@ func givesFile(w http.ResponseWriter, f *os.File, name string, err error) {
 	}
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if is, err := f.Stat(); err == nil {
-		h.Set("Content-Length", strconv.FormatInt(is.Size(), 10))
+	if size >= 0 {
+		h.Set("Content-Length", strconv.FormatInt(size, 10))
 	}
 	_, _ = io.Copy(w, f)
 }
@@ -117,21 +137,37 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	}
 	where, link := "", ""
 	var err error
+	if how != foryou.NotKept {
+		in, err := s.secretIn(is)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[for-you] whether a password is in something to look at could not be read: %v\n", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
+			return
+		}
+		if in != "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "This was not kept: something in " + in + " looks like a password, a key or the number of a card. Ask " + is.From + " to take it out and to show it again.", "secret": true})
+			return
+		}
+	}
 	switch how {
 	case foryou.Kept:
-		where, link, err = s.keepsForProject(r.Context(), is)
-	case foryou.KeptForMe:
-		is.Person = s.who(r.Context()) // who that was then can have another ID by now
-		if err = list.KeepForMe(is, time.Now()); err == nil && is.Person == "" {
-			where = "in the folder " + filepath.Join(list.MineAt(), is.ID) + ", on the computer where Agenity runs"
-		} else if err == nil { // that computer is not theirs
-			where = "under Kept for me, and nobody else sees it there"
+		if where, link, err = s.keepsForProject(r.Context(), is); err == nil && s.Memory != nil {
+			s.Memory.Soon()
 		}
+	case foryou.KeptForMe:
+		if !s.hasMine(w) {
+			return
+		}
+		err = s.keepsForMe(r, is)
 	}
 	if err != nil {
 		var refused board.Refusal
 		if errors.As(err, &refused) {
 			writeJSON(w, refused.Status, map[string]any{"error": refused.Words})
+			return
+		}
+		if closed := new(own.Closed); errors.As(err, &closed) {
+			s.noMine(w, err)
 			return
 		}
 		fmt.Fprintf(os.Stderr, "[for-you] something to look at could not be kept: %v\n", err)
@@ -164,10 +200,11 @@ func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, li
 		return "", "", err
 	}
 	put := func(path string, content []byte) error {
-		message := "docs: keep " + strings.TrimPrefix(path, keptIn) + "\n\nThe person has kept this for the project.\n\nMade-by: " + is.From
+		message := "docs: keep " + strings.TrimPrefix(path, keptIn) + "\n\n" + is.From + " has shown this, and the person has kept it for the project: “" + short(strings.Join(strings.Fields(is.Text), " "), 500) + "”\n\nMade-by: " + is.From
 		if is.Ticket > 0 {
 			message += fmt.Sprintf("\nTicket: #%d", is.Ticket)
 		}
+		message += "\n" + memory.ShownIn + is.ID
 		at, to, err := b.Keep(ctx, path, content, message+"\n")
 		if err == nil && where == "" {
 			where, link = at, to
@@ -204,43 +241,34 @@ func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, li
 	return where, link, nil
 }
 
-// kept is what whoever asks has kept for themselves. Nobody reads that of somebody else, and no agent does.
-func (s *Server) kept(ctx context.Context) []foryou.Mine {
-	return slices.DeleteFunc(s.rt.ForYou().Mine(), func(m foryou.Mine) bool { return !s.isMine(ctx, m.Person, m.Kept) })
+// secretIn is where in it a password or a key stands, "" when there is none. What is kept is read again by agents, and a
+// repository forgets nothing.
+func (s *Server) secretIn(is foryou.Item) (string, error) {
+	if credential.Written(is.Text) {
+		return "the message", nil
+	}
+	for n, name := range foryou.Names(is.Files) {
+		f, err := s.rt.ForYou().Shown(is, n)
+		if err != nil {
+			return "", err
+		}
+		content, err := io.ReadAll(f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
+		if memory.HasSecret(name, content) {
+			return name, nil
+		}
+	}
+	return "", nil
 }
 
-func (s *Server) hasKept(ctx context.Context, id string) bool {
-	return slices.ContainsFunc(s.kept(ctx), func(m foryou.Mine) bool { return m.ID == id })
-}
-
-// keptForMe lists what the person has kept for themselves, and the first one reads where it lies.
+// keptForMe lists what the person has kept for themselves.
 func (s *Server) keptForMe(w http.ResponseWriter, r *http.Request) {
-	if s.rt == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Nothing is kept here."})
+	if !s.hasMine(w) {
 		return
 	}
-	folder := ""
-	if s.who(r.Context()) == "" {
-		folder = s.rt.ForYou().MineAt()
+	if kept, err := s.keptOnes(s.asks(r)); !s.noMine(w, err) {
+		writeJSON(w, http.StatusOK, map[string]any{"kept": kept})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"kept": s.kept(r.Context()), "folder": folder})
-}
-
-func (s *Server) dropsKept(w http.ResponseWriter, r *http.Request) {
-	if !s.keepsChats(w) {
-		return
-	}
-	if !s.hasKept(r.Context(), r.PathValue("id")) { // it is gone already, or it is somebody else's
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-	if err := s.rt.ForYou().DropMine(r.PathValue("id")); err != nil {
-		fmt.Fprintf(os.Stderr, "[for-you] what was kept could not be taken away: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be taken away. The log says why."})
-		return
-	}
-	if s.transcripts != nil {
-		s.transcripts.notify(allTeams)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

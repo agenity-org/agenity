@@ -13,12 +13,11 @@
 
 <script>
   import Icon from '../components/Icon.svelte';
-  import PhoneTabs from '../components/ws/PhoneTabs.svelte';
   import WsPane from '../components/ws/WsPane.svelte';
   import * as T from '../components/ws/layoutWs.js';
   import { agentIdentity } from '../lib/agentIdentity.js';
+  import { calledOf } from '../lib/chats.svelte.js';
   import { go, here, to } from '../lib/here.svelte.js';
-  import { ITSELF, seenItself } from '../lib/itself.svelte.js';
   import { live } from '../lib/live.svelte.js';
   import { size } from '../lib/size.svelte.js';
   import Button from '../parts/Button.svelte';
@@ -36,6 +35,9 @@
   const { selectAgent } = d;
   untrack(() => d.looked(lastAgent()));
   $effect(() => sees(d.selected));
+  // How many panes are in sight goes by the room. The keyboard of a tablet takes some of it for a moment, and changes nothing about them.
+  let wide = $state(0), high = $state(0);
+  $effect(() => { const room = { w: wide, h: high }; untrack(() => { if (wide && high && !(size.keyboard && d.shown)) d.room = room; }); });
 
   // The address says which one is open. Without a name, or with the name of one that is gone, it is the one of last time.
   const named = (of) => of.name.toLowerCase().replace(/\s+/g, '-');
@@ -72,11 +74,11 @@
     d.setFocusedLeaf(leafId);
     const alone = !T.parentOf(d.layout(), leafId);
     showMenu(f.pane, x, y, [
-      { label: 'Split right', onpick: () => d.onSplit(leafId, 'h') },
-      { label: 'Split down', onpick: () => d.onSplit(leafId, 'v') },
-      { label: alone ? 'Collapse (needs a split)' : 'Collapse / expand', disabled: alone, onpick: () => d.onCollapseLeaf(leafId) },
-      { label: d.maximizedLeaf === leafId ? 'Restore pane' : 'Maximize pane', onpick: () => d.onMaximizeLeaf(leafId) },
-      { label: 'Close pane', danger: true, disabled: T.countLeaves(d.layout()) <= 1, onpick: () => d.onCloseLeaf(leafId) },
+      { label: f.splitRight, onpick: () => d.onSplit(leafId, 'h') },
+      { label: f.splitDown, onpick: () => d.onSplit(leafId, 'v') },
+      { label: f.collapse(alone), disabled: alone, onpick: () => d.onCollapseLeaf(leafId) },
+      { label: f.maximize(d.maximizedLeaf === leafId), onpick: () => d.onMaximizeLeaf(leafId) },
+      { label: f.closePane, danger: true, disabled: T.countLeaves(d.layout()) <= 1, onpick: () => d.onCloseLeaf(leafId) },
     ]);
   }
   const closes = () => { d.cancelRename(); d.cancelSaveView(); sheet = ''; };
@@ -109,34 +111,32 @@
   {/snippet}
 </Head>
 
-<div class="canvas">
+<div class="canvas" bind:clientWidth={wide} bind:clientHeight={high}>
   {#if nobody}
     <Later is="begin" sessions={live.sessions} {onstarted} bind:asks />
   {:else if now}
-    {#if d.phoneLeaf}
-      <PhoneTabs layout={now.layout} activeLeafId={d.phoneLeaf.id} roster={seenItself() ? [ITSELF, ...d.roster] : d.roster} onpane={d.phonePane} onagent={selectAgent} />
-    {:else if d.selector}
+    {#if d.selector}
       <!-- More agents than panes: a click shows one that has none. -->
-      <div class="selector" role="toolbar" aria-label="Choose which agents fill the terminal panes" data-testid="ws-agent-selector">
+      <div class="selector" role="toolbar" aria-label={f.whichPanes} data-testid="ws-agent-selector">
         <span>{f.panesOf(d.visible.length, d.roster.length)}</span>
         <div class="chips">
           {#each d.roster as name (name)}
             {@const on = d.visible.includes(name)}
-            <button aria-pressed={on} data-testid="ws-agent-chip" data-agent={name} data-on={on} onclick={() => selectAgent(name)}><i style:background={agentIdentity(name).color}></i>{name}</button>
+            <button aria-pressed={on} data-testid="ws-agent-chip" data-agent={name} data-on={on} onclick={() => selectAgent(name)}><i style:background={agentIdentity(name).color}></i>{calledOf(name, true)}</button>
           {/each}
         </div>
       </div>
     {/if}
-    {#key now.id + '/' + live.rebuilds + '/' + (d.phoneLeaf?.id || '')}
+    {#key now.id + '/' + live.rebuilds}
       <div class="stage-grid">
-        <WsPane
-          node={d.phoneLeaf || (d.maximizedLeaf && T.findLeaf(now.layout, d.maximizedLeaf)) || now.layout}
+        {#if d.shown}<WsPane
+          node={d.shown} tabs={d.tabs}
           sessions={live.shown} teams={live.teams} events={live.events} focusedSession={d.focusedSession} selectedAgent={d.selected} refused={live.refused}
           focusedLeafId={d.focusedLeaf}
           onfocusleaf={d.onFocusLeaf} onsetratio={d.onSetRatio} onsetfixed={d.onSetFixed} onsetagent={d.onSetAgent} onsetwidget={d.onSetWidget}
           onleafctxmenu={paneMenu} onpickagent={selectAgent} onopenagentnew={d.openAgentInNewPane} onagentctxmenu={agentMenu} onteamctxmenu={teamMenu}
           canClose={T.countLeaves(now.layout) > 1}
-        />
+        />{/if}
       </div>
     {/key}
   {/if}

@@ -61,8 +61,19 @@ stands on the day on which it happened, because nothing had been drawn before.
 a project gets the date of its switch. A ticket that is closed after that date is only `built` until its proof is there; one that was closed before stays proven, "from
 before". No event is changed for that, so no day of the past changes.
 
+**8. What Agenity itself puts into a project counts apart** (since the end of December 2026). A new project begins with a ticket that nobody has asked for
+([0030](0030-each-push-is-checked-in-a-round.md), point 2). With its two points a person whose first wish was done read "2 of 4 points proven", and thought
+that half of their wish was missing. Now the log has `ticket.own` for it. Such a ticket has its place on the board and its sheet, and it is in none of the
+numbers of the project: not in the scope, what is left, what is proven, the tickets, the hours of the work, the tokens of a point or the date of the end.
+`own` and `own_left` say it beside them, and the page says so in a sentence of its own as long as it is not proven. So "All 3 points proven" is what the
+person asked for, and nothing that has to be done is hidden. Its tokens count as those of no point. A project of a version before learns of it when Agenity
+starts: the days that were drawn stay, and on that day two points leave, with the cause `apart`.
+
 ## What we did not take
 
+- **To write "Agenity's own" on the ticket and count it like the others.** Then the first number that a person reads is still not the answer to "how far is what
+  I wanted?", and they have to subtract.
+- **To begin a project without that ticket.** Then it is not on the board that an agent works on it, and nobody sees why the first hour goes there.
 - **To count from the tickets and store a picture of each day.** A picture says that the line moved, not why, and one missed day is lost.
 - **To put late news on the day on which they happened.** Then a chart that a person has shown to somebody is another one tomorrow.
 - **To ask the agents what they did.** They forget it, each in its own way (0026), and a small model more often.

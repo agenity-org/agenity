@@ -318,7 +318,7 @@ test.describe('what each of them sees', () => {
 
     await card(2).click();
     const it = page.getByRole('dialog', { name: 'Lamps' });
-    await expect(it).toContainText('Grace is asked to look whether it works, by lead.');
+    await expect(it).toContainText('Grace is asked to look whether it works, by Tech Lead.');
     await expect(it).toContainText(words); // it stands in the ticket, where everybody reads it
     await expect(it).not.toContainText('Waits for you');
     await expect(it.getByRole('button', { name: 'It works', exact: true })).toBeVisible(); // whoever has seen it may say so
@@ -354,7 +354,7 @@ test.describe('what each of them sees', () => {
     expect(await paleTexts(page, '[data-testid="browser-line"]')).toEqual([]);
     await openSettings(page, 'People');
     const here = list(page, 'Where you are signed in');
-    await expect(here).toHaveText([/^Chrome on Windows.*with a link that Ada has made\s+Sign out there$/, /^Firefox on Linux\s*This is the one that you use now · Came in on [^·]*$/]);
+    await expect(here).toHaveText([/^\s*Chrome on Windows.*with a link that Ada has made\s+Sign out there\s*$/, /^\s*Firefox on Linux\s*This is the one that you use now · Came in on [^·]*$/]);
     await here.first().getByRole('button', { name: 'Sign out in Chrome on Windows' }).click();
     await expect(here).toHaveCount(1);
     await expect(line).toHaveCount(0);
@@ -369,10 +369,10 @@ test.describe('what each of them sees', () => {
   });
 
   test('Agenity says to somebody without a subscription what they need', async ({ page }) => {
-    api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one in the settings, under Accounts, and I answer what you have written.' };
+    api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one under More, Accounts, and I answer what you have written.' };
     await page.goto(api.url + '/app/#/talk');
     await page.getByRole('button', { name: /Agenity.*cannot answer now/ }).click();
-    await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one in the settings, under Accounts');
+    await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one under More, Accounts');
   });
 
   const NOBODY = 'This Agenity was used before, and nobody has said yet whose it is. So it lets nobody in. Whoever runs it has to set AGENITY_FIRST_PERSON to the address of that person, or to the name that the sign-in service of your company has for them, and start it again.';

@@ -5,6 +5,7 @@
     team   "" for agents without a project
 -->
 <script>
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { seen } from '../../lib/moment.svelte.js';
@@ -37,13 +38,13 @@
     {#each columns as c (c.name)}
       <section class="col" aria-label={c.name}>
         <h3>{c.name}</h3>
-        <p class="many">{w.sum(c.cards.reduce((sum, t) => sum + (t.guessed ? 0 : t.points), 0), c.cards.filter((t) => t.guessed).length)}</p>
+        <p class="many">{w.sum(c.cards.reduce((sum, t) => sum + (t.guessed || t.own ? 0 : t.points), 0), c.cards.filter((t) => t.guessed && !t.own).length)}</p>
         <div class="cards">
           {#each shown(c.cards) as t (t.number)}
             <article class="card" class:meant={t.number === meant} data-ticket={t.number}>
               <h4>{t.title || `Ticket ${t.number}`}</h4>
               <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'review'}<span class="strong">{w.handedIn}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
-              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? (t.model ? `${t.name}, ${t.model}` : t.name) : '', seen() - sinceWhen(course, t, place))}</p>{/if}
+              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? [calledOf(t.name), t.model].filter(Boolean).join(', ') : '', seen() - sinceWhen(course, t, place))}</p>{/if}
             </article>
           {:else}<p class="none">{w.nothingHere}</p>{/each}
           {#if c.cards.length > MOST}<p class="none">{w.others(c.cards.length - shown(c.cards).length)}</p>{/if}
@@ -67,6 +68,6 @@
   .none { margin-top: 12px; }
   .alone { padding: 18px; }
   .hides { display: none; }
-  @container past (max-width: 1019px) { .board { grid-auto-columns: minmax(110px, 1fr); gap: 4px; padding-inline: 16px; } .col { padding: 10px 6px; } .card { padding: 9px 8px; } h4 { font-size: .9375rem; hyphens: auto; -webkit-line-clamp: 5; line-clamp: 5; } }
+  @container past (max-width: 1019px) { .board { grid-auto-columns: minmax(110px, 1fr); gap: 4px; padding-inline: 16px; } .col { padding: 10px 6px; } .card { padding: 9px 8px; } h4 { font-size: .9375rem; hyphens: auto; hyphenate-limit-chars: 11 4 4; -webkit-hyphenate-limit-before: 5; -webkit-hyphenate-limit-after: 5; -webkit-line-clamp: 5; line-clamp: 5; } }
   @container past (max-width: 639px) { .board { grid-auto-columns: 78vw; gap: 10px; padding-inline: 18px; scroll-snap-type: x proximity; } .col { padding: 12px; scroll-snap-align: center; } }
 </style>

@@ -82,6 +82,7 @@ var whoMay = map[string]access{
 	"/api/v1/teams/":                            aPerson,
 	"/api/v1/teams/saved":                       aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}": aPerson,
+	"POST /api/v1/teams/{name}/flow":            aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": aPerson,
 	"/api/v1/transcript":                 aPerson,
 	"GET /api/v1/chats":                  aPerson,
@@ -112,6 +113,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/git-accounts/sign-in":  aPerson,
 	"/api/v1/kanban":                     aPerson,
 	"/api/v1/kanban/move":                aPerson,
+	"POST /api/v1/kanban/size":           aPerson,
 	"GET /api/v1/register":               aPerson,
 	"GET /api/v1/speech":                 aPerson,
 	"POST /api/v1/speech/listen":         aPerson,
@@ -161,6 +163,7 @@ var whoMay = map[string]access{
 	// What they give and take is that of whoever asks, see for_you.go.
 	"GET /api/v1/home":                    aPerson,
 	"POST /api/v1/home/visit":             aPerson,
+	"GET /api/v1/crew":                    aPerson,
 	"GET /api/v1/for-you":                 aPerson,
 	"POST /api/v1/for-you/{id}/answer":    aPerson,
 	"POST /api/v1/for-you/{id}/take-back": aPerson,
@@ -169,6 +172,17 @@ var whoMay = map[string]access{
 	"GET /api/v1/kept":                    aPerson,
 	"GET /api/v1/kept/{id}/files/{n}":     aPerson,
 	"DELETE /api/v1/kept/{id}":            aPerson,
+
+	// The same, see mine.go: nobody reads, counts or changes what somebody else has said for themselves.
+	"GET /api/v1/mine":                aPerson,
+	"GET /api/v1/mine/search":         aPerson,
+	"GET /api/v1/mine/open":           aPerson,
+	"GET /api/v1/mine/along":          aPerson,
+	"POST /api/v1/mine":               aPerson,
+	"PUT /api/v1/mine/off-the-record": aPerson,
+	"PATCH /api/v1/mine/{id}":         aPerson,
+	"DELETE /api/v1/mine/{id}":        aPerson,
+	"DELETE /api/v1/mine":             aPerson,
 
 	"GET /api/v1/projects":                       aPerson,
 	"POST /api/v1/projects":                      aPerson,

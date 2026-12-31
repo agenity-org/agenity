@@ -96,6 +96,7 @@ type sent struct {
 type delivery struct {
 	to              string // "" when there was none
 	reached, failed bool
+	place           string // see a2a.Message.Place
 }
 
 // direct is a message that stands only in its task.
@@ -158,7 +159,7 @@ func (s *Server) readSent(ctx context.Context) sent {
 			Status struct{ State a2a.TaskState }
 		}
 		_ = json.Unmarshal(t.OutputBlob, &was)
-		d := delivery{to: msg.ContextID, failed: t.State == string(a2a.TaskStateFailed)}
+		d := delivery{to: msg.ContextID, failed: t.State == string(a2a.TaskStateFailed), place: msg.Place}
 		// That it never got there is written with the task itself, and not later.
 		d.reached = was.Status.State != a2a.TaskStateFailed && was.Status.State != a2a.TaskStateRejected
 		if msg.Talk != "" {
@@ -253,7 +254,7 @@ func (s *Server) became(ctx context.Context, msg a2a.Message, state a2a.TaskStat
 		return
 	}
 	id := uuid.Must(uuid.NewV7()).String()
-	in, _ := json.Marshal(a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Private: msg.Private})
+	in, _ := json.Marshal(a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Private: msg.Private, Place: msg.Place})
 	out, _ := json.Marshal(a2a.Task{ID: id, ContextID: msg.ContextID, Kind: "task", Status: a2a.TaskStatus{State: state}})
 	if err := s.TaskStore.Save(ctx, &persistence.Task{ID: id, RunnerSID: "daemon", State: string(state), Method: "message/send", InputBlob: in, OutputBlob: out}); err != nil {
 		fmt.Fprintf(os.Stderr, "[talk] what became of a message to %q could not be stored: %v\n", msg.ContextID, err)

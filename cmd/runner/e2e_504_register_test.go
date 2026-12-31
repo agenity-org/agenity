@@ -44,7 +44,7 @@ func TestE2E_504_RunnerBinaryRegistersWithDaemon(t *testing.T) {
 		t.Fatalf("go build chepherd-runner: %v\n%s", err, out)
 	}
 
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	stateDir := t.TempDir()
 
 	cmd := exec.Command(binPath,

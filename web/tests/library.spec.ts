@@ -1,11 +1,16 @@
 // The page Library (docs/adr/0036): one asks, and gets the places that speak of it; how things belong together; and
 // from where all this comes. The stand-in answers with library.json, which the program itself writes about a made-up
 // bakery (internal/memory/page_test.go), so an answer that changes there is seen here.
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { around, boxes, called, lines, pieces, rows, said, server, when } from '../src/lib/library.js';
 import { paleTexts } from './contrast';
 import { bar, place } from './page';
+import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 
 const BAKERY = JSON.parse(readFileSync(new URL('./library.json', import.meta.url), 'utf8'));
@@ -67,6 +72,25 @@ test('an answer is the places that say it, each with its source, and a tap opens
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toBeHidden();
   await expect(answer(page)).toBeVisible(); // the answer is still there
+});
+
+test('a ticket opens here, and nothing leads to a Git server that only Agenity reaches', async ({ page }) => {
+  const built = 'http://127.0.0.1:3000', first = BAKERY.search[ASK.allergens].results[0];
+  api.git = built;
+  api.library.shop = JSON.parse(JSON.stringify(BAKERY).replaceAll('https://github.com/example', `${built}/agenity`));
+  api.sessions[0].repo_url = api.library.shop.library.repo;
+  await open(page);
+  expect(api.library.shop.open[first.id].url, 'the Library says where it lies').toContain(built);
+  await find(page, ASK.allergens);
+  await answer(page).getByRole('list', { name: 'Answer' }).locator('> li').first().locator('.text').first().click();
+  await expect(sheet(page).getByRole('button', { name: 'How it belongs together' })).toBeVisible();
+  expect(await sheet(page).innerText()).not.toMatch(/127\.0\.0\.1|localhost/);
+  expect(await sheet(page).getByRole('link').evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href))).not.toContainEqual(expect.stringContaining(built));
+  await page.evaluate(() => { location.hash = '#/document/' + encodeURIComponent('ticket:12'); });
+  await sheet(page).getByRole('link', { name: 'Open the ticket' }).click();
+  await expect(page).toHaveURL(/#\/ticket\/12$/);
+  await expect(page.getByTestId('ticket')).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
 });
 
 test('what is not in the project gets no answer, and what comes near only when one wants it', async ({ page }) => {
@@ -133,6 +157,94 @@ test('from a source to what belongs to it', async ({ page }) => {
   await expect(map(page).locator('[data-middle]')).toBeInViewport();
 });
 
+// What an agent has shown and the person has kept for the project (docs/adr/0031): the daemon adds the chat to it.
+const SHOWN = '0190a5c2-7d11-7cc0-8000-aabbccddeeff';
+function keptOne(there = true) {
+  const from = +new Date('2027-01-05T08:00:00Z');
+  for (let i = 0; i < 40; i++) {
+    const at = new Date(from + i * 600_000).toISOString();
+    if (i === 6) api.messages.push({ id: there ? SHOWN : 'another', author: 'lead', body: 'The order page for a **narrow** telephone. Look at the part with the times.', created_at: at, kind: 'alert:look' });
+    else api.messages.push(i % 2 ? { id: `m-${i}`, author: 'lead', body: `Step ${i} is over, and the next one runs.`, created_at: at } : { id: `m-${i}`, author: 'operator', body: `And number ${i}?`, created_at: at, delivered: ['lead'] });
+  }
+  for (const [id, o] of Object.entries<any>(api.library.shop.open)) if (id.startsWith('file:docs/kept/')) o.chat = 'lead';
+}
+const inChat = (page: Page) => page.getByTestId('conversation').locator(`[id="m-${SHOWN}"]`);
+
+test('what was kept for the project is found, and leads back to the message in which it was shown', async ({ page }) => {
+  keptOne();
+  await open(page);
+  await find(page, ASK.kept);
+  await expect(answer(page).locator('.name').first()).toContainText('The order page');
+  await answer(page).locator('.text').first().click();
+  await expect(sheet(page).locator('.place')).toBeInViewport();
+  await expect(sheet(page).locator('.place')).toContainText('The last basket leaves at noon.');
+  await expect(sheet(page)).toContainText('This is the part around the place.');
+  await expect(sheet(page)).not.toContainText('Ask at the counter.');
+  await sheet(page).getByRole('button', { name: 'Show all of it' }).click();
+  await expect(sheet(page)).toContainText('Ask at the counter.');
+  await expect(sheet(page)).not.toContainText('sends all orders to somebody else');
+  await expect(sheet(page)).toContainText('lead has shown this, and the person has kept it for the project');
+  await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+  await expect(sheet(page)).toBeHidden();
+  await expect(library(page)).toBeVisible(); // the conversation stands beside it
+  await expect(inChat(page)).toBeInViewport();
+  await expect(inChat(page)).toHaveClass(/sought/);
+  await expect(inChat(page)).toBeFocused();
+  // News does not take it out of sight.
+  api.messages.push({ id: 'new', author: 'lead', body: 'Something new.', created_at: NOW });
+  api.news();
+  await expect(page.getByRole('button', { name: 'New message' })).toBeVisible();
+  await expect(inChat(page)).toBeInViewport();
+});
+
+test('where the conversation has no room beside the page, the way back from the message leads to the answer', async ({ page }) => {
+  keptOne();
+  await open(page, WIDTHS[0]);
+  await find(page, ASK.kept);
+  const asked = page.url();
+  await answer(page).locator('.text').first().click();
+  await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+  await expect(page).toHaveURL(/#\/talk\/lead$/);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(library(page)).toHaveCount(0);
+  await expect(inChat(page)).toBeInViewport();
+  await expect(inChat(page)).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(asked);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(answer(page).locator('.name').first()).toContainText('The order page');
+  // Whoever goes to that conversation later is not led to the message again.
+  await place(page, 'Talk').click();
+  await expect(page.locator('.sought')).toHaveCount(0);
+});
+
+test('a message that is not there any more says so', async ({ page }) => {
+  keptOne(false);
+  await open(page);
+  await find(page, ASK.kept);
+  await answer(page).locator('.text').first().click();
+  await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+  await expect(sheet(page)).toBeHidden();
+  const talk = page.getByTestId('conversation'), says = talk.getByText('This message does not stand here any more.');
+  await expect(says).toBeVisible();
+  // It stays when something new comes, and goes with the next step of the person.
+  api.messages.push({ id: 'new', author: 'lead', body: 'Something new.', created_at: NOW });
+  api.news();
+  await expect(talk).toContainText('Something new.');
+  await expect(says).toBeVisible();
+  await talk.getByRole('textbox').fill('Then show it again.');
+  await talk.getByRole('textbox').press('Enter');
+  await expect(says).toHaveCount(0);
+});
+
+test('what somebody kept whose message this browser may not see has its sentence, and no button', async ({ page }) => {
+  await open(page);
+  await find(page, ASK.kept);
+  await answer(page).locator('.text').first().click();
+  await expect(sheet(page)).toContainText('lead has shown this');
+  await expect(sheet(page).getByRole('button', { name: 'Go to the message' })).toHaveCount(0);
+});
+
 test('the lines of the map go through no other box', () => {
   const middle = { x: 200, y: 200, w: 200, h: 60 }, wide = [{ x: 60, y: 50, w: 200, h: 100 }, { x: 340, y: 50, w: 200, h: 100 }, { x: 200, y: 320, w: 200, h: 100 }];
   expect(lines(middle, wide, false)).toEqual(['M160 150C160 175 300 175 300 200', 'M440 150C440 175 300 175 300 200', 'M300 320C300 290 300 290 300 260']);
@@ -155,9 +267,9 @@ test('from where it comes, and what could not be read', async ({ page }) => {
   api.library.shop.library.sources.find((s: any) => s.source === 'tickets').said = 'The Git server does not answer.';
   api.library.shop.search[ASK.times].not_asked = [{ source: 'tickets', why: 'The Git server does not answer.' }];
   await page.reload();
-  await expect(library(page).locator('section').last()).toContainText('The last try failed. The Git server does not answer.');
+  await expect(library(page).locator('section').last()).toContainText('The Git server does not answer.');
   await find(page, ASK.times);
-  await expect(answer(page)).toContainText('Not looked in: the tickets. The Git server does not answer.');
+  await expect(answer(page)).toContainText('Not everything was looked through: the tickets. The Git server does not answer.');
 });
 
 test('no repository, a first reading, a server that fails and one that is slow each say so', async ({ page }) => {
@@ -184,6 +296,282 @@ test('no repository, a first reading, a server that fails and one that is slow e
   delete api.library.shop.error;
   await answer(page).getByRole('button', { name: 'Try again' }).click();
   await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+});
+
+/** The library as it is before its Git server has been read. */
+const before = (library: any, not_asked: any[]) => ({ ...structuredClone(BAKERY), library: { repo: BAKERY.library.repo, sources: [], newest: [], ...library }, search: { [ASK.times]: { results: [], unknown: ['18', '00'], not_asked } } });
+
+test('while the Git server starts, or the first reading runs, nobody reads that there is nothing, and the answer comes by itself', async ({ page }) => {
+  const why = 'The Git server of this project is starting. What it has is read in a moment.';
+  api.library.shop = before({ starts: true }, [{ source: 'repository', why }, { source: 'tickets', why }]);
+  await open(page);
+  await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible();
+  await find(page, ASK.times);
+  await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+  await expect(library(page)).not.toContainText(/nothing|nowhere|Not everything|Try again/);
+  api.library.shop = before({ sources: [{ source: 'tickets', count: { ticket: 3 }, read: NOW }] }, [{ source: 'repository', why: 'It has not been read yet.' }]);
+  await expect(answer(page)).toContainText('Agenity still reads the project.', { timeout: 6000 });
+  await expect(library(page)).not.toContainText(/nothing about|nowhere|Not everything|Try again/);
+  // The answer stands in the repository. It does not wait for the tickets.
+  api.library.shop = structuredClone(BAKERY);
+  api.library.shop.library.sources = api.library.shop.library.sources.filter((s: any) => s.source === 'repository');
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible({ timeout: 6000 });
+  await expect(answer(page).locator('.name b').first()).toContainText('0002');
+  const searches = () => api.calls.filter((c) => c.includes('/memory/search')).length, had = searches();
+  api.library.shop = structuredClone(BAKERY);
+  await expect.poll(searches, { timeout: 6000 }).toBe(had + 1); // now with the tickets
+  await page.waitForTimeout(2500);
+  expect(searches(), 'nobody asks without a reason').toBe(had + 1);
+
+  // What was read before the start is there all the while.
+  api.library.shop.library.starts = true;
+  await page.reload();
+  await expect(library(page)).toContainText('Here stands what was read before.');
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+});
+
+/** The daemon has read the project again, and somebody comes back to the page. */
+async function readAgain(page: Page, minutes: number, change = () => {}) {
+  const read = new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+  change();
+  for (const s of api.library.shop.library.sources) s.read = read;
+  for (const a of Object.values(api.library.shop.search) as any[]) a.read = read;
+  await page.clock.setFixedTime(read);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
+test('an answer belongs to what was read: when a source is read again, the open question is asked again, and nothing jumps', async ({ page }) => {
+  const whole = structuredClone(BAKERY.search[ASK.allergens]);
+  api.library.shop.search[ASK.allergens] = { results: [], unknown: ['allergens'], read: NOW };
+  await open(page, WIDTHS[0]);
+  await find(page, ASK.allergens);
+  await expect(answer(page).getByRole('heading', { name: 'I find nothing about this' })).toBeVisible();
+  await expect(answer(page)).toContainText('From what was read this minute.');
+  const news = answer(page).getByRole('status');
+  await expect(news).toHaveText('');
+
+  // An agent writes it down, and the page has it without a hand.
+  await readAgain(page, 5, () => { api.library.shop.search[ASK.allergens] = structuredClone(whole); });
+  const hits = answer(page).getByRole('list', { name: 'Answer' }).locator('> li');
+  await expect(hits.first()).toBeVisible();
+  await expect(news).toHaveText('This answer is new.');
+  expect(await hits.count()).toBeGreaterThan(1);
+
+  // Nothing about it has changed: the same answer stands there, and the question asked anew has no news.
+  await find(page, ASK.times);
+  await expect(hits.first()).toBeVisible();
+  await find(page, ASK.allergens);
+  await expect(news).toHaveText('');
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' }); // not every browser holds the place by itself
+  const last = hits.last(), button = last.getByRole('button').first();
+  await button.focus();
+  await last.evaluate((e) => { e.scrollIntoView({ block: 'start' }); (window as any).stays = e; });
+  const at = (await last.boundingBox())!.y, searches = () => api.calls.filter((c) => c.includes('/memory/search')).length;
+  const had = searches();
+  await readAgain(page, 10);
+  await expect.poll(searches).toBe(had + 1);
+  await expect(news).toHaveText('');
+  expect(await last.evaluate((e) => e === (window as any).stays)).toBe(true);
+
+  // Something new stands before it: what one reads stays where it is, and so does the keyboard.
+  const more = { ...structuredClone(whole.results[0]), id: 'file:docs/adr/0009-hours.md@0123456789ab#L1-L3', title: '0009: Half hours in the summer too' };
+  await readAgain(page, 15, () => { api.library.shop.search[ASK.allergens].results.unshift(more); });
+  await expect(hits.first()).toContainText('0009');
+  await expect(news).toHaveText('This answer is new.');
+  expect(Math.abs((await last.boundingBox())!.y - at), 'it has moved under the eyes').toBeLessThan(2);
+  await expect(button).toBeFocused();
+
+  // What the keyboard is on goes away. And a server that fails takes no answer away.
+  await readAgain(page, 20, () => { api.library.shop.search[ASK.allergens].results = [more]; });
+  await expect(hits).toHaveCount(1);
+  await expect(library(page)).toBeFocused();
+  let failed = 0;
+  await page.route(/\/memory\/search/, (r) => { failed++; return r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The library cannot be read now. The log says why."}' }); });
+  await readAgain(page, 25);
+  await expect.poll(() => failed).toBe(1);
+  await page.waitForTimeout(200);
+  await expect(hits).toHaveCount(1);
+  await expect(answer(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('what could not be read is said, and one press asks again', async ({ page }) => {
+  const why = 'GitHub does not answer.';
+  api.library.shop = before({ sources: [{ source: 'repository', count: {}, said: why }, { source: 'tickets', count: { ticket: 11 }, read: NOW }] }, [{ source: 'repository', why }]);
+  await open(page);
+  await expect(library(page)).toContainText('GitHub does not answer.');
+  const asks = library(page).getByRole('button', { name: 'Try again' }), posts = () => api.calls.filter((c) => c.includes('POST') && c.includes('/memory/read')).length;
+  await asks.press('Enter');
+  await expect.poll(posts).toBe(1);
+  await expect(asks, 'it is still so').toBeFocused();
+  await find(page, ASK.times);
+  await expect(answer(page).getByRole('heading', { name: 'I find nothing about this in what I could read' })).toBeVisible();
+  await expect(answer(page)).toContainText('Not everything was looked through: the repository. GitHub does not answer.');
+  await expect(answer(page)).not.toContainText('stand nowhere');
+  api.library.shop.reads = () => { Object.assign(api.library.shop, structuredClone(BAKERY)); };
+  await asks.press('Enter');
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+  await expect(asks).toHaveCount(0);
+  await expect(library(page), 'the keyboard goes on from here').toBeFocused();
+});
+
+for (const size of WIDTHS) for (const look of ['light', 'dark']) {
+  test(`how it looks before all is read (${size[0]}, ${look})`, async ({ page }, info) => {
+    const why = 'GitHub does not answer. Check the address and the connection, and try again.';
+    api.library.shop = before({ starts: true }, []);
+    await open(page, size, look);
+    await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-1-starts.png`) });
+    await find(page, ASK.times);
+    await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-2-soon.png`) });
+    api.library.shop = before({ sources: [{ source: 'repository', count: {}, said: why }, { source: 'tickets', count: { ticket: 11 }, read: NOW }] }, [{ source: 'repository', why }]);
+    await page.reload();
+    await expect(answer(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect((await answer(page).getByRole('button', { name: 'Try again' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await paleTexts(page, '[data-testid="library"]')).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size[0]);
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-3-fails.png`) });
+    // An answer that is another one, since something new was read.
+    api.library.shop = structuredClone(BAKERY);
+    api.library.shop.search[ASK.allergens] = { results: [], unknown: ['allergens'], read: NOW };
+    await page.reload();
+    await find(page, ASK.allergens);
+    await expect(answer(page).getByRole('heading', { name: 'I find nothing about this' })).toBeVisible();
+    await readAgain(page, 5, () => { api.library.shop.search[ASK.allergens] = structuredClone(BAKERY.search[ASK.allergens]); });
+    await expect(answer(page).getByRole('status')).toHaveText('This answer is new.');
+    expect(await paleTexts(page, '[data-testid="library"]')).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size[0]);
+    await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-4-again.png`) });
+  });
+}
+
+// The built-in Git server is a stand-in here: it has the files of one private repository, and answers only from the
+// moment on that the test says so.
+const GITEA = `#!/usr/bin/env node
+const fs = require('fs'), path = require('path'), args = process.argv.slice(2), dir = path.dirname(args[args.indexOf('--config') + 1]);
+if (!args.includes('web')) process.exit(0);
+const port = Number(/HTTP_PORT = (\\d+)/.exec(fs.readFileSync(dir + '/app.ini', 'utf8'))[1]);
+const stands = () => require('http').createServer((asked, answer) => {
+  const at = new URL(asked.url, 'http://x').pathname;
+  if (!asked.headers.authorization && at !== '/api/v1/version') return answer.writeHead(401, { 'www-authenticate': 'Basic realm="Gitea"' }).end();
+  if (at.startsWith('/api/')) return answer.writeHead(200, { 'content-type': 'application/json' }).end(at === '/api/v1/user' ? '{"login":"agenity"}' : '[]');
+  fs.readFile(dir + '/repositories' + at.replace(/^(.[^/]+.[^/.]+)(?:.git)?[/]/, '$1.git/'), (no, file) => { answer.writeHead(no ? 404 : 200).end(no ? '' : file); });
+}).listen(port, '127.0.0.1');
+const waits = () => (fs.existsSync(dir + '/stands') ? stands() : setTimeout(waits, 20));
+waits();
+`;
+
+test.describe('with the real program', () => {
+  test.skip(notBuilt, 'the program is not built');
+  let bin = '';
+  test.beforeEach(() => { bin = mkdtempSync(join(tmpdir(), 'agenity-gitea-')); });
+  test.afterEach(async () => { await endAll(); rmSync(bin, { recursive: true, force: true }); });
+
+  test('a Git server that starts slowly: the page waits for it, and has the answer without a hand', async ({ page }) => {
+    test.setTimeout(120_000);
+    writeFileSync(join(bin, 'gitea'), GITEA);
+    chmodSync(join(bin, 'gitea'), 0o755);
+    const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
+    // Somebody has used it before: it has an account and a project.
+    const own = join(a.home, 'state', 'built-in-git'), shop = join(a.work, 'shop'), inner = createServer();
+    await new Promise<void>((done) => inner.listen(0, '127.0.0.1', done));
+    const port = (inner.address() as AddressInfo).port;
+    await new Promise((done) => inner.close(done));
+    mkdirSync(join(own, 'repositories', 'agenity'), { recursive: true });
+    writeFileSync(join(own, 'app.ini'), `HTTP_PORT = ${port}\n`);
+    writeFileSync(join(own, 'credentials.json'), JSON.stringify({ clone_url_base: `http://127.0.0.1:${port}`, admin_user: 'agenity', admin_pass: 'made up' }));
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Ann', '-c', 'user.email=ann@example.org', '-c', 'commit.gpgsign=false', ...args]);
+    mkdirSync(join(shop, 'docs', 'adr'), { recursive: true });
+    writeFileSync(join(shop, 'docs', 'adr', '0001-orders.md'), '# 0001: Orders close at 18:00\n\nWhy do orders close at 18:00? The oven needs the night for the sourdough.\n');
+    git('init', '-q', '-b', 'main', shop);
+    git('-C', shop, 'add', 'docs');
+    git('-C', shop, 'commit', '-q', '-m', 'When orders close');
+    const bare = join(own, 'repositories', 'agenity', 'shop.git');
+    git('clone', '-q', '--bare', shop, bare);
+    git('-C', bare, 'update-server-info');
+    git('-C', shop, 'remote', 'add', 'origin', `http://127.0.0.1:${port}/agenity/shop.git`);
+    await a.restart('SIGTERM');
+    const from = a.said.length;
+    const started = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'mine', agent: 'sovereign-shell', cwd: shop }) });
+    expect(started.status, await started.text()).toBe(201);
+
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.goto(`http://localhost:${a.port}/app/#/library`);
+    await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible(soon);
+    await find(page, 'Why do orders close at 18:00?');
+    await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+    await page.waitForTimeout(3000); // longer than from one look to the next
+    await expect(library(page)).not.toContainText(/127\.0\.0\.1|does not answer|nothing|Try again/);
+    expect(a.said.slice(from), 'nobody has asked it').not.toMatch(/could not be read|does not answer/);
+
+    writeFileSync(join(own, 'stands'), '');
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('Orders close at 18:00', soon);
+    await expect(library(page)).toContainText('Read this minute');
+    await expect(library(page)).not.toContainText(/127\.0\.0\.1|does not answer|Agenity is starting|Try again/);
+    await answer(page).locator('.text').first().click();
+    await expect(sheet(page)).toContainText('The oven needs the night');
+    await expect(sheet(page).getByRole('link')).toHaveCount(0); // no person gets to this server
+    await expect(sheet(page)).not.toContainText('127.0.0.1');
+    await page.keyboard.press('Escape');
+
+    // The next start: what was read before is there at once, and what is new comes as soon as the server stands.
+    writeFileSync(join(shop, 'docs', 'adr', '0002-till.md'), '# 0002: The till is green\n\nWhy is the till green? Nobody overlooks it beside the ovens.\n');
+    git('-C', shop, 'add', 'docs');
+    git('-C', shop, 'commit', '-q', '-m', 'The colour of the till');
+    git('-C', shop, 'push', '-q', bare, 'main');
+    git('-C', bare, 'update-server-info');
+    rmSync(join(own, 'stands'));
+    await a.restart('SIGTERM');
+    await page.reload();
+    await expect(library(page)).toContainText('Here stands what was read before.', soon);
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('Orders close at 18:00');
+    await find(page, 'Why is the till green beside the ovens?');
+    await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+    writeFileSync(join(own, 'stands'), '');
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('The till is green', soon);
+
+    // A project that comes while Agenity runs is read when somebody looks at it, with its tickets, and not at the next turn of a clock.
+    const bakery = join(a.work, 'bakery');
+    mkdirSync(join(bakery, 'docs', 'adr'), { recursive: true });
+    writeFileSync(join(bakery, 'docs', 'adr', '0001-bread.md'), '# 0001: Bread is weighed\n\nWhy is bread weighed? The law wants the weight on each label.\n');
+    git('init', '-q', '-b', 'main', bakery);
+    git('-C', bakery, 'add', 'docs');
+    git('-C', bakery, 'commit', '-q', '-m', 'The weight');
+    git('clone', '-q', '--bare', bakery, join(own, 'repositories', 'agenity', 'bakery.git'));
+    git('-C', join(own, 'repositories', 'agenity', 'bakery.git'), 'update-server-info');
+    git('-C', bakery, 'remote', 'add', 'origin', `http://127.0.0.1:${port}/agenity/bakery.git`);
+    const second = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'baker', team: 'bakery', agent: 'sovereign-shell', cwd: bakery }) });
+    expect(second.status, await second.text()).toBe(201);
+    await page.goto(`http://localhost:${a.port}/app/?project=bakery#/library/${encodeURIComponent('Why is bread weighed?')}`);
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('Bread is weighed', soon);
+    await expect(library(page).getByRole('listitem').filter({ hasText: /^\s*Tickets/ })).toContainText('Read this minute', soon);
+    await expect(library(page)).not.toContainText(/till|sourdough/);
+  });
+
+  // With the Git server that Agenity brings, where AGENITY_REAL_GITEA names a folder with the program gitea.
+  test('a new project at the built-in Git server: what an agent has pushed there is found by a question', async ({ page }) => {
+    const real = process.env.AGENITY_REAL_GITEA;
+    test.skip(!real, 'AGENITY_REAL_GITEA names no folder with the program gitea');
+    test.setTimeout(180_000);
+    const a = await program('none', { PATH: `${real}:${process.env.PATH}` }, [
+      'mkdir -p docs/adr',
+      "printf '# 0001: Orders close at 18:00\\n\\nWhy do orders close at 18:00? The oven needs the night for the sourdough.\\n' > docs/adr/0001-orders.md",
+      "git add docs && git -c user.name=Ann -c user.email=ann@example.org commit -q -m 'When orders close' && git push -q origin HEAD && touch \"$HOME/work/pushed\"",
+    ].join('\n') + '\n');
+    const started = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'mine', agent: 'sovereign-shell', provider_id: 'embedded', cwd: '/home/chepherd/repos/ann/shop' }) });
+    expect(started.status, await started.text()).toBe(201);
+    await expect.poll(() => a.has('pushed'), { message: 'the agent has pushed', ...soon }).toBe(true);
+
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.goto(`http://localhost:${a.port}/app/#/library`);
+    await find(page, 'Why do orders close at 18:00?');
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('Orders close at 18:00', soon);
+    await expect(library(page).getByRole('listitem').filter({ hasText: 'Read this minute' })).toHaveCount(2, soon); // the repository and the tickets
+    await expect(library(page)).not.toContainText(/127\.0\.0\.1|private|connect your account|could not|Try again/);
+    expect(a.said).not.toMatch(/could not read Username|the memory of .*: /);
+  });
 });
 
 test('a slow answer says that it is on its way, and one that comes too late is not shown', async ({ page }) => {
@@ -286,6 +674,28 @@ for (const look of ['light', 'dark'] as const) {
       await find(page, ASK.nothing);
       await expect(answer(page).getByRole('heading', { name: 'I find nothing about this' })).toBeVisible();
       await shot('6-nothing');
+    });
+  }
+}
+
+for (const look of ['light', 'dark'] as const) {
+  for (const size of WIDTHS) {
+    test(`what was kept, ${size[0]} wide, ${look}`, async ({ page }, info) => {
+      keptOne();
+      await open(page, size, look);
+      const shot = async (name: string) => { await page.mouse.move(1, 1); await page.waitForTimeout(250); await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-${name}.png`) }); };
+      await find(page, ASK.kept);
+      await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+      await box(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await shot('1-found');
+      await answer(page).locator('.text').first().click();
+      await expect(sheet(page).locator('.place')).toBeVisible();
+      await shot('2-source');
+      expect(await paleTexts(page, '[data-testid=library-source]')).toEqual([]);
+      await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+      await expect(inChat(page)).toBeInViewport();
+      await shot('3-message');
+      expect(await paleTexts(page, '[data-testid=conversation]')).toEqual([]);
     });
   }
 }

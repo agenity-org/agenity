@@ -52,6 +52,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	if r.URL.Path == "/v1/most" && r.Method == http.MethodGet {
+		h.answer(w, h.Pods.most(), nil)
+		return
+	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/pods")
 	id, what, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
 	switch {
@@ -102,6 +106,7 @@ func (h *Handler) answer(w http.ResponseWriter, v any, err error) {
 	switch {
 	case errors.As(err, &no):
 		refuse(w, no)
+	case errors.Is(err, context.Canceled): // whoever asked does not wait for the answer any more
 	case err != nil:
 		h.Pods.Say("The cluster: %v", err)
 		refuse(w, &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer.", Later: true})
