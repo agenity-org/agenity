@@ -1,7 +1,7 @@
 {{- if .Values.home.line -}}
 This cluster now calls your Agenity. No port of it was opened for that, and no key of it leaves it.
 
-On the page of Agenity, under Settings, Clusters, it stands as connected in a minute or two. There
+On the page of Agenity, under More, Clusters, it stands as connected in a minute or two. There
 you also choose it for the checks of your projects.
 
 If it does not come, its own words say why:
