@@ -29,7 +29,7 @@ def calls(name, given_, model):
 MODEL = 'claude-sonnet-5-6'
 FILE = "echo done > made.txt && git add made.txt && git commit -qm \"The word done, #%d\" && git push -q origin HEAD:refs/heads/main && git log -1 --format=%%h:%%s"
 PLAN = dict(how="One helper writes the file. I look at it.", agents=[dict(program="claude-code", model=MODEL, does="writes the file")], together=1, usd=1.5)
-TICKET = dict(title="Write the word done", text="It has to stand in made.txt.", type="story", points=2, proven_when="made.txt is in the project and holds the word done.")
+TICKET = dict(title="Write the word done", text="It has to stand in made.txt.", type="story", points=2, why="One file with one word.", proven_when="made.txt is in the project and holds the word done.")
 ASKS = lambda n: dict(number=n, by="operator", why="Whether the word is spelled as you like it: it says done, in small letters.")
 HELP = lambda n: [("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=n, agent="helper-1", column="in-progress")),
         ("send_to_session", dict(name="helper-1", body=f"Write the word done into made.txt. It is ticket #{n}."))]
@@ -80,7 +80,7 @@ def leads(b):
     if not knock: return PLAIN
     name = lambda n: min((t for t in tools if t == n or t.endswith('_' + n)), key=len, default=n)
     if len(got) < len(knock): return name('get_task'), {'taskID': knock[len(got)][0]}
-    mine = re.findall(r'"did": ?\["made"[^\]]*\], ?"number": ?(\d+)', '\n'.join('\n'.join(texts(p.get('content'))) for m in told if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result'))
+    mine = re.findall(r'"did": ?\["made"[^\]]*\][^{}]*?"number": ?(\d+)', '\n'.join('\n'.join(texts(p.get('content'))) for m in told if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result'))
     way = next((w(got[len(knock) - 1], knock[-1][1], int(mine[-1]) if mine else 0) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
     return (name(way[n][0]), way[n][1]) if n < len(way) else PLAIN
 
