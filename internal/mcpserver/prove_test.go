@@ -472,6 +472,29 @@ func TestTheProofIsWrittenBeforeTheWork(t *testing.T) {
 	}
 }
 
+// The ticket that Agenity itself has put into a project counts apart. What the person asked for gets one of its own.
+func TestTheTicketOfAgenityStaysWhatItIs(t *testing.T) {
+	p := proving(t, "gitea")
+	n := p.made(map[string]any{"title": "Each change is tried out", "agent": ""})
+	p.rt.PutThere(p.h.Repo(), n)
+	if !p.is(n).Own {
+		t.Fatal("it is not Agenity's own")
+	}
+	was := p.h.See(n)
+	for _, other := range []map[string]any{{"title": "Good morning in five languages"}, {"text": "A page."}, {"proven_when": "a person reads it"}} {
+		other["number"], other["column"] = n, "in-progress"
+		fails(t, p.lead, "write_ticket", other, "is Agenity's own", "nothing was changed", "without number")
+	}
+	if i := p.h.See(n); i.Title != was.Title || i.Text != was.Text || !slices.Equal(i.Labels, was.Labels) {
+		t.Errorf("it is %+v, and was %+v", i, was)
+	}
+	ok(t, p.lead, "write_ticket", map[string]any{"number": n, "title": was.Title, "column": "in-progress", "comment": "I begin."}, nil) // the work at it goes on as at every one
+	p.stands("while somebody works at it", n, ledger.InWork)
+	if m := p.made(map[string]any{"title": "Good morning in five languages"}); p.is(m).Own {
+		t.Error("a new one is Agenity's own too")
+	}
+}
+
 // What nobody wants any more is no work that is left, and it is not proven.
 func TestATicketThatNobodyWants(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab", "gitea"} {
