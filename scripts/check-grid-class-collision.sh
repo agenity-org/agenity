@@ -2,7 +2,7 @@
 #
 # check-grid-class-collision.sh — defensive guard from #228.
 #
-# `web/src/styles/global.css:25` defines an UNSCOPED `.grid` rule:
+# `web/src/styles/visitors.css` defines an UNSCOPED `.grid` rule:
 #   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; }
 #
 # Any `<table class="grid">` (or `<form>`, `<ul>`, etc.) in any Svelte

@@ -182,6 +182,27 @@ func TestWhatAnAgentShowsIsKept(t *testing.T) {
 		t.Error("the copy from which it was kept still lies there in the clear")
 	}
 
+	// With a password in it nothing is kept, for nobody, and it still waits. They read where it stands, and not what it is.
+	was := len(git.Commits())
+	h.lays(map[string]string{filepath.Join(in, "design/new/sign-in.md"): "# Signing in\n\nThe password of the shop is Tulip-Garden-4711xy.\n"})
+	h.tells("ann", "look", "How to sign in.", "files=design/new/order.html\ndesign/new/sign-in.md")
+	h.tells("ann", "look", "It is done.\nPassword: sunflower")
+	for _, it := range look() {
+		where := "in the message"
+		if len(it.Files) > 0 {
+			where = "in sign-in.md"
+		}
+		for _, whom := range []string{"project", "me"} {
+			if _, wrong := h.keeps(it.ID, whom, 422); !strings.Contains(wrong, "This was not kept: something "+where) || !strings.Contains(wrong, "Ask ann to take it out") || strings.Contains(wrong, "4711") {
+				t.Errorf("%s, for %s: %q", it.Text, whom, wrong)
+			}
+		}
+		h.keeps(it.ID, "nobody", 200)
+	}
+	if len(git.Commits()) != was || h.home(h.firstPage(), "").Kept != 0 {
+		t.Error("a password was kept")
+	}
+
 	// Words alone, and no.
 	h.tells("ann", "look", "How we name things: short words, no numbers.")
 	h.keeps(look()[0].ID, "project", 200)

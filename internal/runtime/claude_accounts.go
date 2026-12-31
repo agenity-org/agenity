@@ -634,7 +634,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		return err
 	}
 	by, want := spec.order(), spec.storedAccount()
-	if spec.itself {
+	if spec.itself && spec.seat == nil {
 		want = "" // no conversation goes on there, so each start takes the one with the most room
 	} else if want == "" && spec.desired != nil && spec.desired.spec.storedAccount() == "" && r.ownMachine() && r.MayRunOn(hostAccount, by) {
 		want = hostAccount // so it was without containers before 0.18, and nobody wrote it down
@@ -717,7 +717,7 @@ const (
 )
 
 var (
-	errNoRoom       = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, in the settings under Accounts")
+	errNoRoom       = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, under More, Accounts")
 	errItsOwnIsGone = errors.New("its subscription was only for what a person starts on it, and is not here any more. It gets no other one by itself. Start it to give it another one")
 	errGetsNoOther  = errors.New("it gets no other one by itself. Start it to give it another one")
 )

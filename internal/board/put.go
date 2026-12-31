@@ -71,6 +71,39 @@ func (s *Scribe) Puts(ctx context.Context, repo string, number int, to, said str
 	return put, nil
 }
 
+// Sizes are the cards that the person can give. What is bigger is several tickets.
+var Sizes = []int{1, 2, 3, 5, 8}
+
+// Sizes gives a ticket the size that the person says. Their word counts always: before the others have
+// voted nobody asks them any more, and after that their cards stay beside it.
+func (s *Scribe) Sizes(ctx context.Context, repo string, number, points int) error {
+	if s == nil {
+		return noLog
+	}
+	if !slices.Contains(Sizes, points) {
+		return missing("The cards are 1, 2, 3, 5 and 8. What is bigger than that is several tickets.")
+	}
+	ends, err := s.turn(ctx, repo, number)
+	if err != nil {
+		return err
+	}
+	defer ends()
+	at, err := s.sees(ctx, repo, number)
+	if err != nil {
+		return err
+	}
+	if at.is.Proven {
+		return conflict("Ticket #%d is proven, and its points have been counted.", number)
+	}
+	by := ledger.By{Person: true}
+	s.Did(repo, ledger.Event{Ticket: number, Kind: ledger.TicketSized, By: by, Data: ledger.Data{Points: points}})
+	if err := at.b.Estimate(ctx, number, points); err != nil {
+		return err
+	}
+	s.Look(ctx, repo, number)
+	return s.Says(ctx, repo, ledger.Event{Ticket: number, Kind: ledger.TicketSized, By: by, Data: ledger.Data{Points: points, Was: at.issue.Points, How: ledger.Person}})
+}
+
 // puts does it at the Git server, and then says it in the log itself: the clock of a server can be
 // behind ours, and of a merge that does not count any more it never tells.
 func (s *Scribe) puts(ctx context.Context, repo string, b *Board, issue Issue, is ledger.Ticket, to string, by ledger.By) error {

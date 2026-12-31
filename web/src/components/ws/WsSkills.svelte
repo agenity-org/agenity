@@ -9,6 +9,7 @@
   import Waiting from '../../parts/Waiting.svelte';
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
+  import more from '../../words/more.js';
 
   let f = $state(null);
   let error = $state('');
@@ -30,42 +31,39 @@
     return () => clearInterval(again);
   });
 
-  const LEVELS = [['none', 'Nothing more'], ['light', 'Light'], ['full', 'Whole text']];
-  const day = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const on = (e) => (e.on ? ` on ${day.format(new Date(e.on))}` : '');
+  const w = more.skills, LEVELS = Object.entries(w.levels);
   function why(e, measurable) {
     switch (e.by) {
-      case 'person': return `You chose this${on(e)}.`;
-      case 'here': return `Measured here${on(e)}.`;
-      case 'agenity': return e.why || `Measured by Agenity${on(e)}.`;
-      default: return measurable ? 'Nobody has measured this model yet, so it gets the whole text.' : 'Agenity has no exercise for this skill yet, so a model that it does not know gets the whole text.';
+      case 'person': return w.chosen(e.on);
+      case 'here': return w.here(e.on);
+      case 'agenity': return e.why || w.byAgenity(e.on);
+      default: return measurable ? w.unmeasured : w.noExercise;
     }
   }
   const name = (m) => m.model.split('/').pop();
 </script>
 
 <div class="skills">
-<h2>Skills</h2>
-<p class="lede">What good work has is the same for every agent. How much more a model has to be told differs: Agenity measures it, and measures again when a new model comes.</p>
+<h2>{more.places.skills}</h2>
+<p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if f}
   {#if model}
     <div class="bar">
-      <Field label="Model">
+      <Field label={w.model}>
         <select value={key(model)} onchange={(e) => (chosen = e.currentTarget.value)}>
-          {#each f.models as m (key(m))}<option value={key(m)}>{name(m)} on {m.program}</option>{/each}
+          {#each f.models as m (key(m))}<option value={key(m)}>{w.modelOn(name(m), m.program)}</option>{/each}
         </select>
       </Field>
-      <Button disabled={busy || runs} onclick={() => act('/skill-fit/measure', 'POST', { program: model.program, model: model.model })}>{runs ? 'Measuring…' : 'Measure now'}</Button>
+      <Button disabled={busy || runs} onclick={() => act('/skill-fit/measure', 'POST', { program: model.program, model: model.model })}>{runs ? w.measuring : w.measure}</Button>
     </div>
     {#if f.trial}
       <p class={f.trial.failed ? 'bad' : 'hint'} role="status">
-        {#if f.trial.failed}{name(f.trial)} was not measured: {f.trial.failed}
-        {:else}{name(f.trial)} is measured now{f.trial.of ? `, part ${Math.max(f.trial.step ?? 0, 1)} of ${f.trial.of}` : ''}. Three agents at a time do the same exercise, each with another text. It takes a few minutes.{/if}
+        {f.trial.failed ? w.failed(name(f.trial), f.trial.failed) : w.trial(name(f.trial), f.trial.step, f.trial.of)}
       </p>
     {/if}
   {:else}
-    <p class="hint">Once an agent works here, you see for its model how much it is told.</p>
+    <p class="hint">{w.noModel}</p>
   {/if}
 
   <ul>
@@ -75,41 +73,41 @@
         <div class="top">
           <div><b>{s.name}</b><p>{s.asks || s.what}</p></div>
           {#if e}
-            <Switch label={`${s.name}: what ${name(model)} is told`} options={LEVELS.map(([id, label]) => ({ id, label }))} value={e.level} disabled={busy} onchange={(level) => act('/skill-fit', 'PUT', { skill: s.id, program: model.program, model: model.model, level })} />
+            <Switch label={w.told(s.name, name(model))} options={LEVELS.map(([id, label]) => ({ id, label }))} value={e.level} disabled={busy} onchange={(level) => act('/skill-fit', 'PUT', { skill: s.id, program: model.program, model: model.model, level })} />
           {/if}
         </div>
         {#if e}
-          <p class="hint">{why(e, s.measurable)}{#if e.by === 'person'}{' '}<Button quiet disabled={busy} onclick={() => act('/skill-fit', 'PUT', { skill: s.id, program: model.program, model: model.model, level: '' })}>Take it back</Button>{/if}</p>
+          <p class="hint">{why(e, s.measurable)}{#if e.by === 'person'}{' '}<Button quiet disabled={busy} onclick={() => act('/skill-fit', 'PUT', { skill: s.id, program: model.program, model: model.model, level: '' })}>{w.back}</Button>{/if}</p>
         {/if}
         <details>
-          <summary>{e?.counts ? 'The texts and what was measured' : 'The texts'}</summary>
+          <summary>{e?.counts ? w.textsAndCounts : w.texts}</summary>
           {#if e?.counts}
             <table>
-              <thead><tr><th>It was told</th><th class="n">Faults found</th><th class="n">False alarms</th></tr></thead>
-              <tbody>{#each LEVELS as [id, says] (id)}{@const c = e.counts[id]}{#if c}<tr><td>{says}</td><td class="n">{c.found} of {c.of}</td><td class="n">{c.wrong} in {c.tried}</td></tr>{/if}{/each}</tbody>
+              <thead><tr><th>{w.table[0]}</th><th class="n">{w.table[1]}</th><th class="n">{w.table[2]}</th></tr></thead>
+              <tbody>{#each LEVELS as [id, says] (id)}{@const c = e.counts[id]}{#if c}<tr><td>{says}</td><td class="n">{w.found(c.found, c.of)}</td><td class="n">{w.wrong(c.wrong, c.tried)}</td></tr>{/if}{/each}</tbody>
             </table>
-            <p class="hint">The shortest text that does about as well as the best one stays.</p>
+            <p class="hint">{w.shortest}</p>
           {/if}
-          {#if s.light}<h4>Light</h4><pre>{s.light}</pre>{/if}
-          <h4>Whole text</h4><pre>{s.full}</pre>
+          {#if s.light}<h4>{w.levels.light}</h4><pre>{s.light}</pre>{/if}
+          <h4>{w.levels.full}</h4><pre>{s.full}</pre>
         </details>
       </li>
     {/each}
   </ul>
 
   {#if others.length}
-    <h3>For every model</h3>
-    <p class="hint">No model can know these: they are about Agenity, or you wrote them.</p>
+    <h3>{w.everyModel}</h3>
+    <p class="hint">{w.everyModelWhy}</p>
     <ul>
       {#each others as s (s.id)}
-        <li aria-label={s.name}><b>{s.name}</b><p>{s.what}</p><details><summary>The text</summary><pre>{s.full}</pre></details></li>
+        <li aria-label={s.name}><b>{s.name}</b><p>{s.what}</p><details><summary>{w.text}</summary><pre>{s.full}</pre></details></li>
       {/each}
     </ul>
   {/if}
 
-  <label class="check"><input type="checkbox" value="" checked={f.checks} disabled={busy} onchange={(e) => act('/skill-fit', 'PUT', { checks: e.currentTarget.checked })} /> Measure a new model by itself, one skill after the other, when that costs less than ten cents each or a subscription has room</label>
+  <label class="check"><input type="checkbox" value="" checked={f.checks} disabled={busy} onchange={(e) => act('/skill-fit', 'PUT', { checks: e.currentTarget.checked })} /> {w.byItself}</label>
 {:else if !error}
-  <Waiting what="the skills" rows={5} />
+  <Waiting what={w.waits} rows={5} />
 {/if}
 </div>
 

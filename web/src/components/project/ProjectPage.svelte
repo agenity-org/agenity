@@ -26,7 +26,7 @@
   let { team, sessions = [], onpickagent = () => {}, onticket = () => {} } = $props();
 
   // What an agent left undone after Agenity told it so.
-  const UNDONE = { ticket: 'Work without a ticket', sent: 'Not sent yet', saved: 'Not saved yet' };
+  const p = words.more.project;
   let who = $state(null), data = $state(null), error = $state('');
   async function read(of) {
     const [a, b] = await Promise.allSettled([ask(`/teams/${encodeURIComponent(of)}/raci`), ask(`/teams/${encodeURIComponent(of)}/progress`)]);
@@ -48,7 +48,7 @@
   });
 
   const plan = $derived(sessions.find((s) => s.name === who?.lead)?.plan);
-  const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
+  const undone = $derived((data?.undone || []).map((u) => p.undone[u]).filter(Boolean).join(' · '));
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
 </script>
 
@@ -61,15 +61,15 @@
     {#if isPast()}<!-- what the agents do has no past -->
     {:else if who}
       <section data-testid="who">
-        <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div>
+        <div class="line"><h3>{p.who} <span>{p.raci}</span></h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div>
         {#if who.goal}<p class="goal">{who.goal}</p>{/if}
         {#if several() && plan?.state === 'approved' && plan.yes}<p class="hint yes" data-testid="whose-yes">{words.people.saidYes(calledBy(plan.by), plan.at)}</p>{/if}
         {#if several()}<Lent {team} />{/if}
         <p>{words.state.atWork(busy, who.who.length - 1)}</p>
-        {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
+        {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">{p.noRoles}</p>{/if}
       </section>
-    {:else if !error}<p role="status">Loading…</p>{/if}
-    {#if !isPast()}<section aria-label="Costs"><WsCosts only={who ? who.who.map((w) => w.name) : []} /></section>{/if}
+    {:else if !error}<p role="status">{words.more.loading}</p>{/if}
+    {#if !isPast()}<section aria-label={p.costs}><WsCosts only={who ? who.who.map((w) => w.name) : []} /></section>{/if}
   </div>
 </div>
 
@@ -83,5 +83,5 @@
   h3 span { font-weight: var(--w-text); font-size: var(--small); color: var(--soft); }
   .undone { font-weight: var(--w-strong); }
   .hint { color: var(--soft); }
-  .bad { color: var(--calm-danger-text); }
+  .bad { color: var(--red); }
 </style>

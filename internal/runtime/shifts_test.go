@@ -679,6 +679,50 @@ func TestTheNextLeadReadsLittle(t *testing.T) {
 	}
 }
 
+// Nobody hands a password on: not in the note, not in a plan, not by looking back into what the one before said.
+func TestNoSecretIsHandedOver(t *testing.T) {
+	h := newShiftHouse(t)
+	h.uses("helper", 93, 2*time.Hour)
+	h.look(time.Second)
+	hears(t, h, "helper", "nearly used up")
+	for _, note := range []string{"Done: the page. The password of the shop is Tulip-Garden-4711xy.", "Next: the import.\nPassword: sunflower"} {
+		if err := h.r.HandOver(h.caller("helper"), note); err == nil || !strings.Contains(err.Error(), "looks like a password or a key") || !strings.Contains(err.Error(), "Keys of this installation") {
+			t.Errorf("%q: %v", note, err)
+		}
+	}
+	if err := h.r.HandOver(h.caller("helper"), "Done: the page for a new password. Next: the import, its key is in the vault as SHOP_KEY."); err != nil {
+		t.Errorf("a note without one: %v", err)
+	}
+
+	is := h.one("lead")
+	h.r.mu.Lock()
+	is.plan.How = "First the page.\nThe password of the till is sunflower.\nThen the import."
+	is.plan.Goal = "A shop for bread.\nThe password of the bank is marigold.\nIt opens in May."
+	stands := h.r.leadStands(&is)
+	h.r.mu.Unlock()
+	if strings.Contains(stands, "sunflower") || !strings.Contains(stands, "Then the import.") {
+		t.Errorf("the plan goes on as %s", stands)
+	}
+	if text := inQuotes("It works.\nPassword: sunflower\nGo on."); strings.Contains(text, "sunflower") || strings.Count(text, "\n> ") != 2 || !strings.Contains(text, "Go on.") {
+		t.Errorf("in quotes: %q", text)
+	}
+
+	_, info := h.r.Get("lead")
+	line, _ := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "The person said it.\nThe password of the shop is Tulip-Garden-4711xy.\nThe shop opens at nine."}}}})
+	write(t, filepath.Join(talkDirs(info.AgentHomeDir, info.Cwd, info.folder)[0], info.ClaudeUUID+".jsonl"), string(line)+"\n")
+	h.uses("lead", 97, 3*time.Hour)
+	until(t, "the next lead is there", func() bool { h.look(aLook); h.act2("lead-next"); return !h.starting("lead-next") })
+	if first, next := h.r.asItIs(SpawnSpec{Name: "lead", AgentSlug: "claude-code"}).Goal, h.r.asItIs(SpawnSpec{Name: "lead-next", AgentSlug: "claude-code"}); !strings.Contains(first, "marigold") ||
+		strings.Contains(next.Goal+next.tookOver, "marigold") || !strings.Contains(next.Goal, "It opens in May.") {
+		t.Errorf("the first one leads to %q, and the next one to %q", first, next.Goal)
+	}
+	for words, want := range map[string]int{"password shop": 1, "opens nine": 1} {
+		if found, err := h.r.LookBack(h.caller("lead-next"), words); err != nil || len(found) != want || strings.Contains(strings.Join(found, ""), "Tulip") {
+			t.Errorf("%s: %q, %v", words, found, err)
+		}
+	}
+}
+
 // ─── the note of the status line ─────────────────────────────────
 
 func TestTheStatusLineNotesTheLimitsAndNothingElse(t *testing.T) {

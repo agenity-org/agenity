@@ -4,22 +4,24 @@
     title   what is the matter
 -->
 <script>
+  import Icon from '../components/Icon.svelte';
   import { w } from '../words/index.js';
   let { title, children, ...rest } = $props();
 </script>
 
 <main {...rest}>
-  <div>
-    <b>{w.frame.agenity}</b>
+  <header data-on="sun"><div>
+    <b><Icon name="wave" size={28} />{w.frame.agenity}</b>
     <h1>{title}</h1>
-    {@render children()}
-  </div>
+  </div></header>
+  <div>{@render children()}</div>
 </main>
 
 <style>
-  main { position: fixed; inset: 0; box-sizing: border-box; display: grid; align-content: safe center; justify-items: center; padding: var(--s4); background: var(--ground); color: var(--ink); overflow-y: auto; }
-  div { display: grid; gap: var(--s3); justify-items: start; width: min(30rem, 100%); }
-  b { font-size: 1.375rem; font-weight: var(--w-head); }
-  h1 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
-  main :global(p) { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+  main { position: fixed; inset: 0; display: flex; flex-direction: column; gap: var(--s5); padding-bottom: var(--s6); background: var(--ground); color: var(--ink); overflow-y: auto; }
+  header { flex: none; padding: clamp(var(--s5), 16vh, 9rem) 0 var(--s5); }
+  div { display: grid; gap: var(--s4); justify-items: start; width: min(30rem, 100%); margin-inline: auto; padding-inline: var(--size-side); }
+  b { display: flex; align-items: center; gap: var(--s2); font-size: var(--name); font-weight: var(--w-head); }
+  h1 { overflow-wrap: anywhere; }
+  main :global(p) { color: var(--soft); overflow-wrap: anywhere; }
 </style>

@@ -10,13 +10,14 @@ import { setItself } from './itself.svelte.js';
 import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
 import { theseAreHere } from './work.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
+import { w } from '../words/index.js';
 
 const API = '/api/v1';
-const SIGN_IN_AGAIN = 'You have to sign in again. Load this page again.';
-const NO_ACCESS = 'You have no access any more. Load this page again; if that does not help, ask whoever gave you access.';
+const { signInAgain: SIGN_IN_AGAIN, noAccess: NO_ACCESS } = w.works.page;
 
 let sessions = $state.raw([]), teams = $state.raw([]), memberships = $state.raw([]), events = $state.raw([]);
 let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
+let asksThere = $state.raw([]); // the accounts of agents that nobody has signed in to in the cluster
 let version = $state('');
 // Whether the daemon takes a token. It says so itself on /healthz, null until then.
 // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
@@ -43,7 +44,7 @@ export const live = {
   /** The agents as they were told last, and the same marked unknown while the daemon does not answer. */
   get sessions() { return sessions; }, get shown() { return shown; },
   get teams() { return teams; }, get memberships() { return memberships; }, get events() { return events; },
-  get memoryLow() { return memoryLow; }, get version() { return version; },
+  get memoryLow() { return memoryLow; }, get asksThere() { return asksThere; }, get version() { return version; },
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
   get comesIn() { return comesIn; }, get closed() { return closed; },
   get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
@@ -98,6 +99,7 @@ export async function refresh() {
     registerRoster([...(s.sessions || [])].sort(byAge).map((x) => x.name));
     sessions = s.sessions || [];
     memoryLow = s.memory_is_low || '';
+    asksThere = (s.sign_ins_there || []).filter((a) => a.agents?.length);
     if (sessions.length) noneSince = 0;
     else if (!noneSince) noneSince = first ? 1 : Date.now();
     none = noneSince > 0 && Date.now() - noneSince > 15000;
@@ -210,22 +212,22 @@ const takes = (auth) => auth !== 'none' && auth !== 'oidc';
 // Keeps a token when the daemon takes it. Otherwise it returns what is wrong.
 async function keepIfTaken(limit, t) {
   let headers;
-  try { headers = new Headers({ Authorization: 'Bearer ' + t }); } catch { return 'token rejected'; } // no header can hold it
+  try { headers = new Headers({ Authorization: 'Bearer ' + t }); } catch { return w.frame.tokenWrong; } // no header can hold it
   try { await readWithin(limit, `${API}/sessions`, headers); } catch (e) {
-    if (e?.status === 401) return 'token rejected';
+    if (e?.status === 401) return w.frame.tokenWrong;
     throw e;
   }
   keepToken(t);
-  return getToken() === t ? '' : 'This browser keeps no data for this page, so you cannot sign in.';
+  return getToken() === t ? '' : w.works.page.keepsNothing;
 }
 
 /** Signs in with the token that the person pasted. true when it worked. */
 export async function signIn(t) {
-  if (!t) { loginError = 'paste the sign-in token'; return false; }
+  if (!t) { loginError = w.frame.tokenFirst; return false; }
   try {
     takesToken = takes(await askAuth(30_000)); // it can run in another mode by now
     loginError = takesToken ? await keepIfTaken(30_000, t) : '';
-  } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. Try again.'; return false; }
+  } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : w.works.page.silent; return false; }
   if (loginError || !takesToken) keepToken('');
   if (loginError) return false;
   needLogin = false;
@@ -244,7 +246,7 @@ export function signOut() {
 /** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */
 export function cameIn(token) {
   keepToken(token);
-  if (getToken() !== token) return 'This browser keeps no data for this page, so you cannot sign in.';
+  if (getToken() !== token) return w.works.page.keepsNothing;
   clearLink();
   location.reload();
   return '';
@@ -268,7 +270,7 @@ export function startLive(begins) {
       if (asks && t) wrong = await keepIfTaken(limit, t);
     } catch (e) {
       if (left) return;
-      waits = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. This page keeps asking. If you have to sign in first, load it again.';
+      waits = e?.status === 401 ? SIGN_IN_AGAIN : w.works.page.keepsAsking;
       limit = Math.min(20_000, limit * 2); // a busy one needs longer
       again = setTimeout(ask, 2500);
       return;

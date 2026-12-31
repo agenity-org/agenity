@@ -13,8 +13,11 @@
   onyes, onclose(words)
 -->
 <script module>
+  import works from '../../words/works.js';
+
+  const c = works.choose;
   /** The heading of the models that somebody pays for by use. */
-  export const PAID = 'Models that cost per use';
+  export const PAID = c.perUse;
 </script>
 
 <script>
@@ -32,12 +35,12 @@
 <Sheet small {title} onclose={() => close()}>
   {#if intro}<p class="soft">{intro}</p>{/if}
   <form {id} onsubmit={(e) => { e.preventDefault(); if (ready) onyes(); }}>
-    {#if !items}<p class="soft" role="status">Looking what there is …</p>
+    {#if !items}<p class="soft" role="status">{c.looking}</p>
     {:else if !items.length && !trouble}<p class="soft">{none}</p>{/if}
     {#each groups as g (g.name)}
       <fieldset>
         <legend>{g.name}</legend>
-        {#if g.name === PAID}<p class="soft">You pay for each answer.</p>{/if}
+        {#if g.name === PAID}<p class="soft">{c.perUseWhy}</p>{/if}
         {#each g.models as o (o.i)}
           <label class:off={o.why}>
             <input type="radio" name="choose-model" value={o.i} bind:group={picked} disabled={!!o.why} />

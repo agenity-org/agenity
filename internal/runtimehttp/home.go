@@ -56,8 +56,12 @@ type homeInShort struct {
 	ToLookAt int    `json:"to_look_at"`
 	Proven   int    `json:"proven"`
 	Of       int    `json:"of"`
-	Unit     string `json:"unit"` // "points", or "tickets" while nobody has sized one
+	Unit     string `json:"unit"`           // "points", or "tickets" while nobody has sized one
+	Left     []int  `json:"left,omitempty"` // from its first moment until this one, for a small line
 }
+
+// smallLine is how often a project is looked at for its line on the page of all of them.
+const smallLine = 40
 
 type worksNow struct {
 	Name   string      `json:"name"`
@@ -192,8 +196,11 @@ type aProject struct {
 	read       time.Time     // when the server has given them
 	silent     bool          // it does not answer now
 	counted    ledger.Lines  // as the log has it, see ledger.Fold
+	own        map[int]bool  // the tickets that Agenity itself has put there
 	repo       string
 	last       time.Time // the newest word of an agent
+	left       []int     // see homeInShort
+	still      []alone   // tickets in work on which nobody works
 }
 
 // isNone holds the agents without a project. That is no project that a person has.
@@ -241,14 +248,17 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		}
 		return n
 	}
-	tickets := map[string]*homeTicket{}
+	tickets, still := map[string]*homeTicket{}, map[string]bool{}
 	for _, p := range projects {
-		short := homeInShort{Name: p.name, Lead: p.lead, ForYou: count(h.Questions, p.name), AtWork: len(p.work), ToLookAt: count(h.Look, p.name)}
+		short := homeInShort{Name: p.name, Lead: p.lead, Left: p.left, ForYou: count(h.Questions, p.name), AtWork: len(p.work), ToLookAt: count(h.Look, p.name)}
 		short.Proven, short.Of, short.Unit = howFar(p.counted)
 		if past {
 			short.Says = howItStood(p, short.ForYou)
 		} else {
-			short.Says = howItStands(p, short.ForYou, s.askedToo(ctx, p.name), now)
+			short.Says = howItStands(p, short.ForYou, s.askedToo(ctx, p.name), now) + standStill(len(p.still))
+		}
+		for _, a := range p.still { // two projects can be in one repository
+			still[fmt.Sprint(p.repo, "#", a.Ticket)] = true
 		}
 		h.Projects = append(h.Projects, short)
 		h.Work = append(h.Work, p.work...)
@@ -316,7 +326,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			real++
 		}
 	}
-	h.Says = howAllStand(real, finished, h.AtWork, h.ForYou, past, outside)
+	h.Says = howAllStand(real, finished, h.AtWork, h.ForYou, past, outside) + standStill(len(still))
 	return h
 }
 
@@ -362,16 +372,29 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	p.repo = s.repoOfProject(agents, p.lead)
 	var holds map[int]string
 	if p.repo != "" {
-		is, err := s.Scribe.Known(ctx, p.repo, false, s.rt.PersonsClock(s.who(ctx)))
+		now := s.rt.PersonsClock(s.who(ctx))
+		is, err := s.Scribe.Known(ctx, p.repo, false, now)
 		p.issues, p.read, p.silent = is.Issues, is.AsOf, err != nil || is.Said != ""
 		at := len(is.Course.Moments) - 1
+		until := now
 		if then != nil {
-			at = is.Course.At(*then)
+			at, until = is.Course.At(*then), *then
 			p.work = s.workedThen(team, p.lead, p.issues, is.Course, at)
+		} else {
+			var names []string
+			for _, a := range agents {
+				names = append(names, a.name)
+			}
+			p.still = s.leftAlone(ctx, runtime.RepoAddress(p.repo), names, is.State, now)
 		}
 		if at >= 0 {
 			p.counted = is.Course.Moments[at].Lines
 		}
+		p.own = map[int]bool{}
+		for _, way := range is.Course.Ways {
+			p.own[way.Number] = way.Own
+		}
+		p.left = is.Course.LeftUntil(until, smallLine)
 		holds = s.rt.TicketHolders(p.repo)
 	}
 	if then != nil {
@@ -506,8 +529,10 @@ func (p aProject) far() string {
 	switch {
 	case p.repo != "" && p.read.IsZero() && c.Scope == 0:
 		return "The tickets cannot be read now"
-	case c.Scope == 0 && slices.ContainsFunc(p.issues, func(i board.Issue) bool { return !i.Dropped && i.Column != "parked" }):
+	case c.Scope == 0 && slices.ContainsFunc(p.issues, func(i board.Issue) bool { return !i.Dropped && i.Column != "parked" && !p.own[i.Number] }):
 		return "The tickets are not counted yet"
+	case c.Scope == 0 && c.Own > 0: // what Agenity itself has put there is nothing that they have asked for
+		return "Nothing is planned yet"
 	case c.Scope == 0:
 		return "There is no ticket yet"
 	case of == 1:
@@ -549,9 +574,21 @@ func howItStands(p aProject, forYou int, forOthers []string, now time.Time) stri
 	return far + ", and nobody is at work now."
 }
 
+// standStill is said after it, in the words that the page of one project has for it (alone in web/src/words/state.js): the
+// board says "in work", and nobody works.
+func standStill(tickets int) string {
+	switch tickets {
+	case 0:
+		return ""
+	case 1:
+		return " Nobody works on one ticket that is in work."
+	}
+	return fmt.Sprintf(" Nobody works on %d tickets that are in work.", tickets)
+}
+
 // howItStood is the same for a moment that is over.
 func howItStood(p aProject, forYou int) string {
-	far := strings.NewReplacer(" are proven", " were proven", " is proven", " was proven", "There is no ticket", "There was no ticket", "are not counted", "were not counted", "cannot be read now", "cannot be read").Replace(p.far())
+	far := strings.NewReplacer("Nothing is planned yet", "Nothing was planned yet", " are proven", " were proven", " is proven", " was proven", "There is no ticket", "There was no ticket", "are not counted", "were not counted", "cannot be read now", "cannot be read").Replace(p.far())
 	return fmt.Sprintf("%s, %s in work, and %s for you.", far, someOf(len(p.work), "ticket was", "tickets were"), someOf(forYou, "question waited", "questions waited"))
 }
 

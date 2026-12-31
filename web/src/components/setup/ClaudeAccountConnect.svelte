@@ -10,6 +10,7 @@
   Props:
     kind            whose subscription, a key of SIGN_INS
     account         the account that gets a new sign-in, '' for a new one
+    there           it is signed in to in the cluster of this installation, in a small container
     oncomplete(id)  somebody is signed in to it
     oncancel()      the person closed the window
 -->
@@ -22,7 +23,7 @@
   import { signInOf } from '../../lib/signIn.js';
   import { w } from '../../words/index.js';
 
-  let { kind = 'claude-oauth', account = '', oncomplete, oncancel } = $props();
+  let { kind = 'claude-oauth', account = '', there = false, oncomplete, oncancel } = $props();
   const by = $derived(signInOf(kind)), b = w.begin.signIn;
 
   const API = '/api/v1';
@@ -60,7 +61,7 @@
   async function begin() {
     left = over = false; wrong = ''; login = null;
     try {
-      const it = await ask('/claude-logins', 'POST', { kind, account });
+      const it = await ask('/claude-logins', 'POST', { kind, account, ...(there && { there }) });
       if (left) { end(it.id); return; }
       running = it.id;
       login = it;
@@ -109,9 +110,9 @@
 </script>
 
 <!-- Esc is a key of the program in the terminal, and closes nothing. -->
-<Sheet title={b.title(by.maker, !!account)} fixed closedby="none" class="claude-connect" style="width: min(46rem, 100%)" onclose={closed}>
+<Sheet title={b.title(by.maker, !!account, there)} fixed closedby="none" class="claude-connect" style="width: min(46rem, 100%)" onclose={closed}>
   {#if whose}<p class="whose">{b.same(whose)}</p>{/if}
-  <p class="how">{b.how(by.program, by.how, by.first)}</p>
+  <p class="how">{b.how(by.program, by.how, by.first, there)}</p>
   <div class="window">
     {#if login}
       <WidgetTerminal bind:this={terminal} selectedAgent={by.command} at={`claude-logins/${login.id}`}
@@ -132,7 +133,7 @@
 <style>
   .whose { margin-bottom: var(--s1); font-weight: var(--w-strong); overflow-wrap: anywhere; }
   .how { margin-bottom: var(--s3); color: var(--soft); font-size: var(--small); }
-  .window { height: 19rem; min-height: 9rem; margin-bottom: var(--s3); border: var(--size-stroke) solid var(--ink); overflow: hidden; }
+  .window { height: 20.5rem; min-height: 9rem; margin-bottom: var(--s3); border: var(--size-stroke) solid var(--ink); overflow: hidden; }
   .wait { padding: var(--s3); color: var(--soft); }
   .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
 </style>

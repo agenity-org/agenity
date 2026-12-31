@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -67,6 +68,8 @@ type gate struct {
 	proxy func(*http.Request) (*url.URL, error) // that Agenity itself uses
 
 	dialer dialers // nil for the one of the system
+
+	came atomic.Int64 // bytes, also of connections that are still open
 
 	mu      sync.Mutex
 	refused []string // hosts that are not on the list, once each
@@ -152,8 +155,20 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		over <- struct{}{}
 	}
 	go carry(there, rest.Reader)
-	go carry(here, there)
+	go carry(counted{here, &g.came}, there)
 	<-over // TLS says itself when one side has finished
+}
+
+// counted counts what goes through it at once, so that somebody sees whether something still comes.
+type counted struct {
+	to io.Writer
+	n  *atomic.Int64
+}
+
+func (c counted) Write(b []byte) (int, error) {
+	n, err := c.to.Write(b)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 func (g *gate) note(where *[]string, hostport string) {

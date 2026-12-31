@@ -31,6 +31,7 @@
   import { to as address } from '../../lib/here.svelte.js';
   import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -38,6 +39,7 @@
   import Question from '../home/Question.svelte';
   import Face from './Face.svelte';
   import Noted from './Noted.svelte';
+  import Wave from './Wave.svelte';
   import Icon from '../Icon.svelte';
   import Words from './Words.svelte';
 
@@ -50,17 +52,20 @@
   let rows = $state.raw(null); // null before the first answer
   let mine = $state([]); // written here and not in the rows yet
   const said = $derived(aloud.said.filter((s) => s.to === name)); // the same of what the person says aloud
-  let trouble = $state('');
+  let trouble = $state(''); // the messages cannot be read: gone as soon as they can
+  let wrong = $state(''); // what came of a step of the person: it stays until their next one, whatever news comes
   let text = $state(drafts.get(name) || '');
   let paper = $state(), box = $state();
   let below = $state(true); // the newest message is in sight
   let fresh = $state(false); // something came while it was not
+  let unnoted = $state(false); // the person speaks off the record, here and everywhere
 
   async function load() {
     const r = await fetch(at('messages')).catch(() => null);
-    const got = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    const all = r?.ok ? await r.json().catch(() => null) : null, got = all?.messages;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
+    unnoted = !!all.off;
     const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
     rows = got;
     const there = (m) => got.some((g) => g.id === m.id);
@@ -79,6 +84,11 @@
     if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
+
+  async function notes() {
+    wrong = '';
+    try { await ask('/mine/off-the-record', 'PUT', { off: false }); await load(); } catch (e) { wrong = e.message; }
+  }
 
   // What the person has in front of them is read, on every device of theirs.
   let told = '';
@@ -101,6 +111,7 @@
     const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), answers: to[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
     if (to[0]) saysTo(to[0], m.body);
+    wrong = '';
     toEnd();
     const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body, to) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
@@ -130,12 +141,13 @@
       messageFound();
       const m = all.find((o) => isRow(o, id));
       sought = m?.id || '';
-      if (!m) { trouble = t.notThere; return; }
+      wrong = m ? '' : t.notThere;
+      if (!m) return;
       below = false;
       tick().then(() => lookAt(m));
     });
   });
-  $effect(() => { shown; works; helpers.length; if (untrack(() => below)) toEnd(); });
+  $effect(() => { shown; works; helpers.length; offers.length; live; if (untrack(() => below)) toEnd(); });
 
   // A message that belongs to an earlier one. When the person has written more since they asked, the answer stands under what they asked, and one
   // line stands where it came and leads there: nobody searches for it, and nobody misses it. What the person answers says to which question.
@@ -193,10 +205,22 @@
 
   const model = $derived(modelOf(session));
   const speaks = $derived(aloud.agent === name && !aloud.live);
+  // The live conversation is this one, dark and large (docs/adr/0034): the newest words are read from afar, and nothing of it lies over another view.
+  const live = $derived(aloud.live && aloud.agent === name);
+  const words = $derived(all.filter((m) => !ofTheProgram(m)));
+  const newest = $derived(live && words.at(-1)?.body.length <= 280 ? words.at(-1).id : '');
+  // What one would say often. Where a question waits its answers come first, and what was said a moment ago is not offered again.
+  const offers = $derived.by(() => {
+    const last = words.at(-1), of = t.offers;
+    if (!last || live || open.length || off || chat.why || ['starts', 'off'].includes(chat.state) || agentHalt(session)) return [];
+    const said = words.filter((m) => m.by_person).slice(-2).map((m) => m.body.trim()), ask = [of.how, of.next, of.fresh];
+    const answers = !last.by_person && (last.kind ?? 'answer') === 'answer' && said.at(-1)?.endsWith('?') && !ask.includes(said.at(-1));
+    return [answers && of.ticket, ...ask].filter((s) => s && !said.includes(s)).slice(0, 3);
+  });
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
 </script>
 
-<section class="conversation" aria-label={t.with(chat.itself ? 'Agenity' : name, title !== name && chat.team)} data-testid="conversation">
+<section class="conversation" class:live data-on={live ? 'night' : undefined} aria-label={t.with(chat.itself ? 'Agenity' : name, title !== name && chat.team)} data-testid="conversation">
   <header class:cornered={!!corner}>
     {#if back}<button class="back" type="button" aria-label={elsewhere ? w.frame.allTalksNew : w.frame.allTalks} onclick={onback}><Icon name="back" size={22} />{#if elsewhere}<i></i>{/if}</button>{/if}
     <Face {chat} />
@@ -228,8 +252,9 @@
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
           <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
-          <article id={`m-${m.id}`} tabindex="-1" class:person={m.by_person} class:other={m.by} class:first={m.first} class:late={m.late !== undefined} class:waits={m.waits || m.says} class:sought={m.id === sought} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
+          <article id={`m-${m.id}`} tabindex="-1" class:person={m.by_person} class:other={m.by} class:first={m.first} class:late={m.late !== undefined} class:waits={m.waits || m.says} class:sought={m.id === sought} class:newest={m.id === newest} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
             {#if m.late !== undefined}<p class="by">{t.late(title, m.late)}</p>
+            {:else if m.id === newest}<p class="by">{m.by_person ? m.by || t.you : title}</p>
             {:else if m.by && m.first}<p class="by">{m.by}</p>{:else}<span class="heard">{m.by_person ? m.by || t.you : title}:</span>{/if}
             {#if m.about}<button type="button" class="about" title={t.goTo} onclick={() => lookAt(m.about)}>{inOneLine(m.about.body, 90)}</button>{/if}
             {#if t.kinds[m.kind]}<p class="kind" class:needs={m.kind === 'question' && !m.item?.ended} data-kind={m.kind}>{t.kinds[m.kind]}</p>{/if}
@@ -261,7 +286,7 @@
             {:else if m.missed && m.later}<p class="over">{t.soonAsItRuns}</p>
             {:else if m.missed}<p class="wrong">{t.missed}</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
-            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} body={m.body} onchanged={load} />{/if}
+            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} not={m.not_noted} body={m.body} onchanged={load} />{/if}
             {#if m.at_once}
               <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
               <div class="at-once" data-testid="at-once">
@@ -291,8 +316,9 @@
     {:else if chat.why}<p class="note" role="status">{chat.why} <Button quiet onclick={start}>{t.startAgain}</Button> {starts}</p>
     {:else if off}<p class="note">{t.stopped(title)} <Button quiet onclick={start}>{t.start}</Button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
+    {#if unnoted}<p class="note" role="status" data-testid="off-the-record">{w.mine.offHere} <Button quiet onclick={notes}>{w.mine.offEnds}</Button></p>{/if}
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
-    {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
+    {#if trouble || wrong}<p class="wrong" role="status">{trouble || wrong}</p>{/if}
     {#if aloud.agent && aloud.agent !== name}
       <p class="note" role="status">{t.speaksWith(fullTitle(chatOf(aloud.agent) ?? { name: aloud.agent }))}
         {#if aloud.live}<Button quiet onclick={() => aloud.start(name, rows, fullTitle(chat), { live: true, goesOn: true })}>{t.speakHere}</Button>{:else}<Button quiet onclick={() => aloud.stop()}>{w.parts.stop}</Button>{/if}</p>
@@ -308,7 +334,8 @@
     {:else if open.length && text.trim()}
       <p class="answers" data-testid="chat-answers"><span>{t.answersWhich}</span> {#each open.slice(0, 3) as q (q.id)}<Button onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</Button>{/each}</p>
     {/if}
-    <SayBox bind:value={text} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
+    {#if live}<Wave does={aloud.does} level={aloud.level} />{/if}
+    <SayBox {offers} bind:value={text} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
       onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} voice={aloud.listens ? voice : undefined} />
     {#if !aloud.listens && aloud.reads}<Button quiet aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">{t.readAloud}</Button>{/if}
   </footer>
@@ -378,5 +405,12 @@
   .answers.one { flex-wrap: nowrap; }
   .answers span { min-width: 0; overflow-wrap: anywhere; }
   .answers > :global(.button) { flex: 0 1 auto; }
+  /* Live: what was said before stands back, and the newest words are large and stand alone. */
+  .live { color-scheme: dark; }
+  .live .paper { container-type: inline-size; }
+  .live article:not(.newest) { color: var(--soft); }
+  .live .newest { margin-top: var(--s5); align-items: flex-start; }
+  .live .newest :is(.bubble, :global(.words)) { max-width: 100%; padding: 0; background: none; font-size: clamp(1.5rem, 6cqi, 2.125rem); font-weight: var(--w-strong); line-height: 1.25; text-wrap: pretty; }
+  .live .newest.waits .bubble { opacity: 1; }
   @media (max-width: 719px) { footer { padding: 0 var(--s2) var(--s2); } }
 </style>

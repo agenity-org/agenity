@@ -52,6 +52,7 @@ func newHousehold(t *testing.T) *household {
 		started: filepath.Join(bin, "started"),
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "") // else what belongs into their home lies in the one of whoever runs the tests
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h.write(filepath.Join(h.state, "auth.printed"), secret)
 	h.write(filepath.Join(h.state, "vault.key"), secret)

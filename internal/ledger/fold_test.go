@@ -40,7 +40,7 @@ func repairShop(t *testing.T) []Event {
 			t.Fatalf("%s: %v", e.ID, err)
 		}
 	}
-	if len(events) != 114 {
+	if len(events) != 102 {
 		t.Fatalf("the example has %d events", len(events))
 	}
 	return events
@@ -121,12 +121,15 @@ func addsUp(s State) (found []string) {
 		if c.place == Unproven {
 			now.Built += c.scope
 		}
+		if now.Own += c.own; c.place != Proven {
+			now.OwnLeft += c.own
+		}
 	}
 	all := slices.Collect(maps.Values(s.Tickets))
 	if on := asCharted(Sums(all)); on[3] != before.Built || on[4] != before.Proven || on[0]+on[1]+on[2]+on[3] != before.Left {
 		found = append(found, fmt.Sprintf("the board has %+v, and the last day is %+v", on, before))
 	}
-	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed {
+	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed || now.Own != before.Own || now.OwnLeft != before.OwnLeft {
 		found = append(found, fmt.Sprintf("the last day is %+v, and the tickets are %+v", before, now))
 	}
 	return found
@@ -135,7 +138,7 @@ func addsUp(s State) (found []string) {
 // anything is a history of any events in any order, a third of them learned up to three days late.
 func anything(seed uint64, many int) []Event {
 	r := rand.New(rand.NewPCG(seed, 7))
-	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached, TicketReady, WorkLaidDown, ProofAsked, ProofsBegan}
+	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached, TicketReady, WorkLaidDown, ProofAsked, ProofsBegan, TicketOwn}
 	pick := func(words ...string) string { return words[r.IntN(len(words))] }
 	var events []Event
 	for i := range many {
@@ -391,6 +394,62 @@ func TestHowEachEventCounts(t *testing.T) {
 }
 
 // Where a ticket comes from when nobody says it, and how big it counts when nobody has sized it.
+// A new project begins with a ticket of Agenity itself. Nobody has asked for it, so it is in none of the numbers of the project:
+// not in what is left, not in what is proven, not in the hours of the work or the tokens of a point. It stands beside them.
+func TestWhatAgenityPutsThereCountsApart(t *testing.T) {
+	var events []Event
+	add := func(ticket int, kind Kind, d Data) {
+		e := event(fmt.Sprintf("%03d", len(events)), ticket, kind, noon.Add(time.Duration(len(events))*time.Minute), d)
+		e.By.Agent = "ada"
+		events = append(events, e)
+	}
+	is := func(when, want string) State {
+		t.Helper()
+		s := Fold(events, noon.Add(36*time.Hour))
+		l := s.Days[len(s.Days)-1].Lines
+		if got := fmt.Sprintf("%d of %d proven in %d tickets, %d left, own %d, %d left", l.Proven, l.Scope, l.Tickets, l.Left, l.Own, l.OwnLeft); got != want {
+			t.Errorf("%s: %s, and not %s", when, got, want)
+		}
+		for _, wrong := range addsUp(s) {
+			t.Errorf("%s: %s", when, wrong)
+		}
+		return s
+	}
+	add(1, TicketCreated, Data{})
+	add(1, TicketSized, Data{Points: 2})
+	add(1, TicketOwn, Data{})
+	is("a new project", "0 of 0 proven in 0 tickets, 0 left, own 2, 2 left")
+	add(1, WorkStarted, Data{})
+	add(1, TokensUsed, Data{Activity: Build, Out: 70})
+	add(2, TicketCreated, Data{})
+	add(2, TicketSized, Data{Points: 3})
+	add(2, WorkStarted, Data{})
+	add(2, TokensUsed, Data{Activity: Build, Out: 30})
+	add(2, ProofPassed, Data{How: Seen})
+	s := is("the wish is done", "3 of 3 proven in 1 tickets, 0 left, own 2, 2 left")
+	if at := s.Course.Moments[s.Course.Begun].Event.Ticket; at != 2 {
+		t.Errorf("the work of the project began at ticket %d", at)
+	}
+	add(1, ProofPassed, Data{How: Checks})
+	s = is("and that of Agenity too", "3 of 3 proven in 1 tickets, 0 left, own 2, 0 left")
+	if got := s.Cost.Until(noon.Add(36 * time.Hour)); got[OnProven] != 30 || got[Points] != 3 || got[OnNone] != 70 {
+		t.Errorf("the tokens are %v", got)
+	}
+	if own := s.Course.Ways[0]; !own.Own || own.Steps[len(own.Steps)-1].Points != 2 || s.Course.Ways[1].Own {
+		t.Errorf("the board shows %+v and %+v", own, s.Course.Ways[1])
+	}
+	if lies := Sums(slices.Collect(maps.Values(s.Tickets)))[4]; lies.ID != Proven || lies.Tickets != 2 || lies.Points != 3 {
+		t.Errorf("the column has %+v", lies)
+	}
+
+	// A version before did not tell the log. The day on which it learns it says so, and the days before stay as they were drawn.
+	events[2].Learned = noon.Add(26 * time.Hour)
+	s = is("a project of before", "3 of 3 proven in 1 tickets, 0 left, own 2, 0 left")
+	if s.Days[0].Scope != 5 || s.Days[0].Proven != 5 || !reflect.DeepEqual(s.Days[1].Moves, []Move{{Ticket: 1, Cause: Apart, Scope: -2, Proven: -2, Happened: "2027-01-10"}}) {
+		t.Errorf("the days are %+v", s.Days)
+	}
+}
+
 func TestWhereATicketComesFrom(t *testing.T) {
 	var events []Event
 	add := func(ticket int, kind Kind, by By, d Data) {

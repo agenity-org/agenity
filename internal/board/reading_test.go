@@ -15,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/poker"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -123,6 +124,7 @@ func TestWhatIsDoneToOneTicketAsksNothingOfTheOthers(t *testing.T) {
 		{"an agent proves it", 10, func(s scribed) error { return s.provesIt(3) }},
 		{"it is set aside", 11, func(s scribed) error { return s.putsIt(4, ledger.Parked, "") }},
 		{"and taken up again", 11, func(s scribed) error { return s.putsIt(4, ledger.InWork, "") }},
+		{"the person says its size", 11, func(s scribed) error { return s.Sizes(s.t.Context(), s.h.Repo(), 5, 8) }},
 	}
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		small, large := busy(t, h, 6), busy(t, boardtest.New(t, h.Kind), 300)
@@ -360,6 +362,10 @@ func TestAHistoryIsAskedWhenItCanSaySomethingNew(t *testing.T) {
 	reads("one was changed", 1, "#1 ticket.parked")
 	s.settled()
 	reads("the last time for that one", 1)
+	h.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"points/3"} }) // and the clock of the server stands still
+	reads("it shows something else, and the same time as before", 1, "#1 ticket.parked back")
+	s.settled()
+	reads("the last time for that one again", 1)
 	clock = clock.Add(-10 * time.Minute) // somebody has put the clock of the server right
 	parks(2)
 	reads("one was changed, and the clock goes back", 1, "#2 ticket.parked")
@@ -492,6 +498,152 @@ func TestWhatWasConcludedMeanwhileIsNotConcludedAgain(t *testing.T) {
 			t.Errorf("it lies in %q", is.Column())
 		}
 		s.isWritten()
+	})
+}
+
+// Poker and the sprints write into the same log, and a vote leaves a label at the server. Whoever acts on one ticket sees all
+// of it at once, and each thing stands in the log a single time: also when the project is read after it, or when Agenity ends
+// before.
+func TestPokerAndSprintsStandInTheLogOnce(t *testing.T) {
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		for _, ends := range []bool{false, true} {
+			h := boardtest.New(t, h.Kind)
+			var steps atomic.Int64 // its clock is an hour behind ours
+			h.Clock = func() time.Time {
+				return time.Now().Add(-time.Hour + time.Duration(steps.Add(1))*time.Second)
+			}
+			for range 10 {
+				h.Add(boardtest.Issue{Title: "The door opens", Text: "It has a handle.\n\nProven when: a person walks through", Labels: []string{"type/story"}})
+			}
+			s := scribe(t, h, nil)
+			s.read()
+			h.Edit(1, func(i *boardtest.Issue) { i.Labels = append(i.Labels, "status/in-progress") })
+			s.read()
+			looks := func() {
+				t.Helper()
+				if err := s.sprint(t.Context(), h.Repo(), time.Now().UTC()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			looks()
+			seats := &chairs{free: []runtime.Seat{claude, gpt}, uses: ledger.Tokens{Calls: 1, In: 1001, Cached: 500, Out: 21}, says: func(_ poker.Question, _ int, text string) string {
+				return cards(text, "1:5 2:5 3:5 4:5 5:5 6:5 7:5 8:5 9:5 10:5", "One file")
+			}}
+			d := NewDealer(s.Scribe, nil, seats)
+			d.time = dealTimes{first: 5 * time.Second, talk: 5 * time.Second, again: time.Hour}
+			if err := d.Look(t.Context(), h.Repo()); err != nil {
+				t.Fatal(err)
+			}
+
+			stands := func(when string) {
+				t.Helper()
+				k := s.of(h.Repo())
+				events, err := s.events(t.Context(), h.Repo(), k)
+				if err != nil {
+					t.Fatal(err)
+				}
+				many, by := map[string]int{}, map[string]int{}
+				for _, e := range events {
+					if e.Kind == ledger.TokensUsed {
+						by[e.By.Model]++
+						continue
+					}
+					many[strings.TrimSpace(fmt.Sprintf("#%d %s %d %s", e.Ticket, e.Kind, e.Data.Points, e.Data.How))]++
+				}
+				for _, what := range []string{"#0 sprint.opened 0", "#2 ticket.voted 5", "#2 ticket.sized 5", "#2 proof.passed 0 person", "#3 ticket.voted 5", "#3 ticket.sized 5", "#3 ticket.sized 8 person"} {
+					if ends && h.Kind == "gitlab" && what == "#3 ticket.sized 5" && many[what] == 0 {
+						continue // it tells no sizes of before, and another one stood there when Agenity began again
+					}
+					if many[what] != 1 {
+						t.Errorf("%s (Agenity ends: %v): %q stands there %d times, in\n%v", when, ends, what, many[what], many)
+					}
+				}
+				if len(by) != 2 || by["Opus"] != 10 || by["GPT"] != 10 {
+					t.Errorf("%s: the tokens of the poker: %v", when, by)
+				}
+				is, err := s.SprintsOf(t.Context(), h.Repo(), time.Now().UTC())
+				if err != nil || len(is.All) != 1 || is.All[0].Proven != 5 || is.All[0].New != 5 {
+					t.Errorf("%s: the sprints are %+v, %v", when, is.All, err)
+				}
+				for number, points := range map[int]int{2: 5, 3: 8} {
+					if is := ledger.Tickets(events)[number]; is.Points != points {
+						t.Errorf("%s: ticket #%d has %d points", when, number, is.Points)
+					}
+				}
+			}
+			s.while("after the poker", func() {
+				if err := s.putsIt(2, ledger.Proven, ""); err != nil {
+					t.Error(err)
+				}
+				if err := s.Sizes(t.Context(), h.Repo(), 3, 8); err != nil {
+					t.Error(err)
+				}
+				looks()
+				stands("while nobody has read the project")
+			})
+			if ends {
+				s.Scribe = NewScribe(s.stateDir, s.log, s.holders)
+			}
+			for _, when := range []string{"when it was read", "when it was read again"} {
+				s.read()
+				looks()
+				if err := NewDealer(s.Scribe, nil, seats).Look(t.Context(), h.Repo()); err != nil || seats.ended != 2 {
+					t.Errorf("%s they are asked again: %d, %v", when, seats.ended, err)
+				}
+				stands(when)
+				s.isWritten()
+			}
+		}
+	})
+}
+
+// Whoever wants the project read while it is being read waits for the next time, and that one is for all of them. When the
+// server refuses, each of them hears it.
+func TestThoseWhoComeMeanwhileShareTheNextReading(t *testing.T) {
+	const many = 20
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		h.Add(boardtest.Issue{Title: "The door opens"})
+		s := scribe(t, h, nil)
+		s.read()
+		for _, no := range []int{0, http.StatusUnauthorized} {
+			var lists atomic.Int32
+			reached, goesOn := make(chan struct{}), make(chan struct{})
+			h.Before = func(r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "/issues") {
+					return
+				}
+				if lists.Add(1) == 1 {
+					close(reached)
+					<-goesOn
+				}
+			}
+			first, over := make(chan error, 1), make(chan error, many)
+			go func() { first <- s.Read(t.Context(), h.Repo()) }()
+			<-reached
+			made := h.Add(boardtest.Issue{Title: "A bell"})
+			for range many {
+				go func() { over <- s.Read(t.Context(), h.Repo()) }()
+			}
+			time.Sleep(200 * time.Millisecond) // until they wait
+			h.Fail(no)
+			close(goesOn)
+			<-first
+			for range many {
+				if err := <-over; (err != nil) != (no != 0) {
+					t.Errorf("the server answers with %d, and one of them hears %v", no, err)
+				}
+			}
+			h.Fail(0)
+			if no != 0 {
+				continue
+			}
+			if n := lists.Load(); n > many/2 {
+				t.Errorf("%d waited, and the project was read %d times", many, n)
+			}
+			if len(s.kinds(made.Number, ledger.TicketCreated)) != 1 {
+				t.Error("what happened before they came is not there")
+			}
+		}
 	})
 }
 

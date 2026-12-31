@@ -3,6 +3,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useEffect, useMemo } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
+import frame from '../../../../../web/src/words/frame.js';
 import { nameColor } from '../../names';
 import { Empty } from '../../parts/Empty';
 import { Face } from '../../parts/Face';
@@ -35,7 +36,7 @@ export default function Room() {
   const rows = useMemo(() => (all ?? []).filter((m) => m.body?.trim()).map((m, i, list) => ({ ...m, day: list[i + 1] && dayOf(list[i + 1].created_at) === dayOf(m.created_at) ? '' : dayOf(m.created_at) })), [all]);
   return (
     <View style={s.paper}>
-      <Head title={w.project.room} more={name} />
+      <Head title={frame.room} more={name} />
       <LineNote />
       {rows.length ? <FlatList inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log" renderItem={({ item }) => <One m={item} team={name} />} />
         : <View style={s.none}>{all ? <Empty title={w.room.none}>{w.room.noneWhy}</Empty> : up ? <Waiting what={w.room.what} /> : null}</View>}

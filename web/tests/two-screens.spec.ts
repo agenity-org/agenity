@@ -48,7 +48,7 @@ async function screen(browser: Browser, address: string, name: string, how: Brow
   }, layout);
   await page.goto(address + '/app/#agents');
   const tab = page.getByTestId('phone-tabs').getByRole('tab', { name: 'mine' });
-  await expect(tab.or(page.locator('.xterm-rows').first())).toBeVisible(soon);
+  await expect(tab.or(page.locator('.xterm-rows')).first()).toBeVisible(soon);
   if (await tab.isVisible()) await tab.click();
   await expect(page.locator('.xterm-rows').first()).toBeVisible(soon);
   return { page, name, asked };

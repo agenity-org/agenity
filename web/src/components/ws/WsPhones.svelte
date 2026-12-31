@@ -9,6 +9,9 @@
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import Icon from '../Icon.svelte';
+  import more from '../../words/more.js';
+
+  const w = more.phones;
 
   const APP = 'https://github.com/agenity-org/agenity/releases/latest';
   let phones = $state([]);
@@ -76,50 +79,48 @@
 
   const inApp = $derived(code ? 'agenity://phone' + code.link.slice(code.link.indexOf('#')) : '');
   function when(p) {
-    if (p.here) return 'Connected now';
-    const days = Math.floor((Date.now() - new Date(p.seen).getTime()) / 86_400_000);
-    return days < 1 ? 'Last used today' : days === 1 ? 'Last used yesterday' : `Last used ${days} days ago`;
+    return p.here ? w.here : w.used(Math.floor((Date.now() - new Date(p.seen).getTime()) / 86_400_000));
   }
 </script>
 
-<h2>Phones</h2>
-<p class="lede">Talk to Agenity from anywhere: the app shows your chats and how far your projects are. Nothing has to be opened in your network, and nobody on the way can read along.</p>
+<h2>{more.places.phones}</h2>
+<p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
-{#if trouble && !error}<p class="bad" role="alert">Phones may not reach Agenity now: {trouble}.</p>{/if}
-{#if welcome}<p class="good" role="status"><Icon name="check" size={18} /> “{welcome}” is connected.</p>{/if}
+{#if trouble && !error}<p class="bad" role="alert">{w.trouble(trouble)}</p>{/if}
+{#if welcome}<p class="good" role="status"><Icon name="check" size={18} /> {w.isConnected(welcome)}</p>{/if}
 
 {#if code}
   <div class="code" data-testid="phone-code">
-    <svg viewBox="-3 -3 {code.size + 6} {code.size + 6}" role="img" aria-label="The code for the phone" shape-rendering="crispEdges">
+    <svg viewBox="-3 -3 {code.size + 6} {code.size + 6}" role="img" aria-label={w.code} shape-rendering="crispEdges">
       <rect x="-3" y="-3" width={code.size + 6} height={code.size + 6} fill="#fff" /><path d={code.path} fill="#000" />
     </svg>
     <div>
       <ol>
-        <li>Open the Agenity app on your phone. <a href={APP} target="_blank" rel="noreferrer">Get the app</a></li>
-        <li>Point its camera at this code.</li>
+        <li>{w.open} <a href={APP} target="_blank" rel="noreferrer">{w.get}</a></li>
+        <li>{w.point}</li>
       </ol>
-      <p class="aaa">It works once, for {left >= 60 ? `${Math.ceil(left / 60)} more minutes` : `${left} more seconds`}. Show it to nobody: whoever has it can talk in your name.</p>
+      <p class="aaa">{w.once(left)}</p>
       <div class="acts">
-        <span class="here"><Button href={inApp}>Open in the app</Button></span>
-        <Button onclick={copy}>{copied ? 'Copied' : 'Copy the link'}</Button>
-        <Button onclick={() => (code = null)}>Close</Button>
+        <span class="here"><Button href={inApp}>{w.openHere}</Button></span>
+        <Button onclick={copy}>{copied ? w.copied : w.copy}</Button>
+        <Button onclick={() => (code = null)}>{w.close}</Button>
       </div>
     </div>
   </div>
 {:else if !loading && hub}
-  <p><Button full onclick={connect} busy={making}>{making ? 'One moment…' : 'Connect a phone'}</Button></p>
+  <p><Button full onclick={connect} busy={making}>{making ? w.connecting : w.connect}</Button></p>
 {:else if !loading && !error}
-  <p class="aaa">A phone finds this Agenity over a hub, and it has none. Start it with <code>--hub-url</code> and the address of one, or with <code>--direct-address</code> when phones reach it itself.</p>
+  <p class="aaa">{w.noHub[0]} <code>--hub-url</code> {w.noHub[1]} <code>--direct-address</code> {w.noHub[2]}</p>
 {/if}
 
 {#if phones.length}
-  <Rows label="Your phones">
+  <Rows label={w.list}>
     {#each phones as p (p.id)}
-      <Row title={p.name} more={leaving === p.id ? 'It has to be connected anew after that.' : when(p)}>
+      <Row title={p.name} more={leaving === p.id ? w.anew : when(p)}>
         {#snippet lead()}<Icon name="phone" size={24} />{/snippet}
         {#snippet tail()}
-          {#if leaving === p.id}<Button danger onclick={() => remove(p)}>Remove</Button><Button onclick={() => (leaving = null)}>Keep</Button>
-          {:else}<Button label="Remove {p.name}" onclick={() => (leaving = p.id)}>Remove</Button>{/if}
+          {#if leaving === p.id}<Button danger onclick={() => remove(p)}>{w.remove}</Button><Button onclick={() => (leaving = null)}>{w.keep}</Button>
+          {:else}<Button label={w.removeOf(p.name)} onclick={() => (leaving = p.id)}>{w.remove}</Button>{/if}
         {/snippet}
       </Row>
     {/each}

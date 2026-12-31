@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -318,6 +319,7 @@ func (r *reading) writes(ctx context.Context) (is bool, err error) {
 // mark is how the server showed a ticket when its history was read.
 type mark struct {
 	updated time.Time // it was changed, as the server says
+	looks   string    // see Issue.looks
 	first   time.Time // when that was seen the first time, by our clock
 	read    time.Time // when its history was asked the last time
 }
@@ -325,7 +327,7 @@ type mark struct {
 // unread are the tickets whose history can have something that the log does not, and what to remember once it was read.
 // A server changes the time of a ticket with each thing that it writes into its history. So nothing can be new in one
 // whose time is the same as before, once the history was read when it had settled. Which of two times is the later
-// one says nothing: the clock of a server can be put back.
+// one says nothing: the clock of a server can be put back. And when it shows something else at the same time it was changed too.
 func (k *kept) unread(issues []Issue, since time.Time, whole bool) (to []Issue, marks map[int]mark) {
 	marks = map[int]mark{}
 	now := time.Now()
@@ -334,8 +336,8 @@ func (k *kept) unread(issues []Issue, since time.Time, whole bool) (to []Issue, 
 			continue
 		}
 		m, was := k.marks[i.Number]
-		if !was || !m.updated.Equal(i.Updated) {
-			m = mark{updated: i.Updated, first: now}
+		if !was || !m.updated.Equal(i.Updated) || m.looks != i.looks() {
+			m = mark{updated: i.Updated, looks: i.looks(), first: now}
 		}
 		if whole || m.read.Sub(m.first) < settles {
 			m.read = now
@@ -344,6 +346,16 @@ func (k *kept) unread(issues []Issue, since time.Time, whole bool) (to []Issue, 
 		marks[i.Number] = m
 	}
 	return to, marks
+}
+
+// looks is another word after each thing that a list shows of a ticket and the log counts.
+func (i Issue) looks() string {
+	is := []string{fmt.Sprint(i.Closed)}
+	for _, l := range i.Labels {
+		is = append(is, l.Name)
+	}
+	slices.Sort(is[1:])
+	return strings.Join(is, "\n")
 }
 
 // ─── one ticket ──────────────────────────────────────────────────

@@ -4,7 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /** The names of the places: at the left, on a phone below. */
 export const bar = (page: Page) => page.getByRole('navigation', { name: 'Agenity' });
 /** One of them. Behind its name can stand how much is new there. */
-export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*| Something new)?$`) });
+export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*| Something new| An agent needs you)?$`) });
 /** Which place fills the page, by its address: 'board', 'agent'. */
 export const at = (page: Page) => page.locator('#content').getAttribute('data-place');
 

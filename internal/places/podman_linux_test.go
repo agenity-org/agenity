@@ -134,8 +134,8 @@ func TestTheOrderOfABox(t *testing.T) {
 	p := &Podman{Owner: "0a1b2c3d", Flags: func() []string { return []string{"--no-healthcheck"} }}
 	got := strings.Join(p.arguments(Facts{image: "sha256:ab"}, aJobOrder("r1")), " ")
 	want := "run --interactive --rm --name agenity-job-0a1b2c3d-r1 --label agenity.org/job-of=0a1b2c3d --pull never --log-driver none --network none --hostname box " +
-		"--http-proxy=false --cap-drop all --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=512m --volume /home/agent --workdir /home/agent " +
-		"--stop-signal KILL --timeout 60 --entrypoint /usr/local/bin/agenity --memory 2048m --memory-swap 2048m --shm-size 512m --cpus 2 --cpu-shares 256 --pids-limit 2048 " +
+		"--http-proxy=false --cap-drop all --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=512m --volume /home/agent --workdir /home/agent " +
+		"--stop-signal KILL --timeout 60 --entrypoint /usr/local/bin/agenity --annotation run.oci.systemd.subgroup= --memory 2048m --memory-swap 2048m --shm-size 512m --cpus 2 --cpu-shares 256 --pids-limit 2048 " +
 		"--no-healthcheck --env THE_PASS sha256:ab job one"
 	if got != want {
 		t.Errorf("\n%s, not\n%s", got, want)
@@ -167,6 +167,8 @@ func TestWhyThereIsNoBox(t *testing.T) {
 		"no image":     {"image", "", "but not the image of the agents", false},
 		"an old image": {"image", "sha256:ab", "from before Agenity had boxes", false},
 		"no answer":    {"fault", "cannot connect to the socket", "Podman does not answer: cannot connect", false},
+		// It is there, and podman cannot look at it now.
+		"a locked storage": {"locked", "database is locked", "Podman does not answer: database is locked", true},
 	} {
 		p, engine := aPodman(t)
 		engine.Put(c.put, c.text)
@@ -259,12 +261,9 @@ func TestWhatIsLeftOfAnEarlierRun(t *testing.T) {
 	}
 }
 
-func TestOtherPlacesRefuseAJob(t *testing.T) {
-	for name, place := range map[string]Place{
-		"kubernetes": &Kubernetes{Address: "http://127.0.0.1:1"}, "ioGrid": &IoGrid{Key: func() string { return "k" }},
-	} {
-		if _, err := place.Start(t.Context(), aJobOrder("r1")); CodeOf(err) != NotPossible {
-			t.Errorf("%s: %v", name, err)
-		}
+func TestIoGridRefusesAJob(t *testing.T) {
+	place := &IoGrid{Key: func() string { return "k" }}
+	if _, err := place.Start(t.Context(), aJobOrder("r1")); CodeOf(err) != NotPossible {
+		t.Error(err)
 	}
 }

@@ -16,7 +16,7 @@ export function ticket(number: number, title: string, column: string, extra: any
 /** GET /api/v1/kanban: the columns with their sums are counted there, and the page looks them up. */
 export function tableOf(repo: string, board: any, all: boolean) {
   const { cards, server = 'GitHub', left_out = 0, ...rest } = board;
-  const columns = COLUMNS.map((id) => { const its = cards.filter((c: any) => c.column === id); const unsized = its.filter((c: any) => c.guessed).length; return { id, tickets: its.length, points: its.reduce((n: number, c: any) => n + (c.guessed ? 0 : c.points), 0), ...(unsized ? { unsized } : {}) }; });
+  const columns = COLUMNS.map((id) => { const its = cards.filter((c: any) => c.column === id); const unsized = its.filter((c: any) => c.guessed && !c.own).length; return { id, tickets: its.length, points: its.reduce((n: number, c: any) => n + (c.guessed || c.own ? 0 : c.points), 0), ...(unsized ? { unsized } : {}) }; });
   let seen = 0;
   const most = 100, shown = all ? cards : cards.filter((c: any) => c.column !== 'proven' || seen++ < most);
   return { repo: repo.replace(/\.git$/, ''), server, columns, cards: shown.map((c: any) => ({ ...c, url: c.url ?? `${repo.replace(/\.git$/, '')}/issues/${c.number}` })), left_out: left_out + cards.length - shown.length, ...rest };

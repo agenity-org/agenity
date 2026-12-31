@@ -18,9 +18,11 @@
   import './setup.css';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
+  import words from '../../words/setup.js';
 
   let { git, recent = [], choice = $bindable(null), suggested = '', onaccounts = () => {} } = $props();
 
+  const w = words.project;
   const MOST = 50; // rows; for more of them there is the search
   let found = $state([]);
   let refused = $state([]); // { name, why } of the accounts that do not answer
@@ -68,38 +70,38 @@
 {/snippet}
 
 <fieldset class="setup" data-testid="project-picker">
-  <legend>Which project is it for?</legend>
-  <label class="tick row"><input type="radio" name="project" checked={!!choice?.create} onchange={create} /> <b>A new project</b></label>
+  <legend>{w.title}</legend>
+  <label class="tick row"><input type="radio" name="project" checked={!!choice?.create} onchange={create} /> <b>{w.create}</b></label>
   {#if choice?.create}
     <div class="new">
-      <Field label="Name"><input type="text" bind:value={choice.name} placeholder={suggested} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+      <Field label={w.name}><input type="text" bind:value={choice.name} placeholder={suggested} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
       {#if several}
-        <Field label="On which account"><select bind:value={choice.account}>{#each git.accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></Field>
+        <Field label={w.account}><select bind:value={choice.account}>{#each git.accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></Field>
       {/if}
       {#if choice.account !== EMBEDDED}
-        <label class="tick"><input type="checkbox" bind:checked={choice.private} /> Private. Only you and those you invite can see it.</label>
+        <label class="tick"><input type="checkbox" bind:checked={choice.private} /> {w.private}</label>
       {/if}
     </div>
   {/if}
 
-  <Field label="Search your projects"><input type="search" bind:value={query} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+  <Field label={w.search}><input type="search" bind:value={query} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
   <div class="list">
     {#if last.length}
-      <h3>Last used</h3>
+      <h3>{w.last}</h3>
       {#each last as p (p.account + ' ' + p.full_name)}{@render row(p)}{/each}
     {/if}
     {#if others.length}
-      <h3>{last.length ? 'All others' : 'Your projects'}</h3>
+      <h3>{last.length ? w.others : w.yours}</h3>
       {#each others.slice(0, MOST) as p (p.account + ' ' + p.full_name)}{@render row(p)}{/each}
-      {#if others.length > MOST}<p>{others.length - MOST} more. Type a part of the name.</p>{/if}
+      {#if others.length > MOST}<p>{w.more(others.length - MOST)}</p>{/if}
     {/if}
-    <p role="status">{looking ? 'Asking your Git accounts…' : last.length + others.length ? '' : query.trim() ? 'No project has this name.' : 'There is no project on your accounts yet.'}</p>
+    <p role="status">{looking ? w.asking : last.length + others.length ? '' : query.trim() ? w.noneOfName : w.none}</p>
     {#each refused as r (r.name)}<p class="bad">{r.name}: {r.why}</p>{/each}
   </div>
 
   <div class="buttons">
-    <Button quiet aria-expanded={byAddress} onclick={() => { byAddress = !byAddress; typed = null; }}>Another project, by its address</Button>
-    <Button quiet aria-expanded={accounts} onclick={() => (accounts = !accounts)}>Git accounts</Button>
+    <Button quiet aria-expanded={byAddress} onclick={() => { byAddress = !byAddress; typed = null; }}>{w.byAddress}</Button>
+    <Button quiet aria-expanded={accounts} onclick={() => (accounts = !accounts)}>{w.accounts}</Button>
   </div>
   {#if byAddress}<div class="more"><RepoByAddress bind:selectedRepo={typed} needsAccount /></div>{/if}
   {#if accounts}<div class="more"><SetupGit onchange={onaccounts} /></div>{/if}

@@ -1,6 +1,7 @@
 // The Git accounts of a person and the repositories that they see.
 import { ask, stepOfAddress } from './setup.js';
 import { isHere } from './work.svelte.js';
+import words from '../words/works.js';
 
 /** The server of an address, as a person knows it. */
 export function hostOf(address) {
@@ -26,12 +27,7 @@ export async function signInAt(server) {
   const { address } = await ask('/git-accounts/sign-in', 'POST', { server, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
   location.assign(address);
 }
-const HOW = {
-  connected: 'You signed in, and your account is connected.',
-  refused: 'You did not agree there, so nothing is connected.',
-  again: 'This sign-in was too old, or it did not begin in this browser. Nothing is connected. Try it once more.',
-  failed: 'The sign-in did not work, and nothing is connected. Try it once more. If it stays so, connect with a token.',
-};
+const HOW = words.git;
 /** How a sign-in was from which the person comes back: { good, words }, else null. It says it once. */
 export function howItWas() {
   const url = new URL(location.href), how = url.searchParams.get('git');
@@ -54,6 +50,13 @@ export function choiceOf(address, recent, accounts) {
   const on = there.find((a) => a.login?.toLowerCase() === owner) || there[0];
   return on ? { account: on.id, on: on.name, full_name, name: full_name.split('/').at(-1), clone_url: address } : null;
 }
+/** The agents that work on this repository already, on whatever account they reach it. A repository of the built-in Git server that
+    was made for its lead has only a name here. */
+export const agentsOn = (project, sessions) => (!project || project.create ? [] : sessions.filter((s) => {
+  const at = s.repo_url || s.github_url;
+  if (!at || s.external || ['next', 'before'].includes(s.shift)) return false; // one that takes over, or has given over, is not asked for more
+  return project.account === EMBEDDED && isHere(at) ? pathOf(at).split('/').at(-1) === project.name : !!project.clone_url && sameAddress(at, project.clone_url);
+}));
 /** Whether two choices are the same repository on the same account. */
 export const sameProject = (a, b) => !!a && !!b && a.account === b.account
   && (a.account === EMBEDDED ? a.name === b.name : sameAddress(a.clone_url, b.clone_url));

@@ -52,13 +52,58 @@ place. An agent proposes one with the tool `agenity.remember`; the daemon, and n
 - It holds in this project, unless the sentence itself says "in all my projects", or the person says so on the page. "Always" widens nothing: it speaks of time and not of place. These words
   are known in English, German, Turkish and Arabic; in any other language the sentence stays in its project until the person widens it with one tap.
 - A project without a repository has no address that lasts. Nothing can hold there alone, so the agent is told that nothing was noted.
-- What looks like a key, a password or the number of a card or an account is refused. That is a rule about letters and digits. That health, faith and politics are nobody's business stands in the
-  description of the tool only: no rule about letters can see it, and the person sees each sentence that was noted.
+- What gives a password, a key or the number of a card away is refused, see 4a. An agent also notes no number of an account or a telephone; the person can write theirs on the page. That health, faith
+  and politics are nobody's business stands in the description of the tool only: no rule about words can see it, and the person sees each sentence that was noted.
 - A permission is not recognised either. So the card says of itself that nothing in it is one, and what an agent may do is decided by its rights alone.
 - Under their message the person reads one line, "Noted for shop", and takes it back with one tap. What they took back is not noted again from the same words (a sum of them stays, not the words).
-- **Off the record**: while it is on, nothing that the person says is noted, also not later. The times are kept, encrypted as the rest; the words are not.
+- **Off the record**: while it is on, nothing that the person says is noted, also not later. The times are kept, encrypted as the rest; the words are not. It holds for all agents of the person, so each of their
+  conversations says it above the box in which they write, with the button that ends it: who forgets that it is on would wonder why nothing is noted, and who believes that it is on must see when it is not.
 
 On the page the person writes, changes, widens, narrows ("only here") and forgets.
+
+**4a. No secret goes into a memory, on no way** (`internal/credential`). First this was a pattern in the tool that notes: the word "password", at most one short word, and a value with a digit or a sign in it. "The
+password for the test account is sunflower" passed, was noted, and went to every agent of the person. Now there is one guard, and it stands wherever words come into a memory or are handed on:
+
+| Way | Measure | What happens |
+|---|---|---|
+| An agent notes a sentence, the person writes or changes one on the page | strict | Nothing is noted. The agent hears why, that it may write it nowhere else, and where it belongs |
+| "Keep for me", "Keep for the project": the message, texts and web pages in it | wide | Nothing is kept, for nobody. The person reads in which file it stands, and whom to ask to take it out. A repository would never forget it |
+| The Library reads a text, a web page, a commit, a ticket, a comment; a file is opened out of it | wide | That line is left out, in its place stands that it was. All other lines keep their numbers |
+| The note for the next agent | wide | It is refused, and the agent writes another one |
+| The goal of the work, a plan and what others have said, when they are handed on; a look back into the conversation of the one before | wide | That line is left out |
+
+*It is a rule about sentences.* It looks for the name of a secret (password, passphrase, PIN, code of a door, key, token, recovery words, number of a card, and what they are called in German, French, Spanish, Turkish, Arabic, Hindi and
+Urdu), and then for what is said to be its value, before it or behind it and however plain. In the **strict** measure a sentence with "password" in it is refused also when no value is seen, unless it is plainly a rule, a wish
+or a complaint: "Never write a password into a repository" is noted. The value can stand in the next sentence ("The password of the till? Sunflower."), or be the answer to an agent that asked for it. In the
+**wide** measure only a value counts that stands where values stand and looks like one. A page about passwords has to stay a page: of 741 public documents about running a platform, with 78,642 lines, it leaves something out in 22 places, eleven of them rightly.
+
+*In a table* the name stands at the top of a column and the values below it, with no name beside them: a list of logins. So each cell of a column that is called "Password" or "PIN", and nothing else, counts as a value, and the
+row "Password | sunflower" too. In a table without a line below its top only what looks like a code counts.
+
+*A name of a secret that means many things* (key, token, code) counts only with a value. Keys of known makers, a private key, an address with a password in it and the number of a card (by its check digit) need no name.
+
+*What it does not see:* a secret that nobody calls one ("The safe opens with 22-14-08"), one in a picture, and in the wide measure a pass phrase of several plain words. So the message is never the only wall: the agent is told to write it nowhere.
+The message itself stays in the conversation, and the maker of the model has read it.
+
+*How well it sees* was measured with four sets of sentences in eight languages. Each was written before the rules had been tried on it, and the rules were made better by it only after that:
+
+| At the first try | Sentences with a secret that were seen | Rules and wishes that were let through |
+|---|---|---|
+| First set | 91 of 99 | 50 of 57 |
+| Second set | 55 of 56 | 30 of 33 |
+| Third set | 43 of 49 | 37 of 41 |
+| Fourth set | 46 of 46 | 55 of 57 |
+
+So a sentence that nobody had in mind can still pass, and now and then an ordinary one is held back: "Le code PIN a quatre chiffres" was, the first time. The person reads it under their message then, and can write it on the page in
+other words. All of these sentences but the one about the safe are tests now, with 197 others.
+
+*What it costs:* it looks at 800 letters on each side of a name, 200 in the wide measure, so that a file of one line cannot hold it up: a megabyte full of these names takes less than ten seconds.
+
+*Under their message* the person reads that it was not noted, and where such a thing belongs: under "Keys of this installation" in the settings of an agent, where it is encrypted (`internal/vault`) and agents get it as a variable.
+For that the number of the message is kept, encrypted as the rest, and not the words.
+
+*What was noted before* and is seen now goes when Agenity starts. The log says how many, and nothing of them. What the person has kept with its files stays: it is their own document, and a rule can be wrong. But the line in it
+is left out of the search and of what an agent reads. When the rules change, everything that the Library has read is read again.
 
 **5. Who gets it.** Only an agent that works for this person. The daemon takes the person from who the agent is, never from what it sends: whoever ordered its work (0029), and for Agenity itself the one
 with whom it speaks. It gets what holds everywhere and what holds in its project, and nothing of another project: a card of at most twelve lines and 1,200 letters, the newest first. All else it can ask for (`agenity.search` with `where: "person"`). For others none of
@@ -89,6 +134,7 @@ with what they had. It lies there, locked, and is there when they come back.
 **6. Forgetting is one step**: the file, the index in memory, the card, and the copy of what was shown that waits under "To look at". Then a receipt says what went, and what could not be reached: the
 message in the conversation, what the maker of a model has received and the program of an agent has written into its log, and copies of the state that somebody made. "Forget all about me" destroys
 the secret and the locked key first and the files after them. Who spoke off the record goes on doing so.
+A phone reads, notes, changes and forgets one thing at a time. "Forget all about me" and "Take it along" are on the page only: whoever finds an open phone can neither destroy all of it nor carry it away.
 
 **7. What was kept before** ("for me" of 0031, in the clear in `<state>/kept-for-me/`) moves in when Agenity starts. The old folder of a thing goes only after the new one was read back and is the same. A version
 before does not find it any more; so "Take it along" writes all of it into one file that opens without Agenity.
@@ -100,6 +146,8 @@ before does not find it any more; so "Take it along" writes all of it into one f
 - **A password of the person.** It would keep even the operator out while the person is away. But then no agent works at night with what the person wants, and who forgets it loses all. It can come as a choice.
 - **A summary by a model of how somebody is.** Nobody can check it, and studies found that such notes make models agree with what is false. The sentence of the person can be read, changed and taken back.
 - **Guessing from silence or from "OK".** Politeness proves nothing.
+- **A model that says whether a sentence holds a password.** It would see more. But the sentence would go to one more reader, the answer would not be the same each time, and without a model nothing would be noted at all.
+- **Hiding the value and noting the rest.** "The password of the shop is ****" helps nobody, and whoever is wrong about where the value begins notes a part of it.
 - **The memories of the makers** (of Claude Code, Codex and others). Each knows only itself, so they end at the change of the program, which is where this one has to go on.
 - **The card in the briefing.** See 5: it would stand in the clear beside what is locked.
 

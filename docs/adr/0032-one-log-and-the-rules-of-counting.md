@@ -61,6 +61,14 @@ stands on the day on which it happened, because nothing had been drawn before.
 a project gets the date of its switch. A ticket that is closed after that date is only `built` until its proof is there; one that was closed before stays proven, "from
 before". No event is changed for that, so no day of the past changes.
 
+**8. What Agenity itself puts into a project counts apart** (since the end of December 2026). A new project begins with a ticket that nobody has asked for
+([0030](0030-each-push-is-checked-in-a-round.md), point 2). With its two points a person whose first wish was done read "2 of 4 points proven", and thought
+that half of their wish was missing. Now the log has `ticket.own` for it. Such a ticket has its place on the board and its sheet, and it is in none of the
+numbers of the project: not in the scope, what is left, what is proven, the tickets, the hours of the work, the tokens of a point or the date of the end.
+`own` and `own_left` say it beside them, and the page says so in a sentence of its own as long as it is not proven. So "All 3 points proven" is what the
+person asked for, and nothing that has to be done is hidden. Its tokens count as those of no point. A project of a version before learns of it when Agenity
+starts: the days that were drawn stay, and on that day two points leave, with the cause `apart`.
+
 ## Reading
 
 There are two ways to read a Git server, and both make the same events with the same IDs (`internal/board/reading.go`).
@@ -69,10 +77,10 @@ There are two ways to read a Git server, and both make the same events with the 
 tickets is that old at most: eventually consistent. It asks for all that changed since one hour before the newest event that such a reading brought, because the list of a server can be
 behind and its clock wrong. Every 6 hours it looks at each ticket, and only then finds what is gone.
 
-**One ticket** is read before somebody acts on it: a proof, a card that is moved, an answer, a request to look. It asks for the history of that ticket, the pull requests that changed
-since they were read, and then the ticket itself. So what is decided is right for what anybody did to that ticket until that moment, by any program, and the number of requests does not
-depend on the size of the project. Nothing else is read before the answer. When the server does not answer, nobody acts,
-and the Board says so at once.
+**One ticket** is read before somebody acts on it: a proof, a card that is moved, an answer, a size that the person says, a request to look. It asks for the history of that
+ticket, the pull requests that changed since they were read, and then the ticket itself. So what is decided is right for what anybody did to that ticket until that moment, by any
+program, and the number of requests does not depend on the size of the project. Nothing else is read before the answer. When the server does not answer, nobody acts, and the Board says
+so at once.
 
 - **Only the reading of a project moves the hour on.** What the reading of one ticket brought counts at once, but the next reading of the project writes it down, in one step with
   its own news. Else the newest event in the log would say that all other tickets were read until then too. Ends Agenity before that, nothing is lost: the server still has it, and the
@@ -80,12 +88,19 @@ and the Board says so at once.
 - **When two read at the same time**, both can find the same. The ID decides, and it is there once. What is only concluded, because the server shows something else than the log
   (4), is looked at again before it is added: when the log got something of that ticket meanwhile, it is left out, and the next reading concludes anew.
 - **Acts on one ticket go one after the other**, so two taps are one proof. Those on different tickets do not wait for each other, and none waits for the reading of the project.
+- **Those who want the project read while it is being read share the next time.** It begins after all of them have come, so it has what each of them wants to know. When it fails, each of
+  them asks for itself.
+- **What Agenity writes itself is never made by a reading**: a proof, the cards of a hand of poker, a sprint. Each reading takes it from the log and adds nothing for it. The label that
+  a hand leaves at the ticket comes from the server like every other one, once, whichever of the two readings finds it first.
 - **A history is asked for when it can say something new.** Gitea has none for all tickets together. A server changes the time of a ticket with all that it writes into its history,
-  so the history is asked for when that time is another one than before, also an earlier one because a clock was put back. It is asked for again until it was read 2 minutes after that
-  time was first seen, because a history can be behind the list. Four are asked for side by side.
+  so the history is asked for when that time is another one than before, also an earlier one because a clock was put back, or when the ticket has other labels at the
+  same time. It is asked for again until it was read 2 minutes after that was first seen, because a history can be behind the list. Four are asked for side by side.
 
 ## What we did not take
 
+- **To write "Agenity's own" on the ticket and count it like the others.** Then the first number that a person reads is still not the answer to "how far is what
+  I wanted?", and they have to subtract.
+- **To begin a project without that ticket.** Then it is not on the board that an agent works on it, and nobody sees why the first hour goes there.
 - **To count from the tickets and store a picture of each day.** A picture says that the line moved, not why, and one missed day is lost.
 - **To put late news on the day on which they happened.** Then a chart that a person has shown to somebody is another one tomorrow.
 - **To answer at once and to look afterwards whether it was right.** A proof closes the ticket, and somebody can have taken it back a second ago. One ticket is read in a fifth of a second.

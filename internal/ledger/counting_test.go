@@ -20,21 +20,29 @@ func asLearned(events []Event) (all []Event) {
 	return all
 }
 
-// Whoever counts on when something is new has the same as whoever counts all of it again, at every step; and what
-// somebody got before stays as it was, also while they read it.
-func TestCountingGoesOn(t *testing.T) {
-	histories := map[string][]Event{"the example": repairShop(t)}
+// histories are some as a log gets them, by their names.
+func histories(t *testing.T) map[string][]Event {
+	all := map[string][]Event{"the example": repairShop(t)}
 	for seed := range uint64(12) {
-		histories[fmt.Sprint("anything ", seed)] = anything(seed, 200)
-		histories[fmt.Sprint("busy ", seed)] = busy(seed)
+		all[fmt.Sprint("anything ", seed)] = anything(seed, 200)
+		all[fmt.Sprint("busy ", seed)] = busy(seed)
 	}
-	noSizes := slices.DeleteFunc(slices.Clone(histories["the example"]), func(e Event) bool { return e.Kind == TicketSized && e.Ticket < 9 })
+	noSizes := slices.DeleteFunc(slices.Clone(all["the example"]), func(e Event) bool { return e.Kind == TicketSized && e.Ticket < 9 })
 	for i := range noSizes { // the first size comes when seven tickets are there: until then it is shown in tickets
 		if noSizes[i].Kind == TicketSized {
 			noSizes[i].Learned = noSizes[i].Learned.Add(3 * day)
 		}
 	}
-	histories["sizes come late"] = noSizes
+	all["sizes come late"] = noSizes
+	for name, events := range all {
+		all[name] = asLearned(events)
+	}
+	return all
+}
+
+// Whoever counts on when something is new has the same as whoever counts all of it again, at every step; and what
+// somebody got before stays as it was, also while they read it.
+func TestCountingGoesOn(t *testing.T) {
 	type gave struct {
 		events []Event
 		until  time.Time
@@ -42,8 +50,7 @@ func TestCountingGoesOn(t *testing.T) {
 	}
 	in := time.FixedZone("", 4*3600)
 	went, again := 0, 0
-	for name, events := range histories {
-		events = asLearned(events)
+	for name, events := range histories(t) {
 		r := rand.New(rand.NewPCG(uint64(len(events)), 3))
 		var c Counting
 		var all []gave
@@ -57,6 +64,7 @@ func TestCountingGoesOn(t *testing.T) {
 			}
 			shows := func(until time.Time) State {
 				is := c.Show(events[:n:n], until)
+				is.Of = "" // which counting it was is in no other one
 				if want := Show(events[:n], until); !reflect.DeepEqual(is, want) {
 					t.Fatalf("%s: after %d of %d events it is another state:\n%s\n%s", name, n, len(events), short(is), short(want))
 				}

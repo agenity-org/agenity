@@ -28,6 +28,7 @@ type Scribe struct {
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
+	clock *time.Location // see Clock
 }
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
@@ -39,8 +40,9 @@ type kept struct {
 	soon    *time.Timer
 	wished  time.Time             // since when somebody waits for it, zero when nobody does
 	turns   map[int]chan struct{} // by ticket, see turn
-	whole   time.Time             // when each ticket was looked at; reading guards it
-	marks   map[int]mark          // reading guards them; see unread
+	whole   time.Time             // when each ticket was looked at; reading guards it, and these two
+	read    time.Time             // when the last reading of the project began that went well
+	marks   map[int]mark          // see unread
 
 	adds sync.Mutex // held by whoever looks what the log has and then adds to it
 
@@ -235,17 +237,25 @@ func (s *Scribe) events(ctx context.Context, project string, k *kept) ([]ledger.
 }
 
 // Read asks the Git server of a repository what happened to its tickets, and adds what the log
-// does not have. It adds all or nothing.
+// does not have. It adds all or nothing. Those who come while it asks share the next time: it begins after all of them
+// have come, so it has what each of them wants to know.
 func (s *Scribe) Read(ctx context.Context, repo string) error {
 	project := runtime.RepoAddress(repo)
-	k := s.of(project)
+	k, came := s.of(project), time.Now()
 	k.reading.Lock()
 	defer k.reading.Unlock()
+	if k.read.After(came) {
+		return nil
+	}
+	began := time.Now()
 	s.mu.Lock()
-	k.asked = time.Now()
+	k.asked = began
 	s.mu.Unlock()
 
 	news, err := s.read(ctx, project, k)
+	if err == nil {
+		k.read = began
+	}
 	if s.answered(project, k, err) || news {
 		s.tells(project)
 	}

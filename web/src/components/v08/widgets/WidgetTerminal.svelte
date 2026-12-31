@@ -8,11 +8,25 @@
   in the top bar, the terminal re-applies fontSize and measures again;
   the pane in use pushes a resize frame over the WebSocket so the
   underlying PTY re-wraps (Claude / shell honor the SIGWINCH-equivalent).
+
+  The keyboard: every key goes to the program, Tab and Escape too, but for one. Ctrl+M leads out,
+  to a button of this pane, from where Tab goes on over the page and Enter leads back in. A terminal
+  knows no difference between Ctrl+M and Enter, so no program misses it. The line below the terminal
+  says so while the keyboard is in it (WCAG 2.1.2), and it is what a screen reader says there, too.
 -->
+<script module>
+  // On a screen that one only touches the line would take room for nothing: there it comes with the
+  // first key that the keyboard on the screen does not have.
+  let keys = $state(typeof matchMedia === 'function' && !matchMedia('(hover: none) and (pointer: coarse)').matches);
+  const seesKey = (ev) => { if (['Tab', 'Escape', 'Control', 'Alt'].includes(ev.key)) keys = true; };
+</script>
+
 <script>
   import '@xterm/xterm/css/xterm.css';
   import { onMount, onDestroy } from 'svelte';
+  import { calledOf } from '../../../lib/chats.svelte.js';
   import { comingBack } from '../../../lib/comingBack.js';
+  import { w } from '../../../words/index.js';
   // refused: why the page is, and what to do. at: where the terminal is that is no agent's,
   // the window of a sign-in to Claude (ClaudeAccountConnect). looks: nothing can be typed into it.
   let { selectedAgent, sessions, node, refused = '', at: elsewhere = '', looks = false } = $props();
@@ -24,6 +38,10 @@
   let info = $derived(sessions?.find(s => s.name === myAgent));
   // '' while the agent does not run. A new one when it came back or was restarted.
   let run = $derived(info && info.live !== false ? info.id : '');
+  const hint = $props.id();
+  const a = w.agent, called = $derived(myAgent && !elsewhere ? calledOf(myAgent, true) : myAgent);
+  let door = $state(null); // the button from where one goes in
+  let held = false; // the key that led in is still down
 
   let term = null;
   let ws = null;
@@ -195,6 +213,7 @@
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
     term.open(termContainer);
+    nameIt();
     if (looks) { // also no keyboard of a phone comes up for it
       term.options.disableStdin = true;
       Object.assign(term.textarea, { readOnly: true, inputMode: 'none' });
@@ -203,6 +222,7 @@
     // and comes back in a later frame, xterm takes the jump of the browser's scroll bar for
     // the person's and stays far up. At the lower end of the bar belongs the newest line.
     const bar = termContainer.querySelector('.xterm-viewport');
+    bar.tabIndex = -1; // a browser makes what scrolls a stop of its own, without a name. Shift+PageUp scrolls it from the terminal
     bar.addEventListener('scroll', () => {
       if (mine === turn && bar.scrollTop + bar.clientHeight >= bar.scrollHeight - 1) term.scrollToBottom();
     });
@@ -318,7 +338,7 @@
         }
         if (!stillLive) { typeIn = giveUp = null; return; }
         wsReconnectAttempts++;
-        if (wsReconnectAttempts > 8) { giveUp('No connection to this terminal any more. Load this page again.'); return; }
+        if (wsReconnectAttempts > 8) { giveUp(w.agent.lineGone); return; }
         const delay = Math.min(5000, 250 * 2 ** wsReconnectAttempts);
         setTimeout(() => { if (mine === turn && giveUp) openWS(); }, delay);
       });
@@ -362,6 +382,14 @@
       // Only intercept on KEY DOWN — keyup events shouldn't both copy
       // AND fire SIGINT.
       if (ev.type !== 'keydown') return true;
+      if (held && ev.repeat) { ev.preventDefault(); return false; }
+      held = false;
+      if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey && ev.keyCode === 77) {
+        ev.preventDefault(); // some browsers have a use of their own for it
+        door?.focus();
+        return false;
+      }
+      if (looks && ev.key === 'Tab') return false; // nothing here needs it, so the page goes on with it
       const k = ev.key;
       const ctrl = ev.ctrlKey || ev.metaKey;
       const shift = ev.shiftKey;
@@ -472,7 +500,7 @@
       try {
         await navigator.clipboard.writeText(text);
         console.log('[chepherd-term] copy ✓ via navigator.clipboard.writeText');
-        showToast('Copied ' + text.length + ' chars', 'ok');
+        showToast(w.agent.copied, 'ok');
         return;
       } catch (e) {
         console.warn('[chepherd-term] navigator.clipboard.writeText rejected (V2):', e?.message || e);
@@ -502,14 +530,14 @@
       document.body.removeChild(ta);
       if (ok) {
         console.log('[chepherd-term] copy ✓ via document.execCommand');
-        showToast('Copied ' + text.length + ' chars', 'ok');
+        showToast(w.agent.copied, 'ok');
       } else {
         console.error('[chepherd-term] document.execCommand("copy") returned false — browser blocked (V4)');
-        showToast('Copy blocked by browser — check permissions', 'err');
+        showToast(w.agent.notCopied, 'err');
       }
     } catch (e) {
       console.error('[chepherd-term] execCommand fallback threw:', e?.message || e);
-      showToast('Copy failed: ' + (e?.message || 'unknown error'), 'err');
+      showToast(w.agent.notCopied, 'err');
     }
   }
   export function paste() {
@@ -520,12 +548,12 @@
     console.log('[chepherd-term] paste attempt — wsState=' + (ws ? ws.readyState : 'no-ws'));
     if (!typeIn) {
       console.warn('[chepherd-term] paste aborted — no connection');
-      showToast('Paste failed: terminal not connected', 'err');
+      showToast(w.agent.notOpen, 'err');
       return;
     }
     if (!navigator.clipboard || !navigator.clipboard.readText) {
       console.warn('[chepherd-term] navigator.clipboard.readText unavailable (V4)');
-      showToast('Paste blocked: clipboard API unavailable', 'err');
+      showToast(w.agent.notPasted, 'err');
       return;
     }
     try {
@@ -537,10 +565,10 @@
       if (!typeIn) throw new Error('terminal not connected');
       typeIn(txt);
       console.log('[chepherd-term] paste ✓ — sent ' + txt.length + ' chars to PTY');
-      showToast('Pasted ' + txt.length + ' chars', 'ok');
+      showToast(w.agent.pasted, 'ok');
     } catch (e) {
       console.error('[chepherd-term] navigator.clipboard.readText rejected (V2/V4):', e?.message || e);
-      showToast('Paste failed: ' + (e?.message || 'permission denied'), 'err');
+      showToast(typeIn ? w.agent.notPasted : w.agent.notOpen, 'err');
     }
   }
 
@@ -574,9 +602,20 @@
     menuOpen = false;
   }
 
+  // One stop for the keyboard on the way over the page: the button. Without it, the terminal itself.
+  function nameIt() {
+    const t = term?.textarea;
+    if (!t) return;
+    t.tabIndex = keys ? -1 : 0;
+    t.setAttribute('aria-label', a.terminalOf(called));
+    if (keys) t.setAttribute('aria-describedby', hint);
+  }
+  $effect(() => { keys; called; nameIt(); });
+  function goIn() { held = true; term?.focus(); }
+
   $effect(() => { attachTo(myAgent, run); });
   // A terminal does not stay open longer than the sign-in, and does not try to come back.
-  function signedOut() { giveUp?.('This terminal is closed. ' + refused); }
+  function signedOut() { giveUp?.(w.agent.isClosed(refused)); }
   $effect(() => { if (refused) signedOut(); });
 
   onMount(() => {
@@ -616,11 +655,19 @@
   picker + Live/age/Ctx chips alongside the widget-pick + split/close.
   This widget renders only the xterm canvas, full height.
 -->
-<svelte:document onvisibilitychange={use} />
-<div class="term-pane" data-agent={myAgent}>
+<svelte:document onvisibilitychange={use} onkeydowncapture={seesKey} />
+<div class="term-pane" class:keys data-agent={myAgent}>
+  {#if keys}
+    <div class="way">
+      <button type="button" class="term-door" bind:this={door} onclick={goIn}>{a.goIn}<span class="heard"> {a.goInto(called)}</span></button>
+      <span class="out" id={hint}>{a.goOut}</span>
+    </div>
+  {/if}
   <div
     class="term-body"
+    tabindex="-1"
     bind:this={termContainer}
+    onfocus={() => term?.focus()}
     oncontextmenu={openCtxMenu}
     onfocusin={use}
     onclickcapture={use}
@@ -637,39 +684,46 @@
       class="ctx-menu"
       style="left:{menuX}px; top:{menuY}px"
       role="menu"
-      aria-label="Terminal context menu"
+      aria-label={w.agent.copyPaste}
     >
       <button type="button" role="menuitem" onclick={menuCopy} disabled={!menuHasSelection}>
-        Copy <span class="kbd">Ctrl+Shift+C</span>
+        {w.agent.copy} <span class="kbd">Ctrl+Shift+C</span>
       </button>
       <button type="button" role="menuitem" onclick={menuPaste}>
-        Paste <span class="kbd">Ctrl+Shift+V</span>
+        {w.agent.paste} <span class="kbd">Ctrl+Shift+V</span>
       </button>
     </div>
   {/if}
   {#if toast.msg}
     <!-- #245 — clipboard feedback toast. Auto-dismisses after 3s.
          Operator-visible diagnostic for the silent-fail bug from PR #249. -->
-    <div class="clipboard-toast" class:ok={toast.kind === 'ok'} class:err={toast.kind === 'err'} role="status" aria-live="polite">
+    <div class="clipboard-toast" role="status" aria-live="polite">
       {toast.msg}
     </div>
   {/if}
 </div>
 
 <style>
-  .term-pane { display: flex; flex-direction: column; height: 100%; background: var(--bg); position: relative; }
+  .term-pane { --way: 0px; display: flex; flex-direction: column; height: 100%; background: var(--ground); position: relative; }
+  .keys { --way: 24px; }
+  /* Below the terminal, and always as high, so that no terminal changes its size when the keyboard comes or goes.
+     On the page it stands before it: the next Tab goes on behind the terminal. */
+  .way { order: 1; flex: 0 0 var(--way); position: relative; overflow: hidden; padding: 0 0.4rem; color: var(--soft); font-size: var(--tiny); line-height: var(--way); white-space: nowrap; }
+  .term-door { height: 100%; padding: 0 0.4rem; border: 0; background: none; color: var(--ink); font: inherit; outline-offset: -2px; }
+  .term-door:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .term-pane:not(:has(.term-body:focus-within)) .out { display: none; }
   .term-body { flex: 1; padding: 0.3rem 0 0.3rem 0.4rem; min-height: 0; overflow: auto; box-sizing: content-box; }
   /* As big as the pane, and as the terminal when that is bigger, with room for its bar. */
   .term-body :global(.xterm) { min-height: 100%; min-width: max-content; }
   .term-body :global(.xterm-screen) { margin-right: 0.6rem; }
   /* Over the last lines, so that the screen keeps its size and what is on it. */
   .ended {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    padding: 0.4rem 0.7rem;
-    font-size: 0.8rem;
-    color: var(--fg, #f5f5f5);
-    background: var(--bg-elevated, #1a1a1a);
-    border-top: 1px solid var(--border, #2a2a2a);
+    position: absolute; left: 0; right: 0; bottom: var(--way);
+    padding: var(--s2) var(--s3);
+    font-size: var(--small);
+    color: var(--ink);
+    background: var(--tint);
+    border-top: var(--size-stroke) solid var(--ink);
   }
   .term-body :global(.xterm-viewport) { height: 100% !important; }
   /* #245 — right-click context menu. position: fixed so menuX/menuY
@@ -684,30 +738,27 @@
     position: fixed;
     z-index: 51;
     min-width: 11rem;
-    background: var(--bg-elevated, #1a1a1a);
-    border: 1px solid var(--border, #2a2a2a);
-    border-radius: 6px;
-    padding: 0.25rem;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-    display: flex; flex-direction: column; gap: 0.1rem;
+    background: var(--ground);
+    color: var(--ink);
+    border: var(--size-stroke) solid var(--ink);
+    display: flex; flex-direction: column;
   }
   .ctx-menu button {
-    display: flex; justify-content: space-between; align-items: center; gap: 0.7rem;
-    padding: 0.45rem 0.6rem;
+    display: flex; justify-content: space-between; align-items: center; gap: var(--s4);
+    min-height: var(--size-tap);
+    padding: 0 var(--s3);
     background: transparent;
     border: 0;
-    border-radius: 4px;
-    color: var(--fg, #f5f5f5);
+    color: inherit;
     font: inherit;
-    font-size: 0.85rem;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .ctx-menu button:hover:not(:disabled) {
-    background: rgba(135, 206, 235, 0.12);
+    background: var(--tint);
   }
   .ctx-menu button:disabled {
-    opacity: 0.4;
+    color: var(--soft);
     cursor: not-allowed;
   }
   /* #245 reopen — clipboard feedback toast. Auto-dismisses after 3s
@@ -717,26 +768,17 @@
   .clipboard-toast {
     position: absolute;
     top: 0.5rem;
-    right: 0.7rem;
+    inset-inline-end: var(--s3);
     z-index: 60;
-    padding: 0.4rem 0.7rem;
-    border-radius: 5px;
-    font-size: 0.78rem;
-    font-weight: 500;
-    border: 1px solid;
-    background: var(--bg-elevated, #1a1a1a);
+    padding: var(--s2) var(--s3);
+    font-size: var(--small);
+    font-weight: var(--w-strong);
+    background: var(--ink);
+    color: var(--ground);
     pointer-events: none;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   }
-  .clipboard-toast.ok  { color: var(--success, #4ade80); border-color: var(--success, #4ade80); }
-  .clipboard-toast.err { color: var(--danger, #e74c3c); border-color: var(--danger, #e74c3c); }
   .kbd {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.72rem;
-    color: var(--fg-muted, #888);
-    background: var(--bg, #0a0a0a);
-    padding: 0.1rem 0.35rem;
-    border-radius: 3px;
-    border: 1px solid var(--border, #2a2a2a);
+    font-size: var(--tiny);
+    color: var(--soft);
   }
 </style>

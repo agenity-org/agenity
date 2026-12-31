@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -83,9 +84,11 @@ type shift struct {
 	Begin bool      `json:"begin,omitempty"` // something is open, so the next one begins at once
 	Next  string    `json:"next,omitempty"`  // the ID of the one that will be the lead
 	Tries int       `json:"tries,omitempty"`
-	To    *wanted   `json:"to,omitempty"` // a person chose this one, else it is the next with room; see continue_with.go
+	To    *wanted   `json:"to,omitempty"`  // a person chose this one, else it is the next with room; see continue_with.go
+	Run   *farRun   `json:"run,omitempty"` // the computer that was ordered for the next one, see moves.go
 
-	in string // the session in which it was told
+	in    string    // the session in which it was told
+	again time.Time // before that nobody tries again to save the work in its container, see savesFar
 }
 
 // took stands with an agent that goes on with the work of another one.
@@ -113,6 +116,7 @@ type took struct {
 	// Stays is the account of each maker with register.Plan.Alone that this work was on. It comes
 	// back to that one and gets to no other one of the same maker, also not over a third maker.
 	Stays map[string]string `json:"stays,omitempty"`
+	Moved *moved            `json:"moved,omitempty"` // it is the same agent in another place, see moves.go
 }
 
 // mayGoOn says whether the work of an agent with this past may go on at to by itself.
@@ -203,6 +207,7 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 	r.beginShifts(now, on, room, halted)
 	r.goOnAfterReset(now, halted)
 	r.sayWhoHasNoModel(halted)
+	r.movesByItself(now)
 
 	r.mu.Lock()
 	if r.stopping {
@@ -221,6 +226,8 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 		under.Go(func() { r.goOnWithShift(d, now, room, halted[d.id]) })
 	}
 	under.Wait()
+	r.tidiesReady()
+	r.keepsOnly(now)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -465,12 +472,12 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		_, reset, _ := m.used(now)
 		var begin []*desired
 		for _, d := range append(helpers, leads...) {
-			if d.shift != nil || d.inShift() != "" || d.stopped || r.shifts.later[d.id].After(now) || d.took != nil && d.took.Back != nil {
+			if !d.shift.givesWay() && d.inShift() != "" || d.stopped || r.shifts.later[d.id].After(now) || d.took != nil && d.took.Back != nil {
 				continue
 			}
 			lead := r.leadsNowLocked(d)
 			if !r.shifts.Off && (r.next(all, d.spec.order(), account, lead, d.took) != "" || !lead && elsewhere[d.id]) {
-				d.shift, d.rests = &shift{}, nil
+				d.shift, d.rests = r.handsOverLocked(d, all, lead), nil
 				begin = append(begin, d)
 			} else if d.rests == nil {
 				d.rests = &reset
@@ -517,7 +524,7 @@ func (r *Runtime) pause(agents []*desired, account string, until time.Time, all 
 	by := agents[len(agents)-1].spec.order()
 	r.mu.Unlock()
 	if who := r.NameOfPerson(by.Person); who != "" { // the project is read by all, so it says whose is needed
-		why = fmt.Sprintf("%s ordered this work and has no other one with room for it, and nobody has lent one to this project. %s can connect one more in the settings, under Accounts. ", who, who)
+		why = fmt.Sprintf("%s ordered this work and has no other one with room for it, and nobody has lent one to this project. %s can connect one more under More, Accounts. ", who, who)
 		whose = "The agents"
 	}
 	if off || byItself(all, account) {
@@ -633,6 +640,16 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 		r.mu.Unlock()
 		return
 	}
+	if d.shift.To.moves() {
+		r.mu.Unlock()
+		if !r.readyToMove(d, now) {
+			return
+		}
+		if r.mu.Lock(); d.shift == nil {
+			r.mu.Unlock()
+			return
+		}
+	}
 	lead := r.leadsNowLocked(d)
 	if lead && d.shift.Asked.IsZero() && d.shift.Note == "" && r.helpersHandOverLocked(d) {
 		r.mu.Unlock()
@@ -648,7 +665,12 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			if d.shift.To != nil {
 				with = d.shift.To.shown()
 			}
-			text = askText(lead, r.shifts.rules.planned(r.shifts.Took), with, several)
+			text = askText(lead && d.spec.Where == "", d.spec.Where != "", r.shifts.rules.planned(r.shifts.Took), with, several)
+			if d.shift.To.moves() {
+				if text = fmt.Sprintf(moveAsks, toWhere(d.shift.To.Where)); several {
+					text += " " + strings.TrimSpace(toldAlone)
+				}
+			}
 		}
 		r.mu.Unlock()
 		if text != "" {
@@ -657,7 +679,8 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 		return
 	}
 	// Beside one that runs no other one is needed: a person can choose for a lead that is stopped.
-	beside := lead && (d.shift.To == nil || runs || d.shift.Next != "")
+	// One that has a container of its own ends first: only one of the two could go on with its branch.
+	beside := lead && d.spec.Where == "" && !d.shift.To.moves() && (d.shift.To == nil || runs || d.shift.Next != "")
 	r.mu.Unlock()
 	if beside {
 		r.nextLead(d, now, all)
@@ -777,6 +800,8 @@ func (r *Runtime) HandOver(by Caller, note string) error {
 		return errors.New("your note is there already. End your turn")
 	case note == "":
 		return errors.New("note: write what somebody has to know who knows nothing of this work")
+	case guard.Written(note):
+		return errors.New("note: it holds something that looks like a password or a key, and nobody hands one on. Take it out and say only what it is for. " + whereSecretsBelong)
 	case len([]rune(note)) > mostNote:
 		return fmt.Errorf("note: it has %d characters, and at most %d fit on its page. What is in the tickets or in a commit does not belong into it", len([]rune(note)), mostNote)
 	}
@@ -817,7 +842,7 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 		} else if d.inShift() != "" {
 			under++
 		} else if r.next(all, d.spec.order(), account, r.leadsNowLocked(d), d.took) != "" {
-			d.shift, d.rests = &shift{}, nil
+			d.shift, d.rests = r.handsOverLocked(d, all, r.leadsNowLocked(d)), nil
 			begin = append(begin, d)
 		}
 	}
@@ -872,7 +897,7 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 	n := &desired{
 		id: uuid.NewString(), spec: d.spec, created: d.created, repo: d.repo, tickets: d.tickets, icon: d.icon,
 		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, chosen: d.chosen, spent: d.spent, below: d.below, state: stateQueued,
-		volume: cmp.Or(d.volume, volumeOf(d.id)),
+		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves,
 		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
 		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
 	}
@@ -881,7 +906,12 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 		n.took.Name, n.took.On, n.took.Note, n.took.Since, n.took.Begin = d.took.Name, d.took.On, d.took.Note, d.took.Since, d.took.Begin
 	}
 	n.before = n.before[:min(len(n.before), mostBefore)]
-	if w := d.shift.To; w != nil {
+	w := d.shift.To
+	if w.moves() {
+		return n // the rest does movesLocked
+	}
+	n.forgetsTalkLocked() // that one is somebody else
+	if w != nil {
 		n.goesOnto(*w, d, roomOf(all, d.spec.ClaudeAccount))
 		n.took.Begin, n.took.Wrote = true, !d.shift.Made
 		return n
@@ -901,7 +931,7 @@ func volumeOf(agent string) string {
 // nextHelper puts a new agent in the place of d, under its name and in its folder, and ends d.
 func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room) {
 	r.mu.Lock()
-	past, by := d.took, d.spec.order()
+	past, lead, by := d.took, r.leadsNowLocked(d), d.spec.order()
 	var to *wanted
 	if d.shift != nil {
 		to = d.shift.To
@@ -909,14 +939,22 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	r.mu.Unlock()
 	account := ""
 	var other PlannedAgent
-	if to != nil {
+	var along *carried
+	if to.moves() {
+		var err error
+		if along, err = r.carries(d, time.Now()); err != nil {
+			r.doesNotMove(d, err, now)
+			return
+		}
+		account = to.Account
+	} else if to != nil {
 		account = to.Account
 		if why := r.cannotGo(d, to.Onto, now); why != "" {
 			r.staysAsItIs(d, why)
 			return
 		}
 		r.followTalks() // it may go on with its conversation
-	} else if account = r.next(all, by, from, false, past); account == "" {
+	} else if account = r.next(r.roomsFor(d, all), by, from, lead, past); account == "" {
 		var ok bool
 		if other, ok = r.otherMaker(d); !ok {
 			r.noRoomFor(d, now, all)
@@ -928,18 +966,28 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		r.mu.Unlock()
 		return // the next look takes another one
 	}
+	var saved time.Time // when the work in its container was, zero when there is none
+	if along == nil {
+		var ok bool
+		if saved, ok = r.savesFar(d, now); !ok {
+			return
+		}
+	}
 	session, release, ok := r.holds(d)
 	if !ok {
+		r.drops(along)
 		return
 	}
 	r.mu.Lock()
 	name := d.spec.Name
-	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting {
+	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting || !along.stillLocked(r, d) ||
+		!saved.IsZero() && r.quietLocked(d, time.Now()) < time.Since(saved) {
 		r.mu.Unlock()
 		release()
+		r.drops(along)
 		return
 	}
-	n := r.successorLocked(d, now, account, all, false)
+	n := r.successorLocked(d, now, account, all, lead)
 	if to != nil {
 		n.took.Back = d.ranOnto(to.Now)
 	}
@@ -947,12 +995,17 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	if other.Program != "" {
 		n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.Skills, n.spec.AgentArgs = other.Program, other.Model, other.Skills, nil
 	}
+	if along != nil {
+		n.movesLocked(d, along)
+	}
 	n.took.Text = r.helperText(n)
 	if d.plan != nil { // a lead that does not run, or has not come back yet: this one is the next all the same
 		plan := *d.plan
 		plan.Term++
 		n.plan = &plan
-		n.took.Text += r.leadStands(d)
+		if !n.took.knows() {
+			n.took.Text += r.leadStands(d)
+		}
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
 	r.desired[n.id] = n
@@ -962,6 +1015,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		undo()
 		delete(r.desired, n.id)
 		r.desired[d.id] = d
+		along.undoneLocked(d)
 	}
 	r.mu.Unlock()
 	if err == nil && session != "" {
@@ -972,11 +1026,16 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	}
 	release()
 	if err != nil {
+		r.drops(along)
 		return // nothing changed, and it is tried again
 	}
 	r.handsOver(d, n, reason(to))
-	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account)), Meta: map[string]any{"name": name}})
-	if !made {
+	body := fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account))
+	if along != nil {
+		body = fmt.Sprintf("%q moves to the place %s", name, to.Where)
+	}
+	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: body, Meta: map[string]any{"name": name}})
+	if !made && along == nil {
 		r.measured(now.Sub(asked))
 	}
 	if byPerson && to == nil { // of the others the lead tells what matters, and of a choice tellToBegin
@@ -1025,7 +1084,7 @@ func (r *Runtime) startsNow(n *desired) {
 		case r.wake <- struct{}{}:
 		default:
 		}
-	} else if _, err := r.StartFresh(name); err != nil {
+	} else if _, err := r.StartNow(itDoes, name, n.conversation != "", false); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 	r.wakeShifts()

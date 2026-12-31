@@ -245,8 +245,8 @@ func rememberLogin(stateDir string, gone *GitProvider) error {
 	})
 }
 
-// sameRepository compares two addresses of repositories.
-func sameRepository(a, b string) bool {
+// SameRepository compares two addresses of repositories.
+func SameRepository(a, b string) bool {
 	plain := func(s string) string {
 		return strings.ToLower(strings.TrimSuffix(strings.TrimRight(WithoutUser(s), "/"), ".git"))
 	}
@@ -295,7 +295,7 @@ func accountsFor(stateDir, address string) ([]*GitProvider, *boundAccount, error
 	var its *boundAccount
 	var used time.Time
 	for _, p := range projects {
-		if p.Address == "" || !sameRepository(p.Address, address) || p.Used.Before(used) {
+		if p.Address == "" || !SameRepository(p.Address, address) || p.Used.Before(used) {
 			continue
 		}
 		for _, b := range p.Accounts {

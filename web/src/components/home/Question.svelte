@@ -2,7 +2,8 @@
   Question: what only the person can answer (docs/adr/0031). It says why, and what goes on until the answer
   is there, and it has answers to tap. "You decide" is always one of them. It stands on Home, and in the chat
   under the words of the question where Home is not beside it (onHome). Whether a ticket works (q.proof) is asked with what they saw when it does not, and
-  their answer is the proof.
+  their answer is the proof. Of a plan that waits for a yes (q.plan) the first paragraph is the question, below it stands what
+  the lead wants to do, and all of it opens with a tap.
 
   Props:
     q       of GET /api/v1/home, or the item of a message in the chat
@@ -20,6 +21,7 @@
   import { w } from '../../words/index.js';
   import Words from '../chat/Words.svelte';
   import { plain } from '../../lib/here.svelte.js';
+  import { hasPlan, readPlan } from '../../lib/plan.svelte.js';
   import { openTicket, to } from '../../lib/ticket.svelte.js';
 
   let { q, who = '', when = '', past = false, onsent = () => {} } = $props();
@@ -28,6 +30,7 @@
 
   const sent = $derived(doneWith(q.id)); // also when they have answered it in another place of this page
   let wrong = $state(''), writes = $state(false), own = $state(''), field = $state();
+  const parts = $derived(q.plan ? [q.text.split('\n\n', 1)[0], q.text.split('\n\n').slice(1).join('\n\n')] : [q.text]);
   const which = $derived({ project: q.team || 'default', number: q.ticket, agent: q.team ? '' : q.from });
   const saw = (text) => answer(`${choices[1]}: ${text.trim()}`, text); // what does not work
   async function answer(text, typed = text) {
@@ -43,7 +46,8 @@
 <Card ask data-testid="question" {...(who ? { id: `card-${q.id}`, tabindex: -1 } : {})}>
   {#if who}
     <p class="who">{t.of(who, when)}</p>
-    <div class="asks" role="heading" aria-level="3"><Words text={q.text} repo={q.repo} by={q.from} /></div>
+    <div class="asks" role="heading" aria-level="3"><Words text={parts[0]} repo={q.repo} by={q.from} /></div>
+    {#if parts[1]}<div class="how"><Words text={parts[1]} repo={q.repo} by={q.from} /></div>{/if}
   {/if}
   {#if q.why}<p>{q.why}</p>{/if}
   {#if q.meanwhile}<p><b>{t.untilThen}</b> {q.meanwhile}</p>{/if}
@@ -61,6 +65,7 @@
     <div class="answers">
       {#each choices as c, i (c)}<Button full={i === 0} sun={i === 0} onclick={() => answer(c)}>{c}</Button>{/each}
       <Button full={!choices.length} sun={!choices.length} aria-expanded={writes} onclick={write}>{choices.length ? t.somethingElse : t.answer}</Button>
+      {#if q.plan && hasPlan(q.from)}<Button onclick={() => readPlan(q.from)}>{t.readPlan}</Button>{/if}
       <Button onclick={() => answer(YOURS)}>{YOURS}</Button>
     </div>
     {#if writes}<div class="own"><SayBox bind:value={own} bind:element={field} label={t.yourAnswer} placeholder={t.yourAnswer} onsend={answer} testid="own" /></div>{/if}
@@ -71,6 +76,7 @@
 <style>
   .who { font-size: var(--small); }
   .asks { margin: 2px 0 var(--s1); font-size: 1.1875rem; font-weight: var(--w-head); line-height: 1.25; color: var(--ink); }
+  .how { margin-bottom: var(--s1); color: var(--ink); overflow-wrap: anywhere; }
   b { color: var(--ink); }
   .answers { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
   .own { margin-top: var(--s3); color: var(--ink); }

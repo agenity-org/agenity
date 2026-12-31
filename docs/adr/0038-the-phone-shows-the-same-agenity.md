@@ -54,9 +54,20 @@ must not find more than its projects. The board on the phone is therefore looked
 **7. The phone changes nothing on the board.** No card is moved there and no size is changed. What a person does on the phone is to answer, to write and to
 speak. Where a route is not there, because Agenity is older, the screen says so in one sentence and shows no number.
 
-**8. Five places, and one bar at the foot:** Home, State, Talk, Board, Library, as in the prototype. All else stands under "More": the chats with each agent,
-the team of each project, the settings. Only Home has a number, and it is `for_you` as the daemon counts it. What one has not read has no red number, since
-nothing waits for the person there.
+**8. Five places, and one bar at the foot:** Home, Board, Talk, Team, Library, as in the prototype and on the page at the width of a phone. All else stands
+under "More": the chats with each agent and the settings.
+
+- **State is the head of Home.** The burn-down stands there, and one finger does two things with it: drawn sideways it goes back in time, a tap opens State,
+  with every question below the same picture. "How far it is" stands under it for whoever cannot tap a picture. State keeps its address, so a link to it still
+  opens it, and the way back leads to Home.
+- **Team shows who works on a project**, on which model, on which ticket, and what it has cost. The room, the roles and the cost stand below.
+- **Two signs are red, and each says something else.** Home has a number: the questions that wait, `for_you` as the daemon counts it. Team has a dot without a
+  number: an agent stands still until the person signs in again or pays. It is `needs` of `GET /api/v1/chats`, which the daemon decides (`needsOf`) and the page
+  reads as well, so both show it at the same time. A limit has none, since it ends by itself. With several people only the one who has connected the
+  subscription is told, because nobody else can sign in to it. With several projects the dot stands at the name of that project, too.
+- What one has not read has no red sign, since nothing waits for the person there.
+- The prototype shows at each agent its memory, "Watch" and "Continue with …". A phone has none of the three: the memory is not measured for one agent yet,
+  and a terminal or a change of the model is not open to phones (6, 7).
 
 **9. There is one moment for the whole app** (`src/moment.ts`), and it has two values: the one under the finger, and the one where the finger came to rest.
 Only the picture that one drags follows the first. The bar that says "you look at the past", Home, the board and the lists take the second, so nothing comes or
@@ -108,6 +119,28 @@ answer or to look, no screen is drawn and nothing is asked for that nobody sees.
 which order, for both, and `web/src/words/state.js` has every sentence. Only the drawing is the phone's own. Two things are different, because a finger is not a
 pointer: a bar in "Who worked on what?" can be 3 px wide, so an agent opens as a whole and names its tickets in rows; and with larger letters the name of a bar
 stands above it. The list "In work now" is gone, "What stands still?" says the same and more. The rounds of the checks and the money stay on the page.
+
+**17. What is the person's own stands in the Library, under "Mine"** ([0042](0042-what-agenity-knows-about-you.md)): what they have said, where each sentence
+holds, and what they kept. They write a sentence down, put it into other words, say where it holds, go to the message in which they said it, and forget it, with
+the words of the page. "Kept for you" on Home leads there, and under a message in a chat stands what was noted of it, with the way to take it back. Three
+things are the phone's own:
+
+- It writes none of it into its folder. It is locked at Agenity, and a copy on the phone would be a second place from which it can be read. Without a line
+  the app therefore says that it cannot be shown now. The chats stay on the phone as before, so a message is still there to be read; what was noted of it is not.
+- One forgets one thing at a time. "Forget all about me" and "Take it along" are not there, and Agenity refuses them to a phone: whoever finds it open can
+  neither destroy all of it nor carry it away.
+- A sentence is written on a page of its own, because the keyboard covers half of a sheet.
+
+**18. What they say to Agenity says from where** ([0019](0019-agenity-itself.md)). The app sends the same as the page (`place` of a message), out of its own path
+(`mobile/app/src/where.ts`): the place, its project, the open ticket, and the moment when it is over. A conversation fills the screen, so it is what they came
+from. Three things are the phone's own:
+
+- A ticket covers the bar, so whoever wants to speak about it has to close it first. It still counts for a minute, unless they go to another place before:
+  else "stop that" would name the whole Board.
+- The chat with an agent counts in the same way, and it leads to Agenity with one tap: then "stop him" has a meaning. In that chat itself it is the place before.
+- A message can wait for the line. It keeps the place where they began to say it, not the one at which the line came back.
+
+Who opens the app in a conversation came from nowhere, and then nothing is sent. An Agenity from before that does not read the field.
 
 ## What we decided against
 

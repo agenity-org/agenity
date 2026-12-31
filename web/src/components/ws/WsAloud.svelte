@@ -99,6 +99,7 @@
     if (thinks && hearing !== "hears") return t.thinks(who);
     return !can.listen ? "" : off ? t.micOff : hold ? t.hold : t.listens;
   });
+  const does = $derived(!aloud.agent ? "rests" : reads ? "speaks" : off || (hold && !held) ? "rests" : thinks && hearing !== "hears" ? "thinks" : "listens");
   const deafNow = $derived(off || !!reads || (hold && !held));
   $effect(() => {
     if (!microphone || heard || deafNow) return;
@@ -114,7 +115,7 @@
     ...(aloud.agent && late && !heard && !deafNow ? [{ text: t.silent(microphone), voice: true }] : []), // the settings of the voice help
     ...lost.map((it) => ({ text: t.notWritten(fullTitle(chatOf(it.to) ?? { name: it.to }), it.why), close: () => { lost = lost.filter((l) => l !== it); } })),
   ]);
-  $effect(() => { Object.assign(aloud, { says, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
+  $effect(() => { Object.assign(aloud, { says, does, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
 
   const forMe = (m) => !m.by_person && !ofTheProgram(m);
   /** When the last message of a chat came, 0 when it has none, undefined when nobody knows the chat. */

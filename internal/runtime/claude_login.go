@@ -24,6 +24,7 @@ const loginLimit = 15 * time.Minute
 type ClaudeLogin struct {
 	Session *session.Session
 	Account string
+	There   bool // the account in the cluster, see signs_in_there.go
 
 	cancel sync.Once
 	stop   chan struct{} // somebody ends it

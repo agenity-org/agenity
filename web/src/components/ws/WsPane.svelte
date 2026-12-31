@@ -3,7 +3,9 @@
 
   A `leaf` renders a WsLeaf (any of the pane types). A `split` renders
   two child WsPanes with a draggable divider between them (#7 — every
-  split, H and V, resizes via its own splitter). <svelte:self> recurses so
+  split, H and V, resizes via its own splitter). In a `one` several panes
+  share a place that has no room for all of them (layoutWs.fitTo): it shows
+  one, with the names of all above it. <svelte:self> recurses so
   arbitrarily deep arrangements compose. Each leaf receives a `collapse`
   descriptor derived from its parent split for the chevron affordance (#1).
 
@@ -11,6 +13,8 @@
   callback are threaded through the recursion unchanged.
 -->
 <script>
+  import PhoneTabs from './PhoneTabs.svelte';
+  import frame from '../../words/frame.js';
   import WsLeaf from './WsLeaf.svelte';
 
   let {
@@ -33,6 +37,7 @@
     onagentctxmenu = () => {},
     onteamctxmenu = () => {},
     canClose = true,
+    tabs, // where several share a place: { leafOf(group), othersIn(group), onpane, onagent }
   } = $props();
 
   // A split with `fixed:'a'|'b'` renders that side at a FIXED pixel width
@@ -101,6 +106,22 @@
     {onagentctxmenu}
     {onteamctxmenu}
   />
+{:else if node.kind === 'one'}
+  {@const leaf = tabs.leafOf(node)}
+  <div class="one">
+    <PhoneTabs leaves={node.leaves} activeLeafId={leaf.id} others={tabs.othersIn(node)} onpane={tabs.onpane} onagent={tabs.onagent} />
+    <div class="its">
+      {#key leaf.id}
+        <svelte:self
+          node={leaf}
+          {sessions} {teams} {events} {focusedSession} {selectedAgent} {refused}
+          {focusedLeafId}
+          {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
+          {canClose}
+        />
+      {/key}
+    </div>
+  </div>
 {:else}
   <div class="split {node.kind === 'h' ? 'split-h' : 'split-v'}" bind:this={container}>
     <div
@@ -111,15 +132,18 @@
       <svelte:self
         node={node.a}
         {sessions} {teams} {events} {focusedSession} {selectedAgent} {refused}
-        {focusedLeafId}
+        {focusedLeafId} {tabs}
         {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
         canClose={true}
       />
     </div>
     {#if node.b}
-    <div class="divider {node.kind === 'h' ? 'divider-h' : 'divider-v'} {dragging ? 'is-dragging' : ''}" onmousedown={startDrag} ontouchstart={startDrag} role="separator" aria-orientation={node.kind === 'h' ? 'vertical' : 'horizontal'} aria-label="Resize panes" tabindex="-1">
+    {#if node.turned}<div class="divider"></div><!-- the person divided the other direction -->
+    {:else}
+    <div class="divider {node.kind === 'h' ? 'divider-h' : 'divider-v'} {dragging ? 'is-dragging' : ''}" onmousedown={startDrag} ontouchstart={startDrag} role="separator" aria-orientation={node.kind === 'h' ? 'vertical' : 'horizontal'} aria-label={frame.resize} tabindex="-1">
       <span class="grip"></span>
     </div>
+    {/if}
     <div
       class="split-side"
       class:rail={fixedSide === 'b'}
@@ -128,7 +152,7 @@
       <svelte:self
         node={node.b}
         {sessions} {teams} {events} {focusedSession} {selectedAgent} {refused}
-        {focusedLeafId}
+        {focusedLeafId} {tabs}
         {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
         canClose={true}
       />
@@ -141,6 +165,8 @@
   .split { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; }
   .split-h { flex-direction: row; }
   .split-v { flex-direction: column; }
+  .one { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+  .its { flex: 1; min-width: 0; min-height: 0; }
   .split-side { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 
   /* One line. What one takes hold of is wider than it, over both panes. */
@@ -149,13 +175,4 @@
   .divider-h .grip { inset: 0 -4px; cursor: col-resize; }
   .divider-v .grip { inset: -4px 0; cursor: row-resize; }
   .divider:hover .grip, .divider.is-dragging .grip { background: color-mix(in srgb, var(--ink) 45%, transparent); }
-
-  /* A phone is too narrow for two panes side by side: they stand one above the
-     other, and the side rails leave most of the height to the rest (#770). */
-  @media (max-width: 719px) {
-    .split-h { flex-direction: column; }
-    .split-h > .rail { max-height: 30%; }
-    .divider-h { pointer-events: none; }
-    .divider-h .grip { display: none; }
-  }
 </style>

@@ -91,8 +91,14 @@ func TestMyOwnMemory(t *testing.T) {
 	if len(is.Things) != 3 || cents.Team != "shop" || cents.Project == "" || leyla.Project != "" || cents.Chat != "ann" || cents.From != "ann" || is.Place != own.Folder {
 		t.Errorf("on the page: %+v", is)
 	}
-	var got struct{ Messages []chatRow }
+	var got struct {
+		Messages []chatRow
+		Off      bool
+	}
 	h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
+	if got.Off {
+		t.Error("the conversation says that they speak off the record")
+	}
 	under, tea := 0, byText("Tea")
 	for _, m := range got.Messages {
 		if m.ID == cents.Message {
@@ -112,6 +118,11 @@ func TestMyOwnMemory(t *testing.T) {
 		t.Errorf("written on the page: %+v", red)
 	}
 	h.mine(page, http.MethodPost, "", map[string]any{"text": " "}, 400, nil)
+	for method, path := range map[string]string{http.MethodPost: "", http.MethodPatch: "/" + red.ID} {
+		if said := h.mine(page, method, path, map[string]any{"text": "The password of the till is sunflower."}, 422, nil); !strings.Contains(said, "Keys of this installation") || strings.Contains(said, "sunflower") {
+			t.Errorf("a password: %s", said)
+		}
+	}
 	if said := h.mine(page, http.MethodPost, "", map[string]any{"text": "Never use blue.", "team": "nobody"}, 422, nil); !strings.Contains(said, "no repository") {
 		t.Errorf("in a project that has none: %s", said)
 	}
@@ -175,6 +186,9 @@ func TestMyOwnMemory(t *testing.T) {
 	}
 	h.mine(page, http.MethodPut, "/off-the-record", map[string]any{"off": true}, 200, nil)
 	h.mine(page, http.MethodPut, "/off-the-record", map[string]any{}, 400, nil)
+	if h.says(http.MethodGet, "/ann/messages", nil, 200, &got); !got.Off {
+		t.Error("the conversation does not say that they speak off the record")
+	}
 	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "I like it warm."}, 201, nil)
 	if _, err := h.rt.Remember(ann, "I like it warm."); err == nil || !strings.Contains(err.Error(), "off the record") {
 		t.Errorf("off the record: %v", err)
@@ -199,6 +213,51 @@ func TestMyOwnMemory(t *testing.T) {
 	}
 	if got, err := h.rt.Remember(cleo, "No red in any of my projects."); err != nil || got.Project != "" || got.Team != "" {
 		t.Errorf("said there for all projects: %q in %q, %v", got.Text, got.Project, err)
+	}
+}
+
+// They say a password to an agent, by itself and as an answer. It is noted nowhere, and that stands under their message.
+func TestAPasswordIsNotMine(t *testing.T) {
+	h, _, _ := aShop(t)
+	page := h.page()
+	q := h.asksThem("ann", "The till wants a sign-in. What is its password?")
+	ann := runtime.Caller{Name: "ann", ID: q.By}
+	var is struct{ ID string }
+	marked := map[string]bool{}
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "Sunflower", "answers": []string{q.ID}}, 201, &is)
+	marked[is.ID] = true
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "The password of the shop is Tulip-Garden-4711xy."}, 201, &is)
+	marked[is.ID] = true
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "Never use red."}, 201, nil)
+	news, quiet := h.person.transcripts.subscribe(allTeams)
+	defer quiet()
+	for _, quote := range []string{"Sunflower", "The password of the shop is Tulip-Garden-4711xy."} {
+		select {
+		case <-news:
+		default:
+		}
+		if _, err := h.rt.Remember(ann, quote); err == nil || !strings.Contains(err.Error(), "looks like a password") {
+			t.Errorf("%q: %v", quote, err)
+		}
+		select {
+		case <-news:
+		default:
+			t.Errorf("%q: no page hears of it", quote)
+		}
+	}
+	if _, err := h.rt.Remember(ann, "Never use red."); err != nil {
+		t.Error(err)
+	}
+	var got struct{ Messages []chatRow }
+	h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
+	for _, m := range got.Messages {
+		if m.NotNoted != marked[m.ID] {
+			t.Errorf("under %q: %v", m.Body, m.NotNoted)
+		}
+	}
+	var all myThings
+	if h.mine(page, http.MethodGet, "", nil, 200, &all); len(all.Things) != 1 || all.Things[0].Text != "Never use red." {
+		t.Errorf("noted is %+v", all.Things)
 	}
 }
 

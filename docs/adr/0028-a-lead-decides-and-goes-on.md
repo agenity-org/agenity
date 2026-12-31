@@ -40,7 +40,7 @@ whose work is nearly done, and it lets them commit first. Numbers that the perso
 **5. A yes stays a word of the person.** What [0013](0013-a-yes-is-a-word-in-the-conversation.md) says about it holds: it counts only when they have written to the lead since the
 plan was proposed. Of what a lead sends as its plan only the plan itself is taken, never a state, a limit or a time.
 
-**6. Who wants to be asked first says so:** "Ask me before bigger work" in the settings under All agents (`ask_first`, off). Then everything is as in 0013, the briefing too. After a no
+**6. Who wants to be asked first says so:** "Ask me before bigger work" under More, All agents (`ask_first`, off). Then everything is as in 0013, the briefing too. After a no
 to a plan that held, nobody new starts until they say yes to the next one, also not the three helpers that need no plan otherwise.
 
 **7. A lead that has used its first two dollars and noted no plan goes on** with what needs no yes. It could have had that with one call, and without money it can say nothing. The same
@@ -50,6 +50,19 @@ holds for a lead on a subscription whose plan names no sum, when a person lets i
 wait for a word while its briefing tells it never to wait. The lead is told once, with its limits, and the person reads the same in the chat. With "Ask me before bigger work" it
 waits on, and so does the plan of a lead that a person has stopped: whoever starts it says what comes now. Rows of a version before say nothing of what the person has named,
 so a limit there that is neither the first two dollars nor the sum of the plan counts as named, and a lead without a limit gets one (`limitsOfBefore`).
+
+**9. Agenity asks for the yes itself** (31 December 2026). Until then the lead had to: as a message of the kind `question`, with a reason and two choices. A lead that forgot the
+kind wrote "Do you agree?" into the conversation, nothing began before the answer, and Home said "Nothing waits for you". Work that stands still must not depend on the form
+of a message. So the moment that a plan waits, whole or in part, the daemon puts a question before the person who ordered the work (`AsksAboutPlans` in
+`internal/runtime/plan_asks.go`): how much it takes, the lead's own words, why it needs them, what goes on until then, and Yes and No. It is a question like every other one
+([0031](0031-each-kind-of-message-has-its-own-way.md)): on Home, in the conversation, on the phone, in the one number. The lead hears that it is asked and does not ask again.
+
+- It lasts as long as the plan waits. Another proposal has a question of its own, also with the same words. It is over when the lead has noted an answer, when the
+  person gives the money on the page, and when another agent leads. The daemon looks at its start and each minute, so a plan that waits since a version before is asked about too.
+- **Yes and No under the question count at once,** without the lead: nobody has to understand them. The lead reads the answer and that it is noted. Every other answer the lead
+  reads and notes, as before, and what somebody writes in the conversation ends no question about a plan before the lead has noted it: "good" can be about something else.
+- With several people the one who has ordered the work is asked. The others read in a line above the page that a plan waits, as before, and their word to the lead
+  counts too.
 
 ## The risk, and what limits it
 

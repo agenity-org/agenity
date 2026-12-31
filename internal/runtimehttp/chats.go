@@ -44,6 +44,7 @@ type chat struct {
 	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
 	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped", "ended" when its program ended by itself; and of Agenity itself also "starts" and "off"
 	Why     string `json:"why,omitempty"`     // why it is off or has ended
+	Needs   string `json:"needs,omitempty"`   // for what it waits until the person does it, see needsOf
 	Program string `json:"program,omitempty"` // these three of Agenity itself: on what it runs
 	Model   string `json:"model,omitempty"`
 	Account string `json:"account,omitempty"`
@@ -69,10 +70,11 @@ type chatRow struct {
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
 
-	Answers string        `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
-	Item    *foryou.Item  `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
-	Noted   []own.Thing   `json:"noted,omitempty"`   // what of it holds longer (docs/adr/0042)
-	First   *foryou.First `json:"at_once,omitempty"` // what the person read at once, because the agent was at work
+	Answers  string        `json:"answers,omitempty"`   // the message that this one belongs to: of a chat, or the question of an agent
+	Item     *foryou.Item  `json:"item,omitempty"`      // what the daemon knows about a question, a decision and so on
+	Noted    []own.Thing   `json:"noted,omitempty"`     // what of it holds longer (docs/adr/0042)
+	NotNoted bool          `json:"not_noted,omitempty"` // something of it looks like a password or a key, and nobody notes one
+	First    *foryou.First `json:"at_once,omitempty"`   // what the person read at once, because the agent was at work
 
 	passed bool // Agenity passed it on, with words of its own behind those of the person
 }
@@ -107,9 +109,13 @@ func (s *Server) chatList(ctx context.Context) []chat {
 	if s.rt.HasItself() {
 		names = append(names, runtime.Itself)
 	}
-	runs := map[string]*runtime.SessionInfo{}
-	for _, is := range s.rt.List() {
+	running, waiting := s.rt.Agents()
+	runs, needs := map[string]*runtime.SessionInfo{}, map[string]string{}
+	for _, is := range running {
 		runs[is.Name] = is
+	}
+	for _, is := range slices.Concat(waiting, running) {
+		needs[is.Name] = s.needsOf(ctx, is)
 	}
 	asks := map[string][]foryou.Item{}
 	for _, q := range s.waiting(ctx, foryou.Question, nil) {
@@ -137,6 +143,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		} else if atWork(runs[name]) {
 			c.State = "works"
 		}
+		c.Needs = needs[name]
 		seen := read.until(s.rt.StateDir(), name)
 		for _, m := range s.linked(ctx, chatWith(rows, name, c.Lead)) {
 			if ofTheProgram(m) {
@@ -182,7 +189,7 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team)})
+	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team), "off": s.offTheRecord(r.Context())})
 }
 
 // chatRows are the messages between the person and one agent.
@@ -220,6 +227,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		Body    string
 		Zone    *int      // how many minutes the clock of the person is ahead of UTC
 		Answers *[]string // the IDs of the questions that this answers, see answers
+		Place   *onPage   // what they had in front of them
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil || strings.TrimSpace(a.Body) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
@@ -242,7 +250,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
-		said, err = s.postTo(r.Context(), ch, team, "operator", body, name)
+		said, err = s.postTo(s.withPlace(r.Context(), name, a.Place), ch, team, "operator", body, name)
 	}
 	id, _ := said["id"].(string)
 	s.belongs(id, ended, err)
