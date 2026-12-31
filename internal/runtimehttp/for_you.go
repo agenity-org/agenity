@@ -12,16 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// What waits for the person (docs/adr/0031): the questions of all projects, and the ways on which
+// What waits for a person (docs/adr/0031): the questions of all projects, and the ways on which
 // they are answered. An answer is a message of the person to the agent, like every other one.
+//
+// Each of them is for one person (docs/adr/0029): the others neither read nor answer it, and whoever asks for one of
+// theirs hears that there is none.
 
-func (s *Server) forYouRoutes(mux *http.ServeMux) {
+func (s *Server) forYouRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/for-you", s.forYou)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
@@ -33,15 +37,30 @@ func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Nothing is kept here."})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"questions": s.waiting(foryou.Question, nil), "to_look_at": s.waiting(foryou.Look, nil)})
+	writeJSON(w, http.StatusOK, map[string]any{"questions": s.waiting(r.Context(), foryou.Question, nil), "to_look_at": s.waiting(r.Context(), foryou.Look, nil)})
 }
 
-// waiting are the open ones of a kind, the oldest first, with the names that the agents have now.
+// isFor says whether whoever asks may see what an agent has put before one person. What is for everybody in a project
+// is for them too.
+func (s *Server) isFor(ctx context.Context, i foryou.Item) bool {
+	return !foryou.OfOne(i.Kind) || s.isMine(ctx, i.Person, i.At)
+}
+
+// oneFor is the one with this ID, when it is for whoever asks.
+func (s *Server) oneFor(ctx context.Context, id string) (foryou.Item, bool) {
+	is, known := s.rt.ForYou().One(id)
+	if !known || !s.isFor(ctx, is) {
+		return foryou.Item{}, false
+	}
+	return is, true
+}
+
+// waiting are the open ones of a kind for whoever asks, the oldest first, with the names that the agents have now.
 // project is nil for all of them.
-func (s *Server) waiting(kind foryou.Kind, project *string) []foryou.Item {
+func (s *Server) waiting(ctx context.Context, kind foryou.Kind, project *string) []foryou.Item {
 	all := []foryou.Item{}
 	for _, i := range s.rt.ForYou().Waiting(kind) {
-		if project == nil || i.Team == *project {
+		if (project == nil || i.Team == *project) && s.isFor(ctx, i) {
 			all = append(all, s.asItIsNow(i))
 		}
 	}
@@ -53,14 +72,20 @@ func (s *Server) asItIsNow(i foryou.Item) foryou.Item {
 	return i
 }
 
-// asksNow are the open questions of the agent that has this name now.
-func (s *Server) asksNow(name string) []foryou.Item {
-	return slices.DeleteFunc(s.waiting(foryou.Question, nil), func(q foryou.Item) bool { return q.From != name })
+// asksNow are the open questions to whoever asks of the agent that has this name now.
+func (s *Server) asksNow(ctx context.Context, name string) []foryou.Item {
+	return slices.DeleteFunc(s.waiting(ctx, foryou.Question, nil), func(q foryou.Item) bool { return q.From != name })
 }
 
 // itsAnswer is what the agent reads before the words of the person, so that it knows what they are
 // about. The chat shows the question over them instead.
 var itsAnswer = regexp.MustCompile(`^(?:\((?:Answers your question|Takes back your decision) “[^”]*”[^\n]*\)\n)+\n`)
+
+// isAnAnswer says whether a message to an agent is one of those.
+func isAnAnswer(m a2a.Message) bool {
+	text, err := a2a.ExtractText(m)
+	return err == nil && itsAnswer.MatchString(text)
+}
 
 func about(what, text, more string) string {
 	text = strings.ReplaceAll(strings.Join(strings.Fields(text), " "), "”", "\"")
@@ -76,7 +101,7 @@ func about(what, text, more string) string {
 func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words string) (ended []foryou.Item) {
 	how := foryou.Answered
 	verdict, passed, seen := board.Verdict(words)
-	open := s.asksNow(agent)
+	open := s.asksNow(ctx, agent)
 	if ids == nil {
 		if how = foryou.InTheChat; len(open) != 1 || runtime.IsQuestion(words) {
 			return nil
@@ -151,10 +176,10 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 		return
 	}
 	if a.Zone != nil {
-		s.rt.PersonIsAt(*a.Zone)
+		s.rt.PersonIsAt(s.who(r.Context()), *a.Zone)
 	}
 	list := s.rt.ForYou()
-	is, known := list.One(r.PathValue("id"))
+	is, known := s.oneFor(r.Context(), r.PathValue("id"))
 	if !known || is.Kind != kind {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "This is not there any more."})
 		return
@@ -207,7 +232,7 @@ func over(i foryou.Item) string {
 
 // toAgent is a message of the person to this agent alone.
 func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any, error) {
-	is, _ := s.chatPartner(name)
+	is, _ := s.chatPartner(ctx, name)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
 		return nil, err
@@ -282,7 +307,7 @@ type calling struct {
 	Choices  []string  `json:"choices,omitempty"`
 }
 
-// newestCall is when the last of them came.
+// newestCall is when the last of them came to whoever asks.
 func (s *Server) newestCall(ctx context.Context) (newest time.Time) {
 	for _, c := range s.chatList(ctx) {
 		if c.Calls != nil && c.Calls.At.After(newest) {

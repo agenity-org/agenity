@@ -97,7 +97,7 @@ log knows beside what each agent does at this moment, and gives for each such ti
 
 | Why | When |
 |---|---|
-| `waits` | whoever has it has asked the person something about this ticket, and does nothing meanwhile |
+| `waits` | whoever has it has asked a person something about this ticket, and does nothing meanwhile. To everybody but the one who was asked `for` says who that is, and they need not do anything ([0029](0029-people-sign-in-as-themselves.md)) |
 | `nobody`, `gone`, `stopped`, `paused` | no agent has it, it is no agent any more, its program does not run and nothing starts it but a person, the person has paused it |
 | `halted` | its model does not answer: the sign-in, the model or the subscription |
 | `rests`, `again` | it goes on by itself at a known time: its subscription is used up, or it is started again |

@@ -20,7 +20,7 @@
   import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { asMessage, chatAddress, chatOf, fullTitle, itself, onNews, page, talksSince } from "../../lib/chats.svelte.js";
+  import { asMessage, chatAddress, chatOf, fullTitle, itself, ofTheProgram, onNews, page, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import { readBetween, withoutOwn } from "../../lib/own-words.js";
@@ -114,7 +114,7 @@
   ]);
   $effect(() => { Object.assign(aloud, { says, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
 
-  const forMe = (m) => !m.by_person && m.kind !== "shift"; // that is a line of Agenity
+  const forMe = (m) => !m.by_person && !ofTheProgram(m);
   /** When the last message of a chat came, 0 when it has none, undefined when nobody knows the chat. */
   const lastOf = (agent) => { const chat = chatOf(agent); return chat && (Date.parse(chat.last?.at) || 0); };
 

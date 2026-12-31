@@ -101,7 +101,7 @@ func TestASourceHasALimitForTheDay(t *testing.T) {
 	if _, err := may("ada"); !errors.Is(err, ErrSpent) || !strings.Contains(err.Error(), "$3.20 of the $3.00 that Our models may cost in a day") {
 		t.Errorf("after the sum: %v", err)
 	}
-	if e := r.Economy(Everybody()); len(e.Sources) != 1 || e.Sources[0] != (SourceDay{"Our models", 3.2, 3}) {
+	if e := r.Economy(Everybody(), nil); len(e.Sources) != 1 || e.Sources[0] != (SourceDay{"Our models", 3.2, 3}) {
 		t.Errorf("the finance manager reads %+v", e.Sources)
 	}
 	r.today = newModelDay(r.stateDir) // a restart

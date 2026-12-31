@@ -422,7 +422,7 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		return
 	}
 	ctx = context.WithoutCancel(ctx) // who has sent it may be gone by now, and the agent gets it all the same
-	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk}
+	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person}
 	if d.onMessage != nil && msg.Talk == "" {
 		saved.Channels = d.onMessage(ctx, msg.From, msg.ContextID)
 	}
@@ -516,7 +516,7 @@ func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
 			continue
 		}
 		msg := saved.Message
-		msg.TaskID, msg.Talk = row.ID, saved.Talk
+		msg.TaskID, msg.Talk, msg.Person = row.ID, saved.Talk, saved.Person
 		if _, err := d.Deliver(ctx, msg); err != nil {
 			fmt.Fprintf(os.Stderr, "[a2a] %s has missed a message again: %v\n", name, err)
 			return

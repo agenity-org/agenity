@@ -10,6 +10,8 @@
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
   import WsAloud from './WsAloud.svelte';
+  import WsClosed from './WsClosed.svelte';
+  import WsComeIn from './WsComeIn.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsProjects from './WsProjects.svelte';
   import WsTopLine from './WsTopLine.svelte';
@@ -33,7 +35,7 @@
   import { appear } from '../../lib/appearance.svelte.js';
   import { forYou, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
-  import { live, refresh, signIn, startLive } from '../../lib/live.svelte.js';
+  import { cameIn, live, refresh, signedIn, signIn, startLive, stays } from '../../lib/live.svelte.js';
   import { choose, project } from '../../lib/project.svelte.js';
   import { says } from '../../lib/says.svelte.js';
   import { stepOfAddress } from '../../lib/setup.js';
@@ -116,6 +118,8 @@
     {@render brand()}
     {#if live.waits}<p role="status">{live.waits}</p><button onclick={() => location.reload()}>{f.loadAgain}</button>{/if}
   </div>
+{:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
+{:else if live.closed}<WsClosed {...live.closed} />
 {:else if live.needLogin}
   <main class="alone login">
     <form onsubmit={(e) => { e.preventDefault(); enter(); }}>

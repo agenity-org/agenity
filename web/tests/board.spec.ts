@@ -294,6 +294,20 @@ test('the person says that it works, or what they saw when it does not', async (
   await expect(it.getByLabel('What did you see?')).toHaveValue('No mail came.');
 });
 
+test('what a person has seen is "you" only where there is one', async ({ page }) => {
+  bakery();
+  api.sheets[3] = { proofs: [{ id: 'own:3:a', at: at(28, 9), by: { person: true }, passed: true, how: 'person', words: 'I stood at the door.' }], way: [{ step: 'proven', at: at(28, 9), by: { person: true }, how: 'person' }], hands: [{ person: true, built: true, since: at(28, 8), until: at(28, 9) }] };
+  await open(page, { where: '?project=bakery#/ticket/3' });
+  const it = sheet(page, 'The door says when it is open');
+  await expect(it).toContainText('by you');
+  await expect(it).not.toContainText('one of you');
+  api.sheets[3].several = true; // the log says only that it was a person
+  await page.reload();
+  await expect(it).toContainText('by one of you');
+  await expect(it).not.toContainText('by you');
+  await expect(it.getByRole('listitem').filter({ hasText: 'begun Mon 28 Dec' })).toContainText('one of you');
+});
+
 test('a ticket has an address: it opens there, and the way back leads to where one was', async ({ page }) => {
   bakery();
   await open(page, { where: '?project=bakery#/ticket/2' });

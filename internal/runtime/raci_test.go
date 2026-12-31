@@ -97,7 +97,7 @@ func TestAStoppedProjectIsStillThere(t *testing.T) {
 	r.mu.Unlock()
 	stop := func(name string) {
 		t.Helper()
-		if err := r.StopAndKeep("operator", name); err != nil {
+		if err := r.StopAndKeep(Doer{Actor: "operator"}, name); err != nil {
 			t.Fatal(err)
 		}
 	}

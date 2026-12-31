@@ -116,7 +116,7 @@ func TestAMessageToAStoppedAgent(t *testing.T) {
 	h := newTalkers(t)
 	h.asked("first", "crew", "code-reviewer")
 	h.asked("second", "crew", "code-reviewer")
-	if err := h.rt.StopAndKeep("tester", "first"); err != nil {
+	if err := h.rt.StopAndKeep(runtime.Doer{Actor: "tester"}, "first"); err != nil {
 		t.Fatal(err)
 	}
 	for body, want := range map[string]struct{ stopped, undelivered []string }{
@@ -182,7 +182,7 @@ func TestASavedTeamWithAStoppedMember(t *testing.T) {
 	_, was := h.rt.Get("a")
 	saved, _ := json.Marshal(map[string]any{"cwd": filepath.Join(h.repos, "a"), "members": []any{map[string]any{"name": "a", "agent": "sovereign-shell", "role": "worker"}}})
 	h.write(filepath.Join(h.state, "teams/crew/apply.json"), string(saved))
-	if err := h.rt.StopAndKeep("tester", "a"); err != nil {
+	if err := h.rt.StopAndKeep(runtime.Doer{Actor: "tester"}, "a"); err != nil {
 		t.Fatal(err)
 	}
 	rec := h.ask(func(w http.ResponseWriter, r *http.Request) { h.person.resurrectTeamHandler(w, r, "crew") }, http.MethodPost, "/", nil)
@@ -213,7 +213,7 @@ func TestAPersonStartsOneWithoutMemory(t *testing.T) {
 	one := func(name string, anyway bool) map[string]any {
 		return map[string]any{"name": name, "agent": "sovereign-shell", "team": "crew", "cwd": filepath.Join(h.repos, "a"), "anyway": anyway}
 	}
-	if err := h.rt.StopAndKeep("operator", "b"); err != nil {
+	if err := h.rt.StopAndKeep(runtime.Doer{Actor: "operator"}, "b"); err != nil {
 		t.Fatal(err)
 	}
 	h.rt.SetFreeMemoryForTest(550<<20, 0)

@@ -59,7 +59,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 			answer.Server = b.Server
 		}
 		end := s.Scribe.End(repo, is, now)
-		answer.When, answer.Alone = &end, s.leftAlone(runtime.RepoAddress(repo), names, is.State, now)
+		answer.When, answer.Alone = &end, s.leftAlone(r.Context(), runtime.RepoAddress(repo), names, is.State, now)
 		if answer.Error, answer.State = is.Said, &is.State; is.Said != "" && !is.AsOf.IsZero() {
 			answer.AsOf = &is.AsOf
 		}

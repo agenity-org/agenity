@@ -7,8 +7,8 @@
 //	standard    — generic K8s (local JWT auth, PVC)
 //	enterprise  — OpenOvan OpenOva instance (Keycloak OIDC, Cilium)
 //
-// The daemon does not check OIDC sign-ins and refuses to start with that mode:
-// enterprise needs CHEPHERD_AUTH_MODE=none and a sign-in gate in front.
+// enterprise needs CHEPHERD_OIDC_ISSUER, CHEPHERD_OIDC_AUDIENCE and a sign-in
+// gate in front that passes the ID token on (docs/adr/0029).
 //
 // The Resolve function is the single source of truth; both cmd/run.go and
 // the /healthz endpoint read its output so what the operator sees in the
@@ -24,8 +24,8 @@ import (
 type Profile struct {
 	Name        string // "minimal" | "standard" | "enterprise" | "" (none)
 	Spawner     string // "podman-sidecar": how agents start that run here
-	AuthMode    string // "local" | "none"; "oidc" stops the start (auth.New)
-	OIDCIssuer  string // shown on /healthz, not used
+	AuthMode    string // "local" | "oidc" | "none" (auth.New)
+	OIDCIssuer  string // whose sign-ins count in the mode oidc; shown on /healthz
 	StorageType string // "local-volume" | "pvc"
 	TLSMode     string // "none" | "mesh"
 }

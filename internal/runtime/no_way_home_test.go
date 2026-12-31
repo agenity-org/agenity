@@ -104,7 +104,7 @@ func TestAPlaceThatCannotReachAgenityIsNotReady(t *testing.T) {
 	if len(a.there.orders) != 0 {
 		t.Errorf("%d containers were ordered", len(a.there.orders))
 	}
-	for _, p := range r.Choices().Places {
+	for _, p := range r.Choices(Order{}).Places {
 		if p.ID == "kubernetes" && (p.Ready || p.Missing != deaf) {
 			t.Errorf("the page says %+v", p)
 		}

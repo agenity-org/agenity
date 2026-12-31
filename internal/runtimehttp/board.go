@@ -44,7 +44,33 @@ func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 		boardSays(w, err)
 		return
 	}
+	others := s.askedOthers(r.Context(), address)
+	for i := range table.Cards {
+		waitsFor(&table.Cards[i], others)
+	}
 	writePacked(w, r, table)
+}
+
+// askedOthers are the tickets of a repository where somebody else than who asks was asked last whether they work, each
+// with their name. A question that is open and for who asks comes before all others.
+func (s *Server) askedOthers(ctx context.Context, repo string) map[int]string {
+	names, mine := map[int]string{}, []int{}
+	repo = runtime.RepoAddress(repo)
+	for _, q := range s.rt.ForYou().All(func(q foryou.Item) bool { return q.Proof && q.Repo == repo }) { // the oldest first
+		if names[q.Ticket] = s.notMeThen(ctx, q.Person, q.At); names[q.Ticket] == "" && q.Open() {
+			mine = append(mine, q.Ticket)
+		}
+	}
+	for _, n := range mine {
+		delete(names, n)
+	}
+	return names
+}
+
+func waitsFor(c *board.Card, others map[int]string) {
+	if c.Asked == ledger.Person {
+		c.WaitsFor = others[c.Number]
+	}
 }
 
 // kanbanMove puts a ticket into another column for the person, who has the last word: what they put
@@ -98,14 +124,28 @@ func (s *Server) judges(ctx context.Context, q foryou.Item, passed bool, seen st
 // tellsOf tells everybody whom it concerns that the person has put a ticket somewhere. Whoever had asked
 // them whether it works gets that as the answer, but for knows, who has it already. Whoever repairs it
 // gets what they saw, and is returned.
+//
+// Whoever had asked somebody else hears how it stands, and not that they have answered: they have said nothing, and what
+// they were asked nobody else reads (docs/adr/0029).
 func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board.Put, seen, knows string) (repairs string) {
 	repo = runtime.RepoAddress(repo)
 	words, heard := board.Works, []string{knows}
+	stands := fmt.Sprintf("Ticket #%d “%s” works.", number, put.Issue.Title)
 	if put.Failed {
 		words = board.WorksNot + ": " + seen
+		stands = fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", number, put.Issue.Title, seen)
 	}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
 		if !q.Proof || q.Ticket != number || q.Repo != repo || !put.Failed && put.Column != ledger.Proven {
+			continue
+		}
+		if !s.isFor(ctx, q) {
+			_, first := s.rt.ForYou().End(q.ID, foryou.Closed, noProof(number), time.Now())
+			if to := s.rt.NameNow(q.By); first && to != "" && !slices.Contains(heard, to) {
+				if there, err := s.tell(ctx, q.Team, to, stands); err == nil && there {
+					heard = append(heard, to)
+				}
+			}
 			continue
 		}
 		q, first := s.rt.ForYou().End(q.ID, foryou.Answered, words, time.Now())
@@ -140,7 +180,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		return repairs
 	}
 	_, info := s.rt.Get(repairs)
-	if there, err := s.tell(ctx, info.Team, repairs, fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", number, put.Issue.Title, seen)); err != nil || !there {
+	if there, err := s.tell(ctx, info.Team, repairs, stands); err != nil || !there {
 		return ""
 	}
 	return repairs
@@ -201,10 +241,14 @@ func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
 		boardSays(w, err)
 		return
 	}
+	waitsFor(&sheet.Card, s.askedOthers(r.Context(), repo))
 	answer := struct {
 		board.Sheet
 		Models map[string]string `json:"models"` // what a person reads for each
-	}{sheet, map[string]string{}}
+		// Several people have been here, and the log says of a person only that it was one (docs/adr/0032). So nobody
+		// may read "you" there.
+		Several bool `json:"several,omitempty"`
+	}{sheet, map[string]string{}, s.People != nil && len(s.People.List()) > 1}
 	name := func(by ledger.By) {
 		if by.Model != "" {
 			answer.Models[by.Model] = runtime.ShownModel(by.Model)

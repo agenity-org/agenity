@@ -41,7 +41,7 @@ func TestTheRolesAndTheCostOfAProject(t *testing.T) {
 	r.worthLocked(d, 2)    // and the next one
 	r.worthLocked(d, 0.25) // a new conversation begins at nothing
 	r.mu.Unlock()
-	e := r.Economy(Everybody())
+	e := r.Economy(Everybody(), nil)
 	if len(e.Agents) != 2 {
 		t.Fatalf("%+v", e.Agents)
 	}
@@ -51,7 +51,7 @@ func TestTheRolesAndTheCostOfAProject(t *testing.T) {
 	if one := e.Agents[1]; one.Name != "lead" || one.Below != 10 || one.USD != 0 {
 		t.Errorf("the lead: %+v", one)
 	}
-	if e := r.Economy(Reach{known: map[string]bool{"keeper": true}}); len(e.Agents) != 1 {
+	if e := r.Economy(Reach{known: map[string]bool{"keeper": true}}, nil); len(e.Agents) != 1 {
 		t.Errorf("an agent of another project hears what others cost: %+v", e.Agents)
 	}
 

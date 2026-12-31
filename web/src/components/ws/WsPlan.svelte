@@ -10,6 +10,10 @@
     onchanged() an agent has more money
 -->
 <script>
+  import { ask } from '../../lib/setup.js';
+  import { to } from '../../lib/here.svelte.js';
+  import { loadPeople, people } from '../../lib/people.svelte.js';
+
   let { sessions = [], onchanged } = $props();
 
   const READ = 'ws-plans-read'; // lead → the time of its plan that was read here
@@ -46,6 +50,14 @@
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
   }
 
+  // The daemon says it until they have read it, on whatever device.
+  async function hasReadIt() { try { await ask('/people/me', 'PATCH', { read: true }); } finally { await loadPeople().catch(() => {}); } }
+
+  // Another browser has come in as them. Each of their own says so, until it is read there.
+  const came = $derived((people().browsers ?? []).filter((b) => b.new));
+  const cameIn = (b) => `${b.what || 'A browser'} on ${new Date(b.since).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}${b.by ? `, with a link that ${b.by} has made` : ''}`;
+  async function itWasMe() { try { await ask('/people/me', 'PATCH', { browsers: true }); } finally { await loadPeople().catch(() => {}); } }
+
   function open(s) {
     lead = s.name;
     shown = $state.snapshot(s.plan);
@@ -66,6 +78,20 @@
     else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
   });
 </script>
+
+{#if people().found}
+  <div class="plan-line" role="status" data-testid="found-line">
+    <span>You are the first who signed in here, so all from before is yours: the conversation with Agenity, the phones and the subscriptions. If that is wrong, tell whoever runs this Agenity before you go on.</span>
+    <button type="button" onclick={hasReadIt}>I have read it</button>
+  </div>
+{/if}
+
+{#if came.length}
+  <div class="plan-line" role="status" data-testid="browser-line">
+    <span>Somebody has signed in here as you: {came.map(cameIn).join('; ')}. If that was not you, sign it out <a href={to('settings', 'people')}>under People</a>.</span>
+    <button type="button" onclick={itWasMe}>It was me</button>
+  </div>
+{/if}
 
 {#each waiting as s (s.name)}
   <div class="plan-line" role="status" data-testid="plan-line">
@@ -144,6 +170,7 @@
   li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.3rem 0; border-top: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   li strong { font-weight: 600; }
   li span, .note { color: var(--calm-fg-muted); }
+  .plan-line a { color: inherit; }
   .plan-line input { width: 5rem; margin-left: 0.4rem; }
   input { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
   .err { color: var(--calm-danger-text); }
