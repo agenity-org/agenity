@@ -77,6 +77,7 @@ const (
 	mostAlong    = 64 << 20         // of a conversation: in the container it lies in memory
 	saveTime     = 3 * time.Minute
 	savesAgain   = time.Minute      // when the work of a container could not be saved
+	stillEnough  = time.Second      // so long an agent has printed nothing when that is tried
 	waitsToSave  = 10 * time.Minute // then the person reads that its container stays, and why
 	mostLeft     = 20               // files that are named
 )
@@ -1659,7 +1660,7 @@ func (r *Runtime) savesFar(d *desired, now time.Time) (began time.Time, saved bo
 	if run == nil || !run.Begun || run.Repo == "" || info == nil || info.Exited || sh == nil {
 		r.mu.Unlock()
 		return time.Time{}, true
-	} else if now.Before(sh.again) {
+	} else if now.Before(sh.again) || r.quietLocked(d, now) < stillEnough { // it says its last words: the next look
 		r.mu.Unlock()
 		return began, false
 	}
@@ -1680,7 +1681,9 @@ func (r *Runtime) savesFar(d *desired, now time.Time) (began time.Time, saved bo
 		}
 		d.moves.Kept, d.moves.Said = was, said
 	}
-	sh.again = now.Add(savesAgain)
+	if err != error(errHasGoneOn) {
+		sh.again = now.Add(savesAgain)
+	}
 	r.mu.Unlock()
 	r.dropsLuggage(p.kept)
 	r.containerStays(d, sh, err, now)
