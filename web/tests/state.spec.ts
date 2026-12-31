@@ -35,7 +35,7 @@ async function open(page: Page) {
   await expect(bar(page)).toBeVisible();
 }
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
-const line = (page: Page) => page.locator('.top-line');
+const line = (page: Page) => page.locator('.notice');
 async function accounts(page: Page) {
   await openSettings(page, 'Accounts');
 }

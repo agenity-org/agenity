@@ -127,7 +127,7 @@ test.describe('terminals', () => {
     await page.locator('.agent-pill', { hasText: 'one' }).click();
     for (const ws of connected.keys()) ws.send(Buffer.from('a line\r\n'.repeat(200)));
     await expect(page.locator('.term-pane').first()).toContainText('a line');
-    await page.locator('.agent-menu .menu-item', { hasText: 'three' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /^three/ }).click();
     await expect.poll(connections).toEqual({ three: 2 });
 
     // Close a pane.
@@ -321,7 +321,7 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
   const names = () => page.locator('.agent-pill .aname').allInnerTexts();
   const give = async (pane: number, name: string) => {
     await page.locator('.agent-pill').nth(pane).click();
-    await page.locator('.agent-menu .menu-item', { hasText: name }).click();
+    await page.getByRole('menuitemcheckbox', { name: new RegExp(`^${name}`) }).click();
   };
   await newArrangement(page);
   await expect.poll(names).toEqual(['first']);
@@ -346,7 +346,7 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   // Another agent makes the terminal anew. The observer runs before every timer, so the
   // new terminal is replaced before xterm.js has measured itself.
   await page.evaluate(() => new Promise<void>((done) => {
-    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.click();
+    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.querySelector('button')!.click();
     const seen = new Set(document.querySelectorAll('.xterm'));
     new MutationObserver((_, observer) => {
       if (![...document.querySelectorAll('.xterm')].some((x) => !seen.has(x))) return;

@@ -4,7 +4,8 @@
   keyboard goes back to where it was.
 
     label     of what: "ann"
-    items     [{ label, icon?, danger?, disabled?, checked?, onpick }], and null for a line between two groups
+    items     [{ label, more?, icon?, face?, danger?, disabled?, checked?, onpick }], and null for a line between two groups
+    face      a snippet for the sign before an item that has a face: (item.face)
     at        { x, y } where it was asked for
     onclose
     children  more, below the items
@@ -14,7 +15,7 @@
   import Icon from '../components/Icon.svelte';
   import { over } from './over.svelte.js';
 
-  let { label, items = [], at = null, onclose = () => {}, children, ...rest } = $props();
+  let { label, items = [], face, at = null, onclose = () => {}, children, ...rest } = $props();
   let menu = $state(), size = $state({ w: 0, h: 0 });
   const here = () => [...menu.querySelectorAll('[role^=menuitem]:not(:disabled)')];
   let gone = false; // it closes because whoever showed it takes it away
@@ -50,7 +51,7 @@
     {#if !item}<hr />
     {:else}
       <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} class:danger={item.danger} disabled={item.disabled} tabindex="-1" onclick={(e) => pick(e, item)}>
-        {#if item.icon}<Icon name={item.icon} size={20} />{/if}<span>{item.label}</span>{#if item.checked}<Icon name="check" size={18} />{/if}
+        {#if item.icon}<Icon name={item.icon} size={20} />{:else if item.face}{@render face?.(item.face)}{/if}<span>{item.label}{#if item.more}<small>{item.more}</small>{/if}</span>{#if item.checked}<Icon name="check" size={18} />{/if}
       </button>
     {/if}
   {/each}
@@ -63,6 +64,7 @@
   .placed { margin: 0; inset: clamp(8px, var(--y), max(8px, 100dvh - var(--h) - 8px)) auto auto clamp(8px, var(--x), max(8px, 100vw - var(--w) - 8px)); }
   button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: var(--size-tap); padding: var(--s1) var(--s4); border: 0; background: none; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
   button span { flex: 1; min-width: 0; }
+  small { display: block; font-size: var(--small); opacity: 0.75; }
   button:focus-visible { background: var(--ink); color: var(--ground); outline: 0; }
   @media (hover: hover) { button:hover:not(:disabled) { background: var(--ink); color: var(--ground); } }
   .danger { color: var(--red); font-weight: var(--w-strong); }
