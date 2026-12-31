@@ -163,6 +163,10 @@ const (
 	Output  = "output"
 )
 
+// Automated is How a ticket came that is Agenity's own because an automation has made it, of this Agenity or of another one
+// that works on the same project.
+const Automated = "automation"
+
 // The labels of a column as the log names them, and Back for a card that somebody has put back.
 const (
 	Uat       = "uat"       // whoever built it says that it is ready to be looked at

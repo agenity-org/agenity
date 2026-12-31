@@ -182,7 +182,7 @@ type roundLog struct{ rt *runtime.Runtime }
 func (l roundLog) Event(e delivery.Event) {
 	switch e.Kind {
 	case delivery.Line:
-		l.rt.PutThere(e.Repo, e.Ticket)
+		l.rt.PutThere(e.Repo, e.Ticket, "")
 		return
 	case delivery.Measured:
 		l.rt.Measured(e.Repo, e.Measures)

@@ -14,6 +14,7 @@ import (
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -111,19 +112,19 @@ func (p automationPost) ticket(ctx context.Context, a automations.Automation, r 
 	if err != nil {
 		return is, err
 	}
-	mark := "in Agenity, run " + r.ID + "."
+	text := board.SignedByAutomation(is.Text, a.Name, r.ID)
 	all, _, err := b.List(ctx, "all")
 	if err != nil {
 		return is, err
 	}
-	at := slices.IndexFunc(all, func(o board.Issue) bool { return strings.Contains(o.Text, mark) })
+	at := slices.IndexFunc(all, func(o board.Issue) bool { return board.OfAutomation(o.Text) && strings.Contains(o.Text, r.ID) })
 	var made board.Issue
 	if at >= 0 {
 		made = all[at]
-	} else if made, err = b.Create(ctx, is.Title, is.Text+"\n\nWritten by the automation `"+strings.ReplaceAll(a.Name, "`", "'")+"` "+mark); err != nil {
+	} else if made, err = b.Create(ctx, is.Title, text); err != nil {
 		return is, err
 	}
-	p.rt.PutThere(a.Project, made.Number)
+	p.rt.PutThere(a.Project, made.Number, ledger.Automated)
 	is.Ticket, is.Link, is.Where = made.Number, made.URL, fmt.Sprintf("ticket #%d", made.Number)
 	return is, nil
 }

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board"
@@ -34,7 +35,7 @@ func TestAgenityMergesWhatIsGood(t *testing.T) {
 
 	commit := h.Push("ada", "work")
 	fails(t, hand, "merge", map[string]any{"branch": "work", "title": "The door opens", "text": "closes #7"}, "it has not checked its newest commit")
-	if p := h.SeePull(1); p.Title != "The door opens" || p.Text != "closes #7" || p.Into != "main" {
+	if p := h.SeePull(1); p.Title != "The door opens" || !strings.HasPrefix(p.Text, "closes #7\n\nWritten by the agent `") || p.Into != "main" {
 		t.Errorf("the pull request is %+v", p)
 	}
 	if err := rounds.Say(t.Context(), h.Repo(), commit, "failure", "1 test failed"); err != nil {

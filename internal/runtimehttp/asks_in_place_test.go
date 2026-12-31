@@ -477,7 +477,7 @@ func TestAQuestionInPlaceOfTheLeadComesOnce(t *testing.T) {
 func TestWhenNobodyIsAskedWhetherItWorks(t *testing.T) {
 	h := waitsForProof(t)
 	own, red := h.built("ann", "Each change is tried out", "a push is green"), h.built("ann", "The door", "it opens")
-	h.rt.PutThere(h.git.Repo(), own)
+	h.rt.PutThere(h.git.Repo(), own, "")
 	h.red[red] = true
 	var chore struct{ Number int }
 	h.does("ann", "write_ticket", map[string]any{"title": "Newer parts", "text": "x", "proven_when": "all goes on", "type": "chore", "points": 1, "agent": "ann"}, &chore)

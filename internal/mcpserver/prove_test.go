@@ -507,7 +507,7 @@ func TestTheProofIsWrittenBeforeTheWork(t *testing.T) {
 func TestTheTicketOfAgenityStaysWhatItIs(t *testing.T) {
 	p := proving(t, "gitea")
 	n := p.made(map[string]any{"title": "Each change is tried out", "agent": ""})
-	p.rt.PutThere(p.h.Repo(), n)
+	p.rt.PutThere(p.h.Repo(), n, "")
 	if !p.is(n).Own {
 		t.Fatal("it is not Agenity's own")
 	}
