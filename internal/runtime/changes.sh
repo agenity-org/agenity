@@ -146,7 +146,16 @@ if [ "$1" = pack ]; then
 		give stays 2000
 		exit 0
 	}
-	[ ! -e "$dir/index.lock" ] || { echo "git is at work in its folder" >"$own/error" && fail; }
+	# A git that was ended in the middle leaves its lock, and nobody takes that away.
+	works() {
+		[ -d /proc/self ] && [ -n "$(find "$dir/index.lock" -mmin +1 2>/dev/null)" ] || return 0
+		for one in /proc/[0-9]*; do
+			[ "$(cat "$one/comm" 2>/dev/null)" = git ] || continue
+			case $(readlink "$one/cwd" 2>/dev/null) in "$top" | "$top"/* | "$dir"*) return 0 ;; esac
+		done
+		return 1
+	}
+	[ ! -e "$dir/index.lock" ] || ! works || { echo "git is at work in its folder" >"$own/error" && fail; }
 	for one in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
 		[ ! -e "$dir/$one" ] || stays "a merge or a rebase is open in its folder, and only the agent can finish it"
 	done

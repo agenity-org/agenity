@@ -278,6 +278,38 @@ func TestAFolderInTheMiddleOfSomethingStays(t *testing.T) {
 	}
 }
 
+// A git that is ended in the middle leaves its lock, and nobody else would ever take it away.
+func TestALockThatNobodyHolds(t *testing.T) {
+	m := newMovers(t)
+	own := m.clones("ada")
+	info := &SessionInfo{Name: "ada", Cwd: own, folder: folder{at: own, real: own}}
+	lock := filepath.Join(own, ".git", "index.lock")
+	write(t, lock, "")
+	if _, err := m.r.packs(info, packOrder{alone: true, most: mostLuggage}); err == nil || !strings.Contains(err.Error(), "git is at work") {
+		t.Errorf("of a new lock it says %v", err)
+	}
+	old := time.Now().Add(-5 * time.Minute)
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.r.packs(info, packOrder{alone: true, most: mostLuggage}); err != nil {
+		t.Errorf("of an old one it says %v", err)
+	}
+	git := exec.Command("git", "cat-file", "--batch")
+	git.Dir = own
+	in, err := git.StdinPipe()
+	if err == nil {
+		err = git.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = git.Wait() }()
+	if _, err := m.r.packs(info, packOrder{alone: true, most: mostLuggage}); err == nil || !strings.Contains(err.Error(), "git is at work") {
+		t.Errorf("while a git runs there it says %v", err)
+	}
+}
+
 // A branch that is at the server already can be the one of several people. By itself nothing is sent to it.
 func TestAMoveSendsNothingToTheBranchOfOthers(t *testing.T) {
 	m := newMovers(t)
