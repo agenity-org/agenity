@@ -139,6 +139,31 @@ func TestAShiftStaysWithThePersonWhoOrderedTheWork(t *testing.T) {
 	})
 }
 
+// Whoever hands over writes into the tickets what is not in them yet, and everybody here reads those. So what one person has told
+// it alone it leaves out there. With one person nothing is said of it.
+func TestAHandOverKeepsWhatOnePersonSaidOutOfTheTickets(t *testing.T) {
+	const alone = "What one of them has told you alone, as an answer to a question of yours, stands in the note with their name, and in no ticket, commit or file"
+	for _, several := range []bool{true, false} {
+		h := newShiftHouse(t)
+		if several {
+			h.owned()
+			h.lends(true)
+		}
+		for _, name := range []string{"helper", "lead"} {
+			h.uses(name, 93, 2*time.Hour)
+			h.look(20 * time.Second)
+			hears(t, h, name, "agenity.hand_over")
+			if is := strings.Contains(strings.Join(h.heard(name), "\n"), alone); is != several {
+				t.Errorf("several people: %v, and %s hears %q", several, name, h.heard(name))
+			}
+			h.act()
+			h.look(20 * time.Second)
+			until(t, "the next helper is there", func() bool { return h.one("helper").state == stateRuns && !h.starting("helper") })
+			h.look(20 * time.Second)
+		}
+	}
+}
+
 // Whoever is taken out pays for nothing any more, also not for what runs at that moment.
 func TestNothingRunsOnTheSubscriptionOfWhoIsOut(t *testing.T) {
 	h := newShiftHouse(t)

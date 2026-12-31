@@ -115,8 +115,8 @@ at the one place where rows and items are read, not in each view.
   tickets keeps none ([0032](0032-one-log-and-the-rules-of-counting.md)), only that it was a person. So as soon as more than one has been here, the page and the phone say "one of you" about a
   proof, and never "you" to each of them. What a project knows ([0036](0036-what-a-project-knows.md)) is read from its repository and its tickets, and from no conversation.
 - When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. A yes of theirs that no lead has noted yet does not hold.
-- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room what
-  somebody has told it; its instructions say that it does not, and nothing enforces that.
+- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room, a ticket or a file what
+  somebody has told it alone; it reads at each such answer, and before it hands over, that it does not ([0036](0036-what-a-project-knows.md), 10a), and nothing enforces that.
 
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for

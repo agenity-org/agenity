@@ -54,6 +54,16 @@ func (r *Runtime) nameOfGone(id string) string {
 	return cmp.Or(p.NameOf(id), "Somebody")
 }
 
+// BetweenYou is what an agent reads behind something that one of several people has told it alone, and "" when there is
+// only one. What it writes where everybody reads is found there by everybody, for good (docs/adr/0036).
+func (r *Runtime) BetweenYou(person string) string {
+	name := r.NameOfPerson(person)
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" Only %s and you read this. Everybody here reads the tickets, the commits, the files and the team room: write there what follows for the work, and not what %[1]s has told you.", name)
+}
+
 func (r *Runtime) isHere(id string) bool {
 	r.itself.mu.Lock()
 	p := r.itself.people

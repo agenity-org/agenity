@@ -7,6 +7,7 @@ export default {
   goTo: 'Go to it',
   onHome: 'Answer it on Home',
   lookOnHome: 'Look at it on Home',
+  notThere: 'This message does not stand here any more.',
   over: 'It needs no answer any more.',
   tookBack: 'You have taken this back.',
   atOnce: 'Agenity, for now',

@@ -440,3 +440,91 @@ func TestNobodySeesWhatIsNotTheirs(t *testing.T) {
 		}
 	})
 }
+
+// While the Git server of a project starts, nobody asks it, and nobody says of it what went wrong the last
+// time. What was read before is found all the same. A project that was never read is read when somebody looks.
+func TestAServerThatStarts(t *testing.T) {
+	r := newRepo(t)
+	r.commit("Orders", map[string]string{"docs/adr/0001-orders.md": "# 0001: Orders close at 18:00\n\nThe oven needs the night.\n"})
+	const shop, bank = "https://git.example.org/ann/shop", "https://git.example.org/bob/bank"
+	asked, starts, answers := 0, false, false
+	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	var forTickets []string
+	k := New(Options{Store: store.Memory(), AskTickets: func(project string) { forTickets = append(forTickets, project) }, Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
+		if asked++; !answers {
+			return "", "", fmt.Errorf("it does not answer")
+		}
+		return r.dir, r.git("rev-parse", "HEAD"), nil
+	}})
+	who := Reader{Project: shop}
+	library := func() *Library {
+		t.Helper()
+		is, err := k.Library(t.Context(), who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	rung := func() bool {
+		select {
+		case <-k.soon:
+			return true
+		default:
+			return false
+		}
+	}
+
+	if library(); !rung() || !slices.Equal(forTickets, []string{shop}) {
+		t.Errorf("somebody looks at a project that was never read, and it waits for the clock; the tickets are asked for of %q", forTickets)
+	}
+	if library(); rung() || len(forTickets) != 1 {
+		t.Error("each look rings again")
+	}
+	if k.Read(t.Context(), shop) == nil || library().Sources[0].Said != "it does not answer" {
+		t.Errorf("why it was not read: %+v", library())
+	}
+
+	starts, asked = true, 0
+	if err := k.Read(t.Context(), shop); err != nil || asked != 0 {
+		t.Errorf("a server that starts was asked %d times: %v", asked, err)
+	}
+	if is := library(); !is.Starts || is.Sources[0].Said != "" {
+		t.Errorf("while it starts the page gets %+v", is)
+	}
+	if a := k.ask(t, who, "When do orders close?"); len(a.Results) != 0 || len(a.Silent) != 2 || !strings.Contains(a.Silent[0].Why, "is starting") {
+		t.Errorf("while it starts an agent gets %+v", a)
+	}
+	if _ = k.Read(t.Context(), bank); asked != 1 {
+		t.Error("another server waits for this one")
+	}
+
+	// It stands, and what is new there is not read yet: neither the repository nor the tickets.
+	starts, answers = false, true
+	k.Waits(shop, Tickets)
+	if !library().Starts {
+		t.Error("what was not read since its start counts as looked through")
+	}
+	k.mustRead(t, shop)
+	if !library().Starts {
+		t.Error("the tickets are not read yet")
+	}
+	if err := k.Hear(t.Context(), shop, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if is := library(); is.Starts || is.Sources[0].Said != "" || is.Sources[0].Read.IsZero() {
+		t.Errorf("it stands and was read, and the page gets %+v", is)
+	}
+	// Of a project that the clock has read before anybody looked, only the tickets can still be missing.
+	k.mustRead(t, bank)
+	if _, err := k.Library(t.Context(), Reader{Project: bank}); err != nil || !slices.Equal(forTickets, []string{shop, bank}) {
+		t.Errorf("the tickets are asked for of %q, %v", forTickets, err)
+	}
+	starts = true
+	if a := k.ask(t, who, "When do orders close?"); len(a.Results) != 1 || len(a.Silent) != 2 {
+		t.Errorf("what was read before: %+v", a)
+	}
+}

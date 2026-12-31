@@ -189,8 +189,8 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/board internal/ledger scripts/board-real-gitea.sh; then
-            echo "Not run: this pull request changes neither the Board nor the log." | tee -a "$GITHUB_STEP_SUMMARY"
+              internal/board internal/ledger internal/memory internal/runtime scripts/board-real-gitea.sh; then
+            echo "Not run: this pull request changes neither the Board, the log, the memory nor what reads a repository." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi

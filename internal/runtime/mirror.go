@@ -41,16 +41,12 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
-	account, err := r.RepositoryAccess(address)
-	if err != nil {
-		return "", "", err
-	}
-	user, token := "", ""
-	if account != nil {
-		user, token = account.User, account.Token
-	}
-	said, err := gitWith(address, user, token, "", gitReply, "ls-remote", "--", address, "HEAD").answer(address, token)
-	if err != nil {
+	var said, user, token string
+	if err := r.withAccount(address, func(u, p string) (err error) {
+		user, token = u, p
+		said, err = gitWith(address, u, p, "", gitReply, "ls-remote", "--", address, "HEAD").answer(address, p)
+		return err
+	}); err != nil {
 		return "", "", err
 	}
 	head := headOf.FindStringSubmatch(said)

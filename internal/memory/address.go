@@ -23,6 +23,9 @@ const (
 	Commit = "commit"
 	Ticket = "ticket"
 	Change = "change" // a pull request
+	// Message is one between a person and an agent. It is theirs, so the memory of the project knows
+	// only that it was there: what an agent showed in it is kept in the repository.
+	Message = "message"
 )
 
 // The signs with a meaning in an address, and those that would end it in a text.
@@ -57,7 +60,7 @@ func ParseAddress(s string) (Address, error) {
 		*part = unwritten(*part)
 	}
 	switch a.Kind {
-	case File, Commit:
+	case File, Commit, Message:
 	case Ticket, Change:
 		if !number(a.Name) {
 			a.Name = ""
