@@ -123,7 +123,8 @@ hold one card for each apart either: all three stand in the same conversation of
 
 - Its agents get no card and find nothing with `where: "person"`. The answer says why, so that they ask the person instead.
 - An agent that had a card is told that somebody else takes part now, and that what it has read belongs to nobody else. What it has read cannot be taken out of its conversation; the next one after a
-  change of the program or the model does not have it.
+  change of the program or the model does not have it. It is told so after a restart too, for its conversation goes on then.
+- Who was the first person until somebody else became it (0029, 4) takes part in each project that was theirs: its agents have worked for them, and can know what they said for themselves.
 - "In all my projects" is noted there for the one who said it. What would hold only in that project is not noted: it holds for all of them, so the agent is told to put it into the rules of the repository, where
   everybody reads it.
 - The page names these projects.

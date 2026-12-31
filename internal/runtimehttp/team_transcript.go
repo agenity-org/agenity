@@ -48,7 +48,6 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
-	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/google/uuid"
@@ -408,6 +407,8 @@ type transcriptRow struct {
 	Undelivered     []string  `json:"undelivered,omitempty"`
 	Failed          []string  `json:"failed,omitempty"`
 	ReachedNobody   bool      `json:"reached_nobody,omitempty"`
+
+	person, private string // whose it is and who else reads it, see withoutWords
 }
 
 // teamMessagesHandler routes POST/GET to the team transcript endpoints.
@@ -445,13 +446,13 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // tell writes a message of the person to one agent into the transcript of its team and
-// delivers it, as if it came from the page. It says whether it has arrived.
-func (s *Server) tell(ctx context.Context, team, name, body string) (delivered bool, err error) {
-	return s.tellOnce(ctx, "", team, name, body)
+// delivers it, as if it came from the page. It says whether it has arrived. private is who else reads it.
+func (s *Server) tell(ctx context.Context, team, name, body, private string) (delivered bool, err error) {
+	return s.tellOnce(ctx, "", team, name, body, private)
 }
 
 // tellOnce is tell for a message that has an ID already, "" when it has none.
-func (s *Server) tellOnce(ctx context.Context, id, team, name, body string) (delivered bool, err error) {
+func (s *Server) tellOnce(ctx context.Context, id, team, name, body, private string) (delivered bool, err error) {
 	if s.ChannelStore == nil {
 		return false, errors.New("messages are not kept here")
 	}
@@ -459,7 +460,7 @@ func (s *Server) tellOnce(ctx context.Context, id, team, name, body string) (del
 	if err != nil {
 		return false, err
 	}
-	said, err := s.post(ctx, id, ch, team, "operator", "@"+name+" "+body)
+	said, err := s.postTo(ctx, id, ch, team, "operator", "@"+name+" "+body, "", private)
 	if err != nil {
 		return false, err
 	}
@@ -494,8 +495,8 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	for _, m := range msgs {
 		if m.AuthorID != "" {
 			row := answerRow(m.ID, names[m.AuthorID], m.Body, m.CreatedAt)
-			row.Team, row.TeamGitHubURL = team, teamURL
-			s.withoutWords(ctx, &row, m.Person)
+			row.Team, row.TeamGitHubURL, row.person, row.private = team, teamURL, m.Person, m.Private
+			s.withoutWords(ctx, &row)
 			rows = append(rows, row)
 			continue
 		}
@@ -510,8 +511,10 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			Kind:          "message",
 			Team:          team,
 			TeamGitHubURL: teamURL,
+			person:        m.Person,
+			private:       m.Private,
 		}
-		s.withoutWords(ctx, &row, m.Person)
+		s.withoutWords(ctx, &row)
 		tasks.state(&row, m)
 		// #662 — operator-authored row with no explicit @-mentions was
 		// auto-routed to the team lead at POST time. Mirror that in the
@@ -536,6 +539,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	for _, m := range tasks.own {
 		if m.in(ch, team) {
 			m.row.Team, m.row.TeamGitHubURL = team, teamURL
+			s.withoutWords(ctx, &m.row)
 			rows = append(rows, m.row)
 		}
 	}
@@ -552,45 +556,18 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 				continue
 			}
 			row := answerRow(e.ID, e.From, e.Body, e.At)
-			row.Team, row.TeamGitHubURL = team, teamURL
-			s.withoutWords(ctx, &row, e.Person)
+			row.Team, row.TeamGitHubURL, row.person = team, teamURL, e.Person
+			s.withoutWords(ctx, &row)
 			rows = append(rows, row)
 		}
 	}
 
+	rows = slices.DeleteFunc(rows, func(row transcriptRow) bool { return row.Kind == gone })
 	// Sort newest-first by CreatedAt for consistent display.
 	sort.SliceStable(rows, func(i, j int) bool {
 		return rows[i].CreatedAt.After(rows[j].CreatedAt)
 	})
 	return rows
-}
-
-// theirs is the kind of a line about something that was for somebody else alone. Its words are not there.
-const theirs = "theirs"
-
-// withoutWords leaves out of the room of a project what is for one person, when somebody else reads it: a question of an
-// agent, a decision that they can take back and what there is to look at (foryou.OfOne), and what they have answered to
-// it. The line says for whom it was, so that everybody sees why a project waits.
-func (s *Server) withoutWords(ctx context.Context, row *transcriptRow, person string) {
-	kind, _ := foryou.KindOf(strings.TrimPrefix(row.Kind, "alert:"))
-	answer := row.Kind == "message" && itsAnswer.MatchString(row.Body)
-	if !answer && !(strings.HasPrefix(row.Kind, "alert:") && foryou.OfOne(kind)) {
-		return
-	}
-	name := s.notMeThen(ctx, person, row.CreatedAt)
-	switch {
-	case name == "":
-		return
-	case answer:
-		row.Body = "An answer to a question. Only " + name + " and the agent read it."
-	case kind == foryou.Question:
-		row.Body = "A question to " + name + ". Nobody else reads it."
-	case kind == foryou.Decision:
-		row.Body = "A decision for " + name + ". Nobody else reads it."
-	default:
-		row.Body = "Something for " + name + " to look at. Nobody else sees it."
-	}
-	row.Kind = theirs
 }
 
 // onlyMine is all that who asks and Agenity itself have said to each other: of what stands in the Talk of this person what is
@@ -671,7 +648,7 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		if was, err := s.saidAlready(ctx, req.ID); err != nil || was != nil {
 			return map[string]any{"id": req.ID}, err
 		}
-		return s.post(ctx, req.ID, ch, team, author, body)
+		return s.postTo(ctx, req.ID, ch, team, author, body, "", forEverybody)
 	})
 	if err != nil {
 		notSaid(w, err)
@@ -680,14 +657,10 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-// post keeps a message in the transcript of the team, delivers it, and says whom it reached.
-// id is that of the message, "" when it has none yet.
-func (s *Server) post(ctx context.Context, id string, ch *persistence.Channel, team, author, body string) (map[string]any, error) {
-	return s.postTo(ctx, id, ch, team, author, body, "")
-}
-
-// postTo does so for one agent alone, whoever is named in the text. "" reads that in the text.
-func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel, team, author, body, only string) (map[string]any, error) {
+// postTo keeps a message in the transcript of the team, delivers it, and says whom it reached. id is that of the message, ""
+// when it has none yet. only is the one agent that gets it, whoever is named in the text; "" reads that in the text. private
+// is who else reads it: whoever calls this knows it.
+func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel, team, author, body, only, private string) (map[string]any, error) {
 	// Parse @-mentions and resolve to concrete recipients.
 	mentions := mentionsIn(body, s.allAgents())
 	teamMembers := s.teamMembersOf(team)
@@ -719,6 +692,7 @@ func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel,
 		ChannelID: ch.ID,
 		Author:    author,
 		Person:    person,
+		Private:   private,
 		Body:      body,
 		Mentions:  mentions,
 		CreatedAt: time.Now().UTC(),
@@ -747,8 +721,8 @@ func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel,
 		From:  author,
 		Talk:  msg.ID,
 
-		Person: person,
-		Place:  placeIn(ctx),
+		Person: person, Private: private,
+		Place: placeIn(ctx),
 	}
 	delivered := []string{}
 	undelivered := []string{}

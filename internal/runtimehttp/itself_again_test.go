@@ -61,7 +61,7 @@ func TestAQuestionToAgenityOutlivesARestart(t *testing.T) {
 			t.Errorf("hours later it hears %+v", open)
 		}
 		eventually(t, "Agenity answers", func() bool { return h.rt.ItselfWorks("") })
-		_, err := h.above.PassOn(t.Context(), "ann", "Sell gloves.", nil, false)
+		_, err := h.above.PassOn(t.Context(), "ann", "Sell gloves.", nil, nil, false)
 		h.works("the word of the person", err)
 		h.next()
 		const left = "Agenity (failure): I was started again before I could answer you. Before that I had given something to ann. Please say once more what is still open."
@@ -69,7 +69,7 @@ func TestAQuestionToAgenityOutlivesARestart(t *testing.T) {
 		if open := h.person.cutOff(t.Context(), time.Now()); len(open) > 0 || h.rt.ItselfWorks("") {
 			t.Errorf("busy %v: it hears once more what was passed on: %+v %q", busy, open, h.typed())
 		}
-		if waits, _ := h.person.points.waiting(h.rt.StateDir()); len(waits) > 0 != busy {
+		if waits, _ := h.person.points.waiting(h.rt.StateDir(), h.person.whoIs); len(waits) > 0 != busy {
 			t.Errorf("busy %v: for the end of the step wait %v", busy, waits)
 		}
 	}
@@ -87,7 +87,7 @@ func TestWhatWaitsBehindSomethingElseIsNotPassedOnTwice(t *testing.T) {
 		t.Helper()
 		h.writesTo(runtime.Itself, said)
 		h.hears(said)
-		_, err := h.above.PassOn(t.Context(), "ann", said, nil, false)
+		_, err := h.above.PassOn(t.Context(), "ann", said, nil, nil, false)
 		h.works("the word of the person", err)
 	}
 	passes("sell socks too")

@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -63,8 +64,13 @@ type shifts struct {
 type SentMessage struct {
 	ID, From, To, Text string
 	At                 time.Time
-	Failed             bool // it did not get there
+	Failed             bool   // it did not get there
+	Talk               string // the message in a Talk that it brings, "" when it is one itself
+	Person, Private    string // of one that a person wrote, as in a2a.Message; who that is now
 }
+
+// alone is whether what a person wrote can be between them and the agent that got it. It counts once there are several people.
+func (m SentMessage) alone() bool { return IsPerson(m.From) && m.Private != a2a.ForEverybody }
 
 func (s *shifts) meterOf(account string) *meter {
 	if s.Meters == nil {

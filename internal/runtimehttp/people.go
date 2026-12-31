@@ -275,7 +275,7 @@ func (s *Server) afterwards(id string) {
 				}
 			}
 		}
-		s.points.forget(s.rt.StateDir(), id)
+		s.points.forget(s.rt.StateDir(), s.whoIs, id)
 	}
 }
 

@@ -484,6 +484,7 @@ type agentNow struct {
 	name, is string
 	tickets  []Ticket
 	order    *SentMessage
+	alone    bool // only whoever wrote that order and the agent read it
 }
 
 // goOn tells d to go on when something of it is open.
@@ -528,6 +529,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	if hooks.Told != nil {
 		told = hooks.Told(d.id, is.Team)
 	}
+	several := r.several()
 	r.mu.Lock()
 	r.readsTalkLocked(&o, d, talked, told)
 	r.mu.Unlock()
@@ -550,7 +552,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 			tell = tell || t.Open && (sees || slices.ContainsFunc(o.tickets, func(m Ticket) bool { return m.Number == t.Number }))
 		}
 		if sees {
-			o.agents = r.agentsNowLocked(d, talked)
+			o.agents = r.agentsNowLocked(d, talked, several)
 			tell = tell || slices.ContainsFunc(r.agentsOfLocked(d), r.toldNowLocked)
 		}
 		r.mu.Unlock()
@@ -686,13 +688,14 @@ func (r *Runtime) toldNowLocked(d *desired) bool {
 	return n > 0 && !d.work.Told[n-1].Before(r.loaded)
 }
 
-// agentsNowLocked says of each agent of a lead how it came back and whether it goes on.
-func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []agentNow) {
+// agentsNowLocked says of each agent of a lead how it came back and whether it goes on. several is whether there are several
+// people: then an answer that one of them gave to an agent is not for its lead.
+func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage, several bool) (all []agentNow) {
 	for _, d := range r.agentsOfLocked(lead) {
 		one, info := agentNow{name: d.spec.Name, tickets: d.tickets}, r.info[r.byName[d.spec.Name]]
 		for i := range talked {
 			if talked[i].To == one.name && r.ordersLocked(d, talked[i].From) {
-				one.order = &talked[i]
+				one.order, one.alone = &talked[i], several && talked[i].alone()
 			}
 		}
 		switch {
@@ -789,6 +792,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
 		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told})
+		r.answersToLocked(d, o.order.Talk, o.order.Person)
 	}
 	r.mu.Unlock()
 	if err := hooks.Tell(info.Name, o.text()); err != nil { // it never got there
@@ -1094,7 +1098,9 @@ func (o open) leadText(b *strings.Builder) {
 				fmt.Fprintf(b, " (%s)", ticketsText(a.tickets))
 			}
 			b.WriteString(" " + a.is + ".")
-			if a.order != nil {
+			if a.alone {
+				fmt.Fprintf(b, " Its last order, from the person at %s, is between the two of them, so it does not stand here.", clock(a.order.At))
+			} else if a.order != nil {
 				words := strings.Join(strings.Fields(a.order.Text), " ")
 				if long := []rune(words); len(long) > excerptIsAtMost {
 					words = string(long[:excerptIsAtMost]) + " …"

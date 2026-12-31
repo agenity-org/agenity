@@ -165,11 +165,19 @@ func (r *Runtime) CardFor(by Caller) string {
 		was.card = ""
 	}
 	d.given = given{session, state, shared, card}
-	switch {
-	case err != nil:
+	if err != nil {
 		d.given.card = was.card
 		return ""
-	case card == was.card:
+	}
+	knew := d.knows
+	if knows := card != "" && d.id != itselfID; knows != knew { // Agenity itself begins anew for each person, and at each start
+		d.knows = knows
+		if err := r.saveLocked(d); err != nil {
+			fmt.Fprintf(os.Stderr, "[own] that %q has read what the person wants cannot be written down: %v\n", d.spec.Name, err)
+		}
+	}
+	switch {
+	case card == was.card && (card != "" || !knew):
 		return ""
 	case shared:
 		return cardShared

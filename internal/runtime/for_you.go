@@ -91,15 +91,22 @@ func inFull(q foryou.Item) string {
 func (r *Runtime) AnswersTo(by Caller, message, person string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d := r.desired[by.ID]; d != nil && message != "" {
-		if person != d.spec.For && !slices.Contains(d.others, person) {
-			d.others = append(slices.Clone(d.others), person) // see sharedLocked
-			_ = r.saveLocked(d)
-		}
-		w := d.wish
-		w.Of, w.With = message, person
-		r.wishLocked(d, w)
+	if d := r.desired[by.ID]; d != nil {
+		r.answersToLocked(d, message, person)
 	}
+}
+
+func (r *Runtime) answersToLocked(d *desired, message, person string) {
+	if message == "" {
+		return
+	}
+	if person != d.spec.For && !slices.Contains(d.others, person) {
+		d.others = append(slices.Clone(d.others), person) // see sharedLocked
+		_ = r.saveLocked(d)
+	}
+	w := d.wish
+	w.Of, w.With = message, person
+	r.wishLocked(d, w)
 }
 
 // OwesPerson is whether an agent has read a message of the person and has told them nothing since.

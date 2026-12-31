@@ -3,6 +3,7 @@ package vault_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -494,4 +495,39 @@ func TestALinkStaysALink(t *testing.T) {
 			t.Errorf("the old key is not beside the new one: %v", aside)
 		}
 	})
+}
+
+// Whose a value is, is written down before the value is there: after a stop between the two, nobody has one of somebody else.
+func TestWhoseAValueIsComesFirst(t *testing.T) {
+	values, _, _ := filled(t)
+	v := open(t, values)
+	noted := ""
+	id, err := v.SetFor("", "custom", "hers", "", "secret", func(id string) error {
+		noted = id
+		if len(open(t, values).List()) != 1 { // what a start after a stop at this moment finds
+			t.Error("it is there before anybody knows whose it is")
+		}
+		return nil
+	})
+	if err != nil || id == "" || id != noted {
+		t.Fatalf("noted for %q, stored as %q: %v", noted, id, err)
+	}
+	if _, err := v.SetFor(id, "custom", "hers", "", "another", func(string) error { t.Error("an old one is noted again"); return nil }); err != nil {
+		t.Error(err)
+	}
+	if _, err := v.SetFor("", "custom", "hers", "", "secret", func(string) error { return errors.New("the disk is full") }); err == nil || len(v.List()) != 2 {
+		t.Errorf("nobody could write down whose it is, and it is there: %v", err)
+	}
+	if n := len(open(t, values).List()); n != 2 {
+		t.Errorf("%d in the file", n)
+	}
+	if os.Getuid() == 0 {
+		return // root writes everywhere
+	}
+	must(t, os.Chmod(values, 0o400))
+	must(t, os.Chmod(filepath.Dir(values), 0o500))
+	defer func() { must(t, os.Chmod(filepath.Dir(values), 0o700)) }()
+	if _, err := v.Set("", "custom", "hers", "", "secret"); err == nil || len(v.List()) != 2 {
+		t.Errorf("it could not be stored (%v), and %d are there", err, len(v.List()))
+	}
 }
