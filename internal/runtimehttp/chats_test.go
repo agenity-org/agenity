@@ -2,15 +2,16 @@ package runtimehttp
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -339,58 +340,101 @@ func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
 	defer stop()
 	go h.person.RingPhones(ctx)
 
-	b := bells{make(chan string, 100)}
+	b := newBells()
 	w, err := core.Listen(connection, "", b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	for one := ""; one != "looked"; one = <-b.heard { // the first look, without a bell
-	}
+	b.until(t, "it has looked, without a bell", func() bool { return b.looks > 0 })
 	h.person.Phones.Ring() // nobody has asked for it
 	if err := h.person.Phones.Rings(h.person.Phones.List()[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
 	h.rt.HumanInbox("ann", "What has no kind calls nobody.")
 	h.rt.AsksPerson("ann", foryou.Item{Text: "Shall I go on?"})
+	b.shows(t, "rings: Tech Lead · one: Shall I go on? [You decide]")
+	if b.count != 1 {
+		t.Errorf("at the icon stands %d", b.count)
+	}
+}
+
+// bells is a phone whose app is closed: what it shows, what stands at its icon, and what it keeps for the next time.
+type bells struct {
+	news  chan struct{} // something of the rest has changed
+	mu    sync.Mutex
+	notes []core.Note // all that it has shown
+	seen  int         // so many of them have been checked, see shows
+	count int
+	looks int
+	kept  string
+	over  string
+}
+
+func newBells() *bells { return &bells{news: make(chan struct{}, 1)} }
+
+func (b *bells) does(what func()) {
+	b.mu.Lock()
+	what()
+	b.mu.Unlock()
+	select {
+	case b.news <- struct{}{}:
+	default:
+	}
+}
+func (b *bells) Say(n *core.Note) { b.does(func() { b.notes = append(b.notes, *n) }) }
+func (b *bells) Read(string)      {}
+func (b *bells) Counts(n int)     { b.does(func() { b.count = n }) }
+func (b *bells) Works(bool)       {}
+func (b *bells) Keep(is string)   { b.does(func() { b.kept, b.looks = is, b.looks+1 }) }
+func (b *bells) Over(why string)  { b.does(func() { b.over = why }) }
+
+// until waits until something holds, which is asked while nothing of it changes.
+func (b *bells) until(t *testing.T, what string, holds func() bool) {
+	t.Helper()
 	for late := time.After(20 * time.Second); ; {
+		b.mu.Lock()
+		is, over, at := holds(), b.over, fmt.Sprintf("%d notes, %d at the icon, %d looks", len(b.notes), b.count, b.looks)
+		b.mu.Unlock()
+		if is {
+			return
+		}
 		select {
-		case one := <-b.heard:
-			if isNote(one) {
-				if one != "rings: ann: Shall I go on? [You decide]" {
-					t.Errorf("the phone shows %q", one)
-				}
-				return
-			}
+		case <-b.news:
 		case <-late:
-			t.Fatal("the bell did not ring")
+			t.Fatalf("%s: the phone does not come to that. %s %s", what, at, over)
 		}
 	}
 }
 
-type bells struct{ heard chan string }
-
-// Say is a note as the phone shows it: from whom, what, and the answers to tap. What comes within a minute joins the
-// note that is there, and that does not ring again.
-func (b bells) Say(n *core.Note) {
-	says := cmp.Or(n.Chat, n.Title) + ": " + n.Text
-	if n.Choices != "" {
-		says += " [" + strings.ReplaceAll(n.Choices, "\n", "|") + "]"
+// shows is the next note that the phone shows, which has to be this one.
+func (b *bells) shows(t *testing.T, want string) (n core.Note) {
+	t.Helper()
+	b.until(t, want, func() bool { return len(b.notes) > b.seen })
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n = b.notes[b.seen]
+	b.seen++
+	if got := asShown(n); got != want {
+		t.Errorf("the phone shows\n%s\nand not\n%s", got, want)
 	}
-	if n.Rings {
-		says = "rings: " + says
-	}
-	b.heard <- says
+	return n
 }
 
-// isNote says whether that is one of them.
-func isNote(heard string) bool { return heard != "looked" && !strings.HasPrefix(heard, "over ") }
+// rest are the notes that nobody has waited for.
+func (b *bells) rest() (all []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, n := range b.notes[b.seen:] {
+		all = append(all, asShown(n))
+	}
+	return all
+}
 
-func (b bells) Read(string)     {}
-func (b bells) Counts(int)      {}
-func (b bells) Works(bool)      {}
-func (b bells) Keep(string)     { b.heard <- "looked" }
-func (b bells) Over(why string) { b.heard <- "over " + why }
+// asShown is a note as the person has it before them, with its buttons, and whether it rings.
+func asShown(n core.Note) string {
+	return map[bool]string{true: "rings", false: "is quiet"}[n.Rings] + ": " + n.Title + ": " + n.Text + " [" + strings.ReplaceAll(n.Choices, "\n", "|") + "]"
+}
 
 // Each conversation aloud that begins has a higher number than the one before, a phone's too, and the pages hear of it.
 func TestAConversationAloudIsKnownToTheOtherDevices(t *testing.T) {

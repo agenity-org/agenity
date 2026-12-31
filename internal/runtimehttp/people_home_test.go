@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,7 +19,9 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/mobile/core"
 )
 
 // Home, the questions, what somebody has kept and the first answer belong to one person each (docs/adr/0029, 0031).
@@ -197,6 +200,71 @@ func TestAQuestionBelongsToOnePerson(t *testing.T) {
 			same(t, "for Grace, from her own project", waits(h.grace()), hers, cats)
 			h.nobodyElse("Ada", h.ada(), "sweet")
 		})
+	}
+}
+
+// A phone in the pocket shows what waits for whoever it belongs to: the note, its buttons and the number at the icon.
+func TestTheNotesOfAPhoneAreForItsPerson(t *testing.T) {
+	h := theShop(t, "link")
+	hub := httptest.NewServer(rooms.NewHub())
+	defer hub.Close()
+	h.person.Phones = phonesOf(t, hub.URL)
+	go h.person.Phones.Serve(h.person.ForPhones())
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go h.person.RingPhones(ctx)
+	closed := func(token string) (*core.Waiting, *bells) {
+		var invited struct{ Link string }
+		answer(t, h.person, token, "POST", "/api/v1/phones", "{}", 0, &invited)
+		connection, err := core.Connect(invited.Link, "mine")
+		h.works("connects the phone", err)
+		for _, one := range h.person.Phones.List() {
+			h.works("turns the bell on", h.person.Phones.Rings(one.ID, true))
+		}
+		b := newBells()
+		w, err := core.Listen(connection, "", b)
+		h.works("listens", err)
+		b.until(t, "it has looked, without a bell", func() bool { return b.looks > 0 })
+		return w, b
+	}
+	adas, ada := closed(h.ada())
+	defer adas.Close()
+	graces, grace := closed(h.grace())
+	defer graces.Close()
+
+	bank := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.", "choices=copperbank|silverbank")
+	note := ada.shows(t, "rings: Tech Lead · shop: Which bank shall the starfish use? [copperbank|silverbank|You decide]")
+	bread := h.agent("cat", "question", "How sweet is the bread?", "why=You eat it.")
+	hers := grace.shows(t, "rings: Tech Lead · bakery: How sweet is the bread? [You decide]") // and not that of Ada before it
+	if note.Question != bank || hers.Question != bread {
+		t.Errorf("the notes answer %q and %q", note.Question, hers.Question)
+	}
+	ada.until(t, "one question for Ada", func() bool { return ada.count == 1 })
+	grace.until(t, "one question for Grace", func() bool { return grace.count == 1 })
+
+	// What the phone of Grace says to the question of Ada is no answer, and Ada's own tap is one.
+	if err := graces.Answer("ann", bank, "silverbank"); err == nil {
+		t.Error("the phone of Grace answers the question of Ada")
+	}
+	if questions, _ := h.forYouOf(h.ada()); len(questions) != 1 || questions[0].ID != bank {
+		t.Errorf("for Ada, after that: %+v", questions)
+	}
+	h.works("Ada taps on her note", adas.Answer(note.Chat, note.Question, "copperbank"))
+	ada.until(t, "nothing waits for Ada", func() bool { return ada.count == 0 })
+	h.works("Grace taps on hers", graces.Answer(hers.Chat, hers.Question, "You decide"))
+	grace.until(t, "nothing waits for Grace", func() bool { return grace.count == 0 })
+	if got := h.sees(h.ada(), "ann"); got[len(got)-1] != "I: copperbank" {
+		t.Errorf("Ada reads %q", got)
+	}
+	if got := h.sees(h.grace(), "cat"); got[len(got)-1] != "I: You decide" {
+		t.Errorf("Grace reads %q", got)
+	}
+	h.nobodyElse("Grace", h.grace(), "starfish", "copperbank")
+	if more := append(ada.rest(), grace.rest()...); len(more) > 0 {
+		t.Errorf("they show more than their own question:\n  %s", strings.Join(more, "\n  "))
+	}
+	if strings.Contains(grace.kept, "starfish") || strings.Contains(ada.kept, "bread") {
+		t.Error("a phone keeps the question of somebody else")
 	}
 }
 

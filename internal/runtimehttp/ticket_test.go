@@ -33,7 +33,7 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 	}
 	git.Add(boardtest.Issue{Title: "Socks", Text: "Proven when: somebody wears them", Labels: []string{"points/5"}})
 	other.Add(boardtest.Issue{Title: "The plan of the bank", Text: "very secret"})
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	h.person.Phones = phonesOf(t, "")
 
 	// The account can read both, so what follows proves that the way is shut and not the server.
@@ -112,7 +112,7 @@ func TestATicketSaysThatSeveralPeopleAreHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	git.Add(boardtest.Issue{Title: "Socks", Text: "Proven when: somebody wears them", Labels: []string{"points/5", "status/uat"}})
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	answer(t, h.person, h.grace(), "POST", "/api/v1/kanban/move", `{"repo":"`+git.Repo()+`","number":1,"to":"proven","said":"I wear them."}`, 200, nil)
 	sees := func(when, token string) {
 		t.Helper()

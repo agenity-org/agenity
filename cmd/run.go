@@ -40,8 +40,8 @@ import (
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
-	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
@@ -441,7 +441,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
 	}
-	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
+	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036

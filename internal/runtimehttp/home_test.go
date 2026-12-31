@@ -45,7 +45,7 @@ func (h *talkers) sells() (*boardtest.Host, ledger.Log) {
 	git.Edit(1, func(i *boardtest.Issue) { i.Closed = true })
 	at = now
 	log := someLog(h.t)
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.Holding)
 	return git, log
 }
 
@@ -260,7 +260,7 @@ func TestTheFirstPageWithoutTheGitServer(t *testing.T) {
 
 	// Agenity has begun again, and the server takes long: the page has what the log knows at once, and hears when the rest is there.
 	git.Fail(0)
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.Holding)
 	h.person.followCourses()
 	news, stop := h.person.courses.subscribe(allTeams)
 	defer stop()
@@ -317,7 +317,7 @@ func TestTheFirstPageOfALongProject(t *testing.T) {
 	}
 	// Agenity begins again and reads the log. Its server is silent, for it does not have these tickets.
 	git.Fail(503)
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.Holding)
 	page := h.firstPage()
 	began := time.Now()
 	h.home(page, "")

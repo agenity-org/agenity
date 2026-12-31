@@ -248,7 +248,7 @@ func TestTheTableIsFast(t *testing.T) {
 	if err := log.Append(context.Background(), events...); err != nil {
 		t.Fatal(err)
 	}
-	s := NewScribe(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: h.URL, Token: h.Token}), log, func(string) map[int]string { return nil })
+	s := NewScribe(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: h.URL, Token: h.Token}), log, func(string) map[int]ledger.By { return nil })
 	if err := s.Read(context.Background(), h.Repo()); err != nil {
 		t.Fatal(err)
 	}

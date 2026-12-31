@@ -115,6 +115,47 @@ func TestFromWhenOnClosingProvesNothing(t *testing.T) {
 	}
 }
 
+// Whoever puts a ticket into work and gives it to somebody at once builds nothing. Whoever worked
+// at it does, also when somebody else goes on.
+func TestToPutATicketIntoWorkIsNoBuilding(t *testing.T) {
+	type did struct {
+		after time.Duration
+		kind  Kind
+		by    string
+		data  Data
+	}
+	for says, c := range map[string]struct {
+		all  []did
+		want string
+	}{
+		"given a moment later":               {[]did{{0, WorkStarted, "lea", Data{}}, {time.Minute, WorkHandedOver, "", Data{To: "ada"}}}, "ada"},
+		"and that one says that it begins":   {[]did{{0, WorkStarted, "lea", Data{}}, {time.Minute, WorkStarted, "ada", Data{}}}, "ada"},
+		"an hour later":                      {[]did{{0, WorkStarted, "lea", Data{}}, {time.Hour, WorkHandedOver, "", Data{To: "ada"}}}, "lea ada"},
+		"it had the ticket":                  {[]did{{0, WorkStarted, "lea", Data{}}, {time.Minute, WorkHandedOver, "lea", Data{To: "ada", Why: Limit}}}, "lea ada"},
+		"it has handed something in":         {[]did{{0, WorkStarted, "lea", Data{}}, {time.Second, WorkSubmitted, "lea", Data{How: Uat}}, {time.Minute, WorkHandedOver, "", Data{To: "ada"}}}, "lea ada"},
+		"what it used belongs to the ticket": {[]did{{0, WorkStarted, "lea", Data{}}, {time.Minute, WorkHandedOver, "", Data{To: "ada"}}, {time.Hour, TokensUsed, "lea", Data{Activity: Build}}}, "ada lea"},
+		"and that one is very quick":         {[]did{{0, WorkStarted, "lea", Data{}}, {0, WorkSubmitted, "ada", Data{How: Uat}}, {time.Millisecond, WorkHandedOver, "", Data{To: "ada"}}}, "ada"},
+		"nobody knows who handed it in":      {[]did{{0, WorkStarted, "lea", Data{}}, {0, WorkSubmitted, "", Data{Pull: 3}}, {time.Millisecond, WorkHandedOver, "", Data{To: "ada"}}}, "lea ada"},
+		"it built it before":                 {[]did{{0, WorkStarted, "lea", Data{}}, {time.Hour, WorkSubmitted, "lea", Data{How: Uat}}, {2 * time.Hour, WorkStarted, "lea", Data{}}, {2*time.Hour + time.Minute, WorkHandedOver, "", Data{To: "ada"}}}, "lea ada"},
+		"it says twice that it begins":       {[]did{{0, WorkStarted, "lea", Data{}}, {time.Minute, WorkStarted, "lea", Data{}}}, "lea"},
+		"nobody gets it":                     {[]did{{0, WorkStarted, "lea", Data{}}}, "lea"},
+	} {
+		var events []Event
+		for i, d := range c.all {
+			e := event(fmt.Sprint(i), 1, d.kind, noon.Add(d.after), d.data)
+			e.By = By{Agent: d.by}
+			events = append(events, e, event(fmt.Sprint("other-", i), 2, WorkStarted, noon.Add(d.after), Data{}))
+		}
+		var who []string
+		for _, w := range Builders(events, 1) {
+			who = append(who, w.Agent)
+		}
+		if got := strings.Join(who, " "); got != c.want {
+			t.Errorf("%s: built by %q, and not %q", says, got, c.want)
+		}
+	}
+}
+
 // Another name, another model or another program does not make another one of who built it.
 func TestWhoBuiltIt(t *testing.T) {
 	by := func(e Event, b By) Event {

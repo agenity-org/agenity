@@ -328,6 +328,20 @@ test.describe('what each of them sees', () => {
     await expect(page.getByRole('dialog', { name: 'Seats' })).toContainText('Waits for you');
   });
 
+  test('a phone opens the board at what waits for me, and not at what waits for somebody else', async ({ page }) => {
+    api.sessions = [agent('lead', { team: 'shop', repo_url: 'https://github.com/example/shop' })];
+    const lamps = ticket(2, 'Lamps', 'built', { asked: 'person', waits_for: 'Grace' });
+    api.board = { server: 'GitHub', cards: [ticket(1, 'Seats', 'wishes'), lamps] };
+    await page.setViewportSize({ width: 390, height: 844 });
+    const card = (n: number) => page.locator(`[data-ticket="${n}"]`);
+    await page.goto(api.url + '/app/#/board');
+    await expect(card(2)).toBeAttached();
+    await expect(card(1)).toBeInViewport({ ratio: 1 });
+    delete lamps.waits_for;
+    await page.reload();
+    await expect(card(2)).toBeInViewport({ ratio: 1 });
+  });
+
   test('another browser has come in as me', async ({ page }) => {
     const b = (id: string, what: string, more: object = {}) => ({ id, what, since: at(60), seen: at(1), ...more });
     api.people.browsers = [b('two', 'Chrome on Windows', { by: 'Ada', new: true, since: at(3) }), b('one', 'Firefox on Linux', { me: true })];

@@ -100,9 +100,9 @@ function Project({ home, onticket }: { home: Is; onticket(n: number): void }) {
   );
 }
 
-function Part({ title, count, badge, children }: { title: string; count?: number; badge?: number; children: ReactNode }) {
+function Part({ title, count, badge, children }: { title?: string; count?: number; badge?: number; children: ReactNode }) {
   const s = useStyles();
-  return <View style={s.part}><View style={s.title}><Text of="title" role="heading">{title}</Text>{count ? <Text of="name" soft>{count}</Text> : null}<Badge count={badge} /></View>{children}</View>;
+  return <View style={s.part}>{title ? <View style={s.title}><Text of="title" role="heading">{title}</Text>{count ? <Text of="name" soft>{count}</Text> : null}<Badge count={badge} /></View> : null}{children}</View>;
 }
 
 function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
@@ -134,7 +134,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
           ))}
         </Rows> : <Text of="small" soft>{past ? t.nothingThen : t.nobody}</Text>}
       </Part>
-      <Part title={past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}>
+      <Part title={!home.news.length ? undefined : past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}>
         {home.news.length ? <Rows>
           {home.news.map((n) => (
             <Row key={n.id} testID="home-news" title={t.itWas((t.what as Record<string, string>)[n.kind] ?? n.kind, inOneLine(n.text))} more={line(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), n.ticket && t.ticket(n.ticket.number))}
@@ -142,7 +142,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
               {n.kind === 'decision' && !past ? <TakeBack id={n.id} /> : null}
             </Row>
           ))}
-        </Rows> : <Text of="small" soft>{t.unchanged}</Text>}
+        </Rows> : <Text soft>{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</Text>}
         {home.more_news ? <Text of="small" soft>{t.more(home.more_news)}</Text> : null}
         {older.length ? <Button aria-expanded={all} onPress={() => showAll(!all)}>{t.decided(older.length)}</Button> : null}
         {all ? <Rows>{older.map((d: Item) => <Row key={d.id} title={inOneLine(d.text)} more={line(whoIs(d.from, d.team), when(d.at))} onPress={() => onchat(d.from)}><TakeBack id={d.id} /></Row>)}</Rows> : null}
