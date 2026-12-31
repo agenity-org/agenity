@@ -265,7 +265,7 @@ test('the library answers with the places that say it, and says when nothing spe
   const known = agenity.state.memory = memoryOf(), { paid, near, nothing } = known.places;
   await page.clock.setFixedTime(THEN);
   await app('/library');
-  await expect(page.getByText('4 decisions, 3 documents, 5 commits')).toBeVisible();
+  await expect(page.getByText('4 decisions, 4 documents, 6 commits')).toBeVisible();
   await expect(page.getByRole('listitem').filter({ hasText: 'Repository' })).toContainText('Read 20 minutes ago');
   const asks = async (q: string) => { await page.getByRole('textbox', { name: 'Ask the library' }).fill(q); await page.getByRole('button', { name: 'Send' }).click(); };
   await asks(paid);
@@ -334,7 +334,7 @@ test('in a long text the place that was asked for is in sight', async ({ app, ag
     agenity.state.memory.open[id] = { id: `file:${name}`, title: name, kind: 'text', when: THEN.toISOString(), there: true, text, place: 'L601-L602', from: 1, state: 'current' };
     await app('/source?team=bookshop&id=' + encodeURIComponent(id));
     await expect(page.getByTestId('place'), name).toBeInViewport();
-    await expect(page.getByText('These are the lines around the place.')).toBeAttached();
+    await expect(page.getByText('This is the part around the place.')).toBeAttached();
   }
 });
 
