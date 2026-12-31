@@ -40,7 +40,7 @@ func repairShop(t *testing.T) []Event {
 			t.Fatalf("%s: %v", e.ID, err)
 		}
 	}
-	if len(events) != 114 {
+	if len(events) != 102 {
 		t.Fatalf("the example has %d events", len(events))
 	}
 	return events

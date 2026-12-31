@@ -76,10 +76,11 @@ const (
 	ProofPassed    Kind = "proof.passed" // How, see Closed; Note
 	ProofFailed    Kind = "proof.failed" // Note; Back when it was proven until then
 
-	SprintOpened  Kind = "sprint.opened"
-	SprintAdded   Kind = "sprint.added"
-	SprintRemoved Kind = "sprint.removed"
-	SprintClosed  Kind = "sprint.closed"
+	FlowChosen     Kind = "flow.chosen"     // Hours and Zone, or Back when the person wants no sprints
+	SprintOpened   Kind = "sprint.opened"   // Until, Hours, Zone, Tickets, Goal. At is an hour of the clock, or when the work began
+	SprintPromised Kind = "sprint.promised" // Of, and the Tickets and the Goal that whoever leads has chosen
+	SprintClosed   Kind = "sprint.closed"   // Of
+	SprintReviewed Kind = "sprint.reviewed" // Of, and in Tickets the one for what is done in another way from now on
 
 	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out
 	LimitReached Kind = "limit.reached" // Until
@@ -91,7 +92,7 @@ var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketOwn: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
-	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,
+	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false,
 	TokensUsed: false, LimitReached: false, LimitReset: false,
 }
 
@@ -116,6 +117,11 @@ type Data struct {
 	ToModel string `json:"to_model,omitempty"`
 	Pull    int    `json:"pull,omitempty"` // the number of a pull request
 	Tickets []int  `json:"tickets,omitempty"`
+
+	Hours int       `json:"hours,omitempty"` // see SprintHours
+	Zone  string    `json:"zone,omitempty"`
+	Goal  int       `json:"goal,omitempty"` // one of Tickets
+	Of    time.Time `json:"of,omitzero"`    // which sprint: when it began
 
 	Activity string    `json:"activity,omitempty"`
 	Calls    int64     `json:"calls,omitempty"`
@@ -207,6 +213,14 @@ func Check(e Event) error {
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)
 	case e.Kind == TicketVoted && checkCards(d) != nil:
 		return checkCards(d)
+	case (e.Kind == SprintOpened || e.Kind == FlowChosen && !d.Back) && !slices.Contains(SprintHours, d.Hours):
+		return fmt.Errorf("a sprint lasts %d, %d or %d hours, and not %d", SprintHours[0], SprintHours[1], SprintHours[2], d.Hours)
+	case e.Kind == SprintOpened && !d.Until.After(e.At):
+		return errors.New("a sprint ends after it has begun")
+	case (e.Kind == SprintPromised || e.Kind == SprintClosed || e.Kind == SprintReviewed) && d.Of.IsZero():
+		return fmt.Errorf("an event of the kind %q says of which sprint it is", e.Kind)
+	case d.Zone != "" && !isZone(d.Zone):
+		return fmt.Errorf("nobody knows the time zone %q", d.Zone)
 	case min(d.Calls, d.In, d.Cached, d.Out) < 0:
 		return errors.New("nobody uses less than no tokens")
 	}

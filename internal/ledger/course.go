@@ -50,7 +50,7 @@ type Step struct {
 var told = map[Kind]bool{
 	WorkHandedOver: true, ReviewPassed: true, ReviewReturned: true, ProofFailed: true,
 	DeployDone: true, DeployFailed: true, DeployRestored: true, LimitReached: true, LimitReset: true,
-	SprintOpened: true, SprintAdded: true, SprintRemoved: true, SprintClosed: true,
+	SprintOpened: true, SprintClosed: true,
 }
 
 func (t *Ticket) stands() Step {
