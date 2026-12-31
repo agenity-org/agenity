@@ -200,6 +200,14 @@ func TestAGapIsNoNumber(t *testing.T) {
 			l.measure(7.5, Measure{Name: Lint, State: NotGot, Why: WhyNoLinter})
 			l.measure(7.5, Measure{Name: Coverage, State: NotGot, Why: WhyNoTests})
 		}, "code", "- quality.coverage | coverage - no_tests | complex 86 (23/1000) | doubled 75 (60/1000) | lint - no_linter"},
+		"no check had these files": {func(l *tale) {
+			l.measure(7.4, Measure{Name: Coverage, State: NotGot, Why: WhyNotRun})
+			l.measure(7.5, Measure{Name: Coverage, State: NotGot, Why: WhyNotRun})
+		}, "code", "77 | coverage 70 (620/1000) | complex 86 (23/1000) | doubled 75 (60/1000) | lint 85 (12/4000)"},
+		"no check had these files, and before there was no linter": {func(l *tale) {
+			l.measure(7.4, Measure{Name: Lint, State: NotGot, Why: WhyNoLinter})
+			l.measure(7.5, Measure{Name: Lint, State: NotGot, Why: WhyNotRun})
+		}, "code", "75 | coverage 70 (620/1000) | complex 86 (23/1000) | doubled 75 (60/1000) | lint - no_linter"},
 		"a change that is not in": {func(l *tale) {
 			m := Measure{Commit: strings.Repeat("cd", 20), Name: Coverage, State: Got, Unit: "lines", Tool: "counter", Value: 1, Of: 1000}
 			l.add(0, Measured, 7.5, Data{Measure: &m})
@@ -222,6 +230,28 @@ func TestAGapIsNoNumber(t *testing.T) {
 }
 
 // A project that has just begun has no scores, and each gap says what is missing.
+// The number that stays is not of today, and the page says of which day it is.
+func TestACheckThatHasNotRunSaysNothingNew(t *testing.T) {
+	coverage := func(l *tale) Part {
+		for _, a := range l.scores(8).Now {
+			if i := slices.IndexFunc(a.Parts, func(p Part) bool { return p.Part == Coverage }); i >= 0 {
+				return a.Parts[i]
+			}
+		}
+		return Part{}
+	}
+	l := bakery(t)
+	was := coverage(l)
+	l.measure(7.5, Measure{Name: Coverage, State: NotGot, Why: WhyNotRun})
+	if is := coverage(l); is.N != 620 || !is.At.Equal(was.At) || is.At.IsZero() || is.Tool != was.Tool {
+		t.Errorf("it was counted on %s, and not on %s: %+v", was.At, is.At, is)
+	}
+	l.events = slices.DeleteFunc(l.events, func(e Event) bool { return e.Kind == Measured && e.Data.Measure.State == Got })
+	if is := coverage(l); is.Why != WhyNotRun || is.Score != nil {
+		t.Errorf("no check has ever counted it: %+v", is)
+	}
+}
+
 func TestTheScoresOfAYoungProject(t *testing.T) {
 	if s := Show(nil, noon).Scores(noon); s.Now != nil || s.Days != nil {
 		t.Errorf("an empty log has scores: %+v", s)
