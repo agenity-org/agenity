@@ -143,7 +143,7 @@ func TestASpokenAgentFetchesWhatThePersonWants(t *testing.T) {
 	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
 	secret := filepath.Join(t.TempDir(), "secret")
 	ok(t, os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600))
-	h.r.KeepOwn(own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret)))
+	h.r.KeepOwn(own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret, func(string) bool { return false })))
 	h.r.OnOwn(OwnHooks{Said: func(string) []SaidByPerson {
 		return []SaidByPerson{{ID: "m-1", Text: "In all my projects: no chartreuse buttons, please.", At: time.Now()}}
 	}})
