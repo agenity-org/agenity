@@ -149,7 +149,7 @@
       <PastBar />
       <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
       <NotSent />
-      <WsPlan sessions={live.sessions} onchanged={refresh} />
+      <WsPlan sessions={live.sessions} about={about || (here.under.place === 'talk' && live.sessions.find((s) => s.name === here.under.what)?.team) || ''} onchanged={refresh} />
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>
         {#if here.under.place === 'home'}<Home {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
