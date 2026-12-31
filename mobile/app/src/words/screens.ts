@@ -12,11 +12,12 @@ export const tabs = { home: frame.home, board: frame.board, talk: frame.talk, te
 export const places = {
   menu: 'More', which: 'Project', all: 'All projects',
   old: 'Your Agenity is older than this app. It shows what it has. The rest comes when it is updated.',
+  oldMine: 'This Agenity cannot show a phone what you have said and kept. That comes when it is updated.',
+  mineOnPage: 'To take all of it along in a file, or to forget all of it at once, open Agenity on your computer.',
   oldLibrary: 'This Agenity cannot show a phone what the project knows. That comes with one of its next versions.',
   comes: 'What is new comes in a moment.',
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
-  keptMe: 'Kept for you. On your computer it stands in the library, under Mine.',
   opens: 'Open it at the Git server', noTicket: 'This ticket is not on the board any more.',
   libraryNow: 'The library shows what is known now.', teamNow: 'Team shows who is there now.',
   needsYou: 'an agent needs you', atComputer: 'You do that in Agenity on your computer.',
