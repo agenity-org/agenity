@@ -192,7 +192,10 @@ def walk(page):
     message = page.get_by_role('log', name='Messages').get_by_role('article')
     def says(text): page.get_by_role('textbox', name=re.compile('^Message to ')).fill(text); tap(page.get_by_role('button', name='Send', exact=True))
     def hears(words, what, ms=180_000): t = time.time(); message.filter(has_text=re.compile(words)).last.wait_for(timeout=ms); out(True, what, f'{time.time() - t:.1f} s: ' + message.last.inner_text())
-    far = lambda: [int(x) for x in re.search(r'(\d+) of (\d+) points? proven|All (\d+)', main.get_by_role('region', name='How far the project is').inner_text()).groups() if x]
+    def far():
+        """[proven, all]. When nothing is left the page says one number: all of them"""
+        some, of, every = re.search(r'(\d+) of (\d+) points? proven|All (\d+)', main.get_by_role('region', name='How far the project is').inner_text()).groups()
+        return [int(every), int(every)] if every else [int(some), int(of)]
     cards = main.get_by_role('region', name=re.compile('^For you')).get_by_role('article')
 
     # Agenity itself, above the projects: the setup ends with it
@@ -261,7 +264,7 @@ def walk(page):
     asks = page.request.put(B + '/api/v1/setup', data={'ask_first': True}); out(asks.ok and asks.json()['ask_first'], 'the person wants to be asked before bigger work', asks.status)
     says('Once more: ' + GOAL)
     out(until(240, lambda: len(mine()) == 2), 'the lead works on after the restart, still signed in', [x['title'] for x in mine()]); shot('works-on')
-    page.get_by_text('has a plan. Say yes in the conversation').first.wait_for(timeout=240_000); page.wait_for_timeout(8000); shot('asks-first'); out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents()))
+    page.get_by_text('Do you say yes to this plan?').first.wait_for(timeout=240_000); page.wait_for_timeout(8000); shot('asks-first'); out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents()))
     says('Yes, go. I agree to the plan.'); out(until(120, lambda: 'helper-1' in agents()), 'a helper comes after the yes', sorted(agents()))
     out(until(180, lambda: list(agents()) == ['lead']), 'and goes when its work is done', sorted(agents()))
     to('Home'); cards.filter(has_text=TITLE).first.wait_for(timeout=120_000); one = cards.filter(has_text=TITLE).first; now = far()
