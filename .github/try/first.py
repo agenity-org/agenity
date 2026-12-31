@@ -237,7 +237,7 @@ def walk(page):
     log = [x['commit']['message'] for x in hub(at_ + '/commits?limit=5')]; out(any('The word done, #' in x for x in log), 'what the helper made is on the Git server', log)
     out(until(60, lambda: list(agents()) == ['lead']), 'the helper is gone, the lead is there', sorted(agents()))
     if not PHONE: to('State'); page.wait_for_timeout(1500); shot('state'); out(far() == [before[0] + 2, before[1]], 'State says the same number as Home', far())
-    to('Team'); row = main.get_by_role('listitem').filter(has=page.get_by_role('button', name='More for lead', exact=True)).first; tap(row.get_by_role('link').first); page.wait_for_timeout(1500); shot('terminal')
+    to('Team'); row = main.get_by_role('listitem').filter(has=page.get_by_role('button', name=re.compile('^More for (Tech Lead|lead)$'))).first; tap(row.get_by_role('link').first); page.wait_for_timeout(1500); shot('terminal')
     tap(main.get_by_role('link', name='Files', exact=True)); has(main, 'As of', 30_000); page.wait_for_timeout(1000); every = main.get_by_text(re.compile(r'^(All \d+ files|The file) in this folder$'))
     file = main.get_by_role('button', name=re.compile('made.txt$')).last
     if not file.is_visible() and every.count(): tap(every.first); page.wait_for_timeout(500)
