@@ -15,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -30,13 +31,13 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		self = os.Args[0]
 	}
 	dir := filepath.Join(stateDir, "rounds")
-	site, noBox := rt.Boxes(tools)
+	site, noBox := siteOfBoxes(rt, tools)
 	r, err := delivery.New(delivery.Options{
 		Site: site, NoSite: noBox,
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt},
 		Ports: func() []int {
-			return portsHere(append([]string{tools, rt.BuiltInGit(), runtime.BoxListen()}, more...)...)
+			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
 		},
 	})
 	if err != nil {
@@ -44,7 +45,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		return nil
 	}
 	if site.Door != "" {
-		door, err := net.Listen("tcp", runtime.BoxListen())
+		door, err := net.Listen("tcp", boxListen())
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no box of a check can call Agenity, so all of them wait: %v\n", err)
 			return r
@@ -52,6 +53,32 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		go func() { _ = (&http.Server{Handler: r.Door(), ReadHeaderTimeout: 10 * time.Second}).Serve(door) }()
 	}
 	return r
+}
+
+// boxListen is where the boxes of a cluster call, "" when no port is open for them. It is a port of
+// its own: code of an agent can call there too.
+func boxListen() string { return os.Getenv("CHEPHERD_BOX_LISTEN") } // AGENITY_BOX_LISTEN
+
+// siteOfBoxes is where each round gets a container of its own. It has no Boxes where nothing can, and
+// why follows then after "because". tools is where Agenity's own tools listen, which no box may reach.
+func siteOfBoxes(rt interface {
+	Boxes() (*places.Podman, *places.Kubernetes, string)
+}, tools string) (at delivery.Site, why string) {
+	podman, cluster, why := rt.Boxes()
+	if podman != nil {
+		return delivery.Site{Kind: delivery.OnComputer, Boxes: podman}, ""
+	} else if cluster == nil {
+		return at, why
+	}
+	own := os.Getenv("CHEPHERD_POD_IP") // AGENITY_POD_IP
+	_, port, err := net.SplitHostPort(boxListen())
+	_, wall, _ := net.SplitHostPort(tools)
+	if err != nil || net.ParseIP(own) == nil {
+		return at, "the Helm chart of this installation is from before Agenity had boxes"
+	}
+	// By its address: a box asks nobody for a name, and does not outlive this Pod.
+	return delivery.Site{Kind: delivery.InCluster, Boxes: cluster, Door: "ws://" + net.JoinHostPort(own, port) + delivery.DoorPath,
+		Wall: net.JoinHostPort(own, wall), Patience: 15 * time.Minute}, ""
 }
 
 // portsHere are the ports of those addresses that are on this computer: "127.0.0.1:9090", ":8080"
