@@ -481,7 +481,7 @@ it. Agenity tells an agent that came back to go on when its turn was cut off, wh
 unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
 branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
 open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
-An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing. One whose container is a new one and that has not heard why (`cut.Why`) is told all the same: it began anew there.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing. But a message that the last Agenity still had in its hands for it (`work.Waits`) comes now. One whose container is a new one and that has not heard why (`cut.Why`) is told all the same: it began anew there.
 
 | What could go wrong | What holds |
 |---|---|

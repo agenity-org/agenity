@@ -411,6 +411,8 @@ type Runtime struct {
 	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 
+	coming map[string]int // by the ID of the agent: messages that somebody is bringing to it, see comes
+
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
 	loaded     time.Time // when this Agenity read its agents

@@ -96,7 +96,7 @@ func (r *Runtime) holdsBack(message string) string {
 			continue
 		}
 		if no := r.usedUpLocked(d); no != nil {
-			d.owed, d.typed.messages = true, without(d.typed.messages, message)
+			d.owed, d.typed.messages, d.work.Waits = true, without(d.typed.messages, message), without(d.work.Waits, message)
 			_ = r.saveLocked(d)
 			return no.says
 		}

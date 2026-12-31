@@ -50,20 +50,13 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 	h.before = h.talks
 	h.freezes = func() func() { // the program dies with its Agenity, and so does what carries it
 		var all []int
-		files, _ := filepath.Glob(filepath.Join(h.program, "*", "pid"))
-		for _, f := range files {
-			is, err := os.ReadFile(f)
-			ok(t, err)
-			pid, err := strconv.Atoi(string(is))
-			ok(t, err)
-			if env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)); !strings.Contains(string(env), h.program) {
-				continue // it has ended, and the number can be somebody else's
-			}
-			for _, one := range []int{parentOf(pid), pid} { // the carrier first: it would start the program again
-				if one > 1 && one != os.Getpid() && syscall.Kill(one, syscall.SIGSTOP) == nil {
-					all = append(all, one)
-				}
-			}
+		h.r.spoken.mu.Lock()
+		for _, o := range h.r.spoken.on {
+			all = append(all, o.sess.PID())
+		}
+		h.r.spoken.mu.Unlock()
+		for i := 0; i < len(all); i++ { // the carrier first: it would start the program again
+			all = append(all, halts(t, all[i])...)
 		}
 		program := t.TempDir()
 		ok(t, os.CopyFS(program, os.DirFS(h.program)))
@@ -78,13 +71,32 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 	return h
 }
 
-// parentOf is who has started a process, 0 when it has ended.
-func parentOf(pid int) int {
-	is, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
-	_, of, _ := strings.Cut(string(is), "\nPPid:\t")
-	of, _, _ = strings.Cut(of, "\n")
-	n, _ := strconv.Atoi(of)
-	return n
+// halts stops a process where it is, and says whom it has started. Nobody else knows those: a program that begins just now has not said a word
+// yet. One that nobody stops works on after the death of its Agenity, in a folder that the next one does not know.
+func halts(t *testing.T, pid int) (started []int) {
+	t.Helper()
+	if pid <= 1 || syscall.Kill(pid, syscall.SIGSTOP) != nil {
+		return nil // it has ended
+	}
+	threads := fmt.Sprintf("/proc/%d/task/*/", pid)
+	until(t, "the process stands still", func() bool { // else it can start one more, and write one more line
+		all, _ := filepath.Glob(threads + "status")
+		return !slices.ContainsFunc(all, func(one string) bool {
+			is, _ := os.ReadFile(one)
+			_, state, _ := strings.Cut(string(is), "\nState:\t")
+			return state != "" && !strings.ContainsAny(state[:1], "TtZX")
+		})
+	})
+	all, _ := filepath.Glob(threads + "children")
+	for _, one := range all {
+		is, _ := os.ReadFile(one)
+		for _, child := range strings.Fields(string(is)) {
+			n, err := strconv.Atoi(child)
+			ok(t, err)
+			started = append(started, n)
+		}
+	}
+	return started
 }
 
 func (h *spokenHouse) talks() {

@@ -141,6 +141,13 @@ taken: a model that forgets the tool would leave a person without an answer, and
 **13. Who gives an order again after a stop.** The driver gives again what the agent had not read, and Agenity tells the agent to go on, with its last order in those words. An order that stood in both was done twice. So Agenity
 writes those words only when the program has nothing to do **and** Agenity has noted every event of the log until then (`spoke.rests`). The first alone was not enough: a short turn was over in the program before Agenity had
 noted that it had begun (seen in a test, 30 ms). An order that the agent has got since it is back is then named as a newer one and not repeated.
+A message that is on its way in that moment is no order from before either. While somebody brings one to the agent, from before it is stored
+until the program has it, Agenity tells the agent nothing, and it reads where each message stands only after it has read the messages. Without
+that a person who wrote just when the agent came back was read twice: once by itself, and once as "your last order" or as a message not read.
+The same holds while a program is started again, until the agent has what the person wrote meanwhile (`startAgain`).
+An agent on another computer is not told to go on: it was there all the time. So Agenity notes which messages it still has in its hands for that
+one (`work.Waits`), and the next Agenity brings exactly those. When it is killed in the moment between the typing of a knock and that note, the
+agent hears of the message twice. The other order would lose it.
 
 **14. Whoever writes gets the answer to what they wrote.** Agenity kept the last words of a turn, and who had written last. But what the second person writes goes into the turn that the first one began, so a turn can have several answers. The first
 person lost theirs, or read that of the other. [answers.go](../../internal/drive/answers.go) alone knows whom an answer is for:
