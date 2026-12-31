@@ -30,6 +30,11 @@ type State struct {
 	Checks     Tally          `json:"checks"` // how the checks of the pushes ended, see Pushes
 	Cost       Tally          `json:"cost"`   // in tokens, see OnProven
 	Took       Tally          `json:"took"`   // how long the proven tickets took, and how often one went over to another agent, see Within
+
+	// What only the scores are made of (scores.go). The page gets those and not this.
+	marks    []marked
+	measured []measured
+	ruled    []ruled
 }
 
 // Lines is how much stands where. All are points but Tickets, Done and First.
@@ -205,6 +210,15 @@ func (f *fold) takesIn(events []*Event) {
 			f.add(e.Event, e.on.In(f.in))
 		} else if e.Kind == TokensUsed {
 			f.cost(e.on, nil, map[string]int64{OnNone: spent(&e.Data)}, e.Event)
+		} else if e.Kind == Measured {
+			if e.Data.Measure.Main { // the others say what a change would bring
+				f.measured = append(f.measured, measured{e.on, e.Data.Measure})
+			}
+		} else if e.Kind == ScoresRuled {
+			if !e.Learned.After(f.Opened) {
+				e.on = time.Time{} // nobody has seen a score by the rules before them
+			}
+			f.ruled = append(f.ruled, ruled{e.on, e.Data.Version})
 		} else if !f.date.IsZero() && told[e.Kind] {
 			f.tell(e.Event, e.on)
 		}
@@ -222,10 +236,11 @@ func (f *fold) state(until time.Time) State {
 	s.reach(until.In(f.in))
 	s.end()
 	s.Checks, s.Cost, s.Took = f.Checks.clip(), f.Cost.clip(), f.Took.clip()
+	s.marks, s.measured, s.ruled = slices.Clip(f.marks), slices.Clip(f.measured), slices.Clip(f.ruled)
 	ways := make([]Way, 0, len(f.ways))
 	s.Course = Course{Moments: slices.Clip(f.Course.Moments), Ways: make([]*Way, len(f.ways)), Begun: -1}
 	for n, w := range f.ways {
-		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), touched: w.touched})
+		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), apart: w.apart, touched: w.touched})
 	}
 	slices.SortFunc(ways, func(a, b Way) int { return a.Number - b.Number })
 	for i := range ways {
@@ -314,6 +329,7 @@ func (f *fold) add(e *Event, on time.Time) {
 	if k.Come && !was.Come {
 		k.came, k.wish, k.Guess = f.date, k.person && f.begun, f.middle()
 	}
+	f.mark(&was, &k.Ticket, on)
 	f.begun = f.begun || k.Started && !k.Own
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
