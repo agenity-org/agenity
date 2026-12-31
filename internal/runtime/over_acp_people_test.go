@@ -43,7 +43,12 @@ func TestASpokenAgentHearsWhoSpeaks(t *testing.T) {
 	writes("", "say 1")
 	belongs("Ada joins the same turn", "talk-", "")
 	h.ended(o, second)
-	until(t, "it is done with all three", func() bool { return len(h.got("bob")) >= 3 && !o.works() })
+	fourth := writes("", "wait 2s\nsay 1")
+	belongs("Ada has written again", "talk-", "")
+	writes("p-1", "say 1")
+	belongs("Grace joins the turn of Ada", "talk-p-1", "p-1")
+	h.ended(o, fourth)
+	until(t, "it is done with all five", func() bool { return len(h.got("bob")) >= 5 && !o.works() })
 	if d := h.wanted("bob"); !slices.Contains(d.others, "p-1") {
 		t.Error("nobody knows that Grace takes part in the project")
 	}

@@ -250,6 +250,12 @@ func (r *rig) ended(id string) (reason string) {
 	return d.Reason
 }
 
+// answered waits until the program has answered a message, in a turn of its own or in the one that it went into.
+func (r *rig) answered(id string) {
+	r.Helper()
+	r.until("the answer to "+id, func(e Event) bool { return e.About == id && (e.Kind == TurnEnded || e.Kind == WasRead) })
+}
+
 func show(all []Event) string {
 	var b strings.Builder
 	if len(all) > 40 {
@@ -339,7 +345,7 @@ func TestItDiesInATurn(t *testing.T) {
 	if got := r.ended("m1"); got != Cut && got != Done {
 		t.Errorf("the turn ended with %q", got)
 	}
-	r.until("the answer to the second message", func(e Event) bool { return e.Kind == TurnEnded || e.Kind == SteeredNow && e.About == "m2" })
+	r.answered("m2")
 	r.same()
 }
 

@@ -248,7 +248,7 @@ func (t *talk) calling(u update) {
 	text, size := outputText(u.Content)
 	delete(open, id)
 	if t.replay == nil {
-		t.hasCalled(!is, len(open) == 0)
+		t.hasCalled(!is, true)
 	}
 	t.endCall(id, c, u.Status == "completed", text, size)
 }

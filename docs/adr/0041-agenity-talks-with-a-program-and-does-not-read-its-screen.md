@@ -67,11 +67,16 @@ a turn of its own, before all that waits. [owes.go](../../internal/drive/owes.go
 | nothing, or more of the words that ran | given again: it came after the last look | given again |
 | words with an ID that is new, after words that had still gone on behind the message | read | read: each answer of a model has its own ID |
 | any text after the last call of a tool has ended | read | read: that is a new answer |
-| only a call of a tool, or only what the model thinks | read: a program looks for messages after each answer | **nobody knows: given again** |
-| the first words, when none ran as the message came | read, the same | **nobody knows: given again.** That answer can have begun before |
+| a call of a tool that has ended | read: what comes out of it goes to the model, with all messages that are there | **nobody knows: given again** |
+| only what the model thinks | **nobody knows: given again** | **nobody knows: given again** |
+| the first words, when none ran as the message came | **nobody knows: given again.** The whole answer can be older than the message | **nobody knows: given again.** That answer can have begun before |
 
 - **Calls of a tool have no ID of an answer.** One answer can have several calls, and ACP does not say which belong together. OpenCode 2.6.7 says all calls of one answer before it runs the first (measured), but another program need not. So a call proves nothing.
   Neither does a thought: OpenCode gives what a model thinks an ID of its own within the same answer (measured).
+- **The yes to an offer overtakes the words.** OpenCode puts the message away and says yes at once, while the words of its turn and the end of it go out on a slower way. So a message can come after the program has looked for the last time,
+  and we still hear a whole short answer behind the yes. Until 31 December the driver took that answer for the proof that the message was read, and it was lost: seen with the real OpenCode on a busy machine, 4 times in 56 runs of the test.
+- **So a message goes into a turn only while an answer is there, or a call runs.** Before the first word of an answer nobody could say afterwards whether that is the answer to it, and the person read one answer twice (seen: 1 of 14 runs). To wait
+  for that word costs nothing, because the model has been asked by then, and the message is read by its next call in both cases. The next answer has an ID of its own, and that is the proof.
 - **Where nobody can know we choose twice, and not never.** Who gets no answer cannot see why. A second giving costs one short turn, and it comes with a line of Agenity: the agent may have had the message before, and is to do nothing twice. The
   model has its whole conversation in front of it, so it can tell what Agenity cannot. This is carrying at least once to a reader that knows what it has done.
 - **After a death the program tells it.** Until a call of the model takes a message, OpenCode keeps it apart, and it is missing when all is said again. So: something stands behind the message, then it was read; else it is given again.
@@ -91,7 +96,9 @@ Pattern: a ledger with one writer. The proof is a model of the whole conversatio
 order that a seed decides. It found three ways to lose a message that hundreds of rounds with real processes had not shown.
 
 **10. An agent on another computer goes the same way.** `agenity speak-acp` stands in front of its program there too, behind what the container does first (its briefing, its repository). The run that is saved with the agent
-(`farRun.Talk`) names the conversation, so an Agenity that comes back goes on with it, and an agent that began in its terminal stays there. Four things are different from here:
+(`farRun.Talk`) names the conversation, so an Agenity that comes back goes on with it, and an agent that began in its terminal stays there. An agent that moves into a container of its own (0033) begins there with a new
+conversation and is spoken with from its first word on: its container is ordered long before its program begins, so the order says whether the program is there yet, and not whether the container is.
+Nothing is owed at a move, because an agent moves only when it has read everything. Four things are different from here:
 
 - **The line can be away for hours, and the program works on.** So its silence says something only when the carrier has answered since. While that does not answer, no clock runs and nothing is said twice into the line, which takes 1 MB. When
   the line is back, each clock begins anew. Without that, somebody who pressed Esc while the line was away would have ended a healthy program 30 seconds later.
@@ -112,11 +119,19 @@ order that a seed decides. It found three ways to lose a message that hundreds o
 - **When an agent goes back into its terminal,** what its program never got or read is told there again, each message once, with a knock.
 
 **12. Several people, and what one of them wants (0042).** Each message carries who wrote it, from the queue to the log, so what the agent answers in the chat belongs to them; when there are
-several, the message names them. What is typed in the terminal is the message of who typed it. The card of 0042 does not come with the message, although that would be the surest way: the driver keeps
+several, the message names them. What is typed in the terminal is the message of who typed it. Each message also carries who else reads it, and one that is
+brought again keeps that. What a person types into the terminal while the agent waits for an answer of them alone is marked as such an answer, because it can be one: the others see that something was said, and not what. When somebody else
+has become the first person since a message was written, its answer still goes to who has written it: the log knows the time.
+
+The card of 0042 does not come with the message, although that would be the surest way: the driver keeps
 each message in the database and in the folder of the agent, and 0042 lets the card into neither. So as long as there is a card that the session has not read, the message ends with the order to call
 `agenity.get_task` before anything else, and the card stands beside that answer, as for every other program. This is weaker than for a program in its terminal, which hears nothing at all without that tool:
 a model that does not do what it is told begins without the card, and has it with its next call of a tool of Agenity. The other choice, a message without its text until the tool was called, was not
 taken: a model that forgets the tool would leave a person without an answer, and that costs more than an answer in another style.
+
+**13. Who gives an order again after a stop.** The driver gives again what the agent had not read, and Agenity tells the agent to go on, with its last order in those words. An order that stood in both was done twice. So Agenity
+writes those words only when the program has nothing to do **and** Agenity has noted every event of the log until then (`spoke.rests`). The first alone was not enough: a short turn was over in the program before Agenity had
+noted that it had begun (seen in a test, 30 ms). An order that the agent has got since it is back is then named as a newer one and not repeated.
 
 ## Going back, and what is older
 
@@ -137,6 +152,7 @@ taken: a model that forgets the tool would leave a person without an answer, and
 
 ## What is not proven, and where it ends
 
+- That a call of the model takes longer than the words of the one before need to reach us. If a whole second answer came and went within that time, its words would count as the proof for a message that came after both.
 - A provider that gives two calls of a tool the same ID, in a conversation that the program has made shorter, and a crash just then: the second call can be missing in the log.
 - A model that says words, calls a tool, and says more words in the same answer, while a call has ended and a message has come in between: the later words count as a new answer, and when the turn is stopped just then, that message stays unread. We know of no model that does it.
 - The power of the computer goes off: the file of the carrier is not forced to the disk with each line. What the program has stored comes with the load.

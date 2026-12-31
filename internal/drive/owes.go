@@ -13,13 +13,14 @@ import (
 //
 //	stands   what happens                                      then
 //	waits    no turn runs                                      began
-//	         a turn runs that takes messages                   offered
+//	         a turn runs that takes messages, and it says
+//	         something or a call runs                          offered
 //	offered  the program says that it went in                  in
 //	         it says no, or that no turn runs                  waits
 //	         the program dies: it says all again               read, or waits (once more)
 //	in       words that prove it                               read
-//	         the turn ends by itself, and something came since read
-//	         the turn ends in another way, or nothing came     waits (once more)
+//	         the turn ends by itself, and a call ended since   read
+//	         the turn ends in another way, or without one      waits (once more)
 //	         a turn of the program's own can have ended        waits (once more)
 //	         the program dies: it says all again               read, or waits (once more)
 //	began    the turn ends                                     the log has its end
@@ -31,10 +32,13 @@ import (
 // While an offer has no answer no turn begins. So what went in always went into the turn that runs, whatever dies in between.
 //
 // A message that goes into a turn is read by the next call of the model, and nothing on the wire says when that begins.
+// So it goes in only while an answer is there: the next call then begins after it. Before the first word it would be open whether that
+// answer is one to the message, and waiting costs nothing, because the model has been asked by then.
 // Afterwards the words say it. Each answer of a model has its own ID, so words with a new one belong to an answer
 // that began after the one before, and any text after the last call of a tool has ended belongs to a new one too. What proves
 // nothing: a call of a tool, because one answer can have several, and what the model thinks, because that has an ID of its own
-// in the same answer (docs/adr/0041).
+// in the same answer. Nor do the first words of an answer: the program can have said them before the message came, because its
+// yes to an offer overtakes the words that are on their way (docs/adr/0041).
 
 // Where a message stands.
 const (
@@ -53,7 +57,8 @@ type owed struct {
 	// Of one that went into a turn.
 	At     string `json:"at,omitempty"`     // the words that went on after it had come, or the first ones since. "": none yet
 	Since  bool   `json:"since,omitempty"`  // something new has come, be it of that answer or of another
-	Called bool   `json:"called,omitempty"` // no call of a tool runs any more since then
+	Ended  bool   `json:"ended,omitempty"`  // a call of a tool has ended since then
+	Called bool   `json:"called,omitempty"` // and none ran any more
 }
 
 // maybeKnown stands before a message that the program is given once more. Its model has all in its conversation, so it can
@@ -155,7 +160,7 @@ func (t *talk) givesNext() {
 		t.stands(i, began)
 		t.beginTurn(&turn{ID: m.ID}, m.data())
 		t.prompts()
-	case t.st.Can.Steer && (on.Own || on.Took) && !on.Busy && !on.Over && !on.Off:
+	case t.st.Can.Steer && on.Says && (on.Own || on.Took) && !on.Busy && !on.Over && !on.Off:
 		t.stands(i, isOffered)
 		t.offers(t.st.Owes[i])
 	}
@@ -208,6 +213,7 @@ func (t *talk) joined(offer string, says message) {
 // writes notes a piece of a text: of words that the model says, or of what it thinks. id is "" when the program gives none, and
 // begins is whether it is the first piece.
 func (t *talk) writes(words bool, id string, begins bool) {
+	t.st.Turn.Says = true
 	words = words && id != ""
 	t.each(inTurn, func(i int) bool {
 		o := &t.st.Owes[i]
@@ -228,20 +234,23 @@ func (t *talk) writes(words bool, id string, begins bool) {
 	})
 }
 
-// hasCalled notes that the model has called a tool (more), and that none runs any more (over).
-func (t *talk) hasCalled(more, over bool) {
+// hasCalled notes that the model has called a tool (more), and that a call has ended.
+func (t *talk) hasCalled(more, ended bool) {
+	t.st.Turn.Says = !ended || len(t.st.Open) > 0 // else the model is asked, and has not said a word yet
 	t.each(inTurn, func(i int) bool {
 		o := &t.st.Owes[i]
-		o.Since, o.Called = o.Since || more, o.Called || over
+		o.Since, o.Ended = o.Since || more, o.Ended || ended
+		o.Called = o.Called || ended && len(t.st.Open) == 0
 		return false
 	})
 }
 
-// passes looks at what went into a turn that is over. One that ends by itself has looked for messages after each answer. So only
-// one that nothing has followed came too late.
+// passes looks at what went into a turn that is over. What comes out of a call goes to the model, together with all messages that are
+// there. So one that a call has followed was read, when the turn ended by itself. For any other one nobody knows: the program looks for
+// the last time before it ends, and a message can come just after that, and still before we hear the last words.
 func (t *talk) passes(byItself bool) {
 	t.each(inTurn, func(i int) bool {
-		if byItself && t.st.Owes[i].Since {
+		if byItself && t.st.Owes[i].Ended {
 			t.settles(i, WasRead, "")
 			return true
 		}
@@ -309,7 +318,7 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 	if on.Shown || was == nil && on.Took { // nobody can know what it has done
 		t.st.Owes[i].Again++
 	}
-	on.Took, on.Busy, on.Over, on.Shown, on.Off = false, false, false, false, false
+	on.Took, on.Busy, on.Over, on.Shown, on.Says, on.Off = false, false, false, false, false, false
 	t.prompts()
 	return ""
 }
@@ -322,7 +331,7 @@ func (t *talk) isFree() {
 		t.endTurn(Done)
 	case on.Busy: // its own is over, and it has not taken the message that is to begin this one
 		t.passes(false)
-		on.Busy, on.Took, on.Off, on.Shown = false, false, false, false
+		on.Busy, on.Took, on.Off, on.Shown, on.Says = false, false, false, false, false
 		on.Before++
 		t.prompts()
 	default: // the end is on its way

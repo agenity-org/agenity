@@ -16,13 +16,14 @@ func atPoint(on *turn, all ...owed) *talk {
 }
 
 func one(id, stands string) owed {
-	return owed{Message: Message{ID: id, Text: "message " + id}, Stands: stands}
+	return owed{Message: Message{ID: id, Person: "writer of " + id, Text: "message " + id}, Stands: stands}
 }
 
 // A message leaves the list only when the log says why, whatever ends: the turn, the program, or what it was put into.
 func TestAMessageIsHandedOn(t *testing.T) {
 	busy := message{Error: &wireError{Code: -32603, Message: "Internal error: Session already has an active ACP prompt: ses"}}
-	read := func(o owed) owed { o.Since = true; return o }
+	read := func(o owed) owed { o.Since, o.Ended = true, true; return o }
+	words := func(o owed) owed { o.Since, o.At = true, "said1"; return o }
 	for name, c := range map[string]struct {
 		talk *talk
 		does func(*talk)
@@ -34,6 +35,10 @@ func TestAMessageIsHandedOn(t *testing.T) {
 			func(t *talk) { t.endTurn(Done) }, "", "read turn.ended", ""},
 		"the turn ends by itself, and nothing came since": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), one("m2", inTurn), one("m3", waits)),
 			func(t *talk) { t.endTurn(Done); t.givesNext() }, "m2*=began m3=", "turn.ended turn.began", "turn:m2"},
+		"the turn ends by itself, and one answer came since: it can have been on its way before the message": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), words(one("m2", inTurn))),
+			func(t *talk) { t.endTurn(Done) }, "m2*=", "turn.ended", ""},
+		"the turn ends by itself, and a second answer came since": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), words(one("m2", inTurn))),
+			func(t *talk) { t.writes(true, "said2", true); t.endTurn(Done) }, "", "read turn.ended", ""},
 		"it is stopped": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), read(one("m2", inTurn))),
 			func(t *talk) { t.endTurn(Cancelled) }, "m2*=", "turn.ended", ""},
 		"somebody stops it, and it had ended by itself": {atPoint(&turn{ID: "m1", Took: true, Off: true}, one("m1", began), read(one("m2", inTurn))),
@@ -47,6 +52,14 @@ func TestAMessageIsHandedOn(t *testing.T) {
 				t.joined("m3", message{Result: json.RawMessage(`{"outcome":"promptRequired"}`)})
 				t.givesNext()
 			}, "m3=began", "turn.began", "turn:m3"},
+		"the model is silent, so nobody could say whether its answer is one to the message": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), one("m3", waits)),
+			func(t *talk) { t.givesNext() }, "m1=began m3=", "", ""},
+		"it speaks": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), one("m3", waits)),
+			func(t *talk) { t.writes(true, "said1", true); t.givesNext() }, "m1=began m3=offered", "", "steer:m3"},
+		"it calls a tool": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), one("m3", waits)),
+			func(t *talk) { t.hasCalled(true, false); t.givesNext() }, "m1=began m3=offered", "", "steer:m3"},
+		"the last call has ended, and it is silent again": {atPoint(&turn{ID: "m1", Took: true, Says: true}, one("m1", began), one("m3", waits)),
+			func(t *talk) { t.hasCalled(false, true); t.givesNext() }, "m1=began m3=", "", ""},
 		"the end of the turn is on its way": {atPoint(&turn{ID: "m1", Took: true}, one("m1", began), one("m3", isOffered)),
 			func(t *talk) {
 				t.joined("m3", message{Result: json.RawMessage(`{"outcome":"promptRequired"}`)})
@@ -90,6 +103,12 @@ func TestAMessageIsHandedOn(t *testing.T) {
 		}
 		for _, e := range c.talk.events {
 			log = append(log, e.Kind)
+			if e.Kind != TurnBegan && e.Kind != SteeredNow {
+				continue
+			}
+			if is := (ToldData{}); json.Unmarshal(e.Data, &is) != nil || strings.HasPrefix(e.About, "m") && is.Person != "writer of "+e.About {
+				t.Errorf("%s: %s of %s does not name its writer: %s", name, e.Kind, e.About, e.Data)
+			}
 		}
 		for id := range c.talk.tolds {
 			if strings.HasPrefix(id, "cancel:") {

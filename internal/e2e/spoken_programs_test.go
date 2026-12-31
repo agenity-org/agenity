@@ -230,12 +230,14 @@ func TestTheRealOpenCodeIsSpokenWith(t *testing.T) {
 		}
 		return string(got)
 	}
+	var info struct { // the ID stays, and while the agent comes back nobody can ask for it
+		AgentID string `json:"agent_id"`
+	}
 	events := func() (all []persistence.ConversationEvent) {
 		t.Helper()
-		var info struct {
-			AgentID string `json:"agent_id"`
+		if info.AgentID == "" {
+			_ = json.Unmarshal([]byte(ask(http.MethodGet, "/sessions/bob", nil)), &info)
 		}
-		_ = json.Unmarshal([]byte(ask(http.MethodGet, "/sessions/bob", nil)), &info)
 		return conversationOf(t, h, info.AgentID)
 	}
 	waits := func(what string, is func() bool) {

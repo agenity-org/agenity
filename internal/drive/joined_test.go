@@ -20,6 +20,7 @@ type given struct {
 	read  bool   // a call of the model has taken it in that turn
 	said  int    // so many answers with words have begun in that turn since
 	after int    // so much the program has said in it since the model has read that
+	calls int    // so many calls of tools have ended in it since
 	ended string // how that turn ended, "" when the program died in it
 }
 
@@ -60,6 +61,9 @@ func givings(kept []drivetest.Kept) map[string][]*given {
 				if k.Kind == "said" {
 					g.said++
 				}
+				if k.Kind == "tool" && k.Over != "" {
+					g.calls++
+				}
 				if g.read {
 					g.after++
 				}
@@ -77,8 +81,10 @@ func givings(kept []drivetest.Kept) map[string][]*given {
 // answered says whether the program has shown that its model knew the message.
 func (g *given) answered() bool {
 	switch g.ended {
-	case "", "end_turn":
+	case "":
 		return g.after > 0
+	case "end_turn":
+		return g.said > 1 || g.calls > 0 && g.after > 0
 	default: // the first one can come from a call of the model that began before
 		return g.said > 1
 	}
@@ -175,7 +181,7 @@ func TestATurnEndsWithAMessageInIt(t *testing.T) {
 		"it thinks again, and speaks":                {"say 800/think 3/say 4000", Said, other(Said), false, Cancelled},
 		"it thinks after a call":                     {"say 800/tool c1/think 4000", Said, other(Thought), false, Cancelled},
 		"it has looked for the last time":            {"last 30", Said, nil, true, Done},
-		"it looks, and ends":                         {"slowly 20", TurnBegan, nil, false, Done},
+		"it looks, and ends":                         {"slowly 2000", TurnBegan, nil, false, Done},
 		"no answer comes":                            {"say 2000/broke insufficient balance", Said, nil, true, Broke},
 		"no answer comes to the next one":            {"say 2000/say 3/broke insufficient balance", Said, nil, false, Broke},
 		"it dies in the text that ran":               {"say 2000/die", Said, nil, true, Cut},

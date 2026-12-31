@@ -66,6 +66,7 @@ type had struct {
 	read  bool // a call of the model has taken it in the turn that it was put into
 	said  int  // so many answers with words have begun since
 	after int  // so much was said since the model has it
+	calls int  // so many calls have ended since
 	ended string
 	own   bool // the program began that turn by itself
 	gone  bool // the program has lost that conversation
@@ -81,6 +82,7 @@ func (h *had) message() string {
 type prog struct {
 	run     string
 	in      []string // it was given that, and has not read it
+	slow    []string // its turn has said that, and it is not out yet: the answer to an offer goes another way, and overtakes it
 	out     []string // it has said that, and the carrier has not stored it
 	session string
 	again   []string // what it says once more before it reads on
@@ -353,11 +355,22 @@ func (w *world) says(v map[string]any) {
 	w.prog.out = append(w.prog.out, string(b))
 }
 
+// slowly says what belongs to a turn. All of that stays in its order.
+func (w *world) slowly(v map[string]any) {
+	p := w.prog
+	before := len(p.out)
+	w.says(v)
+	p.slow, p.out = append(p.slow, p.out[before]), p.out[:before]
+}
+
+// isOut is when all that its turns have said is out.
+func (p *prog) isOut() { p.out, p.slow = append(p.out, p.slow...), nil }
+
 func (w *world) news(u map[string]any) {
 	for _, h := range w.had { // whatever it says now, it has that in front of it
 		h.heard = h.heard || h.read && len(w.prog.again) == 0 && w.prog.on != nil
 	}
-	w.says(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": w.prog.session, "update": u}})
+	w.slowly(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": w.prog.session, "update": u}})
 }
 
 func textOf(text string) map[string]any { return map[string]any{"type": "text", "text": text} }
@@ -418,6 +431,7 @@ func (w *world) reads() {
 				w.keeps(kept{kind: "user", id: w.name("late"), text: k.text})
 			}
 		}
+		p.isOut()
 		h := &had{name: m.ID, text: text, began: true, read: true}
 		w.had = append(w.had, h)
 		w.keeps(kept{kind: "user", id: w.name("user"), text: text, had: h})
@@ -461,6 +475,7 @@ func (w *world) saysAgain() {
 			w.news(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": k.id, "status": map[bool]string{true: "completed", false: "failed"}[k.over]})
 		}
 	}
+	p.isOut()
 	p.again, p.out = p.out, out
 }
 
@@ -507,9 +522,9 @@ func (w *world) works() {
 		switch {
 		case on.id == "":
 		case why == "broke":
-			w.says(map[string]any{"id": on.id, "error": map[string]any{"code": -32603, "message": "Internal error", "data": map[string]any{"status": 402}}})
+			w.slowly(map[string]any{"id": on.id, "error": map[string]any{"code": -32603, "message": "Internal error", "data": map[string]any{"status": 402}}})
 		default:
-			w.says(map[string]any{"id": on.id, "result": map[string]any{"stopReason": why}})
+			w.slowly(map[string]any{"id": on.id, "result": map[string]any{"stopReason": why}})
 		}
 	}
 	switch {
@@ -526,6 +541,7 @@ func (w *world) works() {
 	case len(on.unread) == 0 && on.calls <= 0:
 		on.leaves = true // it has looked for the last time
 	default:
+		p.isOut() // a model takes longer than the way out
 		on.calls--
 		w.thinks(on)
 	}
@@ -568,6 +584,9 @@ func (w *world) thinks(on *does) {
 		}, func() {
 			all := w.file[w.prog.session]
 			all[slices.IndexFunc(all, func(k kept) bool { return k.id == id })].over = true
+			for _, h := range on.had {
+				h.calls++
+			}
 			w.news(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"})
 		})
 	}
@@ -580,7 +599,7 @@ func (w *world) thinks(on *does) {
 }
 
 func (w *world) helper(is string) {
-	w.says(map[string]any{"method": childUpdate, "params": map[string]any{"childSessionId": "child", "parentSessionId": w.prog.session, "type": "status", "status": is}})
+	w.slowly(map[string]any{"method": childUpdate, "params": map[string]any{"childSessionId": "child", "parentSessionId": w.prog.session, "type": "status", "status": is}})
 }
 
 // wakes is a turn that the program begins by itself, because its helper is done. Nothing says that it begins.
@@ -607,6 +626,7 @@ func (w *world) next() bool {
 	if p := w.prog; p != nil {
 		add(len(w.tells) > 0, w.givesOn)
 		add(len(p.out) > 0, w.stores)
+		add(len(p.slow) > 0, func() { p.out, p.slow = append(p.out, p.slow[0]), p.slow[1:] })
 		add(len(p.again) > 0, func() { p.out, p.again = append(p.out, p.again[0]), p.again[1:] })
 		add(len(p.in) > 0 && len(p.again) == 0, w.reads)
 		add(p.on != nil, w.works)
@@ -655,13 +675,15 @@ func (w *world) harms(told *int) {
 		if w.t != nil {
 			*told++
 			id := fmt.Sprint("m", *told)
-			w.does(func() { w.t.takes(Message{ID: id, From: "operator", Text: "message " + id}) })
+			w.does(func() {
+				w.t.takes(Message{ID: id, From: "operator", Person: writerOf(id), Talk: "talk of " + id, Text: "message " + id})
+			})
 		}
 	}
 }
 
 func (w *world) rests() bool {
-	return w.t != nil && w.prog != nil && w.prog.on == nil && !w.prog.helps && len(w.up)+len(w.down)+len(w.tells)+len(w.prog.out)+len(w.prog.in)+len(w.prog.again) == 0 &&
+	return w.t != nil && w.prog != nil && w.prog.on == nil && !w.prog.helps && len(w.up)+len(w.down)+len(w.tells)+len(w.prog.slow)+len(w.prog.out)+len(w.prog.in)+len(w.prog.again) == 0 &&
 		w.t.now.is.Open && !w.t.now.is.Turn && w.t.now.is.Waits == 0
 }
 
@@ -681,7 +703,7 @@ func live(seed uint64) (w *world, wrong error) {
 		}
 		w.next()
 		if w.unfit {
-			return w, errors.Join(w.lost(told, w.takesBack()), w.twice())
+			return w, errors.Join(w.lost(told, w.takesBack()), w.twice(), w.whose())
 		}
 	}
 	w.calm = true
@@ -697,7 +719,7 @@ func live(seed uint64) (w *world, wrong error) {
 	if w.unfit {
 		back = w.takesBack()
 	}
-	return w, errors.Join(w.lost(told, back), w.twice())
+	return w, errors.Join(w.lost(told, back), w.twice(), w.whose())
 }
 
 // takesBack is what the terminal gets, with what the driver has seen last.
@@ -748,9 +770,12 @@ func (w *world) twice() error {
 			if !isAgain(h.text) {
 				all = append(all, fmt.Errorf("%s came twice, and nobody says so to the model", h.message()))
 			}
-			enough := before.said > 1
-			if before.ended == "" || before.ended == "end_turn" && !before.own { // nobody says how one of its own ends
+			enough := before.said > 1 // the first one can have been on its way before the message
+			switch {
+			case before.ended == "": // the next program says what this one had
 				enough = before.after > 0
+			case before.ended == "end_turn" && !before.own: // nobody says how one of its own ends
+				enough = enough || before.calls > 0 && before.after > 0
 			}
 			if before.began || enough && !before.own { // of its own turns nobody sees where one ends
 				all = append(all, fmt.Errorf("%s came again as %s, and %+v was enough", h.message(), h.name, *before))
@@ -760,7 +785,25 @@ func (w *world) twice() error {
 	return errors.Join(all...)
 }
 
-// Each order of events: at the end no message is lost, and none came twice without a word.
+// writerOf is who has written a message: three people take turns, and "" is the first one.
+func writerOf(id string) string { return []string{"", "p-1", "p-2"}[int(id[len(id)-1])%3] }
+
+// whose looks whether the log names who wrote a message, wherever that begins a turn or goes into one.
+func (w *world) whose() error {
+	var all []error
+	for _, e := range w.log.all {
+		var is ToldData
+		if e.Kind != TurnBegan && e.Kind != SteeredNow || !strings.HasPrefix(e.About, "m") {
+			continue
+		}
+		if err := json.Unmarshal(e.Data, &is); err != nil || is.Person != writerOf(e.About) || is.Talk != "talk of "+e.About || is.At.IsZero() {
+			all = append(all, fmt.Errorf("%s of %s says %s: %v", e.Kind, e.About, e.Data, err))
+		}
+	}
+	return errors.Join(all...)
+}
+
+// Each order of events: at the end no message is lost, none came twice without a word, and each has its writer.
 func TestEachOrderOfEvents(t *testing.T) {
 	t.Parallel()
 	worlds, first := 3000, uint64(time.Now().UnixNano())

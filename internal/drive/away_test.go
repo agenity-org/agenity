@@ -113,13 +113,16 @@ func TestMessagesWaitWhileTheLineIsAway(t *testing.T) {
 	}
 	l.mu.Unlock()
 	r.tell("m3", long, "say 2") // it joins, or waits
-	r.tell("m4", long, "say 2")
+	r.tell("m4", long, "say 2") // it too
 	time.Sleep(time.Second)
 	l.comes()
-	for _, id := range []string{"m2", "m4"} {
-		if got := r.ended(id); got != Done {
-			t.Errorf("%s ended with %q", id, got)
-		}
+	if got := r.ended("m2"); got != Done {
+		t.Errorf("m2 ended with %q", got)
+	}
+	r.answered("m3")
+	r.answered("m4")
+	if n := len(slices.DeleteFunc(only(r.all(), TurnEnded), func(e Event) bool { return strings.Contains(string(e.Data), `"reason":"done"`) })); n > 0 {
+		t.Errorf("%d turns did not end by themselves", n)
 	}
 	if noted := only(r.all(), Noted); len(noted) > 0 {
 		t.Errorf("a program was disturbed that could not answer:\n%s", show(noted))

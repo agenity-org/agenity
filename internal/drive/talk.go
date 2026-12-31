@@ -110,6 +110,7 @@ type turn struct {
 	Own    bool   `json:"own,omitempty"`    // the program began it by itself
 	Took   bool   `json:"took,omitempty"`   // the program was given the message
 	Shown  bool   `json:"shown,omitempty"`  // it has said or done something in it
+	Says   bool   `json:"says,omitempty"`   // an answer of the model is there, or a call of it runs: what is put into the turn now is read after that
 	Off    bool   `json:"off,omitempty"`    // somebody ended it
 	Over   bool   `json:"over,omitempty"`   // the program says that no turn runs, and its end is on the way
 	Busy   bool   `json:"busy,omitempty"`   // the program did not take the message, because it is in a turn that it began by itself
