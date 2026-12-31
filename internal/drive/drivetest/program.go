@@ -140,11 +140,13 @@ func (p *made) update(u map[string]any) {
 	p.say(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": p.session, "update": u}})
 }
 
+// keep adds a line. Who is killed while he writes leaves the half of one, where a page of the file ends. So each line begins with an
+// end of its own: else the next one would be a part of that half, and nobody could read either.
 func (p *made) keep(k Kept) {
 	b, _ := json.Marshal(k)
 	f, err := os.OpenFile(p.file(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {
-		_, err = f.Write(append(b, '\n'))
+		_, err = f.Write(slices.Concat([]byte{'\n'}, b, []byte{'\n'}))
 		_ = f.Close()
 	}
 	if err != nil {

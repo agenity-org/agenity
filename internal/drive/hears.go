@@ -68,8 +68,8 @@ func (t *talk) isAnswered(m message) {
 		var is struct {
 			Outcome string `json:"outcome"`
 		}
-		if m.Error == nil && fits(m.Result, &is) && is.Outcome == "promptRequired" && t.st.Turn != nil && t.st.Turn.Own {
-			t.endTurn(Done)
+		if m.Error == nil && fits(m.Result, &is) && is.Outcome == "promptRequired" {
+			t.isFree()
 		}
 	case "set":
 		if said := t.asked[id]; said != nil {
@@ -111,24 +111,14 @@ func (t *talk) updates(u update) {
 	}
 }
 
-// userSaid looks whether a message that is said again is one of those of which we do not know
-// whether the program got them.
-func (t *talk) userSaid() {
-	r := t.replay
-	text := r.user.text
-	r.user.id, r.user.text = "", ""
-	on := t.st.Turn
-	if text != "" && (on != nil && (on.Text == text || slices.ContainsFunc(on.Joined, func(j joined) bool { return j.Text == text })) ||
-		slices.ContainsFunc(t.st.Queue, func(w waiting) bool { return w.Joins && w.Text == text })) {
-		r.users = append(r.users, text)
-	}
-}
-
-// begins makes sure that a turn runs: something came that belongs to one. The program begins one by itself when
+// begins notes that something came that belongs to a turn. The program begins one by itself when
 // work that it put aside is done.
 func (t *talk) begins() {
 	if t.st.Turn == nil && t.replay == nil {
-		t.beginTurn(&turn{Message: Message{ID: "own:" + t.place()}, Own: true})
+		t.beginTurn(&turn{ID: "own:" + t.place(), Own: true}, ToldData{})
+	}
+	if on := t.st.Turn; on != nil && !on.Busy {
+		on.Shown = true
 	}
 	if t.limited {
 		t.limited = false
@@ -176,7 +166,7 @@ func (t *talk) piece(kind string, u update) {
 		}
 	} else {
 		t.begins()
-		t.st.Turn.writes(kind == Said, named, at == 0)
+		t.writes(kind == Said, named, at == 0)
 	}
 	t.have[key] = at + int64(len(text))
 	if kind == Said {
@@ -251,14 +241,14 @@ func (t *talk) calling(u update) {
 		}
 		open[id] = c
 		if t.replay == nil {
-			t.st.Turn.calls(!is, false)
+			t.hasCalled(!is, false)
 		}
 		return
 	}
 	text, size := outputText(u.Content)
 	delete(open, id)
 	if t.replay == nil {
-		t.st.Turn.calls(!is, len(open) == 0)
+		t.hasCalled(!is, len(open) == 0)
 	}
 	t.endCall(id, c, u.Status == "completed", text, size)
 }
@@ -291,7 +281,7 @@ func (t *talk) plans(u update) {
 		p.Steps = append(p.Steps, Step{Text: shorten(clean(e.Content), mostField), State: clean(e.Status)})
 	}
 	t.begins()
-	t.st.Turn.calls(true, false)
+	t.hasCalled(true, false)
 	t.add(Plan, "plan:"+t.place(), "", "", p)
 }
 
@@ -338,8 +328,9 @@ func (t *talk) helps(raw json.RawMessage) {
 		t.st.Helpers, t.st.Wakes = append(t.st.Helpers, clean(h.ID)), time.Time{}
 	case !works && was:
 		t.st.Helpers = slices.DeleteFunc(slices.Clone(t.st.Helpers), func(id string) bool { return id == h.ID })
+		t.mayBeAnother() // the program begins one for what the helper says
 		if len(t.st.Helpers) == 0 && t.st.Turn == nil {
-			t.st.Wakes = time.Now().Add(wakesWithin)
+			t.st.Wakes = t.time().Add(wakesWithin)
 		}
 	default:
 		return

@@ -273,19 +273,7 @@ func (a *ACP) TakeBack(ctx context.Context, c Conversation) (all []Message, err 
 		return nil, err
 	}
 	var events []persistence.ConversationEvent
-	if on := st.Turn; on != nil {
-		if !on.Took && !on.Own {
-			all, st.Turn = append(all, on.Message), nil
-		}
-		for _, j := range on.Joined { // nothing shows that it has read them
-			all = append(all, j.Message)
-		}
-		on.Joined = nil
-	}
-	for _, w := range st.Queue {
-		all = append(all, w.Message)
-	}
-	st.Queue = nil
+	all = st.takesBack()
 	for i, m := range all {
 		events = append(events, persistence.ConversationEvent{ID: "taken.back:" + m.ID, At: time.Now(), Kind: NotTaken, About: m.ID, Text: "It gets that in its terminal."})
 		if row, err := a.log.Find(ctx, string(c), "told:"+m.ID); err == nil && row != nil {

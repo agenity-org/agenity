@@ -317,6 +317,11 @@ func (d ToolData) with(more ToolData) ToolData {
 	return d
 }
 
+// busy is whether the program did not take a message because a turn runs. OpenCode begins one by itself when a helper is done.
+func (e *wireError) busy() bool {
+	return strings.Contains(e.Message, "already has an active ACP prompt")
+}
+
 // Numbers of faults that say what is wrong when the words do not.
 const (
 	codeSignIn = -32000 // auth_required, of the protocol

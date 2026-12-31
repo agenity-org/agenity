@@ -2,6 +2,9 @@ package drive
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,8 +23,16 @@ type given struct {
 	ended string // how that turn ended, "" when the program died in it
 }
 
+// isAgain is whether the model is told that it may know the message.
+func isAgain(text string) bool {
+	return strings.HasPrefix(text, "[agenity") && strings.Contains(text, ": You may have had this message before.")
+}
+
 func nameOf(text string) string {
-	first, _, _ := strings.Cut(strings.TrimPrefix(text, maybeKnown), "\n")
+	if isAgain(text) {
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	first, _, _ := strings.Cut(text, "\n")
 	return strings.TrimPrefix(first, "message ")
 }
 
@@ -81,12 +92,12 @@ func (r *rig) heard(kept []drivetest.Kept, all []Event) {
 		times := is[e.About]
 		if len(times) == 0 {
 			if notTaken[e.About] == "" { // else the log says so
-				r.Errorf("the program never got %s\n%s", e.About, around(all, kept, e.About, e.About))
+				r.Errorf("the program never got %s\n%s%s", e.About, r.lifeOf(e.About, all), around(all, kept, e.About, e.About))
 			}
 			continue
 		}
-		if last := times[len(times)-1]; !last.read {
-			r.Errorf("%s is lost: it came into a turn that ended (%q) before the model had read it\n%s", e.About, last.ended, around(all, kept, e.About, e.About))
+		if last := times[len(times)-1]; !last.read && notTaken[e.About] == "" {
+			r.Errorf("%s is lost: it came into a turn that ended (%q) before the model had read it\n%s%s", e.About, last.ended, r.lifeOf(e.About, all), around(all, kept, e.About, e.About))
 		}
 		for i, g := range times[:len(times)-1] {
 			if g.began || g.answered() {
@@ -99,6 +110,31 @@ func (r *rig) heard(kept []drivetest.Kept, all []Event) {
 			r.Errorf("the program got %q, and nobody has written that", name)
 		}
 	}
+}
+
+// lifeOf is all that the log says of a message, where the conversation stands at the end, and what in the files of the program
+// cannot be read.
+func (r *rig) lifeOf(id string, all []Event) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "all about %s:\n", id)
+	for _, e := range all {
+		if e.About == id || e.Turn == id {
+			fmt.Fprintf(&b, "%4d %-11s id=%-30s turn=%-10s %.80q %.120s\n", e.N, e.Kind, e.ID, e.Turn, e.Text, e.Data)
+		}
+	}
+	if one, err := r.log.Get(context.Background(), string(r.id)); err == nil && one != nil {
+		fmt.Fprintf(&b, "at the end: %s\n", one.State)
+	}
+	files, _ := filepath.Glob(filepath.Join(r.dir, "*.kept"))
+	for _, f := range files {
+		text, _ := os.ReadFile(f)
+		for i, line := range strings.Split(string(text), "\n") {
+			if line != "" && !json.Valid([]byte(line)) {
+				fmt.Fprintf(&b, "line %d of %s cannot be read: %q\n", i+1, filepath.Base(f), line)
+			}
+		}
+	}
+	return b.String()
 }
 
 func (r *rig) kept() (all []drivetest.Kept) {
@@ -178,7 +214,7 @@ func TestATurnEndsWithAMessageInIt(t *testing.T) {
 				t.Errorf("it was given again:\n%s", show(all))
 			}
 			for _, k := range r.kept() {
-				if k.Over == "began" && nameOf(k.Text) == "m2" && !strings.HasPrefix(k.Text, maybeKnown) {
+				if k.Over == "began" && nameOf(k.Text) == "m2" && !isAgain(k.Text) {
 					t.Errorf("nobody tells the model that it may know the message: %q", k.Text)
 				}
 			}

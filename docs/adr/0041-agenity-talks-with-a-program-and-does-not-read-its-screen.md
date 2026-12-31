@@ -60,7 +60,7 @@ answer means that it lives. Without one in 60 seconds it is ended and started ag
 
 **9. A message is never lost, and is given again when nobody can know.** What goes into a turn is read by the next call of the model. The program says that it has taken the message, but not when that call
 begins. When the turn ends before it (somebody presses Esc, no answer comes, the program dies), nobody would ever answer. So a message counts as not read until something proves that it was, and what was not read when the turn ends gets
-a turn of its own, before all that waits. [joined.go](../../internal/drive/joined.go) decides:
+a turn of its own, before all that waits. [owes.go](../../internal/drive/owes.go) decides:
 
 | What came after the message | The turn ended by itself | It was stopped, or it failed |
 |---|---|---|
@@ -77,8 +77,18 @@ a turn of its own, before all that waits. [joined.go](../../internal/drive/joine
 - **After a death the program tells it.** Until a call of the model takes a message, OpenCode keeps it apart, and it is missing when all is said again. So: something stands behind the message, then it was read; else it is given again.
 - OpenCode gives a message that nobody took to its model beside the next prompt, whatever that is (measured). So the model can have it twice, one right behind the other. That is the second reason for the line in front.
 - **Each time that a message is offered to a turn has a name of its own**, on the wire and in the log. The carrier gives on once what has one name, so the second offer under the old name would reach nobody.
-The answer that a message went in can come when that turn is over and the next one runs already. It counts only for the turn into which the message was put: else the words of the next turn would prove
-that it was read, and nobody would ever answer it. A round of a hundred deaths has shown that, one of about 150.
+
+**One list owns each message until something proves that it was read** (`state.Owes` in [owes.go](../../internal/drive/owes.go), with the table of all its steps). Before, a message lay in one of three places: the queue, the turn that it
+began, or the turn that it went into, and each end of a turn, of a program and of a line had to remember all three. Now an end can only move a message within the list, and one function takes it out, together with the event that says why:
+`turn.ended`, `read` (new) or `not.taken`. Four rules make that hold, whatever ends in between:
+
+- **While an offer has no answer, no turn begins.** So a message that went in always went into the turn that runs. An earlier repair compared the names of turns instead; that gave a message twice when Agenity came back between an offer and its answer.
+- **Each giving has words of its own.** After a death the program says its messages again without a name of ours, so only the words tell which one it has. A message that does not name itself gets a line with its name, and a third giving says that it is the third.
+- **Esc ends the turn and does not take the message away.** What the program never kept is given again; what it has read ends as stopped, and nobody tells the agent to go on.
+- **A turn that the program began by itself proves less.** Nothing says how it ends or that another one follows. So its end proves nothing, and neither do words that come after Esc or after a helper has ended.
+
+Pattern: a ledger with one writer. The proof is a model of the whole conversation in one goroutine ([world_test.go](../../internal/drive/world_test.go)): the real driver, and a line, a carrier and a program that take one small step each in an
+order that a seed decides. It found three ways to lose a message that hundreds of rounds with real processes had not shown.
 
 **10. An agent on another computer goes the same way.** `agenity speak-acp` stands in front of its program there too, behind what the container does first (its briefing, its repository). The run that is saved with the agent
 (`farRun.Talk`) names the conversation, so an Agenity that comes back goes on with it, and an agent that began in its terminal stays there. Four things are different from here:
@@ -95,6 +105,8 @@ that it was read, and nobody would ever answer it. A round of a hundred deaths h
 
 - **A program can begin a turn by itself,** when a helper of it comes back. ACP has no word for its end. OpenCode is asked, once nothing has come for 0.7 seconds, with a message that has an empty picture in it: whether a turn runs is
   what it looks at first, and the picture is never taken. A program that cannot be asked has ended such a turn when it was still for 8 seconds.
+- **A message can come while such a turn runs, before Agenity has seen a word of it.** The program then refuses it ("already has an active ACP prompt"). That was an end of the turn with a failure, and nobody gave the message again.
+  Now the turn waits: OpenCode is asked as above, and gets the message when its own turn is over.
 - **A message that ends the program is given 3 times.** Then the log says `not.taken`, the page says it, and the next message has its turn.
 - **A question waits 10 seconds for Agenity** (`Alone`). While Agenity is away nobody can answer, so the carrier then allows it, for that one time, and writes that down first. The answer is known: all agents may do all in their own box.
 - **When an agent goes back into its terminal,** what its program never got or read is told there again, each message once, with a knock.

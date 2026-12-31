@@ -107,6 +107,7 @@ const (
 	Noted      = "noted"       // what Agenity saw that belongs to none of these: rubbish, a line that was too long
 	NotTaken   = "not.taken"   // a message that the program was never given
 	SteeredNow = "turn.joined" // a message went into the turn that ran
+	WasRead    = "read"        // the model has read one that went into a turn
 )
 
 // The reasons for the end of a turn.
