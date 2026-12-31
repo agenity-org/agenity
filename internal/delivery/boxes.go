@@ -93,15 +93,21 @@ const (
 // where says where the next round runs. It asks the place, so nobody calls it while mu is held.
 func (r *Rounds) where(ctx context.Context) Where {
 	r.mu.Lock()
-	limits := r.kept.Settings.Limits
+	limits, boxed := r.kept.Settings.Limits, r.kept.Boxed
 	r.mu.Unlock()
-	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(r.Limit / time.Minute), open: WallsHere().Open()}
+	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(r.Limit / time.Minute), open: r.walls().Open()}
 	why := cmp.Or(r.NoComputer, "there is no podman on this computer")
 	if r.Computer != nil {
 		is, err := r.Computer.Facts(ctx)
-		if no := (*places.Refusal)(nil); err != nil && (!errors.As(err, &no) || no.Later) {
+		no, later := (*places.Refusal)(nil), false
+		if errors.As(err, &no) {
+			// Where boxes have worked, podman comes back: this Agenity only began before it. And what
+			// must not run beside Agenity waits also for the image to be built anew.
+			later = no.Later || boxed && (no.Code == places.NotReached || r.wayOut())
+		}
+		if err != nil && (no == nil || later) {
 			w.Place, w.waits, w.open = InBox, err.Error(), nil
-			w.Words = "The checks wait for podman, which does not answer now."
+			w.Words = "The checks wait. " + err.Error()
 			return w
 		} else if err != nil {
 			why = lower(strings.TrimSuffix(err.Error(), "."))

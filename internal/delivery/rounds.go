@@ -125,7 +125,8 @@ type kept struct {
 	Next     int                  `json:"next"`
 	Rounds   []*Round             `json:"rounds"`
 	Projects map[string]*project  `json:"projects"`
-	Said     map[string]time.Time `json:"said,omitempty"` // what the person was told that helps, see person
+	Said     map[string]time.Time `json:"said,omitempty"`  // what the person was told that helps, see person
+	Boxed    bool                 `json:"boxed,omitempty"` // a box has worked here
 }
 
 // mostKept is how many rounds are remembered.
@@ -204,6 +205,7 @@ type Options struct {
 type Rounds struct {
 	Options
 	boxes *boxes
+	walls func() Walls // WallsHere. Tests change it
 
 	mu      sync.Mutex
 	kept    kept
@@ -229,19 +231,21 @@ type looking struct {
 	fails int
 	next  time.Time
 	asked int            // how often the first ticket could not be made
-	odd   map[string]int // branch and commit whose agent could not be found out, and how often
+	odd   map[string]int // branch and commit whose agent could not be found out, and for how many looks
 }
 
 var (
 	errNewer = errors.New("a newer push took its place")
 	errLimit = errors.New("it took too long")
 	errLeave = errors.New("Agenity ends")
+	// errAskLater: nobody has asked now who pushed a commit.
+	errAskLater = errors.New("it is asked later")
 )
 
 // New opens the rounds of an installation. Run starts them.
 func New(o Options) (*Rounds, error) {
 	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
-	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, pause: 5 * time.Minute,
+	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, pause: 5 * time.Minute, walls: WallsHere,
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]bool{}}
 	r.kept.Projects = map[string]*project{}
 	if r.Computer != nil {
@@ -445,6 +449,9 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		at.asked++
 		r.firstTicket(ctx, repo)
 	}
+	if off && (p.Seen || p.New) {
+		return // what is pushed meanwhile stays new: it has its round when they run again
+	}
 	heads, main, err := r.Git.Heads(ctx, repo)
 	if err != nil { // it stands in the log already; a server that is down is not asked all the time
 		at.fails++
@@ -460,17 +467,19 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		if p.Heads[branch] == commit {
 			continue
 		}
-		who, ours, err := r.Agents.Pushed(ctx, repo, branch, commit)
 		key := branch + " " + commit
+		who, ours, err := Pusher{}, false, errAskLater
+		if n := at.odd[key]; n < 5 || n%15 == 0 { // at the next look the agent may answer, and else less often
+			who, ours, err = r.Agents.Pushed(ctx, repo, branch, commit)
+		}
 		if err != nil {
-			if at.odd[key]++; at.odd[key] < 5 { // at the next look the agent may answer
-				heads[branch] = p.Heads[branch]
-				if heads[branch] == "" {
-					delete(heads, branch)
-				}
-				continue
+			if at.odd[key]++; at.odd[key] == 5 {
+				fmt.Fprintf(os.Stderr, "delivery: nobody can say yet who pushed %s, so its round has to wait: %v\n", short(commit), err)
 			}
-			fmt.Fprintf(os.Stderr, "delivery: nobody can say who pushed %s, so it has no round: %v\n", short(commit), err)
+			if heads[branch] = p.Heads[branch]; heads[branch] == "" { // it stays new
+				delete(heads, branch)
+			}
+			continue
 		}
 		delete(at.odd, key)
 		if ours && (HasLine(who.Line) || p.Stands) && !off {
@@ -797,11 +806,26 @@ func (r *Rounds) now(ctx context.Context) Where {
 // it by the code that it pushes. One that runs as the person themself has all that a round has, so
 // there a round goes on with fewer walls, and the page says so. A box has walls of its own.
 func (r *Rounds) off(w Where) string {
-	walls := WallsHere()
-	if w.Place == Beside && r.Agents.Contained() && !(walls.Files && walls.Sockets) {
+	if w.Place == Beside && r.wayOut() {
 		return capital(ErrNoWalls.Error()) + ". Your agents have containers of their own, so no round runs here."
 	}
 	return ""
+}
+
+// wayOut: beside Agenity a round would be a way out of the container of the agent that pushed.
+func (r *Rounds) wayOut() bool {
+	walls := r.walls()
+	return r.Agents.Contained() && !(walls.Files && walls.Sockets)
+}
+
+// boxed remembers that a box has worked here, also for the next start of Agenity.
+func (r *Rounds) boxed() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.kept.Boxed {
+		r.kept.Boxed = true
+		_ = r.keepLocked()
+	}
 }
 
 // ─── what a person sets ──────────────────────────────────────────

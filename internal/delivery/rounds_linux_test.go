@@ -32,6 +32,7 @@ type bench struct {
 	computer Computer
 	mise     string
 	away     atomic.Bool // the Git server gives no commits
+	noWalls  bool        // this computer closes nothing beside Agenity, as a Mac
 	stop     func()
 }
 
@@ -43,6 +44,7 @@ type crew struct {
 	foreign   []string // the commits that nobody of ours has pushed
 	contained bool
 	tickets   []int    // that ben was given
+	silent    int      // so often nobody can say who pushed
 	person    []string // what the person was told
 }
 
@@ -50,6 +52,10 @@ func (c *crew) Repos() []string { return []string{c.b.repo} }
 func (c *crew) Pushed(_ context.Context, _, _, commit string) (Pusher, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.silent > 0 {
+		c.silent--
+		return Pusher{}, false, errors.New("its container does not answer")
+	}
 	cmd := exec.Command("git", "-C", c.b.origin, "show", commit+":"+CommandsFile)
 	line, _ := cmd.Output()
 	return Pusher{Agent: "ben", Line: string(line)}, !slices.Contains(c.foreign, commit), nil
@@ -203,6 +209,9 @@ func (b *bench) open() *Rounds {
 		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Computer: b.computer})
 	if err != nil {
 		b.t.Fatal(err)
+	}
+	if b.noWalls {
+		r.walls = func() Walls { return Walls{} }
 	}
 	b.rounds = r
 	return r

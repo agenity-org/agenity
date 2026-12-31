@@ -201,6 +201,7 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	} else if err != nil {
 		return nil, err
 	}
+	r.boxed()
 	c.locked = locked
 	if err := c.fill(ctx, bundle, commit, main); err != nil {
 		c.close()

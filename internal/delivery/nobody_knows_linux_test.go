@@ -162,6 +162,98 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	b.becomes(commit, Green)
 }
 
+// Agenity starts again, as after each start of the computer, and podman answers later than it does.
+func TestPodmanAnswersLateAfterARestart(t *testing.T) {
+	for name, contained := range map[string]bool{"agents beside, with walls": false, "agents in containers, on a computer without walls": true} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.agents.contained, b.noWalls = contained, contained
+			dir := b.slowed()
+			b.run()
+			b.ends(b.push("feat/a", "a (#7)", nil), Green)
+			waits := b.push("feat/x", "waits (#7)", map[string]string{"main.go": "say Bye\n", "tasks/check": "sleep 5\n" + honest})
+			b.until(waits, func(r Round) bool { return r.State == Runs })
+			b.stop()
+
+			put(t, dir, map[string]string{"info": "echo 'Error: unable to connect to Podman socket' >&2; exit 125\n"})
+			was := b.computer.(*places.Podman)
+			b.computer = &places.Podman{Command: was.Command, Image: was.Image, Owner: owner} // another process, which knows nothing
+			b.open()
+			b.goOn()
+			gitIn(t, b.clone, "checkout", "-q", "main")
+			new := b.push("feat/new", "pushed meanwhile (#8)", map[string]string{"main.go": "say Bye\n"})
+			for _, commit := range []string{waits, new} {
+				one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
+				if one.State != Waits || one.Waiting.Why != "Podman does not answer: unable to connect to Podman socket" {
+					t.Errorf("%+v %+v", one, one.Waiting)
+				}
+			}
+			if is := b.rounds.Show(""); is.Off != "" || is.Where.Words != "The checks wait. Podman does not answer: unable to connect to Podman socket" {
+				t.Errorf("the page says %q and %+v", is.Off, is.Where)
+			}
+			if got := b.rounds.MayClose(t.Context(), b.repo, 8); got == "" {
+				t.Error("nobody has checked it, and its ticket may be closed")
+			}
+			if err := os.Remove(filepath.Join(dir, "info")); err != nil {
+				t.Fatal(err)
+			}
+			b.computer.(*places.Podman).Forget()
+			for _, commit := range []string{waits, new} {
+				if one := b.ends(commit, Red); one.Where != "It ran in a box of its own on this computer, because podman is here." {
+					t.Errorf("%q", one.Where)
+				}
+			}
+		})
+	}
+}
+
+// Nothing can run now, because the image is of an older Agenity and nothing closes the files here. Then
+// what is pushed has its round later.
+func TestWhatIsPushedWhileNothingRuns(t *testing.T) {
+	for name, worked := range map[string]bool{"boxes have worked before": true, "never": false} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			engine := b.standIn()
+			b.agents.contained, b.noWalls = true, true
+			good := read(t, engine.Dir, "image")
+			if !worked {
+				engine.Put("image", "sha256:ab")
+			}
+			b.run()
+			if worked {
+				b.ends(b.push("feat/a", "a (#7)", nil), Green)
+				gitIn(t, b.clone, "checkout", "-q", "main")
+				engine.Put("image", "sha256:ab")
+				b.computer.(*places.Podman).Forget()
+			}
+			bad := b.push("feat/x", "x (#8)", map[string]string{"main.go": "say Bye\n"})
+			if worked {
+				one := b.until(bad, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
+				if !strings.Contains(one.Waiting.Why, "is from before Agenity had boxes") {
+					t.Errorf("%+v", one.Waiting)
+				}
+			} else {
+				time.Sleep(200 * time.Millisecond) // ten looks
+				if is := b.rounds.Show(""); is.Off == "" || len(is.Rounds) != 0 {
+					t.Errorf("%+v", is)
+				}
+			}
+			engine.Put("image", good)
+			b.computer.(*places.Podman).Forget()
+			b.rounds.findPlace(t.Context())
+			b.ends(bad, Red)
+		})
+	}
+}
+
+// The container of an agent does not answer for a while. Its push has a round when it does.
+func TestWhoPushedIsSaidLate(t *testing.T) {
+	b := newBench(t)
+	b.agents.silent = 7
+	b.run()
+	b.ends(b.push("feat/x", "x (#7)", map[string]string{"main.go": "say Bye\n"}), Red)
+}
+
 func TestWhenNobodyKnowsItIsTriedLaterAndLater(t *testing.T) {
 	r := &Rounds{pause: 5 * time.Minute}
 	now := time.Now()
