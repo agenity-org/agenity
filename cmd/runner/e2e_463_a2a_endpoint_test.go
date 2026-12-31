@@ -51,7 +51,7 @@ func TestE2E_463_RunnerA2AEndpoint_SendThenGet(t *testing.T) {
 	}
 
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "e2e-r2-sid"
 
 	// --a2a-listen 127.0.0.1:0 → OS picks port; we read the actual
