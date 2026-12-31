@@ -334,6 +334,7 @@ test('an answer belongs to what was read: when a source is read again, the open 
   await expect(hits.first()).toBeVisible();
   await find(page, ASK.allergens);
   await expect(news).toHaveText('');
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' }); // not every browser holds the place by itself
   const last = hits.last(), button = last.getByRole('button').first();
   await button.focus();
   await last.evaluate((e) => { e.scrollIntoView({ block: 'start' }); (window as any).stays = e; });

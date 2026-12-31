@@ -453,12 +453,8 @@ func TestAServerThatStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	forTickets := 0
-	k := New(Options{Store: store.Memory(), AskTickets: func(project string) {
-		if forTickets++; project != shop {
-			t.Errorf("the tickets of %s are asked for", project)
-		}
-	}, Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
+	var forTickets []string
+	k := New(Options{Store: store.Memory(), AskTickets: func(project string) { forTickets = append(forTickets, project) }, Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
 		if asked++; !answers {
 			return "", "", fmt.Errorf("it does not answer")
 		}
@@ -482,10 +478,10 @@ func TestAServerThatStarts(t *testing.T) {
 		}
 	}
 
-	if library(); !rung() || forTickets != 1 {
-		t.Errorf("somebody looks at a project that was never read, and it waits for the clock; the tickets were asked for %d times", forTickets)
+	if library(); !rung() || !slices.Equal(forTickets, []string{shop}) {
+		t.Errorf("somebody looks at a project that was never read, and it waits for the clock; the tickets are asked for of %q", forTickets)
 	}
-	if library(); rung() || forTickets != 1 {
+	if library(); rung() || len(forTickets) != 1 {
 		t.Error("each look rings again")
 	}
 	if k.Read(t.Context(), shop) == nil || library().Sources[0].Said != "it does not answer" {
@@ -521,6 +517,11 @@ func TestAServerThatStarts(t *testing.T) {
 	}
 	if is := library(); is.Starts || is.Sources[0].Said != "" || is.Sources[0].Read.IsZero() {
 		t.Errorf("it stands and was read, and the page gets %+v", is)
+	}
+	// Of a project that the clock has read before anybody looked, only the tickets can still be missing.
+	k.mustRead(t, bank)
+	if _, err := k.Library(t.Context(), Reader{Project: bank}); err != nil || !slices.Equal(forTickets, []string{shop, bank}) {
+		t.Errorf("the tickets are asked for of %q, %v", forTickets, err)
 	}
 	starts = true
 	if a := k.ask(t, who, "When do orders close?"); len(a.Results) != 1 || len(a.Silent) != 2 {
