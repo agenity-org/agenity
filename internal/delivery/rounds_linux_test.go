@@ -286,6 +286,14 @@ func TestAGreenRound(t *testing.T) {
 	feature := b.push("feat/7-basket", "a basket\n\nRefs #7", map[string]string{"basket": "x\n", "tasks/check": honest + "[ -f basket ] && [ -f news ] && [ -f made ] || { echo no merge; exit 1; }\n"})
 
 	one := b.ends(feature, Green)
+	// What was checked are two commits, and a merge can be held to them.
+	onto := strings.Fields(gitIn(t, b.clone, "ls-remote", "origin", "refs/heads/main"))[0]
+	if one.Onto != onto || !strings.Contains(read(t, b.rounds.LogFile(one.ID)), "Commit "+feature+" of feat/7-basket, joined with main at "+onto+".\n") {
+		t.Errorf("joined with %q, and main is at %s:\n%s", one.Onto, onto, read(t, b.rounds.LogFile(one.ID)))
+	}
+	if !slices.ContainsFunc(b.server.comments, func(s string) bool { return strings.Contains(s, feature+", joined with the main branch at "+onto) }) {
+		t.Errorf("the ticket: %q", b.server.comments)
+	}
 	if one.Ticket() != 7 || one.Agent != "ben" || !one.NoWalk {
 		t.Errorf("%+v", one)
 	}

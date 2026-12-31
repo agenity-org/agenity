@@ -48,7 +48,10 @@ type Round struct {
 	Repo   string `json:"repo"` // its address, as a page opens it
 	Branch string `json:"branch"`
 	Commit string `json:"commit"`
-	From   string `json:"from,omitempty"` // the newest commit of the branch before that push
+	// Onto is the commit of the main branch with which Commit was joined for the checks, "" for one of
+	// the main branch itself. What came out is true for these two and for no other pair.
+	Onto string `json:"onto,omitempty"`
+	From string `json:"from,omitempty"` // the newest commit of the branch before that push
 	// Tickets are those that the push is about, the first one most.
 	Tickets []int  `json:"tickets,omitempty"`
 	Agent   string `json:"agent"` // that pushed
@@ -711,6 +714,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 	defer func() { _ = r.keepLocked() }()
 	delete(r.running, one.ID)
 	delete(r.waits, one.ID)
+	one.Onto = job.Onto
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
 	one.Limit, one.Most, one.Refused, one.Help = did.limit, did.most, did.refused, did.help
 	wait := func(so time.Duration) {

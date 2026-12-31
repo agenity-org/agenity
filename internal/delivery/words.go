@@ -57,7 +57,7 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	if job.State == Ended {
 		return
 	}
-	facts := map[string]any{"round": job.ID, "branch": job.Branch, "commit": job.Commit, "step": job.Step, "first_error": job.First, "where": job.Where, "took": job.Took}
+	facts := map[string]any{"round": job.ID, "branch": job.Branch, "commit": job.Commit, "onto": job.Onto, "step": job.Step, "first_error": job.First, "where": job.Where, "took": job.Took}
 	if job.Began != nil {
 		facts["waited"] = int(job.Began.Sub(job.Asked).Seconds())
 	}
@@ -228,7 +228,11 @@ func sentence(job Round) string {
 // comment stands at the ticket. What a program wrote stands as code there, so that an @ in it
 // calls nobody and a # names no other ticket.
 func comment(job Round) string {
-	about := fmt.Sprintf("**%s: %s.** `%s` at %s, with the main branch: ", "Agenity: check", job.State, code(job.Branch), job.Commit)
+	with := ""
+	if job.Onto != "" {
+		with = ", joined with the main branch at " + job.Onto
+	}
+	about := fmt.Sprintf("**%s: %s.** `%s` at %s%s: ", "Agenity: check", job.State, code(job.Branch), job.Commit, with)
 	where := ""
 	if job.Where != "" {
 		where = "\n\n" + job.Where

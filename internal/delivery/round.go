@@ -91,7 +91,13 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return did{state: Ended, step: stepMerge, words: "The branch has another commit by now."}
 	}
 	job.Tickets = r.ticketsOf(ctx, w.mirror, job, main)
+	job.Onto = ""
 	fits, err := r.merge(ctx, w, job, main)
+	if job.Onto != "" {
+		_, _ = fmt.Fprintf(log, "Commit %s of %s, joined with %s at %s.\n", job.Commit, job.Branch, main, job.Onto)
+	} else {
+		_, _ = fmt.Fprintf(log, "Commit %s of %s.\n", job.Commit, job.Branch)
+	}
 	if err != nil {
 		return broke(stepMerge, "The files of the commit could not be laid out.", helpFolder, err)
 	} else if fits != "" {
@@ -565,8 +571,8 @@ func (r *Rounds) fetch(ctx context.Context, mirror string, job *Round, main stri
 	return err
 }
 
-// merge lays out the files of the commit, merged with the main branch. fits names what does not
-// fit, "" when all does.
+// merge lays out the files of the commit, merged with the main branch, and notes in job with which
+// commit of it. fits names what does not fit, "" when all does.
 func (r *Rounds) merge(ctx context.Context, w workplace, job *Round, main string) (fits string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTakes)
 	defer cancel()
@@ -580,6 +586,11 @@ func (r *Rounds) merge(ctx context.Context, w workplace, job *Round, main string
 	if _, err := r.git(ctx, w.tree, "checkout", "-q", "--detach", from); err != nil || main == job.Branch {
 		return "", err
 	}
+	onto, err := r.git(ctx, w.tree, "rev-parse", "HEAD") // before the merge, and not what the server has by then
+	if err != nil {
+		return "", err
+	}
+	job.Onto = strings.TrimSpace(onto)
 	_, merged := r.git(ctx, w.tree, "merge", "-q", "--no-edit", job.Commit)
 	if merged == nil {
 		return "", nil
