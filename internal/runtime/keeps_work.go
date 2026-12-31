@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,6 +132,14 @@ func (r *Runtime) namesKept(d *desired, run *farRun, k *luggage) error {
 		return notNowError{errors.New("somebody else has it")}
 	}
 	was, over := d.moves, d.moves.Kept
+	if over != nil && len(over.Made) > 0 && !run.Worked { // nobody has read yet that these did not come along
+		if k == nil {
+			k = &luggage{At: over.At}
+		}
+		k.Made = append(k.Made, over.Made...)
+		slices.Sort(k.Made)
+		k.Made = slices.Compact(k.Made)
+	}
 	if run.refused && k != nil { // its program does not take that conversation, so the next one begins a new one
 		k.Talk = ""
 	} else if run.others && over != nil && over.Talk != "" { // see goesBack

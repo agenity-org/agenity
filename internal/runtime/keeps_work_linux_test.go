@@ -146,10 +146,9 @@ func TestItsFilesStay(t *testing.T) {
 			for n := range 2 { // what came along once is not gone the next time
 				one.does(m)
 				m.again("ada", was)
-				if n == 0 { // it reads what it has to make again
-					if got := m.container("ada", `cat "$HOME/.claude/CLAUDE.md"`); !strings.Contains(got, "- `node_modules/`") {
-						t.Errorf("nothing says that node_modules is not there: %s", got)
-					}
+				// It has read nothing yet, so it reads both times what it has to make again.
+				if got := m.container("ada", `cat "$HOME/.claude/CLAUDE.md"`); !strings.Contains(got, "- `node_modules/`") {
+					t.Errorf("after time %d nothing says that node_modules is not there: %s", n+1, got)
 				}
 				if got := m.container("ada", halfSays); got != halfIs {
 					t.Fatalf("its files are\n%s\nand were\n%s", got, halfIs)
