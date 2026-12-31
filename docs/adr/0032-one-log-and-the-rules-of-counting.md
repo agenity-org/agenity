@@ -87,6 +87,8 @@ so at once.
   hour still begins where it began. Of GitLab, which has no history here, two changes within these seconds are then one.
 - **When two read at the same time**, both can find the same. The ID decides, and it is there once. What is only concluded, because the server shows something else than the log
   (4), is looked at again before it is added: when the log got something of that ticket meanwhile, it is left out, and the next reading concludes anew.
+- **A pipeline is proven by another ticket**, whose change went through it. Its merge can be of a moment ago, and the reading of one ticket does not see it. So when an agent proves a
+  pipeline and the log knows of no such merge, the project is read once, and that proof alone waits for it. Without it the proof would be refused for as long as nobody reads the project.
 - **Acts on one ticket go one after the other**, so two taps are one proof. Those on different tickets do not wait for each other, and none waits for the reading of the project.
 - **Those who want the project read while it is being read share the next time.** It begins after all of them have come, so it has what each of them wants to know. When it fails, each of
   them asks for itself.

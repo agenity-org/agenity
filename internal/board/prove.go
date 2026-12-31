@@ -82,6 +82,13 @@ func (s *Scribe) sees(ctx context.Context, repo string, number int) (at seen, er
 	return at, err
 }
 
+// waitsForAnother says whether another ticket would prove this one, and the log knows of none. sees asks the server
+// about this one alone, so only a reading of the project can tell.
+func (at seen) waitsForAnother() bool {
+	return at.is.Built && !ledger.Through(at.log, at.is.Number, builtAt(at.log, at.is.Number)) &&
+		slices.ContainsFunc(rulesOf(at.is, at.log), func(r ledger.Rule) bool { return r.Goes })
+}
+
 func conflict(words string, about ...any) error {
 	return Refusal{http.StatusConflict, fmt.Sprintf(words, about...)}
 }
@@ -99,6 +106,11 @@ func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, erro
 	}
 	defer ends()
 	at, err := s.sees(ctx, repo, l.Number)
+	if err == nil && l.Passed && !l.By.Person && at.waitsForAnother() { // its merge can be of a moment ago
+		if err = s.Read(ctx, repo); err == nil {
+			at.is, at.log, err = s.Standing(ctx, repo, at.issue)
+		}
+	}
 	if err != nil {
 		return Judged{}, err
 	}

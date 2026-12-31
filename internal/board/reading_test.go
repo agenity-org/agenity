@@ -243,6 +243,35 @@ func TestWhatHappenedAMomentAgoCountsForThatTicket(t *testing.T) {
 	})
 }
 
+// A pipeline is proven by the merge of another ticket. That counts too when it was a moment ago and nobody has read the
+// project since, and whoever proves any other ticket does not wait for that.
+func TestAPipelineIsProvenByAMergeOfAMomentAgo(t *testing.T) {
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		clock := time.Now().Add(-20 * time.Minute)
+		h.Clock = func() time.Time { return clock }
+		for _, kind := range []string{"type/pipeline", "type/story"} {
+			h.Add(boardtest.Issue{Title: "It goes through", Text: "**Proven when:** the next change needs no hand", Labels: []string{kind, "points/3", "status/completed"}})
+		}
+		h.Add(boardtest.Issue{Title: "The next change", Labels: []string{"type/story", "points/3", "status/in-progress"}})
+		clock = clock.Add(time.Minute)
+		pull := h.Offered(3, false)
+		s := scribe(t, h, nil)
+		s.read()
+		refused(t, s.provesIt(1), http.StatusConflict, "No other change was merged since then")
+		h.Clock = func() time.Time { return time.Now().Add(2 * time.Second) }
+		h.Merges(pull)
+		s.while("a story", func() {
+			if err := s.provesIt(2); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := s.provesIt(1); err != nil {
+			t.Errorf("another one was merged a moment ago: %v", err)
+		}
+		s.isWritten()
+	})
+}
+
 // isWritten fails when something that counts here does not stand in the log, or twice.
 func (s scribed) isWritten() {
 	s.t.Helper()
