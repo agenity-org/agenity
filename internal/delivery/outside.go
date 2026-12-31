@@ -45,7 +45,7 @@ func (r *Rounds) isIn(ctx context.Context, mirror, branch, main string) (bool, e
 		return false, err
 	}
 	base = strings.TrimSpace(base)
-	changed, err := r.differ(ctx, mirror, base, branch)
+	changed, err := r.unlike(ctx, mirror, base, branch)
 	if err != nil || len(changed) == 0 {
 		return err == nil, err
 	}
@@ -54,7 +54,7 @@ func (r *Rounds) isIn(ctx context.Context, mirror, branch, main string) (bool, e
 		return false, err
 	}
 	for _, moment := range strings.Fields(moments) {
-		other, err := r.differ(ctx, mirror, moment, branch)
+		other, err := r.unlike(ctx, mirror, moment, branch)
 		if err != nil {
 			return false, err
 		}
@@ -65,8 +65,8 @@ func (r *Rounds) isIn(ctx context.Context, mirror, branch, main string) (bool, e
 	return false, nil
 }
 
-// differ are the files that are not the same in two commits.
-func (r *Rounds) differ(ctx context.Context, mirror, a, b string) ([]string, error) {
+// unlike are the files that are not the same in two commits.
+func (r *Rounds) unlike(ctx context.Context, mirror, a, b string) ([]string, error) {
 	names, err := r.git(ctx, mirror, "diff", "--name-only", "--no-renames", "-z", a, b, "--")
 	if err != nil || names == "" {
 		return nil, err
