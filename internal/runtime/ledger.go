@@ -38,8 +38,8 @@ type books struct {
 	open    map[use]ledger.Tokens
 	written time.Time
 
-	reading sync.Mutex // held while conversations are read
-	talks   map[string]*talkRead
+	reading sync.Mutex           // held while conversations are read
+	talks   map[string]*talkRead // by the conversation, and not by its file: that one moves with its agent
 }
 
 // worksAt is the ticket at which an agent works. Again: it was handed in before.
@@ -471,9 +471,10 @@ func (r *Runtime) hearsUse(d *desired) {
 	if path == "" {
 		return
 	}
-	files := []string{path}
-	inside := filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents")
-	more, _ := r.ReadDir(inside)
+	in, talk := filepath.Split(path)
+	files := []string{talk}
+	inside := filepath.Join(strings.TrimSuffix(talk, ".jsonl"), "subagents")
+	more, _ := r.ReadDir(filepath.Join(in, inside))
 	for _, f := range more {
 		if strings.HasSuffix(f.Name(), ".jsonl") {
 			files = append(files, filepath.Join(inside, f.Name()))
@@ -482,7 +483,7 @@ func (r *Runtime) hearsUse(d *desired) {
 	b.reading.Lock()
 	defer b.reading.Unlock()
 	for _, file := range files {
-		for model, used := range r.readUse(file) {
+		for model, used := range r.readUse(in, file) {
 			r.mu.Lock()
 			r.usesLocked(d, model, used)
 			r.mu.Unlock()
@@ -490,10 +491,10 @@ func (r *Runtime) hearsUse(d *desired) {
 	}
 }
 
-// readUse returns what the new lines of a conversation say, by the model. A line that is not
+// readUse returns what the new lines of a conversation in a folder say, by the model. A line that is not
 // whole yet is read the next time. The caller holds books.reading.
-func (r *Runtime) readUse(path string) map[string]ledger.Tokens {
-	f, err := r.Open(path)
+func (r *Runtime) readUse(in, name string) map[string]ledger.Tokens {
+	f, err := r.Open(filepath.Join(in, name))
 	if err != nil {
 		return nil
 	}
@@ -502,10 +503,10 @@ func (r *Runtime) readUse(path string) map[string]ledger.Tokens {
 	if err != nil {
 		return nil
 	}
-	talk := r.books.talks[path]
+	talk := r.books.talks[name]
 	if talk == nil {
 		talk = &talkRead{at: max(0, is.Size()-mostOfUse)}
-		r.books.talks[path] = talk
+		r.books.talks[name] = talk
 	}
 	if is.Size() < talk.at {
 		talk.at = 0
