@@ -38,3 +38,14 @@ func TestALateAnswerBelongsToTheTurnThatIsOver(t *testing.T) {
 		}
 	}
 }
+
+// Agenity or the carrier was away when the turn ended, and asks again what became of a message that was put into it.
+func TestItAsksAgainWhatBecameOfAMessage(t *testing.T) {
+	talk := &talk{tolds: map[string]*sent{}}
+	talk.st.Stage, talk.st.Session, talk.st.Run = stageOpen, "ses", "run"
+	talk.st.Queue = []waiting{{Message: Message{ID: "m3", Text: "three"}, Joins: true, Into: "m1"}}
+	talk.tellsAgain()
+	if w := talk.st.Queue[0]; !w.Joins || w.Into != "m1" || talk.tolds["steer:m3"] == nil {
+		t.Errorf("it waits as %+v, and the program is asked for %v", w, talk.tolds)
+	}
+}

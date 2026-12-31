@@ -81,7 +81,7 @@ func (r *rig) heard(kept []drivetest.Kept, all []Event) {
 		times := is[e.About]
 		if len(times) == 0 {
 			if notTaken[e.About] == "" { // else the log says so
-				r.Errorf("the program never got %s", e.About)
+				r.Errorf("the program never got %s\n%s", e.About, around(all, kept, e.About, e.About))
 			}
 			continue
 		}

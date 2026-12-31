@@ -848,6 +848,7 @@ func (t *talk) givesNext() {
 	}
 	if t.st.Turn != nil {
 		if t.st.Can.Steer && !t.st.Queue[0].Joins && (t.st.Turn.Own || t.st.Turn.Took) {
+			t.st.Queue[0].Into = t.st.Turn.ID
 			t.joins(0)
 		}
 		return
@@ -873,10 +874,10 @@ func (t *talk) prompts() {
 	t.tell(id, call(id, "session/prompt", map[string]any{"sessionId": t.st.Session, "prompt": textBlock(t.st.Turn.Text)}))
 }
 
-// joins puts a message into the turn that runs.
+// joins puts a message into the turn that runs, or asks again what became of it: then that turn can be over.
 func (t *talk) joins(i int) {
 	m := &t.st.Queue[i]
-	m.Joins, m.Into, t.changed = true, t.st.Turn.ID, true
+	m.Joins, t.changed = true, true
 	id := "steer:" + m.offer()
 	delete(t.tolds, id)
 	t.tell(id, call(id, steering, map[string]any{"sessionId": t.st.Session, "prompt": textBlock(m.Text)}))
