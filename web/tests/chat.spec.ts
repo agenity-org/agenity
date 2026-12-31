@@ -114,6 +114,36 @@ test('a message goes to this one agent, and what was begun is not lost', async (
   await expect(box(page)).toHaveValue('half a thought');
 });
 
+for (const [width, height] of [[390, 844], [1360, 860]]) test(`what one would say often is one tap away, ${width} wide`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'shop-lead'));
+  api.messages = [from('shop-lead', 'The page is ready.')];
+  await page.goto(`${api.url}/app/#/talk/shop-lead`);
+  const offers = page.getByRole('group', { name: 'What you could say' }), all = () => offers.getByRole('button').allTextContents();
+  await expect(offers).toBeVisible();
+  expect(await all()).toEqual(['How is it going?', 'What comes next?', 'What is new since yesterday?']);
+  for (const b of await offers.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'they move by themselves, and the page does not').toBe(true);
+  await box(page).fill('half a thought');
+  await offers.getByRole('button', { name: 'What comes next?' }).click();
+  await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'What comes next?', delivered: ['shop-lead'] });
+  await expect(box(page), 'what stands in the box stays').toHaveValue('half a thought');
+  await expect(messages(page).last(), 'the row does not lie over it').toBeInViewport({ ratio: 1 });
+  expect(await all(), 'what was said is not offered again').toEqual(['How is it going?', 'What is new since yesterday?']);
+  await box(page).fill('Can we print receipts?');
+  await box(page).press('Enter');
+  await expect.poll(() => api.messages.at(-1)!.body).toBe('Can we print receipts?');
+  api.messages.push(from('shop-lead', 'Not yet. It would be a day of work.'));
+  api.news();
+  await expect(offers.getByRole('button').first(), 'an answer to a question of theirs can go on the board').toHaveText('Make it a ticket');
+  expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
+  // Where a question waits, its answers are what one could say.
+  api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });
+  api.news();
+  await expect(page.getByTestId('conversation')).toContainText('Which bank account gets the payments?');
+  await expect(offers).toHaveCount(0);
+});
+
 test('a message that the news brings before its own answer is there once', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ws-chat', 'tester'));
   await open(page);

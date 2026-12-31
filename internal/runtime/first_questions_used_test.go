@@ -125,6 +125,35 @@ func TestMessagesKeepTheirOrder(t *testing.T) {
 	}
 }
 
+// Also of another program, which shows no prompt of claude-code: whoever goes on with the work of somebody gets
+// that text first, and what the person writes in the same moment after it.
+func TestASecondMessageDuringTheStartOfAnotherProgram(t *testing.T) {
+	dir := t.TempDir()
+	s, err := session.New("two", session.Spec{Cwd: dir, Command: []string{"/bin/sh", "-c", "stty raw -echo; sleep 1; echo 'Build · flash'; cat > keys"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	answering.Store(s, &underWay{words: "Build · flash"})
+	r := new(Runtime)
+	for _, text := range []string{"first\r", "second\r"} {
+		if waits, err := r.afterStart(s, text, func() error { _, err := s.Inject([]byte(text)); return err }, nil); err != nil || !waits {
+			t.Fatalf("%q waits: %v, %v", text, waits, err)
+		}
+	}
+	keys := ""
+	for end := time.Now().Add(15 * time.Second); keys != "first\rsecond\r" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "keys"))
+		keys = string(b)
+	}
+	if keys != "first\rsecond\r" {
+		t.Errorf("the agent got %q", keys)
+	}
+	if _, kept := answering.Load(s); kept {
+		t.Error("it is still noted as one that starts, and nobody can write to it")
+	}
+}
+
 // claude-code takes an Enter and a text that comes with it for one pasted text, and sends
 // neither. So a message comes a moment after the Enter of a person, or of the message
 // before it.

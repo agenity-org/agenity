@@ -8,9 +8,6 @@ export function agentHalt(s) {
   return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : s.halt.kind === 'model' ? 'Its model is not there' : s.halt.kind === 'plan' ? 'Its subscription is refused' : 'Sign-in ended';
 }
 
-/** Only this person can end that: they sign in again, pay, or connect another one. */
-export const needsYou = (s) => !!agentHalt(s) && ['sign_in', 'plan'].includes(s.halt.kind) || s?.far?.state === 'sign_in' && !s.exited;
-
 // What that means for the person who looks at the agent.
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';

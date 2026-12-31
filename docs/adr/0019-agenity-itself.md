@@ -26,6 +26,11 @@ the last one, cut, and how many tickets are open, in work and done, with the one
 reports. What does not fit and which tickets were not read is said in the line, and the tool stays for that. That such a line is there stands in the brackets before the message, which only the daemon writes, so nobody
 can bring in one of their own. Goals, reports and the titles of tickets in it are the text of agents, as in the answer of the tool. The chat does not show it, and it is not stored.
 
+The place that the person has in front of them goes along in the same way, as a line PLACE before that of the projects (`internal/runtimehttp/place.go`): the place on the page, its project with the lead, the open ticket, the agent whose page
+it is, and the moment when it is an earlier one. "Stop that, please" beside the Board has no meaning without it, and the wrong lead would get it. The page sends only the name of the place and of the project, the number of the ticket and the name of
+the agent (`inFront` in `web/src/lib/here.svelte.js`); what they are called is looked up here, and what nobody knows is left out. In a conversation that fills the page, as on a phone, it is the place from which the person came. What they said at two
+places is heard in two turns. No lead gets the line, for Agenity writes to it what is meant, with the number and the title. The place is stored with the delivery, not with the message: a question that a restart cut off is heard again with it.
+
 **3. It knows its limits.** From its own mouth come only a greeting and what stands on the board or was reported by a lead. What is possible, what it costs, how long it takes and which
 way is better goes to the lead, and so does every wish. Its instructions say that (`internal/runtimehttp/itself.go`), and a test with trick questions measures each model that is meant for it.
 
