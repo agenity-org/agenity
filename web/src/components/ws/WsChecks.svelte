@@ -24,6 +24,7 @@
   const box = $derived(is?.where?.place === 'box');
   const mine = $derived(is?.settings || {});
   const hosts = $derived(mine.hosts || []);
+  const hostsOf = $derived(mine.hosts_of || {}); // by the address of the repository
   const count = (state) => (is?.rounds || []).filter((r) => r.state === state).length;
 
   async function save(of, change) {
@@ -71,19 +72,24 @@
     {#if count('runs') + count('waits')}<p class="says">{t.now(count('runs'), count('waits'))}</p>{/if}
     {#if is.open?.length}<p class="says">{box ? t.notLimited(is.open) : t.open(is.open)}</p>{/if}
   </section>
-  {#if box}
-    {#if is.where.memory_mib}
+  {#if is.where.minutes}
+    {#if !box}
+      <section class="fields">{@render field('minutes', t.minutes, 1, t.minutesSay)}</section>
+    {:else if is.where.memory_mib}
       <section aria-labelledby="checks-size">
         <h3 id="checks-size">{t.size}</h3>
-        <p>{t.sizes(is.where.cores, is.where.minutes)}</p>
+        <p>{t.sizes(is.where.cores)}</p>
         <div class="fields">
+          {@render field('minutes', t.minutes, 1, t.minutesSay)}
           {@render field('memory_mib', t.memory, GB, is.where.most_mib ? t.memoryOf(Math.round(is.where.most_mib / GB)) : '')}
           {@render field('disk_mib', t.disk, GB, t.diskSays)}
           {@render field('at_once', t.atOnce, 1, t.atOnceSays)}
         </div>
-        {#if mine.memory_mib || mine.disk_mib || mine.at_once}<Button onclick={() => save('memory_mib', { memory_mib: 0, disk_mib: 0, at_once: 0 })}>{t.choose}</Button>{/if}
+        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes}<Button onclick={() => save('memory_mib', { memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0 })}>{t.choose}</Button>{/if}
       </section>
     {/if}
+  {/if}
+  {#if box}
     <section aria-labelledby="checks-hosts">
       <h3 id="checks-hosts">{t.hosts}</h3>
       <p>{t.hostsSay}</p>
@@ -94,6 +100,12 @@
           {#each hosts as h (h)}<li><span>{h}</span><Button sign="close" label={t.remove(h)} onclick={() => save('hosts', { hosts: hosts.filter((x) => x !== h) })} /></li>{/each}
         </ul>
       {/if}
+      {#each Object.entries(hostsOf) as [repo, its] (repo)}
+        <h4>{t.only(repo.split('/').slice(-2).join('/'))}</h4>
+        <ul class="yours" data-testid="checks-hosts-of">
+          {#each its as h (h)}<li><span>{h}</span><Button sign="close" label={t.removeOf(h, repo.split('/').slice(-2).join('/'))} onclick={() => save('hosts', { hosts_of: { ...hostsOf, [repo]: its.filter((x) => x !== h) } })} /></li>{/each}
+        </ul>
+      {/each}
       <form onsubmit={add}>
         <label for="checks-host">{t.add}</label>
         <div><input id="checks-host" bind:value={host} placeholder="registry.example.org" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="checks-hosts-says" /><Button type="submit">{t.addIt}</Button></div>

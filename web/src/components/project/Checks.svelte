@@ -28,11 +28,12 @@
 
   let at = $state(''); // the round that is asked for again now
   let trouble = $state({});
-  /** Checks the same commit again, and lets the boxes reach some hosts before that. */
+  /** Checks the same commit again, and lets the boxes of its project reach some hosts before that. */
   async function again(r, hosts = []) {
     at = r.id; trouble = {};
     try {
-      if (hosts.length) await ask('/rounds/settings', 'PUT', { ...checks.settings, hosts: [...(checks.settings?.hosts || []), ...hosts] });
+      const of = checks.settings?.hosts_of || {};
+      if (hosts.length) await ask('/rounds/settings', 'PUT', { ...checks.settings, hosts_of: { ...of, [r.repo]: [...(of[r.repo] || []), ...hosts] } });
       await ask(`/rounds/${r.id}/again`, 'POST');
       await onchange();
     } catch (e) { trouble = { [r.id]: e?.message || String(e) }; }
@@ -50,13 +51,14 @@
       <li>
         <b class={r.state}>{t.state[r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>
         {#if r.state === 'waits'}
-          <div class="hint">{[r.waiting?.why, r.waiting && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
+          <div class="hint">{[r.waiting?.why, r.waiting?.help, r.waiting && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
         {:else if r.state === 'runs'}
           <div class="hint">{r.step}</div>
         {:else if r.state === 'green'}
           <div class="hint">{r.words || t.passed(r.no_walk)}</div>
         {:else}
           {#if r.state === 'red' && !(r.limit || r.refused?.length)}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div>{r.words}</div>{/if}
+          {#if r.help || r.next}<div class="hint">{[r.help, r.next && t.next((new Date(r.next).getTime() - Date.now()) / 1000)].filter(Boolean).join(' ')}</div>{/if}
           <div class="acts">
             {#if r.refused?.length}<Button busy={at === r.id} onclick={() => again(r, r.refused)}>{t.allow(r.refused)}</Button>
             {:else if r.state === 'broke'}<Button busy={at === r.id} onclick={() => again(r)}>{t.again}</Button>{/if}
@@ -65,6 +67,7 @@
         {/if}
         {#if !['waits', 'runs'].includes(r.state)}
           {#if r.where && r.where !== checks.where?.ran}<div class="hint">{r.where}</div>{/if}
+          {#if r.onto}<div class="hint">{t.onto(r.onto.slice(0, 8))}</div>{/if}
           <details ontoggle={(e) => e.currentTarget.open && !logs[r.id] && log(r.id)}><summary>{t.log}</summary><pre>{logs[r.id] ?? t.loading}</pre></details>
         {/if}
       </li>
