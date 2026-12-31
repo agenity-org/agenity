@@ -125,6 +125,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **A lead finds the branch that its helper has pushed.** The first copy of a repository knew the main branch alone, so a lead that wanted to put the work together was told that there is no such branch. A new copy knows all of them, and one that you have learns it at the next start of an agent. It still begins with the newest state alone, so it is not slower.
 - **Agenity does not pass on a guess for a time.** While an agent works, a first answer says only what has been measured. "In ten minutes" got through all the same when a ticket had been done at ten o'clock, or had the number 10.
 - **Agents do not answer each other for ever.** An answer wakes the one who gets it, who answers it, and some models never end that: a lead and Agenity itself used up the money of a day in twelve minutes. Now an answer of Agenity says that nobody waits for another one, and after four messages of an agent to it within a few minutes, or thirty between two agents, the next one is not sent. The agent hears why and goes on with its work.
 - **A lead whose helper cannot have a name hears another one.** The names of agents hold for all projects. When one was taken elsewhere, the lead read only that the agent "works on another project", and began to ask around. Now it hears that the name is taken, with one that is free.
