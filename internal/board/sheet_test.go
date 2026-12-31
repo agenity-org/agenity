@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -131,6 +132,31 @@ func TestTheSheetOfATicket(t *testing.T) {
 }
 
 // What the person answers is a proof only when it says so. "It works, but" is not.
+// Who gave a ticket a type a moment ago has not given it the other one that stands there now.
+func TestWhoGaveATypeGaveNoOther(t *testing.T) {
+	now := time.Now()
+	did := []ledger.Event{{Ticket: 1, At: now, Kind: ledger.TicketTyped, By: ledger.By{Agent: "lead"}, Data: ledger.Data{Type: "bug"}}}
+	for kind, want := range map[string]string{"bug": "lead", "spike": ""} {
+		e := ledger.Event{Ticket: 1, At: now, Kind: ledger.TicketTyped, Data: ledger.Data{Type: kind}}
+		if attribute(&e, did, nil); e.By.Agent != want {
+			t.Errorf("%q made it a %s, and not %q", e.By.Agent, kind, want)
+		}
+	}
+}
+
+func TestWhatIsTheNameOfACheck(t *testing.T) {
+	for said, want := range map[string][]string{
+		"TestTheDoor": {"TestTheDoor"}, "`TestTheDoor/opens_at_once`": {"TestTheDoor", "opens_at_once", "TestTheDoor/opens_at_once"}, "web/tests/door.spec.ts": {"door.spec.ts", "web/tests/door.spec.ts"},
+		"door.spec.ts › it opens at once": {"door.spec.ts", "door.spec.ts › it opens at once"}, "the door opens at once": {"the door opens at once"},
+		"e2e-door": {"e2e-door"}, "الباب يفتح مرة واحدة": {"الباب يفتح مرة واحدة"},
+		"yes": nil, "tests": nil, "all the tests": nil, "CI": nil, "smoke": nil, "": nil, "...": nil, "all tests passed": nil,
+	} {
+		if got := checkNames(said); !slices.Equal(got, want) {
+			t.Errorf("%q is %q and not %q", said, got, want)
+		}
+	}
+}
+
 func TestOnlySoManyWordsAreAProof(t *testing.T) {
 	for answer, want := range map[string]string{
 		"It works": "true true ", " it works. ": "true true ", "It works!": "true true ",

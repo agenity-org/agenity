@@ -8,12 +8,34 @@ import (
 
 // What proves a ticket, and who may not (docs/adr/0035).
 
-// Rule is how a type of ticket is proven.
+// Rule is how a type of ticket is proven. What a program can look up it looks up (board.Scribe.Prove).
 type Rule struct {
-	Says  string        // what has to be true
-	Shows bool          // something that others can look at: a picture, an address or what was printed
-	Holds bool          // the name of the check that holds it from now on
-	After time.Duration // so long it has to be in before
+	Says    string        // what has to be true
+	Shows   bool          // something that others can look at: a picture, an address or what was printed
+	Written bool          // and a picture is not enough: it is something to read
+	Was     string        // what has to be shown of before, beside what was printed now. "" when nothing has
+	Moves   bool          // both have numbers, and not the same
+	Lists   bool          // the tickets that it names exist
+	Holds   bool          // the name of the check that holds it from now on
+	Goes    bool          // another change went through it since it is in
+	After   time.Duration // so long it has to be in before
+}
+
+// Needs is what an agent has to give that proves it, "" when its words are enough.
+func (r Rule) Needs() string {
+	needs := ""
+	switch {
+	case r.Was != "":
+		needs = "before (" + r.Was + ") and output (what comes now)"
+	case r.Written:
+		needs = "link (where it stands) or output (its words)"
+	case r.Shows:
+		needs = "something that others can look at: picture (a file in your folder), link, or output (what the program printed)"
+	}
+	if r.Holds {
+		needs += "; and check (the name of the test that holds it from now on, as it stands in the code, or of a watch elsewhere, with its link)"
+	}
+	return needs
 }
 
 // RuleOf is that of a type. A ticket without a type is a story.
@@ -26,21 +48,21 @@ func RuleOf(kind string) Rule {
 	case "chore":
 		return Rule{Says: "Everything still works one day after it is in.", After: 24 * time.Hour}
 	case "spike":
-		return Rule{Says: "The question is answered in writing, and somebody else has accepted the answer."}
+		return Rule{Says: "The question is answered in writing, and somebody else has accepted the answer.", Shows: true, Written: true}
 	case "test":
-		return Rule{Says: "It fails with a planted fault, and passes without it."}
+		return Rule{Says: "It fails with a planted fault, and passes without it.", Was: "what it printed with a fault planted in what it tests"}
 	case "document":
-		return Rule{Says: "Somebody who did not write it has done the thing with it."}
+		return Rule{Says: "Somebody who did not write it has done the thing with it.", Shows: true}
 	case "review":
-		return Rule{Says: "Each finding is a ticket, a repair or a stated reason."}
+		return Rule{Says: "Each finding is a ticket, a repair or a stated reason.", Shows: true, Written: true, Lists: true}
 	case "pipeline":
-		return Rule{Says: "The next real change has gone through it without a hand."}
+		return Rule{Says: "The next real change has gone through it without a hand.", Goes: true}
 	case "deployment":
 		return Rule{Says: "Somebody has used what was installed, where it is installed.", Shows: true}
 	case "incident":
-		return Rule{Says: "It works again, and a check watches it.", Holds: true}
+		return Rule{Says: "It works again, and a check watches it.", Shows: true, Holds: true}
 	case "debt":
-		return Rule{Says: "The number that was named at the start has moved, and all checks are green."}
+		return Rule{Says: "The number that was named at the start has moved, and all checks are green.", Was: "the number that was named at the start, as it was counted then", Moves: true}
 	}
 	return Rule{Says: "Somebody has used it as the one it is made for, and it worked.", Shows: true}
 }
@@ -81,6 +103,29 @@ func Builders(events []Event, ticket int) (who []By) {
 		}
 	}
 	return who
+}
+
+// Began is the type of a ticket whose rule counts beside that of now: the one that it had when the work began, or that
+// somebody gave it since then who does not build it. Nobody gets an easier rule by another label.
+func Began(events []Event, ticket int) (kind string) {
+	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Ticket != ticket })
+	slices.SortFunc(all, before)
+	who, t := Builders(events, ticket), Ticket{}
+	for _, e := range all {
+		begun := t.Started
+		t.apply(e)
+		if !begun || e.Kind == TicketTyped && e.Data.Type != "" && (e.By.Person || e.By.Agent != "" && !Built(who, e.By)) {
+			kind = t.Type
+		}
+	}
+	return kind
+}
+
+// Through says whether another change went the whole way since then: it was merged, or its push had a green round.
+func Through(events []Event, ticket int, since time.Time) bool {
+	return slices.ContainsFunc(events, func(e Event) bool {
+		return e.Ticket != ticket && (e.Kind == RoundGreen || e.Kind == WorkBuilt) && e.At.After(since)
+	})
 }
 
 // toPlace is how long a ticket can be in work until it is with the one who builds it.

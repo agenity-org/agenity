@@ -337,7 +337,7 @@ func (b *Board) asWritten(ctx context.Context, issues []Issue) []Issue {
 // agent that has the ticket.
 func attribute(e *ledger.Event, did []ledger.Event, holders map[int]ledger.By) {
 	for _, d := range did {
-		if d.Ticket == e.Ticket && d.Kind == e.Kind && d.Data.Points == e.Data.Points && d.At.Sub(e.At).Abs() <= sameTime {
+		if d.Ticket == e.Ticket && d.Kind == e.Kind && d.Data.Points == e.Data.Points && (e.Data.Type == "" || d.Data.Type == e.Data.Type) && d.At.Sub(e.At).Abs() <= sameTime {
 			e.By, e.Data.Why = d.By, cmp.Or(d.Data.Why, e.Data.Why)
 			return
 		}

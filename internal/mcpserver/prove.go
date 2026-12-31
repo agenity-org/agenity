@@ -19,11 +19,11 @@ import (
 
 func proveTool() map[string]any {
 	text := map[string]any{"type": "string"}
-	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test or the watch that holds it from now on). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look; it stands in the ticket too, where others read it). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
+	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test that holds it from now on, as it stands in the code, or of a watch elsewhere, with its link), for a test or a debt also before (what it printed with a fault planted, or the number at the start). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look; it stands in the ticket too, where others read it). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
 		"type": "object", "required": []string{"number"},
 		"properties": map[string]any{
 			"number": map[string]any{"type": "integer"}, "passed": map[string]any{"type": "boolean"},
-			"seen": text, "picture": text, "link": text, "output": text, "check": text, "by": text, "why": text,
+			"seen": text, "picture": text, "link": text, "before": text, "output": text, "check": text, "by": text, "why": text,
 		},
 	}}
 }
@@ -54,9 +54,9 @@ func (s *Server) by(w who) ledger.By {
 
 func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 	var a struct {
-		Number                                      int
-		Passed                                      *bool
-		Seen, Picture, Link, Output, Check, By, Why string
+		Number                                              int
+		Passed                                              *bool
+		Seen, Picture, Link, Before, Output, Check, By, Why string
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -85,7 +85,7 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		return s.asksForProof(ctx, w, me, repo, a.Number, a.By, a.Why, holder, sign)
 	}
 
-	l := board.Looked{Number: a.Number, By: s.by(w), Holder: holder, Passed: *a.Passed, Seen: a.Seen, Link: a.Link, Output: a.Output, Check: a.Check, Sign: sign}
+	l := board.Looked{Number: a.Number, By: s.by(w), Holder: holder, Passed: *a.Passed, Seen: a.Seen, Link: a.Link, Before: a.Before, Output: a.Output, Check: a.Check, Sign: sign}
 	if a.Picture != "" {
 		var err error
 		if l.Picture, err = s.rt.PictureOf(w.Caller, a.Picture); err != nil {
@@ -97,6 +97,9 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		return nil, s.whoCan(err, me, repo)
 	}
 	answer := map[string]any{"number": a.Number, "url": did.Issue.URL}
+	if did.Unseen != "" {
+		answer["note"] = did.Unseen
+	}
 	if *a.Passed {
 		answer["did"] = "it is proven and closed"
 		if holder.Agent != "" {
@@ -166,10 +169,10 @@ func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, r
 		return map[string]any{"number": number, "url": issue.URL, "did": "it waits for the person under what waits for them, with what you wrote. Their answer is the proof, and you get it as a message. Go on with what needs no answer"}, nil
 	}
 	rule := ledger.RuleOf(issue.Type)
-	text := fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false), seen (what you did and what you saw) and picture, link or output. When it does not work, say so: that is worth as much.",
+	text := fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false) and seen (what you did and what you saw). When it does not work, say so: that is worth as much.",
 		number, issue.Title, issue.Proven, rule.Says, number)
-	if rule.Holds {
-		text += " Name in check the test or the watch that holds it from now on."
+	if needs := rule.Needs(); needs != "" {
+		text += " When it works, it needs " + needs + "."
 	}
 	if why != "" {
 		text += "\n" + why
