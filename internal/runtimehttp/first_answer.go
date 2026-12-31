@@ -168,36 +168,56 @@ func aboutLong(d time.Duration) string {
 }
 
 var (
-	numbers = regexp.MustCompile(`\p{Nd}+`)
-	inWord  = regexp.MustCompile(`\p{L}+`)
+	// numbersAndWords are a time of the day, a number in the digits of any writing, and a word.
+	numbersAndWords = regexp.MustCompile(`\p{Nd}{1,2}:\p{Nd}{2}|\p{Nd}+|\p{L}+`)
+	// timeWords are the words that make a time of a number, in the languages that people write here.
+	timeWords = regexp.MustCompile(`^(min|mins|minut\p{L}*|h|hrs?|hours?|seconds?|days?|weeks?|months?` +
+		`|stunden?|sekunden?|tage?n?|wochen?|monate?n?|heures?|secondes?|jours?|semaines?|mois|horas?|segundos?|días?|semanas?|mes|meses` +
+		`|dakika\p{L}*|saat\p{L}*|saniye\p{L}*|gün|günde|güne|günden|hafta\p{L}*` +
+		`|دقيقة|دقائق|ساعة|ساعات|ثانية|ثوان|ثواني|يوم|يوما|أيام|أسبوع|أسابيع)$`)
 	// inLetters are the numbers that models write as words where they estimate.
 	inLetters = map[string]string{"two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10", "fifteen": "15",
 		"twenty": "20", "thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "half": "½", "quarter": "¼", "couple": "couple", "few": "few", "soon": "soon", "shortly": "shortly", "tomorrow": "tomorrow"}
 )
 
 // onlyKnown refuses an answer with a number or a time in it that nobody has measured. A model likes to
-// say "in ten minutes", and a person believes it.
+// say "in ten minutes", and a person believes it. That something is done since 10:29, or has the number 10,
+// says nothing about ten minutes: so what lasts is known only where that has been measured.
 func onlyKnown(answer, facts string) bool {
 	answer = strings.TrimSpace(answer)
 	if strings.Trim(answer, "-–. ") == "" || len([]rune(answer)) > 700 {
 		return false
 	}
 	known := map[string]bool{}
-	in := func(text string) (all []string) {
-		for _, n := range numbers.FindAllString(text, -1) {
-			all = append(all, plainNumber(n))
-		}
-		for _, w := range inWord.FindAllString(strings.ToLower(text), -1) {
-			if n := inLetters[w]; n != "" {
-				all = append(all, n)
-			}
-		}
-		return all
-	}
-	for _, n := range in(facts) {
+	for _, n := range numbersIn(facts) {
 		known[n] = true
 	}
-	return !slices.ContainsFunc(in(answer), func(n string) bool { return !known[n] })
+	return !slices.ContainsFunc(numbersIn(answer), func(n string) bool { return !known[n] })
+}
+
+// numbersIn are the numbers of a text and its times of the day. One that says how long something lasts is
+// there once more as that.
+func numbersIn(text string) (all []string) {
+	before, one := "", false // the number before a word, or its "a"
+	for _, w := range numbersAndWords.FindAllString(strings.ToLower(text), -1) {
+		hour, minute, ofTheDay := strings.Cut(w, ":")
+		number := inLetters[w]
+		if unicode.Is(unicode.Nd, []rune(w)[0]) {
+			number = plainNumber(hour)
+		}
+		switch {
+		case ofTheDay:
+			all, number = append(all, number+":"+plainNumber(minute)), ""
+		case number != "":
+			all = append(all, number)
+		case before != "" && timeWords.MatchString(w):
+			all = append(all, before+" long")
+		case one && (w == "minute" || w == "hour" || w == "day" || w == "week"): // "a second" is said of a second step too
+			all = append(all, "1 long")
+		}
+		before, one = number, w == "a" || w == "an"
+	}
+	return all
 }
 
 // plainNumber is a number in the digits of any writing, without its first zeros.
