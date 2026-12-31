@@ -437,7 +437,8 @@ func (r *Runtime) leaveOut(agent string, files ...string) {
 }
 
 // linkSettings puts the link .mcp.json into the folder that an agent works in,
-// in the place of an older one. A file that the person wrote stays.
+// in the place of an older one, so that there is a whole one at every moment: another agent
+// may start in the same folder. A file that the person wrote stays.
 func (r *Runtime) linkSettings(agent, dir, to string) {
 	in, name, err := r.within(dir)
 	if errors.Is(err, errLeadsOut) {
@@ -448,11 +449,12 @@ func (r *Runtime) linkSettings(agent, dir, to string) {
 	}
 	defer in.Close()
 	name = filepath.Join(name, ".mcp.json")
-	if is, err := in.Lstat(name); err == nil {
-		if is.Mode()&os.ModeSymlink == 0 {
-			return
-		}
-		_ = in.Remove(name)
+	if is, err := in.Lstat(name); err == nil && is.Mode()&os.ModeSymlink == 0 {
+		return
 	}
-	_ = in.Symlink(to, name)
+	part := name + "." + agent + ".part"
+	_ = in.Remove(part)
+	if in.Symlink(to, part) != nil || in.Rename(part, name) != nil {
+		_ = in.Remove(part)
+	}
 }

@@ -34,8 +34,12 @@ type Host struct {
 	// reaches Agenity: the token of one that is invited, later its key, and neither when it is
 	// dropped. It must not call the Host.
 	OnGuest func(id, token, key string)
+	// Later says of a container that is not let in now whether it will be: Agenity was started again
+	// and has not come to its agent yet. That one is sent away without a word and comes again. A
+	// word would count, and after some of them a container ends itself with all that it has (Guest).
+	Later func(id string) bool
 	// Most is how many ways to Agenity one of them may have open at once, 0 for any number.
-	// Set it, as the three above, before the first line.
+	// Set it, as the four above, before the first line.
 	Most int
 
 	mu      sync.Mutex
@@ -215,7 +219,15 @@ var (
 	errUsed     = errors.New("the token was used before, by another computer")
 	errLate     = errors.New("the token is not valid any more")
 	errToken    = errors.New("the token is wrong")
+	errLater    = errors.New("Agenity has not come to this computer yet")
 )
+
+func (h *Host) later(id string) bool {
+	h.mu.Lock()
+	known := h.guests[id] != nil
+	h.mu.Unlock()
+	return !known && h.Later != nil && h.Later(id) // not while mu is held
+}
 
 // letIn decides about a key. One that came in before is enough. A new one needs the token,
 // and SSH has made sure by then that whoever sends the token holds the key.
@@ -282,7 +294,13 @@ func (h *Host) Serve(nc net.Conn) error {
 		return errors.New("too many computers that nobody knows want to connect")
 	}
 	late := time.AfterFunc(handshake, func() { _ = nc.Close() })
-	conf := &ssh.ServerConfig{MaxAuthTries: 3, ServerVersion: "SSH-2.0-Agenity", PublicKeyCallback: h.letIn}
+	conf := &ssh.ServerConfig{MaxAuthTries: 3, ServerVersion: "SSH-2.0-Agenity", PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if h.later(c.User()) {
+			_ = nc.Close()
+			return nil, errLater
+		}
+		return h.letIn(c, key)
+	}}
 	conf.AddHostKey(h.signer)
 	conn, chans, reqs, err := ssh.NewServerConn(nc, conf)
 	late.Stop()
