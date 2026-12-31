@@ -36,12 +36,14 @@ type world struct {
 	up    [][]byte // from the carrier, and not yet here
 	shown [][]byte // all that the terminal has shown
 
-	lines []string // of the store of the carrier: the kind and the text
+	store string   // the name of the store of the carrier, a new one in a new home
+	lines []string // of that store: the kind and the text
 	sent  int      // the number of the newest one that was sent
 	asked bool     // it knows from where on
 	tells []given1
 	gave  map[string]bool
 	runs  int // so often a program was started
+	homes int // so often it had a new home
 
 	prog *prog             // nil when none runs
 	file map[string][]kept // what the programs have kept, by the conversation
@@ -51,7 +53,9 @@ type world struct {
 
 	newest *full // of them, until something comes behind it
 
-	deaf bool // its program takes nothing into a turn that runs
+	deaf bool  // its program takes nothing into a turn that runs
+	shut int   // so often from now on its program begins no new conversation
+	why  error // it does not do
 }
 
 // full is an answer behind which its model has called no tool. The program goes on after it only for another message.
@@ -166,7 +170,7 @@ func (m *memory) Read(_ context.Context, _ string, after int64, limit int) ([]pe
 
 func newWorld(seed uint64) *world {
 	w := &world{by: rand.New(rand.NewPCG(seed, 2)), log: &memory{is: map[string]bool{}}, now: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC),
-		file: map[string][]kept{}, gave: map[string]bool{}}
+		store: "store0", file: map[string][]kept{}, gave: map[string]bool{}}
 	w.far, w.deaf = w.by.IntN(2) == 0, w.by.IntN(5) == 0
 	w.comes()
 	return w
@@ -179,7 +183,7 @@ func (w *world) notes(says string, args ...any) {
 func (w *world) comes() {
 	w.notes("Agenity comes")
 	w.now = w.now.Add(time.Millisecond) // its questions have the time in their names
-	t := &talk{a: NewACP(w.log), id: "one", spec: Spec{Agent: "nova", Program: "made", Dir: "/work", Unfit: func(error) { w.unfit = true }}, done: make(chan struct{}), news: make(chan struct{}),
+	t := &talk{a: NewACP(w.log), id: "one", spec: Spec{Agent: "nova", Program: "made", Dir: "/work", Unfit: func(why error) { w.unfit, w.why = true, why }}, done: make(chan struct{}), news: make(chan struct{}),
 		clock: func() time.Time { return w.now }, last: int64(len(w.log.all))}
 	if len(w.log.state) > 0 {
 		if err := json.Unmarshal(w.log.state, &t.st); err != nil {
@@ -267,7 +271,7 @@ func (w *world) hello(to string) {
 	if w.prog != nil {
 		run = w.prog.run
 	}
-	w.shows(frame("hello", "store", len(w.lines), frameVersion, run, to))
+	w.shows(frame("hello", w.store, len(w.lines), frameVersion, run, to))
 }
 
 func (w *world) carries() {
@@ -280,7 +284,7 @@ func (w *world) carries() {
 			w.hello(string(first))
 		case "from":
 			w.asked, w.sent = true, 0
-			if string(first) == "store" {
+			if string(first) == w.store {
 				_, _ = fmt.Sscan(string(rest), &w.sent)
 			}
 		case "tell":
@@ -354,6 +358,29 @@ func (w *world) off() {
 	w.t, w.up, w.shown = nil, nil, nil
 }
 
+// forgets takes away what the programs have kept. The next one begins with nothing.
+func (w *world) forgets() {
+	if w.prog != nil {
+		w.dies("somebody clears its home")
+	}
+	w.file = map[string][]kept{}
+	for _, h := range w.had {
+		h.gone = true
+	}
+	if w.by.IntN(4) == 0 {
+		w.shut = 1 + w.by.IntN(3)
+	}
+}
+
+// newHome is a computer of its own that is made anew: neither the carrier nor the program finds what was there.
+func (w *world) newHome() {
+	w.off()
+	w.notes("its home is a new one")
+	w.homes++
+	w.store, w.lines, w.sent = fmt.Sprint("store", w.homes), nil, 0
+	w.forgets()
+}
+
 // ─── the program ─────────────────────────────────────────────────
 
 func (w *world) name(of string) string { w.ids++; return fmt.Sprint(of, w.ids) }
@@ -417,6 +444,11 @@ func (w *world) reads() {
 		answer(map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "made", "version": "1"},
 			"agentCapabilities": map[string]any{"loadSession": true}, "_meta": map[string]any{"steering": map[string]any{"supported": !w.deaf}}})
 	case "session/new":
+		if w.shut > 0 {
+			w.shut--
+			fault(-32603, "Internal error: no space left on device")
+			return
+		}
 		p.session = w.name("ses")
 		w.file[p.session] = []kept{}
 		answer(map[string]any{"sessionId": p.session})
@@ -728,7 +760,11 @@ func (w *world) arrives() {
 
 // harms does something that nobody can foresee.
 func (w *world) harms(told *int) {
-	switch w.by.IntN(12) {
+	switch w.by.IntN(14) {
+	case 12:
+		w.newHome()
+	case 13:
+		w.forgets()
 	case 0, 1:
 		if w.prog != nil {
 			w.dies("killed")
@@ -779,7 +815,7 @@ func live(seed uint64) (w *world, wrong error) {
 		w.next()
 		if w.unfit {
 			back := w.takesBack()
-			return w, errors.Join(w.lost(told, back), w.twice(), w.whose(), w.unanswered(back))
+			return w, errors.Join(w.gaveUp(), w.lost(told, back), w.twice(), w.whose(), w.unanswered(back))
 		}
 	}
 	w.calm = true
@@ -795,7 +831,24 @@ func live(seed uint64) (w *world, wrong error) {
 	if w.unfit {
 		back = w.takesBack()
 	}
-	return w, errors.Join(w.lost(told, back), w.twice(), w.whose(), w.unanswered(back))
+	return w, errors.Join(w.gaveUp(), w.lost(told, back), w.twice(), w.whose(), w.unanswered(back))
+}
+
+// gaveUp looks whether a program that speaks ACP was given up only after a second one had opened no conversation either.
+func (w *world) gaveUp() error {
+	n := 0
+	for _, e := range w.log.all {
+		switch {
+		case e.Kind == Opened:
+			n = 0
+		case e.Kind == Failed && strings.HasPrefix(e.ID, "failed:"), e.Kind == Noted && strings.HasPrefix(e.ID, "ended:"):
+			n++
+		}
+	}
+	if errors.Is(w.why, ErrOpensNone) && n < 2 {
+		return fmt.Errorf("it is given up after %d: %w", n, w.why)
+	}
+	return nil
 }
 
 // takesBack is what the terminal gets, with what the driver has seen last.

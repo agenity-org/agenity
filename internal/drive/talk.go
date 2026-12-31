@@ -69,7 +69,9 @@ type talk struct {
 	context   UsedData
 	limited   bool
 	faults    []byte // what the program wrote last where it writes its faults
-	opened    bool   // it has spoken at least once in this start
+	speaks    bool   // it has said in this start that it speaks ACP
+	opened    bool   // it has opened a conversation at least once in this start
+	shuts     int    // so often since then it has opened no conversation, and was started again for that
 	unfit     bool
 	early     int    // how often it died in this start
 	gone      bool   // there is no log any more
@@ -104,6 +106,7 @@ type state struct {
 	Forgot  map[string][]int  `json:"forgot,omitempty"`  // calls that the program did not keep, see nth
 	Helpers []string          `json:"helpers,omitempty"` // that work
 	Helped  []Asker           `json:"helped,omitempty"`  // for whom the helpers work
+	Stirs   bool              `json:"stirs,omitempty"`   // a helper of this program has ended, so what it says can be of a turn that it began by itself
 	Wakes   time.Time         `json:"wakes,omitzero"`    // the last helper has ended, and by then the agent has said something to that
 	Left    []Asker           `json:"left,omitempty"`    // who has no answer yet, because the turn was cut off: they have the next one
 }
@@ -463,7 +466,7 @@ func (t *talk) tell(id string, text []byte) {
 		return
 	}
 	most := callPatience
-	if id == openID {
+	if what, _, _ := strings.Cut(id, ":"); what == openID {
 		most = openPatience
 	}
 	if t.tolds[id] == nil {
@@ -614,7 +617,8 @@ func (t *talk) helloed(store, last, run string, answer bool, now time.Time) {
 	if store != t.st.Store { // it is a new one, and so is the program
 		t.st.Store, t.st.Kept, t.st.Run, t.st.Stage = store, 0, "", ""
 	}
-	t.st.Kept = min(t.st.Kept, n) // the computer went off, and the carrier lost what we have
+	t.opened = t.opened || t.st.Stage == stageOpen // for an Agenity before this one. So a program that ends or hangs now is started again
+	t.st.Kept = min(t.st.Kept, n)                  // the computer went off, and the carrier lost what we have
 	t.expect, t.attached, t.changed, t.replay, t.older = t.st.Kept+1, true, true, nil, n
 	t.rewound = now
 	t.sends = append(t.sends, frame("kept", t.st.Kept), frame("from", store, t.st.Kept))
@@ -622,6 +626,9 @@ func (t *talk) helloed(store, last, run string, answer bool, now time.Time) {
 		t.asksWho(now)
 	}
 	t.tellsAgain()
+	if t.st.Stage == "" && t.st.Run != "" && run == t.st.Run { // the one before went between its note and its order
+		t.again()
+	}
 }
 
 // tellsAgain gives the program once more what it may not have. The carrier knows what it has.
@@ -702,8 +709,17 @@ func (t *talk) lineOf(kind byte, text []byte) {
 
 const (
 	initID = "init"
-	openID = "open"
+	openID = "open"     // the conversation that was
+	newID  = "open:new" // a new one. The carrier gives a program once what has one name, and one start can need both
 )
+
+// opening names the call that opens the conversation.
+func (st *state) opening() string {
+	if st.How == "new" {
+		return newID
+	}
+	return openID
+}
 
 func (t *talk) starts(run string) {
 	t.st.Run, t.st.Stage, t.st.How = run, stageAsked, ""
@@ -747,13 +763,28 @@ func (t *talk) dies(run, code string) {
 	}
 }
 
+// notFit gives the agent to its terminal. Whoever hears of it learns whether the program speaks ACP and only opens nothing.
 func (t *talk) notFit(why error) {
-	if !t.unfit && !t.opened {
+	if !t.unfit {
 		t.unfit = true
+		if t.speaks {
+			why = fmt.Errorf("%w: %w", ErrOpensNone, why)
+		}
 		if t.spec.Unfit != nil {
 			t.spec.Unfit(why)
 		}
 	}
+}
+
+// shut starts a program again that opens no conversation: a disk that was full or a line that was away may be back. When the next
+// one opens none either, waiting does not help any more. A start that did not go wrong lets both count anew.
+func (t *talk) shut(why string) {
+	t.st.Stage, t.changed = "", true
+	if t.shuts++; t.shuts > 1 {
+		t.notFit(errors.New(why))
+		return
+	}
+	t.again()
 }
 
 func (t *talk) canDo(m message) {
@@ -763,9 +794,14 @@ func (t *talk) canDo(m message) {
 		if m.Error != nil {
 			why = errors.New(clean(m.Error.Message))
 		}
+		if t.opened { // it is another one than before
+			t.shut(why.Error())
+			return
+		}
 		t.notFit(why)
 		return
 	}
+	t.speaks = true
 	t.st.Can = Abilities{Replay: is.Capabilities.Load, Resume: is.Capabilities.Load || is.Capabilities.Session.Resume != nil, Steer: is.Meta.Steering.Supported}
 	t.st.Version = clean(is.Agent.Version)
 	switch {
@@ -789,7 +825,8 @@ func (t *talk) opens() {
 	if t.st.How == "load" {
 		t.replay = &replay{have: map[string]int64{}, calls: map[string]int{}, open: map[string]opencl{}}
 	}
-	t.tell(openID, call(openID, method, with))
+	id := t.st.opening()
+	t.tell(id, call(id, method, with))
 }
 
 func (t *talk) isOpen(m message) {
@@ -801,15 +838,13 @@ func (t *talk) isOpen(m message) {
 		_, says := m.Error.failure()
 		if t.st.How != "new" { // it does not know the conversation any more
 			t.add(Noted, "lost:"+t.st.Run, "", "The program cannot go on with the conversation and begins a new one: "+says, nil)
-			t.replay, t.st.How = nil, "new"
-			delete(t.tolds, openID)
+			t.replay, t.st.How = nil, "new" // and the old one stays the one to go on with until the new one is there
 			t.opens()
 			return
 		}
 		f, _ := m.Error.failure()
 		t.add(Failed, "failed:"+t.st.Run, "", says, f)
-		t.notFit(errors.New(says))
-		t.st.Stage = ""
+		t.shut(says)
 		return
 	}
 	_ = fits(m.Result, &is)
@@ -822,7 +857,7 @@ func (t *talk) isOpen(m message) {
 			t.st.Model, _ = o.Current.(string)
 		}
 	}
-	t.st.Stage, t.opened = stageOpen, true
+	t.st.Stage, t.opened, t.shuts = stageOpen, true, 0
 	was := t.replay
 	t.replay = nil
 	if was != nil {
@@ -845,6 +880,7 @@ func (t *talk) afterCut(was *replay) {
 			t.endTurn(reason)
 		}
 	}
+	t.st.Stirs = false
 }
 
 // ─── turns ───────────────────────────────────────────────────────
@@ -1008,12 +1044,23 @@ func (t *talk) waitsFor(what string) (n int) {
 
 // hangs ends a program that does not answer. The carrier starts it again.
 func (t *talk) hangs(why string) {
-	if !t.opened {
+	switch {
+	case !t.opened:
 		t.notFit(errors.New(why))
+	case t.st.Stage != stageOpen && t.shuts > 0:
+		t.shut(why)
+		return
+	case t.st.Stage != stageOpen:
+		t.shuts++
 	}
 	t.add(Noted, t.next("hangs"), "", "The program hangs and is started again. "+why, nil)
-	t.tolds = map[string]*sent{}
 	t.st.Stage, t.changed = "", true
+	t.again()
+}
+
+// again ends the program that runs, and the carrier starts the next one.
+func (t *talk) again() {
+	t.tolds = map[string]*sent{}
 	t.hung, t.hungAt = t.st.Run, t.time()
 	t.sends = append(t.sends, frame("again", t.st.Run))
 }

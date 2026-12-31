@@ -42,6 +42,7 @@ var (
 	ErrNoneSuch   = errors.New("there is no such conversation")
 	ErrClosed     = errors.New("the conversation is closed")
 	ErrNoCarrier  = errors.New("what carries the conversation has not begun")
+	ErrOpensNone  = errors.New("the program opens no conversation") // it speaks ACP, and yet nobody can speak with it
 )
 
 // Message is what somebody tells an agent.
