@@ -1,4 +1,4 @@
-<!-- State: how far one project is, what is in work, who does what, its charts and what it costs, one below the other. -->
+<!-- State: how far one project is, and the answers to what a person asks of it, one below the other. -->
 <script>
   import Button from '../parts/Button.svelte';
   import Empty from '../parts/Empty.svelte';

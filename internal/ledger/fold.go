@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -27,6 +28,7 @@ type State struct {
 	Course     Course         `json:"course"` // the same, for each moment
 	Checks     Tally          `json:"checks"` // how the checks of the pushes ended, see Pushes
 	Cost       Tally          `json:"cost"`   // in tokens, see OnProven
+	Took       Tally          `json:"took"`   // how long the proven tickets took, and how often one went over to another agent, see Within
 }
 
 // Lines is how much stands where. All are points but Tickets, Done and First.
@@ -158,9 +160,10 @@ type fold struct {
 	moves   map[why]int // where they stand in today
 	begun   bool        // somebody works
 	sizes   [MostPoints + 1]int
-	each    bool         // is 1, see Show
-	took    []int        // seconds from the beginning to the proof, of each proven ticket of which that is known, in order
-	red     map[try]bool // the last push was, see check
+	each    bool          // is 1, see Show
+	took    []int         // seconds from the beginning to the proof, of each proven ticket of which that is known, in order
+	sized   map[int][]int // the same of those with a size, for each size
+	red     map[try]bool  // the last push was, see check
 }
 
 type why struct {
@@ -177,6 +180,7 @@ type known struct {
 	begun  time.Time        // when the work at it began, as Moment.At
 	unseen bool             // nobody saw it begin
 	took   int              // in fold.took, -1 when it is not there
+	size   int              // in points when it was proven, 0 when nobody had said that; it is in fold.sized with it
 	used   map[string]int64 // tokens by model, see Cost
 }
 
@@ -216,6 +220,9 @@ func (f *fold) add(e *Event, on time.Time) {
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
 	f.time(k, was.Place(), on)
+	if e.Kind == WorkHandedOver {
+		f.Took.add(on, map[string]int64{Handed + e.Data.Why: 1})
+	}
 	f.move(e, k, was, on)
 	f.step(e, k, was, on)
 	if k.used != nil {
@@ -238,19 +245,43 @@ func (f *fold) time(k *known, was string, on time.Time) {
 		}
 	case Proven:
 		if k.unseen = k.begun.IsZero(); !k.unseen {
-			k.took = int(on.Sub(k.begun) / time.Second)
-			i, _ := slices.BinarySearch(f.took, k.took)
-			f.took = slices.Insert(f.took, i, k.took)
+			k.took, k.size = int(on.Sub(k.begun)/time.Second), k.Points
+			f.takes(k, on, 1)
 		}
 	}
 	if was == Proven && k.took >= 0 {
-		i, _ := slices.BinarySearch(f.took, k.took)
-		f.took, k.took = slices.Delete(f.took, i, i+1), -1
+		f.takes(k, on, -1)
+		k.took = -1
 	}
 	f.now.Half, f.now.Usual = 0, 0
 	if n := len(f.took); n >= NeedDone {
 		f.now.Half, f.now.Usual = f.took[(n+1)/2-1], f.took[(n*85+99)/100-1]
 	}
+}
+
+// takes counts how long a proven ticket took, or no longer when by is -1.
+func (f *fold) takes(k *known, on time.Time, by int64) {
+	f.took = changed(f.took, k.took, by)
+	row := map[string]int64{spanOf(k.took): by}
+	if k.size > 0 {
+		if f.sized == nil {
+			f.sized = map[int][]int{}
+		}
+		all, size := f.sized[k.size], strconv.Itoa(k.size)
+		was := middleOf(all)
+		all = changed(all, k.took, by)
+		f.sized[k.size], row[OfSize+size], row[Middle+size] = all, by, middleOf(all)-was
+	}
+	f.Took.add(on, row)
+}
+
+// changed is a list in order with n more, or without it when by is -1.
+func changed(list []int, n int, by int64) []int {
+	i, _ := slices.BinarySearch(list, n)
+	if by < 0 {
+		return slices.Delete(list, i, i+1)
+	}
+	return slices.Insert(list, i, n)
 }
 
 // counted is what a ticket adds to the lines.

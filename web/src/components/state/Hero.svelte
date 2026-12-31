@@ -37,6 +37,7 @@
   const event = $derived(place >= 0 ? course.event(place) : null);
   const ticket = $derived(event?.ticket ? course.byNumber.get(event.ticket) : null);
   const what = $derived(event ? w.happened(event, ticket, ticket && stoodAt(ticket, place)) : '');
+  const whys = $derived(course ? [...new Set(course.alone.map((a) => w.why(a, now)))] : []); // one reason for all of them is said here
   const none = $derived(course?.repo ? w.noTickets : w.noRepo);
 
   // The film of the project: nine seconds from its first moment to now. Whoever wants less motion gets twelve pictures.
@@ -65,6 +66,7 @@
       <h2>{place < 0 ? w.before : w.far(lines.proven, lines.scope, unit)}</h2>
       {#if at}<p class="far hides" aria-hidden="true">{w.far(last.proven, last.scope, unit)}</p>{/if}
     </div>
+    {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1}{' '}{whys[0]}{/if}</p>{/if}
     {#if course.when}
       {@const end = w.done(course.when, now)}
       <div class="both ends">
@@ -103,6 +105,7 @@
   .both { display: grid; }
   .both > * { grid-area: 1 / 1; }
   .ends { max-width: 72ch; font-weight: var(--w-strong); }
+  .alone { max-width: 60ch; margin: 0 0 var(--s1); font-size: var(--name); font-weight: var(--w-strong); line-height: var(--l-head); }
   .hides { visibility: hidden; }
   .says { min-height: 2.9em; max-width: 60ch; } /* two lines, so that nothing jumps while the point moves */
   .hint { margin: 2px 0 6px; font-size: var(--small); }

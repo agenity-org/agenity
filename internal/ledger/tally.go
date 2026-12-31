@@ -5,11 +5,12 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 )
 
-// Tally are numbers that move no line of the project: how the checks of the pushes ended, and what the work
-// cost. They have times of their own, so that tokens are no moment to which somebody can go. Each row is
+// Tally are numbers that move no line of the project: how the checks of the pushes ended, what the work
+// cost, and how long tickets took. They have times of their own, so that tokens are no moment to which somebody can go. Each row is
 // what one event changed, so they can be looked up at any time (docs/adr/0037).
 type Tally struct {
 	At []time.Time // in order: when it counted, as Moment.At
@@ -144,4 +145,34 @@ func (f *fold) cost(on time.Time, was, is map[string]int64, used *Event) {
 		by[FromCache] += used.Data.Cached
 	}
 	f.Cost.add(on, by)
+}
+
+// The names of State.Took. It is of the proven tickets of which somebody saw the beginning, as Lines.Usual, and
+// one that comes back leaves it until its next proof.
+const (
+	Within = "within." // and one of spans in seconds: how many took no longer than that, but longer than the span before it; 0 is longer than all
+	OfSize = "size."   // and points: how many of that size there are
+	Middle = "middle." // and points: half of that size took no more than so many seconds, 0 while there are fewer than NeedOfSize
+	Handed = "handed." // and Limit, Chosen or Given: how often the work at a ticket went over to another agent
+)
+
+// NeedOfSize is how many of a size have to be proven before something is said of that size.
+const NeedOfSize = 3
+
+var spans = []time.Duration{time.Hour, 4 * time.Hour, 8 * time.Hour, 24 * time.Hour, 48 * time.Hour, 72 * time.Hour, 7 * 24 * time.Hour}
+
+func spanOf(took int) string {
+	for _, span := range spans {
+		if n := int(span / time.Second); took <= n {
+			return Within + strconv.Itoa(n)
+		}
+	}
+	return Within + "0"
+}
+
+func middleOf(took []int) int64 {
+	if len(took) < NeedOfSize {
+		return 0
+	}
+	return int64(took[(len(took)+1)/2-1])
 }

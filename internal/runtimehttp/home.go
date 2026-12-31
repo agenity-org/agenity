@@ -101,22 +101,31 @@ func (s *Server) homeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/home/visit", s.visitsHome)
 }
 
+// momentOf is the moment that ?at= names, on the clock of the person, or now. Where it names none it has said so.
+func (s *Server) momentOf(w http.ResponseWriter, r *http.Request) (at time.Time, past, ok bool) {
+	at = s.rt.PersonsClock()
+	if !r.URL.Query().Has("at") {
+		return at, false, true
+	}
+	then, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "at is a moment that is over, like 2027-01-10T14:30:00Z."})
+		return at, true, false
+	}
+	if then.Before(at) { // the clock of a browser can be ahead
+		at = then.In(at.Location())
+	}
+	return at, true, true
+}
+
 // home answers with one project. Where the address names none it is all of them, or the only one.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if !s.keepsChats(w) {
 		return
 	}
-	at := s.rt.PersonsClock()
-	past := r.URL.Query().Has("at")
-	if past {
-		then, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "at is a moment that is over, like 2027-01-10T14:30:00Z."})
-			return
-		}
-		if then.Before(at) { // the clock of a browser can be ahead
-			at = then.In(at.Location())
-		}
+	at, past, ok := s.momentOf(w, r)
+	if !ok {
+		return
 	}
 	agents := s.whoIsWhere()
 	all := s.itsTeams(agents)

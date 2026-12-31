@@ -99,7 +99,7 @@ for (const theme of ['light', 'dark']) {
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
-    await expect(project(page)).toContainText(`${now('proven')} points on 7 days.`);
+    await expect(project(page)).toContainText(`${now('proven')} points proven in 7 days.`);
     await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
     const daily = page.getByRole('group', { name: /What was proven on each day/ });
     await daily.focus();
@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark']) {
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-charts-${theme}.png`) });
     await page.getByText('The numbers as a table').click();
-    await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15']);
+    await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15', '6']);
   });
 }
 
@@ -139,7 +139,7 @@ for (const theme of ['light', 'dark']) {
 test('it says so when nothing is checked, and why', async ({ page }) => {
   team();
   await open(page);
-  await expect(project(page)).toContainText('In work now');
+  await expect(project(page)).toContainText('Is it good?');
   await expect(project(page)).not.toContainText('Checks after each push');
   api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
   await page.reload();
@@ -156,12 +156,11 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   // As the daemon says it: what is proven is closed, and what was dropped is not on the Board.
   api.board.cards = TICKETS.filter((t) => !(t as any).dropped).map((t) => onBoard(t.number, t.title, { completed: 'proven', backlog: 'ready', 'in-progress': 'work' }[t.column] ?? t.column, { points: t.points }));
   await open(page);
-  const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
-  await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
+  await expect(page.getByTestId('who')).toContainText('1 of 3 agents is at work.');
   await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('counts.png') });
   builder.idle_seconds = 60;
-  await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');
+  await expect(page.getByTestId('who')).toContainText('0 of 3 agents are at work.');
 
   await show(page, 'Board');
   const column = (id: string) => page.locator(`[data-column="${id}"]`);
