@@ -658,6 +658,10 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	if r.full = where.room(len(r.running)); r.full != "" || where.Place == Beside && len(r.stock) > 0 {
 		return nil
 	}
+	if one.Tries > 0 && r.stock[one.Repo] != nil { // it would fetch the same beside it, from nothing
+		r.why[one.ID], r.waits[one.ID] = "The tools and packages of the main branch are fetched first, once for all checks of this project.", time.Now().Add(r.Look/4)
+		return func() {}
+	}
 	if len(r.stock) > 0 && len(r.running)+len(r.stock) >= where.AtOnce {
 		for _, stop := range r.stock { // a round goes first
 			stop(errGivesWay)
@@ -704,6 +708,9 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 		one.State, one.Step, one.Began, one.Took, one.Limit = Waits, "", nil, nil, ""
 		r.waits[one.ID] = time.Now().Add(so)
 	}
+	if did.state != Waits { // also after one that was not green: a slow network makes none without a stock
+		r.due[one.Repo] = r.Computer != nil
+	}
 	switch {
 	case ctx.Err() != nil: // it stays at Runs, and goes on after the next start
 		return
@@ -730,7 +737,6 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 	if one.State == Green {
 		p := r.projectLocked(one.Repo)
 		p.Stands = true
-		r.due[one.Repo] = r.Computer != nil
 		if p.Passed == nil {
 			p.Passed = map[string]int{}
 		}
@@ -766,7 +772,7 @@ func (r *Rounds) nextStock(ctx context.Context) func() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if where.room(len(r.running)) != "" {
-		return nil // after the next green round
+		return nil // after the next round
 	}
 	own, stop := context.WithCancelCause(ctx)
 	r.stock[repo] = stop

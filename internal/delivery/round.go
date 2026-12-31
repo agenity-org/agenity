@@ -120,10 +120,11 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", helpLog, err)
 	}
 	defer b.close()
+	fetched := func() int64 { return 0 } // beside Agenity nobody counts it, and what was fetched stays there
 	if its, is := b.(*container); is {
-		where = its.where // it can have less disk than the settings say
+		where, fetched = its.where, its.gate.came.Load // it can have less disk than the settings say
 	}
-	tools, end := context.WithTimeoutCause(ctx, where.limit, errLimit) // what the box needed to begin is not its fault
+	tools, end := lasts(ctx, where.limit, fetched) // what the box needed to begin is not its fault
 	defer end()
 	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
 		began := time.Now()
@@ -137,7 +138,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return *d
 	}
 
-	whole, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
+	whole, end := lasts(ctx, where.limit, fetched)
 	defer end()
 	d := did{state: Green, noWalk: true, within: where.within()}
 	for _, step := range []string{stepSetup, stepCheck, stepWalk} {
@@ -268,8 +269,12 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	fetches := step == stepTools || step == stepSetup
 	switch {
 	case errors.Is(err, errLimit):
-		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(where.limit))
-		if step == stepTools { // it was only fetching
+		after, late := inWords(where.limit), tooLong{}
+		if errors.As(err, &late); late.fetches {
+			after += ", and as long again as it fetched something," // it is not counted, see lasts
+		}
+		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, strings.TrimSuffix(after, ","))
+		if step == stepTools || late.still { // it was only fetching
 			e.Limit = limitTime
 			return unknown(words, helpNetwork)
 		}
@@ -689,6 +694,46 @@ func sweep(dirs ...string) {
 			fmt.Fprintf(os.Stderr, "delivery: %v\n", err)
 		}
 	}
+}
+
+// mostFetches is how many times as long as its limit a step may take when it fetches all the time.
+const mostFetches = 6
+
+// tooLong is errLimit from lasts.
+type tooLong struct {
+	fetches bool // some of the time did not count
+	still   bool // it fetched all the time, until nobody waited any longer
+}
+
+func (tooLong) Error() string        { return errLimit.Error() }
+func (tooLong) Is(target error) bool { return target == errLimit }
+
+// lasts ends after so long with errLimit. Time in which something comes over the network does not
+// count: a slow one is nobody's fault, and each box begins with nothing. A trickle is no fetching, and
+// what fetches for ever ends too.
+func lasts(ctx context.Context, limit time.Duration, fetched func() int64) (context.Context, context.CancelFunc) {
+	own, stop := context.WithCancelCause(ctx)
+	go func() {
+		tick := min(limit/20, 5*time.Second)
+		began, left, was, how := time.Now(), limit, fetched(), tooLong{}
+		for left > 0 && !how.still {
+			last := time.Now()
+			select {
+			case <-own.Done():
+				return
+			case <-time.After(min(tick, left)):
+			}
+			now := fetched()
+			if float64(now-was) > 1024*time.Since(last).Seconds() {
+				how.fetches, how.still = true, time.Since(began) > mostFetches*limit
+			} else {
+				left -= time.Since(last)
+			}
+			was = now
+		}
+		stop(how)
+	}()
+	return own, func() { stop(nil) }
 }
 
 func inWords(d time.Duration) string {

@@ -315,7 +315,7 @@ func (b *boxes) open(ctx context.Context, at Computer, job string, w Where, host
 	}
 	close(c.over) // until there is one
 	_, err := at.Start(ctx, places.Order{
-		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: 3 * time.Duration(w.Minutes+1) * time.Minute,
+		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: (2*mostFetches + 1) * time.Duration(w.Minutes+1) * time.Minute,
 		Arguments: []string{BoxCommand, boxFirst}, Settings: map[string]string{line.Variable: door.String()},
 	})
 	if err != nil {

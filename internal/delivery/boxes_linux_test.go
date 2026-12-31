@@ -582,19 +582,126 @@ func TestTheStockIsOfTheMainBranch(t *testing.T) {
 	if log := read(t, b.rounds.LogFile(one.ID)); strings.Contains(log, "laid in") {
 		t.Errorf("there is a stock already:\n%s", log)
 	}
-	stock := b.rounds.stockOf(b.repo)
-	for range 1000 {
-		if _, err := os.Stat(stock); err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	b.hasStock()
 	gitIn(t, b.clone, "checkout", "-q", "main")
 	two := b.ends(b.push("feat/y", "honest (#8)", map[string]string{"y": "y\n", "tasks/check": "echo \"npm: $(cat $XDG_CACHE_HOME/npm/pack)\"\n" + honest}), Green)
 	if log := read(t, b.rounds.LogFile(two.ID)); !strings.Contains(log, "laid in") || !strings.Contains(log, "HAD good") || !strings.Contains(log, "npm: p") || strings.Contains(log, "evil") {
 		t.Errorf("the log:\n%s", log)
 	}
 	b.nothingLeft(engine)
+}
+
+// slowServer answers a request with so many pieces of 8 KB, five of them in a second.
+func slowServer(t *testing.T, pieces int) string {
+	t.Helper()
+	at, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = at.Close() })
+	go func() {
+		for {
+			c, err := at.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+					return
+				}
+				fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", pieces*8<<10)
+				for range pieces {
+					if _, err := c.Write(make([]byte, 8<<10)); err != nil {
+						return
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
+			}()
+		}
+	}()
+	return at.Addr().String()
+}
+
+// fetch is a step that gets something through the way out of the box.
+const fetch = "curl -s -S -p -o /dev/null http://registry.npmjs.org:443/pack || exit 1\n"
+
+// A box begins with nothing. On a slow network it needs longer than a round may take, and that is no
+// fault of the change.
+func TestASlowNetwork(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	b.limit = 3 * time.Second
+	b.run()
+	b.passed()
+	there := slowServer(t, 35) // 7 seconds
+	b.rounds.boxes.dial = func(control) dial {
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, there)
+		}
+	}
+	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": fetch, "tasks/setup": fetch + "echo ready >made\n"}), Green)
+	if one.Tries != 1 || one.Over.Sub(*one.Began) < 13*time.Second {
+		t.Errorf("%+v", one)
+	}
+	// What does nothing is ended as before.
+	one = b.ends(b.push("feat/x", "hangs (#7)", map[string]string{"tasks/install": "true\n", "tasks/setup": fetch + "echo ready >made; sleep 60\n"}), Red)
+	if one.Limit != limitTime || one.First != "setup was not finished after 3 seconds, and as long again as it fetched something, so the round was ended" {
+		t.Errorf("%+v", one)
+	}
+}
+
+func TestWhatFetchesForEverEnds(t *testing.T) {
+	var n atomic.Int64
+	ctx, end := lasts(t.Context(), 100*time.Millisecond, func() int64 { return n.Add(1 << 20) })
+	defer end()
+	began := time.Now()
+	<-ctx.Done()
+	late := tooLong{}
+	if took := time.Since(began); took < 500*time.Millisecond || took > 5*time.Second || !errors.As(context.Cause(ctx), &late) || !late.still || !errors.Is(context.Cause(ctx), errLimit) {
+		t.Errorf("%s, %v, %+v", took, context.Cause(ctx), late)
+	}
+}
+
+// The stock is what helps on a slow network, so it does not wait for a green round. And a round that is
+// tried again waits for it.
+func TestTheStockComesWithoutAGreenRound(t *testing.T) {
+	b := newBench(t)
+	engine := b.boxed()
+	b.foreignFirst("main", "tools", map[string]string{"tasks/install": "mkdir -p $MISE_DATA_DIR; echo good >$MISE_DATA_DIR/node\n"})
+	b.run()
+	b.ends(b.push("feat/x", "bad (#7)", map[string]string{"main.go": "say Bye\n"}), Red)
+	b.hasStock()
+	b.nothingLeft(engine)
+}
+
+// hasStock waits until there is one.
+func (b *bench) hasStock() {
+	b.t.Helper()
+	for range 1000 {
+		if _, err := os.Stat(b.rounds.stockOf(b.repo)); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	b.t.Fatal("no stock was made")
+}
+
+func TestARetryWaitsForTheStock(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	r := b.open()
+	stopped := false
+	r.stock[b.repo] = func(error) { stopped = true }
+	r.kept.Rounds = []*Round{{ID: "r1", Repo: b.repo, Branch: "feat/x", State: Waits, Tries: 1}}
+	run := r.next(t.Context())
+	if run == nil {
+		t.Fatal("others have to wait for it")
+	}
+	run()
+	if one := r.Show("").Rounds[0]; one.State != Waits || stopped || !strings.HasPrefix(one.Waiting.Why, "The tools and packages of the main branch are fetched first") {
+		t.Errorf("%+v %+v, and the stock was ended: %v", one, one.Waiting, stopped)
+	}
 }
 
 func (b *bench) foreignFirst(branch, message string, files map[string]string) {

@@ -26,17 +26,21 @@ func (r *Rounds) stockOf(repo string) string { return filepath.Join(r.folderOf(r
 // still the right one.
 var lockFiles = strings.Fields("mise.toml mise.lock package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lock go.sum go.work.sum uv.lock poetry.lock Pipfile.lock requirements.txt Cargo.lock composer.lock Gemfile.lock")
 
-// stockKey is of what the main branch in the mirror needs, "" when nobody knows.
+// stockKey is of what the main branch in the mirror needs, "" when nobody knows or it needs nothing.
 func (r *Rounds) stockKey(ctx context.Context, repo, main string) string {
 	out, err := r.git(ctx, r.mirrorOf(repo), "ls-tree", "-r", "-z", "refs/heads/"+main)
 	if err != nil {
 		return ""
 	}
-	sum := sha256.New()
+	sum, commands := sha256.New(), false
 	for entry := range strings.SplitSeq(out, "\x00") {
 		if _, name, _ := strings.Cut(entry, "\t"); slices.Contains(lockFiles, path.Base(name)) {
 			_, _ = io.WriteString(sum, entry+"\x00")
+			commands = commands || name == CommandsFile
 		}
+	}
+	if !commands { // the main branch of a new project
+		return ""
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:8])
 }
@@ -65,9 +69,9 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 		return err
 	}
 	text, _ := r.lies(ctx, w.tree)
-	ctx, end := context.WithTimeoutCause(ctx, 2*where.limit, errLimit)
+	opens, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 	defer end()
-	b, err := r.open(ctx, job, w, where, main, "", io.Discard) // from nothing: else it grows for ever
+	b, err := r.open(opens, job, w, where, main, "", io.Discard) // from nothing: else it grows for ever
 	if err != nil {
 		return err
 	}
@@ -76,6 +80,8 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 	if !is {
 		return errors.New("only a box has a stock")
 	}
+	ctx, end = lasts(ctx, 2*where.limit, c.gate.came.Load)
+	defer end()
 	for _, step := range []string{stepTools, stepSetup} {
 		args := []string{"install"}
 		if step == stepSetup {
