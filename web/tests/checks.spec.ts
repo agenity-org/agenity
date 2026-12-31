@@ -1,6 +1,6 @@
 // The settings of the checks after each push: where they run and why, how much each may use, what it reaches.
 import { expect, test, type Page } from '@playwright/test';
-import { agent, standIn, type StandIn } from './stand-in';
+import { agent, inCluster, standIn, type StandIn } from './stand-in';
 import { openSettings, settings } from './page';
 import { paleTexts } from './contrast';
 
@@ -109,6 +109,103 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath(`checks-cluster-${theme}.png`) });
   });
 }
+
+const BUILDING = { id: 'c-1', name: 'Our building' };
+const NORTH = { id: 'c-2', name: 'The branch in the north, with a name that is long', away: 'The cluster The branch in the north, with a name that is long has not called for 12 minutes.' };
+
+for (const theme of ['light', 'dark']) {
+  for (const [name, width] of Object.entries(WIDTHS)) {
+    test(`the choice of the place (${name}, ${theme})`, async ({ page }, info) => {
+      api.rounds.clusters = [BUILDING, NORTH];
+      api.rounds.settings = { at: 'c-2' };
+      api.rounds.where = inCluster(NORTH);
+      api.rounds.rounds = [{ id: 'r2', state: 'waits' }];
+      await page.setViewportSize({ width, height: 900 });
+      const settings = await opened(page, theme);
+      const places = settings.getByRole('radiogroup', { name: 'Where they run' });
+      await expect(places.getByRole('radio')).toHaveCount(3);
+      await expect(places.getByRole('radio', { name: /The branch in the north/ })).toBeChecked();
+      await expect(settings.getByTestId('checks-where')).toHaveText(/^The checks wait\. The cluster The branch in the north, .* has not called for 12 minutes\. Look whether the cluster runs/);
+      await expect(settings.getByLabel('Memory, in GB')).toHaveCount(0); // nobody knows now what it has
+      await page.mouse.move(0, 0);
+      expect(await paleTexts(page, '.settings-body')).toEqual([]);
+      expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
+      for (const it of await settings.locator('.settings-body section :is(a, button, label:has([type=radio]))').all()) expect((await it.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      await page.screenshot({ path: info.outputPath(`checks-place-${name}-${theme}.png`) });
+      await places.getByText('Our building').click();
+      await expect(settings.getByTestId('checks-where')).toHaveText('Each check runs in a box of its own in the cluster Our building, because you chose it.');
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: info.outputPath(`checks-chosen-${name}-${theme}.png`) });
+    });
+  }
+}
+
+test('a person chooses their own cluster for the checks, and goes back', async ({ page }) => {
+  api.rounds.clusters = [BUILDING];
+  api.rounds.settings = { minutes: 25, hosts: ['npm.example.org'] };
+  const settings = await opened(page, 'light');
+  const own = settings.getByRole('radio', { name: /Where Agenity proposes it/ });
+  await expect(own).toBeChecked();
+  await expect(settings).toContainText('In boxes on the computer on which Agenity runs');
+  await own.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(settings.getByRole('radio', { name: /Our building Connected/ })).toBeChecked();
+  await expect(settings.getByRole('status').filter({ hasText: 'Saved.' })).toHaveText('Saved. The checks that wait go there now. One that runs ends where it is.');
+  await expect(settings.getByTestId('checks-where')).toContainText('in the cluster Our building, because you chose it.');
+  await expect(settings).toContainText('The cluster gives a box at most 8 GB. A check waits until a computer there has so much free.');
+  expect(api.rounds.settings).toEqual({ at: 'c-1', minutes: 25, hosts: ['npm.example.org'] });
+  await settings.getByLabel('Memory, in GB').fill('6');
+  await settings.getByLabel('Memory, in GB').press('Tab');
+  await expect.poll(() => api.rounds.settings).toEqual({ at: 'c-1', minutes: 25, memory_mib: 6144, hosts: ['npm.example.org'] });
+  await settings.getByText('Where Agenity proposes it').click();
+  await expect(settings.getByTestId('checks-where')).toContainText('on this computer, because podman is here.');
+  expect(api.rounds.settings.at).toBe('');
+});
+
+test('the line of the chosen cluster goes down, and the page says so by itself', async ({ page }) => {
+  api.rounds.clusters = [BUILDING];
+  api.rounds.settings = { at: 'c-1' };
+  api.rounds.where = inCluster(BUILDING);
+  const settings = await opened(page, 'light');
+  await expect(settings.getByTestId('checks-where')).toContainText('because you chose it.');
+  const away = 'The cluster Our building has not called for 12 minutes.';
+  Object.assign(api.rounds, { clusters: [{ ...BUILDING, away }], where: inCluster({ ...BUILDING, away }) });
+  await expect(settings.getByTestId('checks-where')).toContainText(`The checks wait. ${away}`, { timeout: 15_000 });
+  await expect(settings.getByRole('radio', { name: /Our building/ })).toBeChecked(); // it stays chosen
+});
+
+test('what the page asked before a change does not take the change back', async ({ page }) => {
+  api.rounds.clusters = [BUILDING];
+  const settings = await opened(page, 'light');
+  const old = JSON.stringify(api.rounds);
+  await page.route('**/api/v1/rounds', async (route) => { // its answer comes long after the change
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fulfill({ contentType: 'application/json', body: old });
+  });
+  await page.waitForRequest('**/api/v1/rounds', { timeout: 15_000 });
+  await settings.getByText('Our building').click();
+  await expect(settings.getByTestId('checks-where')).toContainText('because you chose it.');
+  await page.waitForTimeout(2500);
+  await expect(settings.getByRole('radio', { name: /Our building/ })).toBeChecked();
+});
+
+test('a cluster that is gone meanwhile is not chosen, and the page says why', async ({ page }) => {
+  api.rounds.clusters = [BUILDING];
+  const settings = await opened(page, 'light');
+  await expect(settings.getByRole('radio')).toHaveCount(2);
+  api.rounds.clusters = [];
+  await settings.getByText('Our building').click();
+  await expect(settings).toContainText('There is no such cluster (any more).');
+  await expect(settings.getByRole('radio', { name: /Where Agenity proposes it/ })).toBeChecked();
+});
+
+test('without a cluster there is no choice, but the way to one', async ({ page }) => {
+  const settings = await opened(page, 'light');
+  await expect(settings.getByRole('radio')).toHaveCount(0);
+  await settings.getByRole('link', { name: 'Run them in a cluster of your own' }).click();
+  await expect(settings.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+});
+
 test('a host that one project was allowed stands with that project, and goes alone', async ({ page }) => {
   const [shop, blog] = ['https://git.example.org/ada/shop', 'https://git.example.org/ada/blog'];
   api.rounds.settings = { hosts: ['npm.example.org'], hosts_of: { [shop]: ['registry.example.org'], [blog]: ['registry.example.org'] } };

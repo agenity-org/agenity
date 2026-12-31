@@ -99,6 +99,11 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = rt.Stop("ben") })
 
+	clusters, err := openBuildings(t.Context(), state, "https://agenity.example.org", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(clusters.Host().Close)
 	var mu sync.Mutex
 	var told []string
 	rounds := openRounds(rt, func(agent, text string) error {
@@ -106,7 +111,7 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 		defer mu.Unlock()
 		told = append(told, agent+": "+text)
 		return nil
-	}, state, h.URL)
+	}, clusters.Buildings, state, h.URL)
 	if rounds == nil {
 		t.Fatal("no rounds")
 	}
@@ -138,6 +143,15 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	}
 	if got := rt.ReposInWork(); !slices.Equal(got, []string{h.Repo()}) {
 		t.Fatalf("agents work in %q", got)
+	}
+
+	// A cluster that a person has asked for can be chosen from its first call on.
+	one, _, err := clusters.Add("Cellar", clusters.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rounds.Set(delivery.Settings{At: one.ID}); err == nil || err.Error() != "The cluster Cellar has not called yet." {
+		t.Errorf("a cluster that has not called: %v", err)
 	}
 
 	bad := push("feat/greet", "another word (#1)", map[string]string{"main.go": "say Bye\n"})

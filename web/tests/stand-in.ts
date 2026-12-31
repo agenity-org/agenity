@@ -25,6 +25,12 @@ export function agent(name: string, extra: object = {}) {
 
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
 
+/** Where the checks run, as the daemon says it (delivery.Where): on the computer of Agenity, or in a cluster that a person has chosen. */
+const onComputer = () => ({ place: 'box', kind: 'computer', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 });
+export const inCluster = ({ name, away }: { name: string; away?: string }) => (away
+  ? { place: 'box', kind: 'building', words: `The checks wait. ${away}`, help: 'Look whether the cluster runs and gets out to Agenity. It calls again by itself, and then the checks go on. Or choose another place for them.', at_once: 1, minutes: 10 }
+  : { place: 'box', kind: 'building', words: `Each check runs in a box of its own in the cluster ${name}, because you chose it.`, cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 });
+
 export async function standIn() {
   const s = {
     url: '',
@@ -129,7 +135,7 @@ export async function standIn() {
     mineFinds: {} as Record<string, any>, // what a search in it answers, by the question
     mineTakes: 0, // milliseconds until it answers
     roundLogs: {} as Record<string, string>, // of the checks after each push
-    rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
+    rounds: { rounds: [], where: onComputer(), own: 'computer', settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
@@ -561,9 +567,12 @@ export async function standIn() {
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
       if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
-      const { hosts, ...sizes } = body;
+      const { hosts, at = '', ...sizes } = body;
+      const its = (s.rounds.clusters ?? []).find((c: { id: string }) => c.id === at);
+      if (at && !its) return json({ error: 'There is no such cluster (any more).' }, 400);
+      if (at !== (s.rounds.settings.at ?? '')) s.rounds.where = its ? inCluster(its) : onComputer();
       s.rounds.settings = { ...body, ...(body.hosts_of && { hosts_of: Object.fromEntries(Object.entries(body.hosts_of as Record<string, string[]>).filter(([, its]) => its.length)) }) };
-      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
+      if (s.rounds.where.cores) Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
       return json({ ...s.rounds, rounds: [] });
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];

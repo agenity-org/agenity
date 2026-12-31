@@ -176,7 +176,7 @@ type Where struct {
 	Cores int    `json:"cores,omitempty"`
 	Limits
 	Minutes int `json:"minutes"`
-	// Help is what a person can do while no check can begin.
+	// Help is what a person can do while no check can begin. The page shows it where the place is chosen.
 	Help string `json:"help,omitempty"`
 	// Most is the memory of this computer, or what a cluster gives one box. MostDisk is the same for the
 	// disk, where somebody says it.
@@ -251,7 +251,7 @@ func (r *Rounds) where(ctx context.Context) Where {
 	at, away := r.chosen()
 	waits := func(what waitsFor) Where {
 		w.Place, w.Kind, w.site, w.waits, w.open = InBox, at.Kind, at, what, nil
-		w.Words, w.Help = "The checks wait. "+what.words, what.help
+		w.Words, w.Help = "The checks wait. "+what.words, strings.Replace(what.help, " under More, Checks.", ".", 1)
 		return w
 	}
 	if away.words != "" {

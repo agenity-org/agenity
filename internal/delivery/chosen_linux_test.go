@@ -176,7 +176,7 @@ func TestTheChoiceIsKeptAndNotTold(t *testing.T) {
 	at.cut(true)
 	b.forgets()
 	b.rounds.findPlace(t.Context())
-	if is := b.rounds.Show(""); is.Where.Words != "The checks wait. The cluster cellar has not called for 12 minutes." || is.Where.Help != helpBuilding || is.Clusters[0].Away == "" {
+	if is := b.rounds.Show(""); is.Where.Words != "The checks wait. The cluster cellar has not called for 12 minutes." || !strings.HasSuffix(is.Where.Help, "Or choose another place for them.") || is.Clusters[0].Away == "" {
 		t.Errorf("the page: %+v, %+v", is.Where, is.Clusters)
 	}
 	b.server.mu.Lock()

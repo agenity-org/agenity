@@ -1,6 +1,6 @@
 // The clusters somewhere else that call this Agenity: one command for a new one, how its line is, and away with one.
 import { expect, test, type Page } from '@playwright/test';
-import { agent, standIn, type StandIn } from './stand-in';
+import { agent, inCluster, standIn, type StandIn } from './stand-in';
 import { openSettings, settings } from './page';
 import { paleTexts } from './contrast';
 
@@ -26,9 +26,10 @@ for (const theme of ['light', 'dark']) {
         { id: 'c-1', name: 'Our building', state: 'here', since: ago(3) },
         { id: 'c-2', name: 'The branch in the north, with a name that is long', state: 'silent', since: ago(3000), refused: 'its key is another one than the one that Agenity knows' },
       ];
+      Object.assign(api.rounds, { clusters: [{ id: 'c-1', name: 'Our building' }], settings: { at: 'c-1' }, where: inCluster({ name: 'Our building' }) });
       await page.setViewportSize({ width, height: 900 });
       const it = await opened(page, theme);
-      await expect(it.getByTestId('clusters')).toContainText(/Our building\s*Connected since \d\d:\d\d/);
+      await expect(it.getByTestId('clusters')).toContainText(/Our building\s*Connected since \d\d:\d\d\s*It is chosen for the checks of your projects\./);
       await expect(it.getByTestId('clusters')).toContainText(/Its line has been down since \w+ \d+ \w+, \d\d:\d\d\. It calls again by itself/);
       await it.getByLabel('The name that you give it').fill('Cellar');
       await it.getByRole('button', { name: 'Get the command' }).click();
@@ -37,7 +38,7 @@ for (const theme of ['light', 'dark']) {
       await page.waitForTimeout(400);
       expect(await paleTexts(page, '.settings-body')).toEqual([]);
       expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
-      for (const one of await it.locator('.settings-body :is(button, input)').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      for (const one of await it.locator('.settings-body :is(a, button, input):visible').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       await page.screenshot({ path: info.outputPath(`clusters-${name}-${theme}.png`) });
       await it.getByLabel('The name that you give it').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`clusters-list-${name}-${theme}.png`) });
@@ -61,6 +62,7 @@ test('one command connects a cluster, and the page says so by itself', async ({ 
   await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until \d\d:\d\d\./);
   Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0) });
   await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
+  await expect(it.getByRole('link', { name: 'Choose where the checks run' })).toHaveCount(1);
   await expect(command).toHaveCount(0); // it counts once, so it goes
   await expect(it.getByTestId('clusters')).toContainText('Connected since');
 });
@@ -89,6 +91,22 @@ test('one goes only after a second question', async ({ page }) => {
   await it.getByRole('button', { name: 'Take Old building out' }).click();
   await expect(it).toContainText('No cluster is connected yet.');
   expect(api.calls).toContain('DELETE /api/v1/clusters/c-1');
+});
+
+test('the one that runs the checks says so, and what comes of it when it goes', async ({ page }) => {
+  const [mine, other] = [{ id: 'c-1', name: 'Our building' }, { id: 'c-2', name: 'Cellar' }];
+  api.clusters.clusters = [mine, other].map((c) => ({ ...c, state: 'here', since: ago(300) }));
+  Object.assign(api.rounds, { clusters: [mine, other], settings: { at: 'c-1' }, where: inCluster(mine) });
+  const it = await opened(page);
+  await expect(it.getByRole('listitem').filter({ hasText: 'Our building' })).toContainText('It is chosen for the checks of your projects.');
+  await expect(it.getByRole('listitem').filter({ hasText: 'Cellar' })).not.toContainText('chosen');
+  await it.getByRole('button', { name: 'Take Cellar out' }).click();
+  await expect(it).not.toContainText('The checks wait');
+  await it.getByRole('button', { name: 'Keep it' }).click();
+  await it.getByRole('button', { name: 'Take Our building out' }).click();
+  await expect(it).toContainText('The checks wait from then on, until you choose another place for them.');
+  await it.getByRole('link', { name: 'Choose where the checks run' }).click();
+  await expect(it.getByRole('radio', { name: /Our building/ })).toBeChecked();
 });
 
 test('what the daemon does not take is said at the field, and what is typed stays', async ({ page }) => {

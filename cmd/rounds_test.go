@@ -1,11 +1,20 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -25,6 +34,62 @@ type theirs struct {
 
 func (t theirs) Boxes() (*places.Podman, *places.Kubernetes, string) {
 	return t.podman, t.cluster, t.why
+}
+
+// What a person can choose for the checks are the clusters that call, and what is known of their lines.
+func TestTheClustersForTheChecks(t *testing.T) {
+	key := func(n byte) ed25519.PrivateKey { return ed25519.NewKeyFromSeed(bytes.Repeat([]byte{n}, 32)) }
+	all, err := buildings.Open(t.TempDir(), key(1), func(s string) { t.Log(s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	all.LetIn()
+	srv := httptest.NewServer(all.Host())
+	t.Cleanup(func() { all.Host().Close(); srv.Close() })
+	is := func() delivery.Cluster {
+		t.Helper()
+		known := clustersForBoxes(all)
+		if len(known) != 1 || known[0].Name != "Cellar" || known[0].Kind != delivery.InBuilding || known[0].Door != buildings.ForBoxes || known[0].Patience != boxWaits {
+			t.Fatalf("%+v", known)
+		}
+		return known[0]
+	}
+	becomes := func(here bool) {
+		t.Helper()
+		for range 1500 {
+			if is().Here == here {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("its line is not %v", here)
+	}
+
+	one, door, err := all.Add("Cellar", "ws"+strings.TrimPrefix(srv.URL, "http")+"/building")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := is(); c.Boxes != nil || c.Here || c.ID != one.ID { // no Boxes, also none that are a nil of their kind
+		t.Errorf("before its first call: %+v", c)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	over := make(chan struct{})
+	post := &line.Post{Door: door, Key: key(7), Say: t.Logf, Orders: http.NotFoundHandler()}
+	go func() { defer close(over); _ = post.Run(ctx) }()
+	becomes(true)
+	at := is().Boxes
+	if at == nil {
+		t.Fatal("it has called, and nothing can be started there")
+	}
+	cancel()
+	<-over
+	becomes(false)
+	if c := is(); c.Boxes != at || c.Since.IsZero() {
+		t.Errorf("its line is down: %+v", c)
+	}
+	if _, err := all.Remove(one.ID); err != nil || len(clustersForBoxes(all)) != 0 {
+		t.Errorf("it is taken out: %+v, %v", clustersForBoxes(all), err)
+	}
 }
 
 func TestWhereTheBoxesOfTheChecksAre(t *testing.T) {

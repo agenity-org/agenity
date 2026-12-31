@@ -1,12 +1,14 @@
 <!--
   WsClusters: the clusters somewhere else that call this Agenity (docs/adr/0045). A new one gets one command, which
-  stands here once; from its first call on it has a key of its own, and the list says how its line is.
+  stands here once; from its first call on it has a key of its own, and the list says how its line is. Which one runs
+  the checks a person chooses at the checks (WsChecks).
 -->
 <script>
   import { onMount, tick } from 'svelte';
   import Button from '../../parts/Button.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { to } from '../../lib/here.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
@@ -18,15 +20,18 @@
   let making = $state(false);
   let one = $state(null); // the cluster whose command is on the screen
   let said = $state(''); // about the command, or that it has worked
+  let came = $state(false); // one has just called for the first time
+  let checks = $state(''); // the ID of the one that is chosen for the checks
   let leaving = $state(''); // the ID of the one that the person is about to take out
   let command = $state(); // where it stands
 
   async function load() {
     try {
-      const now = await ask('/clusters');
-      const came = one && now.clusters.find((c) => c.id === one.id && c.state === 'here' && !one.was);
+      const [now, rounds] = await Promise.all([ask('/clusters'), ask('/rounds')]);
+      checks = rounds.settings?.at || '';
+      const its = one && now.clusters.find((c) => c.id === one.id && c.state === 'here' && !one.was);
       if (one) one.was = now.clusters.some((c) => c.id === one.id && c.state === 'here'); // a new command for one that is connected
-      if (came) { said = t.connected(came.name); one = null; }
+      if (its) { said = t.connected(its.name); came = true; one = null; }
       is = now; error = '';
     } catch (e) { error = e?.message || String(e); }
   }
@@ -39,7 +44,7 @@
   });
 
   async function get(path, body, was) {
-    making = true; wrong = ''; said = ''; leaving = '';
+    making = true; wrong = ''; said = ''; came = false; leaving = '';
     try {
       one = { ...(await ask(path, 'POST', body)), was };
       name = '';
@@ -62,6 +67,8 @@
   }
 </script>
 
+{#snippet choose()}<Button href={to('settings', 'checks')}>{t.choose}</Button>{/snippet}
+
 <h2>{t.title}</h2>
 <p class="lede">{t.lede}</p>
 {#if error}<Trouble title={t.notShown} why={error} onagain={load} />
@@ -80,6 +87,7 @@
     </section>
   {/if}
   <p class="says" role="status">{said}</p>
+  {#if came}<p class="onward">{@render choose()}</p>{/if}
 
   {#if is.clusters.length}
     <ul class="all" data-testid="clusters">
@@ -89,7 +97,8 @@
             <b>{c.name}</b>
             <span class:up={c.state === 'here'}>{t.state[c.state]?.(c.since) ?? c.state}</span>
             {#if c.refused}<span class="bad">{t.refused(c.refused)}</span>{/if}
-            {#if leaving === c.id}<span>{t.sure}</span>{/if}
+            {#if c.id === checks}<span class="up">{t.runsChecks}</span>{/if}
+            {#if leaving === c.id}<span>{#if c.id === checks}{t.checksWait}{' '}{/if}{t.sure}</span>{/if}
           </div>
           <div class="acts">
             {#if leaving === c.id}
@@ -103,6 +112,7 @@
         </li>
       {/each}
     </ul>
+    {#if !came && is.clusters.some((c) => ['here', 'silent'].includes(c.state))}<p class="onward">{@render choose()}</p>{/if}
   {:else if !is.why}<p class="says">{t.none}</p>{/if}
 
   {#if is.why}<p>{is.why}</p>
@@ -131,6 +141,7 @@
   .who span { color: var(--soft); font-size: var(--small); }
   .who .up { color: var(--ink); }
   .says { color: var(--soft); font-size: var(--small); }
+  .onward { margin: 0 0 var(--s5); }
   .says:empty, .bad:empty { display: none; }
   .bad, .who .bad { color: var(--red); }
   label { display: block; margin-bottom: var(--s1); font-weight: var(--w-strong); }

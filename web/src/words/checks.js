@@ -26,6 +26,17 @@ export default {
   notShown: 'The checks could not be shown',
   notSaved: 'That was not saved',
   where: 'Where they run',
+  proposed: 'Where Agenity proposes it',
+  own: {
+    computer: 'In boxes on the computer on which Agenity runs',
+    cluster: 'In boxes in the cluster in which Agenity runs',
+    beside: 'Beside Agenity on its computer, without a box',
+  },
+  clusters: ['cluster', 'building'], // the kinds of places (delivery.Site) that are one
+  connected: 'Connected',
+  first: 'Run them in a cluster of your own',
+  another: 'Your clusters',
+  moved: 'Saved. The checks that wait go there now. One that runs ends where it is.',
   now: (runs, waits) => `Now ${amount(runs, 'check runs', 'checks run')}${waits ? ` and ${amount(waits, 'waits', 'wait')}` : ''}.`,
   size: 'What a box may use',
   sizes: (cores) => `Up to ${amount(cores, 'processor', 'processors')}, and:`,
