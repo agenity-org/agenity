@@ -32,7 +32,7 @@ test.describe('the window of a sign-in to Claude', () => {
   const ended = () => api.calls.filter((c) => c.startsWith('DELETE /api/v1/claude-logins/'));
   const connect = async (page: Page) => {
     await open(page);
-    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await page.getByRole('button', { name: 'Connect Claude account' }).click();
   };
   const asks = (page: Page) => expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
   const isEnded = () => expect.poll(ended).toEqual(['DELETE /api/v1/claude-logins/login-1']);
@@ -467,7 +467,7 @@ test.describe('a lead decides', () => {
     await expect(start.getByRole('button', { name: 'Send' })).toBeDisabled();
     await page.screenshot({ path: info.outputPath('connect.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
-    await start.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await start.getByRole('button', { name: 'Connect Claude account' }).click();
     await signsIn(page);
     await expect(start.getByText('First connect your account')).toHaveCount(0);
     await start.getByRole('button', { name: 'Send' }).click();

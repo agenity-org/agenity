@@ -9,7 +9,7 @@
     onchanged() a new sign-in is there
 -->
 <script>
-  import ClaudeAccountConnect from '../v09/ClaudeAccountConnect.svelte';
+  import ClaudeAccountConnect from '../setup/ClaudeAccountConnect.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
   import { kindOf, makerOf } from '../../lib/signIn.js';
 

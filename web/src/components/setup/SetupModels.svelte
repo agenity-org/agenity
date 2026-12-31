@@ -11,13 +11,15 @@
 -->
 <script>
   import { tick } from 'svelte';
-  import ClaudeAccountConnect from '../v09/ClaudeAccountConnect.svelte';
+  import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
   import Entry from './Entry.svelte';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
   import { SIGN_INS, signInOf } from '../../lib/signIn.js';
   import { clock } from '../../lib/agentHalt.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
 
   let { onchange = () => {} } = $props();
 
@@ -172,7 +174,7 @@
 
 <div class="setup" data-testid="setup-models">
   {#if error}
-    <p class="bad" role="alert">{error} <button class="link" type="button" onclick={load}>Try again</button></p>
+    <p class="bad" role="alert">{error} <Button quiet onclick={load}>Try again</Button></p>
   {:else if !known}
     <p role="status">Loading…</p>
   {/if}
@@ -181,12 +183,12 @@
     <ul class="entries" aria-label="Connected subscriptions">
       {#each rows as r (r.id)}
         <Entry {...r}>
-          {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(r.again, r.id)}>Sign in again</button>{/if}
+          {#if r.again}<Button quiet aria-label={`Sign in to ${r.name} again`} onclick={() => choose(r.again, r.id)}>Sign in again</Button>{/if}
           {#if r.claude && claude.length > 1}
-            <label class="for">For <select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
+            <label class="for">For&nbsp;<select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
               <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option><option value="itself">only what I start on it</option>
             </select></label>
-            {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<button class="link" type="button" aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</button>{/if}
+            {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<Button quiet aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</Button>{/if}
           {/if}
         </Entry>
       {/each}
@@ -200,7 +202,7 @@
   <p role="status" hidden={!news}>{news}</p>
 
   {#if known && rows.length}
-    <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => (open ? (open = false, what = '') : (open = true, news = ''))}>{adding ? 'Close' : 'Add a subscription'}</button></p>
+    <p><Button bind:element={adder} quiet aria-expanded={adding} onclick={() => (open ? (open = false, what = '') : (open = true, news = ''))}>{adding ? 'Close' : 'Add a subscription'}</Button></p>
   {/if}
   {#if known && adding}
     <div class="choices" role="group" aria-label="What do you want to connect?">
@@ -213,7 +215,7 @@
       <button class="choice" type="button" disabled={busy} aria-pressed={what === OWN} onclick={() => choose(OWN)}>An address of your own <small>models in your company</small></button>
     </div>
     {#if services.length}
-      <p><button class="link" type="button" aria-expanded={others} onclick={() => { others = !others; if (source && !source.plan) what = ''; }}>{others ? 'Fewer' : 'Other model services'}</button></p>
+      <p><Button quiet aria-expanded={others} onclick={() => { others = !others; if (source && !source.plan) what = ''; }}>{others ? 'Fewer' : 'Other model services'}</Button></p>
     {/if}
     {#if others}
       <div class="choices" role="group" aria-label="Other model services">
@@ -232,35 +234,32 @@
         <h3>Models at an address of your own</h3>
         <p>Any server that speaks the interface of OpenAI, as nearly all of them do.</p>
         {#if models.length}
-          <label class="field">Which model shall your lead use?
-            <select bind:value={own.model}>{#each models as m (m)}<option>{m}</option>{/each}</select>
-          </label>
+          <Field label="Which model shall your lead use?"><select bind:value={own.model}>{#each models as m (m)}<option>{m}</option>{/each}</select></Field>
         {:else}
-          <label class="field">Address <input type="text" inputmode="url" bind:value={own.address} placeholder="https://models.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-          <label class="field">Key, if the server wants one <input type="password" bind:value={own.key} autocomplete="off" /></label>
-          <label class="field">A name for it <input type="text" bind:value={own.name} placeholder="Our models" autocomplete="off" /></label>
+          <Field label="Address"><input type="text" inputmode="url" bind:value={own.address} placeholder="https://models.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+          <Field label="Key, if the server wants one"><input type="password" bind:value={own.key} autocomplete="off" /></Field>
+          <Field label="A name for it"><input type="text" bind:value={own.name} placeholder="Our models" autocomplete="off" /></Field>
         {/if}
         {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
         <div class="buttons">
-          <button class="main" disabled={busy || !own.address.trim()}>{busy ? 'Asking the server…' : 'Connect'}</button>
-          {#if models.length}<button class="link" type="button" onclick={otherAddress}>Another address</button>{/if}
+          <Button full {busy} disabled={!own.address.trim()} type="submit">{busy ? 'Asking the server…' : 'Connect'}</Button>
+          {#if models.length}<Button quiet onclick={otherAddress}>Another address</Button>{/if}
         </div>
       </form>
     {:else if source}
       <form class="form" onsubmit={saveKey}>
         <h3>{source.name}</h3>
         {#if source.about}<p>{source.about}</p>{/if}
-        {#if source.get_key}<p><a class="link" href={source.get_key} target="_blank" rel="noreferrer">{source.plan ? 'The key of your plan is there' : 'Get a key there'}</a></p>{/if}
-        <label class="field">The key for {source.name} <input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></label>
+        {#if source.get_key}<p><a href={source.get_key} target="_blank" rel="noreferrer">{source.plan ? 'The key of your plan is there' : 'Get a key there'}</a></p>{/if}
+        <Field label={`The key for ${source.name}`}><input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></Field>
         {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
-        <div class="buttons"><button class="main" disabled={busy || !key.trim()}>{busy ? 'Saving…' : source.plan ? 'Connect' : 'Save key'}</button></div>
+        <div class="buttons"><Button full {busy} disabled={!key.trim()} type="submit">{busy ? 'Saving…' : source.plan ? 'Connect' : 'Save key'}</Button></div>
       </form>
     {/if}
   {/if}
 </div>
 
 <style>
-  .for { color: var(--calm-fg-muted); }
-  .setup .for select { width: auto; min-height: 1.8rem; padding: 0.1rem 0.4rem; font-size: inherit; }
-  .tick { margin: 0 0 0.8rem; color: var(--calm-fg-muted); font-size: 0.85rem; }
+  .for { display: inline-flex; align-items: center; color: var(--soft); }
+  .for select { min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
 </style>

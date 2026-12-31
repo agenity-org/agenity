@@ -3,6 +3,8 @@
 import type { Page } from '@playwright/test';
 
 export async function paleTexts(page: Page, root: string, least = 4.5): Promise<string[]> {
+  // What changes its colour with a short transition is measured when it is over.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   return page.evaluate(([root, least]) => {
     type C = [number, number, number, number];
     const parse = (v: string): C => {

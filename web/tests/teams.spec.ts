@@ -83,13 +83,13 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await page.getByLabel('More for team solo').click();
   await picks(page, 'Team settings');
   await page.getByRole('button', { name: '+ Add agent to this team' }).click();
-  await expect(sheet(page).getByRole('heading', { level: 1 })).toHaveText('Add an agent to solo');
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent to solo');
   await expect(sheet(page).getByRole('checkbox', { name: 'Finance Manager' })).toBeVisible(); // what the daemon says
   await sheet(page).getByLabel('close').click();
   await expect(sheet(page)).toHaveCount(0);
   // The next time it opens for the team that was asked.
   await addAgent(page);
-  await expect(sheet(page).getByRole('heading', { level: 1 })).toHaveText('Add an agent to default');
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent to default');
   const r = await fetch(`http://localhost:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'bob', agent: 'sovereign-shell', team: 'solo', roles: ['qa-engineer'], beside: 'ann' }) });
   expect(r.status, await r.clone().text()).toBe(201);
   expect(await r.json()).toMatchObject({ team: 'solo', role: 'qa-engineer', cwd: a.work });

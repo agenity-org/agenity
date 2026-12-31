@@ -284,8 +284,7 @@ for (const [theme, phone] of [['light', true], ['dark', false]] as const) test(`
     for (let i = 0; i < rows.length; i++) {
       if (await heads.nth(i).getAttribute('aria-expanded') !== 'true') await heads.nth(i).click();
       await expect(over.getByRole('heading', { level: 3 }).getByRole('button', { expanded: true })).toHaveCount(1);
-      for (const b of await over.locator('button:disabled').all()) await b.evaluate((e: HTMLButtonElement) => { e.disabled = false; }); // what may be pressed has to be read
-      await over.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+      await over.locator('button:disabled').evaluateAll((l) => l.forEach((e) => { (e as HTMLButtonElement).disabled = false; })); // what may be pressed has to be read
       expect(await paleTexts(page, 'dialog'), String(rows[i])).toEqual([]);
       if (phone) expect(await over.locator('button:visible, select:visible, input:visible, textarea:visible').evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).filter((b) => b.height < 44 || b.width < 44 || b.right > innerWidth).length), String(rows[i])).toBe(0);
       await page.screenshot({ path: info.outputPath(`${says.replace(' ', '-')}-${i}-${theme}.png`) });
@@ -377,6 +376,7 @@ test('new work lies over the place, and Escape, the way back and its button lead
   for (const away of [() => page.keyboard.press('Escape'), () => page.goBack(), () => sheet.getByRole('button', { name: 'Close' }).click()]) {
     await button.click();
     await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'What do you want to get done?' }), 'one writes at once').toBeFocused();
     await expect(page).toHaveURL(/#\/new$/);
     await away();
     await expect(sheet).toHaveCount(0);
@@ -530,6 +530,7 @@ test('while it is set up for the first time, the bar has no places', async ({ pa
   await expect(page.getByTestId('setup')).toBeVisible();
   for (const name of ['Home', 'State', 'Board', 'Team', 'Library']) await expect(place(page, name)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New work' })).toHaveCount(0);
+  await expect(page.getByText('nobody to speak with'), 'no empty column beside it').toHaveCount(0);
   await openSettings(page); // these are there from the beginning
   await expect(settings(page)).toBeVisible();
 });

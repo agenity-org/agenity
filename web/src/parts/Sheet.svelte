@@ -12,9 +12,10 @@
     onclose
 -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Button from './Button.svelte';
-  import { over } from './over.js';
+  import { over, overThePage } from './over.svelte.js';
+  import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
 
   let { title, kicker = '', small = false, fixed = false, label = undefined, onclose = () => {}, children, actions, ...rest } = $props();
@@ -23,6 +24,8 @@
   let gone = false; // it closes because whoever showed it takes it away
   let beside = false; // the press began beside it: a drag that only ends there closes nothing
 
+  // The keyboard of a phone comes: what one writes in stays in sight.
+  $effect(() => { if (size.fit || size.keyboard) tick().then(() => { const at = document.activeElement; if (dialog?.contains(at) && at.matches('input, textarea')) at.scrollIntoView({ block: 'center' }); }); });
   onMount(() => { const away = over(dialog); return () => { gone = true; away(); }; });
 </script>
 
@@ -47,10 +50,11 @@
     <div class="in">{@render children?.()}</div>
     {#if actions}<footer>{@render actions()}</footer>{/if}
   </div>
+  {#if overThePage.isTop(dialog)}{@render overThePage.words?.()}{/if}
 </dialog>
 
 <style>
-  /* --keyboard: how much of the page the keyboard of a phone covers (lib/phone.js). */
+  /* --keyboard: how much of the page the keyboard of a phone covers (lib/size.svelte.js). */
   dialog { width: min(var(--size-sheet), 100%); max-width: 100%; max-height: min(calc(90dvh - var(--keyboard, 0px)), 820px); margin: auto auto var(--keyboard, 0px); padding: 0; border: 0; background: var(--ground); color: var(--ink); overflow: hidden; }
   dialog[open] { display: flex; animation: up var(--slow) var(--ease); }
   dialog::backdrop { background: rgb(0 0 0 / 0.55); animation: come var(--slow); }

@@ -12,7 +12,7 @@
 <script>
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import { over } from './over.js';
+  import { over } from './over.svelte.js';
 
   let { label, items = [], at = null, onclose = () => {}, children, ...rest } = $props();
   let menu = $state(), size = $state({ w: 0, h: 0 });
@@ -20,7 +20,7 @@
   let gone = false; // it closes because whoever showed it takes it away
 
   onMount(() => {
-    const away = over(menu);
+    const away = over(menu, false);
     size = { w: menu.offsetWidth, h: menu.offsetHeight };
     here()[0]?.focus({ preventScroll: true });
     return () => { gone = true; away(); };

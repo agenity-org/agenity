@@ -241,7 +241,7 @@ test.describe('Settings, Accounts', () => {
     expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api']);
   });
 
-  const entry = (page: Page, text: string) => page.locator('.entry', { hasText: text });
+  const entry = (page: Page, text: string) => page.getByRole('list', { name: 'Connected subscriptions' }).getByRole('listitem').filter({ hasText: text });
 
   test('has each Claude account, and says which one needs a new sign-in', async ({ page }) => {
     api.claude = [work(), { id: 'account-2', label: 'home', name: 'home', email: 'home@example.com', ended: true }, { id: 'host', label: 'This computer' }];

@@ -16,6 +16,8 @@
   import { ask } from '../../lib/setup.js';
   import { hostOf, signInAt } from '../../lib/git.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
 
   let { kind, address = '', signIn = '', onconnected = () => {}, oncancel = null } = $props();
 
@@ -89,23 +91,21 @@
     <p>{hostOf(address)} opens and asks whether Agenity may work with your account. When you agree, you are back here, and your account is connected.</p>
   {:else}
     {#if SERVER[kind]}
-      <label class="field">{SERVER[kind].label}
-        <input type="text" inputmode="url" bind:value={server} placeholder={SERVER[kind].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" />
-      </label>
+      <Field label={SERVER[kind].label}><input type="text" inputmode="url" bind:value={server} placeholder={SERVER[kind].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
     {/if}
     <p>
-      {#if page}<a class="link" href={page} target="_blank" rel="noopener noreferrer">Make a token on {hostOf(page)}</a>{:else}Make a token on your server, under Settings, Applications{/if}
+      {#if page}<a href={page} target="_blank" rel="noopener noreferrer">Make a token on {hostOf(page)}</a>{:else}Make a token on your server, under Settings, Applications{/if}
       and paste it here. {PAGES[kind][1]}
     </p>
-    <label class="field">Token <input type="password" bind:value={token} placeholder="paste here" autocomplete="off" /></label>
+    <Field label="Token"><input type="password" bind:value={token} placeholder="paste here" autocomplete="off" /></Field>
   {/if}
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   <div class="buttons">
     {#if there}
-      <button class="main" disabled={busy}>{busy ? `Opening ${hostOf(address)}…` : 'Connect'}</button>
+      <Button full {busy} type="submit">{busy ? `Opening ${hostOf(address)}…` : 'Connect'}</Button>
     {:else}
-      <button class="main" disabled={busy || !token.trim()}>{busy ? 'Asking the server…' : 'Save + Connect'}</button>
+      <Button full {busy} disabled={!token.trim()} type="submit">{busy ? 'Asking the server…' : 'Save + Connect'}</Button>
     {/if}
-    {#if oncancel}<button class="link" type="button" onclick={() => oncancel()}>Cancel</button>{/if}
+    {#if oncancel}<Button quiet onclick={() => oncancel()}>Cancel</Button>{/if}
   </div>
 </form>

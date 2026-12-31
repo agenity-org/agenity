@@ -40,7 +40,7 @@
   .full.sun { background: var(--sun); border-color: var(--sun); color: var(--on-sun); }
   @media (hover: hover) { .full.sun:hover { background: color-mix(in srgb, var(--sun) 88%, var(--on-sun)); } }
   .danger { color: var(--red); }
-  .quiet { padding-inline: 0; border-color: transparent; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+  .quiet { padding-inline: 0; border-color: transparent; border-inline-width: 0; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
   @media (hover: hover) { .quiet:hover { background: none; text-decoration-thickness: 3px; } }
   .button.quiet:disabled { border-color: transparent; text-decoration: none; }
   /* In a sentence the line stays as high as the others, and the finger still has its 44 pixels. */
