@@ -95,7 +95,7 @@ const (
 	headCounts = 2.5  // a word in a heading, against one in the text
 	enough     = 0.5  // of the weight of the question a source has to have to be an answer
 	budget     = 1500 // passages that are weighed
-	closely    = 100  // of the best, whose words are looked at in their order
+	closely    = 40   // of the best, whose words are looked at in their order
 	pair       = 0.5  // what two words that stand together count, against one that stands alone
 	deep       = 30   // sources whose relations are looked at
 	cited      = 0.15 // what it counts to be named by the best hits, against 1 for the words of the best

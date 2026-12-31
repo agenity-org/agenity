@@ -1,9 +1,11 @@
 package memory
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -298,6 +300,75 @@ func TestWhatSpeaksOfTheSame(t *testing.T) {
 		// Who asks for one kind of line gets that and nothing beside it.
 		if is, err = k.Related(t.Context(), who, "file:docs/oven.md", []string{Refers}, 8); err != nil || len(is.Alike) > 0 {
 			t.Errorf("only what refers: %+v, %v", is.Alike, err)
+		}
+	})
+}
+
+// A document of one person amends, names and repeats what everybody reads. For everybody else nothing of it shows: not
+// that a clause was changed, not that a name has two documents, not a company, a term, a word or a number.
+func TestNobodySeesTheDocumentsOfOthers(t *testing.T) {
+	inBoth(t, func(t *testing.T, store persistence.Store) {
+		k := keeper(store, map[string]*repo{shop: theDocuments(t)})
+		k.mustRead(t, shop)
+		ways := map[string]func(who Reader) any{}
+		for _, q := range []string{"What does clause 2.1 of the Supply Agreement say?", "Clause 3.1 of Contract No. C-2027-04", "ACME Bakery GmbH", "Miller & Sons Ltd.", "Harbour Bank PLC", "What is a Working Day?", "What is a Blackout?",
+			"what do we pay for a delay of an hour?", "Amendment No. 2", "rye flour", "When was the mill late?"} {
+			ways["search "+q] = func(who Reader) any {
+				a, err := k.Search(t.Context(), who, Question{Words: q, Limit: 20})
+				return []any{a, fmt.Sprint(err)}
+			}
+		}
+		for _, id := range []string{"file:docs/contracts/supply.docx", "file:docs/contracts/supply.docx#art_2__para_1", "clause 2.1 of the Supply Agreement", "file:docs/contracts/amendment.docx", "docs/notes.md", "file:private/a.docx", "name:supply%20agreement",
+			"name:no.%20c-2027-04", "name:no.%20h-9", "Harbour Bank PLC", "ACME Bakery GmbH", "name:amendment%20no.%202", "term:working%20day", "term:blackout", "name:eu%202016/679"} {
+			ways["open "+id] = func(who Reader) any { a, err := k.Open(t.Context(), who, id); return []any{a, fmt.Sprint(err)} }
+			ways["related "+id] = func(who Reader) any {
+				a, err := k.Related(t.Context(), who, id, nil, 50)
+				return []any{a, fmt.Sprint(err)}
+			}
+		}
+		ways["library"] = func(who Reader) any { a, err := k.Library(t.Context(), who); return []any{a, fmt.Sprint(err)} }
+		said := func(who Reader) map[string]string {
+			all := map[string]string{}
+			for name, ask := range ways {
+				all[name] = asJSON(t, ask(who))
+			}
+			return all
+		}
+		bob, agent := Reader{shop, "bob"}, Reader{Project: shop}
+		before := map[Reader]map[string]string{bob: said(bob), agent: said(agent)}
+		ada := said(Reader{shop, "ada"})
+
+		p := NewProject(shop, nil)
+		hidden := func(name string, body ...string) persistence.MemorySource {
+			r, text, err := read(name, wordFile(t, body...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return source(p, Address{Kind: File, Name: name}, Text, r.title, "", text, r.pieces, time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC), time.Now(), "ada")
+		}
+		if err := store.Memory().Put(t.Context(), shop, []persistence.MemorySource{
+			hidden("private/a.docx", para("Title", "Amendment No. 2"), para("", "Amendment No. 2 to Contract No. C-2027-04"), para("", "ACME Bakery GmbH, Miller &amp; Sons Ltd. and Harbour Bank PLC agree:"),
+				para("", "Article 1"), para("", "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Supplier pays 9% of the price.”"), para("", "Article 2"), para("", "“Blackout” means a day without power. “Working Day” means a Sunday.")),
+			hidden("private/b.docx", para("Title", "Supply Agreement"), para("", "Contract No. H-9"), para("Heading1", "Late delivery"), para("Clause2", "The mill was late twice, and the drivers closed the ramp."), para("Clause2", "Rye flour.")),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for who, was := range before {
+			for name, now := range said(who) {
+				if now != was[name] {
+					t.Errorf("%+v, %s: what is hidden shows.\nbefore: %s\nafter: %s", who, name, was[name], now)
+				}
+			}
+		}
+		// Whose they are sees all of it.
+		others := 0
+		for name, now := range said(Reader{shop, "ada"}) {
+			if now != ada[name] {
+				others++
+			}
+		}
+		if others < 20 {
+			t.Errorf("only %d of %d answers are others for whom they belong to", others, len(ways))
 		}
 	})
 }

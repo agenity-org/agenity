@@ -52,7 +52,7 @@ var (
 	byItsName = re(`\b[Tt]he\s+((?:[A-Z][\w’'-]+\s+(?:(?:and|of|for|the)\s+)?){1,6}` + docNoun + `)\b`)
 	shortName = regexp.MustCompile(`\(\s*[“"„‘]?([A-ZÄÖÜ][A-Za-zÄÖÜäöü-]{1,14})[”"“’]?\s*\)`)
 
-	amending = re(`(?i)(?:\bamend(?:s|ing|ment(?:\s+(?:no\.?\s*)?[\w.-]+)?(?:\s+to)?)|\baddendum(?:\s+(?:no\.?\s*)?[\w.-]+)?\s+to|\bnachtrag(?:\s+(?:nr\.?\s*)?[\w.-]+)?\s+zu[mr]?|\bänderung(?:\s+de[rs]|\s+zu[mr]?)?|\bzur\s+änderung\s+de[rs]|بتعديل(?:\s+بعض\s+أحكام)?|ملحق(?:\s+رقم\s+\S+)?\s+(?:ل|إلى)|تعديل)\s*(?:the\s+|de[rms]\s+|its\s+)?$`)
+	amending = re(`(?i)(?:\bamend(?:s|ing|ment(?:\s+(?:no\.?\s*)?[\w.-]+)?(?:\s+to)?)|\baddendum(?:\s+(?:no\.?\s*)?[\w.-]+)?\s+to|\bnachtrag(?:\s+(?:nr\.?\s*)?[\w.-]+)?\s+zu[mr]?|\bänderung(?:\s+de[rs]|\s+zu[mr]?)?|\bzur\s+änderung\s+de[rs]|بتعديل(?:\s+بعض\s+أحكام)?|ملحق(?:\s+رقم\s+\S+)?\s+(?:ل|إلى)|تعديل)\s*(?:the\s+|de[rms]\s+|its\s+)?[“"„«‘]?$`)
 	amended  = re(`(?i)^[^.;]{0,60}?\b(?:(?:is|are|shall\s+be|will\s+be)\s+(?:hereby\s+)?(?:amended|replaced|deleted|supplemented|repealed)|(?:wird|werden)\s+(?:[\p{L}]+\s+){0,3}(?:geändert|ersetzt|gestrichen|aufgehoben|ergänzt))|^[^.]{0,80}?(?:değiştirilmiştir|yürürlükten\s+kaldırılmıştır)`)
 	amendAr  = re(`(?:يستبدل|تستبدل|يعدل|يُعدل|تعدل|تُعدل|يلغى|تلغى|تضاف|يضاف)(?:\s+(?:بنص|نص|إلى))?\s*$`)
 

@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -396,7 +398,7 @@ chp_2__art_1__para_1`},
 		}
 		t.Run(name, func(t *testing.T) { same(t, got, want) })
 	}
-	for _, text := range []string{"1. First do this.\n2. Then do that.\n3. Rest.", "Shopping\n- bread\n- milk", "Article 7 is about bread.\nArticle 8 is not."} {
+	for _, text := range []string{"1. First do this.\n2. Then do that.\n3. Rest.", "Shopping\n- bread\n- milk", "Article 7 is about bread.\nArticle 8 is not.", "The bakery\nArticle 7 Bread\nIt is baked at night."} {
 		var blocks []block
 		for _, line := range strings.Split(text, "\n") {
 			blocks = append(blocks, block{text: line})
@@ -455,6 +457,45 @@ func TestASheetIsReadAsSomebodySeesIt(t *testing.T) {
 	}
 }
 
+// Some programs count the days from another one, and nobody waits for a sheet without an end.
+func TestASheetCountsItsDaysAndEnds(t *testing.T) {
+	day := excelFile(t, []string{"Days"}, `<sheetData><row r="1"><c r="A1" s="2"><v>46387</v></c></row></sheetData>`)
+	for from, want := range map[string]string{"": "2026-12-31", ` date1904="1"`: "2031-01-01"} {
+		r, err := sheets(inZip(t, day, "xl/workbook.xml", "<workbookPr/>", "<workbookPr"+from+"/>"))
+		if err != nil || len(r.pieces) != 1 || r.pieces[0].body != want {
+			t.Errorf("the day%s: %+v, %v", from, r.pieces, err)
+		}
+	}
+	var rows strings.Builder
+	for i := range mostRows + 3 {
+		fmt.Fprintf(&rows, `<row r="%d"><c r="A%[1]d"><v>%[1]d</v></c></row>`, i+1)
+	}
+	r, err := sheets(excelFile(t, []string{"Long"}, `<sheetData>`+rows.String()+`</sheetData>`))
+	if err != nil || r.left["rows"] != 3 || !strings.HasSuffix(r.pieces[len(r.pieces)-1].body, strconv.Itoa(mostRows)) {
+		t.Errorf("a long sheet: %v left, %v", r.left, err)
+	}
+}
+
+// inZip changes a text in one file of a ZIP.
+func inZip(t testing.TB, content []byte, name, was, is string) []byte {
+	t.Helper()
+	z, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, f := range z.File {
+		b, err := fs.ReadFile(z, f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files[f.Name] = string(b); f.Name == name {
+			files[f.Name] = strings.Replace(string(b), was, is, 1)
+		}
+	}
+	return zipped(t, files)
+}
+
 func TestALongSheetHasItsHeadInEachPassage(t *testing.T) {
 	var rows strings.Builder
 	rows.WriteString(`<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>`)
@@ -506,7 +547,7 @@ func TestDocumentsThatWantToBreakIt(t *testing.T) {
 		"another ZIP too":   {sheets, zipped(t, map[string]string{"a.txt": "b"}), errBroken},
 		"too much in it":    {word, large, errLarge},
 		"cut off":           {word, contract(t)[:900], errBroken},
-		"deep":              {word, wordFile(t, strings.Repeat("<w:sdt><w:sdtContent>", 3000)), errBroken},
+		"deep":              {word, wordFile(t, strings.Repeat("<w:sdt><w:sdtContent>", 3000)+para("", "x")+strings.Repeat("</w:sdtContent></w:sdt>", 3000)), errBroken},
 		"XML that ends":     {word, wordFile(t, "<w:p><w:r>"), errBroken},
 		"entities in it":    {word, zipped(t, map[string]string{"word/document.xml": `<!DOCTYPE d [<!ENTITY a "b"><!ENTITY c SYSTEM "file:///etc/passwd">]><w:document ` + ofWord + `><w:body><w:p><w:r><w:t>&c;</w:t></w:r></w:p></w:body></w:document>`}), errBroken},
 		"a style in a ring": {word, zipped(t, map[string]string{"word/document.xml": `<w:document ` + ofWord + `><w:body>` + para("A", "x") + `</w:body></w:document>`, "word/styles.xml": `<w:styles ` + ofWord + `><w:style w:styleId="A"><w:basedOn w:val="B"/></w:style><w:style w:styleId="B"><w:basedOn w:val="A"/></w:style></w:styles>`}), nil},

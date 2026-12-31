@@ -17,7 +17,7 @@ func TestWhatADocumentCites(t *testing.T) {
 	}{
 		{"This does not touch clause 7.3 (b), and clauses 7.3 and 7.4 hold.", []string{"refers #art_7__para_3__point_b", "refers #art_7__para_3", "refers #art_7__para_4"}},
 		{"See Section 2.1 of this Agreement and Annex II.", []string{"refers #art_2__para_1", "refers #annex_ii"}},
-		{"Clause 9.9 is not there, and Article 5 of the plan of the town is not ours.", nil},
+		{"Clause 9.9 is not there, and Article 7.3 of the plan of the town is not ours.", nil},
 		{"As point (b) of paragraph 3 says.", nil},
 		{"Under Article 6(1)(b) of Regulation (EU) 2016/679 the data are kept.", []string{"refers name:eu 2016/679#art_6__para_1__point_b"}},
 		{"Under Articles 6 and 9 of Regulation (EU) No 2016/679 they are kept.", []string{"refers name:eu 2016/679#art_6", "refers name:eu 2016/679#art_9"}},
@@ -31,9 +31,9 @@ func TestWhatADocumentCites(t *testing.T) {
 		{"6098 sayılı Türk Borçlar Kanunu madde 12 uygulanır.", []string{"refers name:tr 6098#art_12"}},
 		{"The Companies Act 2006 and clause 4.2 of the Supply Agreement hold.", []string{"refers name:companies act 2006", "refers name:supply agreement#art_4__para_2"}},
 		{"Article 6 of the General Terms and Conditions holds.", []string{"refers name:general terms and conditions#art_6"}},
-		{"See Contract No. C-2027-04 and order no. 3.", []string{"refers name:no. c-2027-04"}},
+		{"See Contract No. C-2027-04 and order no. 312.", []string{"refers name:no. c-2027-04"}},
 		{"This Agreement replaces Contract No. C-2026-01.", []string{"replaces name:no. c-2026-01"}},
-		{"The ACME Bakery GmbH and Corner Shop Ltd. agree; ACME BAKERY GmbH pays.", []string{"names name:acme bakery gmbh", "names name:corner shop ltd", "names name:acme bakery gmbh"}},
+		{"The ACME Bakery GmbH and Corner Shop Ltd. agree; ACME BAKERY GmbH and Corner Shop Limited pay.", []string{"names name:acme bakery gmbh", "names name:corner shop ltd", "names name:acme bakery gmbh", "names name:corner shop ltd"}},
 		{"بين شركة مخابز الواحة ش.م.م وغيرها.", []string{"names name:شركة مخابز الواحه"}},
 		{"“Working Day” means a day on which the bakery is open.", []string{"defines term:working day"}},
 		{"ACME Bakery GmbH (hereinafter the “Supplier”) delivers.", []string{"names name:acme bakery gmbh", "defines term:supplier"}},
@@ -45,6 +45,11 @@ func TestWhatADocumentCites(t *testing.T) {
 		if !slices.Equal(is, c.want) {
 			t.Errorf("%s\ncites %q\nand not %q", c.text, is, c.want)
 		}
+	}
+	// Its own name leads to nothing, and a clause of itself to the clause.
+	itself := &document{formal: true, places: own, shorts: map[string]string{}, called: []string{"bread contract"}}
+	if is := citesOf(p, of, itself, "The Bread Contract holds, above all clause 7.3 of the Bread Contract.", "art_1"); !slices.Equal(is, []string{"refers #art_7__para_3"}) {
+		t.Errorf("of itself: %q", is)
 	}
 	// Alone, a paragraph means the article in which it is cited.
 	d := &document{formal: true, places: own, shorts: map[string]string{}}
@@ -98,6 +103,8 @@ func TestADocumentSaysHowItIsCalled(t *testing.T) {
 	}{
 		{"Supply Agreement", "Contract No. C-2027-04\n\nbetween ACME Bakery GmbH and others, under Regulation (EU) 2016/679", []string{"supply agreement", "no. c-2027-04"}, ""},
 		{"Amendment No. 1", "Amendment No. 1 to Contract No. C-2027-04\n\nArticle 7 is replaced.", []string{"amendment no. 1"}, "no. c-2027-04"},
+		{"Amendment No. 2", "Amendment No. 2 to the “Supply Agreement” of 3 May 2027", []string{"amendment no. 2"}, "supply agreement"},
+		{"Nachtrag Nr. 1", "Nachtrag Nr. 1 zum „Liefervertrag über Mehl“", []string{"nachtrag nr. 1"}, "liefervertrag über mehl"},
 		{"Regulation on data", "REGULATION (EU) 2016/679 OF THE EUROPEAN PARLIAMENT\n\nof 27 April 2016 on data, repealing Directive 95/46/EC", []string{"regulation on data", "eu 2016/679"}, ""},
 		{"Bürgerliches Gesetzbuch (BGB)", "Buch 1", []string{"bürgerliches gesetzbuch (bgb)", "bgb"}, ""},
 		{"قانون العمل", "قانون العمل رقم ٣٥ لسنة ٢٠٠٣", []string{"قانون العمل", "قانون 35/2003"}, ""},
