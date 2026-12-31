@@ -9,6 +9,7 @@
 //   when     when it is done, or null when nobody can say
 //   ongo     (time): go there. 0 is now
 //   onrest   the finger is off the point again
+//   onopen   a tap opens this instead of going to a moment
 //   side     what stands beside the slider
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, type AccessibilityActionEvent } from 'react-native';
@@ -36,8 +37,8 @@ const useStyles = styles((c) => ({
 type Lines = Record<string, number>;
 type Points = [number, number][];
 type Drawing = { most: number; marks: number[]; left: Points; scope: Points; unproven: Points };
-type Props = { course: Course; at: number; now: number; unit: 'point' | 'ticket'; when: Course['when']; ongo(at: number): void; onrest(): void; side?: ReactNode };
-export function Burn({ course, at, now, unit, when, ongo, onrest, side }: Props) {
+type Props = { course: Course; at: number; now: number; unit: 'point' | 'ticket'; when: Course['when']; ongo(at: number): void; onrest(): void; onopen?(): void; side?: ReactNode };
+export function Burn({ course, at, now, unit, when, ongo, onrest, onopen, side }: Props) {
   const s = useStyles(), [wide, setWide] = useState(0);
   const begin = course.at[0], end = Math.max(now, course.at[course.many - 1]), span = Math.max(end - begin, 60_000);
   // One scale for what was and for what comes. The past makes room for the end of the project, but never more than half.
@@ -61,16 +62,17 @@ export function Burn({ course, at, now, unit, when, ongo, onrest, side }: Props)
   const over = useMemo(() => { const near = is.scope.findLastIndex(([at]) => at <= width - 144); return Math.max(...is.scope.slice(Math.max(0, near)).map(([, n]) => n)); }, [is, width]);
 
   // The finger keeps the newest of these without a new gesture for each picture. A phone tells of a finger more often than it draws.
-  const live = useRef({ goes: (_: number) => {}, rests: () => {} }), next = useRef({ p: 0, frame: 0 }).current;
+  const live = useRef({ goes: (_: number) => {}, rests: () => {}, taps: (_: number) => {} }), next = useRef({ p: 0, frame: 0 }).current;
   const shows = (p: number) => ongo(p >= width - REACH ? 0 : begin + (Math.max(0, p) / width) * span);
   live.current.goes = (p) => { next.p = p; next.frame ||= requestAnimationFrame(() => { next.frame = 0; shows(next.p); }); };
   live.current.rests = () => { if (next.frame) { cancelAnimationFrame(next.frame); next.frame = 0; shows(next.p); } onrest(); };
+  live.current.taps = (p) => { if (onopen) return onopen(); live.current.goes(p); live.current.rests(); };
   useEffect(() => () => { cancelAnimationFrame(next.frame); }, []);
   const hand = useMemo(() => {
     const goes = (e: { x: number }) => live.current.goes(e.x), rests = () => live.current.rests();
     // A finger can also want to move the page up, so it has to go sideways first.
     const drag = Gesture.Pan().runOnJS(true).activeOffsetX([-5, 5]).failOffsetY([-12, 12]).onStart(goes).onUpdate(goes).onFinalize(rests);
-    return Gesture.Race(drag, Gesture.Tap().runOnJS(true).onEnd((e, whole) => { if (whole) { goes(e); rests(); } })); // a tap that becomes a drag is no rest
+    return Gesture.Race(drag, Gesture.Tap().runOnJS(true).onEnd((e, whole) => { if (whole) live.current.taps(e.x); })); // a tap that becomes a drag is no rest
   }, []);
   const rail = useMemo(() => Gesture.Pan().runOnJS(true).minDistance(0).activeOffsetX([-2, 2]).failOffsetY([-16, 16]).onUpdate((e) => live.current.goes(e.x)).onFinalize(() => live.current.rests()), []);
 
