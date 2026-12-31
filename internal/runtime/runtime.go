@@ -1835,6 +1835,12 @@ func (r *Runtime) markExited(id string) {
 		again = left.back && !r.stopping
 		left.cutsOffLocked(d)
 	}
+	never := "" // why a program elsewhere never came to be. Its terminal says it, which nobody may look at
+	if left == nil && info.run != nil && !r.stopping {
+		if why := info.run.terminal.Why(); why != "" {
+			never = sentence(errors.New(why))
+		}
+	}
 	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
@@ -1859,12 +1865,14 @@ func (r *Runtime) markExited(id string) {
 	switch {
 	case left != nil:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q ended with its container. %s", name, left.why))
+	case never != "":
+		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q did not begin. %s", name, never))
 	case code != 0:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
 	}
 
 	if d != nil && !d.spec.itself {
-		why := r.howItEnded(was, sess, lived)
+		why := cmp.Or(never, r.howItEnded(was, sess, lived))
 		if left != nil {
 			why = left.why
 		}

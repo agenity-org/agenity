@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -627,6 +629,35 @@ func TestProgramsThatNoSettingNames(t *testing.T) {
 	got := r.settingsOf(folder{at: dir, real: dir}, dir)
 	if _, _, left := got.held(nil); len(got.reasons) != 1 || len(left) != 1 {
 		t.Errorf("behind a link: the reasons %v, left out %v", got.reasons, left)
+	}
+}
+
+// Agents that start side by side in one folder each put their link there, and none of them
+// takes the link of another one for one of the repository.
+func TestAgentsStartSideBySideInOneFolder(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	defer r.Close()
+	for range 200 {
+		dir := t.TempDir()
+		var all sync.WaitGroup
+		for i := range 4 {
+			name := fmt.Sprintf("a%d", i)
+			all.Go(func() {
+				for range 5 {
+					if why := r.settingsOf(folder{at: dir, real: dir}, dir).reasons; len(why) != 0 {
+						t.Errorf("%s: %v", name, why)
+					}
+					r.linkSettings(name, dir, filepath.Join(r.stateDir, "sessions", name, ".mcp.json"))
+				}
+			})
+		}
+		all.Wait()
+		if in, err := os.ReadDir(dir); err != nil || len(in) != 1 || in[0].Name() != ".mcp.json" {
+			t.Fatalf("there lies %v, %v", in, err)
+		}
+		if t.Failed() {
+			return
+		}
 	}
 }
 

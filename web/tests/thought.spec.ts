@@ -92,6 +92,7 @@ for (const room of [-20, -13]) {
     expect(sent, "who thinks is not cut").toEqual([]);
     const place = await saying.boundingBox();
     await expect(messages).toHaveCount(1, { timeout: 9000 });
+    await expect(messages.locator('.bubble'), 'the message is there').toBeVisible(); // in the moment of the change neither may be
     expect(await messages.locator(".bubble").boundingBox(), "it does not jump").toEqual(place);
     await expect(saying, "and nobody speaks").toHaveCount(0);
     const after = await heard() - (Date.now() - sent[0].at) / 1000 - 6;

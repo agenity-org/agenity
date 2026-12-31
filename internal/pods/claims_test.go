@@ -223,11 +223,16 @@ func TestTheClaimOfAnAccount(t *testing.T) {
 func TestTheComputerOfAnAccountIsFull(t *testing.T) {
 	const more = " preemption: 0/3 nodes are available: 3 No preemption victims found for incoming pod."
 	for message, want := range map[string]string{
-		"0/3 nodes are available: 1 Insufficient memory, 2 node(s) didn't match pod affinity rules." + more:        "All agents of one Claude account share one computer of the cluster, and that one does not have enough memory free now. It begins as soon as another one of them ends.",
-		"0/3 nodes are available: 1 node(s) were unschedulable, 2 node(s) didn't match pod affinity rules." + more: "All agents of one Claude account share one computer of the cluster, and that one does not have room for it now.",
-		"0/3 nodes are available: 1 Insufficient cpu, 2 node(s) had volume node affinity conflict." + more:         "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has enough processors free now.",
-		"0/3 nodes are available: 3 Insufficient memory." + more:                                                   "No computer of the cluster has enough memory free now.",
-		"0/3 nodes are available: 3 node(s) had untolerated taint {a: b}.":                                         "0/3 nodes are available: 3 node(s) had untolerated taint",
+		"0/3 nodes are available: 1 Insufficient memory, 2 node(s) didn't match pod affinity rules." + more:                                                                     "All agents of one Claude account share one computer of the cluster, and that one does not have enough memory free now. It begins as soon as another one of them ends.",
+		"0/3 nodes are available: 1 node(s) were unschedulable, 2 node(s) didn't match pod affinity rules." + more:                                                              "All agents of one Claude account share one computer of the cluster, and that one does not have room for it now.",
+		"0/3 nodes are available: 1 Insufficient cpu, 2 node(s) had volume node affinity conflict." + more:                                                                      "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has enough processors free now.",
+		"0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 2 node(s) didn't match pod affinity rules." + more:                        "All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back.",
+		"0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/not-ready: }, 2 node(s) had volume node affinity conflict." + more:                        "All agents of one Claude account share one computer of the cluster, and that one does not answer.",
+		"0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 2 node(s) didn't match PersistentVolume's node affinity." + more:          "All agents of one Claude account share one computer of the cluster, and that one does not answer.",
+		"0/3 nodes are available: 1 Insufficient memory, 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 1 node(s) didn't match pod affinity rules." + more: "All agents of one Claude account share one computer of the cluster, and that one does not have enough memory free now.",
+		"0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 2 Insufficient memory." + more:                                            "No computer of the cluster has enough memory free now.",
+		"0/3 nodes are available: 3 Insufficient memory." + more:                                                                                                                "No computer of the cluster has enough memory free now.",
+		"0/3 nodes are available: 3 node(s) had untolerated taint {a: b}.":                                                                                                      "0/3 nodes are available: 3 node(s) had untolerated taint",
 	} {
 		if got := noNode(message); !strings.HasPrefix(got, want) {
 			t.Errorf("%s\nis said as: %s\nwant: %s", message, got, want)
