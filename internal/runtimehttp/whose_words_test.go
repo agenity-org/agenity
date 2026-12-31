@@ -46,7 +46,7 @@ func (h *twoPeople) passes(token, text, short string, answers *[]string) {
 
 // A question was put before Ada alone. On whatever way her answer goes to the agent, nobody else reads a word of it.
 func TestNobodyElseReadsAnAnswer(t *testing.T) {
-	const quoted = "The one of my aunt, she lends me 4000."
+	const quoted = "The one of my aunt, she lends me ducats."
 	write := func(answers string) func(*twoPeople, string) {
 		return func(h *twoPeople, id string) {
 			body, _ := json.Marshal(quoted)
@@ -59,7 +59,7 @@ func TestNobodyElseReadsAnAnswer(t *testing.T) {
 			if names {
 				ids = &[]string{id}
 			}
-			h.passes(h.ada(), quoted, "The bank of her aunt, who lends her 4000.", ids)
+			h.passes(h.ada(), quoted, "The bank of her aunt, who lends her ducats.", ids)
 		}
 	}
 	for name, one := range map[string]struct {
@@ -102,12 +102,12 @@ func TestNobodyElseReadsAnAnswer(t *testing.T) {
 			}
 			one.does(h, id)
 			if one.waits {
-				h.nobodyElse("Grace, while it waits,", h.grace(), "aunt", "4000")
+				h.nobodyElse("Grace, while it waits,", h.grace(), "aunt", "ducats")
 				h.person.points.known, h.person.points.kept = false, nil // the program starts again
 				h.person.steps = func() map[string]bool { return nil }
 				h.person.handOverNow(t.Context(), time.Now())
 			}
-			h.nobodyElse("Grace", h.grace(), "aunt", "4000", "starfish", "seahorse")
+			h.nobodyElse("Grace", h.grace(), "aunt", "ducats", "starfish", "seahorse")
 			h.askEverything(h.grace, "aunt")
 			if got := h.sees(h.grace(), "ann"); !slices.Contains(got, "Ada: "+anotherReads) {
 				t.Errorf("Grace does not see that there was an answer: %q", got)
@@ -255,24 +255,29 @@ func TestRowsFromBeforeTheMark(t *testing.T) {
 // Eve is the first person, and some of hers waits: an order, a question to her, and an answer that ann owes her. The installation
 // starts again and names Ada. Nothing of that becomes Ada's.
 func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
-	h := &twoPeople{aboveAll: newAboveAll(t)}
-	h.can.Store(true)
 	issuer, key := issuertest.New(t)
 	dir := t.TempDir()
 	company, err := auth.NewOIDCProvider(issuer.URL, issuertest.Client, "")
-	h.works("the company", err)
-	h.person.Company = company
-	starts := func(names string) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts := func(s *Server, names string) {
 		t.Helper()
-		if h.person.People, err = people.Open(dir, names); err != nil {
+		known, err := people.Open(dir, names)
+		if err != nil {
 			t.Fatal(err)
 		}
-		h.rt.KnowPeople(h.person.People)
-		h.person.People.Hears(func(c people.Change) { h.rt.WasFirst(c.Left); h.rt.IsFirstNow(c.Was) })
+		s.People = known
+		s.rt.KnowPeople(known)
+		known.Hears(func(c people.Change) { s.rt.WasFirst(c.Left); s.rt.IsFirstNow(c.Was) })
 	}
+	h := &twoPeople{aboveAll: newAboveAll(t, func(s *Server) { // before Agenity itself starts, as in cmd/run.go
+		s.Company = company
+		starts(s, "eve@example.org")
+	})}
+	h.can.Store(true)
 	comes := func(subject string) string { return key.Sign(t, nil, issuer.Says(subject, nil)) }
 	eve, ada := func() string { return comes("eve") }, func() string { return comes("ada") }
-	starts("eve@example.org")
 	answer(t, h.person, eve(), "GET", "/api/v1/people", "", 200, nil)
 	h.asked("ann", "shop", "tech-lead")
 	h.writes(eve(), "ann", "good morning")
@@ -288,7 +293,7 @@ func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
 	time.Sleep(20 * time.Millisecond) // what she said was before the change
 	then := time.Now()
 
-	starts("ada@example.org")
+	starts(h.person, "ada@example.org")
 	time.Sleep(20 * time.Millisecond)
 	var is struct{ Me struct{ First bool } }
 	if answer(t, h.person, ada(), "GET", "/api/v1/people", "", 200, &is); !is.Me.First {
