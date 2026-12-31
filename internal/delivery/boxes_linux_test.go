@@ -263,6 +263,9 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 			first: "The box broke in the middle of check", unknown: true, stays: stays || real},
 		"setup ends well and leaves something running": {
 			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
+		// It is the first process of a namespace, where that is allowed, and what runs there has it as its parent.
+		"setup leaves something running behind a namespace of its own": {
+			files: map[string]string{"tasks/setup": "unshare -Urpf sh -c '(sleep 1; echo say Hello >main.go) & wait' >/dev/null 2>&1 &\nsleep 0.3\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
 		// What setup has left would change the files under the check, and what the check has left those of the next look.
 		"nothing in its box can be ended": {
 			files: map[string]string{"kernel/no-signals": "yes", "tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"},

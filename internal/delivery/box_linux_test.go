@@ -321,8 +321,8 @@ func TestDaemonOfABox(t *testing.T) {
 }
 
 func TestABoxGoesLast(t *testing.T) {
-	out, code, err := boxed(t, t.Context(), t.TempDir(), "nice; cat /proc/self/oom_score_adj", nil)
-	if err != nil || code != 0 || out != "19\n1000\n" {
+	out, code, err := boxed(t, t.Context(), t.TempDir(), "nice; cat /proc/self/oom_score_adj; ulimit -H -c", nil)
+	if err != nil || code != 0 || out != "19\n1000\n0\n" {
 		t.Errorf("exit %d, %v: %q", code, err, out)
 	}
 }
