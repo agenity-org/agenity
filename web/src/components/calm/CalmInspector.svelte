@@ -21,7 +21,7 @@
   import { forWhat } from '../../lib/agent.js';
   import { crewOf, followCrew } from '../../lib/crew.svelte.js';
   import { hostOf, pathOf } from '../../lib/git.js';
-  import { isHere } from '../../lib/work.svelte.js';
+  import { canOpen } from '../../lib/work.svelte.js';
   import { w } from '../../words/index.js';
 
   let { boundSession = null, sessions = [], named = true } = $props();
@@ -37,9 +37,8 @@
 
   // Its repository has a name, and a link only where a person can open it: that of the built-in Git server has an address which only
   // Agenity and its agents reach. The daemon reads it from the clone; from the name of the folder nobody could tell it for certain.
-  const HTTP = /^https?:\/\//;
   const repo = $derived((s?.repo_url || s?.github_url || '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\/$|\.git\/?$/, ''));
-  const opens = $derived(HTTP.test(repo) && !isHere(repo) && !/^https?:\/\/(localhost|127\.|\[::1\])/.test(repo));
+  const opens = $derived(canOpen(repo));
   const ticket = $derived(s && crewOf(s.name)?.ticket);
   $effect(followCrew);
 
