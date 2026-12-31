@@ -111,15 +111,16 @@ func files(t testing.TB, dir string) map[string][]byte {
 
 // What a person said is there after a restart, for them and for nobody else, and the disk shows nothing.
 func TestOnePersonHasItAndNobodyElse(t *testing.T) {
+	const her = "ada.of.the.bakery" // nothing that a key can hold by chance, as it can "ada"
 	state := t.TempDir()
 	_, keys := aRing()
 	o := Open(state, []Secrets{keys})
 	at := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
-	cents := must[Thing](t)(o.Note("ada", Thing{Text: "Amounts without cents, please.", At: at, Message: "m-1", By: "a1"}))
+	cents := must[Thing](t)(o.Note(her, Thing{Text: "Amounts without cents, please.", At: at, Message: "m-1", By: "a1"}))
 	kept := Thing{ID: "k-1", Text: "The page for narrow telephones", Project: shop, Message: "k-1", From: "ann", At: at, Files: []File{{Name: "order.html"}, {Name: "loaf.png"}}}
 	his := must[Thing](t)(o.Note("carl", Thing{Text: "Cents are fine, and so is sesame.", At: at}))
 	picture := []byte("\x89PNG a loaf with marzipan \xff")
-	if err := o.Keep("ada", kept, [][]byte{[]byte("<h1>Order</h1><p hidden>secret</p><p>Simit with sesame.</p>"), picture}); err != nil {
+	if err := o.Keep(her, kept, [][]byte{[]byte("<h1>Order</h1><p hidden>secret</p><p>Simit with sesame.</p>"), picture}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,8 +128,8 @@ func TestOnePersonHasItAndNobodyElse(t *testing.T) {
 		if again {
 			o = Open(state, []Secrets{keys})
 		}
-		ada := Who{Person: "ada"}
-		if is := must[[]Thing](t)(o.All("ada")); len(is) != 2 || !slices.ContainsFunc(is, func(x Thing) bool { return x.ID == cents.ID && x.Text == cents.Text && x.At.Equal(at) }) {
+		ada := Who{Person: her}
+		if is := must[[]Thing](t)(o.All(her)); len(is) != 2 || !slices.ContainsFunc(is, func(x Thing) bool { return x.ID == cents.ID && x.Text == cents.Text && x.At.Equal(at) }) {
 			t.Errorf("again %v: she has %+v", again, is)
 		}
 		if is := o.finds(t, ada, "cents in amounts"); !slices.Equal(is, []string{cents.ID}) {
@@ -137,14 +138,14 @@ func TestOnePersonHasItAndNobodyElse(t *testing.T) {
 		if is := o.finds(t, ada, "simit with sesame"); !slices.Equal(is, []string{"k-1"}) {
 			t.Errorf("again %v: what she kept is found as %v", again, is)
 		}
-		if name, content, err := o.File("ada", "k-1", 1); name != "loaf.png" || !bytes.Equal(content, picture) || err != nil {
+		if name, content, err := o.File(her, "k-1", 1); name != "loaf.png" || !bytes.Equal(content, picture) || err != nil {
 			t.Errorf("again %v: her picture: %s, %q, %v", again, name, content, err)
 		}
 		if is := o.finds(t, Who{Person: "carl"}, "cents"); !slices.Equal(is, []string{his.ID}) {
 			t.Errorf("again %v: who has something himself finds %v", again, is)
 		}
 		// Somebody else asks in every way.
-		for _, bob := range []string{"", "bob", "ada ", "own/ada", "../ada", "me"} {
+		for _, bob := range []string{"", "bob", her + " ", "own/" + her, "../" + her, "me"} {
 			who := Who{Person: bob}
 			if is, err := o.All(bob); len(is) != 0 || err != nil {
 				t.Errorf("%q sees %v, %v", bob, is, err)
@@ -171,7 +172,7 @@ func TestOnePersonHasItAndNobodyElse(t *testing.T) {
 			}
 		}
 	}
-	if in := onDisk(t, state, []byte("cents"), []byte("sesame"), []byte("marzipan"), []byte("telephones"), []byte("loaf"), []byte("ada"), []byte("k-1"), []byte("example.org"), []byte("PNG")); len(in) != 0 {
+	if in := onDisk(t, state, []byte("cents"), []byte("sesame"), []byte("marzipan"), []byte("telephones"), []byte("loaf"), []byte(her), []byte("k-1"), []byte("example.org"), []byte("\x89PNG")); len(in) != 0 {
 		t.Errorf("it stands in the clear in %v", in)
 	}
 }
