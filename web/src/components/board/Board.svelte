@@ -11,6 +11,7 @@
 -->
 <script>
   import { tick, untrack } from 'svelte';
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Menu from '../../parts/Menu.svelte';
@@ -23,6 +24,7 @@
   import { flash } from '../../lib/says.svelte.js';
   import { to as addressOf } from '../../lib/ticket.svelte.js';
   import w from '../../words/board.js';
+  import sprint from '../../words/sprint.js';
 
   let { repo, project, agent = '', title = w.board, onopen = () => {} } = $props();
 
@@ -33,6 +35,13 @@
   const is = $derived(boardOf(path) ?? (every ? boardOf(boardAt(repo)) : null)), table = $derived(is?.value);
   const now = $derived(shown(repo, table));
   const columns = $derived(['wishes', 'ready', 'work', 'built', 'proven', 'parked'].map((id) => ({ id, cards: ordered(now.cards.filter((c) => c.column === id), id), ...now.sums[id] })));
+  // The first cards of each column stand with the tap that led here, and the rest come picture by picture: 500 at once take a phone half a second.
+  let most = $state(12);
+  $effect(() => {
+    if (!table || columns.every((c) => c.cards.length <= most)) return;
+    const next = requestAnimationFrame(() => { most += 25; });
+    return () => cancelAnimationFrame(next);
+  });
   const nothing = $derived(!!table && !now.cards.length && !table.left_out);
 
   /** What waits for the person stands first, and of what is proven the newest. */
@@ -90,6 +99,7 @@
   /** Shows where a card is. */
   export async function shows(number) {
     meant = number;
+    most = Infinity;
     await tick();
     board?.querySelector(`[data-ticket="${number}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
     setTimeout(() => { if (meant === number) meant = 0; }, 2000);
@@ -113,13 +123,14 @@
 {#if isPast()}<PastBoard team={project === 'default' ? '' : project} />{:else}
 <section class="whole" aria-label={title || w.board} data-testid="board">
   <header>
-    <div>{#if title}<h2>{title}</h2>{/if}<p>{w.about}</p></div>
+    <div>{#if title}<h2>{title}</h2>{/if}<p>{w.about}</p>{#if table?.sprint}<p data-testid="board-sprint">{sprint.onBoard(table.sprint)}</p>{/if}</div>
     <Button sign="reload" label={w.again} onclick={again} />
   </header>
 
   {#if refused}<div class="says"><Trouble title={refused.title} why={refused.why} /></div>{/if}
   {#if table && is.failed}<p class="says old" role="status">{w.notFresh(is.at)}</p>
-  {:else if table?.error}<p class="says old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of))} {table.error}</p>{/if}
+  {:else if table?.error}<p class="says old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of))} {table.error}</p>
+  {:else if table}<div class="says"><AsOf of={path} at={is.at} /></div>{/if}
 
   {#if !table && is?.failed}
     <div class="says"><Trouble title={w.failed} why={is.failed} onagain={again} /></div>
@@ -141,7 +152,7 @@
             <div class="head"><h3>{w.column(c.id)}</h3><p>{w.sum(c.points, c.unsized)}</p></div>
             {#if c.cards.length}
               <ul role="list">
-                {#each c.cards as card (card.number)}
+                {#each c.cards.slice(0, most) as card (card.number)}
                   <li>
                     <TicketCard
                       {card} meant={meant === card.number} href={addressOf({ project, number: card.number, agent })} onopen={() => onopen(card)}

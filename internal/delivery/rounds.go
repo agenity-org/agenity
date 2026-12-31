@@ -185,7 +185,7 @@ type Git interface {
 
 // Event is one thing that happened to a ticket.
 type Event struct {
-	Kind   string // "round.green", "round.red", "round.broke"
+	Kind   string // "round.green", "round.red", "round.broke", or Line
 	Repo   string
 	Ticket int // 0 for none
 	Agent  string
@@ -373,6 +373,9 @@ func (r *Rounds) NewProject(ctx context.Context, repo string) {
 // firstTicket makes it, unless it is there. What does not work now is tried again at the next look.
 func (r *Rounds) firstTicket(ctx context.Context, repo string) {
 	number, err := firstTicket(ctx, r.Server, repo)
+	if number > 0 {
+		r.Log.Event(Event{Kind: Line, Repo: repo, Ticket: number})
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch p := r.projectLocked(repo); {
@@ -387,8 +390,27 @@ func (r *Rounds) firstTicket(ctx context.Context, repo string) {
 	_ = r.keepLocked()
 }
 
+// Line is the kind of the event that a ticket is the first one of a project, which Agenity itself has made.
+const Line = "line"
+
+// tellLines says it of those that a version before has made, which did not tell the log.
+func (r *Rounds) tellLines() {
+	r.mu.Lock()
+	lines := map[string]int{}
+	for repo, p := range r.kept.Projects {
+		if p.Line > 0 {
+			lines[repo] = p.Line
+		}
+	}
+	r.mu.Unlock()
+	for repo, number := range lines {
+		r.Log.Event(Event{Kind: Line, Repo: repo, Ticket: number})
+	}
+}
+
 // Run looks for new commits and runs the rounds, until ctx ends.
 func (r *Rounds) Run(ctx context.Context) {
+	r.tellLines()
 	var both sync.WaitGroup
 	both.Go(func() {
 		tick := time.NewTicker(r.Look)
@@ -801,7 +823,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 
 // nextStock returns what makes the stock of a project new, nil when there is nothing to do. It only
 // begins when nobody waits, and gives way to a round.
-func (r *Rounds) nextStock(ctx context.Context) func() {
+func (r *Rounds) nextStock(ctx context.Context) (run func()) {
 	r.mu.Lock()
 	repo, main, was := "", "", ""
 	if len(r.stock) == 0 {
@@ -813,22 +835,22 @@ func (r *Rounds) nextStock(ctx context.Context) func() {
 			}
 		}
 	}
-	r.mu.Unlock()
 	if repo == "" {
+		r.mu.Unlock()
 		return nil
-	}
-	key := r.stockKey(ctx, repo, main)
-	where := r.findPlace(ctx)
-	if key == "" || key == was || where.Place != InBox {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if where.room(len(r.running)).words != "" {
-		return nil // after the next round
 	}
 	own, stop := context.WithCancelCause(ctx)
-	r.stock[repo] = stop
+	r.stock[repo] = stop // from here on, so that at no time it is neither due nor begun
+	r.mu.Unlock()
+	key := r.stockKey(ctx, repo, main)
+	where := r.findPlace(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if key == "" || key == was || where.Place != InBox || where.room(len(r.running)).words != "" { // without room: after the next round
+		delete(r.stock, repo)
+		stop(nil)
+		return nil
+	}
 	return func() {
 		defer stop(nil)
 		err := r.makesStock(own, repo, main, key, where)

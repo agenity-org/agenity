@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Who asks is known before any route does something, and whoMay says of each route who may call it
@@ -82,6 +83,7 @@ var whoMay = map[string]access{
 	"/api/v1/teams/":                            aPerson,
 	"/api/v1/teams/saved":                       aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}": aPerson,
+	"POST /api/v1/teams/{name}/flow":            aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": aPerson,
 	"/api/v1/transcript":                 aPerson,
 	"GET /api/v1/chats":                  aPerson,
@@ -112,6 +114,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/git-accounts/sign-in":  aPerson,
 	"/api/v1/kanban":                     aPerson,
 	"/api/v1/kanban/move":                aPerson,
+	"POST /api/v1/kanban/size":           aPerson,
 	"GET /api/v1/register":               aPerson,
 	"GET /api/v1/speech":                 aPerson,
 	"POST /api/v1/speech/listen":         aPerson,
@@ -326,12 +329,12 @@ func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
 		return people.Visit{}, refused{http.StatusUnauthorized, "Your sign-in does not count here (any more). Load the page again."}
 	}
 	if s.People == nil {
-		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. The log says why."}
+		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. " + trouble.InTheLog}
 	}
 	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != ""}, s.usedBefore)
 	if err != nil && !errors.Is(err, people.ErrOut) && !errors.Is(err, people.ErrNoFirst) {
 		fmt.Fprintf(os.Stderr, "[people] somebody who signed in cannot be written down: %v\n", err)
-		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity cannot write down who you are now. The log says why."}
+		return people.Visit{}, refused{http.StatusServiceUnavailable, trouble.Says("Agenity cannot write down who you are now.", err)}
 	}
 	return v, err
 }
@@ -621,10 +624,15 @@ func (s *Server) notMeThen(ctx context.Context, id string, at time.Time) string 
 
 // isMine says whether something that was written down at a time as that of a person is that of who asks.
 func (s *Server) isMine(ctx context.Context, id string, at time.Time) bool {
+	return s.whoIs(id, at) == s.who(ctx)
+}
+
+// whoIs is people.WhoIs, also where nobody but the first person is known.
+func (s *Server) whoIs(id string, at time.Time) string {
 	if s.People == nil {
-		return id == ""
+		return id
 	}
-	return s.People.WhoIs(id, at) == s.who(ctx)
+	return s.People.WhoIs(id, at)
 }
 
 // wrote is who changes something, as it is written down there: a name when there are several people.

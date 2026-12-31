@@ -43,10 +43,22 @@ Both run as the same user: a second one needs rights that a careful cluster give
 | to end the program that runs one step | That is its parent, and it can. Then nobody knows the code of the step, and the round is red |
 | to read the pass, write into the line, or change our program in memory | Our programs take themselves out of reach (`PR_SET_DUMPABLE`): the kernel then refuses `ptrace`, `/proc/1/mem`, `/proc/1/fd` and the environment to a process of the same user |
 | to put another `mise`, `git` or shell into place in `setup` | They are in the image, which nobody in the box can write |
-| to leave something running after `setup` | Each step ends with all that it has started, before the next one begins |
+| to leave something running after `setup` | Each step ends with all that it has started, before the next one begins. Where the kernel does not let it end one, nobody knows what the next step would find, and the round says so: it is not green |
 | to say "no such host" or "the box is broken" and be excused | What our program has to say comes on a way of its own. Where the words of the change can be true, nobody knows, and that closes no ticket ([0030](0030-each-push-is-checked-in-a-round.md), point 6) |
 | to take its files away, or shut them, so that nobody can try the check with broken ones | Agenity is the same user and opens them. Where they are gone the round is red |
 | to use up memory, disk, processes or time | A limit, and its name in the result |
+
+*What else could live on, from a step into the next one or from a box into the next box:*
+
+- *A mount.* Nobody in a box may make one. In a user namespace of its own a program can, where the computer allows that, and it is gone with the last program there; those are ended like all others.
+- *A program behind a namespace of its own, or one that cuts itself loose.* Our program takes over each one whose parent has gone, and the next step begins only when the kernel says that nobody is left.
+- *A timer or a service of the computer (systemd, cron, at), also as root.* A program would have to ask for it over a socket, and none is in a box: no file of the computer, a network of its own with nothing in it, and the user has no rights. Podman makes a timer only for the health check of an image: that of the agents has none, and no change names another image.
+- *A socket.* It ends with the programs that hold it. A box has a network of its own, so no other box can call it, nor find one by name.
+- *Shared memory, queues, `/dev/shm`.* They belong to the container and go with it. Within one box they are what files are.
+- *The keyring of the kernel.* It belongs to the number of the user, which two boxes have in common, so each call for it is refused.
+- *The store of tools and packages.* Only a box of the main branch writes it, each other one gets a copy (point 7). Beside Agenity (point 10) the rounds of one project share a cache of packages, as 0030 says, and there one can leave something for the next.
+- *The memory of a program that crashed.* The kernel gives it to a program of the computer, which keeps it on the disk. No box ever reads that, but it would fill the disk past its limit, so a step leaves none (`RLIMIT_CORE`).
+- *Files.* This is what is left: `setup` writes files that the check reads, because it generates code and installs packages. A `setup` that writes what the check wants to see stands in the commit.
 
 What stays possible is a check that the change itself has made weak. That is a matter of the check and not of the box: 0030 tries one with broken files, and more comes with the tickets for the judge.
 
@@ -82,7 +94,7 @@ can close such a round in, it stays unchecked and says why.
 | Agenity runs | What holds |
 |---|---|
 | on Linux, as a person | All of the above |
-| on Linux, as root | The same. Podman can limit everything then. In a box runs user 1000 of the image, and that is a number of this computer too, because root's podman gives out no numbers of its own: what keeps the box apart are its own view of files, processes and network, no rights of root (`--cap-drop all`, `no-new-privileges`) and nothing of the computer inside. An agent gets the same container there. Without root is better |
+| on Linux, as root | The same. Podman can limit everything then. In a box runs user 1000 of the image, and that is a number of this computer too, because root's podman gives out no numbers of its own: what keeps the box apart are its own view of files, processes and network, no rights of root (`--cap-drop all`, and each step gives up the way to new ones before it becomes a program of the change) and nothing of the computer inside. An agent gets the same container there. Without root is better. Podman is not told `no-new-privileges`: then crun lays the rules of AppArmor for a container over its own ones, on Ubuntu as root, and no program in the box may end another one. A round was green there with what `setup` had left running |
 | in a container, and calls the service of the podman outside (`podman --remote`) | The same. One thing differs: when Agenity is killed, the service goes on with a box. The next Agenity removes it when it starts, and without one it ends by its time |
 | on a Mac | Podman keeps a Linux computer of its own there, and the boxes are in it. The sizes are those of that computer, often 2 GB. How much memory it has free nobody sees from outside, so no round waits for it; a box that finds none is "nobody knows". The page says this before the first round. **Nobody has seen it on a Mac yet** |
 

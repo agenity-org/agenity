@@ -19,6 +19,7 @@ export default {
   minutesAgo: (n) => (n === 1 ? '1 minute ago' : `${n} minutes ago`),
   yesterday: (clock) => `yesterday, ${clock}`,
   day: (day, clock) => `${day}, ${clock}`,
+  at: (clock) => `at ${clock}`,
   since: (when) => `since ${when}`,
 
   // The head.
@@ -47,6 +48,7 @@ export default {
   answer: 'Answer …',
   somethingElse: 'Something else …',
   yourAnswer: 'Your answer',
+  readPlan: 'Read the plan',
   answered: (text) => `Your answer: ${text}`,
   untilThen: 'Until then:',
 

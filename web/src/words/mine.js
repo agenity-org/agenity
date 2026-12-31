@@ -65,6 +65,9 @@ export default {
   offHow: 'While this is on, no agent notes what you say.',
   isOff: 'You speak off the record: no agent notes what you say, until you press it again. What was noted before still holds.',
 
+  offHere: 'You speak off the record: no agent notes what you say.',
+  offEnds: 'Let agents note again',
+
   where: 'Where this lies',
   lies: {
     '': 'It will lie on the computer where Agenity runs, encrypted under a key of your own.',
@@ -84,6 +87,7 @@ export default {
 
   // Under a message of the person in a conversation.
   noted: (project) => (project ? `Noted for ${project}` : 'Noted for all your projects'),
+  notNoted: 'Not noted: this looks like a password or a key. Those belong in the settings of an agent, under “Keys of this installation”.',
   takeBack: 'Take it back',
   widen: 'For all my projects',
   tookBack: 'It is forgotten here. Your message stays.',

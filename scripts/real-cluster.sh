@@ -8,7 +8,9 @@
 # and 25 GB on the disk, and no account and no key: the model is scripts/real-cluster/model.mjs.
 # It takes its cluster and its images away again. With KEEP=1 they stay, to look around. POINTS="1 5"
 # shows these only. 1 to 6 are the agents, and need the first one, because there they begin. 7 to 10 are
-# the checks, and need no other.
+# the checks, and need no other. 11 and 12 are what goes along with an agent, and need the first one too.
+# 12 is not among them by itself: for it both images get a stand-in for Claude Code
+# (scripts/real-cluster/claude.Dockerfile), and in point 6 the real one asks for a sign-in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +23,7 @@ gitea=$(sed -n 's/^[[:space:]]*giteaVersion *= "\(.*\)".*/\1/p' internal/runtime
 house=$name-worker                           # here are Agenity, the Git server and the model
 away=${name}-worker2                         # here the agents begin, and it is cut off at the end
 image=localhost/$name                        # /agenity:here and /agents:here
-read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10}"
+read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11}"
 
 work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig
@@ -93,7 +95,7 @@ tidy() {
   there systemctl start kubelet
   k delete networkpolicy shut in-the-way --ignore-not-found
   [ ! -s "$work/role.json" ] || k replace -f "$work/role.json"
-  for who in cleo dan dora; do ! row "$who" || api DELETE "sessions/$who"; done
+  for who in cleo dan dora eve finn gus; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
   [ "$1" -ge 7 ] || return 0
   k delete deployment full --ignore-not-found
   aside "$image/aside:here" "$image/agents:here"
@@ -283,11 +285,17 @@ timed() {
 }
 build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" -f "$2" .; }
 load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
+# stands_in <image>: for point 12 it has a stand-in for Claude Code.
+stands_in() {
+  [[ " ${points[*]} " != *" 12 "* ]] ||
+    timed "a stand-in for Claude Code is in the image $1" "$engine" build -t "$image/$1:here" --build-arg "IMAGE=$image/$1:here" -f scripts/real-cluster/claude.Dockerfile .
+}
 timed "the cluster is there" kind create cluster --name "$name" --config "$work/kind.yaml" --wait 180s & cluster=$!
 build agenity Containerfile & ours=$!
 build agents Dockerfile.agent & theirs=$!
 wait "$cluster"
 wait "$ours"
+stands_in agenity
 load agenity "$house"
 
 step "Agenity from its chart, a Git server and a model"
@@ -357,6 +365,7 @@ does POST setup/models "$(jq -nc --arg a "http://model.$ns.svc:9000/v1" --arg k 
 does PUT setup '{"places": ["kubernetes"], "finished": true}'
 does POST repositories "$(jq -nc --arg a "$account" '{account: $a, name: "bakery", private: true}')"
 wait "$theirs"
+stands_in agents
 "$engine" save "$image/agents:here" -o "$work/agents.tar"
 timed "the image agents is on both computers" kind load image-archive "$work/agents.tar" --name "$name" --nodes "$house,$away"
 rm "$work/agents.tar"
@@ -915,6 +924,170 @@ point_10() {
   kubectl uncordon "$house" > /dev/null
   within 60 "no Pod of a round is left" no_box
   seen "the round waited, the page said for what both times, and it was green as soon as there was room and an image. No wait counted as a try"
+}
+
+# looks <agent> is how its folder lies: its commits, what git says of the rest, and each file with what it holds.
+looks() {
+  inside "$1" sh -c 'cd ~/work && { git log --format=%s -3; git status --porcelain; git diff --cached; } 2> /dev/null
+    grep -r "" --exclude-dir=.git --exclude-dir=node_modules . | sort'
+}
+# as_before <agent>: its folder lies as $work/<agent>-before says.
+as_before() { looks "$1" | diff "$work/$1-before" - || fail "the folder of $1 is not as it was"; }
+# lets_go <words> <method> <path>: Agenity refuses it, with these words, and says that it would do it anyway.
+lets_go() {
+  if api "$2" "$3" > "$work/answer"; then fail "it is done, and nobody has read what it costs"; fi
+  say "$(jq -r .error "$work/answer" | cut -c1-300)"
+  jq -e --arg w "$1" '.anyway and (.error | contains($w))' "$work/answer" > /dev/null || fail "it does not say \"$1\""
+}
+at_git() { k exec git -- git --git-dir /var/lib/gitea/git/repositories/ada/bakery.git "$@"; }
+
+point_11() {
+  begin 11 "An agent stops, with work that lies only in its Pod"
+  local who was says from
+  starts eve "$(jq -nc --arg a "$account" --arg u "http://git.$ns.svc:3000/ada/bakery.git" '{provider_id: $a, clone_url: $u}')"
+  starts finn
+  for who in eve finn; do within 120 "$who runs in a Pod" works "$who"; done
+  # Of each kind: a commit that nobody has sent, what is to go into the next one and was changed after that, a change,
+  # a file that is not there any more, a new one, one that git ignores, and what a program makes again.
+  inside eve sh -ec 'cd ~/work
+    echo flour > bread.txt; echo yeast > old.txt; printf ".env\nnode_modules/\n" > .gitignore
+    git add bread.txt old.txt .gitignore; git commit -qm "For bread"; git push -q
+    echo water >> bread.txt; git commit -qam "Not sent"
+    echo salt > staged.txt; git add staged.txt; echo pepper >> staged.txt
+    echo oil >> bread.txt; rm old.txt; echo seeds > "a new one.txt"
+    echo OVEN=220 > .env; mkdir -p node_modules/mixer; echo 1 > node_modules/mixer/index.js'
+  inside finn sh -ec 'cd ~/work; mkdir -p shelf; echo jam > shelf/one.txt; echo honey > two.txt; ln -s two.txt link'
+  for who in eve finn; do looks "$who" > "$work/$who-before"; done
+  sed 's/^/   /' "$work/eve-before"
+
+  # What is too much for Agenity stays, and so does the Pod.
+  was=$(pod finn | calm)
+  inside finn sh -c 'head -c 300000000 /dev/zero > ~/work/dough.bin'
+  lets_go "The most is in dough.bin" POST sessions/finn/stop
+  { works finn && [ "$(pod finn | calm)" = "$was" ]; } > /dev/null || fail "finn does not go on in its Pod"
+  inside finn sh -c 'rm ~/work/dough.bin'
+
+  for who in eve finn; do
+    was=$(uid "$who") from=$SECONDS
+    does POST "sessions/$who/stop"
+    within 60 "the Pod of $who is gone" no uid "$who"
+    say "$who is stopped, and its Pod is gone after $((SECONDS - from)) s"
+    does POST "sessions/$who/start"
+    within 120 "$who has a new Pod" another "$was" "$who"
+    within 120 "$who runs again" works "$who"
+    as_before "$who"
+  done
+  was=$(uid eve)
+  does POST sessions/eve/restart
+  within 120 "eve has a new Pod" another "$was" eve
+  within 120 "eve runs again" works eve
+  as_before eve
+  if inside eve sh -c 'ls ~/work/node_modules' 2> /dev/null; then fail "what a program makes again came along"; fi
+  # shellcheck disable=SC2016
+  inside eve sh -c 'grep -x -- "- \`node_modules/\`" ~/.config/opencode/AGENTS.md' || fail "eve does not read that node_modules is not there"
+  # shellcheck disable=SC2016
+  asks eve bread 'run: echo "says $(tr "\n" " " < bread.txt)of $(git rev-parse --abbrev-ref HEAD)"'
+  says=$(answer eve bread 90)
+  [ "$says" = "flour water oil of agenity/eve" ] || fail "eve does not go on with its files: $says"
+
+  # The commit is at the Git server, on its own branch, and nothing else is.
+  says=$(at_git log --all --name-only --format=)
+  for who in "a new one.txt" staged.txt .env; do
+    if grep -qxF "$who" <<< "$says"; then fail "$who is at the Git server"; fi
+  done
+  [ "$(at_git log -1 --format=%s agenity/eve)" = "Not sent" ] || fail "the commit of eve is not at the Git server"
+
+  # A delete ends it all, and says before what lies nowhere else.
+  lets_go "a new one.txt" DELETE sessions/eve
+  works eve > /dev/null || fail "eve does not run any more"
+  does DELETE "sessions/eve?anyway=true"
+  does DELETE "sessions/finn?anyway=true"
+  for who in eve finn; do within 60 "the Pod of $who is gone" no uid "$who"; done
+  seen "after a stop, a start and a restart its folder lies as before, with a repository and without. What is too big keeps the Pod, and a delete says first what goes with it"
+}
+
+# signs_in <JSON> is what a person does in the window for a Claude account, and $work/claude-account is the account then.
+signs_in() {
+  does POST claude-logins "$1"
+  jq -r .account "$work/answer" > "$work/claude-account"
+  within 120 "the sign-in to Claude" window_over "$(jq -r .id "$work/answer")"
+}
+window_over() { api GET "claude-logins/$1" | jq -e '.over and .signed_in'; }
+# talk_here <folder> and talk_of <agent> are the file of the conversation of gus, beside Agenity and in its Pod.
+# shellcheck disable=SC2016
+talk_here() { k exec "$agenity-0" -c chepherd -- sh -c 'grep -rlF "remember the oven" "$0" --include="*.jsonl"' "$1" | head -1; }
+talk_of() { inside "$1" sh -c 'grep -rlF "remember the oven" ~/.claude/projects --include="*.jsonl"' | head -1; }
+# goes_on <agent> <conversation>: its program was started with that one, and shows what was said in it.
+goes_on() {
+  inside "$1" sh -c 'cat /proc/[0-9]*/cmdline 2> /dev/null | tr "\0" "\n"' | grep -A1 -x -- --resume | grep -qx "$2" || fail "$1 was not started with its conversation $2"
+  [ "$(basename "$(talk_of "$1")" .jsonl)" = "$2" ] || fail "the conversation of $1 is $(talk_of "$1"), and not $2"
+}
+
+point_12() {
+  begin 12 "An agent on Claude moves from beside Agenity into a Pod of its own, and on to another program"
+  local at was talk says from
+  signs_in '{}'
+  starts gus "$(jq -nc --arg a "$account" --arg u "http://git.$ns.svc:3000/ada/bakery.git" --arg c "$(cat "$work/claude-account")" \
+    '{agent: "claude-code", claude_token_id: $c, stat_sheet: {}, place: "here", anyway: true, provider_id: $a, clone_url: $u}')"
+  within 60 "gus runs beside Agenity" lives gus
+  row gus | jq -e '.where | not' > /dev/null || fail "gus does not run beside Agenity: $(row gus)"
+  at=$(row gus | jq -r .cwd)
+  # shellcheck disable=SC2016
+  k exec "$agenity-0" -c chepherd -- sh -ec 'cd "$0"; git config user.name gus; git config user.email gus@example.org
+    echo rye > rye.txt; printf ".env\n" > .gitignore; git add rye.txt .gitignore; git commit -qm "Rye, not sent"
+    echo malt >> rye.txt; echo crust > crust.txt; echo OVEN=250 > .env' "$at"
+  does POST sessions/gus/poke-prompt '{"prompt": "remember the oven"}'
+  within 60 "gus has a conversation" talk_here /home/chepherd/.local/state
+  talk=$(basename "$(talk_here /home/chepherd/.local/state)" .jsonl)
+  say "beside Agenity gus works in $at, with the conversation $talk"
+
+  signs_in "$(jq -nc --arg c "$(cat "$work/claude-account")" '{account: $c, there: true}')"
+  from=$SECONDS
+  does POST sessions/gus/continue '{"place": "kubernetes"}'
+  within 300 "gus runs in a Pod" works gus
+  say "gus has a Pod of its own after $((SECONDS - from)) s"
+  says=$(inside gus sh -c 'cd ~/work; git status --porcelain; cat rye.txt crust.txt' | tr '\n' ' ')
+  [ "$says" = " M rye.txt ?? crust.txt rye malt crust " ] || fail "the files of gus did not come along as they were: $says"
+  # What looks like a key stays in the folder there, and gus reads that. From a Pod it goes along.
+  # shellcheck disable=SC2016
+  inside gus sh -c 'grep -x -- "- \`.env\`" ~/.claude/CLAUDE.md' || fail "gus does not read that .env is not there"
+  inside gus sh -c 'echo OVEN=250 > ~/work/.env'
+  goes_on gus "$talk"
+  looks gus > "$work/gus-before"
+  sed 's/^/   /' "$work/gus-before"
+
+  was=$(uid gus)
+  does POST sessions/gus/stop
+  within 60 "the Pod of gus is gone" no uid gus
+  does POST sessions/gus/start
+  within 120 "gus has a new Pod" another "$was" gus
+  within 120 "gus runs again" works gus
+  as_before gus
+  goes_on gus "$talk"
+  say "after a stop and a start its files and its conversation are there"
+
+  # Another maker's program goes on with its work.
+  was=$(uid gus)
+  # For a minute after a move nobody can choose again: until then it can go back.
+  within 120 "Agenity takes another program for gus" api POST sessions/gus/continue '{"program": "opencode", "model": "own-lab/stand-in"}'
+  from=$SECONDS
+  within 300 "gus has a Pod with OpenCode" on_opencode "$was"
+  within 120 "gus runs on OpenCode" works gus
+  say "gus goes on with OpenCode after $((SECONDS - from)) s"
+  as_before gus
+  within 60 "the last Pod of gus is gone" one_pod gus
+  # shellcheck disable=SC2016
+  asks gus rye 'run: echo "says $(tr "\n" " " < rye.txt)and $(cat crust.txt)"'
+  says=$(answer gus rye 90)
+  [ "$says" = "rye malt and crust" ] || fail "gus does not go on with its files: $says"
+  if at_git log --all --name-only --format= | grep -qxE 'crust.txt|.env'; then fail "what is in no commit is at the Git server"; fi
+  does DELETE "sessions/gus?anyway=true"
+  seen "it moves with what is in no commit and goes on with its conversation, also after a stop and a start, and another program goes on with its files"
+}
+on_opencode() { row gus | jq -e '.agent == "opencode"' && another "$1" gus; }
+one_pod() {
+  k get pods -l app.kubernetes.io/component=agent-pod -o json |
+    jq -e --arg n "-$1" '[.items[] | select(.metadata.annotations["agenity.org/name"] | endswith($n))] | length == 1'
 }
 
 # One after the other. When one is not right, the others are shown all the same.

@@ -1,16 +1,20 @@
 // Library: one asks what the project knows, and gets the places that say it, each with its source and its age. Nothing is
-// summed up. Where nothing speaks of it, it says so. A tap opens the source at its place (../source.tsx).
-import { useRouter } from 'expo-router';
+// summed up. Where nothing speaks of it, it says so. A tap opens the source at its place (../source.tsx). Beside what the
+// project knows stands what is the person's own (../../parts/Mine.tsx); which of the two is in the address.
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { bySource, called, pieces } from '../../../../../web/src/lib/library.js';
 import t from '../../../../../web/src/words/library.js';
+import own from '../../../../../web/src/words/mine.js';
 import { Button } from '../../parts/Button';
 import { Empty } from '../../parts/Empty';
 import { Group } from '../../parts/Group';
+import { Mine } from '../../parts/Mine';
 import { Place } from '../../parts/Place';
 import { Row, Rows } from '../../parts/Row';
 import { SayBox } from '../../parts/SayBox';
+import { Switch } from '../../parts/Switch';
 import { B, Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
 import { Waiting } from '../../parts/Waiting';
@@ -24,13 +28,15 @@ import { w } from '../../words';
 
 const FEW = 6, MANY = 20, READS = 4000, FAILS = 10_000, RESTS = 60_000; // so often it looks while something is still to come, while something could not be read, and else
 const useStyles = styles((c) => ({
+  whose: { marginHorizontal: SIZE.side, marginBottom: SPACE[1] },
   in: { marginHorizontal: SIZE.side, marginTop: SPACE[3], gap: SPACE[3] }, passage: { minHeight: SIZE.tap, paddingVertical: SPACE[1], justifyContent: 'center' }, pressed: { backgroundColor: c.tint }, hit: { backgroundColor: c.sunWash }, more: { marginTop: SPACE[3], alignItems: 'flex-start' },
 }));
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '');
 
 export default function Library() {
-  const { team } = useProject();
-  return <Place title={w.tabs.library} which past={w.places.libraryNow}>{team ? <Of key={team} team={team} /> : null}</Place>;
+  const s = useStyles(), router = useRouter(), { team } = useProject(), mine = useLocalSearchParams<{ whose?: string }>().whose === 'mine';
+  const whose = <View style={s.whose}><Switch label={own.whose} value={mine ? 'mine' : 'project'} options={[{ id: 'project', label: own.ofProject }, { id: 'mine', label: own.mine }]} onchange={(id) => router.setParams({ whose: id === 'mine' ? id : undefined })} /></View>;
+  return <Place title={w.tabs.library} top={whose} which={!mine} past={w.places.libraryNow}>{mine ? <Mine /> : team ? <Of key={team} team={team} /> : null}</Place>;
 }
 function Of({ team }: { team: string }) {
   const s = useStyles(), router = useRouter(), up = useApp((a) => a.line.state === 'up'), seen = useFocused();

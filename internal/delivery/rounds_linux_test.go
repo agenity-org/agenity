@@ -49,6 +49,7 @@ type crew struct {
 	tickets   []int    // that ben was given
 	silent    int      // so often nobody can say who pushed
 	person    []string // what the person was told
+	noted     bool     // that somebody had heard of a round stood on the disk before the person heard it
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
@@ -68,6 +69,8 @@ func (c *crew) Person(_, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.person = append(c.person, text)
+	kept, _ := os.ReadFile(c.b.rounds.file())
+	c.noted = c.noted || strings.Contains(string(kept), `"told":true`)
 }
 func (c *crew) Lead(string) string { return "lead" }
 func (c *crew) Contained() bool    { return c.contained }
@@ -730,6 +733,16 @@ func TestANewProjectBeginsWithTheLine(t *testing.T) {
 	r.NewProject(t.Context(), b.repo)
 	if len(b.server.tickets) != 1 || r.kept.Projects[b.repo].Line != 1 {
 		t.Fatalf("%q", b.server.tickets)
+	}
+	line := []Event{{Kind: Line, Repo: b.repo, Ticket: 1}}
+	if fmt.Sprint(b.log.all) != fmt.Sprint(line) {
+		t.Errorf("the log hears %+v, and not that this ticket is of Agenity itself", b.log.all)
+	}
+	// So it hears it of a project that a version before has begun.
+	b.log.all = nil
+	r.tellLines()
+	if fmt.Sprint(b.log.all) != fmt.Sprint(line) {
+		t.Errorf("of a project of before the log hears %+v", b.log.all)
 	}
 	if got := r.MayClose(t.Context(), b.repo, 1); !strings.Contains(got, "no green round") {
 		t.Errorf("the line stands before anything was pushed: %q", got)

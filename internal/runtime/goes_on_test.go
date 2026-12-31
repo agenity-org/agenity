@@ -528,6 +528,49 @@ func TestWhatWasNotReadIsNamed(t *testing.T) {
 	has(t, "the lead", h.hears("lead")[1], "You were in the middle of nothing, but the work of your project is not done", "- `ann` came back with its conversation. It was in the middle of nothing and waits.")
 }
 
+// Who writes to an agent that has just come back, before it is told to go on, has given it an order
+// that nothing cut off. The note does not say that order again: the agent would do it twice.
+func TestAnOrderSinceTheRestartIsNotSaidAgain(t *testing.T) {
+	h := newWorkHouse(t)
+	h.says("operator", "lead", "Measure the page.", true)
+	h.pace = func(p *pace) { p.apart = time.Hour } // nobody is told before the test does it
+	h.again("told to stop")
+	until(t, "the lead is back", func() bool { return h.running("lead") })
+	h.listens("lead")
+	h.says("operator", "lead", "Now the letters.", true)
+	h.goesOn(t)
+	first := h.hears("lead")[0]
+	has(t, "the lead", first, "since you run again", "do it once", "## Your last order before that", "> Measure the page.")
+	hasNot(t, "the lead", first, "Now the letters.")
+
+	// After the next restart that is an order of before, and it is said.
+	h.again("told to stop")
+	until(t, "the lead is back", func() bool { return h.running("lead") })
+	h.listens("lead")
+	h.goesOn(t)
+	second := h.hears("lead")[1]
+	has(t, "the lead", second, "## Your last order\n", "> Now the letters.")
+	hasNot(t, "the lead", second, "since you run again")
+}
+
+func (h *workHouse) running(name string) bool {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	d := h.r.wantedLocked(name)
+	return d != nil && d.state == stateRuns && h.r.info[h.r.byName[name]] != nil
+}
+
+// goesOn tells the one that is next, and waits until it has heard it.
+func (h *workHouse) goesOn(t *testing.T) {
+	t.Helper()
+	var d *desired
+	var info *SessionInfo
+	until(t, "somebody is to be told", func() bool { d, info = h.r.nextToGoOn(time.Now()); return d != nil })
+	n := len(h.hears(d.spec.Name))
+	h.r.goOn(t.Context(), d, info)
+	until(t, "it has heard it", func() bool { return len(h.hears(d.spec.Name)) > n })
+}
+
 // An Agenity of before did not write down what its agents did. Then what they said to each other
 // tells it, and their tickets.
 func TestAfterAnUpdateTheWorkGoesOnToo(t *testing.T) {
@@ -603,7 +646,7 @@ func TestWhoStaysAfterARestartHearsItOnce(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("it is told %d times", len(got))
 	}
-	has(t, "it", got[0], "Go on where you stopped. The change to another model does not happen, and you stay.")
+	has(t, "it", got[0], "Go on where you stopped. The change does not happen, and you stay.")
 	time.Sleep(100 * time.Millisecond)
 	if all := strings.Join(h.heard("ann"), "\n"); strings.Contains(all, staysText) {
 		t.Errorf("it reads it twice: %s", all)

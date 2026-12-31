@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // What waits for a person (docs/adr/0031): the questions of all projects, and the ways on which
@@ -82,23 +82,21 @@ func (s *Server) asksNow(ctx context.Context, name string) []foryou.Item {
 // about. The chat shows the question over them instead.
 var itsAnswer = regexp.MustCompile(`^(?:\((?:Answers your question|Takes back your decision) “[^”]*”[^\n]*\)\n)+\n`)
 
-// isAnAnswer says whether a message to an agent is one of those.
-func isAnAnswer(m a2a.Message) bool {
-	text, err := a2a.ExtractText(m)
-	return err == nil && itsAnswer.MatchString(text)
-}
-
 func about(what, text, more string) string {
 	text = strings.ReplaceAll(strings.Join(strings.Fields(text), " "), "”", "\"")
 	return fmt.Sprintf("(%s “%s”%s)\n", what, short(text, 300), more)
 }
 
 // answersTo stands over an answer of whoever asks to a question that an agent asked them. With several people it says that
-// it is between the two, but for what a ticket keeps in any case: whether it works.
+// it is between the two, but for what a ticket keeps in any case: whether it works. A lead reads whether the answer to its
+// plan is noted already.
 func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 	more := ""
 	if between := s.rt.BetweenYou(s.who(ctx)); between != "" && !q.Proof {
 		more = "." + between
+	}
+	if q.Plan != "" {
+		more = ". " + s.rt.NextOnPlan(q) + strings.TrimPrefix(more, ".")
 	}
 	return about("Answers your question", q.Text, more)
 }
@@ -108,12 +106,13 @@ func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 // agent, unless the person asks something themselves.
 //
 // Whether a ticket works they say in so many words, see board.Verdict: that is its proof, and nothing is
-// taken for it that only could be meant.
+// taken for it that only could be meant. Nor is it for the yes to a plan: the lead reads what they write, and notes it.
 func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words string) (ended []foryou.Item) {
 	how := foryou.Answered
 	verdict, passed, seen := board.Verdict(words)
 	open := s.asksNow(ctx, agent)
 	if ids == nil {
+		open = slices.DeleteFunc(open, func(q foryou.Item) bool { return q.Plan != "" })
 		if how = foryou.InTheChat; len(open) != 1 || runtime.IsQuestion(words) {
 			return nil
 		}
@@ -134,6 +133,9 @@ func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words
 				s.rt.ForYou().Again(q.ID)
 				continue
 			}
+		}
+		if err := s.saysToPlan(ctx, q, words); err != nil {
+			continue
 		}
 		ended = append(ended, q)
 	}
@@ -175,7 +177,8 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	}
 	var a struct {
 		Text string
-		Zone *int // as in chatWrite
+		Zone *int   // as in chatWrite
+		By   string // as in fromPage
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a)
 	a.Text = strings.TrimSpace(a.Text)
@@ -189,6 +192,11 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	if a.Zone != nil {
 		s.rt.PersonIsAt(s.who(r.Context()), *a.Zone)
 	}
+	if err := s.canBe(r.Context(), fromPage{By: a.By}); err != nil {
+		notSaid(w, err)
+		return
+	}
+	r = r.WithContext(context.WithoutCancel(r.Context())) // as in chatWrite: a question that is over has its answer
 	list := s.rt.ForYou()
 	is, known := s.oneFor(r.Context(), r.PathValue("id"))
 	if !known || is.Kind != kind {
@@ -213,15 +221,35 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 			return
 		}
 	}
+	if err := s.saysToPlan(r.Context(), is, a.Text); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Your answer does not count: " + err.Error() + "."})
+		return
+	}
 	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
 		fmt.Fprintf(os.Stderr, "[for-you] an answer to %s: %v\n", to, err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The answer could not be kept. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("The answer could not be kept.", err)})
 		return
 	}
 	s.belongs(sent["id"].(string), []foryou.Item{is}, nil)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": sent["id"], "at": sent["created_at"], "to": to, "missed": len(sent["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(to)})
+}
+
+// saysToPlan lets a plan hold, or takes it away, when that is what the person has answered to the question about it. Other
+// words the lead reads and notes. When it cannot be, the question waits again.
+func (s *Server) saysToPlan(ctx context.Context, q foryou.Item, words string) error {
+	is, yes := runtime.PlanWord(words)
+	if q.Plan == "" || !is {
+		return nil
+	}
+	err := s.rt.SaysToPlan(q, s.who(ctx), yes)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[for-you] the answer to the plan of %s: %v\n", q.From, err)
+		s.rt.ForYou().Again(q.ID)
+		s.rt.AsksAboutPlans()
+	}
+	return err
 }
 
 // over says why something does not wait any more.
@@ -241,14 +269,14 @@ func over(i foryou.Item) string {
 	return cmp.Or(i.Said, "This is over already.")
 }
 
-// toAgent is a message of the person to this agent alone.
+// toAgent is a message of the person to this agent alone, about something that only they were asked.
 func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any, error) {
 	is, _ := s.chatPartner(ctx, name)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
 		return nil, err
 	}
-	return s.postTo(ctx, ch, is.Team, "operator", body, name)
+	return s.postTo(ctx, "", ch, is.Team, "operator", body, name, anAnswer)
 }
 
 // ─── what ends by itself ─────────────────────────────────────────
@@ -258,8 +286,9 @@ const looksEach = time.Minute
 
 // KeepsForYou ends the questions that nobody needs an answer to any more, until ctx ends: their
 // ticket is closed, also by somebody at the Git server, or the agent is gone. Whether a ticket works
-// nobody asks any more the moment that it goes back.
+// nobody asks any more the moment that it goes back. And it asks about the plans that wait since before this program began.
 func (s *Server) KeepsForYou(ctx context.Context) {
+	s.rt.AsksAboutPlans()
 	round := time.NewTicker(looksEach)
 	defer round.Stop()
 	for {
@@ -277,6 +306,7 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
+	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
 }

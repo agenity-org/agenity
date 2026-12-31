@@ -8,15 +8,20 @@
 -->
 <script>
   import Entry from './Entry.svelte';
+  import SignInsThere from '../ws/SignInsThere.svelte';
   import { EMPTY, loadRegister } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import Field from '../../parts/Field.svelte';
+  import w from '../../words/setup.js';
 
   let { onchange = () => {} } = $props();
 
   let places = $state(null);
+  let asks = $state([]); // the accounts that need a sign-in in the cluster too
+  let moves = $state(null); // how many agents share one container, and whether they get their own by themselves
   let register = $state(EMPTY); // the accounts of the places
   let vault = $state([]);
   let error = $state('');
@@ -25,6 +30,8 @@
     try {
       const [s, r, v] = await Promise.all([ask('/setup'), loadRegister(), ask('/vault').catch(() => [])]);
       places = s.places.all;
+      asks = s.places.sign_ins || [];
+      moves = s.places.moves || null;
       register = r;
       vault = Array.isArray(v) ? v : v.creds || [];
     } catch (e) {
@@ -36,13 +43,26 @@
   async function allow(id, on) {
     error = '';
     try {
-      places = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places.all;
+      const now = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places;
+      places = now.all;
+      asks = now.sign_ins || [];
+      moves = now.moves || null;
       onchange();
     } catch (e) {
       error = e?.message || String(e);
       places = places.map((p) => ({ ...p })); // the tick goes back
     }
   }
+  async function letMove(on) {
+    error = '';
+    try {
+      moves = (await ask('/setup', 'PUT', { moves: on })).places.moves || null;
+    } catch (e) {
+      error = e?.message || String(e);
+      moves = { ...moves };
+    }
+  }
+  const share = $derived(w.places.share(moves?.share));
 
   let connecting = $state('');
   let key = $state('');
@@ -62,8 +82,7 @@
       busy = false;
     }
   }
-  const price = (p) => (p.usd_per_hour ? `About $${Number(p.usd_per_hour.toFixed(2))} for each hour.` : p.trust === 'own' ? 'It costs nothing more.' : '');
-  const readers = { own: 'Nobody else can read what runs there.', checked: 'Somebody checked these computers.' };
+  const price = (p) => (p.usd_per_hour ? w.places.price(Number(p.usd_per_hour.toFixed(2))) : p.trust === 'own' ? w.places.free : '');
 
   const remove = (v) => async () => {
     await ask(`/vault/${encodeURIComponent(v.id)}`, 'DELETE');
@@ -77,35 +96,45 @@
     <p class="bad" role="alert">{error}</p>
   {/if}
   {#if !places}
-    {#if error}<p><Button quiet onclick={load}>Try again</Button></p>{:else}<p role="status">Loading…</p>{/if}
+    {#if error}<p><Button quiet onclick={load}>{w.again}</Button></p>{:else}<Waiting what={w.places.waits} rows={2} />{/if}
   {:else}
-    <ul class="entries" aria-label="Places for agents">
+    <ul class="entries" aria-label={w.places.list}>
       {#each places as p (p.id)}
         {@const entry = register.places.find((r) => r.id === p.id)}
         <li class="place">
           <label class="tick">
             <input type="checkbox" checked={p.chosen} disabled={!p.ready} aria-describedby={`about-${p.id}`} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = p.chosen; allow(p.id, on); }} />
-            <span><b>{p.name}</b>{#if p.installation}<small>from your installation</small>{/if}</span>
+            <span><b>{p.name}</b>{#if p.installation}<small>{w.fromInstallation}</small>{/if}</span>
           </label>
           <div id={`about-${p.id}`}>
-            <p>{p.about} {readers[p.trust] ?? ''} {price(p)}</p>
+            <p>{p.about} {w.places.readers[p.trust] ?? ''} {price(p)}</p>
             {#if p.ready && entry?.by_itself}<p>{entry.by_itself}</p>{/if}
-            {#if !p.ready}<p class="needs">No agent runs there yet. {entry?.missing ?? ''}</p>{/if}
+            {#if !p.ready}<p class="needs">{w.places.notYet} {entry?.missing ?? ''}</p>{/if}
           </div>
+          {#if moves?.place === p.id}
+            <div class="moves" data-testid="moves">
+              <p>{share}</p>
+              <label class="tick">
+                <input type="checkbox" checked={moves.on} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = moves.on; letMove(on); }} />
+                {w.places.each}
+              </label>
+            </div>
+          {/if}
+          <SignInsThere asks={asks.filter((a) => a.place === p.id)} onchanged={() => { load(); onchange(); }} />
           {#if entry?.account}
             {#each vault.filter((v) => v.provider === entry.account) as v (v.id)}
-              <ul class="entries"><Entry name={v.label || p.name} says="Connected" remove={remove(v)} /></ul>
+              <ul class="entries"><Entry name={v.label || p.name} says={w.connected} remove={remove(v)} /></ul>
             {:else}
               {#if connecting === p.id}
                 <form class="form" onsubmit={(e) => connect(e, p, entry.account)}>
-                  <Field label={`The key for ${p.name}`}><input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></Field>
+                  <Field label={w.keyFor(p.name)}><input type="password" bind:value={key} placeholder={w.pasteKey} autocomplete="off" /></Field>
                   <div class="buttons">
-                    <Button full {busy} disabled={!key.trim()} type="submit">{busy ? 'Saving…' : 'Save key'}</Button>
-                    {#if entry.get_key}<a href={entry.get_key} target="_blank" rel="noreferrer">Get a key there</a>{/if}
+                    <Button full {busy} disabled={!key.trim()} type="submit">{busy ? w.saving : w.saveKey}</Button>
+                    {#if entry.get_key}<a href={entry.get_key} target="_blank" rel="noreferrer">{w.getKey}</a>{/if}
                   </div>
                 </form>
               {:else}
-                <Button quiet onclick={() => { connecting = p.id; key = ''; }}>Connect your {p.name} account</Button>
+                <Button quiet onclick={() => { connecting = p.id; key = ''; }}>{w.places.connect(p.name)}</Button>
               {/if}
             {/each}
           {/if}

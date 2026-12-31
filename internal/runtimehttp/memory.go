@@ -15,6 +15,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // teamMemory answers GET /api/v1/teams/{name}/memory and what lies below it: what the project of a
@@ -73,7 +74,7 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 		if r.Context().Err() == nil {
 			fmt.Fprintf(os.Stderr, "http: the memory of %s: %v\n", who.Project, err)
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The library cannot be read now. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("The library cannot be read now.", err)})
 	default:
 		writeJSON(w, http.StatusOK, answer)
 	}

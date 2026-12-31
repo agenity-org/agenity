@@ -22,6 +22,7 @@ const (
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: State, Checks after each push."
+	helpNoEnd   = "The security rules of the computer on which the box runs (AppArmor) forbid the programs of a container to end each other. Whoever looks after that computer allows it."
 	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under State, Checks after each push."
 	helpOff     = "Once the way for them is open again, they are checked by themselves."
 	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
@@ -49,11 +50,18 @@ func (r *Rounds) tellAll(ctx context.Context) {
 			r.mu.Unlock()
 			return
 		}
-		// First noted, then told: after a crash in between an agent hears nothing of it, and not
+		job, line := *one, r.projectLocked(one.Repo).Line
+		r.mu.Unlock()
+		// The person first, before it is noted: a check can wait for what only they can do, and nothing
+		// else tells them. After a crash in between they can read it twice.
+		if job.State == Broke {
+			r.person(job.Agent, "What "+job.Agent+" pushed could not be checked, so nobody knows whether it is good, and its ticket stays open: "+job.Words, job.Help)
+		}
+		// Then noted, then told: after a crash in between an agent hears nothing of it, and not
 		// twice. It goes on then anyway, with all that it was at.
+		r.mu.Lock()
 		one.Told = true
 		_ = r.keepLocked()
-		job, line := *one, r.projectLocked(one.Repo).Line
 		r.mu.Unlock()
 		r.tell(ctx, job, line)
 	}
@@ -96,9 +104,6 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: nobody hears of the round of %s: %v\n", short(job.Commit), err)
-	}
-	if job.State == Broke {
-		r.person(job.Agent, "What "+job.Agent+" pushed could not be checked, so nobody knows whether it is good, and its ticket stays open: "+job.Words, job.Help)
 	}
 }
 
@@ -171,17 +176,18 @@ func (r *Rounds) person(agent, words, help string) {
 		}
 	}
 	_, known := r.kept.Said[help]
-	if !known {
-		if r.kept.Said == nil {
-			r.kept.Said = map[string]time.Time{}
-		}
-		r.kept.Said[help] = time.Now()
-		_ = r.keepLocked()
-	}
 	r.mu.Unlock()
-	if !known {
-		r.Agents.Person(agent, strings.TrimSpace(words+" "+help))
+	if known {
+		return
 	}
+	r.Agents.Person(agent, strings.TrimSpace(words+" "+help)) // and then it is noted, see tellAll
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.kept.Said == nil {
+		r.kept.Said = map[string]time.Time{}
+	}
+	r.kept.Said[help] = time.Now()
+	_ = r.keepLocked()
 }
 
 // say puts the status at the commit. When the server does not answer it tries twice more.

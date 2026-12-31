@@ -42,7 +42,7 @@ const at = (voice: string, place: string) => api.voice.voices.find((v: any) => v
 const connected = () => { for (const f of ["needs_key", "connect"]) delete at("better", "iogrid")[f]; };
 const pale = (page: Page) => paleTexts(page, '[data-testid="setup-voice"]');
 
-/** Opens Settings, Voice. */
+/** Opens More, Voice. */
 async function choice(page: Page) {
   await openSettings(page, 'Voice');
   await expect(card(page, NONE)).toBeVisible();

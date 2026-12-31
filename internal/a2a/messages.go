@@ -71,10 +71,25 @@ type Message struct {
 	// Talk, no request can say it.
 	Person string `json:"-"`
 
+	// Private says who else reads what a person wrote (docs/adr/0029, 6d). As with Talk, no request can say it.
+	Private string `json:"-"`
+
 	// Place is what the person had in front of them on the page, as one line of JSON. Only a message to Agenity
 	// itself has it, and the daemon writes it.
 	Place string `json:"-"`
 }
+
+// AgentAlone is the Talk of what Agenity itself tells one agent: to go on after a restart, how its round has ended. It stands in no
+// Talk, and no person reads it, on no way: it can quote what somebody has told that agent alone. It is the word that the versions
+// before have stored.
+const AgentAlone = "goes-on"
+
+// ForEverybody is the Private of a message that all who are here read. With every other one, also with "" of an earlier version, it
+// can be something between a person and the agent.
+const ForEverybody = "no"
+
+// AnAnswer is the Private of an answer to what somebody was asked alone: nobody else reads a word of it.
+const AnAnswer = "answer"
 
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
 // says about it, and no caller can.
@@ -84,6 +99,8 @@ type SavedMessage struct {
 	Talk string `json:"chepherd_talk,omitempty"`
 	// Person is Message.Person.
 	Person string `json:"agenity_person,omitempty"`
+	// Private is Message.Private. It is "" in a row of an earlier version.
+	Private string `json:"agenity_private,omitempty"`
 	// Place is Message.Place.
 	Place string `json:"agenity_place,omitempty"`
 	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row

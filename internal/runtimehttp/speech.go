@@ -303,7 +303,7 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 		at, _ := url.Parse(c.Own.Address)
 		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key)
 		if err != nil {
-			refuse(http.StatusInternalServerError, "The key could not be stored: "+err.Error())
+			refuse(http.StatusInternalServerError, "The key could not be stored: "+plain(err))
 			return
 		}
 		c.Own.KeyID = id
@@ -320,13 +320,7 @@ func (s *Server) keepKey(ctx context.Context, id, kind, label, key string) (stri
 	if id != "" && !s.mayChange(ctx, id) {
 		id = "" // that of somebody who was taken out: it stays theirs, and nothing uses it any more
 	}
-	is, err := s.Vault.Set(id, kind, label, "", key)
-	if err == nil && is != id {
-		if err = s.owns(ctx, is); err != nil {
-			_ = s.Vault.Delete(is) // else it would be the first person's
-		}
-	}
-	return is, err
+	return s.stores(ctx, id, kind, label, "", key)
 }
 
 // sentence writes an error as one.

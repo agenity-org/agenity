@@ -33,7 +33,7 @@ func (s *Server) rolesRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		all, err := s.roles.List()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, all)
@@ -69,7 +69,7 @@ func (s *Server) roleByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		role, err := s.roles.Get(id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		if role == nil {
@@ -138,7 +138,7 @@ func (s *Server) roleByID(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "role not found", http.StatusNotFound)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

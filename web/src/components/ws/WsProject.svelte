@@ -15,6 +15,7 @@
   import Fold from '../../parts/Fold.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
+  import { draft } from '../../lib/written.svelte.js';
   import { w } from '../../words/index.js';
 
   const o = w.others;
@@ -29,7 +30,6 @@
   let copied = $state(false);
   let sets = $state(false);    // its settings are open
   let to = $state('');
-  let text = $state('');
   let said = $state('');       // about the last message
   let whom = $derived(others.some((x) => x.name === to) ? to : others.find((x) => x.lead)?.name ?? others[0]?.name ?? '');
 
@@ -62,11 +62,12 @@
   });
   const free = (number) => run(() => ask('POST', '/free', { project: p.local, number }));
   const end = () => run(() => ask('DELETE', '/' + p.id));
+  const place = () => `other ${p.id} ${whom}`, typed = draft(place);
   const send = () => run(async () => {
     said = '';
-    const name = whom;
-    const { waits } = await ask('POST', '/messages', { to: `${name}@${p.local}`, text });
-    text = '';
+    const name = whom, here = place();
+    const { waits } = await ask('POST', '/messages', { to: `${name}@${p.local}`, text: typed.value });
+    draft(here).value = '';
     said = waits ? o.waits(name) : '';
   });
   async function copy() {
@@ -150,8 +151,8 @@
       {#if others.length > 1}
         <Field label={o.to}><select value={whom} onchange={(e) => (to = e.currentTarget.value)}>{#each others as x (x.name)}<option>{x.name}</option>{/each}</select></Field>
       {/if}
-      <Field label={o.writeTo(others.length > 1 ? o.them : whom)}><textarea rows="2" bind:value={text}></textarea></Field>
-      <Button type="submit" disabled={busy || !text.trim()}>{o.send}</Button>
+      <Field label={o.writeTo(others.length > 1 ? o.them : whom)}><textarea rows="2" bind:value={typed.value}></textarea></Field>
+      <Button type="submit" disabled={busy || !typed.value.trim()}>{o.send}</Button>
     </form>
     {#if said}<p class="soft" role="status">{said}</p>{/if}
   {/if}

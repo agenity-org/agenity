@@ -3,7 +3,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { BADGE, LOOKS, NAMES, ON_SUN, on } from '../src/lib/look.js';
+import { parse } from 'svelte/compiler';
+import { LOOKS, NAMES, SCHEMES, on, onSunOf } from '../src/lib/look.js';
 import { css as theLook } from '../src/styles/look.js';
 import { paleTexts } from './contrast';
 import { standIn, type StandIn } from './stand-in';
@@ -21,29 +22,30 @@ async function open(page: Page, look = 'light', size: readonly [number, number] 
   await expect(page.getByText('Looking up the board')).toBeVisible(); // the page runs
 }
 
-test('every colour can be read on every ground it stands on', () => {
+for (const [name, scheme] of Object.entries(SCHEMES)) test(`every colour of ${name} can be read on every ground it stands on`, () => {
   const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
     .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
   const ratio = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const pale: string[] = [];
   const least = (n: number, what: string, a: string, b: string) => { if (ratio(a, b) < n) pale.push(`${what}: ${ratio(a, b).toFixed(2)} instead of ${n}`); };
   for (const look of ['light', 'dark'] as const) {
+    const here = scheme[look], badge = scheme.badge[look];
     for (const surface of ['ground', 'ink', 'sun', 'night']) {
-      const c = on(surface, look) as Record<string, string>;
+      const c = on(surface, look, name as keyof typeof SCHEMES) as Record<string, string>;
+      least(4.5, `letters on the sun, ${surface}, ${look}`, onSunOf(surface, look, name as keyof typeof SCHEMES), c.sun);
       for (const ground of ['ground', 'tint']) {
         for (const text of ['ink', 'soft', 'red', 'sea']) least(4.5, `${text} on ${ground}, ${surface}, ${look}`, c[text], c[ground]);
         least(3, `edge on ${ground}, ${surface}, ${look}`, c.edge, c[ground]);
       }
     }
     const pick = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16);
-    const wash = (c: string, part: number) => '#' + [1, 3, 5].map((i) => Math.round(pick(c, i) * part + pick(LOOKS[look].ground, i) * (1 - part)).toString(16).padStart(2, '0')).join('');
-    for (const c of ['red', 'sea'] as const) for (const text of [c, 'ink', 'soft'] as const) least(4.5, `${text} on the wash of ${c}, ${look}`, LOOKS[look][text], wash(LOOKS[look][c], 0.1));
-    for (const text of ['ink', 'soft'] as const) least(4.5, `${text} on the wash of the sun, ${look}`, LOOKS[look][text], wash(LOOKS[look].sun, 0.24));
-    least(4.5, `letters on the sun, ${look}`, ON_SUN, LOOKS[look].sun);
-    least(3, `the badge on the ground, ${look}`, BADGE.ground, LOOKS[look].ground);
-    for (const [name, value] of Object.entries(NAMES[look])) for (const ground of ['ground', 'tint'] as const) least(4.5, `the name in ${name} on ${ground}, ${look}`, value, LOOKS[look][ground]);
+    const wash = (c: string, part: number) => '#' + [1, 3, 5].map((i) => Math.round(pick(c, i) * part + pick(here.ground, i) * (1 - part)).toString(16).padStart(2, '0')).join('');
+    for (const c of ['red', 'sea'] as const) for (const text of [c, 'ink', 'soft'] as const) least(4.5, `${text} on the wash of ${c}, ${look}`, here[text], wash(here[c], 0.1));
+    for (const text of ['ink', 'soft'] as const) least(4.5, `${text} on the wash of the sun, ${look}`, here[text], wash(here.sun, scheme.wash / 100));
+    least(3, `the badge on the ground, ${look}`, badge.ground, here.ground);
+    least(4.5, `the number in the badge, ${look}`, badge.ink, badge.ground);
+    for (const [name, value] of Object.entries(NAMES[look])) for (const ground of ['ground', 'tint'] as const) least(4.5, `the name in ${name} on ${ground}, ${look}`, value, here[ground]);
   }
-  least(4.5, 'the number in the badge', BADGE.ink, BADGE.ground);
   expect(pale).toEqual([]);
 });
 
@@ -90,8 +92,25 @@ test('without a choice the page is as the device, before the first thing is draw
   for (const colorScheme of ['light', 'dark'] as const) {
     const page = await browser.newPage({ colorScheme, javaScriptEnabled: false });
     await page.goto(api.url + '/parts/');
-    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)');
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(`rgb(${[1, 3, 5].map((i) => parseInt(LOOKS[colorScheme].ground.slice(i, i + 2), 16)).join(', ')})`);
     await page.close();
+  }
+});
+
+test('who has chosen other colours has them before the first thing is drawn, light and dark', async ({ browser }) => {
+  const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+  for (const [name, scheme] of Object.entries(SCHEMES)) for (const look of ['light', 'dark'] as const) for (const says of ['the device', 'the person']) {
+    const context = await browser.newContext({ colorScheme: says === 'the device' ? look : look === 'light' ? 'dark' : 'light' });
+    const page = await context.newPage();
+    await page.addInitScript(([n, t]) => { localStorage.setItem('ws-scheme', n); if (t) localStorage.setItem('chepherd-theme', t); }, [name, says === 'the person' ? look : '']);
+    await page.route(/\.js(\?|$)/, (r) => r.abort()); // nothing of the page runs but what stands in its head
+    await page.goto(api.url + '/parts/');
+    const seen = await page.evaluate(() => {
+      const of = (e: Element, what: string) => getComputedStyle(e).getPropertyValue(what);
+      return { page: getComputedStyle(document.body).backgroundColor, sun: of(document.body, '--sun'), onSun: of(document.body, '--on-sun'), badge: of(document.body, '--badge'), head: getComputedStyle(document.querySelector('[data-on=sun]')!).backgroundColor };
+    });
+    expect(seen, `${name}, ${look}, says ${says}`).toEqual({ page: rgb(scheme[look].ground), sun: scheme[look].sun, onSun: scheme.onSun[look], badge: scheme.badge[look].ground, head: rgb(on('sun', look, name as keyof typeof SCHEMES).ground) });
+    await context.close();
   }
 });
 
@@ -211,6 +230,11 @@ test('who listens hears names, numbers and what is going on', async ({ page }) =
   await expect(again).toHaveText('Try again');
 });
 
+test('a link has the colour of the words around it, never the blue of the browser', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => { const p = document.body.appendChild(document.createElement('p')); p.style.color = 'rgb(1, 2, 3)'; p.innerHTML = '<a href="#x">there</a>'; return getComputedStyle(p.firstElementChild!).color; })).toBe('rgb(1, 2, 3)');
+});
+
 test('who wants less motion gets none', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
@@ -226,6 +250,58 @@ test('the parts name their sides after the way one reads, and take each value fr
     for (const found of css.match(/(?:margin|padding|border)-(?:left|right)|text-align: ?(?:left|right)|[; {](?:left|right):|float:|#[0-9a-f]{3,8}\b|var\(--calm-[a-z-]+/gi) ?? []) wrong.push(`${file}: ${found.trim()}`);
   }
   expect(wrong).toEqual([]);
+});
+
+test('the pages that the daemon draws by itself have the colours of the look', () => {
+  const page = readFileSync(fileURLToPath(new URL('../../internal/rooms/page.go', import.meta.url)), 'utf8'), [light, dark] = [...page.matchAll(/:root \{([^}]*)\}/g)].map((m) => m[1]);
+  const colours = (text: string) => Object.fromEntries([...text.matchAll(/--(\w+): (#\w{6})/g)].map((m) => [m[1], m[2]]));
+  const of = (look: 'light' | 'dark') => ({ ...Object.fromEntries((['ground', 'ink', 'soft'] as const).map((n) => [n, LOOKS[look][n]])), head: on('sun', look).ground });
+  expect(colours(light)).toEqual(of('light'));
+  expect(colours(dark)).toEqual(of('dark'));
+});
+
+test('a sentence that sends somebody to a place calls it as the page does', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url)), wrong: string[] = [];
+  let read = 0;
+  for (const folder of ['web/src', 'internal', 'mobile/app/src', 'mobile/core']) for (const file of readdirSync(root + folder, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(js|ts|tsx|svelte|astro|go)$/.test(f) && !f.includes('node_modules'))) {
+    read++;
+    for (const found of readFileSync(`${root}${folder}/${file}`, 'utf8').match(/(?:in the settings,? under|\bSettings(?:,| ▸|, then)) [“"]?(?:Accounts|Voice|Phones|All agents|Roles|Skills)/g) ?? []) wrong.push(`${file}: ${found}`);
+  }
+  expect(read, 'it reads the files').toBeGreaterThan(500);
+  expect(wrong).toEqual([]); // the place is called "More" since docs/adr/0034
+});
+
+// Whoever translates the page finds all of it in one folder, and nothing stays English in the middle of another language.
+test('no text stands in a component: each is in src/words', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url)), found: string[] = [];
+  // Read by eye or by a screen reader. What nobody translates may stay: a key of the keyboard, an address or a name as an example.
+  const SAYS = /^(label|title|placeholder|aria-label|alt|says|what|why|more|about|note|intro|none|yes)$/, SAME = /^(px|ms|Ctrl\+Shift\+[CV]|[\w.\-]+|\S*[/.…]\S*)$/;
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.svelte') && f !== 'parts/Parts.svelte'); // the page of the parts is for who builds
+  for (const f of files) {
+    const text = readFileSync(src + f, 'utf8'), all = parse(text, { modern: true }) as any;
+    const says = (n: any, words: string) => found.push(`${f}:${text.slice(0, n.start).split('\n').length} ${words.trim().slice(0, 60)}`);
+    const go = (n: any, tag: string): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach((x) => go(x, tag));
+      if (n.type === 'Text') { if (/[A-Za-z]{2}/.test(n.data) && !(tag === 'code' || tag === 'kbd') && !(/^\s*[a-z]*\s*$/.test(n.data) ? /^\s*(px|ms)\s*$/.test(n.data) : SAME.test(n.data.trim()) && /[/.+]/.test(n.data))) says(n, n.data); return; }
+      if (n.type === 'Attribute') {
+        for (const x of [n.value].flat()) if (x?.type === 'Text') { if (SAYS.test(n.name) && /[A-Za-z]{2}/.test(x.data) && !(n.name === 'placeholder' && SAME.test(x.data))) says(n, x.data); } else go(x, tag);
+        return;
+      }
+      if (n.type === 'Literal' && typeof n.value === 'string' && /^[A-Z“][a-z]* [a-z“]/.test(n.value)) says(n, n.value);
+      if (n.type === 'TemplateElement' && /[a-z]{2,} [a-z]{2,}/.test(n.value.raw) && !/[<:;()]|px/.test(n.value.raw) && n.value.raw !== ' at once') says(n, n.value.raw); // " at once" is part of an id
+      for (const [k, v] of Object.entries(n)) if (!['start', 'end', 'loc', 'metadata', 'css'].includes(k)) go(v, ['RegularElement', 'Component'].includes(n.type) ? n.name : tag);
+    };
+    go(all.fragment.nodes, ''); go(all.instance?.content, ''); go(all.module?.content, '');
+  }
+  expect(files.length, 'it reads the components').toBeGreaterThan(80);
+  expect(found).toEqual([]);
+});
+
+test('what is only for who listens to the page is not the name of something to read', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const drawn = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.svelte') && /\.heard\b/.test(readFileSync(src + f, 'utf8').split('<style')[1] ?? ''));
+  expect(drawn, 'base.css makes .heard one pixel large').toEqual([]);
 });
 
 test('no view uses a name that the look does not have', () => {

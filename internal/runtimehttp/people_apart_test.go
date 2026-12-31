@@ -56,7 +56,7 @@ func TestOnlyWhatAgenityMadeOfItGoesToAProject(t *testing.T) {
 	h.tells(h.grace(), "tell the shop to sell socks. My boss is a fool.")
 	// Also when the model quotes all of it, and when that goes at once.
 	quote := "between us: I want to leave the company in May. tell the shop to sell socks. My boss is a fool."
-	_, err := h.above.PassOn(t.Context(), "ann", "Sell socks.", &quote, true)
+	_, err := h.above.PassOn(t.Context(), "ann", "Sell socks.", &quote, nil, true)
 	h.works("passes it on", err)
 	h.ends("Done.")
 	const went = "(Agenity passed this on, in short: Sell socks.)"
@@ -85,7 +85,7 @@ func TestWordsFromBeforeOthersCameStayWithTheirPerson(t *testing.T) {
 	h.asked("ann", "shop", "tech-lead")
 	h.person.steps = func() map[string]bool { return map[string]bool{"ann": true} }
 	h.tells(h.ada(), "make it blue, my doctor says that red is bad for me")
-	_, err := h.above.PassOn(t.Context(), "ann", "Blue.", nil, false)
+	_, err := h.above.PassOn(t.Context(), "ann", "Blue.", nil, nil, false)
 	h.works("passes it on", err)
 	h.ends("It waits.")
 	token, _ := comesIn("Grace")
@@ -102,7 +102,7 @@ func TestTheWordsOfOnePersonGoAlong(t *testing.T) {
 	h.ada = func() string { return firstToken }
 	h.asked("ann", "shop", "tech-lead")
 	h.tells(h.ada(), "make it blue")
-	_, err := h.above.PassOn(t.Context(), "ann", "Blue.", nil, false)
+	_, err := h.above.PassOn(t.Context(), "ann", "Blue.", nil, nil, false)
 	h.works("passes it on", err)
 	same(t, "ann", h.sees(h.ada(), "ann"), "I: make it blue\n\n(Agenity passed this on, in short: Blue.)")
 	same(t, "what the program writes", h.lines(h.ada()))
@@ -258,7 +258,7 @@ func TestNobodyGetsWhatWasThereBeforeByBeingFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.rt.KnowPeople(h.person.People)
-		h.person.People.Hears(func(c people.Change) { h.rt.IsFirstNow(c.Was) })
+		h.person.People.Hears(func(c people.Change) { h.rt.WasFirst(c.Left); h.rt.IsFirstNow(c.Was) })
 	}
 	comes := func(subject string, more map[string]any) string { return key.Sign(t, nil, issuer.Says(subject, more)) }
 

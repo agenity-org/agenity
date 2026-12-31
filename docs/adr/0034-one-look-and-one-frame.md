@@ -32,7 +32,7 @@ are built on what the browser has (`<dialog>`, radio buttons, `role=meter`), so 
 `/parts/` shows all of them in all states. `tests/look.spec.ts` measures them there: contrast, 44 pixels for a finger, three widths, light and dark, right
 to left, less motion, the keyboard alone.
 
-**5. Every text is in `web/src/words/`,** a file for each view. A view does not hold a sentence itself. So a second language is a second folder.
+**5. Every text is in `web/src/words/`,** a file for each view. A view does not hold a sentence itself, and a test reads every component for one. So a second language is a second folder.
 
 **6. The old names of colours are gone.** For a day a bridge in `web/src/styles/base.css` led each to one of the new ones, because several people worked on views at the
 same time. With the last view in the new look it went, and a test refuses a name that the look does not have.
@@ -65,6 +65,8 @@ of the last agent, one more the list. That is how the bars of phones work, and i
 **10. Side by side is one thing of Team, not the frame of everything.** The panes that can be split, moved and saved stay as they were, at `#/watch`. Until now the whole page was made of them, and
 that is why each view had to carry a head, a menu and a drag. The usual views Chat, Project, Team room and Board are places now and leave the list of arrangements, unless a person has changed them. The panes Mesh and Tasks
 go: who has asked an agent for what, and what it has not answered yet, stands at the agent, in words.
+An arrangement is made on one screen and looked at on others. So as many of its panes are in sight as one can read, which for a terminal is 60 columns and ten lines (`fitTo` in `web/src/components/ws/layoutWs.js`): those without room beside each other
+stand one above the other, and those without room there share a place, one at a time, with their names above it. What was made stays as it is. Only the room counts, never what a terminal measures of itself, so nothing changes back and forth.
 
 **11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
 view it fetches them, so a change of place waits for nothing.
@@ -83,6 +85,31 @@ Moving always would let the newest line jump away from whoever reads at the end.
 are not more than 280 letters, and what was said before stands back. A wave (`web/src/components/chat/Wave.svelte`) moves with the microphone and with the voice that reads. The prototype lays this over the whole screen. Here it stays where the
 conversation stands: so one speaks about the board that one sees, reads back, writes a word that nobody shall hear, and on a phone goes to another place while the conversation goes on.
 
+**16. A terminal takes every key but one.** Tab, Escape and F6 belong to the program in it, and whoever has no mouse still has to get out (WCAG 2.1.2). Ctrl+M leads out, to a button of the same pane from where Tab goes on and Enter leads back in. To a terminal
+Ctrl+M and Enter are the same byte, so no program can miss it. VS Code has the same key, but there it changes what Tab does until it is pressed again: here nobody has to remember in which state the page is. A line below the terminal names the key while the keyboard is in it.
+
+**17. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
+reads from top to bottom. The two pages that the daemon draws by itself (`internal/rooms/page.go`) may load nothing, so they carry the values with them, and `web/tests/look.spec.ts` compares those with `look.js`.
+
+**18. What somebody wants goes to whoever has it already.** Before anything new begins, the form says in one sentence who gets it, and the usual answer is the one that keeps
+one repository in one project: its lead gets a message. The other way, a second project on the same code, is one step deeper (progressive disclosure) and says what it means. Agenity itself has the same rule.
+
+**19. What is known stays, and a trouble is told once.** Each answer of the daemon is kept in the memory of the page (`web/src/lib/kept.svelte.js`): a place shows it at once and asks again meanwhile, and without a line it stays, with how old it
+is (stale-while-revalidate, and stale-if-error). Whether there is a line is known in one place (`web/src/lib/line.svelte.js`, which hears of every call) and said in one line above everything. So no place has a sentence of its own for it, and
+none has a button to try again: it goes on by itself. What the daemon itself cannot do is one sentence with what the person can do (`internal/trouble`); the words of a database stay in the log.
+
+**20. What somebody wrote is theirs until it has arrived or they throw it away.** Every box in which a person writes to an agent, an answer or a wish takes its words from `web/src/lib/written.svelte.js`: `draft(place)` for what they
+began, `sends()` for what they sent. The second is an outbox in the browser: one after the other for each agent, at least once, with pauses that grow. The page gives each message its ID and the daemon keeps it under that ID, so a second one is
+heard once (`internal/runtimehttp/once.go`), also after a restart. What the daemon refuses waits for the person and is never sent again by itself. All of it lies under the person who wrote it, a message says whose it is and the daemon
+does not take it in the name of somebody else. A sign-out deletes it, and so does another person who comes in there: this can be a computer of many, and it lies there as plain text. A sign-in that only ended deletes nothing.
+
+**21. The person chooses the colours.** `SCHEMES` in `web/src/lib/look.js` holds six: Ocean, Forest, Clay, Violet, Graphite and Sun, the yellow one that the
+app began with. Each has the same names for light and dark, so no view knows which one is shown, and the two rules of point 2 hold in all of them: the sun is
+Agenity itself and where one is, red is only what needs the person. A scheme also says what is written on its sun, and it can give the head of a page a pale
+ground of its own, because a whole head in a strong colour is loud, and was the first thing that a person asked to change. `web/tests/look.spec.ts` measures every pair of colours in every scheme, so a
+seventh is a few lines and a green test. The choice stands under More, Appearance, holds in that browser as light and dark do, and is there before the first thing is
+drawn. Who has chosen nothing sees `SCHEME`, which is Ocean. The phone app shows that one too; choosing there comes with its next version.
+
 ## What we decided against
 
 | Instead | Why not |
@@ -99,6 +126,8 @@ conversation stands: so one speaks about the board that one sees, reads back, wr
 | Talk as a window over the page, as the bubbles of shops | It covers what one speaks about |
 | The conversation that one had last beside every project | Two leads are called the same, and whoever writes "stop that" tells the wrong one |
 | The handle of a lead as its name on all pages | "lead-2" says nothing to a person, and nobody chose it |
+| What was not sent kept by a service worker, or in the daemon as a draft | A worker sends when no page is open, also after somebody else has sat down there. A draft in the daemon is what the daemon cannot take while there is no line |
+| "Not sent" and a button, as before | Most of it is a line that is back a minute later. The button stays for what was refused, where sending again needs a person |
 | Home, State and Library in panes as well, so that all can be combined | Every view would need a head and a way to be too small. The one who wants terminals beside the board has `#/watch` |
 
 ## What follows

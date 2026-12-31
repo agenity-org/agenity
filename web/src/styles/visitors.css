@@ -1,0 +1,48 @@
+/* The pages for visitors: /, /docs, /download, /brand, /vs/... They have the values and the rules of the app (base.css, lib/look.js); here stands only what
+   a page that one reads from top to bottom has besides. */
+.visitors, .visitors body { height: auto; overflow: visible; }
+/* The ground and the lines go from edge to edge, and what one reads has a width of its own. */
+.container, .section { padding-inline: max(var(--size-side), 50% - 33rem); }
+
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); padding-block: var(--s2); }
+.topbar div { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
+.topbar a { display: inline-flex; align-items: center; gap: var(--s2); min-width: var(--size-tap); min-height: var(--size-tap); font-weight: var(--w-strong); text-decoration: none; }
+.topbar .brand-link { font-size: var(--title); font-weight: var(--w-head); }
+@media (hover: hover) { .topbar a:hover { text-decoration: underline; } }
+
+.head { padding-block: var(--s5) var(--s6); }
+.head h1 { max-width: 22em; overflow-wrap: anywhere; }
+.lede { max-width: 42rem; margin-top: var(--s4); font-size: var(--name); }
+.acts { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s5); }
+
+.section { padding-block: var(--s6); border-top: 1px solid var(--line); }
+.section:first-child { border-top: 0; }
+.section > * + * { margin-top: var(--s4); }
+.section > h2 + * { margin-top: var(--s3); }
+.section :is(p, ul) { max-width: 46rem; }
+.section li + li { margin-top: var(--s2); }
+.section ul { padding-inline-start: 1.25em; }
+.section li::marker { color: var(--soft); }
+
+/* #228: `.grid` is for these pages alone. A Svelte component has a layout of its own in its <style>, and scripts/check-grid-class-collision.sh refuses
+   `class="grid"` there: a table that had it lost its columns (#226). */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--s5); }
+.grid > * { padding-top: var(--s3); border-top: 2px solid var(--ink); }
+.grid :is(p, ul) { margin-top: var(--s2); }
+.grid .button { margin-top: var(--s4); }
+.grid ul { padding: 0; list-style: none; }
+
+.visitors code { font-size: 0.9375em; overflow-wrap: anywhere; }
+.code-block { padding: var(--s4); background: var(--tint); font-size: var(--small); white-space: pre-wrap; }
+
+table { width: 100%; border-collapse: collapse; overflow-wrap: anywhere; }
+:is(th, td) { padding: var(--s3) var(--s3) var(--s3) 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+tbody th { font-weight: var(--w-text); }
+thead th { border-bottom: 2px solid var(--ink); }
+:is(th, td) + :is(th, td) { width: 30%; }
+@media (max-width: 480px) { table { font-size: var(--small); } }
+
+/* What one takes along from the page. */
+.last { padding: var(--s4); background: var(--tint); }
+
+.footer { padding-block: var(--s5); border-top: 1px solid var(--line); color: var(--soft); font-size: var(--small); }

@@ -20,6 +20,7 @@ import (
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // A chat is the conversation of the person with one agent (docs/adr/0018). It is no store of its
@@ -70,10 +71,11 @@ type chatRow struct {
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
 
-	Answers string        `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
-	Item    *foryou.Item  `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
-	Noted   []own.Thing   `json:"noted,omitempty"`   // what of it holds longer (docs/adr/0042)
-	First   *foryou.First `json:"at_once,omitempty"` // what the person read at once, because the agent was at work
+	Answers  string        `json:"answers,omitempty"`   // the message that this one belongs to: of a chat, or the question of an agent
+	Item     *foryou.Item  `json:"item,omitempty"`      // what the daemon knows about a question, a decision and so on
+	Noted    []own.Thing   `json:"noted,omitempty"`     // what of it holds longer (docs/adr/0042)
+	NotNoted bool          `json:"not_noted,omitempty"` // something of it looks like a password or a key, and nobody notes one
+	First    *foryou.First `json:"at_once,omitempty"`   // what the person read at once, because the agent was at work
 
 	passed bool // Agenity passed it on, with words of its own behind those of the person
 }
@@ -188,7 +190,7 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team)})
+	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team), "off": s.offTheRecord(r.Context())})
 }
 
 // chatRows are the messages between the person and one agent.
@@ -223,6 +225,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var a struct {
+		fromPage
 		Body    string
 		Zone    *int      // how many minutes the clock of the person is ahead of UTC
 		Answers *[]string // the IDs of the questions that this answers, see answers
@@ -232,36 +235,73 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
 		return
 	}
-	if a.Zone != nil {
-		s.rt.PersonIsAt(s.who(r.Context()), *a.Zone)
+	if err := s.canBe(r.Context(), a.fromPage); err != nil {
+		notSaid(w, err)
+		return
 	}
-	body := strings.TrimSpace(a.Body)
-	ended := s.answers(r.Context(), name, a.Answers, body)
+	// The page can go away in the middle, and a message is not kept without being delivered.
+	ctx := context.WithoutCancel(r.Context())
+	if a.Zone != nil {
+		s.rt.PersonIsAt(s.who(ctx), *a.Zone)
+	}
+	status := http.StatusCreated
+	says, err := s.once(ctx, a.ID, func() (any, error) {
+		was, err := s.saidAlready(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if was != nil {
+			status = http.StatusOK
+			return s.cameBefore(ctx, name, team, was), nil
+		}
+		return s.writes(s.withPlace(ctx, name, a.Place), a.ID, name, team, strings.TrimSpace(a.Body), a.Answers)
+	})
+	if err != nil {
+		notSaid(w, err)
+		return
+	}
+	writeJSON(w, status, says)
+}
+
+// cameBefore is what the page hears of a message that is there already: what it would have heard the first time.
+func (s *Server) cameBefore(ctx context.Context, name, team string, was *persistence.ChannelMessage) map[string]any {
+	missed, answered := false, []string{}
+	for _, m := range s.chatRows(ctx, name, team) {
+		missed = missed || m.ID == was.ID && m.Missed
+	}
+	if q := s.rt.ForYou().To(was.ID); q != "" {
+		answered = append(answered, q)
+	}
+	return map[string]any{"id": was.ID, "at": was.CreatedAt, "missed": missed, "stopped": s.rt.IsStopped(name), "answered": answered}
+}
+
+// writes keeps the message and delivers it. id is "" when the page has made none.
+func (s *Server) writes(ctx context.Context, id, name, team, body string, answers *[]string) (map[string]any, error) {
+	private := s.isAnAnswer(ctx, name, answers) // before answers, which ends what was asked
+	ended := s.answers(ctx, name, answers, body)
 	answered, over := []string{}, ""
 	for _, q := range ended {
 		answered = append(answered, q.ID)
-		over += s.answersTo(r.Context(), q)
+		over += s.answersTo(ctx, q)
 	}
-	if a.Answers != nil && over != "" { // else it is only likely, and the agent sees for itself
+	if answers != nil && over != "" { // else it is only likely, and the agent sees for itself
 		body = over + "\n" + body
 	}
 	busy := s.isBusy(name)
-	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
+	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
-		said, err = s.postTo(s.withPlace(r.Context(), name, a.Place), ch, team, "operator", body, name)
+		said, err = s.postTo(ctx, id, ch, team, "operator", body, name, private)
 	}
-	id, _ := said["id"].(string)
+	id, _ = said["id"].(string)
 	s.belongs(id, ended, err)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[chat] a message to %s: %v\n", name, err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The message could not be kept. The log says why."})
-		return
+		return nil, fmt.Errorf("to %s: %w", name, err)
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered})
 	if busy && len(ended) == 0 && runtime.IsQuestion(body) {
-		go s.answersFirst(context.WithoutCancel(r.Context()), name, id, body)
+		go s.answersFirst(ctx, name, id, body)
 	}
+	return map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered}, nil
 }
 
 // chatRead notes up to when the person has seen the messages, for every device of theirs.
@@ -278,7 +318,7 @@ func (s *Server) chatRead(w http.ResponseWriter, r *http.Request) {
 	moved, err := s.readBy(s.who(r.Context())).mark(s.rt.StateDir(), name, a.At)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[chat] what was read cannot be noted: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Agenity cannot write it down. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.NotKept(err)})
 		return
 	}
 	if moved && s.transcripts != nil {
@@ -341,7 +381,9 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 			m.Body = strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" "))
 			_, m.passed = strings.CutSuffix(m.Body, answerRule)
 			m.Body = strings.TrimSuffix(strings.TrimSuffix(m.Body, viaRule), answerRule)
-			m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			if row.private == anAnswer || row.private == "" && row.By == "" { // else a person has written that line
+				m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			}
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind

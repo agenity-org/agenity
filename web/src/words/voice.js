@@ -1,0 +1,86 @@
+// How a person talks here: the voice, and what this browser listens and speaks with.
+const CHROME = 'Chrome, Edge and Safari can.';
+
+export default {
+  title: 'Voice',
+  again: 'Try again',
+  looking: 'Looking what there is…',
+  choose: 'Choose a voice',
+  none: ['No voice', 'You type and read.'],
+  more: 'More voices',
+  /** Two that were chosen apart from each other. */
+  mix: (listens, speaks) => `Now ${listens} listens, and ${speaks} reads the answers out.`,
+  nobody: 'nobody',
+  browser: 'your browser',
+  inUse: 'In use',
+  notYet: (why) => `Not possible here yet: ${why}`,
+
+  // What it does now
+  byBrowser: 'Your browser does it.',
+  failed: (why) => `${why || 'It does not answer.'} Until it works, your browser does it.`,
+  starting: (why) => `It is starting. ${why ?? ''} Until then your browser does it.`,
+  ready: 'It is ready.',
+  listening: (how) => `Listening: ${how}`,
+  reading: (how) => `Reading out: ${how}`,
+  foreign: (listens, speaks, language) => `It does not ${[listens && 'understand', speaks && 'speak'].filter(Boolean).join(' or ')} ${language}. For that your browser helps.`,
+  lacks: (listens, reads) => (listens && reads ? '' : reads ? `This browser reads the answers to you, but it cannot listen. ${CHROME}`
+    : listens ? 'This browser listens, but it has no voice to read the answers to you.' : `This browser can neither listen nor speak. ${CHROME}`),
+  cannotListen: `This browser cannot listen. ${CHROME}`,
+  noVoice: 'This browser has no voice, so nobody reads to you.',
+
+  // A voice of one's own, and one that wants an account
+  address: 'Address',
+  keyIf: 'Key, if it needs one',
+  stored: 'It is stored',
+  listens: 'Model that listens',
+  speaks: 'Model that speaks',
+  voiceName: 'Name of its voice',
+  empty: 'What you leave empty, your browser does.',
+  connectAgain: (why) => `${why} Connect it again.`,
+  sayYes: (service) => [`Say yes on the page of ${service}. It shows the code`, '.'],
+  openAgain: 'Open that page again',
+  anotherKey: (why) => `${why} Enter another one.`,
+  keyOf: (service) => `Your ${service} key`,
+  getKey: (service) => `Get one at ${service}`,
+  fetched: 'It is being fetched. That can take a moment, and is only once.',
+  moment: 'One moment…',
+  connectTo: (service) => `Connect ${service}`,
+  connect: 'Connect',
+  save: 'Save',
+  on: 'Switch it on',
+  connectFirst: 'Connect it first, or choose another voice.',
+  fillIn: 'Fill in what is missing, or choose another voice.',
+
+  // Trying it
+  sample: 'Hello. This is how I sound.',
+  tryIt: 'Try it',
+  stop: 'Stop',
+  youHear: (sentence) => `You hear: “${sentence}”`,
+  youAreSaying: (sentence) => `You are saying: “${sentence}”`,
+  sayNow: 'Now say a sentence.',
+  youSaid: (sentence) => `You said: “${sentence}”`,
+  silence: 'Nobody has spoken.',
+  aMicrophone: 'the microphone',
+
+  // One row for each thing of this browser
+  rows: {
+    microphone: 'Microphone',
+    chooseMicrophone: 'Choose a microphone',
+    speakers: 'Speakers',
+    chooseSpeakers: 'Choose speakers',
+    choose: 'Choose',
+    standard: 'Standard',
+    yours: 'Your choice',
+    notThere: (name) => `(${name} is not there)`,
+    fixedMicrophone: 'Your browser always uses the one that is set in your computer.',
+    fixedSpeakers: 'Your browser\'s voice always uses the ones that are set in your computer.',
+    language: 'Spoken language',
+    listening: 'Listening',
+    thisBrowser: 'This browser',
+    hold: 'Hold to record',
+    holdWhy: 'You hold a button or the space bar while you speak, and let go to send.',
+    style: 'Style',
+    speed: 'Speed',
+    speeds: { 0.8: 'Slow', 1: 'Normal', 1.25: 'Fast', 1.5: 'Very fast' },
+  },
+};

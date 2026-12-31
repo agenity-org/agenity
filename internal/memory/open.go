@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -292,12 +293,15 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 			o.Text = "This file is no text."
 		case isWebpage(a.Name):
 			if _, pieces := webpage(clean(string(text))); len(pieces) > 0 {
+				for i := range pieces {
+					pieces[i].head, pieces[i].body = credential.Without(pieces[i].head), credential.Without(pieces[i].body)
+				}
 				o.paragraphs(pieces)
 			} else {
 				o.Text = "There is nothing to read on this page."
 			}
 		default:
-			o.part(clean(string(text)))
+			o.part(credential.Without(clean(string(text))))
 		}
 		return o, nil
 	}

@@ -837,6 +837,14 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return
 	}
 	on, order := d.spec.ClaudeAccount, d.spec.order()
+	if d.spec.seat != nil {
+		r.mu.Unlock()
+		if slices.Contains(ofTheAccount, reason) {
+			r.PlanIsFull(by.ID) // it is asked how full it is
+		}
+		d.spec.seat.says(saidThere{err: fmt.Errorf("its model gave no answer: %s", kindOfFault(reason, shown))})
+		return
+	}
 	r.mu.Unlock()
 	r.itself.mu.Lock()
 	given := r.itself.instead.answers // a turn that was given up
@@ -926,7 +934,7 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 		name, says := cmp.Or(a.Label, a.of.Name), "Under Agents you can change my model."
 		switch reason {
 		case "authentication_failed":
-			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under Settings, Accounts.", ""
+			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under More, Accounts.", ""
 		case "rate_limit":
 			return fmt.Sprintf("On %s there is no room left.", name), says, ""
 		case "model_not_found":
@@ -936,11 +944,11 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	}
 	switch reason {
 	case "authentication_failed":
-		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
+		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under More, Accounts.", ""
 	case "rate_limit":
 		return fmt.Sprintf("On %s there is no room left.", name), "", ""
 	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
-		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under Settings, Accounts.", ""
+		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under More, Accounts.", ""
 	}
 	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
 }
@@ -1056,6 +1064,6 @@ const mayAll = "--dangerously-skip-permissions"
 // itselfArgs are what it gets instead of the freedom of every other agent (mayAll): no tool but
 // those of Agenity, all else is refused without a question, and nothing counts of what a person or
 // a repository has set for other agents.
-func (r *Runtime) itselfArgs(person string) []string {
-	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing(person)}
+func (r *Runtime) itselfArgs(spec SpawnSpec) []string {
+	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", spec.briefed(r)}
 }

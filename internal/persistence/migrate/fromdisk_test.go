@@ -239,6 +239,9 @@ func (stubChannels) RemoveMember(_ context.Context, _, _ string) error          
 func (stubChannels) Messages(_ context.Context, _ string, _ int) ([]*persistence.ChannelMessage, error) {
 	return nil, nil
 }
+func (stubChannels) Message(_ context.Context, _ string) (*persistence.ChannelMessage, error) {
+	return nil, nil
+}
 func (stubChannels) SaveMessage(_ context.Context, _ *persistence.ChannelMessage) error { return nil }
 func (stubChannels) KeepNewestAnswers(_ context.Context, _ string, _ int) error         { return nil }
 

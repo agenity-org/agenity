@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // The people who use this Agenity, for the page (internal/people). whoMay says who may call what.
@@ -37,7 +38,7 @@ func (s *Server) peopleRoutes(mux router) {
 				no.status = http.StatusGone
 			case errors.As(err, new(*os.PathError)), errors.As(err, new(*os.LinkError)):
 				fmt.Fprintf(os.Stderr, "[people] this cannot be written down: %v\n", err)
-				no = refused{http.StatusInternalServerError, "Agenity cannot write this down now. The log says why."}
+				no = refused{http.StatusInternalServerError, trouble.NotKept(err)}
 			}
 			writeJSON(w, no.status, map[string]any{"error": no.why})
 		})
@@ -91,7 +92,7 @@ func (s *Server) peopleRoutes(mux router) {
 	})
 }
 
-var errPeopleOff error = refused{http.StatusServiceUnavailable, "Agenity does not know its people. The log says why."}
+var errPeopleOff error = refused{http.StatusServiceUnavailable, "Agenity does not know its people. " + trouble.InTheLog}
 
 // seenPerson is a person as the page shows them.
 type seenPerson struct {
@@ -274,7 +275,7 @@ func (s *Server) afterwards(id string) {
 				}
 			}
 		}
-		s.points.forget(s.rt.StateDir(), id)
+		s.points.forget(s.rt.StateDir(), s.whoIs, id)
 	}
 }
 
@@ -287,7 +288,7 @@ func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
 	s.afterwards(id)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[people] one is out, but it cannot be written down: %v\n", err)
-		return refused{http.StatusInternalServerError, "They are out, but only until Agenity starts again: it cannot be written down. The log says why."}
+		return refused{http.StatusInternalServerError, "They are out, but only until Agenity starts again. " + trouble.NotKept(err)}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil

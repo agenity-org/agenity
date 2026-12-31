@@ -59,16 +59,23 @@ const (
 	limitUnclear  = "unclear"
 )
 
+// errNoEnd: what a step has left running would change the files of the next one, so then nobody knows
+// what comes out. AppArmor can forbid each signal in a container, see places.Podman.
+var errNoEnd = errors.New("what the step has started cannot be ended")
+
 // read is an ending out of the exit code and what our program said on its own way.
 func readEnding(code int, said string) (e ending, err error) {
 	if said = strings.TrimSpace(said); said != "" && json.Unmarshal([]byte(said), &e) != nil {
 		e.Fault = said
 	}
 	e.Code = code
-	if e.Fault != "" {
-		return e, errors.New(e.Fault)
+	switch e.Fault {
+	case "":
+		return e, nil
+	case errNoEnd.Error():
+		return e, errNoEnd
 	}
-	return e, nil
+	return e, errors.New(e.Fault)
 }
 
 // Walls are what this computer can keep from the program in a box.

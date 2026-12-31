@@ -141,7 +141,7 @@ func (s *Server) grantsRoot(w http.ResponseWriter, r *http.Request) {
 		opts.OnlyActive = q.Get("only_active") == "true"
 		list, err := s.GrantStore.List(r.Context(), opts)
 		if err != nil {
-			http.Error(w, "list: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "list: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		out := make([]grantWire, 0, len(list))
@@ -175,7 +175,7 @@ func (s *Server) grantsRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		g := fromWire(&body)
 		if err := s.GrantStore.Save(r.Context(), g); err != nil {
-			http.Error(w, "save: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "save: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusCreated, toWire(g))
@@ -204,13 +204,13 @@ func (s *Server) grantByID(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
-			http.Error(w, "get: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "get: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, toWire(g))
 	case http.MethodDelete:
 		if err := s.GrantStore.Delete(r.Context(), id); err != nil {
-			http.Error(w, "delete: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "delete: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

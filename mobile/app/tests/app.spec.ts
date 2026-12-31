@@ -754,7 +754,7 @@ for (const width of [320, 390]) {
   test(`nothing is wider than a phone of ${width}`, async ({ app, agenity, page }) => {
     agenity.state.memory = memoryOf(); agenity.state.sheets = { 2: sheetOf() };
     await page.setViewportSize({ width, height: 700 });
-    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/team', '/library', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
+    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/team', '/library', '/library?whose=mine', '/sentence', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
       await app(path);
       await page.waitForTimeout(400);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);

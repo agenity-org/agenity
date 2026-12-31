@@ -85,6 +85,7 @@ type Item struct {
 	Ticket int    `json:"ticket,omitempty"`
 	Repo   string `json:"repo,omitempty"`  // of that ticket, and where something to look at can be kept
 	Proof  bool   `json:"proof,omitempty"` // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
+	Plan   string `json:"plan,omitempty"`  // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
 
 	// Of a question: why nobody else can answer it, what there is to choose from, and what the
 	// agents do until the answer is there.
@@ -175,7 +176,13 @@ func (l *List) Ask(q Item) (Item, Was) {
 	l.loadLocked()
 	words := meaning(q.Text)
 	for i, o := range slices.Backward(l.kept.Items) {
-		if o.Kind != Question || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
+		if q.Plan != "" { // each plan is asked about once, whatever words it has
+			if o.Plan == q.Plan && o.Team == q.Team && (o.Open() || o.How == Answered || o.How == InTheChat) {
+				return o, Known
+			}
+			continue
+		}
+		if o.Kind != Question || o.Plan != "" || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
 			continue
 		}
 		switch {
@@ -270,6 +277,19 @@ func (l *List) One(id string) (Item, bool) {
 		return l.kept.Items[i], true
 	}
 	return Item{}, false
+}
+
+// WasFirst writes down who the first person was when an item came that names nobody: somebody else is it from now on.
+func (l *List) WasFirst(then func(at time.Time) string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	for i := range l.kept.Items {
+		if o := &l.kept.Items[i]; o.Person == "" {
+			o.Person = then(o.At)
+		}
+	}
+	l.saveLocked()
 }
 
 // All are those for which is says so, the oldest first. None is an empty list, for the answers that carry it.

@@ -124,6 +124,15 @@ export async function toState(page: Page, name = 'bookshop') {
   await expect(page.getByRole('heading', { name: 'State', exact: true })).toBeVisible();
 }
 export const toBar = async (page: Page) => { await page.getByRole('button', { name: 'Back', exact: true }).click(); await expect(page.getByRole('heading', { name: 'State', exact: true })).toHaveCount(0); };
+/** What a person has said and kept (docs/adr/0042), and the chat with the messages in which they said it. */
+export function ownOf() {
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  return [
+    { id: 'own-a', kind: 'said', text: 'Write prices without cents.', from: 'ada', chat: 'ada', message: 'm4', at: at(30) },
+    { id: 'own-b', kind: 'said', text: 'Ask me before you change the letters of the shop.', project: REPO, team: 'bookshop', from: 'kim', chat: 'kim', message: 'k1', at: at(50), changed: at(40) },
+    { id: 'own-c', kind: 'kept', text: 'The **drawing** of the order page.', project: REPO, team: 'bookshop', from: 'kim', at: at(90), files: [{ name: 'order.html', size: 4100 }] },
+  ] as any[];
+}
 export const memoryOf = () => JSON.parse(readFileSync(join(__dirname, '../../../web/tests/library.json'), 'utf8')) as Memory;
 /** Twenty minutes after Agenity has read that project. */
 export const THEN = new Date('2027-01-06T09:20:00Z');

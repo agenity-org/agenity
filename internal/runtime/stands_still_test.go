@@ -76,7 +76,7 @@ func TestARestartLoopEnds(t *testing.T) {
 
 	h.says("operator", "lead", "Go on, one after the other.", true) // to the lead, and all of its team go on
 	until(t, "both are told again", func() bool { return len(h.hears("ann")) == 4 && len(h.hears("lead")) == 4 })
-	has(t, "the lead", h.hears("lead")[3], "> Go on, one after the other.")
+	has(t, "the lead", h.hears("lead")[3], "do it once") // it has heard that already
 	h.round("told to stop")
 	h.heardTimes(5, 5)
 }

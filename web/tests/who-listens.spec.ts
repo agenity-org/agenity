@@ -1,5 +1,5 @@
 // The browser listens in place of the chosen voice, which goes on reading out: the row "Listening"
-// in Settings, Voice, and a live conversation with that mix. The microphone of the page is made of
+// under More, Voice, and a live conversation with that mix. The microphone of the page is made of
 // what the test lets somebody say, and of what is left there of the sound that the page plays.
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/chats/*/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     sent.push(route.request().postDataJSON().body);
-    return route.fulfill({ status: 201, json: {} });
+    return route.fulfill({ status: 201, json: { id: route.request().postDataJSON().id } });
   });
   await page.route("**/api/v1/speech/listen*", (route) => { written++; return route.fulfill({ json: { text: "Wrong words." } }); });
   await page.route("**/api/v1/speech/say", async (route) => {

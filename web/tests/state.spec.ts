@@ -24,7 +24,7 @@ test.afterEach(async () => {
 });
 
 const ENDED = 'The Claude sign-in has ended.';
-const SILENT = 'The workspace does not answer, trying again';
+const SILENT = /^\s*Agenity does not answer\. This is how it was at [\d:]+( [AP]M)?, and it goes on by itself\.\s*$/;
 const ADDRESS = 'person@example.com';
 const work = (extra: object = {}) => ({ id: 'account-1', label: ADDRESS, email: ADDRESS, plan: 'max', ...extra });
 const signIn = { claude_account: 'account-1', halt: { kind: 'sign_in', answered: '2026-06-01T07:30:00Z' } };
@@ -200,7 +200,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await expect(became('late')).toHaveText(['delivered to one, two, three, seven77, four']);
 });
 
-test.describe('Settings, Accounts', () => {
+test.describe('More, Accounts', () => {
   test('an agent gets another model of its program', async ({ page }) => {
     api.sessions = [agent('one'), agent('three', { agent: 'opencode', stat_sheet: { model_tier: 'groq/an-older-one' } })];
     api.vault = [{ id: 'd', label: 'mine', provider: 'deepseek-api' }];

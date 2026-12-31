@@ -31,7 +31,7 @@ func (s *Server) canonRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		c, err := s.canon.Get()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, c)
@@ -46,7 +46,7 @@ func (s *Server) canonRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		next, err := s.canon.Put(body.Body, s.wrote(r.Context()), body.Title)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, next)
@@ -73,7 +73,7 @@ func (s *Server) canonHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	hist, err := s.canon.History(limit)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, plain(err), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, hist)
@@ -106,7 +106,7 @@ func (s *Server) canonRollback(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "version not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, plain(err), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, next)

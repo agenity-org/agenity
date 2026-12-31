@@ -60,7 +60,7 @@ var KnownProviders = map[string]ProviderMeta{
 	},
 	"voice-service": {
 		Label:       "Your own voice service",
-		Description: "The key of the service that listens and speaks for you, see Voice in the settings",
+		Description: "The key of the service that listens and speaks for you, see Voice under More",
 	},
 	"custom": {
 		Label:       "Custom env var",
@@ -184,6 +184,12 @@ type CredMeta struct {
 
 // Set stores (add or update) a credential. id="" creates a new entry.
 func (v *Vault) Set(id, provider, label, envVar, plaintext string) (string, error) {
+	return v.SetFor(id, provider, label, envVar, plaintext, func(string) error { return nil })
+}
+
+// SetFor is the same where a new one belongs to somebody: note writes down whose the one with this ID is, before it is
+// there. When note cannot, nothing is stored. What cannot be stored is not there either.
+func (v *Vault) SetFor(id, provider, label, envVar, plaintext string, note func(id string) error) (string, error) {
 	ciphertext, err := v.encrypt(plaintext)
 	if err != nil {
 		return "", fmt.Errorf("encrypt: %w", err)
@@ -206,6 +212,9 @@ func (v *Vault) Set(id, provider, label, envVar, plaintext string) (string, erro
 	}
 	// New entry
 	newID := fmt.Sprintf("%s-%d", provider, now.UnixNano())
+	if err := note(newID); err != nil {
+		return "", err
+	}
 	v.creds = append(v.creds, Cred{
 		ID:        newID,
 		Provider:  provider,
@@ -215,7 +224,11 @@ func (v *Vault) Set(id, provider, label, envVar, plaintext string) (string, erro
 		CreatedAt: now,
 		UpdatedAt: now,
 	})
-	return newID, v.save()
+	if err := v.save(); err != nil {
+		v.creds = v.creds[:len(v.creds)-1]
+		return "", err
+	}
+	return newID, nil
 }
 
 // Delete removes a credential by ID.

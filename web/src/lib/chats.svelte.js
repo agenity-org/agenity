@@ -6,8 +6,9 @@ import { inFront } from "./here.svelte.js";
 
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
-/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, the IDs of the questions that it answers, and what the person has in front of them. */
-export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset(), place: inFront() });
+/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, the IDs of the questions that it answers, null when nobody has said it, and what the person has in front of them.
+ *  `more`: its own ID, who writes it, and what they had in front of them then. */
+export const asMessage = (body, answers, more = {}) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset(), place: inFront(), ...more });
 
 let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */

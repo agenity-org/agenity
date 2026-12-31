@@ -19,6 +19,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/drive"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
@@ -41,8 +42,8 @@ const inItsBox = "it may do that in its own box"
 // Spoken is what the conversations need of others.
 type Spoken struct {
 	Log persistence.ConversationRepository
-	// Person brings what a person writes in the terminal of an agent to it, as from the chat. person is who, by their ID.
-	Person func(agent, person, text string) error
+	// Person brings what a person writes in the terminal of an agent to it, as from the chat.
+	Person func(a2a.Message) error
 	// Again brings a message to its agent that is stored already.
 	Again func(message string) error
 }
@@ -79,6 +80,7 @@ type spoke struct {
 	halt    atomic.Pointer[Halt]
 	words   string                 // the last ones of a turn whose helpers still work
 	typist  atomic.Pointer[string] // the person who has pressed Enter in its terminal last
+	noted   atomic.Int64           // the newest event of which all that follows is done
 }
 
 // overOf is the conversation of a session, nil when that is in its terminal.
@@ -113,21 +115,21 @@ func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, 
 	if r.sharedHome() { // the home is the person's own
 		dir = filepath.Join(r.stateDir, "sessions", spec.place, "spoken", string(conv))
 	}
-	return conv, goes, carried(agenity, dir, program, argv), nil
+	return conv, goes, carrierOf(agenity, dir, program, argv), nil
 }
 
 // carried puts agenity in front of a program that is spoken with.
-func carried(agenity, dir string, program register.Program, argv []string) []string {
+func carrierOf(agenity, dir string, program register.Program, argv []string) []string {
 	return []string{agenity, SpeakACPCommand, drive.Order{
 		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter,
 		Program: append([]string{cmp.Or(program.ACP.Binary, argv[0])}, program.ACP.Args...),
 	}.String()}
 }
 
-// overThere is the same for an agent on another computer. first is what comes before its program in the container. goes says
-// that the container is there already, and then its program stays as it was started: the run knows its conversation.
-func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program, run *farRun, goes bool, argv []string, first int) ([]string, error) {
-	if !goes && r.goesOver(d, spec, program) {
+// overThere is the same for an agent on another computer. first is what comes before its program in the container. begins says
+// that its program is not there yet. One that is there stays as it was started: the run knows its conversation.
+func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program, run *farRun, begins bool, argv []string, first int) ([]string, error) {
+	if begins && run.Talk == "" && r.goesOver(d, spec, program) {
 		conv, _, _, err := r.overACP(d, spec, program, argv[first:])
 		if err != nil {
 			return nil, err
@@ -143,7 +145,7 @@ func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program
 	if run.Talk == "" {
 		return argv, nil
 	}
-	return append(slices.Clone(argv[:first]), carried(farProgram, ".agenity/spoken/"+string(run.Talk), program, argv[first:])...), nil
+	return append(slices.Clone(argv[:first]), carrierOf(farProgram, ".agenity/spoken/"+string(run.Talk), program, argv[first:])...), nil
 }
 
 // talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
@@ -157,6 +159,7 @@ func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program regis
 		_ = t.Signal(syscall.SIGKILL)
 		return nil, errors.Join(err, t.Close())
 	}
+	o.noted.Store(from)
 	o.sess = session.Of(id, o.view, session.Spec{RingBytes: spec.RingBytes})
 	o.sess.Starting(true)
 	r.spoken.mu.Lock()
@@ -188,7 +191,9 @@ func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program regis
 	}()
 	go func() {
 		for e := range effects {
-			if o.reacts(e) {
+			follows := o.reacts(e)
+			o.noted.Store(e.N)
+			if follows {
 				if err := r.spoken.acp.Heard(ctx, conv, e.N); err != nil {
 					log.Printf("[agenity-acp] %s: %v", o.by.Name, err) // then it comes again after a start, and does nothing
 				}
@@ -222,6 +227,13 @@ func (o *spoke) takes() bool {
 func (o *spoke) works() bool {
 	now := o.r.spoken.acp.Now(o.conv)
 	return now.Turn || now.Waits > 0 || now.Helpers > 0
+}
+
+// rests is whether it takes messages and has nothing to do, and Agenity has noted all that it did until then. The caller may hold
+// mu of the runtime.
+func (o *spoke) rests() bool {
+	now := o.r.spoken.acp.Now(o.conv)
+	return now.Open && !now.Turn && now.Waits == 0 && now.Helpers == 0 && o.noted.Load() >= now.Last
 }
 
 // activity is what stands for the bytes on a screen: who works is never still, however long a test
@@ -334,9 +346,22 @@ func (o *spoke) typed(text string) {
 	if who := o.typist.Load(); who != nil {
 		person = *who
 	}
-	if err := o.r.spoken.Person(name, person, text); err != nil {
+	err := o.r.spoken.Person(a2a.Message{Role: "user", Kind: "message", From: "operator", Person: person, Private: o.r.whoReads(o.by.ID, person), ContextID: name,
+		Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	if err != nil {
 		o.view.shows([]byte("\r\n" + err.Error() + "\r\n"))
 	}
+}
+
+// whoReads is the mark of what a person writes in the terminal of an agent. While that agent waits for an answer of theirs it is
+// one, as in the chat: the terminal is open to all who are here, but there it goes by, and a message stays (docs/adr/0029, 6d).
+func (r *Runtime) whoReads(agent, person string) string {
+	for _, q := range r.forYou.Waiting(foryou.Question) {
+		if q.By == agent && r.WhoIsPerson(q.Person, q.At) == person {
+			return a2a.AnAnswer
+		}
+	}
+	return a2a.ForEverybody
 }
 
 // ─── what follows from what it says ──────────────────────────────
@@ -360,12 +385,13 @@ func (o *spoke) reacts(e drive.Event) bool {
 		r.TurnBegins(by)
 		if IsPerson(d.From) {
 			r.HeardPerson(by)
-			r.AnswersTo(by, d.Talk, d.Person)
+			r.AnswersTo(by, d.Talk, r.WhoIsPerson(d.Person, d.At))
 		} else if d.From != "" {
 			r.Heard(by, d.From)
 		}
 		if d.From != "" {
 			r.HasRead(by, e.About)
+			r.hasNow(by, o.session, e.About)
 		}
 	case drive.ToolBegan:
 		var d drive.ToolData
@@ -420,6 +446,16 @@ func (o *spoke) ended(e drive.Event, d drive.EndedData) {
 	}
 }
 
+// hasNow notes a message that the program of an agent has got. After a death or a restart the driver gives it again by itself what
+// it had not read, and then nobody else may tell it that once more, see open.has.
+func (r *Runtime) hasNow(by Caller, session, message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.desired[by.ID]; d != nil {
+		d.gets(session, message)
+	}
+}
+
 // cutOffOwn notes that the program of an agent died in its work. It is told to go on, see goes_on.go.
 func (r *Runtime) cutOffOwn(by Caller) {
 	r.mu.Lock()
@@ -428,6 +464,7 @@ func (r *Runtime) cutOffOwn(by Caller) {
 		if d.work.Cut == nil {
 			d.work.cutOff(time.Now()).Own = true
 		}
+		d.typed = typed{} // that was cut off with it, and its next program runs in the same session
 		d.turnOver = time.Now()
 		_ = r.saveLocked(d)
 	}
@@ -464,6 +501,15 @@ func haltOf(f drive.FailedData, at time.Time) *Halt {
 
 // ─── back into the terminal ──────────────────────────────────────
 
+// stillStarts is whether an agent is still that of this session, or starts just now. Its carrier can end before its start is over,
+// and only then it can be started again. When somebody else starts it meanwhile, that start knows that it belongs into its terminal.
+func (r *Runtime) stillStarts(name, session string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id := r.byName[name]
+	return !r.stopping && (id == session || id == spawnPendingSentinel)
+}
+
 // unfit starts an agent in its terminal whose program does not speak ACP, or not here.
 func (o *spoke) unfit(why error) {
 	r := o.r
@@ -487,6 +533,10 @@ func (o *spoke) unfit(why error) {
 		return
 	}
 	info, err := r.restart(itDoes, name, true, true)
+	for errors.Is(err, ErrBusy) && r.stillStarts(name, o.session) {
+		time.Sleep(200 * time.Millisecond)
+		info, err = r.restart(itDoes, name, true, true)
+	}
 	if err != nil && !errors.Is(err, ErrBusy) {
 		log.Printf("[agenity-acp] %s does not start in its terminal: %v", name, err)
 	}

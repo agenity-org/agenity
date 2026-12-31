@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/own"
 )
 
@@ -19,6 +20,7 @@ import (
 type SaidByPerson struct {
 	ID, Text string
 	Person   string // who has written it, "" for the first person
+	Asked    string // what the agent had written before it, when they answer that
 	At       time.Time
 }
 
@@ -167,14 +169,22 @@ func (r *Runtime) card(by Caller, reads bool) string {
 	}
 	if reads {
 		d.given = given{session, state, shared, card}
-	}
-	switch {
-	case err != nil:
-		if reads {
+		if err != nil {
 			d.given.card = was.card
 		}
+	}
+	if err != nil {
 		return ""
-	case card == was.card:
+	}
+	knew := d.knows
+	if knows := card != "" && d.id != itselfID; reads && knows != knew { // Agenity itself begins anew for each person, and at each start
+		d.knows = knows
+		if err := r.saveLocked(d); err != nil {
+			fmt.Fprintf(os.Stderr, "[own] that %q has read what the person wants cannot be written down: %v\n", d.spec.Name, err)
+		}
+	}
+	switch {
+	case card == was.card && (card != "" || !knew):
 		return ""
 	case shared:
 		return cardShared
@@ -206,9 +216,9 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 	if hooks.Said != nil {
 		said = hooks.Said(by.Name)
 	}
-	text, of := "", SaidByPerson{}
+	text, of, secret := "", SaidByPerson{}, false
 	for _, m := range said {
-		if text = inTheirSentence(m.Text, quote); text != "" {
+		if text, secret = inTheirSentence(m.Text, quote); text != "" {
 			of = m
 			break
 		}
@@ -222,8 +232,13 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 	} else if off {
 		return own.Thing{}, errors.New("nothing was noted: the person said this off the record. Go by it in this conversation, and write it down nowhere")
 	}
-	if own.Secret(text) {
-		return own.Thing{}, errors.New("nothing was noted: this looks like a key, a password, or the number of a card or an account. Such things are never noted")
+	if secret || own.Secret(text) || guard.Answers(of.Asked, text) {
+		if err := r.own.Refuses(of.Person, of.ID); err != nil {
+			fmt.Fprintf(os.Stderr, "[own] that something was not noted cannot be shown: %v\n", err)
+		} else if hooks.Noted != nil {
+			hooks.Noted()
+		}
+		return own.Thing{}, errors.New("nothing was noted: this looks like a password, a key, or the number of a card or an account, and Agenity never notes one. Write it nowhere else either: into no file, no ticket, no commit and no note for the next agent. " + whereSecretsBelong)
 	}
 	is, _ := r.StandingOf(by)
 	t := own.Thing{Text: text, Message: of.ID, By: by.ID, From: by.Name, At: of.At}
@@ -248,6 +263,9 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 	return t, nil
 }
 
+// whereSecretsBelong is for an agent that has one.
+const whereSecretsBelong = "Its place is the vault of Agenity: the person puts it there in the settings of an agent, under “Keys of this installation”, and each agent has it as a variable from its next start on. Ask them for that when the work needs it"
+
 func (r *Runtime) cannotNote(err error) error {
 	fmt.Fprintf(os.Stderr, "[own] a sentence was not noted: %v\n", err)
 	return errors.New("this cannot be noted now, and that is not your fault. Go on without it")
@@ -258,8 +276,15 @@ var aWord = regexp.MustCompile(`[\pL\pN\pM]+`)
 // inTheirSentence is the whole sentence of a message in which the quote stands, or the sentences, and ""
 // when it stands nowhere. It is cut out of the message: a model that quotes half a sentence can turn it
 // into its opposite, and what it writes otherwise does not count.
-func inTheirSentence(message, quote string) string {
+//
+// secret says that these words can give a secret away where they stand in the message, also when they do not alone:
+// "The password of the till? Sunflower."
+func inTheirSentence(message, quote string) (text string, secret bool) {
 	named, all := plainWords(quote), sentences(message)
+	begins := make([]int, len(all)+1)
+	for i, one := range all {
+		begins[i+1] = begins[i] + len(one)
+	}
 	for n := 1; n <= min(len(all), 6); n++ {
 		for i := 0; i+n <= len(all); i++ {
 			whole := strings.Join(all[i:i+n], "")
@@ -267,13 +292,17 @@ func inTheirSentence(message, quote string) string {
 			if is != named && (len(named) < partOfOne || !strings.Contains(" "+is+" ", " "+named+" ")) {
 				continue
 			}
+			secret = slices.ContainsFunc(guard.In(message), func(at [2]int) bool {
+				from, to := max(at[0], begins[i]), min(at[1], begins[i+n])
+				return from < to && strings.TrimSpace(message[from:to]) != "" // the space between two sentences belongs to neither
+			})
 			if whole = strings.TrimSpace(whole); len([]rune(whole)) <= mostNoted {
-				return whole
+				return whole, secret
 			}
-			return partOf(whole, strings.Fields(named))
+			return partOf(whole, strings.Fields(named)), secret
 		}
 	}
-	return ""
+	return "", false
 }
 
 // partOf cuts these words out of a sentence that is too long, and shows that something is missing.

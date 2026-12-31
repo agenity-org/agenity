@@ -288,6 +288,30 @@ func TestOneSignInForAllAgentsOfAnAccountInTheCluster(t *testing.T) {
 	}
 }
 
+// Whoever signs in as somebody else in the terminal of an agent reads as whom the agents of its account
+// work, and nothing is kept: else all of them would go on with the subscription of somebody else.
+func TestASignInAsSomebodyElseInTheTerminalOfAnAgent(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	disks := a.hasFoldersOfItsOwn(r)
+	_, s, err := r.Spawn(SpawnSpec{Name: "ada", AgentSlug: "claude-code", Where: "kubernetes", RepoURL: a.git, ClaudeTokenID: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.shows(s, "Paste code")
+	if _, err := s.Write([]byte("max bob@example.org\r")); err != nil {
+		t.Fatal(err)
+	}
+	a.shows(s, "You signed in as bob@example.org")
+	<-s.Done()
+	if text := string(s.RingSnapshot()); !strings.Contains(text, "its agents work as ann@example.org") || strings.Contains(text, "I am ada") {
+		t.Errorf("the terminal shows %s", text)
+	}
+	if isThere(filepath.Join(disks, "work", signInFileName)) || r.signedInThere("work") {
+		t.Error("the sign-in of somebody else is kept")
+	}
+}
+
 // Which account it is does not depend on a sign-in here. Where there is none at all, all agents in
 // the cluster share one, and they stay on it.
 func TestTheAccountOfAnAgentInTheCluster(t *testing.T) {

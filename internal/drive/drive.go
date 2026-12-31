@@ -51,6 +51,8 @@ type Message struct {
 	Talk string // the conversation in the chat that it belongs to
 	// Person is which person wrote it, by their ID, "" for the first one.
 	Person string `json:",omitempty"`
+	// Told is when it came. The driver sets it: who Person is can depend on it.
+	Told time.Time `json:",omitzero"`
 	// Text is what the program reads. It names the ID: after a crash the program says what it was told,
 	// and two equal texts could not be told apart.
 	Text string
@@ -164,6 +166,8 @@ type (
 		Talk   string `json:"talk,omitempty"`
 		Says   string `json:"says,omitempty"`
 		Person string `json:"person,omitempty"` // as Message.Person
+		// At is when the message came, in an event about it that is later than that.
+		At time.Time `json:"at,omitzero"`
 	}
 	ToolData struct {
 		Name  string          `json:"name,omitempty"`

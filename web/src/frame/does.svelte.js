@@ -12,6 +12,7 @@ import { choose as chooseProject } from '../lib/project.svelte.js';
 import { flash } from '../lib/says.svelte.js';
 import { openTicket, to as ticketAt } from '../lib/ticket.svelte.js';
 import { want } from '../lib/work.svelte.js';
+import { notArrived } from '../lib/written.svelte.js';
 import { w } from '../words/index.js';
 
 let menu = $state.raw(null); // { label, x, y, items }
@@ -51,10 +52,11 @@ export function ticketLink({ number, title = '' }, team, agent = '') {
   return { href: ticketAt({ project, number, agent: of }), onclick: (e) => { if (!plain(e)) return; e.preventDefault(); showTicket(project, number, { title, agent: of }); } };
 }
 
-/** Signs out. Who came in with a link hears before that they need another one. The next person here begins at Home, and not at what the last one asked. */
+/** Signs out. Who came in with a link hears before that they need another one, and who wrote something that has not arrived that it goes too. The next person here begins at Home, and not at what the last one asked. */
 export function leave() {
   const out = () => { asking = null; go(to('home'), { replace: true }); signOut(); };
-  if (hasSession()) asking = { ...w.people.leaves, onyes: out }; else out();
+  const { loses, ...asks } = w.people.leaves, waits = notArrived();
+  if (hasSession() || waits) asking = { ...asks, text: [waits && loses(waits), hasSession() && asks.text].filter(Boolean).join(' '), onyes: out }; else out();
 }
 
 export function agentSettings(name) {

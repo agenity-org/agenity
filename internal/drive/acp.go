@@ -225,6 +225,7 @@ type Now struct {
 	Waits   int       // messages that it has not begun with
 	Helpers int       // of its own, that work
 	Heard   time.Time // when it said something last
+	Last    int64     // the newest event, see Event.N. Who follows them may be behind
 }
 
 // Now is all zero when the conversation does not run.

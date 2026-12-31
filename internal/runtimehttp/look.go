@@ -17,9 +17,11 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // What agents show the person (docs/adr/0031): they look at it, and keep it for the project, for
@@ -79,7 +81,7 @@ func givesFile(w http.ResponseWriter, f *os.File, name string, err error) {
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[for-you] a file that was shown: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "This file cannot be read. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("This file cannot be read now.", err)})
 		return
 	}
 	defer f.Close()
@@ -136,6 +138,18 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	}
 	where, link := "", ""
 	var err error
+	if how != foryou.NotKept {
+		in, err := s.secretIn(is)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[for-you] whether a password is in something to look at could not be read: %v\n", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("It could not be kept.", err)})
+			return
+		}
+		if in != "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "This was not kept: something in " + in + " looks like a password, a key or the number of a card. Ask " + is.From + " to take it out and to show it again.", "secret": true})
+			return
+		}
+	}
 	switch how {
 	case foryou.Kept:
 		if where, link, err = s.keepsForProject(r.Context(), is); err == nil && s.Memory != nil {
@@ -158,7 +172,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Fprintf(os.Stderr, "[for-you] something to look at could not be kept: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.NotKept(err)})
 		return
 	}
 	list.End(is.ID, how, "", time.Now())
@@ -226,6 +240,28 @@ func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, li
 		}
 	}
 	return where, link, nil
+}
+
+// secretIn is where in it a password or a key stands, "" when there is none. What is kept is read again by agents, and a
+// repository forgets nothing.
+func (s *Server) secretIn(is foryou.Item) (string, error) {
+	if credential.Written(is.Text) {
+		return "the message", nil
+	}
+	for n, name := range foryou.Names(is.Files) {
+		f, err := s.rt.ForYou().Shown(is, n)
+		if err != nil {
+			return "", err
+		}
+		content, err := io.ReadAll(f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
+		if memory.HasSecret(name, content) {
+			return name, nil
+		}
+	}
+	return "", nil
 }
 
 // keptForMe lists what the person has kept for themselves.

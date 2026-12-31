@@ -12,6 +12,7 @@ type NewProject struct {
 	Quote      *string // see Quoted
 	Repository string  // one that exists
 	Git        string  // the server on which the person wants a new one, "" when they named none
+	Second     bool    // the person has said that it is to stand beside the project that is there
 }
 
 // Quoted is what the person said that belongs to a matter, out of all since something was passed on:

@@ -22,6 +22,7 @@
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
   import { live } from '../lib/live.svelte.js';
   import { projectName } from '../lib/project.svelte.js';
+  import { onBack } from '../lib/line.svelte.js';
   import { ask } from '../lib/setup.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
@@ -57,8 +58,8 @@
       if (p.value) peers = p.value.peers || [];
     };
     look();
-    const every = setInterval(look, 30_000);
-    return () => clearInterval(every);
+    const every = setInterval(look, 30_000), quiet = onBack(look);
+    return () => { clearInterval(every); quiet(); };
   });
   const mine = $derived((accounts || []).filter((a) => !owners[a.id])), theirs = $derived((accounts || []).filter((a) => owners[a.id]));
   const fuller = (a) => ((a.week?.used ?? -1) > (a.five_hours?.used ?? -1) ? { ...a.week, of: f.week } : a.five_hours ? { ...a.five_hours, of: f.full } : null);

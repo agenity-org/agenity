@@ -8,6 +8,7 @@
     onclose
 -->
 <script>
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Card from '../../parts/Card.svelte';
   import Menu from '../../parts/Menu.svelte';
@@ -17,12 +18,15 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import Words from '../chat/Words.svelte';
+  import Poker from './Poker.svelte';
   import Proof from './Proof.svelte';
-  import { askSheet, followSheet, nameOf, put, sheetAt, sheetOf, wayOf } from '../../lib/board.svelte.js';
+  import { askSheet, followSheet, nameOf, put, sheetAt, sheetOf, size, wayOf } from '../../lib/board.svelte.js';
   import { calledOf, page } from '../../lib/chats.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { isHere } from '../../lib/work.svelte.js';
+  import { draft } from '../../lib/written.svelte.js';
+  import chat from '../../words/chat.js';
   import w from '../../words/board.js';
 
   let { project, number, agent = '', title = '', onclose = () => {} } = $props();
@@ -57,23 +61,32 @@
   });
 
   // ─── what the person does ────────────────────────────────────────
-  let says = $state(false), said = $state(''), sends = $state(''), done = $state(''), refused = $state(''), menu = $state(null), field = $state();
+  let says = $state(false), sends = $state(''), done = $state(''), refused = $state(''), noSize = $state(''), menu = $state(null), field = $state();
   const targets = $derived(card ? ['ready', 'work', 'built', 'proven', 'parked'].filter((id) => id !== card.column && !(id === 'ready' && card.column === 'wishes')) : []);
   async function puts(to, words = '') {
     sends = to; refused = ''; done = '';
     try {
       const answer = await put(sheet.repo, number, to, words);
       await askSheet(path);
-      says = false; said = '';
+      says = false; said.value = '';
       done = w.moved('', number, to, answer.column, answer.told);
     } catch (e) { refused = e.message; }
     sends = '';
+  }
+  async function sizes(points) { // false when it was refused
+    refused = ''; done = ''; noSize = '';
+    try {
+      await size(sheet.repo, number, points);
+      await askSheet(path);
+      done = w.sized('', number, points);
+    } catch (e) { noSize = e.message; return false; }
   }
   async function toRoom() {
     const of = { repo: sheet.repo, num: number }; // what is known of it goes with the sheet
     await onclose();
     page.showsRoom(project, of);
   }
+  const said = draft(() => `ticket ${project} ${agent} ${number}`), writes = $derived(says || !!said.value); // what they began stands open, also after a reload
   $effect(() => { if (says) field?.focus(); });
   function moves(e) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -83,14 +96,14 @@
 
 {#snippet actions()}
   <p class="done" role="status">{done}</p>
-  {#if says}
-    <form class="says" onsubmit={(e) => { e.preventDefault(); if (said.trim()) puts('work', said); }}>
+  {#if writes}
+    <form class="says" onsubmit={(e) => { e.preventDefault(); if (said.value.trim()) puts('work', said.value); }}>
       <label for="ticket-says">{w.whatNot}</label>
-      <textarea id="ticket-says" bind:this={field} bind:value={said} rows="3" aria-describedby="ticket-says-why"></textarea>
+      <textarea id="ticket-says" bind:this={field} bind:value={said.value} rows="3" aria-describedby="ticket-says-why"></textarea>
       <p id="ticket-says-why">{w.whatNotWhy}</p>
       <div>
-        <Button full type="submit" busy={sends === 'work'} disabled={!said.trim()}>{w.sendNot}</Button>
-        <Button onclick={() => (says = false)}>{w.cancel}</Button>
+        <Button full type="submit" busy={sends === 'work'} disabled={!said.value.trim()}>{w.sendNot}</Button>
+        <Button onclick={() => { says = false; said.value = ''; }}>{said.value.trim() ? chat.drop : w.cancel}</Button>
       </div>
     </form>
   {:else}
@@ -102,15 +115,16 @@
   {/if}
 {/snippet}
 
-<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed) : w.ticket(number, of)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
+<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed, card.own) : w.ticket(number, of)} fixed={writes} {onclose} actions={card ? actions : undefined} data-testid="ticket">
   {#if !sheet && is?.failed}
     <Trouble title={w.sheetFailed} why={is.failed} onagain={() => askSheet(path)} />
   {:else if !sheet}
     <Waiting what={w.theTicket} rows={5} />
   {:else}
+    {#if noSize}<div class="gap"><Trouble title={w.notSized(card.title)} why={noSize} /></div>{/if}
     {#if refused}<div class="gap"><Trouble title={w.notMoved(card.title)} why={refused} /></div>{/if}
     {#if isPast()}<p class="soft gap">{w.asItIsNow}</p>{/if}
-    {#if is.failed}<p class="soft gap" role="status">{w.sheetOld(is.at)}</p>{/if}
+    {#if is.failed}<p class="soft gap" role="status">{w.sheetOld(is.at)}</p>{:else}<AsOf of={path} at={is.at} />{/if}
     {#if sheet.error}<p class="soft gap" role="status">{w.wordsMissing(sheet.error)}</p>{/if}
 
     {#if sheet.proven_when}<p><b>{w.provenWhen}</b> {sheet.proven_when}</p>
@@ -143,6 +157,8 @@
     {#if !sheet.text}<p class="soft">{sheet.error ? '…' : w.noText}</p>
     {:else if sheet.text.length < 900}<Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} />
     {:else}<details class="long"><summary>{sheet.text.slice(0, 160).replace(/\s\S*$/, '')} …</summary><Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} /></details>{/if}
+
+    {#if card.column !== 'proven' || sheet.poker || sheet.yours}<Poker {sheet} onsize={sizes} />{/if}
 
     <h3>{w.work}</h3>
     {#if hands.length}

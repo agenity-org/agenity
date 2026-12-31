@@ -51,8 +51,8 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 
 func (h *spokenHouse) talks() {
 	d := h.d
-	h.r.TalkOverACP(Spoken{Log: h.store.Conversations(), Again: d.Again, Person: func(agent, person, text string) error {
-		_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", From: "operator", Person: person, ContextID: agent, Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	h.r.TalkOverACP(Spoken{Log: h.store.Conversations(), Again: d.Again, Person: func(m a2a.Message) error {
+		_, err := d.Deliver(context.Background(), m)
 		return err
 	}})
 }
@@ -220,6 +220,34 @@ func TestASpokenAgentGoesOnAfterARestart(t *testing.T) {
 	}
 }
 
+// An order waits behind another one when Agenity ends. The driver gives it once the agent is back, so what Agenity tells it
+// afterwards does not say it once more: the agent would do it twice.
+func TestAnOrderThatWaitedIsNotQuotedAgain(t *testing.T) {
+	for _, end := range []string{"killed", "told to stop"} {
+		t.Run(end, func(t *testing.T) {
+			h := newSpokenHouse(t)
+			o := h.bob()
+			h.says("lead", "bob", "say 5\nstill", false)
+			until(t, "it says something", func() bool { return strings.Contains(string(o.sess.RingSnapshot()), "wörd4") })
+			second := h.says("lead", "bob", "say 6", false)
+			h.again(end)
+			now := h.open("bob")
+			h.ended(now, second)
+			told := ""
+			until(t, "it was told to go on", func() bool {
+				for _, m := range h.got("bob") {
+					if strings.Contains(m, "from=Agenity") {
+						told = m
+					}
+				}
+				return told != ""
+			})
+			has(t, "bob", told, "## A newer order", "say 5")
+			hasNot(t, "bob", told, "say 6", second)
+		})
+	}
+}
+
 // Its program dies on its own.
 func TestTheProgramOfASpokenAgentDies(t *testing.T) {
 	h := newSpokenHouse(t)
@@ -228,6 +256,8 @@ func TestTheProgramOfASpokenAgentDies(t *testing.T) {
 	h.ended(o, id)
 	until(t, "it was told to go on", func() bool { return slices.Contains(h.names(), "bob") })
 	until(t, "it has heard that", func() bool { return len(h.got("bob")) == 2 })
+	has(t, "bob", h.got("bob")[1], "## Your last order", "say 3") // it was cut off in that, so it is no newer one
+	hasNot(t, "bob", h.got("bob")[1], "## A newer order")
 	if now, _ := h.r.Get("bob"); now != o.sess {
 		t.Error("the agent was started anew, and only its program had ended")
 	}

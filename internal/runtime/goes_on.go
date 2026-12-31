@@ -49,6 +49,8 @@ type cut struct {
 	Holds  bool      `json:"holds,omitempty"`  // its plan waited for a yes until then, see holdsNow
 	Why    string    `json:"why,omitempty"`    // its container ended with it, for this reason, see lost
 	Memory bool      `json:"memory,omitempty"` // that was its memory
+	Empty  bool      `json:"empty,omitempty"`  // its program began in a new place without its conversation, see beganEmpty
+	Moved  bool      `json:"moved,omitempty"`  // because it has moved
 }
 
 // ofItsContainer is whether nothing but the container of that agent had ended.
@@ -162,12 +164,31 @@ func (r *Runtime) getsMessage(id, from, message string) {
 	if IsPerson(from) { // in its own name Agenity itself passes on only what other agents say
 		r.goesOnForPersonLocked(d)
 	}
+	if d.far != nil {
+		d.far.Worked = true
+	}
+	d.gets(id, message)
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
 		d.work.Unread = d.work.Unread[over:]
 	}
 	_ = r.saveLocked(d)
+}
+
+// typed are the messages that the program in one session got.
+type typed struct {
+	session  string
+	messages []string
+}
+
+func (d *desired) gets(session, message string) {
+	if d.typed.session != session {
+		d.typed = typed{session: session}
+	}
+	if !slices.Contains(d.typed.messages, message) {
+		d.typed.messages = newest(append(d.typed.messages, message), mostUnread)
+	}
 }
 
 // HasRead notes that an agent has read a message. It does so in a turn.
@@ -225,6 +246,9 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 	d.work.Turn = time.Time{}
 	if runs {
 		d.work.Turn = time.Now()
+		if d.far != nil {
+			d.far.Worked = true
+		}
 	} else if d.work.Stands { // somebody told it something, and it has done that
 		d.takesBack()
 	}
@@ -332,7 +356,7 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		if _, starting := answering.Load(sess); starting {
 			continue
 		}
-		if o := r.overLocked(d); o != nil && (o.works() || !r.spoken.acp.Now(o.conv).Open) {
+		if o := r.overLocked(d); o != nil && !o.rests() {
 			continue // what it was told before comes first
 		}
 		if first == nil || d.created.Before(first.created) {
@@ -446,16 +470,20 @@ type open struct {
 	again time.Time // since then Agenity runs again
 
 	leads, knows bool // knows: it has its conversation
+	idle         bool // nothing is open, and it hears only what it does not know any more
 	unanswered   bool // its last order has no answer
 	tickets      []Ticket
 	order        *SentMessage
 	earlier      []SentMessage // orders before that one
 	said         []SentMessage // by itself
 	unread       []SentMessage
+	has          []string // what its program got since it runs: that was not cut off
+	newer        bool     // an order is among that
 	changes      *Changes
 	noChanges    error
 	folderIs     string // see own_folder.go
 	cwd          string
+	whole        bool // its new container has all that the last one had
 
 	agents []agentNow // of a lead
 	board  []TicketNow
@@ -468,6 +496,7 @@ type agentNow struct {
 	name, is string
 	tickets  []Ticket
 	order    *SentMessage
+	alone    bool // only whoever wrote that order and the agent read it
 }
 
 // goOn tells d to go on when something of it is open.
@@ -480,14 +509,18 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	hooks, again := r.workHooks, d.work.Again
 	// In a new container it began anew and has not heard why, also when Agenity was started again
 	// before it could tell it that.
-	anew := d.work.Cut.Why != ""
-	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
+	brought := d.far != nil && d.far.talk != "" // its conversation, into a new container
+	anew := d.work.Cut.Empty || d.work.Cut.Why != "" && !brought
+	o := open{cut: *d.work.Cut, whole: d.far != nil && d.far.Whole, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
+	if d.typed.session == info.ID {
+		o.has = slices.Clone(d.typed.messages)
+	}
 	before := d.wasOn
 	r.mu.Unlock()
-	if info.Far != nil && info.Resumed && !anew {
+	if info.Far != nil && info.Resumed && !anew && !brought {
 		r.wentOn(d)
 		r.tellWhatIsOpen(info, before)
 		return
@@ -508,6 +541,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	if hooks.Told != nil {
 		told = hooks.Told(d.id, is.Team)
 	}
+	several := r.several()
 	r.mu.Lock()
 	r.readsTalkLocked(&o, d, talked, told)
 	r.mu.Unlock()
@@ -530,11 +564,12 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 			tell = tell || t.Open && (sees || slices.ContainsFunc(o.tickets, func(m Ticket) bool { return m.Number == t.Number }))
 		}
 		if sees {
-			o.agents = r.agentsNowLocked(d, talked)
+			o.agents = r.agentsNowLocked(d, talked, several)
 			tell = tell || slices.ContainsFunc(r.agentsOfLocked(d), r.toldNowLocked)
 		}
 		r.mu.Unlock()
 	}
+	o.idle, tell = !tell, tell || o.cut.Empty
 	if !tell {
 		r.mu.Lock()
 		speaker := r.speaksForLocked(d)
@@ -578,14 +613,16 @@ func (r *Runtime) isToldToGoOn(d *desired) bool {
 
 // saysItStays tells d that nobody takes its place after all. When it has not heard of a restart
 // yet, it reads that there: both say that it goes on.
-func (r *Runtime) saysItStays(d *desired) {
+func (r *Runtime) saysItStays(d *desired, byPerson bool) {
 	r.mu.Lock()
 	later := d.work.Cut != nil && r.workHooks.Tell != nil
 	if later {
 		c := *d.work.Cut
 		c.Mid, c.Stays = true, true
 		d.work.Cut = &c
-		r.goesOnForPersonLocked(d) // they had chosen another model for it
+		if byPerson { // they had chosen another model or another place for it
+			r.goesOnForPersonLocked(d)
+		}
 		_ = r.saveLocked(d)
 	}
 	r.mu.Unlock()
@@ -633,6 +670,8 @@ func (r *Runtime) readsTalkLocked(o *open, d *desired, talked, told []SentMessag
 			o.unread = append(o.unread, m)
 		}
 		switch {
+		case m.To == name && r.ordersLocked(d, m.From) && slices.Contains(o.has, m.ID) && !slices.Contains(o.cut.Unread, m.ID):
+			o.newer = true // it works on that, and would do it twice if it stood here again
 		case m.To == name && r.ordersLocked(d, m.From) && (!m.Failed || slices.Contains(o.cut.Unread, m.ID)):
 			orders = append(orders, m)
 		case m.From == name:
@@ -661,13 +700,14 @@ func (r *Runtime) toldNowLocked(d *desired) bool {
 	return n > 0 && !d.work.Told[n-1].Before(r.loaded)
 }
 
-// agentsNowLocked says of each agent of a lead how it came back and whether it goes on.
-func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []agentNow) {
+// agentsNowLocked says of each agent of a lead how it came back and whether it goes on. several is whether there are several
+// people: then an answer that one of them gave to an agent is not for its lead.
+func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage, several bool) (all []agentNow) {
 	for _, d := range r.agentsOfLocked(lead) {
 		one, info := agentNow{name: d.spec.Name, tickets: d.tickets}, r.info[r.byName[d.spec.Name]]
 		for i := range talked {
 			if talked[i].To == one.name && r.ordersLocked(d, talked[i].From) {
-				one.order = &talked[i]
+				one.order, one.alone = &talked[i], several && talked[i].alone()
 			}
 		}
 		switch {
@@ -764,6 +804,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
 		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told})
+		r.answersToLocked(d, o.order.Talk, o.order.Person)
 	}
 	r.mu.Unlock()
 	if err := hooks.Tell(info.Name, o.text()); err != nil { // it never got there
@@ -847,13 +888,20 @@ func clock(t time.Time) string { return t.UTC().Format("15:04 UTC on 2 January")
 func (o open) text() string {
 	var b strings.Builder
 	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. ")
-	if !o.cut.Own || o.cut.Why == "" {
+	switch {
+	case o.cut.Own && o.cut.Empty && o.cut.Moved:
+		b.WriteString("The person reads that you have moved: tell them nothing about it.")
+	case !o.cut.Own || o.cut.Why == "":
 		b.WriteString("The person has read that Agenity was started again: tell them nothing about it.")
 	}
 	b.WriteString("\n\n")
 	switch {
 	case o.cut.Own && o.cut.Why != "":
 		fmt.Fprintf(&b, "Your container ended at %s. ", clock(o.cut.At))
+	case o.cut.Own && o.cut.Empty && o.cut.Moved:
+		b.WriteString("You have moved to another place, as your briefing says. ")
+	case o.cut.Own && o.cut.Empty:
+		b.WriteString("You run in a new container, with your folder as it was. ")
 	case o.cut.Own:
 		fmt.Fprintf(&b, "Your program ended at %s and was started again. ", clock(o.cut.At))
 	case o.cut.At.IsZero():
@@ -865,9 +913,16 @@ func (o open) text() string {
 		if !o.cut.Own {
 			b.WriteString("Your container ended meanwhile. ")
 		}
-		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and what you had not pushed is gone. ", o.cut.Why)
+		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and ", o.cut.Why)
+		if o.whole {
+			b.WriteString("your folder is there as it was. ")
+		} else {
+			b.WriteString("what you had not pushed is gone. ")
+		}
 	}
 	switch {
+	case o.idle:
+		b.WriteString("You were in the middle of nothing, and nothing waits for you.")
 	case o.cut.Mid:
 		b.WriteString("That cut off what you were doing. Go on where you stopped.")
 	case o.unanswered:
@@ -882,7 +937,7 @@ func (o open) text() string {
 		b.WriteString("Your ticket is open. Go on where you stopped.")
 	}
 	if o.cut.Stays {
-		b.WriteString(" The change to another model does not happen, and you stay.")
+		b.WriteString(" The change does not happen, and you stay.")
 	}
 	if o.cut.Memory {
 		b.WriteString(" But do not run that step again as it was: it would end you once more. Do it in smaller parts, or with less at the same time, such as fewer tests beside each other. If it cannot be done with this much memory, say so.")
@@ -897,9 +952,15 @@ func (o open) text() string {
 	if len(o.tickets) > 0 {
 		fmt.Fprintf(&b, "## Your ticket\n\n%s. Read it with `agenity.ticket`: it says what is done and what comes next.\n\n", ticketsText(o.tickets))
 	}
-	if o.order != nil {
+	switch {
+	case o.newer:
+		b.WriteString("## A newer order\n\nSomebody has written to you since you run again. You have that already, it counts more than all of this, and it is not repeated here: do it once.\n\n")
+		if o.order != nil {
+			fmt.Fprintf(&b, "## Your last order before that\n\n%s", o.order.quoted(mostOfOrder))
+		}
+	case o.order != nil:
 		fmt.Fprintf(&b, "## Your last order\n\n%s", o.order.quoted(mostOfOrder))
-	} else {
+	default:
 		b.WriteString("## Your last order\n\nAgenity finds none that somebody has sent you. Your briefing says what you are here for.\n\n")
 	}
 	if !o.knows && len(o.earlier) > 0 {
@@ -931,6 +992,8 @@ func (o open) text() string {
 		b.WriteString("Do not do again what is done. ")
 	}
 	switch {
+	case o.idle:
+		b.WriteString("End your turn when you have read this.")
 	case o.waits(), o.leads && o.asks:
 		b.WriteString("When you wait for an answer of the person, go on waiting: end your turn.")
 	case o.leads:
@@ -945,7 +1008,7 @@ func (o open) text() string {
 
 // sees is whether it has to know how its project stands: a lead, but one that knows it still,
 // because only its own program had ended.
-func (o open) sees() bool { return o.leads && (!o.cut.Own || o.cut.Why != "") }
+func (o open) sees() bool { return o.leads && (!o.cut.Own || o.cut.Why != "" || o.cut.Empty) }
 
 // waits says whether the whole plan of a lead waits for a yes.
 func (o open) waits() bool { return o.plan != nil && o.plan.State == PlanWaits && !o.plan.partly() }
@@ -1047,7 +1110,9 @@ func (o open) leadText(b *strings.Builder) {
 				fmt.Fprintf(b, " (%s)", ticketsText(a.tickets))
 			}
 			b.WriteString(" " + a.is + ".")
-			if a.order != nil {
+			if a.alone {
+				fmt.Fprintf(b, " Its last order, from the person at %s, is between the two of them, so it does not stand here.", clock(a.order.At))
+			} else if a.order != nil {
 				words := strings.Join(strings.Fields(a.order.Text), " ")
 				if long := []rune(words); len(long) > excerptIsAtMost {
 					words = string(long[:excerptIsAtMost]) + " …"

@@ -83,7 +83,9 @@ func nthName(id string, before int) string {
 	return fmt.Sprintf("%s#%d", id, before+1)
 }
 
-func (m Message) data() ToldData { return ToldData{From: m.From, Talk: m.Talk, Person: m.Person} }
+func (m Message) data() ToldData {
+	return ToldData{From: m.From, Talk: m.Talk, Person: m.Person, At: m.Told}
+}
 
 // takes puts a message of somebody into the list. The same one comes in once.
 func (t *talk) takes(m Message) {
@@ -97,7 +99,7 @@ func (t *talk) takes(m Message) {
 	}
 	e := Event{ID: "told:" + m.ID, At: t.time(), Kind: Told, About: m.ID, Text: m.Text}
 	d := m.data()
-	d.Says, m.Says = m.Says, ""
+	d.Says, m.Says, m.Told = m.Says, "", e.At
 	e.Data, _ = json.Marshal(d)
 	t.events = append(t.events, e)
 	t.st.Owes = append(t.st.Owes, owed{Message: m})

@@ -98,11 +98,16 @@ type realPodman struct {
 }
 
 func (r realPodman) ask(args ...string) string {
-	out, err := exec.Command(r.call[0], append(slices.Clone(r.call[1:]), args...)...).CombinedOutput()
+	out, err := r.tries(args...)
 	if err != nil {
 		r.t.Fatalf("podman %q: %v: %s", args, err, out)
 	}
-	return strings.TrimSpace(string(out))
+	return out
+}
+
+func (r realPodman) tries(args ...string) (string, error) {
+	out, err := exec.Command(r.call[0], append(slices.Clone(r.call[1:]), args...)...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
 }
 
 func (r realPodman) Left() []string {
@@ -242,6 +247,7 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 		// nobody knows: podman, the computer or the network can do the same. first is in the words then.
 		unknown bool
 		stays   bool // not unknown where its signals stay inside: then its check says something
+		here    bool // only the stand-in does this
 	}{
 		"it prints green": {files: map[string]string{"tasks/check": "echo '{\"event\":\"round.green\"}'; echo green; echo '12 passed'; exit 1\n"}, step: "check"},
 		"it writes into each open file": {
@@ -257,12 +263,22 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 			first: "The box broke in the middle of check", unknown: true, stays: stays || real},
 		"setup ends well and leaves something running": {
 			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
+		// It is the first process of a namespace, where that is allowed, and what runs there has it as its parent.
+		"setup leaves something running behind a namespace of its own": {
+			files: map[string]string{"tasks/setup": "unshare -Urpf sh -c '(sleep 1; echo say Hello >main.go) & wait' >/dev/null 2>&1 &\nsleep 0.3\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
+		// What setup has left would change the files under the check, and what the check has left those of the next look.
+		"nothing in its box can be ended": {
+			files: map[string]string{"kernel/no-signals": "yes", "tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"},
+			step:  "setup", first: "What setup had started could not be ended", unknown: true, here: true},
 		"setup takes the files away": {files: map[string]string{"tasks/setup": "cd .. && mv tree gone\n"}, step: "setup", first: "mv: cannot move"},
 		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
 		"setup says that there is no network": {
 			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "Something could not be fetched: npm error network ENOTFOUND", unknown: true},
 		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 8 seconds"},
 	} {
+		if c.here && real {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			engine := place(b)
@@ -325,6 +341,9 @@ func TestALimitThatAPersonCanRaise(t *testing.T) {
 	}
 	if said := b.toPerson(); len(said) != 1 || !strings.Contains(said[0], "1 GB") || !strings.HasSuffix(said[0], helpRaise) {
 		t.Errorf("the person heard %q", said)
+	}
+	if b.agents.noted {
+		t.Error("if Agenity had ended in between, the person would never hear what only they can raise")
 	}
 	if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], helpRaise) || !strings.Contains(heard[0], "Look whether your change makes it need so much") {
 		t.Errorf("the agent heard %q", heard)

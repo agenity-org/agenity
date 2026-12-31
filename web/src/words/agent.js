@@ -43,6 +43,12 @@ export default {
   noLine: 'No connection to Agenity. Try again.',
   perUse: 'It costs per use',
 
+  // In a terminal
+  terminalOf: (name) => (name ? `Terminal of ${name}` : 'Terminal'),
+  goOut: 'Ctrl+M leaves the terminal',
+  goIn: 'Enter goes into the terminal',
+  goInto: (name) => (name ? `of ${name}` : ''),
+
   // Side by side
   filter: 'Filter agents',
   live: (n) => `${n} live`,
@@ -74,5 +80,7 @@ export default {
   pasted: 'Pasted',
   notCopied: 'Not copied: the browser does not allow it.',
   notPasted: 'Not pasted: the browser does not allow it.',
+  lineGone: 'No connection to this terminal any more. Load this page again.',
+  isClosed: (why) => `This terminal is closed. ${why}`,
   notOpen: 'Not pasted: the terminal is not connected.',
 };

@@ -49,7 +49,7 @@ func TestThePersonMakesAProject(t *testing.T) {
 		}
 		return answer
 	}
-	ask("GET", "", "", 503, "The log says why")
+	ask("GET", "", "", 503, "finds the reason in its log")
 
 	var err error
 	if s.Projects, err = project.New(project.Options{Dir: state + "/projects", Here: nobody{}}); err != nil {

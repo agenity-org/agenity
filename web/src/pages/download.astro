@@ -1,45 +1,51 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import Button from '../parts/Button.svelte';
 ---
 <Layout title="Download Agenity">
-  <main class="container" style="padding: 4rem 0;">
-    <h1 style="font-size: 2.5rem; margin-bottom: 2rem;">Get Agenity</h1>
-    <p style="font-size: 1.2rem; color: #ccc; margin-bottom: 3rem;">
+  <Fragment slot="head">
+    <h1>Get Agenity</h1>
+    <p class="lede">
       Free and open source, MIT. No account required.
     </p>
+  </Fragment>
+
+  <section class="section">
     <div class="grid">
-      <div class="card">
-        <h3>macOS</h3>
+      <div>
+        <h2>macOS</h2>
         <p>.tar.gz for Apple silicon and Intel</p>
-        <a class="cta" style="margin-top: 1rem; display: block; text-align: center;" href="https://github.com/agenity-org/agenity/releases/latest">Releases</a>
+        <Button href="https://github.com/agenity-org/agenity/releases/latest">Releases</Button>
       </div>
-      <div class="card">
-        <h3>Windows</h3>
+      <div>
+        <h2>Windows</h2>
         <p>No Windows build yet. Use the Linux build in WSL.</p>
       </div>
-      <div class="card">
-        <h3>Linux</h3>
+      <div>
+        <h2>Linux</h2>
         <p>.tar.gz for amd64 and arm64</p>
-        <a class="cta" style="margin-top: 1rem; display: block; text-align: center;" href="https://github.com/agenity-org/agenity/releases/latest">Releases</a>
+        <Button href="https://github.com/agenity-org/agenity/releases/latest">Releases</Button>
       </div>
     </div>
 
-    <h2 style="font-size: 1.75rem; margin: 3rem 0 1rem;">On your phone</h2>
-    <p>Write and speak with your agents, and see how far your projects are. In Agenity, open Settings, then Phones, and scan the code with the app.</p>
-    <div class="grid" style="margin-top: 1.5rem;">
-      <div class="card">
+  </section>
+  <section class="section">
+    <h2>On your phone</h2>
+    <p>Write and speak with your agents, and see how far your projects are. In Agenity, open More, then Phones, and scan the code with the app.</p>
+    <div class="grid">
+      <div>
         <h3>iPhone and iPad</h3>
         <p>Pre-release: build it from <code>mobile/app</code></p>
       </div>
-      <div class="card">
+      <div>
         <h3>Android</h3>
         <p>Pre-release: Agenity-android.apk, for Android 8 and newer</p>
-        <a class="cta" style="margin-top: 1rem; display: block; text-align: center;" href="https://github.com/agenity-org/agenity/releases/latest">Releases</a>
+        <Button href="https://github.com/agenity-org/agenity/releases/latest">Releases</Button>
       </div>
-      <div class="card">
+      <div>
         <h3>Self-host on an OpenOva instance</h3>
         <p>Install the bp-agenity Blueprint in any OpenOva instance for hosted access.</p>
       </div>
     </div>
-  </main>
+  </section>
 </Layout>

@@ -1,5 +1,5 @@
--- 037_conversations.postgres.sql — what an agent and Agenity said to each other.
--- Mirrors 037_conversations.sqlite.sql. The JSON is text here too: nobody searches in it, and one
+-- 038_conversations.postgres.sql — what an agent and Agenity said to each other.
+-- Mirrors 038_conversations.sqlite.sql. The JSON is text here too: nobody searches in it, and one
 -- piece of code serves both.
 
 CREATE TABLE conversations (

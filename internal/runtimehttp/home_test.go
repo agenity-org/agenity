@@ -66,6 +66,57 @@ func (h *talkers) firstPage() http.Handler {
 	return mux
 }
 
+// A new project begins with a ticket that Agenity itself puts there. The person has asked for nothing yet, and that is what
+// they read. When their first wish is done, all of what they asked for is done, whatever of that ticket is still open.
+func TestWhatNobodyAskedForIsNoPointOfTheProject(t *testing.T) {
+	h := newTalkers(t)
+	git, log := boardtest.New(t, "github"), someLog(t)
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.Holding)
+	git.Add(boardtest.Issue{Title: "Each change is tried out by itself before it counts", Labels: []string{"points/2", "type/chore"}})
+	project := runtime.RepoAddress(git.Repo())
+	if err := log.Append(t.Context(), ledger.Event{ID: "own", Project: project, Ticket: 1, Kind: ledger.TicketOwn, At: time.Now(), From: ledger.Own}); err != nil {
+		t.Fatal(err)
+	}
+	says := func(when, want string, proven, of int) {
+		t.Helper()
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.home(h.firstPage(), "?project=shop"); got.Says != want || got.Proven != proven || got.Of != of {
+			t.Errorf("%s: %q, %d of %d", when, got.Says, got.Proven, got.Of)
+		}
+		// Agenity itself says the same when they ask it.
+		var itself struct {
+			Projects []struct{ Tickets itsBoard }
+		}
+		all, err := above{h.person}.Projects(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(all)
+		if err := json.Unmarshal(b, &itself); err != nil || len(itself.Projects) != 1 {
+			t.Fatalf("%v: %s", err, b)
+		}
+		if n := itself.Projects[0].Tickets; n.PointsOfDone != proven || n.Points != of || n.Open+n.Doing+n.Done != min(of, 1) {
+			t.Errorf("%s: Agenity itself says %+v", when, n)
+		}
+	}
+	says("a new project", "Nothing is planned yet, and nobody is at work now.", 0, 0)
+	git.Add(boardtest.Issue{Title: "Order bread", Labels: []string{"points/3", "type/story"}})
+	says("the first wish", "0 of 3 points are proven, and nobody is at work now.", 0, 3)
+	if err := log.Append(t.Context(), ledger.Event{ID: "seen", Project: project, Ticket: 2, Kind: ledger.ProofPassed, At: time.Now(), From: ledger.Own, By: ledger.By{Person: true}, Data: ledger.Data{How: ledger.Seen}}); err != nil {
+		t.Fatal(err)
+	}
+	git.Edit(2, func(i *boardtest.Issue) { i.Closed = true })
+	says("it is done", "Finished: all 3 points are proven.", 3, 3)
+}
+
 // The first page says what is, and each number on it is the one that stands elsewhere: the points are
 // those of the log, the questions those of the red number.
 func TestTheFirstPage(t *testing.T) {
@@ -524,6 +575,7 @@ func TestHowAProjectStands(t *testing.T) {
 		"There is no ticket yet, and one agent is at work.":                               {with(0, 0, work(1)), 0},
 		"The tickets cannot be read now, and nobody is at work now.":                      {aProject{repo: "r", agents: 1}, 0},
 		"The tickets are not counted yet, and nobody is at work now.":                     {aProject{repo: "r", agents: 1, read: now, issues: []board.Issue{{Number: 1}}}, 0},
+		"Nothing is planned yet, and one agent is at work.":                               {aProject{repo: "r", agents: 1, read: now, work: make([]worksNow, 1), issues: []board.Issue{{Number: 1}}, own: map[int]bool{1: true}, counted: ledger.Lines{Own: 2, OwnLeft: 2}}, 0},
 		"0 of 1 ticket is proven, and nobody is at work now.":                             {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
 	} {
 		if got := howItStands(one.p, one.forYou, nil, now); got != want {

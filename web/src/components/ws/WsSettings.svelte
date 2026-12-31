@@ -26,6 +26,7 @@
   import { leave, newWork } from '../../frame/does.svelte.js';
   import { lastAgent } from '../../frame/last.svelte.js';
   import { appearance, applyFont, applyLetters, applyTheme, toggleTheme } from '../../lib/appearance.svelte.js';
+  import Schemes from './Schemes.svelte';
   import { stays, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { people, tellsApart } from '../../lib/people.svelte.js';
@@ -33,28 +34,27 @@
   import { w } from '../../words/index.js';
 
   let { section: asked = '' } = $props();
-  const f = w.frame, theme = $derived(appearance.theme), team = $derived(live.sessions.find((s) => s.name === lastAgent())?.team ?? '');
+  const f = w.frame, more = w.more, all = more.runtime, theme = $derived(appearance.theme), team = $derived(live.sessions.find((s) => s.name === lastAgent())?.team ?? '');
 
-  const API = '/api/v1';
   const GROUPS = [
-    { title: 'This browser', items: [
-      { id: 'appearance', label: 'Appearance', icon: 'sun' },
-      { id: 'voice', label: 'Voice', icon: 'wave' },
+    { title: more.groups.browser, items: [
+      { id: 'appearance', label: more.places.appearance, icon: 'sun' },
+      { id: 'voice', label: more.places.voice, icon: 'wave' },
     ] },
-    { title: 'What you have', items: [
-      { id: 'accounts', label: 'Accounts', icon: 'person' },
-      { id: 'phones', label: 'Phones', icon: 'phone' },
-      { id: 'people', label: 'People', icon: 'agents' },
-      { id: 'costs', label: 'Costs and limits', icon: 'costs' },
+    { title: more.groups.yours, items: [
+      { id: 'accounts', label: more.places.accounts, icon: 'person' },
+      { id: 'phones', label: more.places.phones, icon: 'phone' },
+      { id: 'people', label: more.places.people, icon: 'agents' },
+      { id: 'costs', label: more.places.costs, icon: 'costs' },
     ] },
-    { title: 'Your agents', items: [
-      { id: 'runtime', label: 'All agents', icon: 'agents' },
-      { id: 'roles', label: 'Roles', icon: 'role' },
-      { id: 'skills', label: 'Skills', icon: 'skill' },
-      { id: 'rules', label: 'Project rules', icon: 'text' },
-      { id: 'checks', label: 'Checks', icon: 'check' },
+    { title: more.groups.agents, items: [
+      { id: 'runtime', label: more.places.runtime, icon: 'agents' },
+      { id: 'roles', label: more.places.roles, icon: 'role' },
+      { id: 'skills', label: more.places.skills, icon: 'skill' },
+      { id: 'rules', label: more.places.rules, icon: 'text' },
+      { id: 'checks', label: more.places.checks, icon: 'check' },
     ] },
-    { title: '', items: [{ id: 'about', label: 'About', icon: 'info' }] },
+    { title: '', items: [{ id: 'about', label: more.places.about, icon: 'info' }] },
   ];
   const has = (id) => id !== 'people' || tellsApart(); // where Agenity asks nobody who they are, there is no list of them
   const section = $derived(GROUPS.some((g) => g.items.some((s) => s.id === asked)) && (has(asked) || !people().how) ? asked : 'appearance');
@@ -73,7 +73,7 @@
     togetherSays = '';
     try {
       together = (await ask('/setup', 'PUT', { together: Math.trunc(Number(e.currentTarget.value)) || 0 })).together;
-      togetherSays = 'Saved. It holds from the next start of a helper on.';
+      togetherSays = all.togetherSaved;
     } catch (e) { togetherSays = e?.message || String(e); }
   }
   let asks = $state(false); // a lead waits for a yes before bigger work
@@ -83,7 +83,7 @@
     asksSays = '';
     try {
       asks = (await ask('/setup', 'PUT', { ask_first: box.checked })).ask_first;
-      asksSays = asks ? 'Saved. A lead asks you before its next plan.' : 'Saved. The next plan of a lead holds at once.';
+      asksSays = asks ? all.asksOn : all.asksOff;
     } catch (e) { box.checked = asks; asksSays = e?.message || String(e); }
   }
   let house = $state(null); // what every agent hears about this place: { about, installation, tools }
@@ -92,20 +92,19 @@
     aboutSays = '';
     try {
       house = await ask('/setup', 'PUT', { about: e.currentTarget.value });
-      aboutSays = 'Saved. An agent hears it from its next start on.';
+      aboutSays = all.aboutSaved;
     } catch (e) { aboutSays = e?.message || String(e); }
   }
   let runtimeLoaded = $state(false);
   async function loadRuntime() {
     runtimeErr = '';
     try {
-      const r = await fetch(`${API}/runtime/global-md`);
-      globalMd = (r.ok && (await r.json()).body) || '';
+      globalMd = (await ask('/runtime/global-md').catch(() => null))?.body || '';
       house = await ask('/setup');
       together = house.together;
       asks = !!house.ask_first;
       runtimeLoaded = true;
-    } catch (e) { runtimeErr = String(e); }
+    } catch (e) { runtimeErr = e?.message || String(e); }
   }
 
   $effect(() => { if (section === 'runtime' && !runtimeLoaded) loadRuntime(); });
@@ -137,8 +136,12 @@
   <div class="settings-body" {@attach stays('settings')}>
     <a class="up" href={to('more')}><Icon name="back" size={20} />{f.more}</a>
     {#if section === 'appearance'}
-      <h2>Appearance</h2>
-      <p class="lede">It holds in this browser only.</p>
+      <h2>{more.places.appearance}</h2>
+      <p class="lede">{more.appearance.why}</p>
+      <div class="field">
+        <div class="field-label">{f.colours}</div>
+        <Schemes />
+      </div>
       <div class="field">
         <div class="field-label">{f.look}</div>
         <Switch label={f.look} value={appearance.chosen} options={[{ id: '', label: f.asDevice }, { id: 'light', label: f.light }, { id: 'dark', label: f.dark }]} onchange={applyTheme} />
@@ -161,64 +164,65 @@
       </div>
 
     {:else if section === 'voice'}
-      <h2>Voice</h2>
-      <p class="lede">Speak with Agenity and with your agents, and let their answers be read to you.</p>
+      <h2>{more.places.voice}</h2>
+      <p class="lede">{more.voice.why}</p>
       <VoiceRows listener={voice?.whoListens()} onlisten={(browser) => voice.listenWith(browser)} />
       <SetupVoice bind:this={voice} onchange={setupChanged} />
 
     {:else if section === 'about'}
-      <h2>About</h2>
-      <p class="lede">Agenity runs your agents as a team: you say what you want, they share the work, and you stay the one who decides.</p>
+      <h2>{more.places.about}</h2>
+      <p class="lede">{more.about.why}</p>
       <dl>
-        {#if live.version}<dt>Version</dt><dd>{live.version.replace(/^v/, '')}</dd>{/if}
-        <dt>Source and guide</dt><dd><a href="https://github.com/agenity-org/agenity" target="_blank" rel="noreferrer noopener">github.com/agenity-org/agenity</a></dd>
-        <dt>What is new</dt><dd><a href="https://github.com/agenity-org/agenity/releases" target="_blank" rel="noreferrer noopener">All releases</a></dd>
+        {#if live.version}<dt>{more.about.version}</dt><dd>{live.version.replace(/^v/, '')}</dd>{/if}
+        <dt>{more.about.source}</dt><dd><a href="https://github.com/agenity-org/agenity" target="_blank" rel="noreferrer noopener">github.com/agenity-org/agenity</a></dd>
+        <dt>{more.about.news}</dt><dd><a href="https://github.com/agenity-org/agenity/releases" target="_blank" rel="noreferrer noopener">{more.about.releases}</a></dd>
       </dl>
-      <h3>Keys</h3>
+      <h3>{more.about.keys}</h3>
       <dl>
-        <dt><kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>5</kbd></dt><dd>Home, State, Board, Team, Library</dd>
-        <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>Side by side: the next arrangement</dd>
-        <dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> and an arrow</dt><dd>Side by side: the pane beside</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Close what is open</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>1</kbd> {more.about.to} <kbd>5</kbd></dt><dd>{[f.home, f.state, f.board, f.team, f.library].join(', ')}</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>{more.about.next}</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> {more.about.andArrow}</dt><dd>{more.about.beside}</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>M</kbd></dt><dd>{more.about.out} <kbd>Enter</kbd> {more.about.in}</dd>
+        <dt><kbd>Esc</kbd></dt><dd>{more.about.close}</dd>
       </dl>
 
     {:else if section === 'runtime'}
-      <h2>All agents</h2>
-      <p class="lede">What holds for every agent, whatever its model is.</p>
+      <h2>{more.places.runtime}</h2>
+      <p class="lede">{all.why}</p>
       {#if runtimeErr}<p class="bad" role="alert">{runtimeErr}</p>{/if}
       {#if together !== null}
         <div class="field">
-          <Field label="Helpers of one lead at the same time, at most"><input type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} /></Field>
-          <p class="says" role="status">{togetherSays || 'A lead never goes over this number, also not after your yes to its plan.'}</p>
+          <Field label={all.together}><input type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} /></Field>
+          <p class="says" role="status">{togetherSays || all.togetherWhy}</p>
         </div>
         <div class="field">
-          <label class="tick"><input type="checkbox" checked={asks} onchange={saveAsks} aria-describedby="asks-about" /> Ask me before bigger work</label>
-          <p class="says" id="asks-about" role="status">{asksSays || 'Without it a lead begins at once and tells you its plan and what it has decided. You change that at any time with a word. It asks only when it wants more than you have set: helpers, the money of a day of a source of models, or a sum that you have named. With it, a lead waits for your yes when it needs more than three helpers or more money than it has.'}</p>
+          <label class="tick"><input type="checkbox" checked={asks} onchange={saveAsks} aria-describedby="asks-about" /> {all.asks}</label>
+          <p class="says" id="asks-about" role="status">{asksSays || all.asksWhy}</p>
         </div>
       {/if}
       {#if house}
         <div class="field">
-          <Field label="What every agent has to know about this place"><textarea rows="5" value={house.about ?? ''} onchange={saveAbout} placeholder="For example: the test server is staging.example.org. Never write to the production database."></textarea></Field>
-          <p class="says" role="status">{aboutSays || 'Every agent reads it, whatever its model is. Never write a password here.'}</p>
+          <Field label={all.about}><textarea rows="5" value={house.about ?? ''} onchange={saveAbout} placeholder={all.aboutExample}></textarea></Field>
+          <p class="says" role="status">{aboutSays || all.aboutWhy}</p>
         </div>
         {#if house.installation || house.tools?.length}
           <div class="field">
-            <div class="field-label">What they hear from this installation{house.tools?.length ? `, with the tools of ${house.tools.join(', ')}` : ''}</div>
+            <div class="field-label">{all.hears(house.tools)}</div>
             {#if house.installation}<pre class="codeblock">{house.installation}</pre>{/if}
           </div>
         {/if}
       {/if}
       {#if globalMd}
         <div class="field">
-          <div class="field-label">What you wrote for your own Claude Code <span class="fs-val">~/.claude/CLAUDE.md</span></div>
+          <div class="field-label">{all.house} <span class="fs-val">~/.claude/CLAUDE.md</span></div>
           <pre class="codeblock">{globalMd}</pre>
-          <p class="says">Only to read here. The agents have instructions of their own.</p>
+          <p class="says">{all.houseWhy}</p>
         </div>
       {/if}
 
     {:else if section === 'accounts'}
-      <h2>Accounts</h2>
-      <p class="lede">Your subscriptions, your Git accounts and the places where agents run.</p>
+      <h2>{more.places.accounts}</h2>
+      <p class="lede">{more.accounts.why}</p>
       {#each STEPS.slice(0, PARTS.length) as s, i (s.id)}
         {@const Part = PARTS[i]}
         <section class="setup-part" aria-labelledby={`settings-${s.id}`}>

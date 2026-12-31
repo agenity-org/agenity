@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/drive"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/own"
 )
 
 // Two people speak with an agent that Agenity talks with. It hears who says what, and what it answers in the chat belongs to the
 // one it has heard last. What is typed in its terminal is the message of who typed it, and one that is brought again keeps its writer.
+// Who else reads such a message is written down with it: nobody, when it can be the answer to what its writer was asked alone.
 func TestASpokenAgentHearsWhoSpeaks(t *testing.T) {
 	h := newSpokenHouse(t)
 	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
@@ -48,32 +51,76 @@ func TestASpokenAgentHearsWhoSpeaks(t *testing.T) {
 	has(t, "Ada's message", got[0], "This is Ada,")
 	has(t, "Grace's message", got[1], "This is Grace,")
 
-	wrote := func(message string) string {
+	wrote := func(message string) (person, private string) {
 		t.Helper()
 		row, err := h.store.Tasks().Get(t.Context(), message)
 		ok(t, err)
 		var saved a2a.SavedMessage
 		ok(t, json.Unmarshal(row.InputBlob, &saved))
-		return saved.Person
+		return saved.Person, saved.Private
 	}
-	for _, person := range []string{"p-1", ""} {
+	question, _ := h.r.forYou.Ask(foryou.Item{Kind: foryou.Question, ID: "q-1", From: "bob", By: o.by.ID, Team: "crew", Person: "p-1", Text: "Which of the two?", At: time.Now()})
+	for _, typed := range []struct{ person, private string }{{"p-1", a2a.AnAnswer}, {"", a2a.ForEverybody}, {"p-1", a2a.ForEverybody}} {
+		person := typed.person
 		before := len(h.got("bob"))
 		h.r.PersonSaid(o.sess.ID, person) // as the terminal does it before the key
 		_, err := o.sess.Write([]byte("say 1\r"))
 		ok(t, err)
 		until(t, "it has heard the terminal", func() bool { return len(h.got("bob")) == before+1 })
 		message := strings.Fields(h.got("bob")[before])[1]
-		if got := wrote(message); got != person {
-			t.Errorf("%q has typed, and it is the message of %q", person, got)
+		if got, private := wrote(message); got != person || private != typed.private {
+			t.Errorf("%q has typed, and it is the message of %q with the mark %q, want %q", person, got, private, typed.private)
 		}
 		h.ended(o, message)
+		if person == "" {
+			h.r.forYou.End(question.ID, foryou.Answered, "The first.", time.Now())
+		}
 	}
 
-	again := writes("p-1", "say 1")
-	h.ended(o, again)
-	ok(t, h.d.Again(again))
-	if got := wrote(again); got != "p-1" {
-		t.Errorf("a message that is brought again is that of %q, want Grace", got)
+	task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "operator", Person: "p-1", Private: a2a.AnAnswer, Talk: "talk", ContextID: "bob",
+		Parts: []a2a.Part{{Kind: "text", Text: "say 1"}}})
+	ok(t, err)
+	h.ended(o, task.ID)
+	ok(t, h.d.Again(task.ID))
+	if got, private := wrote(task.ID); got != "p-1" || private != a2a.AnAnswer {
+		t.Errorf("a message that is brought again is that of %q with the mark %q, want Grace, and that nobody else reads it", got, private)
+	}
+}
+
+// theyWere are people of whom another one was the first until a moment: "" of before that is "p-0".
+type theyWere struct {
+	theyAre
+	until time.Time
+}
+
+func (p theyWere) WhoIs(id string, at time.Time) string {
+	if id == "" && !at.IsZero() && at.Before(p.until) {
+		return "p-0"
+	}
+	return id
+}
+
+// Somebody else becomes the first person here, and only then Agenity hears that a turn has begun with a message of the one before:
+// the message waited, or Agenity was away. What the agent answers goes to who has written.
+func TestTheFirstPersonChangesWhileAMessageWaits(t *testing.T) {
+	h := newSpokenHouse(t)
+	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
+	o := h.bob()
+	task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "operator", Talk: "talk", ContextID: "bob", Parts: []a2a.Part{{Kind: "text", Text: "say 1"}}})
+	ok(t, err)
+	h.ended(o, task.ID)
+	until(t, "Agenity has heard it all", func() bool { return h.wanted("bob").work.Turn.IsZero() && !o.works() })
+	h.r.KnowPeople(theyWere{theyAre{"": "Grace", "p-0": "Ada"}, time.Now()})
+	all, err := h.store.Conversations().Read(t.Context(), string(o.conv), 0, 100000)
+	ok(t, err)
+	for _, e := range all {
+		if e.Kind == drive.TurnBegan && e.About == task.ID {
+			e.At = time.Now()
+			o.reacts(drive.Event{Conversation: o.conv, N: e.N, ID: e.ID, At: e.At, Kind: e.Kind, Turn: e.Turn, About: e.About, Data: e.Data})
+		}
+	}
+	if w := h.wanted("bob").wish; w.With != "p-0" || w.Of != "talk" {
+		t.Errorf("what it says goes to %q for %q, and Ada has written it", w.With, w.Of)
 	}
 }
 
@@ -110,6 +157,9 @@ func TestASpokenAgentFetchesWhatThePersonWants(t *testing.T) {
 	ok(t, err)
 	hears("something is noted", "", true)
 	hears("it has not fetched it", "", true)
+	if h.wanted("bob").knows {
+		t.Error("it is written down as one that has read what the person wants, and it has only heard that there is something")
+	}
 	has(t, "beside the answer of its tool", h.r.CardFor(o.by), "no chartreuse buttons")
 	hears("it has fetched it", "", false)
 	hears("somebody else writes for the first time", "p-1", true)

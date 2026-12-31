@@ -1,4 +1,4 @@
--- 037_conversations.sqlite.sql — what an agent and Agenity said to each other (docs/adr/0041).
+-- 038_conversations.sqlite.sql — what an agent and Agenity said to each other (docs/adr/0041).
 --
 -- A conversation has one writer. Its events are only added, and the row of the conversation gives
 -- each its number in the same step. id is the identity of an event: what is seen twice is there once.

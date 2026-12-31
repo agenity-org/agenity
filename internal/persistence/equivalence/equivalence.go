@@ -522,7 +522,7 @@ func answers(t *testing.T, r persistence.ChannelRepository) {
 		{ChannelID: "c1", Author: "ann", AuthorID: "7", Body: "b"},
 		{ChannelID: "c2", Author: "ann", AuthorID: "7", Body: "c"},
 		{ChannelID: "c1", Author: "bob", AuthorID: "8", Body: "d"},
-		{ChannelID: "c1", Author: "operator", Body: "e", Person: "p-1"},
+		{ChannelID: "c1", Author: "operator", Body: "e", Person: "p-1", Private: "answer"},
 		{ChannelID: "c1", Author: "ann", AuthorID: "7", Body: "f"},
 	} {
 		m.ID, m.CreatedAt = fmt.Sprintf("m%d", i), at.Add(time.Duration(i)*time.Second)
@@ -538,20 +538,32 @@ func answers(t *testing.T, r persistence.ChannelRepository) {
 		}
 		got := ""
 		for _, m := range all {
-			got += m.Author + m.AuthorID + m.Person + " " + m.Body + ";"
+			got += m.Author + m.AuthorID + m.Person + m.Private + " " + m.Body + ";"
 		}
 		if got != want {
 			t.Errorf("in %s is %q, want %q", channel, got, want)
 		}
 	}
-	is("c1", "ann7 f;operatorp-1 e;bob8 d;ann7 b;operator a;")
+	is("c1", "ann7 f;operatorp-1answer e;bob8 d;ann7 b;operator a;")
 	for _, n := range []int{5, 2} {
 		if err := r.KeepNewestAnswers(ctx, "c1", n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	is("c1", "ann7 f;operatorp-1 e;bob8 d;operator a;")
+	is("c1", "ann7 f;operatorp-1answer e;bob8 d;operator a;")
 	is("c2", "ann7 c;")
+
+	// One by its ID: by that a message that comes a second time is known. The same ID is never there twice.
+	if m, err := r.Message(ctx, "m4"); err != nil || m == nil || m.Body != "e" || m.Person != "p-1" || m.ChannelID != "c1" || !m.CreatedAt.Equal(at.Add(4*time.Second)) {
+		t.Errorf("the message m4 is %+v, %v", m, err)
+	}
+	if m, err := r.Message(ctx, "none"); m != nil || err != nil {
+		t.Errorf("a message that nobody wrote is %+v, %v", m, err)
+	}
+	if r.SaveMessage(ctx, &persistence.ChannelMessage{ID: "m4", ChannelID: "c1", Author: "operator", Body: "again", CreatedAt: at}) == nil {
+		t.Error("two messages have the same ID")
+	}
+	is("c1", "ann7 f;operatorp-1 e;bob8 d;operator a;")
 }
 
 func ledger(t *testing.T, r persistence.LedgerRepository) {

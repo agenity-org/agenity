@@ -23,9 +23,17 @@ type point struct {
 	Words []string  `json:"words"`
 	Short string    `json:"short"`
 	At    time.Time `json:"at"`
-	// Person is who has said it, "" for the first one.
+	// Person is who has said it, "" for whoever was the first person then.
 	Person string `json:"person,omitempty"`
+	// Private is who else reads it when it goes out, see whose_words.go.
+	Private string `json:"private,omitempty"`
 }
+
+// whoNow is who somebody is now who was written down at a time, see people.WhoIs: while something waits, the setting can name
+// somebody else as the first person.
+type whoNow func(person string, at time.Time) string
+
+func (who whoNow) said(one point) string { return who(one.Person, one.At) }
 
 // waiter is an agent for which something waits that one person has said. Each person's arrives as a message of theirs.
 type waiter struct{ to, person string }
@@ -45,14 +53,17 @@ const (
 
 // add keeps a point. Agenity can pass on several things of one message of the person: the words are
 // the same then, and stand there once.
-func (p *points) add(dir, to string, one point) error {
+func (p *points) add(dir string, who whoNow, to string, one point) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadLocked(dir)
 	before := p.kept[to]
 	after := slices.Clone(before)
-	if last := len(after) - 1; last >= 0 && after[last].Person == one.Person && slices.Equal(after[last].Words, one.Words) {
+	if last := len(after) - 1; last >= 0 && who.said(after[last]) == who.said(one) && slices.Equal(after[last].Words, one.Words) {
 		after[last].Short += " " + one.Short
+		if one.Private != forEverybody {
+			after[last].Private = one.Private
+		}
 	} else {
 		after = append(after, one)
 	}
@@ -65,13 +76,13 @@ func (p *points) add(dir, to string, one point) error {
 }
 
 // take gives all points of one person for an agent, and they are gone here.
-func (p *points) take(dir string, of waiter) (all []point) {
+func (p *points) take(dir string, who whoNow, of waiter) (all []point) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadLocked(dir)
 	var others []point
 	for _, one := range p.kept[of.to] {
-		if one.Person == of.person {
+		if who.said(one) == of.person {
 			all = append(all, one)
 		} else {
 			others = append(others, one)
@@ -90,28 +101,28 @@ func (p *points) take(dir string, of waiter) (all []point) {
 }
 
 // newest is when the last of the points came.
-func (p *points) newest(dir string) map[waiter]time.Time {
+func (p *points) newest(dir string, who whoNow) map[waiter]time.Time {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadLocked(dir)
 	at := map[waiter]time.Time{}
 	for name, all := range p.kept {
 		for _, one := range all {
-			at[waiter{name, one.Person}] = one.At
+			at[waiter{name, who.said(one)}] = one.At
 		}
 	}
 	return at
 }
 
 // waiting is since when the first of the points waits, and what they say in short.
-func (p *points) waiting(dir string) (since map[waiter]time.Time, short map[waiter][]string) {
+func (p *points) waiting(dir string, who whoNow) (since map[waiter]time.Time, short map[waiter][]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadLocked(dir)
 	since, short = map[waiter]time.Time{}, map[waiter][]string{}
 	for name, all := range p.kept {
 		for _, one := range all {
-			of := waiter{name, one.Person}
+			of := waiter{name, who.said(one)}
 			if _, had := since[of]; !had {
 				since[of] = one.At
 			}
@@ -122,11 +133,11 @@ func (p *points) waiting(dir string) (since map[waiter]time.Time, short map[wait
 }
 
 // forget is for a person who was taken out: nothing more goes out in their name.
-func (p *points) forget(dir, person string) {
-	since, _ := p.waiting(dir)
+func (p *points) forget(dir string, who whoNow, person string) {
+	since, _ := p.waiting(dir, who)
 	for of := range since {
 		if of.person == person {
-			p.take(dir, of)
+			p.take(dir, who, of)
 		}
 	}
 }
@@ -203,7 +214,7 @@ func (s *Server) handsOver(ctx context.Context) {
 }
 
 func (s *Server) handOverNow(ctx context.Context, now time.Time) {
-	since, short := s.points.waiting(s.rt.StateDir())
+	since, short := s.points.waiting(s.rt.StateDir(), s.whoIs)
 	if len(since) == 0 {
 		return
 	}
@@ -213,7 +224,7 @@ func (s *Server) handOverNow(ctx context.Context, now time.Time) {
 			continue
 		}
 		if _, known := s.rt.Standing(of.to); !known {
-			s.points.take(s.rt.StateDir(), of)
+			s.points.take(s.rt.StateDir(), s.whoIs, of)
 			s.rt.ItselfTells(of.person, fmt.Sprintf("%s is not there any more, so it did not get this: %s", of.to, strings.Join(short[of], " ")))
 			continue
 		}
@@ -225,14 +236,14 @@ func (s *Server) handOverNow(ctx context.Context, now time.Time) {
 
 // handOver gives an agent all that waits for it from one person. What does not arrive waits on.
 func (s *Server) handOver(ctx context.Context, of waiter) error {
-	all := s.points.take(s.rt.StateDir(), of)
+	all := s.points.take(s.rt.StateDir(), s.whoIs, of)
 	if len(all) == 0 {
 		return nil
 	}
 	_, err := s.fromPerson(ctx, of.person, of.to, all)
 	if err != nil {
 		for _, one := range all {
-			err = errors.Join(err, s.points.add(s.rt.StateDir(), of.to, one))
+			err = errors.Join(err, s.points.add(s.rt.StateDir(), s.whoIs, of.to, one))
 		}
 	}
 	return err

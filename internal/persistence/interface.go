@@ -496,6 +496,7 @@ type ChannelMessage struct {
 	CreatedAt time.Time
 	AuthorID  string // the lasting ID of the agent that wrote it, "" for a person
 	Person    string // the ID of the person who wrote it, "" for the first one (docs/adr/0029)
+	Private   string // who reads it, as the daemon knows it (docs/adr/0029, 6d); "" in a row of an earlier version
 }
 
 type ChannelRepository interface {
@@ -510,6 +511,8 @@ type ChannelRepository interface {
 	RemoveMember(ctx context.Context, channelID, member string) error
 
 	Messages(ctx context.Context, channelID string, limit int) ([]*ChannelMessage, error)
+	// Message is the one with this ID, nil when there is none.
+	Message(ctx context.Context, id string) (*ChannelMessage, error)
 	SaveMessage(ctx context.Context, msg *ChannelMessage) error
 	// KeepNewestAnswers removes what agents wrote in a channel, but the newest n of it.
 	KeepNewestAnswers(ctx context.Context, channelID string, n int) error

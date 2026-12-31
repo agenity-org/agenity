@@ -19,11 +19,11 @@
 <script>
   import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
-  import { NO_ANSWER } from "../../lib/answer.js";
   import { asMessage, chatAddress, chatOf, fullTitle, itself, ofTheProgram, onNews, page, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import { readBetween, withoutOwn } from "../../lib/own-words.js";
+  import { newId, sends, unsent, writer } from "../../lib/written.svelte.js";
   import { w as words } from "../../words/index.js";
   import TalkButtons from "./TalkButtons.svelte";
 
@@ -190,10 +190,9 @@
     readOut(); // what waited until the person had finished
   }
 
-  let n = 0;
   /** What the person says stands in the chat from the first words on, and it is the same bubble until the chat has it as a message. */
   function bubble(to) {
-    aloud.said.push({ id: `said-${++n}`, to, by_person: true, body: "", at: new Date().toISOString(), says: true });
+    aloud.said.push({ id: newId(), to, by_person: true, body: "", at: new Date().toISOString(), says: true });
     return aloud.said.at(-1);
   }
   function forget(it) { if (it) aloud.said = aloud.said.filter((s) => s.id !== it.id); }
@@ -325,10 +324,13 @@
   /** To whom it was said, and in which conversation: nobody thinks in one that is over. */
   async function send(said, to = aloud.agent, mine = run, it = null) {
     const box = () => aloud.boxes.find((b) => b.name === to);
-    Object.assign(it ??= bubble(to), { body: said, says: false, waits: true, unsent: "", before: box()?.ids() });
-    const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: asMessage(said) }).catch(() => null);
+    Object.assign(it ??= bubble(to), { body: said, says: false, waits: true, unsent: "" });
+    const later = () => { forget(it); sends({ to, body: said }, it.id); }; // it waits for the line, with what they wrote before it
+    if (unsent(to).some((m) => m.waits)) return later();
+    const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: asMessage(said, undefined, { id: it.id, by: writer() }) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
-    const why = r?.ok ? "" : answer?.error || NO_ANSWER;
+    if (!answer?.id && !answer?.error) return later(); // what stands in front of Agenity can answer too
+    const why = r.ok ? "" : answer.error;
     if (why) return misses(to, why, said, it);
     if (mine === run) thinks = aloud.live && aloud.agent === above;
     if (!box()) return forget(it); // who opens the chat finds it there

@@ -435,7 +435,7 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		return
 	}
 	ctx = context.WithoutCancel(ctx) // who has sent it may be gone by now, and the agent gets it all the same
-	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Place: msg.Place}
+	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Private: msg.Private, Place: msg.Place}
 	if d.onMessage != nil && msg.Talk == "" {
 		saved.Channels = d.onMessage(ctx, msg.From, msg.ContextID)
 	}
@@ -467,21 +467,25 @@ func (d *A2ADeliverer) Talked() (all []SentMessage) {
 		fmt.Fprintf(os.Stderr, "[a2a] the messages of the agents cannot be read: %v\n", err)
 	}
 	for _, row := range slices.Backward(rows) {
-		var msg a2a.Message
+		var msg a2a.SavedMessage
 		if json.Unmarshal(row.InputBlob, &msg) != nil {
 			continue
 		}
-		text, _ := a2a.ExtractText(msg)
-		all = append(all, SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt,
-			Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)})
+		text, _ := a2a.ExtractText(msg.Message)
+		one := SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt, Talk: msg.Talk, Private: msg.Private,
+			Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)}
+		if IsPerson(msg.From) {
+			one.Person = d.rt.WhoIsPerson(msg.Person, row.CreatedAt)
+		}
+		all = append(all, one)
 	}
 	return all
 }
 
 // TellToGoOn gives an agent a message of Agenity itself; see WorkHooks. It stands in no Talk, as
-// if it carried a line that is there already: the person reads one line of their own.
+// if it carried a line that is there already: the person reads one line of their own, and never this one.
 func (d *A2ADeliverer) TellToGoOn(name, text string) error {
-	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: "goes-on", Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: a2a.AgentAlone, Parts: []a2a.Part{{Kind: "text", Text: text}}})
 	return err
 }
 
@@ -529,7 +533,7 @@ func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
 			continue
 		}
 		msg := saved.Message
-		msg.TaskID, msg.Talk, msg.Person = row.ID, saved.Talk, saved.Person
+		msg.TaskID, msg.Talk, msg.Person, msg.Private = row.ID, saved.Talk, d.rt.WhoIsPerson(saved.Person, row.CreatedAt), saved.Private
 		if _, err := d.Deliver(ctx, msg); err != nil {
 			fmt.Fprintf(os.Stderr, "[a2a] %s has missed a message again: %v\n", name, err)
 			return
@@ -553,7 +557,7 @@ func (d *A2ADeliverer) Again(message string) error {
 		return err
 	}
 	msg := saved.Message
-	msg.TaskID, msg.Talk, msg.Person = row.ID, saved.Talk, saved.Person
+	msg.TaskID, msg.Talk, msg.Person, msg.Private = row.ID, saved.Talk, d.rt.WhoIsPerson(saved.Person, row.CreatedAt), saved.Private
 	_, err = d.Deliver(ctx, msg)
 	return err
 }

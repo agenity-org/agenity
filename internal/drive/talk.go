@@ -504,7 +504,7 @@ func (t *talk) store() {
 		}
 	}
 	t.now.Lock()
-	t.now.is = Now{Open: t.st.Stage == stageOpen, Turn: t.st.Turn != nil, Waits: t.st.waiting(), Helpers: len(t.st.Helpers), Heard: t.heard}
+	t.now.is = Now{Open: t.st.Stage == stageOpen, Turn: t.st.Turn != nil, Waits: t.st.waiting(), Helpers: len(t.st.Helpers), Heard: t.heard, Last: t.last}
 	t.now.Unlock()
 	for _, b := range t.sends {
 		t.out.put(b)

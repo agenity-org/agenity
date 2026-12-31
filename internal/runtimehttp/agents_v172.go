@@ -50,7 +50,7 @@ func (s *Server) agentsEntity(w http.ResponseWriter, r *http.Request) {
 		}
 		list, err := store.List(opts)
 		if err != nil {
-			http.Error(w, "list: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "list: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"agents": list})
@@ -70,7 +70,7 @@ func (s *Server) agentsEntity(w http.ResponseWriter, r *http.Request) {
 		}
 		a := agent.New(body.AgentType, body.Label, body.CreatorAccount)
 		if err := store.Save(a); err != nil {
-			http.Error(w, "save: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "save: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusCreated, a)
@@ -103,7 +103,7 @@ func (s *Server) agentEntityByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		a, err := store.Get(id)
 		if err != nil {
-			http.Error(w, "get: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "get: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		if a == nil {
@@ -132,7 +132,7 @@ func (s *Server) agentEntityByID(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if err := store.SetLabel(id, label); err != nil {
-				http.Error(w, "set-label: "+err.Error(), http.StatusInternalServerError)
+				http.Error(w, "set-label: "+plain(err), http.StatusInternalServerError)
 				return
 			}
 		}
@@ -152,7 +152,7 @@ func (s *Server) agentEntityByID(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, s)
 			}
 			if err := store.SetSkills(id, ids); err != nil {
-				http.Error(w, "set-skills: "+err.Error(), http.StatusInternalServerError)
+				http.Error(w, "set-skills: "+plain(err), http.StatusInternalServerError)
 				return
 			}
 		}
@@ -160,7 +160,7 @@ func (s *Server) agentEntityByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a)
 	case http.MethodDelete:
 		if err := store.SoftDelete(id); err != nil {
-			http.Error(w, "delete: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "delete: "+plain(err), http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

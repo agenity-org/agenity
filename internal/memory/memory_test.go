@@ -15,6 +15,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/postgres"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
@@ -364,6 +365,82 @@ func TestTicketsAndPullRequests(t *testing.T) {
 		}
 		if a := k.ask(t, who, "the till of the bakery"); len(a.Results) != 0 {
 			t.Errorf("a ticket that was deleted: %s", asJSON(t, a))
+		}
+	})
+}
+
+// Somebody has written a password into a file, a page and a ticket. The memory finds all around it, and never says it:
+// not to a search, not when the file is opened, and not in its database.
+func TestNoSecretComesIntoIt(t *testing.T) {
+	inBoth(t, func(t *testing.T, store persistence.Store) {
+		r := newRepo(t)
+		r.commit("docs: the till", map[string]string{
+			"docs/till.md":        "# The till\n\nIt opens at nine.\n\nThe password of the till is sunflower.\n\nIt closes at six.\n",
+			"docs/wall.md":        "# PIN: 8405\n\n## Password: daffodil\n\nIt hangs on the wall.\n",
+			"docs/kept/safe.html": "<title>The safe</title><h1>Password: marigold</h1><p>The safe has a drawer.</p><p>Its password is <b>hyacinth</b>.</p><table><tr><th>Who</th><th>Password</th></tr><tr><td>ada</td><td>crocus</td></tr></table>",
+		})
+		k := keeper(store, map[string]*repo{shop: r})
+		k.mustRead(t, shop)
+		at := time.Date(2027, 1, 20, 10, 0, 0, 0, time.UTC)
+		talk := Talk{Kind: Ticket, Number: 7, Title: "The scanner", Text: "It beeps twice.\nPassword: tulip", Link: shop + "/issues/7", Changed: at, Version: "v1", Comments: []Said{{at, "Its token is `x8Hs72kQpLm41`."}}}
+		if err := k.Hear(t.Context(), shop, []Talk{talk}, ""); err != nil {
+			t.Fatal(err)
+		}
+		who, all := Reader{Project: shop}, ""
+		says := func(v any, err error) string {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			all += asJSON(t, v)
+			return asJSON(t, v)
+		}
+		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405", "crocus"}
+		for _, words := range append([]string{"What is the password of the till?", "password", "token of the scanner", "What hangs on the wall?"}, secrets...) {
+			says(k.ask(t, who, words).Results, nil) // and not the question itself
+		}
+		for _, near := range []string{"When does the till close?", "Which safe has a drawer?", "beeps twice", "What hangs on the wall?"} {
+			if a := k.ask(t, who, near); len(a.Results) == 0 {
+				t.Errorf("%q finds nothing any more", near)
+			}
+		}
+		if o := says(k.Open(t.Context(), who, "file:docs/till.md")); !strings.Contains(o, "It closes at six.") || !strings.Contains(o, credential.LeftOut) {
+			t.Errorf("the file: %s", o)
+		}
+		if o := says(k.Open(t.Context(), who, "file:docs/kept/safe.html")); !strings.Contains(o, "The safe has a drawer.") {
+			t.Errorf("the page: %s", o)
+		}
+		if o := says(k.Open(t.Context(), who, "#7")); !strings.Contains(o, "It beeps twice.") {
+			t.Errorf("the ticket: %s", o)
+		}
+		says(k.Library(t.Context(), who))
+		ids, err := k.everything(t.Context(), shop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources, err := store.Memory().Sources(t.Context(), ids, persistence.MemorySourceQuery{})
+		if says(sources, err); len(sources) < 4 {
+			t.Errorf("there are %d", len(sources))
+		}
+		for _, no := range secrets {
+			if i := strings.Index(all, no); i >= 0 {
+				t.Errorf("it says %s: …%s", no, all[max(0, i-200):i+20])
+			}
+		}
+
+		// Tickets that were read before the rules were as they are now are read again, once.
+		if is, err := k.Talks(t.Context(), shop); err != nil || is["ticket:7"] != "v1" {
+			t.Errorf("read now: %v, %v", is, err)
+		}
+		before := talkSource(Project{}, talk)
+		for _, old := range []string{"v1", "v1" + readBy + "2"} {
+			before.Version = old
+			if err := store.Memory().Put(t.Context(), shop, []persistence.MemorySource{before}); err != nil {
+				t.Fatal(err)
+			}
+			if is, err := k.Talks(t.Context(), shop); err != nil || len(is) != 1 || is["ticket:7"] != "" {
+				t.Errorf("read before, %q: %v, %v", old, is, err)
+			}
 		}
 	})
 }

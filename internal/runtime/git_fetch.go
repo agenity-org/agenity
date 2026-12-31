@@ -46,7 +46,7 @@ func (r *Runtime) newsAreDue(clone string, now time.Time) bool {
 // environment of the agent and not with that of the daemon.
 func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []string) {
 	clone, ok := r.cloneOf(folder)
-	if !ok || info.AgentID == itselfID { // that one has an empty folder
+	if !ok || unseen(info) { // that one has an empty folder
 		return
 	}
 	if _, err := os.Lstat(filepath.Join(clone, ".git")); isOwnName(filepath.Base(clone)) || errors.Is(err, fs.ErrNotExist) {
