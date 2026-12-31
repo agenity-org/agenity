@@ -83,6 +83,15 @@ func TestAgentsOfTwoProjectsDoNotMeet(t *testing.T) {
 			t.Errorf("a lead uses %s on another project: %s", c.tool, got.Text)
 		}
 	}
+	// The names hold for all projects. A lead that wants one that is taken hears which one is free, and has
+	// nobody to ask.
+	for _, tool := range []string{"spawn", "spawn_worker"} {
+		got := ask(as["shop-lead"], tool, map[string]any{"name": "blog-writer", "agent": "telling"})
+		got.Text = strings.ReplaceAll(got.Text, "\\", "")
+		if !got.IsError || !strings.Contains(got.Text, `the name "blog-writer" is taken`) || !strings.Contains(got.Text, `such as "blog-writer-2"`) || strings.Contains(got.Text, "pass") || behind(got) {
+			t.Errorf("%s with a name of another project: %s", tool, got.Text)
+		}
+	}
 	for _, name := range []string{"shop-lead", "shop-part"} {
 		got := ask(as[name], "list", map[string]any{})
 		if strings.Contains(got.Text, "blog") || !strings.Contains(got.Text, "shop-lead") || !strings.Contains(got.Text, "shop-part") {

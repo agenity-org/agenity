@@ -60,7 +60,7 @@ var whoMay = map[string]string{
 
 // refused says whether the answer is that the caller may not do this.
 func refused(got toolAnswer) bool {
-	return got.IsError && (strings.Contains(got.Text, "may not use agenity.") || strings.Contains(got.Text, " works on another project"))
+	return got.IsError && (strings.Contains(got.Text, "may not use agenity.") || strings.Contains(got.Text, " works on another project") || strings.Contains(got.Text, " is taken. Call it again with another one"))
 }
 
 // roleOf is what an agent is in its own team.

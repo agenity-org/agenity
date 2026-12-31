@@ -599,9 +599,23 @@ func (b *boxes) calls(ctx context.Context, at Site, id string, over <-chan struc
 	case err := <-came:
 		return err
 	case <-over: // it ended before it came
+		knowsItsEnd(near, at, id)
 		return errNoStart
 	case err := <-silent:
 		return waitsFor{words: err.Error(), help: at.reads().help}
+	}
+}
+
+// knowsItsEnd waits until the place knows that a box has ended. Its line ends a moment earlier, and what it said
+// last, which is why it did not start, can still be on the way then.
+func knowsItsEnd(ctx context.Context, at Site, id string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for is := (places.Status{}); !is.State.Over(); {
+		var err error
+		if is, err = at.State(ctx, id, is); err != nil {
+			return
+		}
 	}
 }
 
