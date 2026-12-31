@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -86,6 +87,9 @@ func (r *Runtime) keepsNow(run *farRun, talk bool) error {
 		return notNowError{errors.New("there is no line to its container now")}
 	}
 	_, p, err := r.savesThere(d, run, info)
+	if err != nil && r.hasNoFolder(run) {
+		p, err = packed{}, nil
+	}
 	k := p.kept
 	if k == nil && (talk || len(p.made) > 0) {
 		k = &luggage{At: time.Now().UTC(), Made: p.made}
@@ -105,6 +109,15 @@ func (r *Runtime) keepsNow(run *farRun, talk bool) error {
 		return err
 	}
 	return nil
+}
+
+// hasNoFolder says whether an agent has taken its whole folder away, so that nothing is left to save in it.
+func (r *Runtime) hasNoFolder(run *farRun) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	said := &firstBytes{most: 10}
+	err := r.far.host.Run(ctx, run.ID, line.Command{Argv: []string{"/bin/sh", "-c", `[ -e "$1" ] || [ -L "$1" ] || echo gone`, "sh", farFolder}, Dir: farHome}, nil, said)
+	return err == nil && string(said.kept) == "gone\n"
 }
 
 // namesKept writes into the row of d what was saved, and takes away what was saved before.
