@@ -134,7 +134,7 @@ export async function program(mode: 'none' | 'local', settings: Record<string, s
     await ended;
     // Agenity asks podman at its start whether it works. One that is ended in between leaves a folder that nobody may open.
     execFileSync('chmod', ['-R', 'u+rwX', home]);
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
   await answers();
   if (mode === 'local') a.token = readFileSync(join(state, 'auth.printed'), 'utf8').trim();
