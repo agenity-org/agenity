@@ -46,7 +46,7 @@ func TestWhatTheLogTakes(t *testing.T) {
 		}
 	}
 	for kind, about := range kinds {
-		e := event("1", 0, kind, noon, Data{Activity: Build, Hours: 4, Until: noon.Add(time.Hour), Of: noon})
+		e := event("1", 0, kind, noon, Data{Activity: Build, Hours: 4, Until: noon.Add(time.Hour), Of: noon, Measure: &Measure{Commit: aCommitOf('a'), Name: Doubled, State: NotGot, Why: WhyNothing}})
 		if err := Check(e); (err != nil) != about {
 			t.Errorf("%s without a ticket: %v", kind, err)
 		}
