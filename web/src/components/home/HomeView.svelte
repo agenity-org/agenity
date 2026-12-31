@@ -13,7 +13,8 @@
   import { itself, page } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { onDestroy, untrack } from 'svelte';
-  import { onHome, watchHome } from '../../lib/home.svelte.js';
+  import { homeAt, onHome, watchHome } from '../../lib/home.svelte.js';
+  import { cameAt, known as knownOf } from '../../lib/kept.svelte.js';
   import { seen } from '../../lib/moment.svelte.js';
   import Home from './Home.svelte';
 
@@ -42,7 +43,7 @@
   });
   let watch = null;
   $effect(() => {
-    is = { home: null, at: 0 };
+    is = { home: knownOf(homeAt(chosen))?.value ?? null, at: 0 }; // what it said when the person was here last
     watch = watchHome(chosen, (got, why, gone, at) => {
       if (gone) { show(null); return; }
       if (got) is = { home: got, at };
@@ -59,4 +60,4 @@
   $effect(() => follow(one));
 </script>
 
-<Home home={is.home} {waits} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
+<Home home={is.home} of={homeAt(chosen)} since={is.at ? 0 : cameAt(homeAt(chosen))} {waits} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />

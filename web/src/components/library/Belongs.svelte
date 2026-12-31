@@ -14,6 +14,7 @@
   import Waiting from '../../parts/Waiting.svelte';
   import { untrack } from 'svelte';
   import { about, boxes, called, lines, opens, thing } from '../../lib/library.js';
+  import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
@@ -33,6 +34,8 @@
     went = thing(id);
     untrack(() => { all = false; read(FEW); });
   });
+
+  $effect(() => onBack(() => read(all ? MANY : FEW)));
 
   const { up, down } = $derived(has ? boxes(has) : { up: [], down: [] });
   const every = $derived((has?.up.length || 0) + (has?.down.length || 0));

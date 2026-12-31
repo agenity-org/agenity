@@ -5,16 +5,20 @@ import { EMBEDDED, hostOf, pathOf } from './git.js';
 import { leadOn, loadRegister } from './register.js';
 import { NO_ANSWER } from './answer.js';
 import { ask } from './setup.js';
+import { writer } from './written.svelte.js';
 import w from '../words/works.js';
 
 const reason = (text) => { try { return JSON.parse(text).error || text; } catch { return text; } };
 
+/** For what the person does now: without a line it says so, and does not go on by itself when they think of something else. */
+export const AT_ONCE = { waits: false };
+
 /** `taken` numbers a name until nobody has it. */
 export const free = (name, taken) => { for (let n = 1; ; n++) { const one = n === 1 ? name : `${name}-${n}`; if (!taken(one)) return one; } };
 
-/** Who and what is there: { sessions, names, used }, used(n) says whether a team or a folder has this name. */
-export async function there() {
-  const [all, teams] = await Promise.all([ask('/sessions'), ask('/teams')]);
+/** Who and what is there: { sessions, names, used }, used(n) says whether a team or a folder has this name. `how` as in setup.js. */
+export async function there(how = undefined) {
+  const [all, teams] = await Promise.all(['/sessions', '/teams'].map((path) => ask(path, 'GET', undefined, how)));
   const sessions = all.sessions || [];
   return {
     sessions,
@@ -24,7 +28,7 @@ export async function there() {
 }
 
 /** Starts it. An error can name a folder in `trust`, whose settings the person has to allow first.
-    With `anyway` in it only memory is missing, and `anyway: true` starts it all the same. */
+    With `anyway` in it only memory is missing, and `anyway: true` starts it all the same. `said` is the ID of the goal, so that nothing begins twice. */
 export const startLead = ({ goal, project, ...agent }) => start(agent, {
   goal,
   cwd: `/home/chepherd/repos/${project.account === EMBEDDED ? project.name : project.full_name}`,
@@ -40,9 +44,9 @@ export const takes = (s) => (s.exited || ['stopped', 'failed', 'off'].includes(s
 
 /** Gives a lead that is there what the person wants, as one more message. One that nobody would start again is started first.
     An error is as that of startLead. */
-export async function tellLead(lead, text, { anyway = false } = {}) {
+export async function tellLead(lead, text, { anyway = false, id } = {}) {
   if (takes(lead) === 'starts') await post(`/api/v1/sessions/${encodeURIComponent(lead.name)}/start${anyway ? '?anyway=true' : ''}`);
-  await post(chatAddress(lead.name, 'messages'), asMessage(text));
+  await post(chatAddress(lead.name, 'messages'), asMessage(text, undefined, { id, by: writer() }));
   loadChats(); // the conversation with it can be open beside this
 }
 
@@ -57,9 +61,9 @@ export function nameFault(name, taken) {
   return taken.includes(name) ? w.name.taken(name) : '';
 }
 
-async function start({ name, team, program, model, account, anyway }, more) {
+async function start({ name, team, program, model, account, anyway, said }, more) {
   await post('/api/v1/sessions', JSON.stringify({
-    name, team, agent: program, role: 'worker', ...more, anyway: anyway || undefined,
+    name, team, agent: program, role: 'worker', ...more, said, anyway: anyway || undefined,
     account_id: account || '', claude_token_id: account || '',
     stat_sheet: model ? { model_tier: model } : undefined,
   }));
@@ -71,7 +75,7 @@ async function post(path, body) {
   const text = await r.text();
   let says = {};
   try { says = JSON.parse(text); } catch {}
-  throw Object.assign(new Error(reason(text) || `HTTP ${r.status}`), { trust: says.trust || '', anyway: says.anyway === true });
+  throw Object.assign(new Error(reason(text) || `HTTP ${r.status}`), { status: r.status, trust: says.trust || '', anyway: says.anyway === true });
 }
 
 /** Lets programs use the settings that a repository brings. */
@@ -82,7 +86,7 @@ export async function trustFolder(folder) {
 
 /** What a lead for this repository of somebody else would be: { program, model, account, project }. It says what is missing. */
 export async function leadFor(address) {
-  const [setup, register] = await Promise.all([ask('/setup'), loadRegister()]);
+  const [setup, register] = await Promise.all([ask('/setup', 'GET', undefined, AT_ONCE), loadRegister('', AT_ONCE)]);
   const best = leadOn(register), host = hostOf(address);
   if (!best?.account) throw new Error(w.noSubscription);
   const on = setup.git.accounts.find((a) => a.address && hostOf(a.address) === host);

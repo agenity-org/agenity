@@ -1,16 +1,13 @@
 // What an agent can be made of here: the programs, the sources of models with the accounts
 // that are stored for them, and the places. The daemon says it (GET /api/v1/register,
 // docs/adr/0002); no component has a list of its own.
+import { ask } from './setup.js';
 import { SIGN_INS } from './signIn.js';
 
 export const EMPTY = { programs: [], providers: [], places: [] };
 
 /** With a project it has the subscriptions too that somebody has lent to it. */
-export async function loadRegister(api = '/api/v1', team = '') {
-  const r = await fetch(`${api}/register${team ? `?team=${encodeURIComponent(team)}` : ''}`);
-  if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
-  return { ...EMPTY, ...(await r.json()) };
-}
+export const loadRegister = async (team = '', how = undefined) => ({ ...EMPTY, ...(await ask(`/register${team ? `?team=${encodeURIComponent(team)}` : ''}`, 'GET', undefined, how)) });
 
 /** The programs that a person can choose: they are here, and some source has models for them. */
 export const offered = (reg) => reg.programs.filter((p) => p.installed && !p.hidden && Object.keys(p.providers).length);

@@ -13,6 +13,7 @@
   import { ask } from '../../lib/setup.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import Field from '../../parts/Field.svelte';
   import w from '../../words/setup.js';
 
@@ -95,7 +96,7 @@
     <p class="bad" role="alert">{error}</p>
   {/if}
   {#if !places}
-    {#if error}<p><Button quiet onclick={load}>{w.again}</Button></p>{:else}<p role="status">{w.loading}</p>{/if}
+    {#if error}<p><Button quiet onclick={load}>{w.again}</Button></p>{:else}<Waiting what={w.places.waits} rows={2} />{/if}
   {:else}
     <ul class="entries" aria-label={w.places.list}>
       {#each places as p (p.id)}

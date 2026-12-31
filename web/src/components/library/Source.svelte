@@ -15,6 +15,8 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { about, around, called, rows, said, server, thing, when } from '../../lib/library.js';
+  import { known } from '../../lib/kept.svelte.js';
+  import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { canOpen } from '../../lib/work.svelte.js';
   import { ticketLink } from '../../frame/does.svelte.js';
@@ -29,7 +31,8 @@
     try { const answer = await ask(about(team, 'open', { id })); if (mine === turn) { has = answer; trouble = ''; } }
     catch (e) { if (mine === turn) trouble = e.message; }
   }
-  $effect(() => { team; id; has = null; trouble = ''; read(); });
+  $effect(() => { has = known(about(team, 'open', { id }))?.value ?? null; trouble = ''; read(); });
+  $effect(() => onBack(read));
 
   const file = $derived(id.startsWith('file:'));
   const written = $derived(file && !has?.passages && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line

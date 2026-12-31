@@ -12,6 +12,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/phones"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // phoneRoutes are for the page: which phones there are, a code for a new one, and away with one.
@@ -19,7 +20,7 @@ func (s *Server) phoneRoutes(mux router) {
 	handle := func(route string, do http.HandlerFunc) {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			if s.Phones == nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Phones are off here. The log says why."})
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Phones are off here. " + trouble.InTheLog})
 				return
 			}
 			do(w, r)
@@ -58,7 +59,7 @@ func (s *Server) phoneRoutes(mux router) {
 		switch {
 		case err != nil:
 			fmt.Fprintf(os.Stderr, "[phones] one is out, but it cannot be noted: %v\n", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The phone is out, but only until Agenity starts again: it cannot be written down. The log says why."})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The phone is out, but only until Agenity starts again. " + trouble.NotKept(err)})
 		case !was:
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no such phone (any more)."})
 		default:

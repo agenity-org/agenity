@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // gitStall is how long git may work without any sign of progress. A big repository
@@ -171,11 +173,11 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 	case errors.Is(err, exec.ErrNotFound):
 		return &GitRefusal{Words: "Git is not installed on this computer. Install it and try again."}
 	case errors.Is(err, fs.ErrPermission), has("Permission denied", "ead-only file system"):
-		return &GitRefusal{Words: "Agenity may not write into its own folder for repositories. The log says which one."}
+		return &GitRefusal{Words: "Agenity may not write into its own folder for repositories. Whoever runs it finds in its log which one."}
 	case has("cannot take its place"):
-		return &GitRefusal{Words: "Where this repository belongs there are other files already, so it was not copied. The log says in which folder."}
+		return &GitRefusal{Words: "Where this repository belongs there are other files already, so it was not copied. Whoever runs this Agenity finds in its log in which folder."}
 	case has("No space left on device", "no space left on device", "quota exceeded"):
-		return &GitRefusal{Words: "The disk is full. Make room and try again."}
+		return &GitRefusal{Words: trouble.Full}
 	case has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
 		return &GitRefusal{Words: cmp.Or(silent, server+" does not answer. Check the address and the connection, and try again.")}
 	case has("certificate"):
@@ -195,7 +197,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 	case has("early EOF", "RPC failed", "disconnect", "unable to access 'http"):
 		return &GitRefusal{Words: "The connection to " + server + " broke off. Try again."}
 	}
-	return &GitRefusal{Words: "The repository could not be copied. The log of Agenity says why."}
+	return &GitRefusal{Words: "The repository could not be copied. " + trouble.InTheLog}
 }
 
 // gitFrom runs git for a repository. The password goes to git in its environment,

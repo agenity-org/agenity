@@ -21,11 +21,10 @@ test.beforeEach(async ({ page }) => {
   sent = [];
   await page.route("**/api/v1/chats/*/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
-    const to = decodeURIComponent(route.request().url().split("/").at(-2)!), { body } = route.request().postDataJSON();
+    const to = decodeURIComponent(route.request().url().split("/").at(-2)!), { body, id } = route.request().postDataJSON();
     sent.push(`${to}: ${body}`);
-    const m = { ...from("operator", body), delivered: [to] };
-    api.messages.push(m);
-    return route.fulfill({ status: 201, json: { id: m.id } });
+    api.messages.push({ ...from("operator", body), id, delivered: [to] });
+    return route.fulfill({ status: 201, json: { id } });
   });
 });
 test.afterEach(() => api.close());

@@ -210,7 +210,7 @@ func (s *Server) teamWaited(w http.ResponseWriter, r *http.Request, team string)
 func writePacked(w http.ResponseWriter, r *http.Request, v any) {
 	text, err := json.Marshal(v)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	if !hasIt(w, r, text) {

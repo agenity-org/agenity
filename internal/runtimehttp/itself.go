@@ -20,6 +20,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -328,16 +329,20 @@ func (s *Server) readsTickets(ctx context.Context, all []itsProject, look itsLoo
 	ctx, cancel := context.WithTimeout(ctx, waits)
 	defer cancel()
 	var under sync.WaitGroup
+	agents := s.whoIsWhere()
 	for i := range all {
-		if is, known := s.rt.Standing(all[i].Lead); known {
-			under.Go(func() {
-				if repo := s.rt.TicketRepo(is); repo != "" && i < most {
-					all[i].Tickets, all[i].NotRead = ticketsIn(ctx, s.rt, repo, look.when)
-				} else {
-					all[i].NotRead = repo != ""
-				}
-			})
-		}
+		under.Go(func() {
+			team := all[i].Project
+			if _, there := agents[team]; !there {
+				team = "" // they have no project
+			}
+			if repo := s.repoOfProject(agents[team], all[i].Lead); repo != "" && i < most {
+				known, _ := s.Scribe.Known(ctx, repo, false, time.Now())
+				all[i].Tickets, all[i].NotRead = ticketsIn(ctx, s.rt, repo, known.Course, look.when)
+			} else {
+				all[i].NotRead = repo != ""
+			}
+		})
 	}
 	under.Wait()
 }
@@ -400,7 +405,9 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 	return all
 }
 
-func ticketsIn(ctx context.Context, rt *runtime.Runtime, repo string, when func(time.Time) string) (n *itsBoard, notRead bool) {
+// ticketsIn counts the tickets of a project as Home does: what Agenity itself has put there is none that somebody asked for,
+// and the points are those of the log. Else a person who asks how far it is hears another number than they read.
+func ticketsIn(ctx context.Context, rt *runtime.Runtime, repo string, is ledger.Course, when func(time.Time) string) (n *itsBoard, notRead bool) {
 	b, err := board.Open(rt.StateDir(), repo)
 	if err != nil {
 		return nil, false // no account for it, and asking again changes nothing
@@ -409,11 +416,15 @@ func ticketsIn(ctx context.Context, rt *runtime.Runtime, repo string, when func(
 	if err != nil {
 		return nil, true
 	}
+	own := map[int]bool{}
+	for _, way := range is.Ways {
+		own[way.Number] = way.Own
+	}
 	n = &itsBoard{}
 	var last time.Time
 	for _, i := range found {
 		switch {
-		case i.Dropped:
+		case i.Dropped || own[i.Number]:
 			continue
 		case i.Ended != nil:
 			n.Done++
@@ -427,6 +438,11 @@ func ticketsIn(ctx context.Context, rt *runtime.Runtime, repo string, when func(
 			n.Doing++
 		}
 		n.Points += i.Points
+	}
+	if at := len(is.Moments) - 1; at >= 0 {
+		if proven, of, unit := howFar(is.Moments[at].Lines); unit == "points" {
+			n.PointsOfDone, n.Points = proven, of
+		}
 	}
 	return n, false
 }
@@ -531,7 +547,7 @@ func (s *Server) fromPerson(ctx context.Context, person, to string, all []point)
 	if err != nil {
 		return nil, err
 	}
-	said, err := s.postTo(ctx, ch, is.Team, "operator", body, to)
+	said, err := s.postTo(ctx, "", ch, is.Team, "operator", body, to)
 	if err == nil {
 		s.rt.AnswersThroughItself(to, person)
 		if several {

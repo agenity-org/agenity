@@ -144,6 +144,7 @@ export default {
     worthWhy: '“Worth” is the price of the same work where each word is paid. On a subscription you do not pay it: it shows who uses how much.',
     nobodyWorks: 'Nobody works yet.',
     waits: 'the costs',
+    failed: 'The costs could not be shown',
   },
 
   rules: {

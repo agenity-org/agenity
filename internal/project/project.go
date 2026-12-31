@@ -38,6 +38,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Here is what a project needs from the Agenity that it is in.
@@ -377,7 +378,7 @@ func (p *Projects) forget(id string) {
 // notKept is what everybody hears while nothing can be written down. Nothing has changed then.
 func notKept(err error) error {
 	fmt.Fprintf(os.Stderr, "project: it cannot be written down: %v\n", err)
-	return no(http.StatusInternalServerError, "Agenity cannot write it down. The log says why.")
+	return Refusal{http.StatusInternalServerError, trouble.NotKept(err)}
 }
 
 // bell wakes those that wait for a change.

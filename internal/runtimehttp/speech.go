@@ -303,7 +303,7 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 		at, _ := url.Parse(c.Own.Address)
 		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key)
 		if err != nil {
-			refuse(http.StatusInternalServerError, "The key could not be stored: "+err.Error())
+			refuse(http.StatusInternalServerError, "The key could not be stored: "+plain(err))
 			return
 		}
 		c.Own.KeyID = id

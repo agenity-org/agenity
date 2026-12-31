@@ -13,23 +13,22 @@
     begins    the person came here to write: the box has the keyboard at once
     onback, onwork   the person goes there
 -->
-<script module>
-  const drafts = new Map(); // what somebody began to write, by the name of the agent
-</script>
-
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
+  import { draft, hasThem, sends, sendsAgain, throwAway, unsent } from '../../lib/written.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, messageFound, modelOf, ofTheProgram, onNews, page, runsOn, soughtMessage, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
+  import { chatAddress, chatOf, fullTitle, loadChats, messageFound, modelOf, ofTheProgram, onNews, page, runsOn, soughtMessage, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import { to as address } from '../../lib/here.svelte.js';
-  import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
+  import { doneWith, inOneLine, onHome, takeBack } from '../../lib/home.svelte.js';
+  import { known } from '../../lib/kept.svelte.js';
+  import { isCut, line } from '../../lib/line.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
@@ -49,27 +48,27 @@
   const title = $derived(titleOf(chat)), whole = $derived(wholeTitle(chat));
   const at = (what) => chatAddress(name, what);
 
-  let rows = $state.raw(null); // null before the first answer
-  let mine = $state([]); // written here and not in the rows yet
+  const OF = `/chats/${encodeURIComponent(name)}/messages`;
+  let rows = $state.raw(known(OF)?.value.messages ?? null); // null before the first answer
+  const mine = $derived(unsent(name).filter((m) => !rows?.some((r) => r.id === m.id)).map((m) => ({ ...m, by_person: true, answers: m.answers?.[0], unsent: m.why }))); // written here and not in the rows yet
   const said = $derived(aloud.said.filter((s) => s.to === name)); // the same of what the person says aloud
   let trouble = $state(''); // the messages cannot be read: gone as soon as they can
   let wrong = $state(''); // what came of a step of the person: it stays until their next one, whatever news comes
-  let text = $state(drafts.get(name) || '');
+  const typed = draft(`to ${name}`);
   let paper = $state(), box = $state();
   let below = $state(true); // the newest message is in sight
   let fresh = $state(false); // something came while it was not
   let unnoted = $state(false); // the person speaks off the record, here and everywhere
 
   async function load() {
-    const r = await fetch(at('messages')).catch(() => null);
-    const all = r?.ok ? await r.json().catch(() => null) : null, got = all?.messages;
+    const all = await ask(OF).catch(() => null), got = all?.messages;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
     unnoted = !!all.off;
     const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
     rows = got;
     const there = (m) => got.some((g) => g.id === m.id);
-    mine = mine.filter((m) => !there(m));
+    hasThem(got.map((g) => g.id));
     if (said.some(there)) aloud.said = aloud.said.filter((s) => s.to !== name || !there(s));
     if (newer && !below) fresh = true;
     read();
@@ -103,25 +102,16 @@
   // and one press changes it. While nobody has pressed, it is the only open one, unless they ask something.
   const open = $derived(chat.open || []);
   let meant = $state(null); // the ID of the question that they chose, '' for none, null while they chose nothing
-  const answers = $derived(open.find((q) => q.id === meant) || (meant === null && open.length === 1 && text.trim() && !text.trim().endsWith('?') ? open[0] : null));
+  const answers = $derived(open.find((q) => q.id === meant) || (meant === null && open.length === 1 && typed.value.trim() && !typed.value.trim().endsWith('?') ? open[0] : null));
 
-  let n = 0;
-  async function send(body, before, to = before?.answers ? [before.answers] : []) {
-    if (!body.trim()) return;
-    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), answers: to[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
-    mine = [...mine.filter((x) => x !== before), m];
-    if (to[0]) saysTo(to[0], m.body);
+  function write(body) {
+    sends({ to: name, body: body.trim(), answers: answers ? [answers.id] : [] });
+    meant = null;
     wrong = '';
     toEnd();
-    const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body, to) }).catch(() => null);
-    const answer = await r?.json().catch(() => null);
-    mine = mine.map((x) => (x.id !== m.id ? x : r?.ok ? { ...x, waits: false, id: answer?.id ?? x.id, missed: answer?.missed } : { ...x, waits: false, unsent: answer?.error || NO_ANSWER }));
-    if (to[0] && !r?.ok) saysTo(to[0], '');
-    load();
-    if (to.length) loadChats();
   }
-  function write(body) { const to = answers ? [answers.id] : []; meant = null; send(body, undefined, to); }
-  $effect(() => { if (text) drafts.set(name, text); else drafts.delete(name); });
+  // The button that they pressed goes with it, and the keyboard does not.
+  function without(id) { throwAway(id); if (matchMedia('(pointer: fine)').matches) box?.focus(); }
 
   function toEnd() { below = true; fresh = false; tick().then(() => { if (paper) paper.scrollTop = paper.scrollHeight; }); }
   function onscroll() {
@@ -129,8 +119,7 @@
     below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60;
     if (below) fresh = false;
   }
-  // The news can bring a message before its own answer is here. Then it is in the rows already.
-  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && !r.by && r.body === m.body && !m.before?.has(r.id)));
+  const arrived = (m) => rows?.some((r) => r.id === m.id); // the news can bring a message before its own answer is here
   const all = $derived([...(rows || []), ...[...mine, ...said].filter((m) => !arrived(m)).sort((a, b) => (a.at < b.at ? -1 : 1))]);
   // From elsewhere on the page to one message: it comes into sight and stands out. Before the next line, which goes to the end.
   let sought = $state('');
@@ -191,7 +180,9 @@
     load();
   }
 
-  const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
+  // Nobody is at work on what never reached them, and without a line nobody knows.
+  const hears = $derived(!line.away && !all.at(-1)?.unsent && !mine.some((m) => m.noLine));
+  const works = $derived(hears && (chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0));
   // Agenity writes when somebody has said something. Before the first word nothing moves here.
   const writes = $derived(works && !!chat.itself && all.some((m) => m.by_person));
   const off = $derived(!!session && isStopped(session));
@@ -239,10 +230,12 @@
           <Face {chat} size={56} />
           <h3>{t.hello}</h3>
           <p>{t.helloWhy}</p>
-          {#each t.hellos as h (h.name)}<Button onclick={() => { text = h.says ?? h.name; box?.focus(); }}>{h.name}</Button>{/each}
+          {#each t.hellos as h (h.name)}<Button onclick={() => { typed.value = h.says ?? h.name; box?.focus(); }}>{h.name}</Button>{/each}
         </div>
       {:else if rows && !all.length}
         <p class="empty">{t.empty(title === name ? title : t.theLead)}</p>
+      {:else if !rows && line.cut}
+        <p class="empty" role="status">{w.parts.comes}</p>
       {/if}
       {#each shown as m (m.id)}
         {#if m.day}<p class="day">{m.day}</p>{/if}
@@ -279,10 +272,13 @@
                 {#if undone[m.item.id]?.no}<p class="over" role="alert">{undone[m.item.id].no}</p>{/if}
               {/if}
             {/if}
-            {#if m.unsent}
+            {#if m.why}
+              <p class="wrong">{t.notSent(m.why)} <Button quiet onclick={() => sendsAgain(m.id)}>{t.again}</Button> <Button quiet onclick={() => without(m.id)}>{t.drop}</Button></p>
+            {:else if m.noLine}
+              <p class="over">{t.waitsForLine} <Button quiet onclick={() => without(m.id)}>{t.drop}</Button></p>
+            {:else if m.unsent}
               <p class="wrong">{t.notSent(m.unsent)}
-                {#if m.to}<Button quiet onclick={() => aloud.again(said.find((x) => x.id === m.id))}>{m.untried ? t.send : t.again}</Button> <Button quiet onclick={() => aloud.forget(m)}>{t.drop}</Button>
-                {:else}<Button quiet onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>{t.again}</Button>{/if}</p>
+                <Button quiet onclick={() => aloud.again(said.find((x) => x.id === m.id))}>{m.untried ? t.send : t.again}</Button> <Button quiet onclick={() => aloud.forget(m)}>{t.drop}</Button></p>
             {:else if m.missed && m.later}<p class="over">{t.soonAsItRuns}</p>
             {:else if m.missed}<p class="wrong">{t.missed}</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
@@ -302,7 +298,7 @@
         <p class="works" data-testid="at-work"><i></i><i></i><i></i><span class="heard">{t.writes}</span></p>
       {:else if works && !chat.itself}
         <button class="works" type="button" title={t.seeWhat} onclick={() => onwork(name)} data-testid="at-work"><i></i><i></i><i></i> {t.works}</button>
-      {:else if helpers.length}
+      {:else if helpers.length && hears}
         <button class="works" type="button" title={t.seeWhat} onclick={() => onwork(helpers[0].name)} data-testid="helpers-at-work"><i></i><i></i><i></i> {t.helpers(helpers.length)}</button>
       {/if}
     </div>
@@ -331,11 +327,11 @@
     {/each}
     {#if answers}
       <p class="answers one" data-testid="chat-answers"><span>{t.answers(inOneLine(answers.text, 80))}</span> <Button sign="close" label={t.answersNot} onclick={() => { meant = ''; box?.focus(); }} /></p>
-    {:else if open.length && text.trim()}
+    {:else if open.length && typed.value.trim()}
       <p class="answers" data-testid="chat-answers"><span>{t.answersWhich}</span> {#each open.slice(0, 3) as q (q.id)}<Button onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</Button>{/each}</p>
     {/if}
     {#if live}<Wave does={aloud.does} level={aloud.level} />{/if}
-    <SayBox {offers} bind:value={text} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
+    <SayBox {offers} bind:value={typed.value} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
       onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} voice={aloud.listens ? voice : undefined} />
     {#if !aloud.listens && aloud.reads}<Button quiet aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">{t.readAloud}</Button>{/if}
   </footer>
