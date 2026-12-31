@@ -78,6 +78,25 @@ a turn of its own, before all that waits. [joined.go](../../internal/drive/joine
 - OpenCode gives a message that nobody took to its model beside the next prompt, whatever that is (measured). So the model can have it twice, one right behind the other. That is the second reason for the line in front.
 - **Each time that a message is offered to a turn has a name of its own**, on the wire and in the log. The carrier gives on once what has one name, so the second offer under the old name would reach nobody.
 
+**10. An agent on another computer goes the same way.** `agenity speak-acp` stands in front of its program there too, behind what the container does first (its briefing, its repository). The run that is saved with the agent
+(`farRun.Talk`) names the conversation, so an Agenity that comes back goes on with it, and an agent that began in its terminal stays there. Four things are different from here:
+
+- **The line can be away for hours, and the program works on.** So its silence says something only when the carrier has answered since. While that does not answer, no clock runs and nothing is said twice into the line, which takes 1 MB. When
+  the line is back, each clock begins anew. Without that, somebody who pressed Esc while the line was away would have ended a healthy program 30 seconds later.
+- **The terminal there says all once more to an Agenity that comes back, from its beginning.** In that are old words of the carrier, about how much it had then. So a question of Agenity has a name, the answer repeats it, and only
+  that says how far the carrier is. Else the log would have everything of the running turn twice (seen in a test).
+- **Until the program begins, nobody asks it anything.** A computer can be waited for as long as it takes, and what is typed before would go to the script that fetches the repository.
+- **`opened` comes again when only Agenity was away,** with the sign `again`. Who reads the log from there on would not know else that the agent takes messages. It comes once the carrier has answered that the same program still runs. On
+  the computer of Agenity the programs end with it, and nobody says there that the agent has gone on.
+
+**11. Turns that nobody has asked for, and four numbers.**
+
+- **A program can begin a turn by itself,** when a helper of it comes back. ACP has no word for its end. OpenCode is asked, once nothing has come for 0.7 seconds, with a message that has an empty picture in it: whether a turn runs is
+  what it looks at first, and the picture is never taken. A program that cannot be asked has ended such a turn when it was still for 8 seconds.
+- **A message that ends the program is given 3 times.** Then the log says `not.taken`, the page says it, and the next message has its turn.
+- **A question waits 10 seconds for Agenity** (`Alone`). While Agenity is away nobody can answer, so the carrier then allows it, for that one time, and writes that down first. The answer is known: all agents may do all in their own box.
+- **When an agent goes back into its terminal,** what its program never got or read is told there again, each message once, with a knock.
+
 ## Going back, and what is older
 
 - An agent of an earlier version goes on: the way is chosen at a start, and a run in another cluster that began in a terminal stays there until it ends.
