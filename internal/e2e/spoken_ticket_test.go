@@ -144,16 +144,10 @@ func ticketToMerge(t *testing.T, h *house, looks func(what string)) {
 		}
 		h.token = string(token)
 	}
-	events := func() (all []persistence.ConversationEvent) {
-		t.Helper()
-		return conversationOf(t, h, func() (id string) {
-			var info struct {
-				AgentID string `json:"agent_id"`
-			}
-			s.does(http.MethodGet, "/sessions/bob", "", &info)
-			return info.AgentID
-		}())
+	var bob struct {
+		AgentID string `json:"agent_id"`
 	}
+	events := func() (all []persistence.ConversationEvent) { t.Helper(); return conversationOf(t, h, bob.AgentID) }
 	began := time.Now()
 	waits := func(what string, is func() bool) {
 		t.Helper()
@@ -181,6 +175,7 @@ func ticketToMerge(t *testing.T, h *house, looks func(what string)) {
 	s.does(http.MethodPut, "/setup", `{"finished":true}`, nil)
 	s.does(http.MethodPost, "/git-providers", fmt.Sprintf(`{"kind":"gitea","repo_url":%q,"token":%q}`, git.URL, git.Token), nil)
 	s.does(http.MethodPost, "/sessions", fmt.Sprintf(`{"name":"bob","agent":"opencode","team":"shop","role":"orchestrator","cwd":%q,"stat_sheet":{"model_tier":"glm-plan/glm-5.4"}}`, folder), nil)
+	s.does(http.MethodGet, "/sessions/bob", "", &bob) // once: after a new start he is on his way for a moment, and is not there
 	waits("OpenCode takes messages", func() bool { return count(drive.Opened, "") == 1 })
 	s.does(http.MethodPost, "/chats/bob/messages", `{"body":"Guests ask me on the phone when we are open. Please put the hours on our page."}`, nil)
 	waits("it builds", func() bool { _, err := os.Stat(filepath.Join(h.home, "work", "begun")); return err == nil })
