@@ -49,7 +49,9 @@ func (s *Scribe) Known(ctx context.Context, repo string, tickets bool, now time.
 		return Known{}, err
 	}
 	k.book.Lock()
-	waits := answers != nil && k.asOf.IsZero() && (tickets || len(events) == 0)
+	// The list of the tickets comes first, and what happened to them can take its time: until that has been read once,
+	// an empty log says nothing about the project.
+	waits := answers != nil && (tickets && k.asOf.IsZero() || !tickets && len(events) == 0 && !k.logged)
 	k.book.Unlock()
 	if waits {
 		select {

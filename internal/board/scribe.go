@@ -48,6 +48,7 @@ type kept struct {
 	newest  time.Time                   // learned
 	tickets map[int]Issue               // as the server showed them last, without their text
 	asOf    time.Time                   // when that was
+	logged  bool                        // all that had happened was read once, and is in the log
 	said    string                      // what went wrong the last time
 	counted map[string]*ledger.Counting // by where a day ends; see Known
 	stood   *standing                   // see Table
@@ -445,6 +446,9 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	if whole {
 		k.whole = now
 	}
+	k.book.Lock()
+	k.logged = true
+	k.book.Unlock()
 	for _, i := range issues {
 		if delete(k.told, i.Number); now.Sub(i.Updated) >= settles {
 			k.told[i.Number] = i.mark()
