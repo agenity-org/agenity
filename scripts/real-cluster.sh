@@ -26,7 +26,7 @@ read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11}"
 
 work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig
-door=$work/door                              # where the page is that api asks
+page=$work/door                              # where the page is that api asks
 token='' point='' about='' since=0
 touch "$work/rows"
 
@@ -179,17 +179,17 @@ open() {
   k port-forward "service/$agenity" :80 > "$work/says" 2>&1 &
   echo $! > "$work/way"
   within 60 "a way to Agenity" grep -q '^Forwarding from 127' "$work/says"
-  sed -n 's/^Forwarding from \(127[^ ]*\) .*/http:\/\/\1/p' "$work/says" > "$door"
+  sed -n 's/^Forwarding from \(127[^ ]*\) .*/http:\/\/\1/p' "$work/says" > "$page"
   within 60 "an answer of Agenity" answers_us
 }
-answers_us() { curl -fsS --max-time 5 "$(cat "$door")/healthz"; }
+answers_us() { curl -fsS --max-time 5 "$(cat "$page")/healthz"; }
 
 # api <method> <path> [JSON] asks Agenity as the page does. What is secret stands on no command line.
 api() {
   local body=()
   [ $# -lt 3 ] || body=(--data-binary "@$work/body")
   [ $# -lt 3 ] || printf '%s' "$3" > "$work/body"
-  curl -sS --fail-with-body --max-time 120 -X "$1" "${body[@]}" "$(cat "$door")/api/v1/$2" \
+  curl -sS --fail-with-body --max-time 120 -X "$1" "${body[@]}" "$(cat "$page")/api/v1/$2" \
     -K <(printf 'header = "Authorization: Bearer %s"\n' "$token")
 }
 # does <method> <path> [JSON]: the same, and it has to be taken.
@@ -1120,8 +1120,8 @@ END
 chosen() { api GET rounds | jq -e --arg w "$1" '.where.words == $w'; }
 # outside_door makes api ask that Agenity. Only in this point, and in what is said of it when it is not right.
 outside_door() {
-  door=$work/door-outside
-  echo "http://$(port_of agenity 8080)" > "$door"
+  page=$work/door-outside
+  echo "http://$(port_of agenity 8080)" > "$page"
   token=$("$engine" exec "$outside-agenity" cat /home/chepherd/.local/state/chepherd/auth.printed 2> /dev/null || true)
 }
 

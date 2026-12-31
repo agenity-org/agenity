@@ -55,7 +55,7 @@ func TestTheChosenClusterOrNowhere(t *testing.T) {
 		"it was taken out": {func(at *building) { at.is(func() { at.gone = true }) }, func(at *building) { at.is(func() { at.gone = false }) },
 			"The cluster cellar, which you chose for the checks, is not connected any more.", helpChoose},
 		"it waits for a new command": {func(at *building) { at.is(func() { at.new = true }) }, func(at *building) { at.is(func() { at.new = false }) }, "The cluster cellar has not called yet.", helpNotCalled},
-		"its network keeps no rule": {func(at *building) { at.orders.Wall = strings.TrimPrefix(open.URL, "http://") }, func(at *building) { at.orders.Wall = "127.0.0.1:1" },
+		"its network keeps no rule": {func(at *building) { at.is(func() { at.wall = strings.TrimPrefix(open.URL, "http://") }) }, func(at *building) { at.is(func() { at.wall = "127.0.0.1:1" }) },
 			"The cluster cellar does not keep a box from its network, so no check runs there.", helpWall},
 		"nobody there has room": {func(at *building) { at.Hold(podstest.NoRoom) }, func(at *building) { at.Hold(nil) }, "No computer of the cluster has", helpGoesOn},
 		"it may have no more": {func(at *building) {

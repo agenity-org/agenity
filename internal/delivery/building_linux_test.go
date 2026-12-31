@@ -35,6 +35,7 @@ type building struct {
 	gone   bool        // a person has taken it out
 	new    bool        // it has not called since its last command was made
 	old    bool        // its program knows nothing of boxes
+	wall   string      // what a box there must not reach
 }
 
 // is changes one of these.
@@ -93,20 +94,21 @@ func (b *bench) inBuilding(env ...string) *building {
 		}
 		return func(c net.Conn) { b.rounds.Serve(c) }
 	}
-	at.orders = &pods.Handler{Pods: p, Wall: "127.0.0.1:1"} // Agenity knows neither address, only the program there does
+	at.orders, at.wall = &pods.Handler{Pods: p}, "127.0.0.1:1" // Agenity knows neither address, only the program there does
 	at.post = &line.Post{
 		Door: line.Door{To: "agenity", As: "cellar", Token: host.Invite("cellar", time.Hour), Key: host.Fingerprint()},
 		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Say: b.t.Logf,
 		Orders: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			at.mu.Lock()
-			old := at.old
+			old, orders := at.old, *at.orders
+			orders.Wall = at.wall
 			at.mu.Unlock()
 			if old && r.URL.Path == "/v1/most" {
 				w.WriteHeader(http.StatusNotFound)
 				_ = json.NewEncoder(w).Encode(places.ErrNotThere)
 				return
 			}
-			at.orders.OverLine().ServeHTTP(w, r)
+			orders.OverLine().ServeHTTP(w, r)
 		}),
 		Dial: func(context.Context) (net.Conn, error) {
 			at.mu.Lock()

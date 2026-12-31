@@ -20,7 +20,7 @@ async function opened(page: Page, theme = 'light') {
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 for (const theme of ['light', 'dark']) {
-  for (const [name, width] of Object.entries({ phone: 390, tablet: 720, desk: 1360 })) {
+  for (const [name, width] of Object.entries({ narrow: 360, phone: 390, tablet: 720, desk: 1360 })) {
     test(`the clusters, and the command for a new one (${name}, ${theme})`, async ({ page }, info) => {
       api.clusters.clusters = [
         { id: 'c-1', name: 'Our building', state: 'here', since: ago(3) },
