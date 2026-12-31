@@ -376,7 +376,7 @@ func TestARefusalLeavesTheIssueWhereItWas(t *testing.T) {
 			t.Fatalf("%+v %v", list, err)
 		}
 		words := map[string]string{"github": "“repo”, or “Issues: read and write”", "gitlab": "“api”", "gitea": "“issue: read and write”"}[h.Kind]
-		words = fmt.Sprintf("The connected account at %s (Ada) may not change the issues of this repository. Connect one that may, with a token for %s, in the settings", b.Server, words)
+		words = fmt.Sprintf("The connected account at %s (Ada) may not change the issues of this repository. Connect one that may, with a token for %s, under More, Accounts.", b.Server, words)
 		h.Changes()
 		refused(t, b.Move(context.Background(), 1, "status/uat"), http.StatusUnprocessableEntity, words)
 		if asked := h.Changes(); len(asked) != 1 || strings.HasPrefix(asked[0], "DELETE") {

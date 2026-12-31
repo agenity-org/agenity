@@ -29,8 +29,8 @@ const phonePage = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect this phone with Agenity</title>
-<style>` + look + `</style>
-<header>` + sign + `<h1>Connect this phone with your Agenity</h1></header>
+<style>` + pageLook + `</style>
+<header>` + theWave + `<h1>Connect this phone with your Agenity</h1></header>
 <main>
 <p>You have scanned the code that your Agenity shows. Open it in the app, and the phone is connected.</p>
 <a class="do" id="open" href="agenity://phone">Open in the app</a>
@@ -41,9 +41,9 @@ const phonePage = `<!doctype html>
 </html>
 `
 
-// look is that of the app, in the colours of web/src/lib/look.js (web/tests/look.spec.ts compares them). These pages may load nothing, so the
+// pageLook is that of the app, in the colours of web/src/lib/look.js (web/tests/look.spec.ts compares them). These pages may load nothing, so the
 // letters are those of the device.
-const look = `
+const pageLook = `
 :root { color-scheme: light dark; --ground: #ffffff; --ink: #111111; --soft: #575757; --sun: #ffd500 }
 @media (prefers-color-scheme: dark) { :root { --ground: #131313; --ink: #f3f3f3; --soft: #b5b5b5; --sun: #f2c800 } }
 * { box-sizing: border-box; margin: 0 }
@@ -61,7 +61,7 @@ a.get { margin-top: 12px }
 .small { color: var(--soft); font-size: 15px }
 `
 
-const sign = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg>`
+const theWave = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg>`
 
 // JoinPage is what somebody sees who opens an invitation to a project in a browser (docs/adr/0009).
 // What stands behind the # opens the project, and no browser sends that to who shows this page.
@@ -78,8 +78,8 @@ const joinPage = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>An invitation to a project</title>
-<style>` + look + `</style>
-<header>` + sign + `<h1>You are invited to a project</h1></header>
+<style>` + pageLook + `</style>
+<header>` + theWave + `<h1>You are invited to a project</h1></header>
 <main>
 <p>Somebody wants to work with you and your agents. The whole address of this page is the invitation.</p>
 <ol>
