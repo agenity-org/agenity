@@ -3,6 +3,7 @@
 // sign-in of a "company". The daemon says all of it; nothing of it is kept in this browser.
 import { LINK, linkIn } from './address.js';
 import { ask } from './setup.js';
+import { asksWhoBy, forgetWritten, writesHere } from './written.svelte.js';
 
 const NOBODY = { how: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false };
 let all = $state.raw(NOBODY);
@@ -20,9 +21,11 @@ export const calledBy = (id) => {
 
 export async function loadPeople() {
   all = { ...NOBODY, ...(await ask('/people')) };
+  if (all.how) writesHere(all.me);
   return all;
 }
-export const forgetPeople = () => { all = NOBODY; };
+asksWhoBy(() => loadPeople().catch(() => {}));
+export const forgetPeople = () => { all = NOBODY; forgetWritten(); };
 
 export const linkFor = (code, isNew) => {
   const host = location.hostname, alone = host === 'localhost' || host === '[::1]' || host.startsWith('127.');

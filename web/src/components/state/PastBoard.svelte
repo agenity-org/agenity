@@ -7,6 +7,7 @@
 <script>
   import { calledOf } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
+  import { line } from '../../lib/line.svelte.js';
   import { momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { seen } from '../../lib/moment.svelte.js';
   import { want, wanted } from '../../lib/work.svelte.js';
@@ -33,7 +34,7 @@
 </script>
 
 <section class="then" aria-label={w.boardThen(seen())} data-testid="past-board">
-  {#if !team}<p class="alone">{w.noPast}</p>{:else if !course}<p class="alone" role="status">{courseOf(team)?.failed || words.parts.loading(w.what)}</p>{/if}
+  {#if !team}<p class="alone">{w.noPast}</p>{:else if !course}<p class="alone" role="status">{courseOf(team)?.failed || (line.cut ? words.parts.comes : words.parts.loading(w.what))}</p>{/if}
   <div class="board" class:hides={!course} bind:this={board}>
     {#each columns as c (c.name)}
       <section class="col" aria-label={c.name}>

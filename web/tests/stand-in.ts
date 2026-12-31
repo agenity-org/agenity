@@ -184,10 +184,10 @@ export async function standIn() {
     },
     openOnes: (kind: string, team?: string) => s.items.filter((i) => i.kind === kind && !i.ended && (team === undefined || i.team === team)),
     /** The person has answered it, on whatever way. */
-    answered(id: string, words: string, how = 'answered') {
+    answered(id: string, words: string, how = 'answered', as?: string) {
       const item = s.items.find((i) => i.id === id);
       Object.assign(item, { ended: new Date().toISOString(), how, said: words });
-      s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: words, created_at: new Date().toISOString(), delivered: [item.from], answers: id });
+      s.messages.push({ id: as || `sent-${s.messages.length}`, author: 'operator', body: words, created_at: new Date().toISOString(), delivered: [item.from], answers: id });
       s.news();
     },
     /** Says to every open page that there is something new. */
@@ -284,15 +284,20 @@ export async function standIn() {
       return json({ delivered: true });
     }
     if (path === '/api/v1/sessions' && method === 'POST') {
+      const has = body.said && s.messages.find((m) => m.id === body.said); // the same wish a second time, as once.go
+      if (has) return json(s.sessions.find((x) => x.name === has.delivered[0]), 200);
       s.launched.push(body);
       await later(s.launchTakes);
       if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
       if (s.noMemory && !(body.anyway && s.noMemory.anyway)) return json(s.noMemory, 409);
-      if (body.goal) s.earlier.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
+      if (body.goal) {
+        const address = body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`;
+        s.earlier = [{ account: body.provider_id, address, folder: body.name, used: new Date().toISOString() }, ...s.earlier.filter((p) => p.address !== address || p.account !== body.provider_id)];
+      }
       s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : { team: body.team || 'default', roles: body.roles }));
-      if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
+      if (body.goal) s.messages.push({ id: body.said || 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
     if (path === '/api/v1/speech/say' && s.says) return s.says(body.text, res);
@@ -547,10 +552,13 @@ export async function standIn() {
       if (!s.sessions.some((x) => x.name === name) && !(s.itself && name === 'Agenity')) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
       if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
       if (method === 'GET') return json({ messages: s.chat(name), off: s.mineOff });
+      if (body.by && body.by !== s.people?.me?.id) return json({ error: 'Somebody else is signed in here now.', other: true }, 409); // as fromPage
+      const has = body.id && s.messages.find((m) => m.id === body.id);
+      if (has) return json({ id: has.id, at: has.created_at }); // it came already, and only the answer was lost
       s.sent.push(body);
       const ended = s.openOnes('question').filter((q) => body.answers?.includes(q.id));
-      if (ended.length) for (const q of ended) s.answered(q.id, body.body);
-      else s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [name] });
+      if (ended.length) for (const q of ended) s.answered(q.id, body.body, 'answered', body.id);
+      else s.messages.push({ id: body.id || `sent-${s.messages.length}`, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [name] });
       return json({ id: s.messages.at(-1).id, at: s.messages.at(-1).created_at }, 201);
     }
     if (/^\/api\/v1\/teams\/[^/]+\/stream$/.test(path)) { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); ticks.push(res); return; }
@@ -604,6 +612,10 @@ export async function standIn() {
     const [, round] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/log$/) ?? [];
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
+    if (talk && method === 'POST') {
+      if (!s.messages.some((m) => m.id === body.id)) { s.sent.push(body); s.messages.push({ id: body.id, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [] }); }
+      return json(s.messages.find((m) => m.id === body.id), 201);
+    }
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },

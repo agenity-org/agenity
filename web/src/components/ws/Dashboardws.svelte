@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
+  import NotSent from './NotSent.svelte';
   import WsAloud from './WsAloud.svelte';
   import Door from '../../frame/Door.svelte';
   import Button from '../../parts/Button.svelte';
@@ -145,7 +146,8 @@
     {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
-      <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
+      <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
+      <NotSent />
       <WsPlan sessions={live.sessions} onchanged={refresh} />
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>

@@ -46,6 +46,7 @@ export default {
   // Subscriptions
   models: {
     list: 'Connected subscriptions',
+    waits: 'your subscriptions',
     ended: 'Sign-in ended',
     keyEnded: 'Its key is not accepted any more',
     barred: (ofHost) => `Claude does not let Agenity use it. Sign in to it again${ofHost ? '' : ', or take it out'}.`,
@@ -106,6 +107,7 @@ export default {
       bitbucket: ['Bitbucket', 'bitbucket.org'],
     },
     list: 'Connected Git accounts',
+    waits: 'your Git accounts',
     at: (kind, host) => (host ? `${kind} at ${host}` : kind),
     down: 'Does not run',
     ended: 'Sign-in ended',
@@ -148,6 +150,7 @@ export default {
   // Places for agents
   places: {
     list: 'Places for agents',
+    waits: 'the places',
     price: (usd) => `About $${usd} for each hour.`,
     free: 'It costs nothing more.',
     readers: { own: 'Nobody else can read what runs there.', checked: 'Somebody checked these computers.' },

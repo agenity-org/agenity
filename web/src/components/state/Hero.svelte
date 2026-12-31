@@ -8,6 +8,7 @@
 <script>
   import { onMount } from 'svelte';
   import Burn from './Burn.svelte';
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Trouble from '../../parts/Trouble.svelte';
@@ -61,6 +62,7 @@
 </script>
 
 <section class="hero" data-on="sun" data-testid="hero" aria-label={w.hero}>
+  {#if course && !at}<AsOf of={team} at={known.at} />{/if}
   {#if course?.many}
     <!-- What is said of now keeps its place while an earlier moment is shown, so that the picture stays where the hand is. -->
     <div class="both">

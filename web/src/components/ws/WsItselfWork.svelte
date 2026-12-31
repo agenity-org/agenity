@@ -11,6 +11,7 @@
   import AboveTerminal from './AboveTerminal.svelte';
   import { asMessage, chatAddress, onNews } from '../../lib/chats.svelte.js';
   import { ITSELF, askModel, nowOf, onWhat, readItself, seenItself } from '../../lib/itself.svelte.js';
+  import { answeredAt, draft, idAt, writer } from '../../lib/written.svelte.js';
 
   let { node, refused = '' } = $props();
   const is = $derived(seenItself()), a = w.agent;
@@ -33,20 +34,22 @@
   });
 
   // ---- what the person writes ----
-  let text = $state('');
+  const typed = draft(`to ${ITSELF}`); // the same words as in the conversation with it
   let line = $state(null);
   let trouble = $state('');
   let sends = $state(false);
   async function send(e) {
     e.preventDefault();
-    const words = text.trim();
+    const words = typed.value.trim();
     if (!words || sends) return;
     sends = true;
     trouble = '';
     try {
-      const r = await fetch(chatAddress(ITSELF, 'messages'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: asMessage(words) });
-      if (r.ok) text = '';
-      else trouble = (await r.json().catch(() => ({}))).error || a.didNot;
+      const r = await fetch(chatAddress(ITSELF, 'messages'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: asMessage(words, undefined, { id: idAt('its work', words), by: writer() }) });
+      const says = await r.json().catch(() => ({}));
+      if (says.id || says.error) answeredAt('its work');
+      if (r.ok && says.id) typed.value = '';
+      else trouble = says.error || a.didNot;
     } catch { trouble = a.noLine; }
     sends = false;
   }
@@ -80,8 +83,8 @@
   {/if}
   {#if is}
     <form onsubmit={send}>
-      <input bind:this={line} bind:value={text} type="text" autocomplete="off" aria-label={a.writeTo} placeholder={a.writeTo} />
-      <Button type="submit" disabled={!text.trim() || sends}>{a.send}</Button>
+      <input bind:this={line} bind:value={typed.value} type="text" autocomplete="off" aria-label={a.writeTo} placeholder={a.writeTo} />
+      <Button type="submit" disabled={!typed.value.trim() || sends}>{a.send}</Button>
     </form>
     {#if trouble}<p class="trouble" role="status">{trouble}</p>{/if}
   {/if}

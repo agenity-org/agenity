@@ -531,7 +531,7 @@ func (s *Server) fromPerson(ctx context.Context, person, to string, all []point)
 	if err != nil {
 		return nil, err
 	}
-	said, err := s.postTo(ctx, ch, is.Team, "operator", body, to)
+	said, err := s.postTo(ctx, "", ch, is.Team, "operator", body, to)
 	if err == nil {
 		s.rt.AnswersThroughItself(to, person)
 		if several {

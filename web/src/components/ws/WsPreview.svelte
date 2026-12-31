@@ -13,6 +13,7 @@
   import { untrack } from 'svelte';
   import Words from '../chat/Words.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { isCut, lineBack } from '../../lib/line.svelte.js';
   import { w } from '../../words/index.js';
   import { looksLike, pageInFrame, pictureInFrame } from '../../lib/preview.js';
 
@@ -54,6 +55,7 @@
       ready = true;
       trouble = '';
     } catch (e) {
+      if (e instanceof TypeError && await isCut()) { await lineBack(); if (!call.signal.aborted) load(call); return; }
       if (!call.signal.aborted) trouble = e instanceof TypeError ? t.noLine : e.message;
     }
   }

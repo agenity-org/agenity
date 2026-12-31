@@ -551,6 +551,18 @@ func answers(t *testing.T, r persistence.ChannelRepository) {
 	}
 	is("c1", "ann7 f;operatorp-1 e;bob8 d;operator a;")
 	is("c2", "ann7 c;")
+
+	// One by its ID: by that a message that comes a second time is known. The same ID is never there twice.
+	if m, err := r.Message(ctx, "m4"); err != nil || m == nil || m.Body != "e" || m.Person != "p-1" || m.ChannelID != "c1" || !m.CreatedAt.Equal(at.Add(4*time.Second)) {
+		t.Errorf("the message m4 is %+v, %v", m, err)
+	}
+	if m, err := r.Message(ctx, "none"); m != nil || err != nil {
+		t.Errorf("a message that nobody wrote is %+v, %v", m, err)
+	}
+	if r.SaveMessage(ctx, &persistence.ChannelMessage{ID: "m4", ChannelID: "c1", Author: "operator", Body: "again", CreatedAt: at}) == nil {
+		t.Error("two messages have the same ID")
+	}
+	is("c1", "ann7 f;operatorp-1 e;bob8 d;operator a;")
 }
 
 func ledger(t *testing.T, r persistence.LedgerRepository) {

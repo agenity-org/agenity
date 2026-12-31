@@ -35,7 +35,6 @@
   let { section: asked = '' } = $props();
   const f = w.frame, more = w.more, all = more.runtime, theme = $derived(appearance.theme), team = $derived(live.sessions.find((s) => s.name === lastAgent())?.team ?? '');
 
-  const API = '/api/v1';
   const GROUPS = [
     { title: more.groups.browser, items: [
       { id: 'appearance', label: more.places.appearance, icon: 'sun' },
@@ -99,13 +98,12 @@
   async function loadRuntime() {
     runtimeErr = '';
     try {
-      const r = await fetch(`${API}/runtime/global-md`);
-      globalMd = (r.ok && (await r.json()).body) || '';
+      globalMd = (await ask('/runtime/global-md').catch(() => null))?.body || '';
       house = await ask('/setup');
       together = house.together;
       asks = !!house.ask_first;
       runtimeLoaded = true;
-    } catch (e) { runtimeErr = String(e); }
+    } catch (e) { runtimeErr = e?.message || String(e); }
   }
 
   $effect(() => { if (section === 'runtime' && !runtimeLoaded) loadRuntime(); });

@@ -13,6 +13,7 @@
   import { untrack } from 'svelte';
   import Belongs from './Belongs.svelte';
   import Source from './Source.svelte';
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Row from '../../parts/Row.svelte';
@@ -22,6 +23,8 @@
   import Waiting from '../../parts/Waiting.svelte';
   import { about, bySource, called, pieces, thing, when } from '../../lib/library.js';
   import { goToMessage } from '../../lib/chats.svelte.js';
+  import { cameAt, known } from '../../lib/kept.svelte.js';
+  import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { still } from '../../lib/still.js';
   import { lang, say, w } from '../../words/index.js';
@@ -42,9 +45,10 @@
   const fails = $derived(!!has && !early && has.sources.some((s) => s.said));
   $effect(() => {
     team;
-    has = null; trouble = '';
+    has = known(about(team))?.value ?? null; trouble = '';
     read();
   });
+  $effect(() => onBack(read));
   $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early ? 2000 : fails ? 10_000 : 60_000); return () => clearInterval(again); });
   $effect(() => { const back = () => { if (!document.hidden) read(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); });
   async function tries() {
@@ -135,6 +139,7 @@
   {:else if !has && trouble}
     <Trouble title={t.failedAll} why={trouble} onagain={read} />
   {:else}
+    {#if has}<AsOf of={about(team)} at={cameAt(about(team))} />{/if}
     <SayBox bind:value={text} label={t.ask} placeholder={t.placeholder} onsend={asks} testid="library" />
 
     {#if question.trim()}

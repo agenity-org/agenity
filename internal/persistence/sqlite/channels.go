@@ -171,6 +171,25 @@ func (r *ChannelRepository) Messages(ctx context.Context, channelID string, limi
 	return out, rows.Err()
 }
 
+func (r *ChannelRepository) Message(ctx context.Context, id string) (*persistence.ChannelMessage, error) {
+	var m persistence.ChannelMessage
+	var mentions string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT id, channel_id, author, body, mentions, task_id, created_at, author_id, person
+		 FROM channel_messages WHERE id = $1`, id,
+	).Scan(&m.ID, &m.ChannelID, &m.Author, &m.Body, &mentions, &m.TaskID, &m.CreatedAt, &m.AuthorID, &m.Person)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(mentions), &m.Mentions)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("sqlite channel_messages Message %s: %w", id, err)
+	}
+	return &m, nil
+}
+
 func (r *ChannelRepository) SaveMessage(ctx context.Context, msg *persistence.ChannelMessage) error {
 	if msg == nil || msg.ID == "" || msg.ChannelID == "" || msg.Author == "" {
 		return errors.New("sqlite ChannelRepository.SaveMessage: id, channel_id, author required")

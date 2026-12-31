@@ -15,8 +15,12 @@
   import Hero from '../state/Hero.svelte';
   import Questions from '../state/Questions.svelte';
   import Button from '../../parts/Button.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { known } from '../../lib/kept.svelte.js';
+  import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { atWork } from '../../lib/lifecycle.js';
   import { calledBy, several } from '../../lib/people.svelte.js';
@@ -28,8 +32,9 @@
   // What an agent left undone after Agenity told it so.
   const p = words.more.project;
   let who = $state(null), data = $state(null), error = $state('');
+  const at = (of, what) => `/teams/${encodeURIComponent(of)}/${what}`;
   async function read(of) {
-    const [a, b] = await Promise.allSettled([ask(`/teams/${encodeURIComponent(of)}/raci`), ask(`/teams/${encodeURIComponent(of)}/progress`)]);
+    const [a, b] = await Promise.allSettled([ask(at(of, 'raci')), ask(at(of, 'progress'))]);
     if (of !== team) return; // another one is shown by now
     if (a.status === 'fulfilled') who = a.value;
     if (b.status === 'fulfilled') data = b.value;
@@ -41,11 +46,12 @@
   $effect(() => {
     signs;
     if (!team) return;
-    if (team !== shown) { who = null; data = null; shown = team; }
+    if (team !== shown) { who = known(at(team, 'raci'))?.value ?? null; data = known(at(team, 'progress'))?.value ?? null; error = ''; shown = team; }
     read(team);
     const again = setInterval(() => read(team), 60_000);
     return () => clearInterval(again);
   });
+  $effect(() => onBack(() => read(team)));
 
   const plan = $derived(sessions.find((s) => s.name === who?.lead)?.plan);
   const undone = $derived((data?.undone || []).map((u) => p.undone[u]).filter(Boolean).join(' · '));
@@ -55,7 +61,7 @@
 <div class="project" data-testid="project-page">
   <Hero {team} {onticket} />
   <div class="body">
-    {#if error && !isPast()}<p class="bad" role="alert">{error}</p>{/if}
+    {#if error && !isPast()}<Trouble title={words.state.whoFailed} why={error} onagain={() => read(team)} />{/if}
     {#if undone && !isPast()}<p class="undone">{undone}</p>{/if}
     <Questions {team} {onticket} onagent={onpickagent} agents={data?.agents}>{#snippet checks()}<Checks checks={data?.checks} onchange={() => read(team)} />{/snippet}</Questions>
     {#if isPast()}<!-- what the agents do has no past -->
@@ -68,7 +74,7 @@
         <p>{words.state.atWork(busy, who.who.length - 1)}</p>
         {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">{p.noRoles}</p>{/if}
       </section>
-    {:else if !error}<p role="status">{words.more.loading}</p>{/if}
+    {:else if !error}<section><Waiting what={words.state.whoWhat} /></section>{/if}
     {#if !isPast()}<section aria-label={p.costs}><WsCosts only={who ? who.who.map((w) => w.name) : []} /></section>{/if}
   </div>
 </div>
@@ -83,5 +89,4 @@
   h3 span { font-weight: var(--w-text); font-size: var(--small); color: var(--soft); }
   .undone { font-weight: var(--w-strong); }
   .hint { color: var(--soft); }
-  .bad { color: var(--red); }
 </style>

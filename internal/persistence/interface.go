@@ -464,6 +464,8 @@ type ChannelRepository interface {
 	RemoveMember(ctx context.Context, channelID, member string) error
 
 	Messages(ctx context.Context, channelID string, limit int) ([]*ChannelMessage, error)
+	// Message is the one with this ID, nil when there is none.
+	Message(ctx context.Context, id string) (*ChannelMessage, error)
 	SaveMessage(ctx context.Context, msg *ChannelMessage) error
 	// KeepNewestAnswers removes what agents wrote in a channel, but the newest n of it.
 	KeepNewestAnswers(ctx context.Context, channelID string, n int) error
