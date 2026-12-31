@@ -1,8 +1,10 @@
-"""A stand-in for the servers of Claude: sign-in and model. It runs in the container of the workspace, on port 443.
-Only the code "good-code" is right. It writes down who asks for what, never a value but the end of a made-up token."""
-import http.server, json, re, ssl, sys, threading, time
+"""A stand-in for the servers of Claude: sign-in and model, for the walk through the new app (first_new.py). It runs in the container of the workspace, on
+port 443. Only the code "good-code" is right. It writes down who asks for what, never a value but the end of a made-up token.
+  first_new_server.py lead [<port> <folder with its certificate> <folder for what it writes down> <port of a way out that leads to it alone>]"""
+import http.server, json, re, select, socket, ssl, sys, threading, time
 
-LOG = '/tmp/asked.txt'
+PORT, CERT, NOTES, DOOR = (sys.argv[2:] + [None] * 4)[:4]; PORT, CERT, NOTES = int(PORT or 443), CERT or '/tmp/ca', NOTES or '/tmp'
+LOG = NOTES + '/asked.txt'
 WHO = {'uuid': '00000000-0000-4000-8000-000000000001', 'email': 'person@example.com', 'email_address': 'person@example.com', 'full_name': 'A Person', 'display_name': 'Person', 'has_claude_max': True, 'has_claude_pro': False}
 ORG = {'uuid': '00000000-0000-4000-8000-000000000002', 'name': 'Example', 'organization_type': 'claude_max', 'rate_limit_tier': 'default_claude_max_20x', 'billing_type': 'stripe_subscription', 'has_extra_usage_enabled': False}
 lock, given = threading.Lock(), [0]
@@ -25,21 +27,24 @@ def calls(name, given_, model):
 
 # With the word lead behind it the stand-in plays an agent that leads a helper: what the last message asks, one tool after another.
 MODEL = 'claude-sonnet-5-6'
-FILE = "echo done > made.txt && git add made.txt && git commit -qm \"The word done, #1\" && git push -q origin HEAD && git log -1 --format=%h:%s"
+FILE = "echo done > made.txt && git add made.txt && git commit -qm \"The word done, #%d\" && git push -q origin HEAD:refs/heads/main && git log -1 --format=%%h:%%s"
 PLAN = dict(how="One helper writes the file. I look at it.", agents=[dict(program="claude-code", model=MODEL, does="writes the file")], together=1, usd=1.5)
+TICKET = dict(title="Write the word done", text="It has to stand in made.txt.", type="story", points=2, proven_when="made.txt is in the project and holds the word done.")
+ASKS = lambda n: dict(number=n, by="operator", why="Whether the word is spelled as you like it: it says done, in small letters.")
+HELP = lambda n: [("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=n, agent="helper-1", column="in-progress")),
+        ("send_to_session", dict(name="helper-1", body=f"Write the word done into made.txt. It is ticket #{n}."))]
+# n is the number of the ticket that was written last: a new project has one of its own already. w is what the last message says, who is who wrote it.
 WAYS = [
-    (r"Once more: ", lambda _: [("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")), ("propose_plan", PLAN),
+    (r"Answers your question .*[Dd]oes it work", lambda w, who, n: [("send_to_session", dict(name="operator", kind="finished", body="Finished. The word done stands in made.txt."))] if re.search(r"\)\W+(?:n\\?n?)?It works", w) else []),
+    (r"Once more: ", lambda w, who, n: [("write_ticket", TICKET), ("propose_plan", PLAN),
         ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it. Do you agree?"))]),
-    (r"(?i)word done into a new file", lambda _: [("choices", {}), ("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")),
-        ("propose_plan", PLAN), ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it.")),
-        ("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
-        ("send_to_session", dict(name="helper-1", body="Write the word done into made.txt. It is ticket #1."))]),
-    (r"I agree to the plan", lambda _: [("plan_answered", dict(yes=True, said="Yes, go. I agree to the plan.")), ("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
-        ("send_to_session", dict(name="helper-1", body="Write the word done into made.txt. It is ticket #1."))]),
-    (r"It is ticket #1", lambda who: [("ticket", dict(number=1)), ("Bash", dict(command="sleep 10; " + FILE, description="writes the file")), ("write_ticket", dict(number=1, comment="made.txt is written.", column="uat")),
-        ("send_to_session", dict(name=who, body="made.txt is written, look at ticket #1"))]),
-    (r"is written, look at", lambda _: [("Bash", dict(command="cat made.txt", description="looks at it")), ("write_ticket", dict(number=1, closed=True)), ("stop_session", dict(name="helper-1")),
-        ("send_to_session", dict(name="operator", body="Finished. The word done stands in made.txt."))]),
+    (r"(?i)word done into a new file", lambda w, who, n: [("choices", {}), ("write_ticket", TICKET),
+        ("propose_plan", PLAN), ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it."))] + HELP(n)),
+    (r"I agree to the plan", lambda w, who, n: [("plan_answered", dict(yes=True, said="Yes, go. I agree to the plan."))] + HELP(n)),
+    (r"It is ticket #\d+", lambda w, who, n: (lambda k: [("ticket", dict(number=k)), ("Bash", dict(command="sleep 10; " + FILE % k, description="writes the file")), ("write_ticket", dict(number=k, comment="made.txt is written.", column="uat")),
+        ("send_to_session", dict(name=who, body=f"made.txt is written, look at ticket #{k}"))])(int(re.search(r"It is ticket #(\d+)", w)[1]))),
+    (r"is written, look at", lambda w, who, n: [("Bash", dict(command="git pull -q; cat made.txt", description="looks at it")), ("stop_session", dict(name="helper-1")),
+        ("prove", ASKS(int(re.search(r"look at ticket #(\d+)", w)[1])))]),
 ]
 PLAIN = 'The stand-in answers.'
 
@@ -57,7 +62,10 @@ def itself(told, tools):
     asked = '\n'.join(texts(told[at]['content'])).rsplit('] ', 1)[-1]
     got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
     name = lambda n: next(t for t in tools if t.endswith(n))
-    if 'How far' in asked: return (name('projects'), {}) if not got else 'I looked: there is no project.' if '"lead"' not in got[0] else 'I looked: there is a project.'
+    if 'How far' in asked:
+        if not got: return name('projects'), {}
+        p = re.search(r'"Points": ?(\d+), ?"PointsOfDone": ?(\d+)', got[0])
+        return 'I looked: there is no project.' if '"lead"' not in got[0] else f'I looked: {p[2]} of {p[1]} points are proven.' if p else 'I looked: there is a project.'
     if 'thank the lead' in asked: return (name('pass_on'), {'to': 'lead', 'text': 'The person says thank you.'}) if not got else 'I have told the lead. ' + got[0][:200]
     return 'I pass it on, and I look at your projects.'
 
@@ -72,7 +80,8 @@ def leads(b):
     if not knock: return PLAIN
     name = lambda n: min((t for t in tools if t == n or t.endswith('_' + n)), key=len, default=n)
     if len(got) < len(knock): return name('get_task'), {'taskID': knock[len(got)][0]}
-    way = next((w(knock[-1][1]) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
+    mine = re.findall(r'"did": ?\["made"[^\]]*\], ?"number": ?(\d+)', '\n'.join('\n'.join(texts(p.get('content'))) for m in told if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result'))
+    way = next((w(got[len(knock) - 1], knock[-1][1], int(mine[-1]) if mine else 0) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
     return (name(way[n][0]), way[n][1]) if n < len(way) else PLAIN
 
 
@@ -103,7 +112,7 @@ class H(http.server.BaseHTTPRequestHandler):
             t = leads(b) if 'lead' in sys.argv else PLAIN; m = b.get('model', 'claude')
             if 'lead' in sys.argv:
                 last = (b.get('messages') or [{}])[-1]; c = last.get('content')
-                with lock: open('/tmp/said.txt', 'a').write(json.dumps({'at': time.strftime('%H:%M:%S'), 'n': len(b.get('messages') or []), 'last': [last.get('role'), [c[:400]] if isinstance(c, str) else [(x.get('type'), str(x.get('text') or x.get('content') or x.get('input') or '')[:400]) for x in c or []]], 'says': t}) + '\n')
+                with lock: open(NOTES + '/said.txt', 'a').write(json.dumps({'at': time.strftime('%H:%M:%S'), 'n': len(b.get('messages') or []), 'last': [last.get('role'), [c[:400]] if isinstance(c, str) else [(x.get('type'), str(x.get('text') or x.get('content') or x.get('input') or '')[:400]) for x in c or []]], 'says': t}) + '\n')
             if isinstance(t, tuple) and b.get('stream'): return self.give(200, calls(*t, m), 'text/event-stream')
             if isinstance(t, tuple): t = PLAIN
             if b.get('stream'): return self.give(200, stream(t, m), 'text/event-stream')
@@ -115,6 +124,28 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
 
-s = http.server.ThreadingHTTPServer(('127.0.0.1', 443), H)
-c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain('/tmp/ca/server.pem', '/tmp/ca/server.key'); s.socket = c.wrap_socket(s.socket, server_side=True)
+def door(port):
+    """the only way out where the walk runs without a container: whatever is asked for there ends at the stand-in, and nothing else is reached"""
+    def leads_on(c):
+        try:
+            head = b''
+            while b'\r\n\r\n' not in head: head += c.recv(4096) or exit()
+            to = head.split()[1].decode()
+            with lock: open(LOG, 'a').write(f'{time.strftime("%H:%M:%S")} way out to {to}\n')
+            if not re.search(r'(^|\.)(claude\.com|claude\.ai|anthropic\.com):443$', to): c.sendall(b'HTTP/1.1 403 No\r\n\r\n'); return
+            s = socket.create_connection(('127.0.0.1', PORT)); c.sendall(b'HTTP/1.1 200 OK\r\n\r\n')
+            while True:
+                for r in select.select([c, s], [], [])[0]:
+                    got = r.recv(65536)
+                    if not got: return
+                    (s if r is c else c).sendall(got)
+        except (OSError, SystemExit, IndexError): pass
+        finally: c.close()
+    l = socket.create_server(('127.0.0.1', port))
+    while True: threading.Thread(target=leads_on, args=(l.accept()[0],), daemon=True).start()
+
+
+if DOOR: threading.Thread(target=door, args=(int(DOOR),), daemon=True).start()
+s = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H)
+c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(CERT + '/server.pem', CERT + '/server.key'); s.socket = c.wrap_socket(s.socket, server_side=True)
 s.serve_forever()
