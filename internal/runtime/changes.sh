@@ -24,7 +24,8 @@
 # files are in no commit, "alone" when nobody else
 # works in this folder, how many KB may go, and the folder of the notes of Claude Code. $3 is the home
 # when it is the agent's alone. "folder" is the same for an agent of a container that works in no repository
-# which Agenity knows: all that lies there goes along. "save" sends the last commit of the agent, and nothing else, to a branch
+# which Agenity knows: all that lies there goes along. "try" gives out what lies here now, for a box that runs a
+# command on it (try.go): how many KB may go comes in, and then the commits that Agenity has. "save" sends the last commit of the agent, and nothing else, to a branch
 # at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
 # the branches that others have, and then the names of the branches to try.
 
@@ -221,6 +222,95 @@ done
 hides=$([ -z "$plain" ] && theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
 
+# A folder that stays keeps what looks like a key, and what is large. Of one that goes away all goes along.
+sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
+	for f do
+		into=$to
+		case $f in
+		*/) into=extra; [ "$ends" = ends ] || into=left ;;
+		*)
+			if [ -f "$f" ] && [ ! -L "$f" ]; then
+				if [ ! -r "$f" ]; then
+					into=closed
+					[ "$ends" = ends ] || into=left
+				elif [ "$ends" = ends ]; then
+					:
+				elif [ "$(($(wc -c <"$f")))" -gt 50000000 ]; then
+					into=left
+				elif [ "$of" != changed ]; then
+					case ${f##*/} in
+					.env.example | .env.sample | .env.template | .env.dist) ;;
+					.env | .env.* | *.env | .envrc | .netrc | .npmrc | .pypirc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
+						*.pem | *.key | *.p8 | *.p12 | *.pfx | *.ppk | *.jks | *.keystore | *.kdbx | *.ovpn | *.tfstate | *.tfstate.* | *.tfvars | *.kubeconfig | kubeconfig | \
+						credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) into=left ;;
+					esac
+					! head -c 200 "$f" | grep -q "PRIVATE KEY-----" || into=left
+				fi
+			fi ;;
+		esac
+		printf "%s\0" "$f" >>"$own/$into"
+		[ "$of $into" != "staged left" ] || printf "%s\0" "$f" >>"$own/unstage"
+	done'
+
+# What lies here now goes out as one commit, for a box that runs a command on it.
+if [ "$1" = try ]; then
+	[ -z "$plain" ] || { say none && give facts 9 && exit 0; }
+	IFS= read -r most || exit 1
+	cat >"$own/known"
+	: >"$own/left"
+	: >"$own/loose"
+	: >"$own/tracked"
+	: >"$own/unstage"
+	# What programs make again is made in the box, also where nobody has told git to leave it out.
+	printf '%s\n' node_modules/ bower_components/ .venv/ venv/ __pycache__/ .tox/ .gradle/ .terraform/ >>"$own/git/info/exclude"
+	differs --name-only -z >"$own/changed" 2>"$own/error" || fail
+	differs --name-only -z --diff-filter=A "$base" -- >"$own/staged" 2>"$own/error" || fail
+	ours ls-files --others --exclude-standard -z >"$own/others" 2>"$own/error" || fail
+	xargs -0 sh -c "$sort_out" sh "$own" stays staged tracked <"$own/staged" 2>"$own/error" || fail
+	xargs -0 sh -c "$sort_out" sh "$own" stays others loose <"$own/others" 2>"$own/error" || fail
+	# The copy of the index becomes what lies in the folder. A conflict that nobody has solved goes as it lies there.
+	ours update-index --add --remove --replace -z --stdin <"$own/changed" 2>"$own/error" || fail
+	ours update-index --add --replace -z --stdin <"$own/loose" 2>"$own/error" || fail
+	ours update-index --force-remove -z --stdin <"$own/unstage" 2>"$own/error" || fail
+	tree=$(ours write-tree 2>"$own/error") || fail
+	id=$head
+	if [ -z "$head" ] || [ "$tree" != "$(ours rev-parse "$head^{tree}" 2>/dev/null)" ]; then
+		# With the time of the last commit: the same files are the same commit, whenever somebody asks.
+		when=$([ -z "$head" ] || ours show -s --format=%ct "$head" 2>/dev/null)
+		GIT_AUTHOR_DATE="@${when:-0} +0000" GIT_COMMITTER_DATE="@${when:-0} +0000"
+		export GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+		id=$(ours -c user.name=Agenity -c user.email=agenity@localhost commit-tree "$tree" ${head:+-p "$head"} -m "What is in no commit yet" 2>"$own/error" </dev/null) || fail
+	fi
+	# Of the commits that Agenity has, those that are here too. What they have is not sent.
+	ours cat-file --batch-check='%(objectname) %(objecttype)' <"$own/known" 2>/dev/null | sed -n 's/ commit$//p' >"$own/there"
+	{
+		echo "$id"
+		sed 's/^/^/' "$own/there"
+	} >"$own/from"
+	ours rev-list --boundary --stdin <"$own/from" >"$own/commits" 2>"$own/error" || fail
+	say "try $id"
+	say "head $head"
+	if grep -q '^[^-]' "$own/commits"; then
+		sed -n 's/^-/onto /p' "$own/commits" >>"$own/facts"
+		# Here the history of this copy begins, and not where the project does.
+		[ ! -s "$own/git/shallow" ] || grep -Fx -f "$own/git/shallow" "$own/commits" | sed 's/^/root /' >>"$own/facts"
+		ours pack-objects --revs --thin --stdout -q --delta-base-offset <"$own/from" >"$own/objects" 2>"$own/error" || fail
+	else
+		say "onto $id"
+		: >"$own/objects"
+	fi
+	kb=$(($(wc -c <"$own/objects") / 1024))
+	say "kb $kb"
+	give facts 900000
+	give left 20000
+	printf '%s' "${place#"${top%/}"}" >"$own/at"
+	give at 4096
+	[ "$kb" -le "$most" ] || exit 0
+	echo "tar 0 0"
+	cat "$own/objects"
+	exit
+fi
+
 if [ "$1" = pack ]; then
 	[ -z "$plain" ] || { say none && give facts 9 && exit 0; }
 	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
@@ -247,40 +337,11 @@ if [ "$1" = pack ]; then
 	: >"$own/tracked"
 	: >"$own/loose"
 
-	# A folder that stays keeps what looks like a key, and what is large. Of one that goes away all goes along.
 	differs --name-only -z --diff-filter=a "$base" -- >"$own/changed" 2>"$own/error" || fail
 	differs --name-only -z --diff-filter=A "$base" -- >"$own/staged" 2>"$own/error" || fail
 	ours ls-files --others --exclude-standard -z >"$own/others" 2>"$own/error" || fail
 	home=
 	[ "$ends" != ends ] || home=${3:-}
-	sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
-		for f do
-			into=$to
-			case $f in
-			*/) into=extra; [ "$ends" = ends ] || into=left ;;
-			*)
-				if [ -f "$f" ] && [ ! -L "$f" ]; then
-					if [ ! -r "$f" ]; then
-						into=closed
-						[ "$ends" = ends ] || into=left
-					elif [ "$ends" = ends ]; then
-						:
-					elif [ "$(($(wc -c <"$f")))" -gt 50000000 ]; then
-						into=left
-					elif [ "$of" != changed ]; then
-						case ${f##*/} in
-						.env.example | .env.sample | .env.template | .env.dist) ;;
-						.env | .env.* | *.env | .envrc | .netrc | .npmrc | .pypirc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
-							*.pem | *.key | *.p8 | *.p12 | *.pfx | *.ppk | *.jks | *.keystore | *.kdbx | *.ovpn | *.tfstate | *.tfstate.* | *.tfvars | *.kubeconfig | kubeconfig | \
-							credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) into=left ;;
-						esac
-						! head -c 200 "$f" | grep -q "PRIVATE KEY-----" || into=left
-					fi
-				fi ;;
-			esac
-			printf "%s\0" "$f" >>"$own/$into"
-			[ "$of $into" != "staged left" ] || printf "%s\0" "$f" >>"$own/unstage"
-		done'
 	xargs -0 sh -c "$sort_out" sh "$own" "$ends" changed tracked <"$own/changed" 2>"$own/error" || fail
 	xargs -0 sh -c "$sort_out" sh "$own" "$ends" staged tracked <"$own/staged" 2>"$own/error" || fail
 	xargs -0 sh -c "$sort_out" sh "$own" "$ends" others loose <"$own/others" 2>"$own/error" || fail

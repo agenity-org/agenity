@@ -1,0 +1,279 @@
+package automations
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/agenity-org/agenity/internal/persistence"
+)
+
+// What people do with automations. Whoever reads a project can see its automations, switch them off and stop
+// their runs. What one does and on what it runs is for its owner, because it runs on what is theirs.
+
+// ErrNotTheirs is why somebody may not do something with an automation of somebody else.
+var ErrNotTheirs = ErrNo{"This automation runs on what belongs to somebody else, so only they start or change it. You can switch it off, or make one of your own."}
+
+// Who asks.
+type Who struct {
+	Person string
+	First  bool // whose Agenity it is
+}
+
+func (a Automation) of(w Who) bool { return a.Proposed != "" || a.Owner == w.Person }
+
+// View is an automation as a page shows it.
+type View struct {
+	Automation
+	Starts string    `json:"starts"` // what starts it, in words
+	Next   time.Time `json:"next,omitzero"`
+	Mine   bool      `json:"mine"` // whoever asks can change it
+	Works  bool      `json:"works"`
+	Today  Day       `json:"today"`
+	Last   *Run      `json:"last,omitempty"`
+	Runs   []Run     `json:"runs,omitempty"` // the newest first
+}
+
+func (e *Engine) view(ctx context.Context, a Automation, w Who, runs int) (View, error) {
+	now := e.o.Now()
+	v := View{Automation: a, Starts: a.Starts(), Mine: a.of(w), Today: a.today(now)}
+	if a.Active && a.When.Clock != nil {
+		v.Next = a.When.Clock.next(now, a.zone())
+	}
+	rows, err := e.o.Store.Runs(ctx, persistence.AutomationRunQuery{Automation: a.ID, Limit: max(runs, 1)})
+	if err != nil {
+		return v, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, row := range rows {
+		r, err := readRun(row)
+		if err != nil {
+			return v, err
+		}
+		if is := e.runs[r.ID]; is != nil { // with the steps that are not written yet
+			*r = *is
+		}
+		v.Works = v.Works || r.State == Runs
+		if v.Last == nil {
+			v.Last = r
+		}
+		if runs > 0 {
+			v.Runs = append(v.Runs, *r)
+		}
+	}
+	v.Tell = ""
+	return v, nil
+}
+
+// List are the automations of a project, or all for "".
+func (e *Engine) List(ctx context.Context, project string, w Who) ([]View, error) {
+	all := []View{}
+	for _, a := range e.copies(func(a Automation) bool { return project == "" || a.Project == project }) {
+		v, err := e.view(ctx, a, w, 0)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v)
+	}
+	return all, nil
+}
+
+const shownRuns = 30
+
+// One is an automation with its last runs.
+func (e *Engine) One(ctx context.Context, id string, w Who) (View, error) {
+	all := e.copies(func(a Automation) bool { return a.ID == id })
+	if len(all) == 0 {
+		return View{}, ErrNone
+	}
+	return e.view(ctx, all[0], w, shownRuns)
+}
+
+// Make keeps a new one. It is on at once when active says so.
+func (e *Engine) Make(ctx context.Context, a Automation, w Who) (View, error) {
+	a, err := checked(Automation{Name: a.Name, Project: a.Project, Owner: w.Person, When: a.When, Does: a.Does, On: a.On, May: a.May, Limits: a.Limits, Active: a.Active})
+	if err != nil {
+		return View{}, err
+	}
+	return e.makes(ctx, a, w)
+}
+
+// Propose keeps one that an agent wants. A person switches it on, and then it is theirs.
+func (e *Engine) Propose(ctx context.Context, a Automation, agent string) (View, error) {
+	// On what it runs and what it may cost is not for an agent to say.
+	a, err := checked(Automation{Name: a.Name, Project: a.Project, When: a.When, Does: a.Does, May: a.May, Proposed: agent})
+	if err != nil {
+		return View{}, err
+	}
+	waiting := e.copies(func(o Automation) bool { return o.Project == a.Project && o.Proposed != "" })
+	if slices.ContainsFunc(waiting, func(o Automation) bool { return strings.EqualFold(o.Name, a.Name) }) {
+		return View{}, no("An automation with this name is proposed already, and waits for the person.")
+	}
+	if len(waiting) >= mostProposed {
+		return View{}, no("%d automations of this project are proposed already. The person looks at those first.", mostProposed)
+	}
+	a.Tell = fmt.Sprintf("Your agent %s proposes an automation, “%s” (%s). It is off until you switch it on.", harmless(agent), harmless(a.Name), a.Starts())
+	return e.makes(ctx, a, Who{})
+}
+
+const (
+	mostProposed = 5
+	mostOfAll    = 200
+)
+
+func (e *Engine) makes(ctx context.Context, a Automation, w Who) (View, error) {
+	e.mu.Lock()
+	if len(e.all) >= mostOfAll {
+		e.mu.Unlock()
+		return View{}, no("There are %d automations already. Remove one first.", mostOfAll)
+	}
+	a.ID, a.Made = uuid.Must(uuid.NewV7()).String(), e.o.Now().UTC()
+	if a.Active {
+		a = e.on(a)
+	}
+	err := e.saveLocked(ctx, &a)
+	e.mu.Unlock()
+	if err != nil {
+		return View{}, err
+	}
+	e.soon()
+	return e.One(ctx, a.ID, w)
+}
+
+// on is an automation from this moment on. Nothing from before starts it.
+func (e *Engine) on(a Automation) Automation {
+	now := e.o.Now().UTC()
+	a.Active, a.Off, a.Tell, a.Fails, a.Since, a.Read, a.Planned = true, "", "", 0, now, now, time.Time{}
+	if a.When.Clock != nil {
+		a.Planned = a.When.Clock.last(now, a.zone()).UTC()
+	}
+	return a
+}
+
+// does changes one of them.
+func (e *Engine) does(ctx context.Context, id string, w Who, how func(a Automation) (Automation, error)) (View, error) {
+	e.mu.Lock()
+	is := e.all[id]
+	if is == nil {
+		e.mu.Unlock()
+		return View{}, ErrNone
+	}
+	a, err := how(*is)
+	if err == nil {
+		err = e.saveLocked(ctx, &a)
+	}
+	if err == nil {
+		e.dropsLocked(ctx, a, "Dropped: the automation was switched off.")
+	}
+	e.mu.Unlock()
+	if err != nil {
+		return View{}, err
+	}
+	e.soon()
+	return e.One(ctx, id, w)
+}
+
+// Change takes another name, task, start, place, way or limit for one of them.
+func (e *Engine) Change(ctx context.Context, id string, to Automation, w Who) (View, error) {
+	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
+		if !a.of(w) {
+			return a, ErrNotTheirs
+		}
+		started := a.When
+		a.Name, a.When, a.Does, a.On, a.May, a.Limits = to.Name, to.When, to.Does, to.On, to.May, to.Limits
+		a, err := checked(a)
+		if err == nil && a.Active && fmt.Sprint(started.words()) != fmt.Sprint(a.When.words()) {
+			fails := a.Fails
+			a = e.on(a) // what it waits for now counts from now on
+			a.Fails = fails
+		}
+		return a, err
+	})
+}
+
+func (w When) words() string {
+	if w.Clock != nil {
+		return w.Clock.words() + w.Zone
+	}
+	return fmt.Sprint(w.Event, w.Call)
+}
+
+// Switch switches one on or off. Off is for everybody who is here. On makes a proposed one theirs.
+func (e *Engine) Switch(ctx context.Context, id string, on bool, w Who) (View, error) {
+	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
+		switch {
+		case !on:
+			a.Active = false
+			e.stopsLocked(a.ID, errOff)
+			return a, nil
+		case !a.of(w):
+			return a, ErrNotTheirs
+		case a.Active:
+			return a, nil
+		}
+		if a.Proposed != "" {
+			a.Owner, a.Proposed = w.Person, ""
+		}
+		return e.on(a), nil
+	})
+}
+
+// Now starts one at once, also when it is switched off: whoever has made it wants to see what it does.
+func (e *Engine) Now(ctx context.Context, id string, w Who) (Run, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	is := e.all[id]
+	switch {
+	case is == nil:
+		return Run{}, ErrNone
+	case is.Proposed != "":
+		return Run{}, no("It is only proposed. Switch it on first: then it is yours, and runs on what is yours.")
+	case !is.of(w):
+		return Run{}, ErrNotTheirs
+	}
+	for _, r := range e.runs {
+		if r.Automation == id && r.State == Waits {
+			return Run{}, no("One run waits already. It begins as soon as it can.")
+		}
+	}
+	r, err := e.addLocked(ctx, *is, Run{Cause: thePerson, Why: "a person started it", What: "A person wants it now, outside of its plan."})
+	if err != nil {
+		return Run{}, err
+	}
+	e.soon()
+	return *r, nil
+}
+
+// Remove takes one away, with its log. Its owner does that, and whose Agenity it is.
+func (e *Engine) Remove(ctx context.Context, id string, w Who) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	is := e.all[id]
+	if is == nil {
+		return ErrNone
+	}
+	if !is.of(w) && !w.First {
+		return ErrNotTheirs
+	}
+	if err := e.o.Store.Change(ctx, persistence.AutomationChange{Remove: []string{id}}); err != nil {
+		return err
+	}
+	e.stopsLocked(id, errOff)
+	delete(e.all, id)
+	for run, r := range e.runs {
+		if r.Automation == id {
+			delete(e.runs, run)
+		}
+	}
+	for ticket, r := range e.made {
+		if r.Automation == id {
+			delete(e.made, ticket)
+		}
+	}
+	return nil
+}

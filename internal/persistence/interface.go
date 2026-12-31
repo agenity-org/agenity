@@ -54,6 +54,7 @@ type Store interface {
 	Ledger() LedgerRepository
 	Memory() MemoryRepository
 	Conversations() ConversationRepository
+	Automations() AutomationRepository
 
 	// Close releases the underlying connection pool.
 	Close() error
@@ -390,19 +391,19 @@ type AuditEventRepository interface {
 // wire-shape for forward-compat with additive event fields (AU3 +
 // future dashboard consumers).
 type AuditEventRecord struct {
-	ID         string
-	OrgID      string
-	EventType  string // audit.sent | audit.received
-	Timestamp  time.Time
-	Caller     string
-	Callee     string
-	Method     string
-	LatencyMS  int64
-	JTI        string
-	Status     string // success | error
-	Error      string
-	TaskID     string
-	RawJSON    []byte
+	ID        string
+	OrgID     string
+	EventType string // audit.sent | audit.received
+	Timestamp time.Time
+	Caller    string
+	Callee    string
+	Method    string
+	LatencyMS int64
+	JTI       string
+	Status    string // success | error
+	Error     string
+	TaskID    string
+	RawJSON   []byte
 }
 
 // AuditEventListOpts filters the audit-events query. All fields
@@ -410,13 +411,13 @@ type AuditEventRecord struct {
 // canonical privacy boundary — caller MUST set it to the request's
 // org context.
 type AuditEventListOpts struct {
-	OrgID   string
-	Caller  string
-	Callee  string
-	Method  string
-	Since   *time.Time
-	Until   *time.Time
-	Limit   int // default 100, max 1000
+	OrgID  string
+	Caller string
+	Callee string
+	Method string
+	Since  *time.Time
+	Until  *time.Time
+	Limit  int // default 100, max 1000
 }
 
 // ─── 10. TaskRepository ───────────────────────────────────────────
@@ -543,11 +544,11 @@ type ArtifactRepository interface {
 }
 
 type Artifact struct {
-	ID        string    // A2A artifactId (UUIDv7 by convention)
-	TaskID    string    // FK → Task.ID
-	Name      string    // optional human-readable name
-	Parts     []byte    // serialized []a2a.Part JSON
-	Metadata  []byte    // serialized map[string]any caller metadata
+	ID        string // A2A artifactId (UUIDv7 by convention)
+	TaskID    string // FK → Task.ID
+	Name      string // optional human-readable name
+	Parts     []byte // serialized []a2a.Part JSON
+	Metadata  []byte // serialized map[string]any caller metadata
 	CreatedAt time.Time
 }
 

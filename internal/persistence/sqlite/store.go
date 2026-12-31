@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/persistence/automationdb"
 	"github.com/agenity-org/agenity/internal/persistence/conversations"
 	"github.com/agenity-org/agenity/internal/persistence/memorydb"
 	"github.com/agenity-org/agenity/internal/persistence/migrate"
@@ -42,6 +43,7 @@ type Store struct {
 	ledger      *LedgerRepository
 	memory      *memorydb.DB
 	talks       *conversations.Repository
+	automations *automationdb.DB
 }
 
 // NewStore opens a SQLite database at path, runs migrations, and
@@ -84,6 +86,7 @@ func NewStoreFromDB(db *sql.DB) *Store {
 		ledger:      NewLedgerRepository(db),
 		memory:      memorydb.SQLite(db),
 		talks:       conversations.New(db),
+		automations: automationdb.New(db),
 	}
 }
 
@@ -123,3 +126,4 @@ func (s *Store) Ledger() persistence.LedgerRepository { return s.ledger }
 
 func (s *Store) Memory() persistence.MemoryRepository              { return s.memory }
 func (s *Store) Conversations() persistence.ConversationRepository { return s.talks }
+func (s *Store) Automations() persistence.AutomationRepository     { return s.automations }

@@ -39,6 +39,7 @@ case "$*" in
 'stop '*) kill "$(cat pid)"; for _ in $(seq 600); do alive || exit 0; sleep 0.1; done; exit 1 ;;
 'rm '*) ! alive || kill -9 "$(cat pid)"; rm -f pid label ;;
 'exec --user git chepherd-gitea gitea --config /data/gitea/conf/app.ini '*) shift 7; gitea --config "$DATA/gitea/conf/app.ini" "$@" ;;
+'exec --interactive --user git chepherd-gitea sh -c '*) sh -c "$8" "$9" "$DATA${10#/data}" "${11}" ;;
 'run '*)
   : > label
   while [ $# -gt 0 ]; do
@@ -175,11 +176,47 @@ func TestTheBuiltInGitBeginsWithARealProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	walk(t, b, info.AdminUser)
+	of, err := OpenForAgent(state, info.CloneURLBase+"/"+info.AdminUser+"/shop") // and with the login of the project
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := of.Create(t.Context(), "Whose is it?", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine, err = of.Read(t.Context(), mine.Number); err != nil || mine.Author != "agenity-shop" {
+		t.Fatalf("a ticket of an agent is one of %q: %v", mine.Author, err)
+	}
+	walk(t, of, mine.Author)
+
+	// It is read with that login for everybody, and what Agenity writes there goes with one of its own in
+	// this project. The login of the administrator does neither: here the server does not take it.
+	file := filepath.Join(state, "embedded-gitea", "credentials.json")
+	writeFile(t, file, fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":"made-up-and-wrong"}`, info.CloneURLBase, info.AdminUser), 0o600)
+	wrong, err := Open(state, info.CloneURLBase+"/"+info.AdminUser+"/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := wrong.Read(t.Context(), mine.Number); err != nil || got.Title != mine.Title {
+		t.Errorf("it reads %+v, %v", got, err)
+	}
+	if ours, err := wrong.Create(t.Context(), "Who writes this?", ""); err != nil {
+		t.Error(err)
+	} else if ours, err = wrong.Read(t.Context(), ours.Number); err != nil || ours.Author != "agenity-itself-shop" {
+		t.Errorf("a ticket of a person is one of %q: %v", ours.Author, err)
+	}
+	writeFile(t, file, fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":%q}`, info.CloneURLBase, info.AdminUser, info.AdminPass), 0o600)
 	if all, _ := filepath.Glob(filepath.Join(state, "embedded-gitea-*")); len(all) != 0 {
 		t.Errorf("copies of nothing: %q", all)
 	}
 	podman("stop", "--time", "60", "chepherd-gitea")
-	writeFile(t, filepath.Join(state, "embedded-gitea", "data", "gitea", "gitea.db"), strings.Repeat("no tables ", 1000), 0o600)
+	tables := filepath.Join(state, "embedded-gitea", "data", "gitea", "gitea.db")
+	writeFile(t, tables, strings.Repeat("no tables ", 1000), 0o600)
+	for _, last := range []string{"-wal", "-shm"} { // what it wrote last lies beside them
+		if err := os.Remove(tables + last); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
 	_, err = runtime.EnsureEmbeddedGitea(state, "")
 	if err == nil || !strings.Contains(err.Error(), "does not start: ") || !strings.Contains(err.Error(), "file is not a database") {
 		t.Fatalf("got %v", err)

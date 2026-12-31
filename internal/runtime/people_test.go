@@ -27,6 +27,7 @@ func (p theyAre) WhoIs(id string, _ time.Time) string { return id }
 
 // WhoseSubscription is the first person's here. Whoever tests the others takes ownersAre.
 func (p theyAre) WhoseSubscription(string) (string, bool) { return "", true }
+func (p theyAre) WhoseAccount(string) string              { return "" }
 
 // ownersAre are people with their subscriptions: "account": "person".
 type ownersAre struct {

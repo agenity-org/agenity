@@ -222,6 +222,12 @@ func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, e
 	return answer, err
 }
 
+// Starting says of all that a project has that it could not be asked, because its Git server starts.
+func Starting() []Silent {
+	const why = "The Git server of this project is starting. What it has is read in a moment."
+	return []Silent{{Repository, why}, {Tickets, why}}
+}
+
 // howNew says what was not asked, and when the rest was read.
 func (k *Keeper) howNew(ctx context.Context, who Reader, answer *Answer) error {
 	if who.Project == "" {
@@ -232,8 +238,7 @@ func (k *Keeper) howNew(ctx context.Context, who Reader, answer *Answer) error {
 		k.wanted(who.Project, origins)
 	}
 	if k.starts(who.Project) {
-		const why = "The Git server of this project is starting. What it has is read in a moment."
-		answer.Silent = append(answer.Silent, Silent{Repository, why}, Silent{Tickets, why})
+		answer.Silent = append(answer.Silent, Starting()...)
 		return err
 	}
 	for _, from := range []string{Repository, Tickets} {

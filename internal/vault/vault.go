@@ -10,6 +10,7 @@
 package vault
 
 import (
+	"cmp"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -20,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -291,15 +293,21 @@ func (v *Vault) ListByProvider(provider string) []CredMeta {
 // Note: providers with an empty DefaultEnv are filtered out
 // automatically — they never produce an env-var entry.
 func (v *Vault) EnvFor(providers []string) (map[string]string, error) {
+	return v.env(func(kind, _ string) bool { return len(providers) == 0 || slices.Contains(providers, kind) })
+}
+
+// EnvWithout is EnvFor(nil) without those that are left out, by their kind and the name of
+// their variable. Those are not decrypted.
+func (v *Vault) EnvWithout(out func(kind, variable string) bool) (map[string]string, error) {
+	return v.env(func(kind, variable string) bool { return !out(kind, variable) })
+}
+
+func (v *Vault) env(wanted func(kind, variable string) bool) (map[string]string, error) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
-	set := map[string]bool{}
-	for _, p := range providers {
-		set[p] = true
-	}
 	out := map[string]string{}
 	for _, c := range v.creds {
-		if len(providers) > 0 && !set[c.Provider] {
+		if !wanted(c.Provider, cmp.Or(c.EnvVar, metaOf(c.Provider).DefaultEnv)) {
 			continue
 		}
 		plain, err := v.decrypt(c.Cipher)

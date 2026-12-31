@@ -3,7 +3,7 @@
 - Status: accepted, 31 December 2026
 - Patterns: ratchet (what is new is held to the rule, what is old is counted and worked off); content-addressed cache (a file is looked at
   once); pinned programs fetched by their sum; a judge that the judged cannot change; an append-only log of counts
-- Builds on: [0030](0030-each-push-is-checked-in-a-round.md) (the rounds), [0032](0032-one-log-for-each-project.md) (the log),
+- Builds on: [0030](0030-each-push-is-checked-in-a-round.md) (the rounds), [0032](0032-one-log-and-the-rules-of-counting.md) (the log),
   [0039](0039-each-round-has-a-box-of-its-own.md) (a box for each round)
 
 ## The problem
@@ -54,8 +54,8 @@ first and never more than ten open at once: forty tickets on one morning are rea
 (`ticket.own`, 0032). It does not close them. When the finding is gone it says so there.
 
 **7. A wrong finding is set aside by a line in `.agenity/set-aside`,** with what, until when and why. It counts from the main branch as it was
-before the change, so nobody lets their own change through; whoever wants the line brings it alone, where everybody sees it. It ends after a
-year at most.
+before the change, so nobody lets their own change through; whoever wants the line brings it alone, and somebody else has to say yes to it
+([0049](0049-no-agent-weakens-its-own-judge.md)). It ends after a year at most.
 
 **8. Where and when it runs.** In the box of the round, before the first line of code of the change runs, also before its tools and packages are fetched. So nothing of the
 change can touch the programs, their files or what they say; it takes no memory from the tests; and what is not safe is told within seconds, without a test. Agenity reads the files from git itself
@@ -96,4 +96,3 @@ page must not say so.
 - Whether the vulnerable part of a library is ever called nobody looks.
 - Files of more than 1 MB are not looked at. All older commits of the main branch are looked at for secrets, 100 MB at a time, so in a big repository that takes several looks.
 - A plain `go test` does not say how many tests ran, so a Go project has that number only with `-v`, `-json` or gotestsum. The new commands for Go write which lines the tests have run.
-- `.agenity/set-aside` is one file among others: that a change to it is seen by a person is the work of the rule that no agent can weaken its own judge.

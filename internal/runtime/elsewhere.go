@@ -114,8 +114,10 @@ type farRun struct {
 	Branch string `json:"branch,omitempty"` // the only one that it can push to
 	saves  string // the one instead, while Agenity saves its work, see savesThere
 	// Account is the one at the git server, and NoAccount says that whoever started the agent
-	// has none for this repository either.
+	// has none for this repository either. When it is one of an App, that stands in App, and Account is
+	// what a version before 0.37.0 can work with, see savedProject.
 	Account   boundAccount `json:"account,omitzero"`
+	App       boundAccount `json:"app,omitzero"`
 	NoAccount bool         `json:"no_account,omitempty"`
 	Paid      time.Time    `json:"paid,omitzero"` // until when its computer is counted
 	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
@@ -497,7 +499,8 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 			}
 			return fail(err)
 		}
-		run = &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account}
+		run = &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, NoAccount: spec.noAccount, SignIn: spec.account}
+		run.Account, run.App = r.farAccounts(spec)
 	}
 	brings := ""
 	if begins {
@@ -896,7 +899,7 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 		}
 		files[name] = string(b)
 	}
-	files[".gitconfig"], files[".local/lay.sh"] = r.farGitConfig(run), layScript
+	files[".gitconfig"], files[".local/lay.sh"] = r.farGitConfig(run, spec.For), layScript
 
 	var b bytes.Buffer
 	out := tar.NewWriter(&b)

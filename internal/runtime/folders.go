@@ -132,8 +132,9 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	var err error
 	if spec.Where == "" { // nobody named one
 		if spec.Where = cmp.Or(r.PlaceFor(spec.AgentSlug), "here"); spec.Where != "here" && !r.OnlyElsewhere(spec.AgentSlug) {
-			// Its code comes from the git server there. Whoever has none, or names another folder, wants it here.
-			if repo, _, none := r.farRepositoryFor(name); repo == "" || none || spec.Cwd != "" && filepath.Clean(spec.Cwd) != filepath.Clean(ownCwd) {
+			// Its code comes from the git server there. Whoever has none, or none that anybody can tell now, or names
+			// another folder, wants it here.
+			if repo, _, none, _ := r.farRepositoryFor(name); repo == "" || none || spec.Cwd != "" && filepath.Clean(spec.Cwd) != filepath.Clean(ownCwd) {
 				spec.Where = "here"
 			}
 		}
@@ -142,13 +143,17 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 		return nil, nil, fmt.Errorf("no agent can start in the place %q now. agenity.choices names the places", spec.Where)
 	}
 	if spec.Where = r.StartsIn(spec.Where, &spec); spec.Where != "here" {
-		spec.RepoURL, spec.GitProvider, spec.noAccount = r.farRepositoryFor(name)
+		if spec.RepoURL, spec.GitProvider, spec.noAccount, err = r.farRepositoryFor(name); err != nil {
+			return nil, nil, fmt.Errorf("no agent is started there now: %w", err)
+		}
 	} else if own.at == "" && spec.Cwd == "" {
 		if spec.folder, err = r.cloneForHelper(name, spec.Name); err != nil {
 			return nil, nil, err
 		}
 		spec.Cwd = spec.folder.at
 	} else if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
+		return nil, nil, err
+	} else if err = r.notOfAnother(name, own, me, spec.folder); known && err != nil {
 		return nil, nil, err
 	}
 	model, err := r.modelFor(spec.AgentSlug, spec.StatSheet.ModelTier, Order{spec.For, cmp.Or(spec.Team, "default")})

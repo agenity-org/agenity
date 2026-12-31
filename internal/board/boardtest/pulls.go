@@ -149,7 +149,7 @@ func (h *Host) repoOf(owner string, mayPush bool) map[string]any {
 		return map[string]any{"id": h.labID(owner), "web_url": address, "default_branch": "main", "issues_enabled": !h.Off,
 			"permissions": map[string]any{"project_access": map[string]any{"access_level": level}, "group_access": nil}}
 	}
-	return map[string]any{"id": 1, "full_name": owner + "/app", "html_url": address, "owner": map[string]any{"login": owner},
+	return map[string]any{"id": 1, "name": "app", "full_name": owner + "/app", "private": h.Private, "html_url": address, "owner": map[string]any{"login": owner},
 		"default_branch": "main", "has_issues": !h.Off, "permissions": map[string]any{"push": mayPush}}
 }
 

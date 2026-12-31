@@ -65,6 +65,7 @@ type Standing struct {
 
 	id, startedBy string
 	sits          bool
+	task          *OneTask // of one that sits, see one_task.go
 }
 
 // Sits says that it is a seat, see seat.go. Only the caller itself can be one: nobody else hears of it.
@@ -112,6 +113,9 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
 		s.Stopped, s.Tickets, s.Carries, s.sits = d.stopped, d.tickets, d.spec.Carries, d.spec.seat != nil
+		if d.spec.seat != nil {
+			s.task = d.spec.seat.task
+		}
 		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
 		if next := r.desired[d.led]; next != nil {
 			s.Led = next.spec.Name

@@ -31,8 +31,12 @@ type gitIdentity struct{ name, email string }
 var nobody = gitIdentity{"Agenity", "agenity@localhost"}
 
 const (
-	identityFile    = ".git/agenity-identity"
-	identityInclude = "[include]\n\tpath = agenity-identity\n"
+	identityFile = ".git/agenity-identity"
+	// identityAtHome is the same for one agent alone, in the home that it has for itself: the work of two people can
+	// be in one clone. git reads it after the one of the clone, so it counts before that.
+	identityAtHome  = ".agenity-identity"
+	identityLine    = "\tpath = agenity-identity\n"
+	identityInclude = "[include]\n" + identityLine + "\tpath = ~/" + identityAtHome + "\n"
 	identityComment = `# Agenity writes this file: the name for the commits that are made here.
 # Your own name counts before it:  git config user.name "Your Name"
 #                                  git config user.email you@example.com
@@ -175,26 +179,26 @@ func (r *Runtime) learnIdentity(p *GitProvider) bool {
 // prepareIdentity gives the clone that an agent is about to start in an identity,
 // as prepareWorkspace gives it the account. An account of an earlier version is
 // asked for it in the background: no start waits for a git server.
-func (r *Runtime) prepareIdentity(real, home string) {
+func (r *Runtime) prepareIdentity(real, home, person string) {
 	dir, ok := r.cloneOf(real)
 	if !ok {
 		return
 	}
-	unknown, err := r.writeIdentity(dir, home)
+	unknown, err := r.writeIdentity(dir, home, person)
 	if err != nil && !noRepository(err) && !errors.Is(err, fs.ErrPermission) { // see prepareWorkspace
 		fmt.Fprintf(os.Stderr, "runtime: the agents in a clone have no name for their commits: %v\n", err)
 	}
 	if err == nil && unknown != nil {
 		go func() {
 			if r.learnIdentity(unknown) {
-				_, _ = r.writeIdentity(dir, home)
+				_, _ = r.writeIdentity(dir, home, person)
 			}
 		}()
 	}
 }
 
-// writeIdentity returns the account of the clone if nobody knows yet whose it is.
-func (r *Runtime) writeIdentity(dir, home string) (unknown *GitProvider, err error) {
+// writeIdentity is for an agent that works for a person, "" the first one. It returns the account of the clone if nobody knows yet whose it is.
+func (r *Runtime) writeIdentity(dir, home, person string) (unknown *GitProvider, err error) {
 	r.workspaceMu.Lock()
 	defer r.workspaceMu.Unlock()
 	root, err := os.OpenRoot(dir)
@@ -209,11 +213,14 @@ func (r *Runtime) writeIdentity(dir, home string) (unknown *GitProvider, err err
 
 	id := nobody
 	if account := r.accountOf(filepath.Base(dir), config); account != nil && account.CommitName != "" {
-		id = gitIdentity{account.CommitName, account.CommitEmail}
+		id = r.commitsFor(person, account)
 	} else {
 		unknown = account
 	}
 	own := func(key string) string {
+		if person != "" { // it is set for the user of this computer, and that is the first person
+			return ""
+		}
 		value, _ := runFor(10*time.Second, "git", "config", "--global", "--includes", "--get", key)
 		if value == "" {
 			value, _ = runFor(10*time.Second, "git", "config", "--system", "--includes", "--get", key)
@@ -253,8 +260,30 @@ func (r *Runtime) writeIdentity(dir, home string) (unknown *GitProvider, err err
 	}
 	if err == nil && !included {
 		err = replaceSettings(root, ".git/config", config, identityInclude+config, was)
+	} else if err == nil && !strings.Contains(config, identityAtHome) { // of a version before
+		err = replaceSettings(root, ".git/config", config, strings.Replace(config, "[include]\n"+identityLine, identityInclude, 1), was)
+	}
+	if err == nil && !r.sharedHome() {
+		err = identityFor(home, text, was)
 	}
 	return unknown, err
+}
+
+// identityFor writes the one in the home of an agent.
+func identityFor(home, text string, was fs.FileInfo) error {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return withoutPath(err)
+	}
+	defer func() { _ = root.Close() }()
+	before, file, err := readSettings(root, identityAtHome)
+	if errors.Is(err, fs.ErrNotExist) {
+		file, err = was, nil
+	}
+	if err != nil || before == text {
+		return err
+	}
+	return replaceSettings(root, identityAtHome, before, text, file)
 }
 
 // accountOf is the stored account that a clone with these settings uses.
@@ -267,7 +296,7 @@ func (r *Runtime) accountOf(clone, config string) *GitProvider {
 	}
 	var logins []gitLogin
 	for _, p := range providers {
-		if p.Token != "" {
+		if p.Connected() {
 			logins = append(logins, p.login())
 		}
 	}

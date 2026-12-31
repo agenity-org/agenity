@@ -163,7 +163,12 @@ func (s *Server) holdsIn(w http.ResponseWriter, r *http.Request, team string) (p
 	if team == "" {
 		return "", true
 	}
-	if project = s.reader(r, team).Project; project == "" {
+	who, err := s.reader(r, team)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": plain(err)})
+		return "", false
+	}
+	if project = who.Project; project == "" {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "This project has no repository at a Git server, so nothing can hold only there. Say it for all your projects, or give the project a repository first."})
 		return "", false
 	}

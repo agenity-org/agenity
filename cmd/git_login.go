@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -17,15 +18,46 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// gitLoginCmd is what git runs in the clone of an agent whose account a person signed in to
-// (a credential helper, see gitcredentials(7)). The daemon has the token, for a short time each.
+// gitLoginCmd is what git runs in the clone of an agent whose account a person signed in to, or
+// whose project is at the built-in Git server (a credential helper, see gitcredentials(7)). The
+// daemon has the token.
 var gitLoginCmd = &cobra.Command{
-	Use:           runtime.GitLoginCommand,
-	Short:         "Give git the login that Agenity has for the project of an agent (used by git; not interactive)",
+	Use:   runtime.GitLoginCommand + " [token]",
+	Short: "Give git the login that Agenity has for the project of an agent (used by git; not interactive)",
+	Long: `Git runs it in the clone of an agent when it needs a login.
+
+With the word "token" it writes the token alone, for another tool that speaks with the
+Git server of the clone: GH_TOKEN=$(agenity git-login token) gh pr list`,
 	Hidden:        true,
 	SilenceErrors: true, // main says it once
-	Args:          cobra.NoArgs,
-	RunE:          func(cmd *cobra.Command, _ []string) error { return gitLogin(cmd.InOrStdin(), cmd.OutOrStdout()) },
+	Args:          cobra.MaximumNArgs(1),
+	ValidArgs:     []string{"token"},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 1 {
+			return tokenAlone(cmd.OutOrStdout())
+		}
+		return gitLogin(cmd.InOrStdin(), cmd.OutOrStdout())
+	},
+}
+
+// tokenAlone is for a tool that is not git. The daemon decides as it does for git.
+func tokenAlone(out io.Writer) error {
+	origin, err := exec.Command("git", "remote", "get-url", "origin").Output()
+	if err != nil {
+		return errors.New("this folder is no clone of a repository, so nobody knows at which Git server the token is for")
+	}
+	scheme, host, _ := strings.Cut(runtime.GitServer(strings.TrimSpace(string(origin))), "://")
+	var said strings.Builder
+	if err := gitLogin(strings.NewReader("protocol="+scheme+"\nhost="+host+"\n"), &said); err != nil {
+		return err
+	}
+	for line := range strings.Lines(said.String()) {
+		if token, is := strings.CutPrefix(line, "password="); is {
+			_, err = io.WriteString(out, token)
+			return err
+		}
+	}
+	return errors.New("Agenity has no login for this repository")
 }
 
 func init() { rootCmd.AddCommand(gitLoginCmd) }

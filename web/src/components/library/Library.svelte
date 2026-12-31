@@ -41,7 +41,7 @@
     catch (e) { if (of === team) trouble = e.message; }
   }
   const something = $derived(!!has?.sources.some((s) => s.read || s.said)); // there is something to show
-  const early = $derived(!!has?.repo && (!!has.starts || !['repository', 'tickets'].every((of) => has.sources.some((s) => s.source === of && (s.read || s.said)))));
+  const early = $derived(!!has?.starts || !!has?.repo && !['repository', 'tickets'].every((of) => has.sources.some((s) => s.source === of && (s.read || s.said))));
   const fails = $derived(!!has && !early && has.sources.some((s) => s.said));
   $effect(() => {
     team;
@@ -49,7 +49,7 @@
     read();
   });
   $effect(() => onBack(read));
-  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early ? 2000 : fails ? 10_000 : 60_000); return () => clearInterval(again); });
+  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early ? 2000 : fails || trouble ? 10_000 : 60_000); return () => clearInterval(again); });
   $effect(() => { const back = () => { if (!document.hidden) read(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); });
   async function tries() {
     const of = team, answer = await ask(about(of, 'read'), 'POST').catch((e) => { if (of === team) trouble = e.message; });
@@ -136,7 +136,7 @@
 {/snippet}
 
 <div class="library" data-testid="library" tabindex="-1" bind:this={root}>
-  {#if has && !has.repo}
+  {#if has && !has.repo && !has.starts}
     <Empty title={t.noRepository}>{t.noRepositoryWhy}</Empty>
   {:else if !has && trouble}
     <Trouble title={t.failedAll} why={trouble} onagain={read} />

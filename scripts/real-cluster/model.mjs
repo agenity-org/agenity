@@ -3,6 +3,7 @@
 //
 //   word: <word>        its answer begins with this
 //   run: <command>      it runs this, and answers with the lines that begin with "says "
+//   try: <command>      the same in a box of Agenity, with the tool for that
 //   smaller: <command>  it runs this instead when Agenity says that the container has ended
 //
 // It gets the message as every model does. An agent that is spoken with has it whole, behind a line
@@ -30,7 +31,7 @@ function text(v) {
 function order(message) {
   const line = (key) => message.match(new RegExp(`^(?:> )?${key}: (.*)$`, 'm'))?.[1];
   const why = message.includes('Your container ended') ? message.match(/The reason: “([^”]*)”/)?.[1] ?? 'nobody says it' : '';
-  return { word: line('word'), why, run: why ? line('smaller') : line('run') };
+  return { word: line('word'), why, run: why ? line('smaller') : line('run'), tries: why ? undefined : line('try') };
 }
 
 /** What the model says next, from the whole conversation. */
@@ -40,7 +41,7 @@ function next(r) {
   if (!tool('get_task')) return { text: 'A conversation' }; // it is asked for a title
   const there = new Set(), read = new Set(), calls = new Map();
   let orders = []; // since its last answer
-  const open = () => orders.find((o) => o.run && o.printed === undefined);
+  const open = () => orders.find((o) => (o.run || o.tries) && o.printed === undefined);
   for (const m of r.messages) {
     if (m.role === 'user') {
       const said = text(m.content);
@@ -60,13 +61,15 @@ function next(r) {
       } else if (open()) open().printed = text(m.content);
     }
   }
-  if (open()) return { call: [tool('bash') ?? tool('shell'), { command: open().run, description: 'does what the message says' }] };
+  const now = open();
+  if (now?.run) return { call: [tool('bash') ?? tool('shell'), { command: now.run, description: 'does what the message says' }] };
+  if (now) return { call: [tool('try'), { command: now.tries, wait: 50 }] };
   const unread = [...there].find((id) => !read.has(id));
   if (unread) return { call: [tool('get_task'), { taskID: unread }] };
   const says = (o) => (o.printed.match(/^says .*$/gm) ?? ['it printed nothing for me']).map((l) => l.replace(/^says /, '')).join(', ');
   // A step that was cut off, and that it was told to do again, has no answer of its own.
   const again = (o, i) => !/^says /m.test(o.printed) && orders.slice(i + 1).some((later) => later.word === o.word);
-  return { text: orders.filter((o, i) => o.run && !again(o, i)).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
+  return { text: orders.filter((o, i) => (o.run || o.tries) && !again(o, i)).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
 }
 
 createServer((q, a) => {

@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/graphify"
 )
 
 // What the dashboard shows of the repository that an agent works in. An agent
@@ -83,19 +85,24 @@ func (r *Runtime) repository(dir string) (head, settings string, err error) {
 // it, but not as far up as that home or the state folder. The graph shows what
 // lies in dir, not the whole repository, because the agent sees no more either.
 func (r *Runtime) GraphFolder(dir string) (string, error) {
-	real, err := r.follow(dir)
-	if err != nil {
-		return "", err
+	real, _, err := r.graphFolder(dir)
+	return real, err
+}
+
+// graphFolder is GraphFolder, with the folder of the repository that it lies in.
+func (r *Runtime) graphFolder(dir string) (real, top string, err error) {
+	if real, err = r.follow(dir); err != nil {
+		return "", "", err
 	}
 	state, err := r.stateFolder()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if holdsHome(real) {
-		return "", errors.New("the home of the person who runs Agenity lies in this folder, so there is no code graph")
+		return "", "", errors.New("the home of the person who runs Agenity lies in this folder, so there is no code graph")
 	}
 	if _, around := holds(real, state); around {
-		return "", errors.New("this folder holds Agenity's own data, so there is no code graph")
+		return "", "", errors.New("this folder holds Agenity's own data, so there is no code graph")
 	}
 	for at := real; ; at = filepath.Dir(at) {
 		rel, around := holds(at, state)
@@ -103,22 +110,28 @@ func (r *Runtime) GraphFolder(dir string) (string, error) {
 			break
 		}
 		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
-			return real, nil
+			return real, at, nil
 		}
 		if at == filepath.Dir(at) {
 			break
 		}
 	}
-	return "", errors.New("this folder is no git repository, so there is no code graph")
+	return "", "", errors.New("this folder is no git repository, so there is no code graph")
 }
 
-// OpenGraphFolder is GraphFolder, opened: every link that leads out of it is an error.
-func (r *Runtime) OpenGraphFolder(dir string) (real string, files *os.Root, err error) {
-	if real, err = r.GraphFolder(dir); err != nil {
-		return "", nil, err
+// OpenGraphFolder is GraphFolder, opened: every link that leads out of it is an error. With it
+// comes what the repository around it says about files that are none of its code. Whoever calls
+// closes Files.
+func (r *Runtime) OpenGraphFolder(dir string) (f graphify.Folder, err error) {
+	if f.Path, f.Top, err = r.graphFolder(dir); err != nil {
+		return f, err
 	}
-	files, err = r.openFolder(real)
-	return real, files, err
+	f.Modules = r.readSmall(filepath.Join(f.Top, ".gitmodules"))
+	if _, settings, err := r.gitFolders(filepath.Join(f.Top, ".git")); err == nil {
+		f.Exclude = r.readSmall(filepath.Join(settings, "info/exclude"))
+	}
+	f.Files, err = r.openFolder(f.Path)
+	return f, err
 }
 
 func (r *Runtime) gitFolders(at string) (head, settings string, err error) {

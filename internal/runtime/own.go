@@ -247,6 +247,9 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 			return own.Thing{}, errors.New("nothing was noted: several people take part in this project, and what holds in it holds for all of them. When it is a rule for the project, it belongs into the rules of its repository, where everybody reads it")
 		}
 		if t.Project, t.Team = who.In, is.Team; t.Project == "" {
+			if _, err := r.WhichRepo(is); err != nil {
+				return own.Thing{}, fmt.Errorf("nothing was noted: %w Note it again then", err)
+			}
 			return own.Thing{}, errors.New("nothing was noted: your project has no repository at a Git server, so nothing can hold in it alone, and the person did not say that this holds in all their projects. They can write it on the page Library, under Mine")
 		}
 	}

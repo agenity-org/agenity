@@ -46,6 +46,7 @@ const isOpen = (page: Page, name: string) => expect(step(page, name)).toHaveAttr
 
 async function connectGit(where: Locator, kind: string, token = 'good') {
   await where.getByRole('group').getByRole('button', { name: kind }).click();
+  if (kind === 'GitHub') await where.getByRole('button', { name: 'With a token' }).click();
   await where.getByLabel('Token', { exact: true }).fill(token);
   await where.getByRole('button', { name: 'Save + Connect' }).click();
 }
@@ -109,7 +110,8 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await press(page, 'Next');
     await expect(setup(page).getByRole('alert')).toContainText('Connect a Git account first.');
     await part(page, 'Git accounts').getByRole('button', { name: 'GitHub' }).click();
-    await expect(part(page, 'Git accounts').getByRole('link', { name: 'Make a token on github.com' })).toHaveAttribute('href', /^https:\/\/github\.com\/settings\/tokens\/new\?scopes=repo,/);
+    await part(page, 'Git accounts').getByRole('button', { name: 'With a token' }).click();
+    await expect(part(page, 'Git accounts').getByRole('link', { name: 'Make a token on github.com' })).toHaveAttribute('href', /^https:\/\/github\.com\/settings\/personal-access-tokens\/new\?name=Agenity&.*contents=write/);
     await part(page, 'Git accounts').getByLabel('Token', { exact: true }).fill('bad');
     await press(page, 'Save + Connect');
     await expect(part(page, 'Git accounts').getByRole('alert')).toHaveText('the token was refused');
@@ -586,6 +588,29 @@ test('a new project is made on the account that the person chooses, once', async
   expect(api.repos).toEqual({ 'github-ada': ['ada/repair-login', 'ada/repair-login-2'], 'github-bob': ['bob/shop', 'bob/second-shop'] });
 });
 
+test('with an App at GitHub a new project is made there, and then it is in the list', async ({ page }) => {
+  const app = { ...ada, id: 'app:https://github.com#agenity-x', login: 'agenity-x[bot]', display_name: 'acme at github.com', app: true };
+  api.claude = [CLAUDE];
+  api.builtin = false;
+  api.providers = [app];
+  api.repos = { [app.id]: ['acme/shop'] };
+  await open(page);
+  await lead(page).getByRole('textbox').fill('Repair the login');
+  await lead(page).getByRole('button', { name: 'Send' }).click();
+  await expect(lead(page).getByRole('alert')).toContainText('A new project at acme at github.com is made there');
+  const picker = page.getByTestId('project-picker');
+  await expect(picker.getByRole('link', { name: 'Make it at github.com' })).toHaveAttribute('href', 'https://github.com/new?name=repair-login');
+  await expect(picker.getByRole('checkbox')).toHaveCount(0);
+  await expect(picker.getByRole('radio', { name: 'acme/shop' })).toBeVisible();
+  api.repos[app.id].push('acme/repair-login');
+  await picker.getByRole('button', { name: 'Look again' }).click();
+  await picker.getByRole('radio', { name: 'acme/repair-login' }).check();
+  expect(api.calls).toContain('POST /api/v1/git-apps/look');
+  await lead(page).getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => api.launched.length).toBe(1);
+  expect(api.launched[0]).toMatchObject({ provider_id: app.id, clone_url: 'https://github.com/acme/repair-login.git' });
+});
+
 test('an account that does not answer hides no other one, and an address needs an account', async ({ page }) => {
   api.claude = [CLAUDE];
   api.builtin = false;
@@ -632,6 +657,8 @@ test('the keyboard alone is enough', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(step(page, 'Git accounts')).toBeFocused();
   await to(part(page, 'Git accounts').getByRole('button', { name: 'GitHub' }));
+  await page.keyboard.press('Space');
+  await to(part(page, 'Git accounts').getByRole('button', { name: 'With a token' }));
   await page.keyboard.press('Space');
   await to(part(page, 'Git accounts').getByLabel('Token', { exact: true }));
   await page.keyboard.type('good');
@@ -682,8 +709,9 @@ test('a GitHub of a company is connected at its own address', async ({ page }) =
   await step(page, 'Git accounts').click();
   const git = part(page, 'Git accounts');
   await git.getByRole('button', { name: 'GitHub' }).click();
+  await git.getByRole('button', { name: 'With a token' }).click();
   await git.getByLabel('Address of your server, if it is not github.com').fill('https://github.example.com');
-  await expect(git.getByRole('link', { name: 'Make a token on github.example.com' })).toHaveAttribute('href', /^https:\/\/github\.example\.com\/settings\/tokens\/new\?scopes=repo,/);
+  await expect(git.getByRole('link', { name: 'Make a token on github.example.com' })).toHaveAttribute('href', /^https:\/\/github\.example\.com\/settings\/personal-access-tokens\/new\?name=Agenity&/);
   const sent = page.waitForRequest((r) => r.url().endsWith('/git-providers') && r.method() === 'POST');
   await git.getByLabel('Token', { exact: true }).fill('good');
   await press(page, 'Save + Connect');

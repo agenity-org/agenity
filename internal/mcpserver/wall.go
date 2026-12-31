@@ -19,6 +19,7 @@ var wall = map[string]func(a asked) named{
 	"set_review_axis": func(a asked) named { return named{writes: []string{a.Target}} },
 	"write_ticket":    func(a asked) named { return named{writes: []string{a.Agent}} },
 	"prove":           func(a asked) named { return named{writes: []string{a.By}} },
+	"change_checks":   func(a asked) named { return named{writes: []string{a.By}} },
 	"spawn":           func(a asked) named { return named{writes: []string{a.Name}, teams: []string{a.Team}} },
 	"spawn_worker":    func(a asked) named { return named{writes: []string{a.Name}} },
 	"assign":          func(a asked) named { return named{writes: []string{a.Name}, teams: []string{a.Team}} },

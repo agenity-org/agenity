@@ -94,14 +94,14 @@ func (c *container) browses(ctx context.Context, r *Rounds, tree string) error {
 	return nil
 }
 
-// goesInto tells a step of it: it reads the folder, and a check and a walk get a display.
+// goesInto tells a step of it: it reads the folder, and a check, a walk and the new tests alone get a display.
 func (b browser) goesInto(spec *Spec, step string) {
 	if b.folder == "" {
 		return
 	}
 	spec.Env = append(spec.Env, b.env()...)
 	spec.Read = append(spec.Read, b.folder)
-	spec.Screen = step == stepCheck || step == stepWalk
+	spec.Screen = step == stepCheck || step == stepWalk || step == stepTests
 }
 
 // env tells Playwright where its browsers are, and that it need not fetch them once more.

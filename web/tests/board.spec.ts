@@ -143,7 +143,7 @@ test('a ticket is moved by hand: it lies there at once, and a refusal brings it 
   await expect(column(page, 'work').locator('[data-ticket="11"]')).toContainText('Is being moved'); // the daemon has not answered yet
   await expect(head(page, 'work')).toHaveText('16 points');
   await expect(head(page, 'ready')).toHaveText('2 points');
-  go();
+  await expect.poll(() => { go(); return api.moved.length; }).toBe(1);
   await expect(page.getByRole('status').filter({ hasText: '“Pay with a card” lies under “In work” now.' })).toBeVisible();
   await expect(card(page, 11)).not.toContainText('Is being moved');
   expect(api.moved).toEqual([{ repo: REPO, number: 11, to: 'work', said: '' }]);

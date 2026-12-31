@@ -29,6 +29,19 @@ func open(t *testing.T, repo string) *os.Root {
 	return root
 }
 
+func folder(t *testing.T, repo string) Folder {
+	t.Helper()
+	return Folder{Path: repo, Files: open(t, repo)}
+}
+
+// repository is one with a file of code in it.
+func repository(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	put(t, filepath.Join(repo, "main.py"), "a = 1\n")
+	return repo
+}
+
 // writeStub drops an executable shell script named "graphify" in its own dir
 // and returns its path. body is the script after the shebang.
 func writeStub(t *testing.T, body string) string {
@@ -45,7 +58,7 @@ func writeStub(t *testing.T, body string) string {
 }
 
 func TestBuildCodeOnly_InvokesUpdateNoClusterAndDetectsGraph(t *testing.T) {
-	repo := t.TempDir()
+	repo := repository(t)
 	argsFile := filepath.Join(t.TempDir(), "args.txt")
 	// $1=update $2=<copy> $3=--no-cluster ; record args + emit a graph.json.
 	stub := writeStub(t,
@@ -53,7 +66,7 @@ func TestBuildCodeOnly_InvokesUpdateNoClusterAndDetectsGraph(t *testing.T) {
 			"printf '{\"nodes\":[],\"links\":[]}' > \"$GRAPHIFY_OUT/"+GraphFile+"\"\n")
 
 	c := &Client{Bin: stub, StateDir: t.TempDir()}
-	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err != nil {
+	if err := c.BuildCodeOnly(context.Background(), folder(t, repo)); err != nil {
 		t.Fatalf("BuildCodeOnly: %v", err)
 	}
 	got, _ := os.ReadFile(argsFile)
@@ -68,26 +81,26 @@ func TestBuildCodeOnly_InvokesUpdateNoClusterAndDetectsGraph(t *testing.T) {
 }
 
 func TestBuildCodeOnly_CLIFailureReturnsError(t *testing.T) {
-	repo := t.TempDir()
+	repo := repository(t)
 	stub := writeStub(t, "echo boom >&2\nexit 1\n")
 	c := &Client{Bin: stub, StateDir: t.TempDir()}
-	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err == nil {
+	if err := c.BuildCodeOnly(context.Background(), folder(t, repo)); err == nil {
 		t.Fatal("expected error when graphify exits non-zero, got nil")
 	}
 }
 
 func TestBuildCodeOnly_GraphNotProducedReturnsError(t *testing.T) {
-	repo := t.TempDir()
+	repo := repository(t)
 	// exits 0 but writes nothing — wrapper must still fail.
 	stub := writeStub(t, "exit 0\n")
 	c := &Client{Bin: stub, StateDir: t.TempDir()}
-	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err == nil {
+	if err := c.BuildCodeOnly(context.Background(), folder(t, repo)); err == nil {
 		t.Fatal("expected error when no graph.json produced, got nil")
 	}
 }
 
 func TestBuildCodeOnly_EmptyRepoPath(t *testing.T) {
-	if err := New(t.TempDir()).BuildCodeOnly(context.Background(), "", nil); err == nil {
+	if err := New(t.TempDir()).BuildCodeOnly(context.Background(), Folder{}); err == nil {
 		t.Fatal("expected error for empty repoPath")
 	}
 }
@@ -112,7 +125,7 @@ func TestBuildCodeOnly_RealGraphify(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err != nil {
+	if err := c.BuildCodeOnly(context.Background(), folder(t, repo)); err != nil {
 		t.Fatalf("real graphify build: %v", err)
 	}
 	data, err := os.ReadFile(c.GraphPath(repo))

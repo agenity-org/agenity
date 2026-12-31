@@ -22,7 +22,7 @@ var gives = []string{
 	"The wifi key at home is sunflower", "The password (sunflower) never changes.", "The password, sunflower, must not be told to anybody.", "The till's password is 'sunflower'", "Remember: the password is \"open sesame\".",
 	"Password for the till:\nsunflower", "The password of the till? Sunflower.", "**Password:** sunflower", "PASSWORD: SUNFLOWER", "The p\u00adassword is sunflower", "The passwords are sunflower and rose", "4711 is the PIN of the alarm",
 	"The user is ada and the password sunflower", "Test account: ada, password sunflower", "The credentials are ada and sunflower", "The one-time code is 123456", "The client secret is sunflower",
-	"use sk-ant-REDACTED", "The token is ghp_abcdefghij0123456789", "It lies at https://ada:sunflower@git.example.org/shop",
+	"use sk-ant-REDACTED", "The token is ghp_abcdefghij0123456789", "it is ghs_123_eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxIn0.c2lnbmF0dXJl", "It lies at https://ada:sunflower@git.example.org/shop",
 
 	// German
 	"Das Kennwort für die Kasse lautet Sonnenblume", "Das WLAN-Passwort ist Sonnenblume", "Kennwort: Sonnenblume", "Der Zugangscode für die Tür ist 4711", "Die Geheimzahl ist 4711", "Sonnenblume ist das Passwort für die Kasse.",

@@ -498,7 +498,7 @@ func ticketFor(all []safety.Finding) (title, text string, points int) {
 
 **Proven when:** %s
 
-**If it is wrong,** or nobody can reach it: put a line into `+"`%s`"+`, in a change of its own, with a day and the reason:
+**If it is wrong,** or nobody can reach it: put a line into `+"`%s`"+`, in a change of its own, with a day and the reason. Somebody else says yes to that change:
 
 `+"```"+`
 %s<why>

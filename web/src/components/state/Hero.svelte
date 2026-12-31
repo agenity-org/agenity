@@ -40,7 +40,7 @@
   const ticket = $derived(event?.ticket ? course.byNumber.get(event.ticket) : null);
   const what = $derived(event ? w.happened({ ...event, name: calledOf(event.name) }, ticket, ticket && stoodAt(ticket, place)) : '');
   const whys = $derived(course ? [...new Set(course.alone.map((a) => (['rests', 'halted'].includes(a.why) ? '' : w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now))))] : []); // one reason for all of them is said here. Why an agent rests stands under the picture (Rests.svelte)
-  const none = $derived(course?.repo ? w.noTickets : w.noRepo);
+  const none = $derived(course?.repo ? [w.noTickets[0], course.error ? w.noServer(course.server, course.asOf) : w.noTickets[1]] : course?.error ? [w.notRead, course.error] : w.noRepo);
 
   // The film of the project: nine seconds from its first moment to now. Whoever wants less motion gets twelve pictures.
   let plays = $state(false), frame = 0, step = 0;
@@ -96,7 +96,7 @@
     {:else if known.failed}<p class="note" role="status">{w.notFresh(known.at)}</p>
     {:else if course.error}<p class="note" role="status">{w.noServer(course.server, course.asOf)}</p>{/if}
   {:else if course}
-    <Empty title={none[0]}>{course.repo && course.error ? w.noServer(course.server, course.asOf) : none[1]}</Empty>
+    <Empty title={none[0]}>{none[1]}</Empty>
   {:else if known?.failed}
     <div data-leads><Trouble title={w.failed} why={known.failed} onagain={() => askAgain(team)} /></div>
   {:else}

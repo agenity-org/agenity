@@ -64,6 +64,7 @@ type Ticket struct {
 	AskedID                string // of that agent, "" when nobody has noted it
 	Back                   int    // how often it came back: from a review, a proof, or opened again
 	Once, Undid            bool   // it was proven, also when it is not now, and came back after that
+	Waits                  int    // for so many things of other projects
 	Walked, Failed         int    // how often somebody who did not build it looked whether it works, and how often it did not
 	Lies                   string // whose label it has at the Git server: InWork, Uat, Completed or ""
 	Who, Model             string // the agent that has it, or had it last
@@ -238,6 +239,10 @@ func (t *Ticket) hears(e *Event) {
 		t.Needs = !d.Back
 	case TicketOwn:
 		t.Own = true
+	case TicketWaits:
+		if t.Waits++; d.Back {
+			t.Waits -= 2
+		}
 	case TicketParked:
 		t.Parked = !d.Back
 	case TicketDropped, TicketSplit:

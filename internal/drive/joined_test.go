@@ -310,7 +310,7 @@ func TestWhatItHasNotReadIsTakenBack(t *testing.T) {
 	r.until("that it is in the turn", is(SteeredNow, "m2"))
 	r.goes(false)
 	for n, want := range [][]string{{"m2"}, nil} { // and only once
-		all, err := NewACP(r.log).TakeBack(t.Context(), r.id)
+		all, cut, err := NewACP(r.log).TakeBack(t.Context(), r.id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -320,6 +320,9 @@ func TestWhatItHasNotReadIsTakenBack(t *testing.T) {
 		}
 		if !slices.Equal(ids, want) {
 			t.Errorf("the %d. time it is %v, not %v", n+1, ids, want)
+		}
+		if first := n == 0; cut != first {
+			t.Errorf("the %d. time it was cut off in its work: %v", n+1, cut)
 		}
 	}
 }

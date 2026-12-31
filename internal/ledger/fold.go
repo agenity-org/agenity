@@ -201,7 +201,7 @@ func (f *fold) takesIn(events []*Event) {
 	slices.SortFunc(entries, dated.after)
 	for _, e := range entries {
 		f.last = e
-		if f.each && e.Kind == TicketSized {
+		if f.each && e.Kind == TicketSized || e.Kind == BoxUsed { // that stands with whoever worked at the ticket, see Hands
 			continue
 		}
 		if e.Kind == RoundGreen || e.Kind == RoundRed {
@@ -240,7 +240,7 @@ func (f *fold) state(until time.Time) State {
 	ways := make([]Way, 0, len(f.ways))
 	s.Course = Course{Moments: slices.Clip(f.Course.Moments), Ways: make([]*Way, len(f.ways)), Begun: -1}
 	for n, w := range f.ways {
-		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), apart: w.apart, touched: w.touched})
+		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), apart: w.apart, touched: w.touched, waited: w.waited})
 	}
 	slices.SortFunc(ways, func(a, b Way) int { return a.Number - b.Number })
 	for i := range ways {
@@ -292,6 +292,7 @@ type known struct {
 	wish   bool
 	begun  time.Time        // when the work at it began, as Moment.At
 	unseen bool             // nobody saw it begin
+	waited waited           // for other projects
 	took   int              // in fold.took, -1 when it is not there
 	size   int              // in points when it was proven, 0 when nobody had said that; it is in fold.sized with it
 	used   map[string]int64 // tokens by model, see Cost
@@ -333,6 +334,12 @@ func (f *fold) add(e *Event, on time.Time) {
 	f.begun = f.begun || k.Started && !k.Own
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
+	if waits := k.waited.hears(k.Waits > 0, on); len(waits) > 0 {
+		k.waited = waits
+		if w := f.ways[e.Ticket]; w != nil {
+			w.waited = waits
+		}
+	}
 	f.time(k, was, on)
 	// It went over when another agent has it now than before. What is learned late changes nothing when somebody has it since, and a lead that puts a ticket
 	// into work and gives it away a moment later has not worked at it, see placed.
@@ -351,8 +358,8 @@ func (f *fold) add(e *Event, on time.Time) {
 }
 
 // time notes when the work at a ticket began, and how long it took when it is proven. That is from the
-// first beginning to the last proof, also when it lay aside or came back. When nobody saw it begin, nobody
-// knows how long it took.
+// first beginning to the last proof, also when it lay aside or came back, without the time in which it waited for
+// another project. When nobody saw it begin, nobody knows how long it took.
 func (f *fold) time(k *known, before Ticket, on time.Time) {
 	was, is := before.Place(), k.Place()
 	if before.Own {
@@ -371,7 +378,7 @@ func (f *fold) time(k *known, before Ticket, on time.Time) {
 		}
 	case Proven:
 		if k.unseen = k.begun.IsZero(); !k.unseen {
-			k.took, k.size = int(on.Sub(k.begun)/time.Second), k.Points
+			k.took, k.size = int((on.Sub(k.begun)-k.waited.within(k.begun, on))/time.Second), k.Points
 			f.takes(k, on, 1)
 		}
 	}

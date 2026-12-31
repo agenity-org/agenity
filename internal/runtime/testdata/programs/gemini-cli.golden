@@ -8,7 +8,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.gemini/GEMINI.md (3007 bytes, e2a53af3b7bc7bd33c9b7550629)
+text state/agents/a1/home/.gemini/GEMINI.md (3832 bytes, 07d1556eb22809b41b9c23e66d9)
 file state/agents/a1/home/.gemini/settings.json
 {
   "mcpServers": {
@@ -70,7 +70,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GEMINI_API_KEY=value-of-google-api
-text state/agents/a1/home/.gemini/GEMINI.md (3007 bytes, e2a53af3b7bc7bd33c9b7550629)
+text state/agents/a1/home/.gemini/GEMINI.md (3832 bytes, 07d1556eb22809b41b9c23e66d9)
 file state/agents/a1/home/.gemini/settings.json
 {
   "mcpServers": {
@@ -138,7 +138,7 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.gemini/GEMINI.md (3001 bytes, ba6ff0135042584450a17836a87)
+text home/.gemini/GEMINI.md (3826 bytes, f8657ffca6716b63be13942e3b2)
 file home/.gemini/settings.json
 {
   "mcpServers": {
@@ -207,7 +207,7 @@ env GEMINI_API_KEY=value-of-google-api
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.gemini/GEMINI.md (3001 bytes, ba6ff0135042584450a17836a87)
+text home/.gemini/GEMINI.md (3826 bytes, f8657ffca6716b63be13942e3b2)
 file home/.gemini/settings.json
 {
   "mcpServers": {

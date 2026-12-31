@@ -11,12 +11,15 @@
   import Card from '../../parts/Card.svelte';
   import { waitsForMe } from '../../lib/board.svelte.js';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
+  import { long } from '../../words/state.js';
   import w from '../../words/board.js';
   let { card, href, meant = false, onopen = () => {}, ...rest } = $props();
 
   const mine = $derived(waitsForMe(card));
   const more = $derived.by(() => {
     if (card.moves) return w.beingMoved;
+    if (card.elsewhere?.length) return w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))));
     if (card.waits_for) return w.waitsFor(calledOf(card.waits_for));
     if (card.column === 'built' && card.asked && !mine) return w.looksAt(calledOf(card.asked));
     if (card.column !== 'work') return '';

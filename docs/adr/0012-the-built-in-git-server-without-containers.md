@@ -19,6 +19,8 @@ setup offers what it offered before.
 
 **3. It starts when somebody wants it.** The first project on it starts it, or the end of the setup when it is the account for new projects.
 Who works with GitHub alone never has it in memory. It ends with Agenity, comes back with it, and is started again when it breaks down.
+On a small computer, and with new tables after an update, its first answer can take minutes. Nobody ends it for that: whoever needs it waits two minutes at most and reads that it is still starting. Only one that has said
+nothing for an hour is started again.
 
 **4. A token, no password.** Gitea makes the password of the account up, and nobody reads it. Agenity makes itself a token and keeps it in
 a file that only its own user can read. Without containers all agents are that user, as with everything else that lies there.

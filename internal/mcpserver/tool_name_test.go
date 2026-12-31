@@ -53,7 +53,8 @@ func TestAgentTextsNameOnlyRealTools(t *testing.T) {
 	for _, tool := range append(New(nil).toolList(), itsTools()...) {
 		real[strings.TrimPrefix(tool["name"].(string), "agenity.")] = true
 	}
-	real["said"] = true // Claude Code calls it, and no agent hears of it
+	real["said"] = true   // Claude Code calls it, and no agent hears of it
+	real["report"] = true // only an agent with one task sees it, see toolsOf
 	mention := regexp.MustCompile("(?:agenity|chepherd)\\.([a-z]+(?:_[a-z]+)*)\\b")
 	notATool := map[string]bool{ // files, hosts and keys that start with the name
 		"io": true, "org": true, "db": true, "log": true, "service": true, "svc": true, "yaml": true,

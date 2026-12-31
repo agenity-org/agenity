@@ -36,6 +36,8 @@ type Card struct {
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
 	Agent     string    `json:"agent,omitempty"` // who has it
+
+	Elsewhere []Elsewhere `json:"elsewhere,omitempty"` // the projects for which it waits
 }
 
 // Table is the board of a project.

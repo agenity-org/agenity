@@ -530,9 +530,16 @@ const fs = require('fs'), path = require('path'), args = process.argv.slice(2), 
 if (!args.includes('web')) process.exit(0);
 const port = Number(/HTTP_PORT = (\\d+)/.exec(fs.readFileSync(dir + '/app.ini', 'utf8'))[1]);
 const stands = () => require('http').createServer((asked, answer) => {
-  const at = new URL(asked.url, 'http://x').pathname;
+  const url = new URL(asked.url, 'http://x'), at = url.pathname, is = (full_name) => ({ id: full_name.length, full_name, private: true });
+  const all = () => fs.readdirSync(dir + '/repositories/agenity').map((name) => is('agenity/' + name.replace(/.git$/, '')));
+  if (at.startsWith('/assets/')) return fs.readFile(dir + '/custom/public' + at, (no, file) => { answer.writeHead(no ? 404 : 200).end(no ? '' : file); }); // with it the server shows who it is
   if (!asked.headers.authorization && at !== '/api/v1/version') return answer.writeHead(401, { 'www-authenticate': 'Basic realm="Gitea"' }).end();
-  if (at.startsWith('/api/')) return answer.writeHead(200, { 'content-type': 'application/json' }).end(at === '/api/v1/user' ? '{"login":"agenity"}' : '[]');
+  if (at.startsWith('/api/')) {
+    const [, repo] = /^.api.v1.repos.(agenity.[^/]+)$/.exec(at) || [], asks = asked.method + ' ' + at;
+    if (/^GET .api.v1.users.[^/]+$/.test(asks)) return answer.writeHead(404).end(); // no project has an account yet
+    const says = repo ? is(repo) : /^POST .*.tokens$/.test(asks) ? { sha1: 'a'.repeat(40) } : at === '/api/v1/user' ? { login: 'agenity' } : at.endsWith('/search') ? { data: url.searchParams.get('page') > 1 ? [] : all() } : [];
+    return answer.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(says));
+  }
   fs.readFile(dir + '/repositories' + at.replace(/^(.[^/]+.[^/.]+)(?:.git)?[/]/, '$1.git/'), (no, file) => { answer.writeHead(no ? 404 : 200).end(no ? '' : file); });
 }).listen(port, '127.0.0.1');
 const waits = () => (fs.existsSync(dir + '/stands') ? stands() : setTimeout(waits, 20));
@@ -551,7 +558,7 @@ test.describe('with the real program', () => {
     chmodSync(join(bin, 'gitea'), 0o755);
     const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
     // Somebody has used it before: it has an account and a project.
-    const own = join(a.home, 'state', 'built-in-git'), shop = join(a.work, 'shop'), inner = createServer();
+    const own = join(a.home, 'state', 'built-in-git'), clones = join(a.home, 'state', 'workspaces'), shop = join(clones, 'embedded-shop'), inner = createServer();
     await new Promise<void>((done) => inner.listen(0, '127.0.0.1', done));
     const port = (inner.address() as AddressInfo).port;
     await new Promise((done) => inner.close(done));
@@ -610,7 +617,7 @@ test.describe('with the real program', () => {
     await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('The till is green', soon);
 
     // A project that comes while Agenity runs is read when somebody looks at it, with its tickets, and not at the next turn of a clock.
-    const bakery = join(a.work, 'bakery');
+    const bakery = join(clones, 'embedded-bakery');
     mkdirSync(join(bakery, 'docs', 'adr'), { recursive: true });
     writeFileSync(join(bakery, 'docs', 'adr', '0001-bread.md'), '# 0001: Bread is weighed\n\nWhy is bread weighed? The law wants the weight on each label.\n');
     git('init', '-q', '-b', 'main', bakery);

@@ -148,7 +148,9 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"grant_channel":  "only for a person",
 		"ticket":         "of the caller's own repository",
 		"tickets":        "of the caller's own repository",
+		"merge":          "of the caller's own repository",
 		"sprint":         "of the caller's own repository",
+		"ask":            "it names a project and none of its agents, and what gets there says internal/asks",
 		"search":         "of the caller's own repository, which no argument changes",
 		"fetch":          "of the caller's own repository, which no argument changes",
 		"related":        "of the caller's own repository, which no argument changes",
@@ -159,6 +161,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"hand_over":      "its own",
 		"take_over":      "its own",
 		"look_back":      "its own",
+		"try":            "its own",
 		"alert_human":    "to the person",
 		"close_question": "of the caller's own project",
 		"remember":       "only what the person has said to the caller",
@@ -172,6 +175,9 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"pass_on":        "only for Agenity itself, which stands above the projects",
 		"new_project":    "only for Agenity itself, which stands above the projects",
 		"connect":        "only for Agenity itself, which stands above the projects",
+		"report":         "what came out of its own task",
+
+		"propose_automation": "of the caller's own repository",
 	}
 	for tool := range rights {
 		if _, is := wall[tool]; is == (free[tool] != "") {

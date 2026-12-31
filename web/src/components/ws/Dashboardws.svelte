@@ -27,6 +27,7 @@
   import Library from '../../frame/Library.svelte';
   import Names from '../../frame/Names.svelte';
   import Projects from '../../frame/Projects.svelte';
+  import Waits from '../../frame/Waits.svelte';
   import Room from '../../frame/Room.svelte';
   import State from '../../frame/State.svelte';
   import Talk from '../../frame/Talk.svelte';
@@ -65,7 +66,7 @@
   const isRoom = $derived(here.under.place === 'room' && live.teams.some((t) => (t.name || t) === here.project));
   $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject.includes(here.under.place) && !isRoom && !ticket.now) choose(project.now, { replace: true }); });
   // Before the conversation is drawn: one that is drawn has been read.
-  const about = $derived(isRoom ? here.project : ofProject.includes(here.under.place) ? project.now : here.under.place === 'home' ? here.project : here.under.place === 'agent' ? live.sessions.find((s) => s.name === here.under.what)?.team || '' : '');
+  const about = $derived(isRoom ? here.project : ofProject.includes(here.under.place) ? project.now : ['home', 'waits'].includes(here.under.place) ? here.project : here.under.place === 'agent' ? live.sessions.find((s) => s.name === here.under.what)?.team || '' : '');
   $effect.pre(() => { if (beside()) goesWith(about); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && stepOfAddress() && here.place !== 'new') newWork(); });
@@ -167,6 +168,7 @@
         {:else if here.under.place === 'watch'}<Later is="watch" {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
         {:else if ['library', 'mine'].includes(here.under.place)}<Library />
         {:else if here.under.place === 'projects'}<Projects />
+        {:else if here.under.place === 'waits'}<Waits />
         {:else}<Later is="settings" section={here.under.place === 'settings' ? here.under.what : ''} />{/if}
       </main>
       <WsAloud />

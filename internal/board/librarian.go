@@ -29,7 +29,8 @@ type Librarian struct {
 
 	mu      sync.Mutex
 	shelves map[string]*shelf
-	kinds   map[string]string // of the servers, by the project
+	kinds   map[string]string          // of the servers, by the project
+	opened  map[string]map[int]NewPull // for Opened
 }
 
 // shelf is what waits for the memory of a project.
@@ -46,7 +47,7 @@ const mostTalks = 100 // whose comments are asked for before another project has
 
 // NewLibrarian is one for the accounts in a state folder. Memory is still to be set.
 func NewLibrarian(stateDir string) *Librarian {
-	return &Librarian{stateDir: stateDir, news: make(chan struct{}, 1), shelves: map[string]*shelf{}, kinds: map[string]string{}}
+	return &Librarian{stateDir: stateDir, news: make(chan struct{}, 1), shelves: map[string]*shelf{}, kinds: map[string]string{}, opened: map[string]map[int]NewPull{}}
 }
 
 // Server is the kind of the Git server of a project, "" when nobody knows it.
@@ -95,8 +96,42 @@ func (l *Librarian) hear(project string, b *Board, issues []Issue, works []work,
 	for _, w := range works {
 		s.works[w.number] = w
 	}
+	l.keepOpened(project, works)
 	l.mu.Unlock()
 	l.ring()
+}
+
+// NewPull is a pull request that was opened a short time ago.
+type NewPull struct {
+	Number int
+	Opened time.Time
+}
+
+const opened = 24 * time.Hour // how long Opened knows a pull request
+
+// keepOpened holds l.mu.
+func (l *Librarian) keepOpened(project string, works []work) {
+	if l.opened[project] == nil {
+		l.opened[project] = map[int]NewPull{}
+	}
+	maps.DeleteFunc(l.opened[project], func(_ int, p NewPull) bool { return time.Since(p.Opened) > opened })
+	for _, w := range works {
+		if time.Since(w.opened) < opened {
+			l.opened[project][w.number] = NewPull{w.number, w.opened}
+		}
+	}
+}
+
+// Opened are the pull requests of a project that were opened since a time, and not longer than a day ago, the first one first.
+func (l *Librarian) Opened(project string, since time.Time) (all []NewPull) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, n := range slices.Sorted(maps.Keys(l.opened[project])) {
+		if p := l.opened[project][n]; !p.Opened.Before(since) {
+			all = append(all, p)
+		}
+	}
+	return all
 }
 
 func (l *Librarian) ring() {

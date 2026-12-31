@@ -84,9 +84,12 @@ type Item struct {
 	From   string `json:"from"` // its name when it wrote this
 	Text   string `json:"text"`
 	Ticket int    `json:"ticket,omitempty"`
-	Repo   string `json:"repo,omitempty"`  // of that ticket, and where something to look at can be kept
-	Proof  bool   `json:"proof,omitempty"` // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
-	Plan   string `json:"plan,omitempty"`  // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
+	Repo   string `json:"repo,omitempty"`   // of that ticket, and where something to look at can be kept
+	Proof  bool   `json:"proof,omitempty"`  // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
+	Plan   string `json:"plan,omitempty"`   // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
+	Checks string `json:"checks,omitempty"` // the question is whether what this check found may stay as it is (docs/adr/0049)
+
+	Ask string `json:"ask,omitempty"` // the question is what to do about this ask, of which nothing comes (docs/adr/0054)
 
 	// Of a question about a proof (docs/adr/0057). With is the one that was open when it came: both stand on one card, and
 	// it does not ring. Opens is what there is to open, a file or an address. Shut: its ticket was closed before anybody was asked.
@@ -189,7 +192,7 @@ func (l *List) Ask(q Item) (Item, Was) {
 			}
 			continue
 		}
-		if o.Kind != Question || o.Plan != "" || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
+		if o.Kind != Question || o.Plan != "" || o.Checks != q.Checks || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
 			continue
 		}
 		switch {
@@ -197,7 +200,7 @@ func (l *List) Ask(q Item) (Item, Was) {
 			l.kept.Items[i].Times++
 			l.saveLocked()
 			return l.kept.Items[i], Same
-		case o.How == Answered && !q.Proof && q.At.Sub(o.Ended) < stillKnown: // what was repaired is looked at again
+		case o.How == Answered && !q.Proof && q.Checks == "" && q.At.Sub(o.Ended) < stillKnown: // what was repaired is looked at again
 			return o, Known
 		case o.How == InTheChat && q.At.Sub(o.Ended) < stillKnown:
 			// What the person wrote was no answer to it. So it has waited all the time.
@@ -545,7 +548,10 @@ var noWeight = strings.Fields("a an the this that these those it its is are was 
 // meaning are the words of a question that carry weight, each once and in one order. Two questions
 // are the same only when all of them are: "which colour has the header" and "which colour has the
 // footer" are two.
-func meaning(text string) string {
+func meaning(text string) string { return Meaning(text) }
+
+// Meaning is that for whoever else has to know when two texts ask the same (internal/asks).
+func Meaning(text string) string {
 	words := strings.FieldsFunc(strings.ToLower(text), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsNumber(c) && !unicode.IsMark(c) })
 	var weigh []string
 	for _, w := range words {

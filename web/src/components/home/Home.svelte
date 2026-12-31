@@ -23,7 +23,7 @@
     onsent()          an answer has gone out, or they want to try again
 -->
 <script>
-  import { stays } from '../../lib/here.svelte.js';
+  import { go, plain, stays, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { cardsOf, inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
   import AsOf from '../../parts/AsOf.svelte';
@@ -35,8 +35,9 @@
   import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { projectName } from '../../lib/project.svelte.js';
+  import { choose, projectName } from '../../lib/project.svelte.js';
   import { say, w } from '../../words/index.js';
+  import { long } from '../../words/state.js';
   import Face from '../chat/Face.svelte';
   import Rests from '../state/Rests.svelte';
   import SignInsThere from '../ws/SignInsThere.svelte';
@@ -176,6 +177,12 @@
             {#if waited}<p class="soft" data-testid="home-waited">{waited}</p>{/if}
           </section>
           {#if !aside}{@render wentWrong()}{/if}
+          {#if home.waits && !past}
+            <section class="others" aria-labelledby="home-waits">
+              <h2 id="home-waits">{w.waits.title}</h2>
+              <Rows><Row title={w.waits.home(home.waits)} more={home.waits.since ? w.waits.longest(long(Math.max(0, Date.parse(home.now) - Date.parse(home.waits.since))), projectName(home.waits.for)) : ''} href={to('waits')} onclick={(e) => { if (plain(e)) { e.preventDefault(); choose(home.all ? '' : home.name, { replace: true }); go(to('waits')); } }} data-testid="home-waits" /></Rows>
+            </section>
+          {/if}
 
           {#if look.length || home.kept}
             <section class="look" aria-labelledby="home-look">
@@ -280,7 +287,7 @@
   .comes { position: absolute; }
   .left, .right { display: contents; }
   /* On a phone the state stands above who is at work. */
-  .you, .wrong { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
+  .you, .wrong, .others { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
   #home-wrong { scroll-margin-top: var(--s4); }
   .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
@@ -298,13 +305,14 @@
     .columns:not(.calm) > .right { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; margin-top: var(--s6); }
     .columns:not(.calm) .charts, .work:last-child { grid-column: 1 / -1; }
     /* Nothing waits: that is one sentence, so what is new stands under it, and who is at work beside both. */
-    .calm { grid-template-rows: auto auto auto auto 1fr; }
+    .calm { grid-template-rows: auto auto auto auto auto 1fr; }
     .calm > div { display: contents; }
     .calm .you { grid-area: 2 / 1; }
     .calm .wrong { grid-area: 3 / 1; margin-top: var(--s6); }
-    .calm :is(.charts, .projects) { grid-area: 4 / 1; margin-top: var(--s6); }
-    .calm .news { grid-area: 5 / 1; margin-top: var(--s6); }
-    .calm .work { grid-area: 2 / 2 / span 4; }
+    .calm .others { grid-area: 4 / 1; margin-top: var(--s6); }
+    .calm :is(.charts, .projects) { grid-area: 5 / 1; margin-top: var(--s6); }
+    .calm .news { grid-area: 6 / 1; margin-top: var(--s6); }
+    .calm .work { grid-area: 2 / 2 / span 5; }
   }
   @container (min-width: 1060px) {
     .columns { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }

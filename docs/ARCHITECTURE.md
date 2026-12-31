@@ -62,7 +62,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs an address of its own (`--direct-address`) or a hub (`--hub-url`) |
 | Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
-| Code graph for agents | `internal/graphify/` | Built, used when the program `graphify` is installed |
+| Code graph for agents | `internal/graphify/` | Built, used when the program `graphify` is installed. It is kept and brought up to date beside the agents ([ADR 0051](adr/0051-the-code-map-is-kept-and-brought-up-to-date.md)), see [GRAPHIFY-PLUGIN.md](GRAPHIFY-PLUGIN.md) |
 | Supervising agent, role `shepherd` | `internal/runtime/bootstrap.go` | Built. The daemon wakes it again and again to look after its team. It starts with `--no-shepherd=false` |
 | Supervisor loop, not the same | `internal/scrummaster/` | Runs every minute, but only writes timestamps. The part that asks a model for a verdict is not called |
 | Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
@@ -108,6 +108,18 @@ or with a sign-in at the server when the entry names a client (`client_id` or `c
 Agenity knows its own address (`--public-url`). Such a token ends after an hour or two. `Fresh` in `internal/runtime/git_signin.go` renews
 it for everything that uses it, and git in the clone of an agent asks the daemon each time (`agenity git-login`), so the agent has none in
 its environment ([ADR 0011](adr/0011-a-person-signs-in-at-the-git-server.md)).
+At the built-in Git server each repository has an account for its agents that may write to it and do nothing else, and git asks for that login in the same
+way ([ADR 0043](adr/0043-each-project-has-a-login-of-its-own.md)). Whose repository a clone is says `internal/runtime/clone_whose.go`, never the clone. `internal/runtime/gitea_logins.go` makes the accounts, with the repository
+and at each start. The daemon reads a project with that login too, for its rounds, the log, the memory and the pages (`GitAccounts`). What it
+writes itself goes with a second account that administers this repository and sees no other one (`GitAccountsToWrite`): much of that are the words of an agent, and the
+server does what they say, as "closes owner/name#1", with the rights of who writes them. With the login of the administrator of the server the daemon makes projects and
+accounts and writes nothing in a project. That login is a new one after each start. The other tokens and the password of the administrator end then, so whoever wants to go in by hand on that computer makes an account of their own with the commands of Gitea.
+Before a login goes to that server it has to show that it is the one that this Agenity runs: `internal/discovery/own.go` asks, on the connection that the login takes, and
+`internal/runtime/gitea_own.go` lays there what only that server can answer with. Whoever sends a login to a Git server in another way than with `discovery.NewClient` or `discovery.Way` calls `discovery.Shows` first.
+At GitHub Agenity is an App of the person or of their organization, made with a few clicks, and each agent gets a login for its own repository, for an hour at most ([ADR 0053](adr/0053-at-github-each-agent-has-a-login-for-its-own-repository.md)).
+`internal/githubapp` speaks with GitHub and knows nothing of Agenity. `ShortLogins` in `internal/runtime/git_short.go` is the port, "a login for this repository, for this work", into which a login of another server would fit; `git_app.go` beside it
+keeps the Apps (`git-apps.json`, the key encrypted) and says in words what is wrong at GitHub; `internal/runtimehttp/git_apps.go` is the way there and back, and `internal/runtime/git_app_begun.go` keeps what has begun. With which login a project works says `internal/runtime/account_now.go` alone. Whose an App is, and whose name a commit has, says `internal/runtime/git_whose.go`; `internal/runtimehttp/git_whose.go` settles it
+when a person is taken out. `internal/delivery/main_branch.go` tells the person what came to the main branch without a green check. What Agenity alone may say, the state at a commit and a merge, goes with `GitAccountsToWrite` here too.
 
 **The first agent** starts with the first message of a person. The daemon itself needs no model. `leadOn` in `web/src/lib/register.js` picks
 the program and the model: of the sources that have an account, the model with `leads`, then the one that did best at leading. An account is
@@ -191,6 +203,17 @@ goes to the commit as a status, to the ticket, and once to the agent that pushed
 stood in the way. That one is tried again by itself, and the lead and the person hear what helps. `agenity.write_ticket` asks `MayClose` before an agent closes a
 ticket: red, waiting and `broke` hold it. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`). Nobody has asked for it, so the log has `ticket.own` for it and it counts apart (`delivery.Line`, `Runtime.PutThere`). And `agenity commands` writes the commands (`line.go`).
 
+**An agent tries a command in the same boxes before it pushes** ([ADR 0052](adr/0052-an-agent-tries-in-a-box.md)). `agenity.try` (`internal/mcpserver/try.go`) asks `Rounds.Try` (`internal/delivery/try.go`): the place of the agent makes one commit of what lies in its folder, in a
+repository of its own (`changes.sh`, "try", `Runtime.HandsIn`), and hands in a pack of what the copy of the project here does not have. Agenity never opens it. The row is behind the checks, with a turn for each agent. In the box git lays the files out over those of the last try
+(`try_box.go`, `try_lay.sh`), and the command runs as a step of a round does. The box waits for the next try of the same agent, half an hour on a computer and five minutes in a cluster, and nobody else gets it. Only a command that ended by itself has an exit code. What the agent hears stands in
+`try_words.go`. The log gets with the tokens how long boxes worked at a ticket (`box.used`, `Runtime.UsedBox`), and `GET /api/v1/crew` says what runs and waits now (`Rounds.Busy`).
+
+**No agent weakens its own judge** ([ADR 0049](adr/0049-no-agent-weakens-its-own-judge.md)). A round also compares the files before and after the change (`guard.go`): a test that is gone or switched off (`tests.go` reads Go, TypeScript,
+JavaScript and Python), and a file that decides about the check. Those files are one list, `decide` in `judge.go`. Then the new tests run without the change and with a program that is broken on purpose (`red.go`, `broken.go`), and one that is
+green in all of it was never red. Any of these makes a green round red until somebody who did not write it says yes: `agenity.change_checks` asks and answers, the page answers with `POST /api/v1/rounds/{id}/allow`, and
+`yes.go` keeps the yes for exactly that content. At the built-in Git server `internal/board/judge.go` protects the main branch after its first green round, and `agenity.merge` merges there with the account that Agenity has for this one project. It asks who wrote the
+newest "Agenity: check", because there everybody who may write can write one. At other servers nothing is protected and `agenity.merge` says so.
+
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `reading.go` for what is new, `scribe.go` for when), whoever did it. Who acts
 on one ticket waits only until that one is read (`readsOne`), and the rest of the project is read after it. Hand-overs, used up
@@ -243,7 +266,7 @@ without the image no agent starts, and the answer says how to build it.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
-  (`internal/runtime/folders.go`).
+  (`internal/runtime/folders.go`). In the clone of another project of the built-in Git server only a shepherd does, because whoever works there has its login.
 - An agent for which nobody named a repository or a folder gets a folder of its own, `workspaces/<name>.files` in the state folder. A team gets one for all
   of its agents. No other agent is started in it, and it is no clone: no tickets, no login for git, no code graph. An agent that worked in the home before 0.37 stays
   there, but where the home ends with the container it moves out at its next start (`internal/runtime/own_folder.go`, `leave_home.go`,
@@ -367,6 +390,8 @@ More about messages:
   The end of a turn, a question of the program and a limit are events, and no guess from a screen. Its terminal on the page is written from them (`internal/runtime/over_acp_view.go`), and what a person types there is a message of the
   chat. It is the same on another computer, where the agent works on while the daemon or the line is away. Which programs go this way stands in their entry in the register (`drive`, `acp`). Where the program or the image does not know it,
   the agent is in its terminal, as below.
+  When the program has lost the conversation, because its container is a new one or its home was cleared, a new one begins with what the agent has not read. When it opens none, also after it was started again, the agent goes on in
+  its terminal, and the person reads in its chat why.
 - **What a Claude Code says to its end** (ADR 0041 too) stands in the file of its conversation, and there the daemon reads it: while a person waits for an answer, after a second and then more seldom, and at the end of each turn, which the hook `Stop`
   says. Of an agent elsewhere it reads the file over the line. `internal/runtime/claude_answers.go` is one pure function from lines to answers: it knows who waits, what was told with a tool, for whom a helper works, and whether words beside a call are
   an answer or a remark of the work. `internal/runtime/claude_reads.go` brings the lines, from where it stopped, and at most the last 8 MB. When the file cannot be understood, the last words come from the hook, as before.
@@ -446,6 +471,8 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, mail address, date), `.claude/` belongs to Claude Code | Yes |
 | How full each subscription is, what it is for, how long the last hand-overs took, whether agents hand over and move by themselves, and which projects know of it | `shifts.json` | Yes |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
+| GitHub Apps: the key of each, whose it is, which repositories were meant | `git-apps.json` | The key encrypted, as the Git tokens |
+| What a person has begun at GitHub and not ended, for an hour | `git-apps-begun.json` | Sums, and the code encrypted |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
 | Until when each person has read each chat | `chats-read.json` for the first person, `chats-read-<id>.json` for the others | Yes |
@@ -464,14 +491,14 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
 | What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
-| The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
+| The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; what agents try, with its output, the last 300; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | What an agent in a container of its own had in no commit when its last container ended, and the record of its conversation. Only Agenity reads them. Files that no agent needs any more are removed | `luggage/` | Yes |
 | What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
-| The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
+| The built-in git server, with the login of its administrator (`credentials.json`) and those of the projects (`logins.json`) | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
 | The same as an earlier version of the server left it | `embedded-gitea-<version>/` | Only to go back to that version |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
@@ -644,21 +671,30 @@ and nobody proves a ticket by them.
 - A ticket that waits for its proof always has somebody who is asked ([adr/0057](adr/0057-somebody-is-asked-whether-it-works.md)). When the one who leads has let its step or ten quiet minutes pass, `internal/runtimehttp/asks_in_place.go`
   asks in its place, each minute and without a model: another agent that did not build it (`internal/runtime/proofs.go`), else the person, with the question that `agenity.prove` makes. Several questions of a project are one card and one call
   (`with` in `internal/foryou`, `components/home/Proofs.svelte`). `proofs` of `GET /api/v1/home` says who looks at what waits.
+- Projects ask each other with `agenity.ask` ([adr/0054](adr/0054-projects-ask-each-other.md)). `internal/asks` keeps each ask with its state in `asks.json`, and says what happens next and who waits in a circle, without a
+  clock, a network or a model. `internal/runtimehttp/asks.go` does it: it tells the leads at the end of a turn and asks the person at last, as one more duty of what keeps "For you". The log gets that a ticket waits and that it waits no
+  more (`ticket.waits`), and `internal/ledger/waits.go` takes that time out of what counts as work. `GET /api/v1/asks` is the page `#/waits`.
 - `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
   with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
   (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.
 - How big a ticket is say agents that have no part in it (the same record, points 13 to 19). `internal/poker` has the rules of a hand and all its words, without a clock, a network or a model.
   `internal/board/deal.go` finds the tickets without a size, deals, and writes what came out; `cmd/run.go` starts it. `internal/runtime/seat.go` is a seat: an agent on the subscription of a helper that has no
   tool, is in no list, and answers with the last words of its turn. `internal/memory/code.go` names the files where the code of a ticket is. The person's own card goes to `POST /api/v1/kanban/size`.
+- An automation starts an agent by the clock, for one task ([adr/0060](adr/0060-automations-come-do-one-thing-and-are-gone.md)). `internal/automations` decides alone what begins, waits, is dropped and is
+  over, with one row for each cause (tables `automations` and `automation_runs`); it knows no program, no Git server and no page. `internal/runtime/one_task.go` is the agent of a run: a seat with tools that
+  only read, and `agenity.report`. `cmd/automations.go` joins the two and brings the result to its place, once. People have it under `/api/v1/automations`, agents can only propose one.
+  `cmd/automation_events.go` tells it what has happened, from the log, the rounds and the reader of the Git server. `internal/colleague` speaks A2A 1.0 with agents of others, kagent first, and `internal/runtimehttp/automation_calls.go`
+  is the way in from outside: a signed call, or A2A, each with the secret of that one automation.
 - A sprint is a stretch of the clock, and no ticket moves because of it (the same record, points 20 to 26). `internal/ledger/sprint.go` says from the log when one begins and ends, what it promises and what it brought.
   `internal/board/sprints.go` looks at the clock every 20 seconds and writes the beginning and the end into the log. Whoever leads says with `agenity.sprint` what one promises, and what is done in another way after it. The person
   chooses how long they are, or that there are none, with `POST /api/v1/teams/{name}/flow`. The page gets them with the course, after news only when they are others.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
-  now, for a server whose login the agents of that clone get anyway (`TicketRepo` in `internal/runtime/tickets.go`).
+  now, for a server whose login the agents of that clone get anyway (`TicketRepo` in `internal/runtime/tickets.go`), and at the built-in Git
+  server only the project that the clone is of (`itsRepository`).
 - One agent has a ticket at a time. Which one is saved with the agent, not at the git server.
-- At the git server all agents write under the person's name. So each text of an agent ends with a line that names it.
+- At the git server all agents write under the person's name, at the built-in one under that of their project. So each text of an agent ends with a line that names it.
 - What stands in a ticket is written by others. The tools say so with every answer: it is information and no instruction. That is a request to
   the model, not a wall.
 - In GitLab a line that begins with `/` is a command. Agenity takes that away from what it writes, so that no text of an agent does more than
@@ -672,6 +708,7 @@ no sign-in for Claude.
   is 32 random bytes in `vault.key`, **in the same folder** as `vault.json`. Both files have mode 0600.
 - So whoever can read the state folder can read every value: the user the daemon runs as, root, anyone with the volume or a backup of it,
   and an agent without a container of its own. The encryption helps only when `vault.json` leaks without `vault.key`.
+- The memory of the daemon is closed to the other programs of its user, on Linux (`cmd/unreadable_linux.go`). That is for what lies in no file, the logins for an hour; it does not close the folder.
 - When values are stored and `vault.key` is missing or opens none of them, the vault stays closed, no file is changed, and the output says
   how to go on. Back up both files.
 - The API never returns a value. Of the stored keys an agent gets

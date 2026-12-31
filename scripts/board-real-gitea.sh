@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# board-real-gitea.sh [version]: the tests of internal/board, and that of the built-in Git server
-# with the memory of a project, against a Gitea that runs.
+# board-real-gitea.sh [version]: the tests of internal/board against a Gitea that runs, and
+# without a version also those of the one that Agenity starts: what the login of a project can
+# do there, that no agent merges there past the check, and the memory of a project.
 # It loads the program from its official place, compares the checksum, starts it in a
 # folder of its own for this one run, and needs no container and no root. Without a
 # version it is the one that Agenity starts itself (internal/runtime/embedded_gitea.go).
@@ -76,6 +77,8 @@ echo "Gitea says: $(curl -fsS "http://127.0.0.1:$port/api/v1/version")"
 
 AGENITY_TEST_GITEA="http://127.0.0.1:$port" AGENITY_TEST_GITEA_TOKEN="$writes" AGENITY_TEST_GITEA_READS="$reads" AGENITY_TEST_GITEA_PASSWORD="$password" AGENITY_TEST_GITEA_GUEST="$guest" \
     go test -count=1 -v -run 'ARealGitea' ./internal/board/
+[ -z "${1:-}" ] || exit 0
+
 mkdir "$dir/bin"
-ln -s "$dir/$file" "$dir/bin/gitea"
-AGENITY_REAL_GITEA="$dir/bin" go test -count=1 -v -run 'BuiltInGitWithTheRealProgram' ./internal/runtime/
+ln "$dir/$file" "$dir/bin/gitea"
+AGENITY_REAL_GITEA="$dir/bin" go test -count=1 -v -p 1 -run 'RealProgram|PastTheCheckAtARealGitea' ./internal/runtime/ ./internal/board/

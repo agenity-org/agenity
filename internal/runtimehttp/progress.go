@@ -25,7 +25,7 @@ type progressTicket struct {
 // as its Git server showed them last, what the work has cost, and what was left undone. How far the
 // project is stands in /course; phones of before that count it from these tickets.
 func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team string) {
-	repo, names := s.repoOf(team)
+	repo, names, unknown := s.repoOf(team)
 	in := map[string]bool{}
 	for _, name := range names {
 		in[name] = true
@@ -43,6 +43,9 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		if in[a.Name] {
 			answer.Agents = append(answer.Agents, a)
 		}
+	}
+	if unknown != nil {
+		answer.Error = plain(unknown)
 	}
 	if repo != "" && s.Rounds != nil {
 		its := s.Rounds.Show(repo)

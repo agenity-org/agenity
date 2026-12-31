@@ -161,6 +161,71 @@ func TestWhatATicketUses(t *testing.T) {
 	expect(t, "after a restart", log.has(), "#3 tokens by ada on big: rework 1 100 40 5")
 }
 
+// How long boxes work for an agent stands at the ticket at which it works then, and one event says it for all since the last.
+func TestTheBoxesOfAnAgentStandAtItsTicket(t *testing.T) {
+	r := planHouse(t)
+	if _, err := startsOne(t, r, someLead(t, r), "ada", "house/big"); err != nil {
+		t.Fatal(err)
+	}
+	repo := thePageOfAnn
+	r.mu.Lock()
+	r.wantedLocked("ada").repo = &repo
+	r.mu.Unlock()
+	log := &someLog{}
+	r.KeepLog(log)
+	r.UsedBox("ada", 2*time.Minute)
+	r.WorksAt("ada", 7, false)
+	if n := r.TicketNow("ada"); n != 7 {
+		t.Errorf("it works at #%d", n)
+	}
+	r.UsedBox("ada", time.Minute)
+	r.UsedBox("ada", 30*time.Second)
+	r.UsedBox("nobody", time.Hour)
+	log.broken = true
+	r.BookUse()
+	log.broken = false
+	r.UsedBox("ada", 200*time.Millisecond) // it is counted, and no box works for no time
+	r.BookUse()
+	r.BookUse()
+	var got []string
+	for _, e := range log.events {
+		if err := ledger.Check(e); e.Kind != ledger.BoxUsed || e.By.Agent != "ada" || e.By.ID == "" || e.Project != thePageOfAnn || err != nil {
+			t.Errorf("it notes %+v: %v", e, err)
+		}
+		got = append(got, fmt.Sprintf("#%d %d in %d s", e.Ticket, e.Data.Tries, e.Data.Seconds))
+	}
+	slices.Sort(got)
+	expect(t, "the log", got, "#0 1 in 120 s", "#7 3 in 91 s")
+}
+
+// Whoever has another name or goes on for one that is gone gets what was tried for it.
+func TestWhoGoesOnForAnAgent(t *testing.T) {
+	r := planHouse(t)
+	if _, err := startsOne(t, r, someLead(t, r), "ada", "house/big"); err != nil {
+		t.Fatal(err)
+	}
+	id := r.By("ada").ID
+	if err := r.Rename(Doer{}, "ada", "eva"); err != nil {
+		t.Fatal(err)
+	}
+	if name, now := r.GoesOn(id); name != "eva" || now != id {
+		t.Errorf("under another name it is %q %q", name, now)
+	}
+	r.mu.Lock()
+	next := r.wantedLocked("lead")
+	delete(r.desired, id)
+	next.tookFrom = id
+	r.mu.Unlock()
+	if name, now := r.GoesOn(id); name != "lead" || now != next.id {
+		t.Errorf("after somebody took over it is %q %q", name, now)
+	}
+	for _, id := range []string{"", "gone"} {
+		if name, now := r.GoesOn(id); name != "" || now != "" {
+			t.Errorf("for %q goes on %q %q", id, name, now)
+		}
+	}
+}
+
 // Claude Code writes down itself what it uses, a line for each part of an answer.
 func TestWhatClaudeCodeUses(t *testing.T) {
 	r := planHouse(t)

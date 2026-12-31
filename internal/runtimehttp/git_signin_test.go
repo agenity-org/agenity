@@ -154,7 +154,7 @@ func TestAPersonSignsInAtTheirGitServer(t *testing.T) {
 	if rec := call(t, s, http.MethodGet, "/api/v1/kanban?repo="+url.QueryEscape(h.Repository()), ""); rec.Code != http.StatusOK || h.Renewals() != 1 {
 		t.Errorf("the Board: %d %s after %d renewals", rec.Code, rec.Body, h.Renewals())
 	}
-	if env := strings.Join(s.gitAccess(a.ID), " "); strings.Contains(env, "leakme") {
+	if env := strings.Join(s.gitAccess(a.ID, nil), " "); strings.Contains(env, "leakme") {
 		t.Errorf("an agent gets %s", env)
 	}
 

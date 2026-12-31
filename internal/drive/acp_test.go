@@ -164,6 +164,14 @@ func newRig(t testing.TB, spec func(*Spec), env ...string) *rig {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	r := &rig{TB: t, dir: t.TempDir(), env: env, log: db.Conversations(), spec: spec}
+	t.Cleanup(func() { // the end of the terminal is an event too, and it has to be in the log before that closes and its folder goes
+		if r.acp != nil {
+			select {
+			case <-r.acp.Done(r.id):
+			case <-time.After(10 * time.Second):
+			}
+		}
+	})
 	r.term = startTerminal(t, r.dir, env...)
 	r.comes()
 	return r

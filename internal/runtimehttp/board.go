@@ -51,6 +51,7 @@ func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 	others := s.askedOthers(r.Context(), address)
 	for i := range table.Cards {
 		waitsFor(&table.Cards[i], others)
+		s.waitForOthers(address, &table.Cards[i])
 	}
 	writePacked(w, r, table)
 }
@@ -287,14 +288,16 @@ func (s *Server) ticketNamed(w http.ResponseWriter, r *http.Request) (repo strin
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "A ticket has a number."})
 		return "", 0
 	}
-	repo, names := s.repoOf(r.PathValue("name"))
+	repo, names, err := s.repoOf(r.PathValue("name"))
 	if agent := r.URL.Query().Get("agent"); slices.Contains(names, agent) {
 		is, _ := s.rt.Standing(agent)
-		repo = s.rt.TicketRepo(is)
+		repo, err = s.rt.WhichRepo(is)
 	} else if agent != "" {
-		repo = ""
+		repo, err = "", nil
 	}
-	if repo == "" {
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": plain(err)})
+	} else if repo == "" {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no project with this name here, or it is at no Git server."})
 	}
 	return repo, number
@@ -313,6 +316,7 @@ func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	waitsFor(&sheet.Card, s.askedOthers(r.Context(), repo))
+	s.waitForOthers(repo, &sheet.Card)
 	answer := struct {
 		board.Sheet
 		Models map[string]string `json:"models"` // what a person reads for each

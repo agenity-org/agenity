@@ -56,6 +56,9 @@ type GitProvider struct {
 	// SignIn is there when the person signed in at the server and gave no token: Token is a
 	// short one then, and Fresh renews it.
 	SignIn GitSignIn `json:"sign_in,omitzero"`
+
+	// Short is there when the account has no token and gets a login for one repository each time.
+	Short ShortLogins `json:"-"`
 }
 
 // gitProvidersMu guards a change of the list, from its reading to its writing.
@@ -78,7 +81,7 @@ func gitProvidersPath(stateDir string) string {
 func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	b, err := os.ReadFile(gitProvidersPath(stateDir))
 	if os.IsNotExist(err) {
-		return withInstallation(nil), nil
+		return withGitApps(stateDir, withInstallation(nil))
 	}
 	if err != nil {
 		return nil, err
@@ -152,7 +155,7 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	if migrationNeeded && stableErr == nil {
 		_ = SaveGitProviders(stateDir, providers)
 	}
-	return withInstallation(providers), nil
+	return withGitApps(stateDir, withInstallation(providers))
 }
 
 // SaveGitProviders writes the full provider list to state. Encrypts each
@@ -164,6 +167,7 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 // bounces. Falls back to the legacy hostname:username key only if the
 // seed can't be created (e.g., read-only state-dir).
 func SaveGitProviders(stateDir string, providers []*GitProvider) error {
+	providers = slices.DeleteFunc(slices.Clone(providers), func(p *GitProvider) bool { return p.Short != nil }) // git-apps.json
 	key, err := deriveProviderKeyStable(stateDir)
 	if err != nil {
 		// Fallback to legacy key so we don't regress operators whose
@@ -346,6 +350,9 @@ func UpsertGitProvider(stateDir string, p *GitProvider) error {
 
 // DeleteGitProvider removes a provider by ID.
 func DeleteGitProvider(stateDir string, id string) error {
+	if isApp(id) {
+		return removeGitApp(stateDir, id)
+	}
 	gitProvidersMu.Lock()
 	defer gitProvidersMu.Unlock()
 	providers, err := LoadGitProviders(stateDir)

@@ -3,8 +3,17 @@ const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} an
 const amount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const time = (seconds) => (seconds < 90 ? amount(Math.max(1, Math.round(seconds)), 'second', 'seconds') : amount(Math.round(seconds / 60), 'minute', 'minutes'));
 
+const short = (command) => { const line = command.trim().replace(/\s+/g, ' '); return line.length > 80 ? `${line.slice(0, 79)}…` : line; };
+
 export default {
   title: 'Checks after each push',
+
+  // A command of an agent that runs in a box, away from the agent, before anything is pushed.
+  tries: (command, seconds, step) => (step === 'command' || !step ? `Runs ${short(command)} for ${time(seconds)}` : `Prepares a box for ${short(command)}, for ${time(seconds)}`),
+  triesWait: (commands, why) => `${commands.length === 1 ? `${short(commands[0])} waits` : `${commands.length} commands wait`} for a box.${why ? ` ${why}` : ''}`,
+  boxes: 'Boxes',
+  full: (b) => `${amount(b.wait, 'waits', 'wait')} for a box. Now ${amount(b.checks, 'check of a push', 'checks of pushes')} and ${amount(b.runs, 'command of an agent', 'commands of agents')} run in boxes.`,
+  toBoxes: 'What a box may use',
   state: { waits: 'waits', runs: 'runs', green: 'green', red: 'red', broke: 'not checked' },
   mute: (why) => `No result stands at your Git server: ${why}`,
   open: (what) => `The code of a check runs on this computer, and here it is not kept from: ${what.join(', ')}.`,
@@ -19,6 +28,10 @@ export default {
   onto: (commit) => `Joined with the main branch at ${commit}.`,
   allow: (hosts) => `Let the checks of this project reach ${list(hosts)}, and check again`,
   again: 'Check again',
+  changes: 'The check says yes. But this push also changes how the work is checked, so it waits until somebody who has not written it lets that stay:',
+  changesToo: 'It also changes how the work is checked, and that waits for a yes:',
+  why: (who, why) => `${who} says why: ${why}`,
+  stay: 'Let it stay, and check again',
 
   settings: 'Checks',
   lede: 'After each push of an agent Agenity runs the checks of its project, and says at the ticket and at your Git server what came out.',
@@ -39,7 +52,9 @@ export default {
   moved: 'Saved. The checks that wait go there now. One that runs ends where it is.',
   now: (runs, waits) => `Now ${amount(runs, 'check runs', 'checks run')}${waits ? ` and ${amount(waits, 'waits', 'wait')}` : ''}.`,
   size: 'What a box may use',
-  sizes: (cores) => `Up to ${amount(cores, 'processor', 'processors')}, and:`,
+  sizes: 'A box is for the check of a push, or for a command of an agent that is too heavy beside it.',
+  cores: 'Processors',
+  coresOf: (n, cluster) => (cluster ? `The cluster gives a box at most ${n}.` : `This computer has ${n}.`),
   minutes: 'Minutes for a check',
   minutesSay: 'After that it is ended. In a box the time in which it fetches something does not count.',
   memory: 'Memory, in GB',
@@ -48,6 +63,8 @@ export default {
   diskSays: (gb) => `A check that writes more is ended.${gb ? ` The cluster gives a box at most ${gb} GB.` : ''}`,
   atOnce: 'Checks at once, at most',
   atOnceSays: 'The others wait, and the page says for how long.',
+  triesAtOnce: 'Commands of agents at once, at most',
+  triesAtOnceSays: 'Checks go first, and each agent gets its turn. In a cluster a box that nobody needs takes no room.',
   choose: 'Let Agenity choose',
   saved: 'Saved. It holds from the next check on, and what a lower limit has ended is checked again.',
   hosts: 'What a box reaches',

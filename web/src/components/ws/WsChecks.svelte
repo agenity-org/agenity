@@ -61,7 +61,7 @@
     picked = null; // the daemon says what holds
   }
   const GB = 1024;
-  /** One of the three numbers. An empty field lets Agenity choose again. */
+  /** One of the numbers. An empty field lets Agenity choose again. */
   async function number(e, name, unit) {
     const field = e.currentTarget;
     const typed = Math.round(Number(field.value) * unit) || 0;
@@ -115,14 +115,16 @@
     {:else if is.where.memory_mib}
       <section aria-labelledby="checks-size">
         <h3 id="checks-size">{t.size}</h3>
-        <p>{t.sizes(is.where.cores)}</p>
+        <p>{t.sizes}</p>
         <div class="fields">
           {@render field('minutes', t.minutes, 1, t.minutesSay)}
+          {@render field('cores', t.cores, 1, is.where.most_cores ? t.coresOf(is.where.most_cores, far) : '')}
           {@render field('memory_mib', t.memory, GB, is.where.most_mib ? t.memoryOf(Math.round(is.where.most_mib / GB), far) : '')}
           {@render field('disk_mib', t.disk, GB, t.diskSays(Math.round((is.where.most_disk_mib || 0) / GB)))}
           {@render field('at_once', t.atOnce, 1, t.atOnceSays)}
+          {@render field('tries', t.triesAtOnce, 1, t.triesAtOnceSays)}
         </div>
-        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0 }))}>{t.choose}</Button>{/if}
+        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes || mine.cores || mine.tries}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0, cores: 0, tries: 0 }))}>{t.choose}</Button>{/if}
       </section>
     {/if}
   {/if}

@@ -11,7 +11,7 @@
 # the checks, and need no other. 11 and 12 are what goes along with an agent, and need the first one too.
 # 12 is not among them by itself: for it both images get a stand-in for Claude Code
 # (scripts/real-cluster/claude.Dockerfile), and in point 6 the real one asks for a sign-in.
-# 13 is a cluster that calls an Agenity somewhere else.
+# 13 is a cluster that calls an Agenity somewhere else. 15 is what an agent tries before it pushes, and needs no other.
 # 14 is the same with the real GitHub, and only runs when POINTS names it: it needs gh, a GITHUB_TOKEN that
 # may write into GITHUB_REPOSITORY, and GITHUB_RUN_ID, a number for the names of the two branches that it makes.
 # scripts/real-cluster/branches-away.sh takes these away again.
@@ -28,7 +28,7 @@ house=$name-worker                           # here are Agenity, the Git server 
 away=${name}-worker2                         # here the agents begin, and it is cut off at the end
 image=localhost/$name                        # /agenity:here and /agents:here
 outside=$name-outside                        # a network without a way into the cluster, and what is in it
-read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11 13}"
+read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11 13 15}"
 GITHUB_TOKEN=${GITHUB_TOKEN:-}
 export -n GITHUB_TOKEN                       # no program gets it that is not named in point 14
 
@@ -964,6 +964,29 @@ point_10() {
   kubectl uncordon "$house" > /dev/null
   within 60 "no Pod of a round is left" no_box
   seen "the round waited, the page said for what both times, and it was green as soon as there was room and an image. No wait counted as a try"
+}
+
+point_15() {
+  begin 15 "An agent tries a command in a Pod before it pushes, and the next one goes on in the same Pod"
+  local said first
+  begins_fay
+  within 90 "no Pod of a round is left" no_box
+  asks fay lies "run: cd ~/work && echo in-no-commit > tried.txt && echo '.env' >> .git/info/exclude && echo KEY=1 > .env && echo says done"
+  answer fay lies 90 > /dev/null
+  # shellcheck disable=SC2016 # the shell in the Pod reads that
+  asks fay first 'try: mkdir -p node_modules && echo made > node_modules/x; echo "says $(cat tried.txt), $(ls -a | grep -c "^.env$") keys, $(env | grep -c KUBERNETES_) of the cluster, $(cat /sys/fs/cgroup/memory.max)"; echo changed > tried.txt; exit 3'
+  said=$(answer fay first 180)
+  [ "$said" = "in-no-commit, 0 keys, 0 of the cluster, 4294967296" ] || fail "the command did not run on what lies in the folder of fay, or not in a box: $said"
+  first=$(box | jq -r .metadata.uid)
+  box | jq -e '(.spec.automountServiceAccountToken == false) and ([.spec.volumes[] | keys[]] - ["name", "emptyDir"] == [])' > /dev/null || fail "its Pod has more than empty folders: $(box)"
+  [ "$(inside fay cat work/tried.txt)" = in-no-commit ] || fail "the command has changed the folder of fay"
+  # shellcheck disable=SC2016
+  asks fay second 'try: echo "says $(cat tried.txt) $(cat node_modules/x)"'
+  said=$(answer fay second 90)
+  [ "$said" = "in-no-commit made" ] || fail "the second one did not go on in the box of the first: $said"
+  [ "$(box | jq -r .metadata.uid)" = "$first" ] || fail "the second one had another Pod"
+  api GET rounds | jq -e '[.tries[] | {state, exit_code}] == [{state: "ended", exit_code: 0}, {state: "ended", exit_code: 3}]' > /dev/null || fail "Agenity knows something else: $(api GET rounds | jq -c .tries)"
+  seen "it ran on files that are in no commit, without the one that git ignores. Exit code 3 came back as 3, nothing of it came into the folder of the agent, and the second command found in the same Pod what the first had made"
 }
 
 # looks <agent> is how its folder lies: its commits, what git says of the rest, and each file with what it holds.

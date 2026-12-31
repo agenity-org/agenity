@@ -10,8 +10,9 @@
   import { tick } from 'svelte';
   import Entry from './Entry.svelte';
   import GitAccountForm from './GitAccountForm.svelte';
+  import GitApp from './GitApp.svelte';
   import { ask } from '../../lib/setup.js';
-  import { EMBEDDED, hostOf, howItWas, signInAt } from '../../lib/git.js';
+  import { APP_AGAIN, EMBEDDED, hostOf, howItWas, signInAt } from '../../lib/git.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
   import Waiting from '../../parts/Waiting.svelte';
@@ -34,7 +35,30 @@
       git = (await ask('/setup')).git;
       if (!what && (trouble || !git.accounts.length)) what = brought();
       if (trouble && what) open = true;
+      if (git.accounts.some((a) => a.app) && !looking) look(false);
     } catch (e) { error = e?.message || String(e); }
+  }
+  // What GitHub says of the Apps: first what is known here, then what it answers.
+  let apps = $state([]);
+  let looking = $state(false);
+  const appOf = (a) => apps.find((one) => one.id === a.id);
+  async function look(wanted) {
+    looking = true;
+    try {
+      if (!apps.length) apps = (await ask('/git-apps')).apps;
+      const now = (await ask('/git-apps/look', 'POST', { wanted: wanted || back?.how === 'github' && !news })).apps;
+      if (back?.how === 'github' && !news) news = g.app.done(now);
+      apps = now;
+    } catch (e) { error = e?.message || String(e); } finally { looking = false; }
+  }
+  // Once, beside a token of GitHub that sees everything: there is something better.
+  const BETTER = 'agenity-github-better';
+  let better = $state((() => { try { return !localStorage.getItem(BETTER); } catch { return false; } })());
+  const old = $derived(better && !open && git?.accounts.some((a) => a.kind === 'github' && !a.app && !a.installation && !git.accounts.some((b) => b.app && hostOf(b.address) === hostOf(a.address))));
+  function notNow() {
+    better = false;
+    try { localStorage.setItem(BETTER, 'no'); } catch { /* then it says it again */ }
+    adder?.focus();
   }
   let words = $state(null);
   $effect(() => { load().then(tick).then(() => { if (back) words?.focus(); }); }); // it can be far down in the settings
@@ -92,14 +116,21 @@
   {#if git?.accounts.length}
     <ul class="entries" aria-label={g.list}>
       {#each git.accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : a.app ? g.app.is : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={appOf(a)?.mine === false ? null : remove(a)}>
           {#if git.accounts.length > 1}
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={g.forNewOn(a.name)} /> {g.forNew}</label>
           {/if}
-          {#if door(a)}
+          {#if appOf(a)}
+            <GitApp app={appOf(a)} {looking} onlook={() => look(true)} onchanged={(now) => (apps = now)} />
+          {/if}
+          {#if a.app}
+            {#if appOf(a)?.trouble?.some((t) => t.kind === 'gone')}
+              <Button quiet aria-label={g.app.againFor(appOf(a).owner)} onclick={() => { open = true; news = ''; what = { kind: 'github', address: a.address, owner: appOf(a).organization ? appOf(a).owner : '' }; }}>{g.app.again}</Button>
+            {/if}
+          {:else if door(a)}
             <Button quiet aria-label={g.signInFor(a.name)} onclick={() => again(door(a))}>{g.signIn}</Button>
           {:else if !a.installation}
-            <Button quiet aria-label={g.newTokenFor(a.name)} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address }; }}>{g.newToken}</Button>
+            <Button quiet aria-label={g.newTokenFor(a.name)} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address, token: true }; }}>{g.newToken}</Button>
           {/if}
         </Entry>
       {/each}
@@ -107,8 +138,15 @@
   {/if}
   <div class="told" bind:this={words} tabindex="-1">
     <p role="status" hidden={!news}>{news}</p>
-    {#if trouble}<p class="bad" role="alert">{trouble}</p>{/if}
+    {#if trouble}<p class="bad" role="alert">{trouble} {#if ['silent', 'other'].includes(back?.how)}<Button quiet href={APP_AGAIN}>{w.again}</Button>{/if}</p>{/if}
   </div>
+  {#if old}
+    <div class="better">
+      <p>{g.app.better}</p>
+      <Button onclick={() => { open = true; news = ''; what = { kind: 'github', address: '' }; }}>{g.app.change}</Button>
+      <Button quiet onclick={notNow}>{g.app.notNow}</Button>
+    </div>
+  {/if}
 
   {#if git?.accounts.length}
     <p><Button bind:element={adder} quiet aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? w.close : g.add}</Button></p>
@@ -124,7 +162,7 @@
     </div>
     {#if what}
       {#key what}
-        <GitAccountForm kind={what.kind} address={what.address} signIn={what.signIn} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
+        <GitAccountForm kind={what.kind} beside={git.beside} address={what.address} signIn={what.signIn} owner={what.owner} token={what.token} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
       {/key}
     {/if}
   {/if}
@@ -132,4 +170,6 @@
 
 <style>
   .told:has(p:not([hidden])) { margin-block: var(--s2) var(--s4); } /* the ring of the keyboard lies around it, and not over the button below */
+  .better { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-block: var(--s3); }
+  .better p { flex: 0 0 100%; }
 </style>

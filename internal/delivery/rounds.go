@@ -59,6 +59,7 @@ type Round struct {
 	// Tickets are those that the push is about, the first one most.
 	Tickets []int  `json:"tickets,omitempty"`
 	Agent   string `json:"agent"` // that pushed
+	AgentID string `json:"agent_id,omitempty"`
 	State   string `json:"state"`
 	Step    string `json:"step,omitempty"`  // where it is, or where it ended
 	Words   string `json:"words,omitempty"` // one sentence for a person
@@ -90,6 +91,9 @@ type Round struct {
 	Most  int    `json:"most,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.
 	Refused []string `json:"refused,omitempty"`
+	// Changes are what the push does to its judge and nobody has said yes to (docs/adr/0049).
+	Changes []Change `json:"changes,omitempty"`
+	Ask     *Ask     `json:"ask,omitempty"` // whether they may stay
 	// Small: its box had less disk than the settings say, because no more was free, and that was not
 	// enough. It waits for one that has all of it.
 	Small bool `json:"small,omitempty"`
@@ -156,6 +160,13 @@ type project struct {
 	Watched *watched                `json:"watched,omitempty"`
 	Unsafe  map[string]*knownTicket `json:"unsafe,omitempty"`
 	Tried   []tried                 `json:"tried,omitempty"` // the newest last, see counts.go
+	// Good is the newest commit of the main branch whose judge is as it should be: its round was green, or
+	// somebody has put it there who is no agent. What comes after it is compared with it.
+	Good    string `json:"good,omitempty"`
+	Allowed []Yes  `json:"allowed,omitempty"` // of these changes
+	// Passes are the files for which a round was green, the newest last, and Arrived is what has come to the main branch, see main_branch.go.
+	Passes  []string `json:"passes,omitempty"`
+	Arrived *arrived `json:"arrived,omitempty"`
 }
 
 type kept struct {
@@ -166,6 +177,8 @@ type kept struct {
 	Projects map[string]*project  `json:"projects"`
 	Said     map[string]time.Time `json:"said,omitempty"`  // what the person was told that helps, see person
 	Boxed    bool                 `json:"boxed,omitempty"` // a box has worked here
+	NextTry  int                  `json:"next_try,omitempty"`
+	Tries    []*Try               `json:"tries,omitempty"` // of the agents, the oldest first, see try.go
 }
 
 // mostKept is how many rounds are remembered.
@@ -174,6 +187,7 @@ const mostKept = 200
 // Pusher is an agent that has pushed a commit.
 type Pusher struct {
 	Agent string
+	ID    string // its lasting one, "" where there is none
 	Line  string // the mise.toml of that commit, "" when it has none
 }
 
@@ -246,6 +260,8 @@ type Options struct {
 	NoSite string
 	// Clusters are those that a person can choose instead. Nil for none.
 	Clusters func() []Cluster
+	// Hands brings what an agent has in its folder, for a try. Nil: no agent tries anything.
+	Hands Hands
 }
 
 // Rounds are those of an installation: a queue, and some of them run.
@@ -253,6 +269,8 @@ type Rounds struct {
 	Options
 	boxes *boxes
 	walls func() Walls // WallsHere. Tests change it
+	// needs are the changes of a push to its judge that wait for a yes: notAllowed. Tests change it.
+	needs func(repo, branch string, all []Change) []Change
 
 	mu      sync.Mutex
 	kept    kept
@@ -274,6 +292,8 @@ type Rounds struct {
 	pause   time.Duration // before what nobody could run is tried again, see tryAgain. Tests change it
 	patient time.Duration // so long a round waits before somebody hears of it, see tellWaiting. The same
 
+	tries trying // see try.go
+
 	place   Where
 	placed  time.Time
 	placing bool
@@ -286,6 +306,9 @@ type looking struct {
 	next  time.Time
 	asked int            // how often the first ticket could not be made
 	odd   map[string]int // branch and commit whose agent could not be found out, and for how many looks
+
+	guards string // the main branch whose rule is as it should be, and whether it asks for the check
+	fault  string // why it is not
 }
 
 var (
@@ -302,12 +325,14 @@ func New(o Options) (*Rounds, error) {
 	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
 	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]waitsFor{}, pause: 5 * time.Minute, patient: 10 * time.Minute, walls: WallsHere,
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]string{}, swept: map[string]bool{}}
-	r.kept.Projects = map[string]*project{}
+	r.kept.Projects, r.needs = map[string]*project{}, r.notAllowed
+	r.triesBegin()
 	if r.Site.Boxes != nil || r.Clusters != nil {
 		var err error
 		if r.boxes, err = newBoxes(); err != nil {
 			return nil, err
 		}
+		r.boxes.frees = r.freesBox
 	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return nil, err
@@ -334,6 +359,7 @@ func New(o Options) (*Rounds, error) {
 			}
 		}
 	}
+	r.triesGoOn()
 	return r, r.keepLocked()
 }
 
@@ -463,13 +489,16 @@ func (r *Rounds) Run(ctx context.Context) {
 	})
 	both.Go(func() {
 		r.clean(ctx)
+		defer r.triesEnd()
 		for {
 			r.tellAll(ctx)
+			r.tidyTries()
 			if run := r.next(ctx); run != nil {
 				both.Go(func() { run(); r.wake() })
 				continue
 			}
 			r.tellWaiting()
+			r.tellMain(ctx)
 			select {
 			case <-ctx.Done():
 				return
@@ -572,12 +601,15 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		return
 	}
 	at.fails = 0
+	mains := "" // the agent that pushed to the main branch
 	if !p.Seen && !p.New {
 		p.Heads = before(heads, main)
 		if off { // an agent can have pushed the others: they stay new until the rounds run
 			heads = p.Heads
 		}
 	}
+	p.Good = cmp.Or(p.Good, p.Heads[main])
+	r.guard(ctx, at, repo, main, p, heads)
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]
 		if p.Heads[branch] == commit {
@@ -598,8 +630,13 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 			continue
 		}
 		delete(at.odd, key)
+		if ours && branch == main {
+			mains = who.Agent
+		} else if branch == main && p.Good == p.Heads[branch] {
+			p.Good = commit // a person has it so. What agents did before it stays as it was
+		}
 		if ours && (HasLine(who.Line) || p.Stands) && !off {
-			one := &Round{Repo: repo, Branch: branch, From: p.Heads[branch], Commit: commit, Agent: who.Agent}
+			one := &Round{Repo: repo, Branch: branch, From: p.Heads[branch], Commit: commit, Agent: who.Agent, AgentID: who.ID}
 			onto := main
 			if heads[main] == "" {
 				onto = branch
@@ -630,13 +667,36 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 			}
 		}
 	}
-	changed := !now.Seen || now.Main != main || len(now.Heads) != len(heads)
+	changed := !now.Seen || now.Main != main || len(now.Heads) != len(heads) || now.Good != p.Good
 	for branch, commit := range heads {
 		changed = changed || now.Heads[branch] != commit
 	}
-	if now.Seen, now.Heads, now.Main = true, heads, main; changed {
+	if now.Main == main {
+		now.arrives(heads[main], mains)
+	}
+	if now.Seen, now.Heads, now.Main, now.Good = true, heads, main, p.Good; now.Good == heads[main] {
+		now.usedLocked(nil, heads)
+	}
+	if changed {
 		_ = r.keepLocked()
 	}
+}
+
+// guard sees to the rule of the main branch, at the first look and with each push: somebody can have
+// changed it since (docs/adr/0049).
+func (r *Rounds) guard(ctx context.Context, at *looking, repo, main string, p project, heads map[string]string) {
+	want := fmt.Sprint(main, " ", p.Stands)
+	if at.guards == want && maps.Equal(p.Heads, heads) {
+		return
+	}
+	fault := ""
+	if err := r.Server.Guard(ctx, repo, main, p.Stands); err != nil {
+		want, fault = "", err.Error()
+	}
+	if fault != "" && fault != at.fault {
+		fmt.Fprintf(os.Stderr, "delivery: the main branch of %s has not the rule that it should have: %s\n", repo, fault)
+	}
+	at.guards, at.fault = want, fault
 }
 
 // ask puts a round into the queue. It ends the older one of the same branch.
@@ -752,6 +812,9 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		if run := r.nextStock(ctx); run != nil {
 			return run
 		}
+		if run := r.nextTry(ctx); run != nil {
+			return run
+		}
 		return r.nextWatch(ctx)
 	}
 	where := r.findPlace(ctx)
@@ -768,7 +831,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		_ = r.keepLocked()
 		return func() {}
 	}
-	if r.full = where.room(len(r.running)); r.full.words != "" {
+	if r.full = where.room(len(r.running), len(r.tries.running)); r.full.words != "" {
 		return nil
 	}
 	if one.Tries > 0 && r.stock[one.Repo] != nil { // it would fetch the same beside it, from nothing
@@ -864,8 +927,9 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 	}
 	one.Onto = job.Onto
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
-	one.Limit, one.Most, one.Refused, one.Help, one.Found = did.limit, did.most, did.refused, did.help, did.found
+	one.Limit, one.Most, one.Refused, one.Help, one.Found, one.Changes = did.limit, did.most, did.refused, did.help, did.found, did.changes
 	r.searchedLocked(one.Repo, job.searched)
+	one.Ask = r.askedLocked(one)
 	wait := func(so time.Duration) {
 		one.State, one.Step, one.Began, one.Took, one.Limit = Waits, "", nil, nil, ""
 		r.waits[one.ID] = time.Now().Add(so)
@@ -908,6 +972,11 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 	if one.State == Green {
 		p := r.projectLocked(one.Repo)
 		p.Stands = true
+		p.passes(job.files)
+		if one.Branch == p.Main {
+			p.Good = one.Commit
+			p.usedLocked(did.all, nil)
+		}
 		if p.Passed == nil {
 			p.Passed = map[string]int{}
 		}
@@ -941,7 +1010,7 @@ func (r *Rounds) nextStock(ctx context.Context) (run func()) {
 	where := r.findPlace(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if key == "" || key == was || where.Place != InBox || where.room(len(r.running)).words != "" { // without room: after the next round
+	if key == "" || key == was || where.Place != InBox || where.room(len(r.running), len(r.tries.running)).words != "" { // without room: after the next round
 		delete(r.stock, repo)
 		stop(nil)
 		return nil
@@ -1064,7 +1133,7 @@ func (r *Rounds) Set(s Settings) error {
 	}
 	r.mu.Lock()
 	was, name := r.kept.Settings.At, r.kept.AtName
-	most := map[string]int{"memory": r.place.Most, "disk": r.place.MostDisk}
+	most, cores := map[string]int{"memory": r.place.Most, "disk": r.place.MostDisk}, r.place.MostCores
 	whose := map[string]string{OnComputer: "This computer has", InCluster: "The cluster gives a box at most", InBuilding: "The cluster gives a box at most"}[r.place.Kind]
 	r.mu.Unlock()
 	if s.At != was {
@@ -1084,11 +1153,20 @@ func (r *Rounds) Set(s Settings) error {
 			return fmt.Errorf("%s %s of %s.", whose, places.GB(most[what]), what)
 		}
 	}
+	if whose != "" && cores > 0 && s.Cores > cores {
+		return fmt.Errorf("%s %s.", whose, processors(cores))
+	}
 	if s.Minutes < 0 || s.Minutes > mostMinutes {
 		return fmt.Errorf("A check may take between 1 and %d minutes.", mostMinutes)
 	}
 	if s.AtOnce < 0 || s.AtOnce > mostBoxes {
 		return fmt.Errorf("Between 1 and %d checks can run at once.", mostBoxes)
+	}
+	if s.Tries < 0 || s.Tries > mostTryBoxes {
+		return fmt.Errorf("Between 1 and %d tries of your agents can run at once.", mostTryBoxes)
+	}
+	if s.Cores < 0 || s.Cores > mostCores {
+		return fmt.Errorf("A box gets between 1 and %d processors.", mostCores)
 	}
 	var err error
 	if s.Hosts, err = asHosts(s.Hosts, nil); err != nil {
@@ -1193,7 +1271,7 @@ func (r *Rounds) onceMoreLocked(old *Round) error {
 	case r.projectLocked(old.Repo).Heads[old.Branch] != old.Commit:
 		return errors.New("The branch has another commit by now, or is gone.")
 	}
-	r.askLocked(&Round{Repo: old.Repo, Branch: old.Branch, From: old.From, Commit: old.Commit, Agent: old.Agent, Tickets: slices.Clone(old.Tickets)})
+	r.askLocked(&Round{Repo: old.Repo, Branch: old.Branch, From: old.From, Commit: old.Commit, Agent: old.Agent, AgentID: old.AgentID, Tickets: slices.Clone(old.Tickets)})
 	return nil
 }
 
@@ -1217,6 +1295,8 @@ type Shown struct {
 	Off string `json:"off,omitempty"`
 	// Mute says why no result stands at the Git server, by the address of the repository.
 	Mute map[string]string `json:"mute,omitempty"`
+	// Tries are what the agents of it try now, and what they tried last, the newest first.
+	Tries []Try `json:"tries,omitempty"`
 }
 
 // Offered is a cluster that a person can choose. Away says why no check begins there now.
@@ -1264,6 +1344,7 @@ func (r *Rounds) Show(repo string) Shown {
 			s.Mute[at] = p.Mute
 		}
 	}
+	s.Tries = r.triesOfLocked(repo)
 	return s
 }
 
@@ -1370,6 +1451,10 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 			return about + " waits since " + one.Lacks.Format("15:04") + " and cannot begin: " + r.reasonLocked(one).words + " Agenity tells " + one.Agent + " what came out, so end your turn and do not wait."
 		case !one.over():
 			return about + " is not over. Agenity tells " + one.Agent + " when it is, so end your turn and do not wait."
+		case one.State == Red && p.Heads[branch] != "" && one.Step == stepTests && one.Ask != nil && one.Ask.No == "":
+			return about + " is red at " + one.Step + ": " + one.First + ". " + capital(one.Ask.of()) + " was asked for a yes, and Agenity tells " + one.Agent + " the answer, so end your turn and do not wait."
+		case one.State == Red && p.Heads[branch] != "" && one.Step == stepTests:
+			return about + " is red at " + one.Step + ": " + one.First + ". Put it back and push, or say why with agenity.change_checks."
 		case one.State == Red && p.Heads[branch] != "":
 			return about + " is red at " + one.Step + ": " + cmp.Or(one.First, one.Words) + ". Repair it and push."
 		case one.State == Red && one.Asked.After(good):

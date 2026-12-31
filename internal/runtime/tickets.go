@@ -19,19 +19,38 @@ type Ticket struct {
 // it has none. The daemon asks for them with the account of the person, and an agent can
 // write any address into the settings of its repository. So the address there counts only
 // in a clone of ours, and only for a server whose login the agents of that clone get
-// anyway (cloneServers). Everywhere else it is the one that the folder had when a person
-// started an agent there; see noteRepo.
+// anyway (cloneServers), and at the built-in one only for its own repository. Everywhere
+// else it is the one that the folder had when a person started an agent there; see noteRepo.
+// An earlier version noted there what the folder said, so at the built-in one that has to be
+// its own as well.
+//
+// It is "" also while nobody can tell it, because the built-in Git server starts. Whoever says that
+// there is none, or decides something by it, asks WhichRepo.
 func (r *Runtime) TicketRepo(of Standing) string {
+	repo, _ := r.WhichRepo(of)
+	return repo
+}
+
+// WhichRepo is TicketRepo with the reason, in words for a person, why nobody can tell it now.
+func (r *Runtime) WhichRepo(of Standing) (string, error) {
 	r.mu.Lock()
 	d := r.desired[of.id]
 	r.mu.Unlock()
-	if d == nil {
-		return ""
+	switch {
+	case d == nil:
+		return "", nil
+	case of.task != nil: // it reads there, and is none of those who work there
+		return of.task.Repo, nil
 	}
-	return r.repoOf(d)
+	return r.whichRepo(d)
 }
 
 func (r *Runtime) repoOf(d *desired) string {
+	repo, _ := r.whichRepo(d)
+	return repo
+}
+
+func (r *Runtime) whichRepo(d *desired) (string, error) {
 	r.mu.Lock()
 	dir, noted := d.spec.folder.real, d.repo
 	r.mu.Unlock()
@@ -42,19 +61,30 @@ func (r *Runtime) repoOf(d *desired) string {
 		}
 		address := normalizeRepoURL(r.GitRemote(dir))
 		if server := GitServer(address); server != "" && slices.Contains(all[filepath.Base(clone)], server) {
-			return address
+			if its, err := r.itsRepository(dir, address); its {
+				return address, nil
+			} else if err != nil {
+				return "", err
+			}
 		}
 	}
-	if noted == nil {
-		return ""
+	if noted == nil || *noted == "" {
+		return "", nil
 	}
-	return *noted
+	if dir != "" {
+		if its, err := r.itsRepository(dir, *noted); !its {
+			return "", err
+		}
+	}
+	return *noted, nil
 }
 
 // noteRepo writes down, before an agent starts for the first time, which repository its
 // folder has: for one that a person starts what is there, and for one that an agent
-// starts only a repository that another agent has already. For an agent of an earlier
-// version it is what its next start finds.
+// starts only the repository that this agent has itself, or another one that was in the same
+// folder before. For an agent of an earlier version it is what its next start finds. While nobody
+// can tell whether that is its own, it is what the folder says at this moment, and it counts when
+// it turns out to be (whichRepo).
 func (r *Runtime) noteRepo(d *desired, spec SpawnSpec) {
 	r.mu.Lock()
 	known := d.repo != nil
@@ -65,13 +95,16 @@ func (r *Runtime) noteRepo(d *desired, spec SpawnSpec) {
 	address := spec.RepoURL // of an agent elsewhere, which has no folder here
 	if spec.Where == "" {
 		address = normalizeRepoURL(r.GitRemote(spec.folder.real))
+		if its, err := r.itsRepository(spec.folder.real, address); !its && err == nil {
+			address = ""
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if spec.desired == nil && spec.startedBy != "" {
 		has := false
-		for _, other := range r.desired {
-			has = has || other.repo != nil && *other.repo == address
+		for id, other := range r.desired {
+			has = has || other.repo != nil && *other.repo == address && (id == spec.startedBy || other.spec.Where == "" && other.spec.folder.real == spec.folder.real)
 		}
 		if !has {
 			address = ""
@@ -87,7 +120,9 @@ func (r *Runtime) GiveTicket(name string, t Ticket) error {
 	if !known {
 		return fmt.Errorf("there is no agent %q", name)
 	}
-	if r.TicketRepo(is) != t.Repo {
+	if repo, err := r.WhichRepo(is); err != nil {
+		return fmt.Errorf("%q cannot get a ticket now: %w", name, err)
+	} else if repo != t.Repo {
 		return fmt.Errorf("%q does not work in %s, so it cannot get a ticket of it", name, t.Repo)
 	}
 	beside := r.worksWithout(t)

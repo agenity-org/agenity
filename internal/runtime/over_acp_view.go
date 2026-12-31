@@ -174,7 +174,7 @@ func (v *view) tells(e drive.Event) {
 		} else {
 			v.block("The model gives no answer now: " + shortLine(safe(e.Text), 300))
 		}
-	case drive.Failed, drive.Noted, drive.NotTaken:
+	case drive.Failed, drive.Noted, drive.NotTaken, drive.TakenBack:
 		v.block(safe(e.Text))
 	case drive.Compacted:
 		v.block(quietly + "It has made its conversation shorter." + normal)

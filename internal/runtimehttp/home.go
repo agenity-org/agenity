@@ -34,6 +34,7 @@ type home struct {
 	Work      []worksNow    `json:"work"`             // who is at work
 	Rest      []restsNow    `json:"rest"`             // who cannot go on now, and why
 	Proofs    []looksAt     `json:"proofs,omitempty"` // the tickets that wait for their proof, but those that are asked about above
+	Waits     *waitsInShort `json:"waits,omitempty"`  // for other projects (docs/adr/0054)
 	News      []news        `json:"news"`             // the newest first
 	More      int           `json:"more_news"`        // that are not in the list
 	Since     time.Time     `json:"since"`            // what is new came after that
@@ -209,6 +210,7 @@ type aProject struct {
 	counted    ledger.Lines  // as the log has it, see ledger.Fold
 	own        map[int]bool  // the tickets that Agenity itself has put there
 	repo       string
+	unknown    bool      // nobody can tell now which one it has
 	last       time.Time // the newest word of an agent
 	left       []int     // see homeInShort
 	still      []alone   // tickets in work on which nobody works
@@ -320,7 +322,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 				h.Guessed = p.counted.Guessed
 			}
 			switch {
-			case p.repo == "":
+			case p.repo == "" && !p.unknown:
 				h.Tickets = "none"
 			case p.silent && p.counted.Scope > 0 && !past:
 				h.Tickets = "old"
@@ -347,6 +349,9 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		if line, is := asNews(i, ticket); is && line.At.After(since) && !line.At.After(now) {
 			h.News = append(h.News, line)
 		}
+	}
+	if !past {
+		h.Waits = s.waitsNow(one)
 	}
 	slices.Reverse(h.Decided)
 	h.Decided = h.Decided[:min(len(h.Decided), mostDecided)]
@@ -418,7 +423,8 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	if at := slices.IndexFunc(agents, func(a anAgent) bool { return a.Leads() }); p.lead == "" && at >= 0 {
 		p.lead = agents[at].name // it leads without a goal
 	}
-	p.repo = s.repoOfProject(agents, p.lead)
+	repo, unknown := s.repoOfProject(agents, p.lead)
+	p.repo, p.unknown = repo, unknown != nil
 	var holds map[int]string
 	if p.repo != "" {
 		now := s.rt.PersonsClock(s.who(ctx))
@@ -582,7 +588,7 @@ func (p aProject) far() string {
 	c := p.counted
 	proven, of, unit := howFar(c)
 	switch {
-	case p.repo != "" && p.read.IsZero() && c.Scope == 0:
+	case p.unknown || p.repo != "" && p.read.IsZero() && c.Scope == 0:
 		return "The tickets cannot be read now"
 	case c.Scope == 0 && slices.ContainsFunc(p.issues, func(i board.Issue) bool { return !i.Dropped && i.Column != "parked" && !p.own[i.Number] }):
 		return "The tickets are not counted yet"

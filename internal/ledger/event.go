@@ -56,6 +56,7 @@ const (
 	TicketReady    Kind = "ticket.ready"    // its text says when it is proven. Back when it does not any more
 	TicketNeeds    Kind = "ticket.needs"    // its text says what has to be there before the work can begin, or that nothing has. Back when it does not any more
 	TicketOwn      Kind = "ticket.own"      // Agenity itself has put it there: nobody asked for it, and it counts apart
+	TicketWaits    Kind = "ticket.waits"    // Project. Back when it waits for that one no more (docs/adr/0054)
 
 	WorkStarted    Kind = "work.started"
 	WorkHandedOver Kind = "work.handed_over" // To, ToID, ToModel, Why. A lead can have no ticket, and nobody can have had it
@@ -84,6 +85,7 @@ const (
 	SprintReviewed Kind = "sprint.reviewed" // Of, and in Tickets the one for what is done in another way from now on
 
 	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out
+	BoxUsed      Kind = "box.used"      // Tries, Seconds. So long boxes worked for an agent, away from it (docs/adr/0052)
 	LimitReached Kind = "limit.reached" // Until
 	LimitReset   Kind = "limit.reset"
 
@@ -93,11 +95,11 @@ const (
 
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
-	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true,
+	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true, TicketWaits: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false,
-	TokensUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
+	TokensUsed: false, BoxUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
 }
 
 // Data is what belongs to a kind. Words are single ones out of small sets: see Check.
@@ -119,7 +121,8 @@ type Data struct {
 	To      string `json:"to,omitempty"` // the name of an agent
 	ToID    string `json:"to_id,omitempty"`
 	ToModel string `json:"to_model,omitempty"`
-	Pull    int    `json:"pull,omitempty"` // the number of a pull request
+	Project string `json:"project,omitempty"` // the name of another project, for which it waits
+	Pull    int    `json:"pull,omitempty"`    // the number of a pull request
 	Tickets []int  `json:"tickets,omitempty"`
 
 	Hours int       `json:"hours,omitempty"` // see SprintHours
@@ -133,6 +136,8 @@ type Data struct {
 	Cached   int64     `json:"cached,omitempty"`
 	Out      int64     `json:"out,omitempty"`
 	Until    time.Time `json:"until,omitzero"`
+	Tries    int       `json:"tries,omitempty"`
+	Seconds  int64     `json:"seconds,omitempty"`
 
 	Shown     string `json:"shown,omitempty"`     // Picture, Link or Output: what others can look at
 	Note      int64  `json:"note,omitempty"`      // the comment at the ticket that says it in words
@@ -232,7 +237,7 @@ func Check(e Event) error {
 		return fmt.Errorf("an event of the kind %q says of which sprint it is", e.Kind)
 	case d.Zone != "" && !isZone(d.Zone):
 		return fmt.Errorf("nobody knows the time zone %q", d.Zone)
-	case min(d.Calls, d.In, d.Cached, d.Out) < 0:
+	case min(d.Calls, d.In, d.Cached, d.Out, d.Seconds, int64(d.Tries)) < 0:
 		return errors.New("nobody uses less than no tokens")
 	}
 	return nil

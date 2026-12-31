@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
@@ -27,6 +28,9 @@ const gitReply = 30 * time.Second
 
 var errGitStalled = errors.New("no progress")
 
+// errNotShown is a server of Agenity's own that has not shown that it is that one, so git was not started.
+var errNotShown = errors.New("no login was sent")
+
 // gitRun is one run of git that talks to a server.
 type gitRun struct {
 	args  []string
@@ -35,6 +39,7 @@ type gitRun struct {
 	limit time.Duration
 	ctx   context.Context // nil for one without an end
 	out   io.Writer       // for what git writes to its standard output, nil when that goes with the rest
+	shows string          // the server that gets a login
 }
 
 // lastWords keeps the end of what a program says, and how much it was.
@@ -84,6 +89,11 @@ func (g gitRun) run() (string, error) {
 	if g.limit > 0 {
 		t := time.AfterFunc(g.limit, func() { cancel(errGitStalled) })
 		defer t.Stop()
+	}
+	if g.shows != "" {
+		if err := discovery.Shows(ctx, g.shows); err != nil {
+			return err.Error(), fmt.Errorf("%w: %w", errNotShown, err)
+		}
 	}
 	cmd := exec.CommandContext(ctx, "git", g.args...)
 	cmd.Env = append(append(os.Environ(), g.env...), "GIT_ASKPASS=", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
@@ -147,7 +157,8 @@ func sizeOf(dir string) (size int64) {
 // said stands in the log.
 type GitRefusal struct {
 	Words   string
-	Private bool // there may be one, for somebody with an account
+	Private bool            // there may be one, for somebody with an account
+	At      GitProviderKind // of the server that gives no login, "" where another one is meant
 }
 
 func (e *GitRefusal) Error() string { return e.Words }
@@ -178,7 +189,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 		return &GitRefusal{Words: "Where this repository belongs there are other files already, so it was not copied. Whoever runs this Agenity finds in its log in which folder."}
 	case has("No space left on device", "no space left on device", "quota exceeded"):
 		return &GitRefusal{Words: trouble.Full}
-	case has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
+	case errors.Is(err, errNotShown), has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
 		return &GitRefusal{Words: cmp.Or(silent, server+" does not answer. Check the address and the connection, and try again.")}
 	case has("certificate"):
 		return &GitRefusal{Words: server + " has a certificate that this computer does not trust, so nothing was copied."}
@@ -214,7 +225,7 @@ func gitWith(address, user, password, grows string, limit time.Duration, args ..
 		// The empty helper drops those that the machine has for this server alone.
 		setting := "credential." + GitServer(address) + ".helper="
 		g.args = append([]string{"-c", setting, "-c", setting + l.helper()}, args...)
-		g.env = []string{l.env()}
+		g.env, g.shows = []string{l.env()}, address
 	}
 	return g
 }
@@ -280,10 +291,10 @@ func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
 func (r *Runtime) whoMay(accounts []*GitProvider, address string, do func(user, password string) error) (*GitProvider, error) {
 	var refused error
 	for _, p := range accounts {
-		if p.Token == "" || GitServer(p.RepoURL) != GitServer(address) {
+		if !p.Connected() || GitServer(p.RepoURL) != GitServer(address) || p.Short != nil && len(accounts) > 1 && !p.Short.Reaches(address) {
 			continue
 		}
-		if err := p.Fresh(r.stateDir); err != nil {
+		if err := p.at(r.stateDir, address); err != nil {
 			refused = cmp.Or(refused, err)
 			continue // another account may do
 		}

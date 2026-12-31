@@ -20,6 +20,7 @@ type gitServer struct {
 	kinds    []string // their types
 	comments []string // "7 text"
 	statuses []string // "commit state sentence"
+	guarded  []string // "main true"
 	down     error
 }
 
@@ -52,6 +53,13 @@ func (g *gitServer) Say(_ context.Context, _, commit, state, sentence string) er
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.statuses = append(g.statuses, commit+" "+state+" "+sentence)
+	return g.down
+}
+
+func (g *gitServer) Guard(_ context.Context, _, main string, green bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.guarded = append(g.guarded, fmt.Sprint(main, " ", green))
 	return g.down
 }
 

@@ -354,7 +354,8 @@ func (a *scoring) goes() {
 			at := c.Moments[w.Steps[n].From].At
 			one := took{ticket: w.Number, at: at, seconds: -1}
 			if w.Begun >= 0 && w.Begun <= w.Steps[n].From {
-				one.seconds = int(at.Sub(c.Moments[w.Begun].At) / time.Second)
+				begun := c.Moments[w.Begun].At
+				one.seconds = int((at.Sub(begun) - w.waited.within(begun, at)) / time.Second)
 			}
 			if at.After(since) {
 				a.took = append(a.took, one)

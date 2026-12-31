@@ -27,7 +27,7 @@ trap '[ -z "$service" ] || kill "$service" || true; podman image rm --force "$br
 CGO_ENABLED=0 go build -o "$work/agenity" .
 cat >"$work/mise" <<'EOF'
 #!/bin/sh
-case $1 in install) [ ! -f tasks/install ] || exec sh tasks/install ;; run) exec sh "tasks/$2" ;; esac
+case $1 in install) [ ! -f tasks/install ] || exec sh tasks/install ;; run) exec sh "tasks/$2" ;; exec) shift 2; exec "$@" ;; esac
 EOF
 chmod 755 "$work/mise"
 cat >"$work/Dockerfile" <<'EOF'
@@ -79,7 +79,7 @@ over() {
 }
 
 each="TestTwoRoundsSideBySide TestNobodyBelievesTheChange TestABoxIsShut TestABoxHasLimits TestABoxEndsWithAgenity TestAnImageThatIsNotThere"
-all "podman without root" "$each TestTheChangeReadsNothingOfOurPrograms TestABoxReachesOnlyTheHostsOfItsList TestTheStockIsOfTheMainBranch TestABoxThatStartsSlowly TestTheToolsOfEachStackComeIntoABox" \
+all "podman without root" "$each TestAnAgentTriesACommand TestNoTryReachesAnotherBox TestTheChangeReadsNothingOfOurPrograms TestABoxReachesOnlyTheHostsOfItsList TestTheStockIsOfTheMainBranch TestABoxThatStartsSlowly TestTheToolsOfEachStackComeIntoABox" \
   env AGENITY_TEST_PODMAN_TOOLS="$tools"
 
 all "a real browser with a window" "TestABrowserForTheChecks TestARealBrowserInABox" \

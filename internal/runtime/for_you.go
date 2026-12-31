@@ -210,6 +210,12 @@ func NoProofNow(number int) string {
 	return fmt.Sprintf("Ticket #%d does not wait for its proof any more.", number)
 }
 
+// NoCheckAsks ends a question about a change of the checks that needs no answer any more: it is gone, somebody else has
+// said yes, or there is a newer question about it. Whoever wrote it hears that from the checks (internal/delivery).
+func (r *Runtime) NoCheckAsks(id string) {
+	r.endsAll(foryou.Found, "It needs no yes any more, or there is a newer question about it.", func(i foryou.Item) bool { return i.ID == id })
+}
+
 // NobodyAsks ends the questions of agents that are gone for good.
 func (r *Runtime) NobodyAsks() {
 	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return i.By != "" && r.NameNow(i.By) == "" })

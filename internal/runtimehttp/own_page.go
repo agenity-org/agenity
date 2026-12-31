@@ -86,7 +86,7 @@ func refusal(r *http.Request, asksNobody bool) string {
 // sign-in at a Git server asks for a cookie that only this browser has.
 func onlyShowsThePage(r *http.Request) bool {
 	return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-		(!strings.HasPrefix(r.URL.Path, "/api") || r.URL.Path == gitSignInBack) && r.Header.Get("Upgrade") == ""
+		(!strings.HasPrefix(r.URL.Path, "/api") || slices.Contains([]string{gitSignInBack, gitAppMade, gitAppSeen}, r.URL.Path)) && r.Header.Get("Upgrade") == ""
 }
 
 // fewFromPrograms is for the GETs that change nothing here, but ask a provider with a

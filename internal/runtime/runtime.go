@@ -29,6 +29,7 @@ import (
 	"time"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	mutual "github.com/agenity-org/agenity/internal/asks"
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -354,7 +355,10 @@ type Runtime struct {
 	shepherdLoops map[string]func(*session.Session)
 
 	// gitAccess looks up what an agent with SpawnSpec.GitAccess gets.
-	gitAccess func(provider string) []string
+	gitAccess func(account string, noOther []GitProviderKind) []string
+
+	claimed sync.Map // folder of a clone → the address that got it first, see RepositoryDir
+	unfound sync.Map // folder of a clone → lookedUp, see builtInRepository
 
 	foldersMu   sync.Mutex // guards the lists in folders.go and worked
 	worked      []string   // see workFolders
@@ -455,7 +459,9 @@ type Runtime struct {
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
-	own        *own.Own                   // see own.go, nil when nothing of a person is kept
+	asks       *mutual.List               // see asks.go. Its lock comes after mu
+	asksNews   chan struct{}
+	own        *own.Own // see own.go, nil when nothing of a person is kept
 	ownHooks   atomic.Pointer[OwnHooks]
 	covers     Covers                  // see HoldMethod
 	unproven   func(repo string) []int // see KeepProofs
@@ -490,6 +496,11 @@ type Runtime struct {
 	workspaceMu sync.Mutex
 	askedWho    sync.Map // the accounts that are asked for their name now (git_identity.go)
 	fetched     sync.Map // when the news of a clone were fetched (git_fetch.go)
+
+	// What StartBuiltInGit does in the background; gitServerMu guards both.
+	gitServerMu    sync.Mutex
+	gitServerEnd   context.CancelFunc
+	gitServerEnded chan struct{}
 
 	// v0.6 unified data model — Agent + Team + Membership as first-class objects.
 	// Coexists with v0.5 SessionInfo during the transition; new MCP tools
@@ -948,8 +959,10 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 
 		desired: make(map[string]*desired),
 		forYou:  foryou.In(stateDir),
+		asks:    mutual.In(stateDir),
 		wake:    make(chan struct{}, 1),
 
+		asksNews:    make(chan struct{}, 1),
 		itselfWakes: make(chan struct{}, 1),
 		pace:        usualPace,
 		trials:      trials{wait: 8 * time.Minute, look: 2 * time.Second},
@@ -1081,9 +1094,10 @@ type SpawnSpec struct {
 	// never saved: an agent that comes back does not have it.
 	Env []string
 
-	// GitAccess gives the agent the tokens for git, GitProvider included when it
-	// is set. They are looked up at every start and never saved.
-	GitAccess   bool
+	// GitAccess gives the agent the tokens for git. They are looked up at every start and never saved.
+	GitAccess bool
+	// GitProvider is the account that somebody picked for it. In a project it is the account of the project
+	// that counts, as it is at each start (tokenNow, accountNow).
 	GitProvider string
 
 	// RingBytes overrides ptyhost.Session default (1 MiB).
@@ -1270,6 +1284,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 			return nil, nil, fmt.Errorf("runtime.Spawn: the folder of its ChatGPT account: %w", err)
 		}
 	}
+	tokenOf, noOther, short := r.tokenNow(spec)
 	talk, err := r.conversation(d, cmp.Or(spec.claudeHome, agentHomeDir), spec.goesOn)
 	if err == nil {
 		err = r.willStart(d, talk)
@@ -1287,7 +1302,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	r.mu.Unlock()
 	if spec.GitAccess && gitAccess != nil {
-		spec.Env = append(slices.Clone(spec.Env), gitAccess(spec.GitProvider)...)
+		gets := gitAccess(tokenOf, noOther)
+		if short {
+			gets = withoutGitHub(spec.Name, gets, nil)
+		}
+		spec.Env = append(slices.Clone(spec.Env), gets...)
 	}
 
 	program, _ := register.Current().Program(spec.AgentSlug)
@@ -1328,7 +1347,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
-	r.prepareIdentity(spec.folder.real, agentHomeDir)
+	r.prepareIdentity(spec.folder.real, agentHomeDir, spec.For)
 	envWithMCP = append(envWithMCP, claudeEnv...)
 	r.mu.Lock()
 	d.runsOn = spec.runsOn
@@ -1380,9 +1399,16 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll || a == mayAllOfCodex })
 	}
 	env = r.inherited(env, set)
+	if short {
+		env = withoutGitHub(spec.Name, env, set)
+	}
 	if spec.itself {
 		env = onlyOurs(env, set)
 	}
+	tokens := hasTokensOf(r.stateDir, env)
+	r.mu.Lock()
+	d.tokens = tokens
+	r.mu.Unlock()
 	if register.IsClaude(spec.AgentSlug) {
 		var says string
 		if env, spec.key, says = r.keepSignIn(env, set, r.sharedHome() && spec.claudeHome == agentHomeDir); says != "" {
@@ -4678,6 +4704,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 			}
 		}
 		r.forYou.Renamed(name, newName)
+		r.asks.Renamed(name, newName)
 		for _, info := range r.info {
 			if info.Team == name {
 				info.Team = newName

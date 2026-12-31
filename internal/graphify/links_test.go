@@ -43,7 +43,7 @@ func TestTheGraphLeadsNowhereElse(t *testing.T) {
 	link(filepath.Join(outside, "private.py"), "stolen.py")
 	link(filepath.Join(outside, "folder"), "stolen")
 	link("../"+filepath.Base(outside)+"/private.py", "relative.py")
-	link("pkg/part.py", "own.py")
+	link("pkg/part.py", "same.py") // it would be in the graph twice
 	if err := syscall.Mkfifo(filepath.Join(repo, "pipe.py"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestTheGraphLeadsNowhereElse(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	for range 2 {
-		if err := c.BuildCodeOnly(ctx, repo, open(t, repo)); err != nil {
+		if err := c.BuildCodeOnly(ctx, folder(t, repo)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,13 +69,13 @@ func TestTheGraphLeadsNowhereElse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, not := range []string{"private", "stolen", "relative", "pipe", "large", "not needed", "graphify-out"} {
+	for _, not := range []string{"private", "stolen", "relative", "pipe", "large", "not needed", "graphify-out", "same.py"} {
 		if strings.Contains(string(seen), not) {
 			t.Errorf("graphify got %s: %s", not, seen)
 		}
 	}
 	// With .git graphify reads no .gitignore of the folders above the copy.
-	for _, want := range []string{"./main.py", "./pkg/part.py", "./own.py", "./.git"} {
+	for _, want := range []string{"./main.py", "./pkg/part.py", "./.git/HEAD"} {
 		if !strings.Contains(string(seen), want) {
 			t.Errorf("graphify did not get %s: %s", want, seen)
 		}

@@ -6,12 +6,40 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
+
+// What an agent tries in a box stands with it, and how full the boxes are when somebody waits. What a command writes does not come along:
+// everybody who looks at the page would get it every few seconds.
+func TestTheCrewSaysWhatItTries(t *testing.T) {
+	h, _, _ := aShop(t)
+	h.person.Rounds = someRounds{t.TempDir()}
+	rec := h.ask(h.firstPage().ServeHTTP, http.MethodGet, "/api/v1/crew", nil)
+	var got struct {
+		Agents []crewMember
+		Boxes  map[string]any
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	n := 0
+	for _, a := range got.Agents {
+		if n += len(a.Tries); a.Name != "bob" {
+			continue
+		}
+		if len(a.Tries) != 2 || a.Tries[0].Command != "go test ./..." || a.Tries[0].Ticket != 2 || a.Tries[0].Since.Hour() != 8 || a.Tries[1].Waits != "Another try runs." {
+			t.Errorf("bob tries %+v", a.Tries)
+		}
+	}
+	if n != 2 || got.Boxes["wait"] != 1.0 || got.Boxes["runs"] != 2.0 || got.Boxes["checks"] != 1.0 || strings.Contains(rec.Body.String(), "what it wrote") {
+		t.Errorf("%d tries, and the boxes are %v: %s", n, got.Boxes, rec.Body)
+	}
+}
 
 // Each agent says what it is for, and the ticket that Home names for it.
 func TestTheCrewSaysWhoIsForWhat(t *testing.T) {

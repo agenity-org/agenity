@@ -7,9 +7,9 @@
 //  1. starts gitea/gitea with persistent volume at $stateDir/embedded-gitea; when an earlier
 //     version wrote that folder, a copy of it stays beside it (keepGiteaAsItWas)
 //  2. polls /api/v1/version until ready
-//  3. creates a single admin user (random password stored in the vault as
-//     a gitea-kind provider entry) — credentials persist across restarts
-//  4. creates the named repo
+//  3. creates a single admin user, whose login only Agenity has: it lies in the
+//     folder of the server and is a new one after each start (gitea_logins.go)
+//  4. creates the named repo, and the account that its agents work with
 //
 // Subsequent calls reuse the running container + return the cached
 // admin credentials.
@@ -18,6 +18,7 @@ package runtime
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +32,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/discovery"
 )
 
 const (
@@ -40,7 +43,8 @@ const (
 	giteaDigest  = "sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d" // of the index: amd64, arm64
 	giteaBefore  = "1.21"                                                                    // wrote each folder that names no version
 
-	giteaImageLabel    = "agenity-git-server" // of the container: the image that it was made from
+	giteaImageLabel    = "agenity-git-server" // of the container: what it was made from
+	giteaMade          = giteaImage + "+2"    // the image, and a number that changes with the settings below
 	giteaContainerName = "chepherd-gitea"
 	giteaInternalPort  = 3000
 	giteaAdminUser     = "chepherd-admin"
@@ -54,7 +58,9 @@ type EmbeddedGiteaInfo struct {
 	// reachable from where the agent will run.
 	CloneURLBase string `json:"clone_url_base"`
 	AdminUser    string `json:"admin_user"`
-	AdminPass    string `json:"admin_pass"`
+	// AdminPass is the password of the administrator or a token of that account, which the
+	// server takes in its place. It is Agenity's own: an agent gets the login of its project.
+	AdminPass string `json:"admin_pass"`
 	// PodmanArgs is the storage-root prefix used when spawning Gitea
 	// (e.g. ["--root","/var/lib/chepherd-agents/storage","--runroot",...])
 	// — same as how agent containers are spawned. Empty for dev mode.
@@ -71,6 +77,7 @@ var (
 	giteaAt       atomic.Value // its address, as GitServer has it, since somebody has used it
 	giteaComes    atomic.Bool  // somebody starts it, or it has ended and is started again
 	giteaStands   atomic.Pointer[func()]
+	giteaStood    atomic.Int64 // how often it came to stand: what it did not answer before is asked again
 )
 
 // OnBuiltInGit has do called each time that the built-in Git server stands after a start. It must not
@@ -119,7 +126,9 @@ func BuiltInGitTrouble(stateDir, address string) string {
 // noteGitea keeps how a start of the built-in Git server went, and puts an error into words.
 func noteGitea(stateDir string, err error) error {
 	words := ""
-	if err != nil {
+	if errors.Is(err, errGiteaStarts) {
+		giteaComes.Store(true)
+	} else if err != nil {
 		words = "The built-in Git server does not run: " + strings.TrimRight(err.Error(), ".") + "."
 		if kept := giteaKept(stateDir); onDisk(kept) {
 			words += fmt.Sprintf(" What it had before, as Gitea %s left it, lies in %s.", giteaWrittenBy(stateDir), toHostPath(kept))
@@ -130,8 +139,11 @@ func noteGitea(stateDir string, err error) error {
 	if login := giteaLogin(stateDir); login.address != "" {
 		giteaAt.Store(GitServer(login.address))
 	}
-	if do := giteaStands.Load(); err == nil && giteaComes.Swap(false) && do != nil {
-		(*do)()
+	if err == nil && giteaComes.Swap(false) {
+		giteaStood.Add(1)
+		if do := giteaStands.Load(); do != nil {
+			(*do)()
+		}
 	}
 	return err
 }
@@ -168,6 +180,11 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 		return nil, err
 	}
 	made, err := ensureGiteaRepo(info, repoName)
+	if made { // also where a project had this name before: its login is not for this one
+		ctx, cancel := context.WithTimeout(context.Background(), giteaOneLogin)
+		defer cancel()
+		_, err = makeGiteaLogin(ctx, stateDir, strings.ToLower(info.AdminUser+"/"+repoName))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("The built-in Git server did not make the project: %w", err)
 	}
@@ -195,8 +212,9 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 	// container talking to the host daemon via the bind-mounted socket.
 	podArgs := podmanArgs()[1:]
 
-	if isGiteaRunning(podArgs) && giteaMadeFrom(podArgs) == giteaImage {
-		if giteaCached != nil {
+	lost := func() bool { return giteaLost.MatchString(giteaLog(podArgs)) }
+	if isGiteaRunning(podArgs) && giteaMadeFrom(podArgs) == giteaMade {
+		if giteaCached != nil && !lost() {
 			return giteaCached, nil
 		}
 	} else if err := startGiteaContainer(stateDir, podArgs); err != nil {
@@ -206,17 +224,21 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 	// Resolve container IP (in-pod bridge network) so agent containers
 	// on the same bridge can dial it via http://<ip>:3000. Then wait until
 	// /api/v1/version returns 200: a new version changes its tables first.
-	fell := func() bool { return giteaFell(podArgs) }
+	fell := func() bool { return giteaFell(podArgs) || lost() }
 	base := ""
 	giteaIP, err := waitForGiteaIP(podArgs, 20*time.Second)
 	if err == nil {
 		base = fmt.Sprintf("http://%s:%d", giteaIP, giteaInternalPort)
+		giteaIsOwn(stateDir, base)
 		err = waitForGitea(base, giteaStarts, fell)
 	}
 	if err != nil {
 		if fell() {
-			err = errors.New(giteaSaid(podArgs))
+			err = errors.New(giteaSaid(giteaLog(podArgs)))
 			removeGiteaContainer(podArgs) // else podman starts it again and again
+		}
+		if errors.Is(err, errGiteaStarts) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("Gitea %s does not start: %w", giteaVersion, err)
 	}
@@ -306,7 +328,7 @@ func startGiteaContainer(stateDir string, podArgs []string) error {
 	runArgs := append(append(append([]string{}, podArgs...), "run", "-d"), agentNetwork()...)
 	runArgs = append(runArgs,
 		"--name", giteaContainerName,
-		"--label", giteaImageLabel+"="+giteaImage,
+		"--label", giteaImageLabel+"="+giteaMade,
 		"--restart", "unless-stopped",
 		// #682 — gitea runs as a SIBLING container spawned via the host
 		// podman socket, so the bind-mount SOURCE must be the host path,
@@ -326,6 +348,11 @@ func startGiteaContainer(stateDir string, podArgs []string) error {
 		"-e", "GITEA__service__DISABLE_REGISTRATION=true",
 		"-e", "GITEA__service__REGISTER_EMAIL_CONFIRM=false",
 		"-e", "GITEA__database__DB_TYPE=sqlite3",
+		// Else an account that may make no repository can still make forks.
+		"-e", "GITEA__repository__ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT=false",
+		// Who is signed in at its pages has to do it again after a start: an account can have
+		// another password by then.
+		"-e", "GITEA__session__PROVIDER=memory",
 		giteaImage)
 	if out, err := exec.Command("podman", runArgs...).CombinedOutput(); err != nil {
 		return fmt.Errorf("podman run %s: %w (%s)", giteaImage, err, strings.TrimSpace(string(out)))
@@ -403,7 +430,7 @@ func giteaContainerExists(podArgs []string) bool {
 	return strings.TrimSpace(string(out)) == giteaContainerName
 }
 
-// giteaMadeFrom is the image that the container was made from, "" for one of an earlier Agenity.
+// giteaMadeFrom is the giteaMade of the container, "" for one of an early Agenity.
 func giteaMadeFrom(podArgs []string) string {
 	out, _ := exec.Command("podman", append(append([]string{}, podArgs...), "inspect", giteaContainerName,
 		"--format", `{{index .Config.Labels "`+giteaImageLabel+`"}}`)...).Output()
@@ -420,13 +447,17 @@ func giteaFell(podArgs []string) bool {
 // The words of Gitea about what ends it, behind the time and the place in its code.
 var giteaFatal = regexp.MustCompile(`(?m)^.*\[[FE]\] (.+)$`)
 
-// giteaSaid is why Gitea has ended, in its own words.
-func giteaSaid(podArgs []string) string {
-	out, _ := exec.Command("podman", append(append([]string{}, podArgs...), "logs", "--tail", "200", giteaContainerName)...).CombinedOutput()
-	if all := giteaFatal.FindAllStringSubmatch(string(out), -1); len(all) > 0 {
+// giteaSaid is why Gitea has ended, in its own words out of its log. What it says last can be only that it ends.
+func giteaSaid(log string) string {
+	if all := giteaFatal.FindAllStringSubmatch(log, -1); len(all) > 0 {
 		return lastLine(all[len(all)-1][1])
 	}
-	return cmp.Or(lastLine(string(out)), "it says nothing")
+	return cmp.Or(lastLine(log), "it says nothing")
+}
+
+func giteaLog(podArgs []string) string {
+	out, _ := exec.Command("podman", append(append([]string{}, podArgs...), "logs", "--tail", "200", giteaContainerName)...).CombinedOutput()
+	return string(out)
 }
 
 func waitForGiteaIP(podArgs []string, timeout time.Duration) (string, error) {
@@ -449,13 +480,16 @@ func waitForGiteaIP(podArgs []string, timeout time.Duration) (string, error) {
 func waitForGitea(base string, timeout time.Duration, fell func() bool) error {
 	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: 2 * time.Second}
+	last := error(nil)
 	for time.Now().Before(deadline) {
 		resp, err := client.Get(base + "/api/v1/version")
 		if err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode == 200 {
-				return nil
+				if last = discovery.Shows(context.Background(), base); last == nil {
+					return nil
+				}
 			}
 		}
 		if fell() {
@@ -463,7 +497,10 @@ func waitForGitea(base string, timeout time.Duration, fell func() bool) error {
 		}
 		time.Sleep(800 * time.Millisecond)
 	}
-	return errors.New("it does not answer yet")
+	if errors.Is(last, discovery.ErrNotOwn) {
+		return last
+	}
+	return errGiteaStarts
 }
 
 // ensureGiteaRepo also says whether it is a new one.
@@ -475,12 +512,14 @@ func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) (made bool, err error
 		"name":           name,
 		"auto_init":      true,
 		"default_branch": "main",
-		"private":        false,
+		"private":        true, // else every account of the server can read it
 	})
 	req, _ := http.NewRequest("POST", info.CloneURLBase+"/api/v1/user/repos", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetBasicAuth(info.AdminUser, info.AdminPass)
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	client := discovery.NewClient()
+	client.Timeout = 30 * time.Second
+	resp, err := client.Do(req)
 	if err != nil {
 		return false, err
 	}
@@ -521,15 +560,10 @@ func splitGiteaPassword(out string) (pass, rest string) {
 //
 // credentials.json in giteaDir — mode 0600, owned by the
 // chepherd process. Survives across restarts so the random admin
-// password isn't lost.
+// password isn't lost. An earlier version of Agenity reads it too.
 
 func saveGiteaCredsToState(stateDir string, info *EmbeddedGiteaInfo) error {
-	p := filepath.Join(giteaDir(stateDir), "credentials.json")
-	b, err := json.MarshalIndent(info, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(p, b, 0o600)
+	return writeWhole(filepath.Join(giteaDir(stateDir), "credentials.json"), info)
 }
 
 func loadGiteaCredsFromState(stateDir string) (*EmbeddedGiteaInfo, error) {
@@ -542,5 +576,7 @@ func loadGiteaCredsFromState(stateDir string) (*EmbeddedGiteaInfo, error) {
 	if err := json.Unmarshal(b, &info); err != nil {
 		return nil, err
 	}
+	info.AdminUser = cmp.Or(info.AdminUser, giteaAdminUser)
+	giteaIsOwn(stateDir, info.CloneURLBase)
 	return &info, nil
 }

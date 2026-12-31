@@ -210,7 +210,7 @@ func (r *reading) left(ctx context.Context) (news []ledger.Event, err error) {
 	has, moved := map[string]bool{}, map[int]bool{}
 	for _, e := range log[r.seen:] {
 		has[e.ID] = true
-		moved[e.Ticket] = moved[e.Ticket] || e.Kind != ledger.TokensUsed
+		moved[e.Ticket] = moved[e.Ticket] || e.Kind != ledger.TokensUsed && e.Kind != ledger.BoxUsed
 	}
 	for n, e := range r.news {
 		if !has[e.ID] && (n < r.guessed || !moved[e.Ticket]) {

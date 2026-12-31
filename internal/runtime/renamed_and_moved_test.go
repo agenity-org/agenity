@@ -163,7 +163,7 @@ func TestAgenityEndsWhileANewAgentWithAnOldNameStarts(t *testing.T) {
 	ok(t, err)
 	ok(t, r.Rename(Doer{}, "worker", "frontend"))
 	r.mu.Lock()
-	r.gitAccess = func(string) []string { // asked in the middle of a start
+	r.gitAccess = func(string, []GitProviderKind) []string { // asked in the middle of a start
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.stopping = true

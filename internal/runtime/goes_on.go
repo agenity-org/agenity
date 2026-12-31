@@ -266,7 +266,7 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 		if d.far != nil {
 			d.far.Worked = true
 		}
-	} else if d.work.Stands { // somebody told it something, and it has done that
+	} else if r.AsksMoved(); d.work.Stands { // somebody told it something, and it has done that
 		d.takesBack()
 	}
 	_ = r.saveLocked(d)
@@ -700,9 +700,9 @@ func whyHalted(h *Halt) string {
 
 // ticketsNow are the tickets of the project of an agent, nil when it has none.
 func (r *Runtime) ticketsNow(ctx context.Context, hooks WorkHooks, is Standing) ([]TicketNow, error) {
-	repo := r.TicketRepo(is)
+	repo, err := r.WhichRepo(is)
 	if repo == "" || hooks.Tickets == nil {
-		return nil, nil
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, lookTime)
 	defer cancel()

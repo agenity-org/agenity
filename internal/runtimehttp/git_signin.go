@@ -126,7 +126,7 @@ func (s *Server) endGitSignIn(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case q.Get("state") == "" && q.Get("code") == "": // so an older Gitea says no
 		how = "refused"
-	case !its || time.Now().After(one.ends):
+	case !its || time.Now().After(one.ends) || !s.theirs(r, one.person):
 		how = "again"
 	case q.Get("error") == "access_denied":
 		how = "refused"
@@ -168,6 +168,7 @@ func (s *Server) connectSignedIn(r *http.Request, one gitSignIn, code string) er
 		return err
 	}
 	s.discovery.Forget(p.ID)
+	s.ownsGit(one.person, p.ID)
 	s.rt.RecordEvent(runtime.Event{
 		Kind: "git_provider_registered", Actor: "operator", Person: one.person,
 		Body: fmt.Sprintf("signed in at git provider %q (%s)", p.Name(), p.Kind),

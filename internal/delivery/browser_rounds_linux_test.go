@@ -75,6 +75,31 @@ if echo x 2>/dev/null > "$PLAYWRIGHT_BROWSERS_PATH/mine" || rm "$1" 2>/dev/null;
 	}
 }
 
+// The new tests run alone too, without the change and with a broken program (docs/adr/0049). One that opens a window has its display there as well:
+// without it each of them would be red, and it would look as if it noticed something.
+func TestTheNewTestsHaveTheDisplayToo(t *testing.T) {
+	if walls := WallsHere(); !walls.Files || !walls.Sockets {
+		t.Skip("no walls here")
+	}
+	if _, err := os.Stat(screenProgram); err != nil {
+		t.Skip("no Xvfb here")
+	}
+	b := newBench(t)
+	b.strict, b.limit = true, 9*time.Second
+	if err := os.WriteFile(b.mise, []byte("#!/bin/sh\ncase $1 in run) exec sh \"tasks/$2\" ;; exec) shift 2; exec \"$@\" ;; esac\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.hasBrowsers()
+	b.push("main", "a shop (#1)", map[string]string{"package-lock.json": lockOfPlaywright, "tasks/check": honest + "[ -z \"$ALL\" ] || sh tools/pytest -q\n", "shop.py": "price = 3\n",
+		"tools/pytest": "[ -n \"$DISPLAY\" ] || { echo 'FAILED test_shop.py::test_price - no display'; echo 'FAILED test_shop.py::test_lazy - no display'; exit 1; }\n" + shopTests})
+	b.run()
+	tests := "from shop import price\n\ndef test_price():\n    assert price == 3\n\ndef test_lazy():\n    assert True\n"
+	one := b.ends(b.change("feat/7-a", "tests (#7)", map[string]string{"test_shop.py": tests}), Red)
+	if len(one.Changes) != 1 || one.First != `the test "test_lazy" of test_shop.py was never red, not even with a broken program` {
+		t.Errorf("it says %q: %+v\n%s", one.First, one.Changes, read(t, b.rounds.LogFile(one.ID)))
+	}
+}
+
 // The display is there for as long as its step, also when that takes minutes.
 func TestTheDisplayStays(t *testing.T) {
 	if _, err := os.Stat(screenProgram); err != nil {

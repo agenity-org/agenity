@@ -70,6 +70,7 @@ type desired struct {
 	knows   bool     // that it has read something about them. A conversation that goes on after a restart still has it
 	repo    *string  // the one whose tickets it may read, nil until its first start; see noteRepo
 	tickets []Ticket // that it was given
+	tokens  []string // the accounts whose tokens are in its environment since its last start, see hasTokensOf
 
 	attempts  int // starts since it last ran for a while; counted before each start
 	stops     int // since then: how often Agenity was told to stop before that

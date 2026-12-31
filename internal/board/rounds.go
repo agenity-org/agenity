@@ -65,6 +65,9 @@ func (r Rounds) Say(ctx context.Context, repo, commit, state, sentence string) e
 	if err != nil {
 		return err
 	}
+	if judge := b.judge(); judge != nil { // with that login alone: another one counts for nothing
+		b = judge
+	}
 	if words := []rune(sentence); len(words) > mostWords {
 		sentence = string(words[:mostWords-1]) + "…"
 	}
@@ -77,7 +80,7 @@ func (r Rounds) Say(ctx context.Context, repo, commit, state, sentence string) e
 		}
 	}
 	err = b.at.ask(ctx, http.MethodPost, "/statuses/"+commit, body, nil)
-	if s := status(err); s == http.StatusForbidden || s == http.StatusNotFound || s == http.StatusUnauthorized {
+	if s := status(err); b.at.lacks == "" && !b.at.short() && (s == http.StatusForbidden || s == http.StatusNotFound || s == http.StatusUnauthorized) {
 		return Refusal{http.StatusUnprocessableEntity, "The connected account at " + b.Server + " may not put a status at a commit, so the result stands only in Agenity. Connect one that may write to the repository, " + whereAccounts + "."}
 	}
 	return b.explain(ctx, err, 0, true)

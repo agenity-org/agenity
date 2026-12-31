@@ -203,6 +203,33 @@ test('a check whose box waits for a computer of the cluster', async ({ page }, i
   await page.screenshot({ path: info.outputPath('project-cluster.png') });
 });
 
+// Who changes the checks does not allow it (docs/adr/0049): the person can, at the check itself.
+for (const theme of ['light', 'dark']) {
+  test(`a push that changes the checks waits for a yes (${theme})`, async ({ page }, info) => {
+    team();
+    const push = { repo: api.progress.shop.repo, commit: '5'.repeat(40), agent: 'builder', tickets: [6], state: 'red', asked: NOW };
+    const gone = { kind: 'gone', file: 'pay_test.go', what: 'TestPay', print: '1', says: 'the test "TestPay" of pay_test.go is gone' };
+    const less = { kind: 'decides', file: 'mise.toml', what: 'check', print: '2', says: '"check" in mise.toml decides what is checked, and it is different' };
+    api.progress.shop.checks = { where: { place: 'box', words: '' }, rounds: [
+      { ...push, id: '7', branch: 'feat/pay', step: 'tests', first_error: `${gone.says}, and 1 more`, changes: [gone, less], ask: { by: 'builder', why: 'Nobody pays with that any more.' } },
+      { ...push, id: '8', branch: 'feat/red', step: 'check', first_error: 'pay.go:3: no', changes: [less] }] };
+    await page.setViewportSize({ width: 390, height: 900 });
+    await open(page, theme);
+    const rows = page.getByTestId('checks').locator(':scope > li');
+    await expect(rows.nth(0)).toContainText('waits until somebody who has not written it lets that stay');
+    await expect(rows.nth(0).getByRole('listitem')).toHaveText([gone.says, less.says]);
+    await expect(rows.nth(0)).toContainText('builder says why: Nobody pays with that any more.');
+    await expect(rows.nth(1)).toContainText('check: pay.go:3: no');
+    await expect(rows.nth(1).getByRole('listitem')).toHaveText([less.says]);
+    await expect(rows.nth(1).getByRole('button')).toHaveCount(0);
+    expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await page.getByTestId('checks').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`project-weaker-${theme}.png`) });
+    await rows.nth(0).getByRole('button', { name: 'Let it stay, and check again' }).click();
+    await expect.poll(() => api.allowed).toEqual(['7']);
+  });
+}
+
 test('it says so when nothing is checked, and why', async ({ page }) => {
   team();
   await open(page);

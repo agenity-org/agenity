@@ -55,7 +55,13 @@ func (r *Runtime) WhoPushed(ctx context.Context, repo, branch, commit, file stri
 	best, helper := 0, false
 	for _, one := range r.runningAgents() {
 		is, known := r.Standing(one.Name)
-		if !known || r.TicketRepo(is) != repo {
+		if !known {
+			continue
+		}
+		if its, no := r.WhichRepo(is); its != repo {
+			if no != nil && IsBuiltInGit(repo) {
+				err = errors.Join(err, fmt.Errorf("%s: %w", one.Name, no))
+			}
 			continue
 		}
 		answer, asked := r.lookPushed(ctx, one, branch, commit, file)
@@ -172,8 +178,9 @@ func (r *Runtime) FetchBranches(ctx context.Context, repo, into string, branches
 	})
 }
 
-// withAccount is how the daemon itself reads a repository: with the accounts that GitAccounts has for
-// it, so also with the login of the built-in Git server. do gets that account and hands it to nobody.
+// withAccount is how the daemon itself reads a repository, for the rounds and for the memory: with the
+// accounts that GitAccounts has for it, so at the built-in Git server with the login of that project and
+// with no other one. do gets that account and hands it to nobody.
 func (r *Runtime) withAccount(address string, do func(user, password string) error) error {
 	accounts, err := GitAccounts(r.stateDir, address)
 	if err != nil {

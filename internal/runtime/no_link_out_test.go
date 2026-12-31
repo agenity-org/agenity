@@ -379,13 +379,19 @@ func TestARepositoryIsClonedWhereNoAgentComes(t *testing.T) {
 		}
 	}
 	lines := strings.Split(strings.TrimSpace(mustRead(t, calls)), "\n")
+	for _, call := range lines {
+		if strings.Contains(call, dir) {
+			t.Errorf("git runs in the folder of agents: %s", call)
+		}
+	}
+	lines = slices.DeleteFunc(lines, func(call string) bool { return !strings.Contains(call, " clone ") })
 	if len(lines) != 2 {
-		t.Fatalf("%d calls of git, want 2: %q", len(lines), lines)
+		t.Fatalf("%d clones, want 2: %q", len(lines), lines)
 	}
 	for _, call := range lines {
 		words := strings.Fields(call)
 		n := len(words)
-		if strings.Contains(call, dir) || !strings.HasPrefix(words[n-1], filepath.Join(workspaces, ".new-")) {
+		if !strings.HasPrefix(words[n-1], filepath.Join(workspaces, ".new-")) {
 			t.Errorf("git runs in the folder of agents: %s", call)
 		}
 		if words[n-2] != address || words[n-3] != "--" {

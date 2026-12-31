@@ -44,6 +44,7 @@ const (
 const (
 	Phone        = "phone"
 	Subscription = "subscription"
+	GitAccount   = "git"
 )
 
 var (
@@ -906,6 +907,14 @@ func (p *People) WhoseSubscription(id string) (person string, here bool) {
 	}
 	one := p.byIDLocked(whose)
 	return whose, one != nil && one.Out.IsZero()
+}
+
+// WhoseAccount is for the runtime, where "" is the first person: who has connected a Git account.
+func (p *People) WhoseAccount(id string) (person string) {
+	if whose := p.OwnerOf(GitAccount, id); whose != p.First() {
+		return whose
+	}
+	return ""
 }
 
 // Disown forgets whose it was, because it is gone.

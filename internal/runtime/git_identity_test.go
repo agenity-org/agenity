@@ -124,13 +124,13 @@ func TestAnAgentCanCommitInAClone(t *testing.T) {
 				put(t, filepath.Join(home, ".gitconfig"), c.ofAgent)
 			}
 			r.prepareWorkspace(dir)
-			r.prepareIdentity(dir, home)
+			r.prepareIdentity(dir, home, "")
 			if who := commit(t, dir, home); who != c.want {
 				t.Errorf("the commit is by %s, want %s", who, c.want)
 			}
 			before := got(t, config)
 			r.prepareWorkspace(dir)
-			r.prepareIdentity(filepath.Join(dir, "sub"), home)
+			r.prepareIdentity(filepath.Join(dir, "sub"), home, "")
 			if after := got(t, config); after != before {
 				t.Errorf("a second start changes the settings:\n%s\n%s", before, after)
 			}
@@ -149,7 +149,7 @@ func TestTheNameOfAPersonComesBeforeTheAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := realClone(t, state, "o-r")
-	r.prepareIdentity(dir, home)
+	r.prepareIdentity(dir, home, "")
 	if who := commit(t, dir, home); who != "Ada <ada@noreply.git.example.org>" {
 		t.Fatalf("the commit is by %s", who)
 	}
@@ -158,14 +158,14 @@ func TestTheNameOfAPersonComesBeforeTheAccounts(t *testing.T) {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
-	r.prepareIdentity(dir, home)
+	r.prepareIdentity(dir, home, "")
 	if who := commit(t, dir, home); who != "Later <later@example.com>" {
 		t.Errorf("the commit is by %s", who)
 	}
 
 	own := t.TempDir()
 	put(t, filepath.Join(own, ".git", "config"), demoConfig)
-	r.prepareIdentity(own, home)
+	r.prepareIdentity(own, home, "")
 	if config := got(t, filepath.Join(own, ".git", "config")); config != demoConfig || exists(filepath.Join(own, identityFile)) {
 		t.Errorf("the folder of the person is changed:\n%s", config)
 	}
@@ -179,7 +179,7 @@ func TestAnIdentityFollowsNoLink(t *testing.T) {
 	put(t, outside, "secret\n")
 	dir := oldClone(t, state, "o-r", demoConfig)
 	link(t, outside, filepath.Join(dir, identityFile))
-	r.prepareIdentity(dir, home)
+	r.prepareIdentity(dir, home, "")
 	if text := got(t, outside); text != "secret\n" {
 		t.Errorf("a file outside of the clone is written: %q", text)
 	}
@@ -188,7 +188,7 @@ func TestAnIdentityFollowsNoLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	link(t, outside, filepath.Join(other, ".git", "config"))
-	r.prepareIdentity(other, home)
+	r.prepareIdentity(other, home, "")
 	if text := got(t, outside); text != "secret\n" {
 		t.Errorf("a file outside of the clone is written: %q", text)
 	}
@@ -265,7 +265,7 @@ func TestAnAccountOfAnEarlierVersionIsAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := oldClone(t, state, "o-r", strings.ReplaceAll(demoConfig, "https://git.example.org", address))
-	r.prepareIdentity(dir, home)
+	r.prepareIdentity(dir, home, "")
 	file := filepath.Join(dir, identityFile)
 	if text := got(t, file); !strings.Contains(text, "[user]") {
 		t.Fatalf("the clone has no name yet:\n%s", text)

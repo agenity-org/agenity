@@ -66,8 +66,9 @@ RUN microdnf -y install --setopt=install_weak_deps=0 --nodocs \
 # Code-only builds are local tree-sitter (no LLM / no tokens); the daemon
 # shells out to `graphify update <repo> --no-cluster`, and to `graphify explain` and
 # `graphify path` for the agents' questions. Default-on; opt-out at provisioning
-# (the Plugins step).
-RUN pip3.12 install --no-cache-dir graphifyy==0.8.35 \
+# (the Plugins step). Without sql and terraform it counts such files as failed, and reads
+# them again at each change (docs/adr/0051).
+RUN pip3.12 install --no-cache-dir 'graphifyy[sql,terraform]==0.9.139' \
     && ln -s /usr/bin/python3.12 /usr/local/bin/python3
 
 # The user for whoever starts the image without root, as the Helm chart does (uid 1000).

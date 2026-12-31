@@ -267,9 +267,9 @@ func TestSettingsThatNeverEnd(t *testing.T) {
 	}
 }
 
-// An agent gets the password of the embedded Gitea when its clone has an address
-// there, and not because the settings hold the text of that address.
-func TestOnlyAnAddressGivesThePassword(t *testing.T) {
+// An agent gets a login at the embedded Gitea when its clone has an address there, and
+// not because the settings hold the text of that address. It never gets the password there.
+func TestOnlyAnAddressGivesALogin(t *testing.T) {
 	r, state := bareRuntime(t)
 	put(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
 	cases := 0
@@ -285,8 +285,11 @@ func TestOnlyAnAddressGivesThePassword(t *testing.T) {
 		cases++
 		dir := oldClone(t, state, fmt.Sprint("clone-", cases), config)
 		env := r.prepareWorkspace(dir)
-		if n := len(slices.DeleteFunc(env, func(e string) bool { return !strings.Contains(e, "made-up") })); n != want {
-			t.Errorf("%d variables with the password, want %d, for %s", n, want, config)
+		if strings.Contains(fmt.Sprint(env), "made-up") {
+			t.Errorf("the password is in %q, for %s", env, config)
+		}
+		if n := len(slices.DeleteFunc(env, func(e string) bool { return !strings.HasPrefix(e, "AGENITY_GIT_ASK_BUILTIN=") })); n != want {
+			t.Errorf("%d ways to ask for the login, want %d, for %s", n, want, config)
 		}
 	}
 }

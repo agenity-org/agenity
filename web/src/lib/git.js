@@ -27,14 +27,29 @@ export async function signInAt(server) {
   const { address } = await ask('/git-accounts/sign-in', 'POST', { server, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
   location.assign(address);
 }
+/**
+ * Leaves for GitHub, where the person makes an App for Agenity with one click: the browser posts what it shall be. GitHub leads
+ * back, and on to the choice of the repositories (internal/runtimehttp/git_apps.go).
+ */
+export async function appAt(server, organization) {
+  const { action, manifest } = await ask('/git-apps', 'POST', { server, organization, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
+  const form = Object.assign(document.createElement('form'), { method: 'post', action, hidden: true });
+  form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'manifest', value: manifest }));
+  document.body.append(form);
+  form.submit();
+  form.remove();
+}
+/** Where "Try again" leads when GitHub did not answer as the person came back: what they made there is not lost. */
+export const APP_AGAIN = '/api/v1/git-apps/made';
+
 const HOW = words.git;
-/** How a sign-in was from which the person comes back: { good, words }, else null. It says it once. */
+/** How a sign-in was from which the person comes back: { good, how, words }, else null. It says it once. */
 export function howItWas() {
   const url = new URL(location.href), how = url.searchParams.get('git');
   if (!Object.hasOwn(HOW, how ?? '')) return null;
   url.searchParams.delete('git');
   history.replaceState(history.state, '', url);
-  return { good: how === 'connected', words: HOW[how] };
+  return { good: ['connected', 'github'].includes(how), how, words: HOW[how] };
 }
 
 export const EMBEDDED = 'embedded'; // the ID of the built-in Git server as an account

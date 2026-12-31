@@ -236,7 +236,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2 # a pull request with the commit that it is compared to
-      - name: Does this change the Board or the log?
+      - name: Does this change the Board, the log or the logins?
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \

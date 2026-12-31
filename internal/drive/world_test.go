@@ -142,6 +142,12 @@ func (m *memory) Append(_ context.Context, _ string, state []byte, events []pers
 	return added, nil
 }
 
+func (m *memory) Get(context.Context, string) (*persistence.Conversation, error) {
+	return &persistence.Conversation{ID: "one", Agent: "nova", Program: "made", Last: int64(len(m.all)), State: m.state}, nil
+}
+
+func (m *memory) Heard(context.Context, string, int64) error { return nil }
+
 func (m *memory) Sizes(_ context.Context, _ string, kinds ...string) (map[string]int64, error) {
 	is := map[string]int64{}
 	for _, e := range m.all {
@@ -851,19 +857,16 @@ func (w *world) gaveUp() error {
 	return nil
 }
 
-// takesBack is what the terminal gets, with what the driver has seen last.
+// takesBack is what the terminal gets, with what the driver has seen last. A turn that it worked on has its end in the log.
 func (w *world) takesBack() (ids []string) {
-	var st state
-	if err := json.Unmarshal(w.log.state, &st); err != nil && len(w.log.state) > 0 {
+	all, cut, err := NewACP(w.log).TakeBack(context.Background(), "one")
+	if err != nil {
 		panic(err)
 	}
-	for _, m := range st.takesBack() {
+	for _, m := range all {
 		ids = append(ids, m.ID)
 	}
-	if st.which(began) >= 0 { // it works on that, and the agent is told to go on
-		ids = append(ids, st.Owes[0].ID)
-	}
-	w.notes("the terminal gets %v", ids)
+	w.notes("the terminal gets %v, and hears that it was cut off: %v", ids, cut)
 	return ids
 }
 
@@ -922,8 +925,10 @@ func (w *world) unanswered(back []string) error {
 	for _, id := range back {
 		has[id] = true
 	}
-	for _, h := range w.had { // its model says that it has answered already
-		has[h.message()] = has[h.message()] || h.read && isAgain(h.text)
+	gone := map[string]bool{}
+	for _, h := range w.had { // its model says that it has answered already, or knows nothing of that and answers now
+		has[h.message()] = has[h.message()] || h.read && (isAgain(h.text) || gone[h.message()])
+		gone[h.message()] = gone[h.message()] || h.gone
 	}
 	for _, e := range w.log.all {
 		var is AnswerData

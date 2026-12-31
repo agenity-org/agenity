@@ -4,17 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 
 	checks "github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/foryou"
 )
 
 // Rounds is what the page shows of the checks after each push (internal/delivery).
 type Rounds interface {
 	// Show is all of a repository, or of the whole installation for "".
 	Show(repo string) checks.Shown
+	// Busy is what agents try now, away from themselves, and how full the boxes are when somebody waits for one.
+	Busy() checks.Busy
 	// LogFile is where the log of a round lies, "" when there is no such round.
 	LogFile(id string) string
 	// Set takes the settings of the person: where the rounds run, how much one may use and which hosts it
@@ -24,8 +28,37 @@ type Rounds interface {
 	Again(id string) error
 	// Checking says whether the checks of a ticket are red, or not over yet.
 	Checking(ctx context.Context, repo string, ticket int) bool
+	// Says is the yes or the no to what a push changes about the checks (docs/adr/0049), and Open whether that waits for one.
+	Says(id, by string, yes bool, words string) error
+	Open(id string) bool
 	// Found is what the last look at the main branch has found that is not safe, false when nobody has looked.
 	Found(repo string) (checks.Found, bool)
+}
+
+// saysToChecks lets a change of the checks stay, or not, when that is what the person has answered to the question about it.
+// Other words are for the agent that asked. When their word does not count and still could, the question waits again.
+func (s *Server) saysToChecks(q foryou.Item, words string) error {
+	is, yes, said := checks.Verdict(words)
+	if q.Checks == "" || !is || s.Rounds == nil {
+		return nil
+	}
+	err := s.Rounds.Says(q.Checks, "the person", yes, said)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[for-you] the answer to a change of the checks: %v\n", err)
+		if s.Rounds.Open(q.Checks) {
+			s.rt.ForYou().Again(q.ID)
+		}
+	}
+	return err
+}
+
+// endsChecks ends the questions about changes of the checks that are gone, or that somebody else has allowed.
+func (s *Server) endsChecks() {
+	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+		if q.Checks != "" && s.Rounds != nil && !s.Rounds.Open(q.Checks) {
+			s.rt.NoCheckAsks(q.ID)
+		}
+	}
 }
 
 // mostLog is how much of a log a page gets: the beginning, where the first error is, and the end.
@@ -43,7 +76,12 @@ func (s *Server) rounds(w http.ResponseWriter, r *http.Request) {
 // teamFound answers GET /api/v1/teams/{name}/found: what is not safe in the project, each with its file and line, the worst
 // first. No secret is in it, see internal/safety. While nobody has looked it is empty, without a time.
 func (s *Server) teamFound(w http.ResponseWriter, r *http.Request, team string) {
-	if repo, _ := s.repoOf(team); repo != "" && s.Rounds != nil {
+	repo, _, err := s.repoOf(team)
+	if err != nil { // else it would say that nobody has looked
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": plain(err)})
+		return
+	}
+	if repo != "" && s.Rounds != nil {
 		if is, there := s.Rounds.Found(repo); there {
 			writePacked(w, r, is)
 			return
@@ -85,6 +123,21 @@ func (s *Server) roundAgain(w http.ResponseWriter, r *http.Request) {
 	if s.Rounds != nil {
 		err = s.Rounds.Again(r.PathValue("id"))
 	}
+	ofARound(w, err)
+}
+
+// roundAllow answers POST /api/v1/rounds/{id}/allow: the person lets stay what a push changes about the checks. Whoever has
+// asked them needs no answer any more.
+func (s *Server) roundAllow(w http.ResponseWriter, r *http.Request) {
+	err := checks.ErrNoRound
+	if s.Rounds != nil {
+		err = s.Rounds.Says(r.PathValue("id"), "the person", true, "")
+		s.endsChecks()
+	}
+	ofARound(w, err)
+}
+
+func ofARound(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, checks.ErrNoRound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})

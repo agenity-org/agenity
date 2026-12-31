@@ -29,6 +29,7 @@ type Sheet struct {
 	Poker  *Poker        `json:"poker,omitempty"`  // how it got its size, nil when nobody has voted
 	Yours  bool          `json:"yours,omitempty"`  // its size is the word of the person
 	Pulls  []Pull        `json:"pulls"`
+	Waited int           `json:"waited,omitempty"`   // so many seconds for other projects, which are no work at it
 	Talk   []Remark      `json:"talk"`               // the comments, the oldest first, without those of the proofs and the cards
 	Older  int           `json:"older,omitempty"`    // so many older ones are only at the server
 	Said   string        `json:"error,omitempty"`    // why the words are not here
@@ -143,6 +144,7 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 	sheet.Text, sheet.Proven, sheet.Rule = WithProvenWhen(issue.Text, ""), issue.Proven, ledger.RuleOf(is.Type).Says
 	sheet.Way, sheet.Steps = append(sheet.Way, ledger.Marks(log, number)...), ledger.Steps(log)
 	sheet.Hands = append(sheet.Hands, ledger.Hands(log, number)...)
+	sheet.Waited = int(ledger.Waited(log, number, time.Now()).Truncate(time.Minute) / time.Second) // the same answer for a minute
 	for i, err := range refused {
 		if err != nil {
 			sheet.NoPull = err.Error()

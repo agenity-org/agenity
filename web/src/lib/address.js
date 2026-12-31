@@ -22,6 +22,7 @@ export const PLACES = {
   mine: { bar: 'library', what: true }, // what Agenity knows about the person who looks, and what they looked for in it
   own: { bar: 'library', what: 'must', over: 'mine' }, // one of these things
   projects: { bar: 'projects' },
+  waits: { bar: 'home' }, // which project waits for which other one
   more: { bar: 'more' },
   settings: { bar: 'more', what: 'must' },
   new: { bar: 'home', over: 'home' }, // new work
