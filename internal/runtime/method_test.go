@@ -403,27 +403,57 @@ func TestAProgramWithoutAHookIsToldInItsTerminal(t *testing.T) {
 		sess.Unsubscribe(sub)
 		return string(screen)
 	}
+	type look struct {
+		printed, seen int64
+		runs, still   bool
+	}
+	now := func() look {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		d := r.wantedLocked("lead")
+		printed, _, _, idle := r.activity[r.byName["lead"]].snapshot()
+		return look{printed, d.seen, d.looked, idle >= stillFor.Seconds()}
+	}
+	// settles waits until its screen is still and Agenity has nothing more to look at there. What Agenity says about it
+	// comes a moment later, and then the screen is not still any more: so it waits for that twice.
 	settles := func() {
-		for range 8 {
-			time.Sleep(200 * time.Millisecond)
-			r.looksAtSteps(t.Context())
+		t.Helper()
+		for range 2 {
+			until(t, "Agenity is done with the still screen", func() bool {
+				was := now()
+				r.looksAtSteps(t.Context())
+				return was.still && !was.runs && now() == was
+			})
+			time.Sleep(stillFor)
 		}
 	}
+	told := func() int { return strings.Count(shows(), "This is Agenity, not the person") }
+	// works lets it write a file. Work counts from the next whole second on, and the test does not wait for that.
+	works := func(name string) {
+		t.Helper()
+		path, later := filepath.Join(info.Cwd, name), time.Now().Add(2*time.Second)
+		write(t, path, "x")
+		if err := os.Chtimes(path, later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sess, _ := r.Get("lead") // programs show something when they start, and nobody has asked for that
+	_, err := sess.Inject([]byte("welcome "))
+	ok(t, err)
 	settles()
-	write(t, filepath.Join(info.Cwd, "index.html"), "x")
+	works("index.html")
 	settles()
 	if strings.Contains(shows(), "This is Agenity") {
 		t.Fatalf("nobody has written to it, and it is told: %s", shows())
 	}
 	r.typeTo(info.ID, "make a page")
+	until(t, "it is told, and cat has repeated that", func() bool {
+		r.looksAtSteps(t.Context())
+		return told() == 2
+	})
 	settles()
-	if n := strings.Count(shows(), "This is Agenity, not the person"); n == 0 {
-		t.Fatalf("it is not told: %s", shows())
-	}
-	before := shows()
-	settles()
-	if shows() != before {
-		t.Errorf("it is told again: %s", strings.TrimPrefix(shows(), before))
+	if n := told(); n != 2 {
+		t.Errorf("it is told again, that stands there %d times: %s", n, shows())
 	}
 
 	// Its program has said that the step is over, and it was asked then. The still screen adds nothing.
@@ -431,12 +461,12 @@ func TestAProgramWithoutAHookIsToldInItsTerminal(t *testing.T) {
 	lead := Caller{ID: r.wantedLocked("lead").id, Name: "lead"}
 	r.mu.Unlock()
 	r.Heard(lead, "somebody")
-	write(t, filepath.Join(info.Cwd, "more.html"), "x")
+	works("more.html")
 	r.typeTo(info.ID, "make another page")
 	r.EndsTurn(lead, "It is there.")
-	told := strings.Count(shows(), "This is Agenity")
+	before := strings.Count(shows(), "This is Agenity")
 	settles()
-	if n := strings.Count(shows(), "This is Agenity"); n != told {
+	if n := strings.Count(shows(), "This is Agenity"); n != before {
 		t.Errorf("its program says when a step ends, and its terminal says it too: %s", shows())
 	}
 }
