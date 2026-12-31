@@ -1,6 +1,7 @@
 // The five places: Home, State, Talk, Board, Library. Every number on them is one that the daemon has counted.
 import type { Page } from '@playwright/test';
 import { unpack } from '../../../web/src/lib/course.js';
+import libraryWords from '../../../web/src/words/library.js';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
 import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN } from './projects';
@@ -350,7 +351,7 @@ test('in a long text the place that was asked for is in sight', async ({ app, ag
     agenity.state.memory.open[id] = { id: `file:${name}`, title: name, kind: 'text', when: THEN.toISOString(), there: true, text, place: 'L601-L602', from: 1, state: 'current' };
     await app('/source?team=bookshop&id=' + encodeURIComponent(id));
     await expect(page.getByTestId('place'), name).toBeInViewport();
-    await expect(page.getByText('These are the lines around the place.')).toBeAttached();
+    await expect(page.getByText(libraryWords.partOf)).toBeAttached();
   }
 });
 
