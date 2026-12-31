@@ -134,7 +134,7 @@ func TestTheOrderOfABox(t *testing.T) {
 	p := &Podman{Owner: "0a1b2c3d", Flags: func() []string { return []string{"--no-healthcheck"} }}
 	got := strings.Join(p.arguments(Facts{image: "sha256:ab"}, aJobOrder("r1")), " ")
 	want := "run --interactive --rm --name agenity-job-0a1b2c3d-r1 --label agenity.org/job-of=0a1b2c3d --pull never --log-driver none --network none --hostname box " +
-		"--http-proxy=false --cap-drop all --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=512m --volume /home/agent --workdir /home/agent " +
+		"--http-proxy=false --cap-drop all --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=512m --volume /home/agent --workdir /home/agent " +
 		"--stop-signal KILL --timeout 60 --entrypoint /usr/local/bin/agenity --annotation run.oci.systemd.subgroup= --memory 2048m --memory-swap 2048m --shm-size 512m --cpus 2 --cpu-shares 256 --pids-limit 2048 " +
 		"--no-healthcheck --env THE_PASS sha256:ab job one"
 	if got != want {
