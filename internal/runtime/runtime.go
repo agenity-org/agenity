@@ -446,8 +446,10 @@ type Runtime struct {
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	own        *own.Own                   // see own.go, nil when nothing of a person is kept
 	ownHooks   atomic.Pointer[OwnHooks]
-	covers     Covers                     // see HoldMethod
-	unproven   func(repo string) []int    // see KeepProofs
+	covers     Covers                  // see HoldMethod
+	unproven   func(repo string) []int // see KeepProofs
+	unsized    func(repo string) []int // see KeepSizes
+	toReview   Reviews                 // see KeepReviews
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -559,6 +561,9 @@ func (r *Runtime) WithShepherd(s scrummaster.ScrumMaster) *Runtime {
 // trail.
 func (r *Runtime) RecordEvent(e Event) {
 	if r.events == nil {
+		return
+	}
+	if name, _ := e.Meta["name"].(string); isSeat(name) {
 		return
 	}
 	r.events.push(e)
@@ -1106,8 +1111,9 @@ type SpawnSpec struct {
 	further   []string // the IDs of those above that one, the nearest first
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
-	itself bool   // it is Agenity itself, see itself.go
-	with   string // then: whose conversation it is, see people.go
+	itself bool    // it is Agenity itself, see itself.go
+	with   string  // then: whose conversation it is, see people.go
+	seat   *seated // it is held as that one is, but it is a seat, see seat.go
 
 	// Anyway starts it also where memory is missing, as far as NoMemory.Anyway allows that.
 	Anyway bool
@@ -1141,6 +1147,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if !spec.itself && spec.desired == nil && (isItself(spec.Name) || spec.Team == Itself) {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errItsName)
+	}
+	if isSeat(spec.Name) && spec.seat == nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: names that begin with %q are for Agenity. Take another one", seatName)
 	}
 	if spec.Role == "" {
 		spec.Role = RoleWorker
@@ -1275,7 +1284,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
 	if spec.itself {
-		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug, spec.with)...)
+		extraArgs = append(extraArgs, r.itselfFlags(spec)...)
 	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
@@ -1585,7 +1594,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 	r.byName[spec.Name] = id // replaces sentinel with real ID
 	kept := copyOf(info)     // the caller gets info itself
 	r.info[id] = kept
-	if spec.itself {
+	if spec.itself && spec.seat == nil {
 		r.itself.begins()
 	}
 	r.activity[id] = act
@@ -1600,7 +1609,9 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 			fmt.Fprintf(os.Stderr, "[chepherd-folders] agents cannot start others in %s: %v\n", spec.folder.real, err)
 		}
 	}
-	if spec.itself {
+	if spec.seat != nil {
+		// it is asked, see Ask
+	} else if spec.itself {
 		go r.typeToItself()
 	} else if err := r.persistInfo(info); err != nil {
 		// Non-fatal: session is live, just won't survive restart.
@@ -1843,7 +1854,7 @@ func (r *Runtime) markExited(id string) {
 	// that came back or took over in a handoff, and heard nothing, did not finish its
 	// work, and nobody else has its conversation.
 	// Agenity itself always comes back: it is in no list where a person could start it.
-	again := d != nil && !r.stopping && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
+	again := d != nil && !r.stopping && (d.spec.itself && d.spec.seat == nil || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
 	if info.lost == nil {
 		info.lost = r.killedLocked(info, code)
 	}
@@ -1880,6 +1891,7 @@ func (r *Runtime) markExited(id string) {
 	// Inbox: only for failed exits (clean exits = routine, lives in events
 	// only per v0.6-F refinement)
 	switch {
+	case isSeat(name): // whoever has asked it hears that
 	case left != nil:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q ended with its container. %s", name, left.why))
 	case never != "":
@@ -2228,7 +2240,7 @@ func (r *Runtime) Count() int {
 	if r.mu.TryLock() {
 		n := 0
 		for _, info := range r.info {
-			if info.AgentID != itselfID {
+			if !unseen(info) {
 				n++
 			}
 		}
@@ -2257,7 +2269,7 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 	}
 	pairs := make([]pair, 0, len(r.info))
 	for id, info := range r.info {
-		if info.AgentID == itselfID {
+		if unseen(info) {
 			continue // no list of agents has it
 		}
 		pairs = append(pairs, pair{info: r.shownLocked(info), start: info.Team, act: r.activity[id]})
@@ -2475,7 +2487,7 @@ func (r *Runtime) Get(name string) (*session.Session, *SessionInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	id, ok := r.byName[name]
-	if !ok {
+	if !ok || isSeat(name) {
 		return nil, nil
 	}
 	return r.sessions[id], r.shownLocked(r.info[id])
@@ -2509,10 +2521,10 @@ func copyOf(info *SessionInfo) *SessionInfo {
 func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if info, ok := r.info[contextID]; ok {
+	if info, ok := r.info[contextID]; ok && !isSeat(info.Name) {
 		return r.sessions[contextID], r.shownLocked(info)
 	}
-	if id, ok := r.byName[contextID]; ok {
+	if id, ok := r.byName[contextID]; ok && !isSeat(contextID) {
 		return r.sessions[id], r.shownLocked(r.info[id])
 	}
 	return nil, nil
@@ -3786,7 +3798,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: %v\n", spec.Name, err)
 			}
-			openCodeItself(cfg, r.itself.hooks.Briefing(spec.with), says)
+			openCodeItself(cfg, spec.briefed(r), says, spec.tools())
 			break
 		}
 		if !source.lowLimit() {
@@ -3806,8 +3818,8 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		}
 		if spec.itself {
 			r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{
-				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one),
-				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing(spec.with) + codexNotes,
+				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one, spec.tools()),
+				filepath.Join(codexSigns.folder, codexBriefing): spec.briefed(r) + codexNotes,
 			})
 			return
 		}

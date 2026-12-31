@@ -19,11 +19,12 @@ import plan from './plan.js';
 import roles from './roles.js';
 import room from './room.js';
 import settings from './settings.js';
+import sprint from './sprint.js';
 import state from './state.js';
 
 export const lang = 'en';
 export const dir = 'ltr';
-export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, others, parts, people, plan, roles, room, settings, state };
+export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, others, parts, people, plan, roles, room, settings, sprint, state };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

@@ -32,6 +32,7 @@ var rights = map[string]right{
 	"ticket":       {also: inATeam},
 	"write_ticket": {also: mayWrite},
 	"prove":        {also: inATeam},
+	"sprint":       {also: maySprint},
 
 	"project_ticket": {only: arranging},
 

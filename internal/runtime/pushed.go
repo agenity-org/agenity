@@ -29,7 +29,7 @@ func (r *Runtime) runningAgents() (all []*SessionInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, info := range r.info {
-		if !info.Exited && info.AgentID != itselfID {
+		if !info.Exited && !unseen(info) {
 			all = append(all, copyOf(info))
 		}
 	}

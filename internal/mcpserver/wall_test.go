@@ -139,6 +139,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"grant_channel":  "only for a person",
 		"ticket":         "of the caller's own repository",
 		"tickets":        "of the caller's own repository",
+		"sprint":         "of the caller's own repository",
 		"search":         "of the caller's own repository, which no argument changes",
 		"fetch":          "of the caller's own repository, which no argument changes",
 		"related":        "of the caller's own repository, which no argument changes",

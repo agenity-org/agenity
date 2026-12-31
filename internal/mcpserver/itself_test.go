@@ -129,6 +129,26 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 		t.Errorf("another agent sees the tools %v", got)
 	}
 
+	// One that only says how big a ticket is has none at all.
+	sits, err := rt.SitDown(runtime.Seat{Program: "telling"}, "You say how big it is.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sits.End()
+	asSeat := credentialIn(t, filepath.Join(rt.StateDir(), "workspaces", "agenity-seats"))
+	if got := lists(asSeat); len(got) != 0 {
+		t.Errorf("a seat sees the tools %v", got)
+	}
+	seat := overPOST(base, asSeat, "ann")
+	for tool := range rights {
+		if a, err := seat(tool, words); tool != "said" && (err != nil || !a.IsError || !strings.Contains(a.Text, "you have no tools here")) {
+			t.Errorf("a seat uses %s: %+v %v", tool, a, err)
+		}
+	}
+	if len(n.asked) > 0 {
+		t.Errorf("a seat has asked for %s", <-n.asked)
+	}
+
 	// The page shows it to the person beside the agents. An agent has it in no list, does not see its
 	// screen, and cannot stop it.
 	for _, tool := range []string{"list", "list_peers", "list_teams", "list_memberships", "economy"} {

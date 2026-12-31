@@ -116,7 +116,7 @@ func (r *Runtime) logs(events ...ledger.Event) error {
 		return nil
 	}
 	for i := range events {
-		events[i].ID, events[i].At, events[i].From = ledger.NewID(), time.Now(), ledger.Own
+		events[i].ID, events[i].At, events[i].From = cmp.Or(events[i].ID, ledger.NewID()), time.Now(), ledger.Own
 	}
 	events = slices.DeleteFunc(events, func(e ledger.Event) bool { return e.Project == "" }) // it works in no repository
 	if len(events) == 0 {
@@ -244,6 +244,11 @@ func (r *Runtime) Checked(name, repo string, ticket int, step string) {
 	_ = r.logs(e)
 }
 
+// PutThere notes that Agenity itself has made a ticket, for which nobody asked. It can be said again: it stands there once.
+func (r *Runtime) PutThere(repo string, ticket int) {
+	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn})
+}
+
 // limit notes that agents wait for their subscription, or go on after that.
 func (r *Runtime) limit(kind ledger.Kind, agents []*desired) {
 	if !r.keepsLog() {
@@ -310,6 +315,12 @@ func (r *Runtime) goesTo(name string, to func(is worksAt, known bool) (worksAt, 
 
 // usesLocked counts what an agent has used just now. The caller holds mu.
 func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
+	if s := d.spec.seat; s != nil { // whoever has asked it books that
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.used = ledger.Tokens{Calls: s.used.Calls + more.Calls, In: s.used.In + more.In, Cached: s.used.Cached + more.Cached, Out: s.used.Out + more.Out}
+		return
+	}
 	is, _ := r.standingLocked(d.spec.Name)
 	b := &r.books
 	b.mu.Lock()
@@ -453,7 +464,7 @@ func (r *Runtime) hearsUse(d *desired) {
 	b := &r.books
 	r.mu.Lock()
 	info := r.info[r.byName[d.spec.Name]]
-	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself {
+	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself && d.spec.seat == nil {
 		r.mu.Unlock()
 		return
 	}

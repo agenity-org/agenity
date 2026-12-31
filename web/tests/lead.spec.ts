@@ -54,11 +54,12 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
       return start(3);
     }
     await answered('I believe so'); // the person has not said a word yet
-    await say(no ? text : 'Five would write at the same time. Shall I?');
+    if (no) await say(text);
   } else if (text.includes('Only three') && await answered('Only three', { together: 3 })) {
     for (const name of ['helper-4', 'helper-5']) await call('stop_session', { name });
     await start(1);
-  } else if (text.includes('Yes, go') && await answered('Yes, go')) await start(3);
+  } else if (text.includes('Agenity has noted it')) await start(3);
+  else if (text.includes('Yes, go') && await answered('Yes, go')) await start(3);
 });
 console.log('ready');
 console.log('bypass permissions on');
@@ -118,19 +119,29 @@ test('small work begins at once, and a plan for more holds at once', async ({ pa
   expect(await helpers()).toEqual(['helper-1', 'helper-2', 'helper-3']);
 });
 
-test('who wants to be asked first is asked, and a yes in the conversation is enough', async ({ page }) => {
+// Whether the lead asks in the right form makes no difference: what waits for a yes stands before the person by itself.
+for (const way of ['a tap on yes', 'a yes in the conversation']) test(`who wants to be asked first is asked, and ${way} is enough`, async ({ page }) => {
   test.setTimeout(120_000);
   const { a, helpers } = await smallWork(page);
+  const waits = page.getByLabel(/waits? for you/), card = page.getByTestId('question');
+  await expect(waits).toHaveCount(0);
   expect((await fetch(`http://127.0.0.1:${a.port}/api/v1/setup`, { method: 'PUT', body: JSON.stringify({ ask_first: true }) })).status).toBe(200);
   await writes(page, 'Make a big page');
   await expect(says(page, 'No yes:'), 'the lead cannot say yes for the person').toContainText('written nothing', soon);
-  await expect(says(page, 'Shall I?')).toHaveCount(1, soon);
-  await expect(page.getByTestId('plan-line')).toContainText('Tech Lead has a plan. Say yes in the conversation', soon);
+  await expect(says(page, 'Do you say yes to this plan? At most 5 helpers at the same time.')).toContainText('Five write at the same time.', soon);
+  await expect(card.getByRole('button')).toHaveText(['Yes', 'No', 'Something else …', 'Read the plan', 'You decide'], soon);
+  await expect(waits.first()).toHaveText('1', soon);
+  await expect(page.getByTestId('plan-line'), 'said once').toHaveCount(0);
   expect(await helpers()).toHaveLength(3);
 
-  await writes(page, 'Yes, go');
-  await expect(says(page, 'I have your word.')).toHaveCount(1, soon);
-  await expect(page.getByTestId('plan-line')).toHaveCount(0, soon);
+  if (way === 'a tap on yes') {
+    await card.getByRole('button', { name: 'Yes', exact: true }).click();
+  } else {
+    await writes(page, 'Yes, go');
+    await expect(says(page, 'I have your word.')).toHaveCount(1, soon);
+  }
+  await expect(card).toHaveCount(0, soon);
+  await expect(waits).toHaveCount(0, soon);
   await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('at most 5', soon);
   expect(await helpers()).toHaveLength(5);
 });

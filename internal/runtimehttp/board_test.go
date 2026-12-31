@@ -202,6 +202,57 @@ func TestThePersonPutsATicketWhereItBelongs(t *testing.T) {
 	}
 }
 
+// The person says how big a ticket is, on every Git server, and their word stands in its sheet.
+func TestThePersonSaysHowBigATicketIs(t *testing.T) {
+	for kind := range allServers {
+		t.Run(kind, func(t *testing.T) {
+			s, h := aBoard(t, kind)
+			if rec := saveAccount(t, s, kind, h.URL, leak); rec.Code >= 300 {
+				t.Fatalf("the account: %d %s", rec.Code, rec.Body)
+			}
+			if err := s.Scribe.Read(t.Context(), h.Repo()); err != nil { // so proofs have begun
+				t.Fatal(err)
+			}
+			h.Add(boardtest.Issue{Title: "The door", Text: "Proven when: it opens", Labels: []string{"front"}})
+			if err := s.Scribe.Read(t.Context(), h.Repo()); err != nil {
+				t.Fatal(err)
+			}
+			says := func(points int) (int, string) {
+				t.Helper()
+				rec := call(t, s, http.MethodPost, "/api/v1/kanban/size", fmt.Sprintf(`{"repo":%q,"number":1,"points":%d}`, h.Repo(), points))
+				return rec.Code, rec.Body.String()
+			}
+			for _, no := range []int{0, 4, 13, 100} {
+				if code, words := says(no); code != http.StatusUnprocessableEntity || !strings.Contains(words, "The cards are 1, 2, 3, 5 and 8.") {
+					t.Errorf("%d points: %d %s", no, code, words)
+				}
+			}
+			for _, points := range []int{5, 2} {
+				if code, words := says(points); code != http.StatusOK {
+					t.Errorf("%d points: %d %s", points, code, words)
+				}
+				labels := h.See(1).Labels
+				if slices.Sort(labels); !slices.Equal(labels, []string{"front", fmt.Sprintf("points/%d", points)}) {
+					t.Errorf("after %d points it has the labels %q", points, labels)
+				}
+				if table, _ := tableOf(t, s, h); len(table.Cards) != 1 || table.Cards[0].Points != points || table.Cards[0].Column != ledger.Ready {
+					t.Errorf("after %d points the board has %+v", points, table.Cards)
+				}
+				if is, err := s.Scribe.Sheet(t.Context(), h.Repo(), 1); err != nil || !is.Yours || is.Card.Points != points {
+					t.Errorf("after %d points the sheet has %+v, %v, %v", points, is.Card, is.Yours, err)
+				}
+			}
+			h.Fail(http.StatusUnauthorized)
+			if code, words := says(3); code != http.StatusUnprocessableEntity || !strings.Contains(words, "does not accept the stored token any more") {
+				t.Errorf("a token that has ended: %d %s", code, words)
+			}
+		})
+	}
+	if code := call(t, &Server{}, http.MethodGet, "/api/v1/kanban/size", "").Code; code == http.StatusOK {
+		t.Error("to read is to change it")
+	}
+}
+
 // What came in by a merge has no label that could tell that the person took it back.
 func TestAMergedTicketGoesBack(t *testing.T) {
 	s, h := aBoard(t, "github")

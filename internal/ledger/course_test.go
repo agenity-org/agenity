@@ -225,6 +225,15 @@ func TestHowBigACourseIs(t *testing.T) {
 		t.Error("that is too much for a page that is to stand at once")
 	}
 	folded.within(t, "to fold", len(events), 80<<20, time.Second/2)
+	for i := range shownSprints + 10 { // and as many sprints as a page shows
+		from := noon.Add(time.Duration(i) * 4 * time.Hour)
+		o := event(fmt.Sprint("o", i), 0, SprintOpened, from, Data{Until: from.Add(4 * time.Hour), Hours: 4, Tickets: []int{1, 2, 3, 4, 5}, Goal: 1})
+		events = append(events, o, event(fmt.Sprint("c", i), 0, SprintClosed, o.Data.Until, Data{Of: from}))
+	}
+	var all []Sprint
+	counted := works(func() { _, all = Sprints(events, s, end) })
+	t.Logf("%d sprints, counted with %s", len(all), counted)
+	counted.within(t, "to count the sprints", 20_000, 20<<20, 50*time.Millisecond)
 	wrote.within(t, "to write", 10_000, 60<<20, time.Second/2)
 }
 

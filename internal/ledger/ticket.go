@@ -56,6 +56,7 @@ type Ticket struct {
 	Started, Built, Proven bool   // Built: it is in. As long as it is not Proven, nobody has seen it work
 	Handed                 bool   // its work was handed in, and nobody gave it back
 	Parked, Gone           bool   // Gone: it was dropped or cut into others
+	Own                    bool   // Agenity itself has put it there. It counts apart, see counts
 	Again                  bool   // it was handed in or closed before
 	Proof                  string // How it was proven
 	Asked                  string // who was asked to look whether it works: an agent, or Person
@@ -229,6 +230,8 @@ func (t *Ticket) hears(e *Event) {
 		}
 	case TicketReady:
 		t.Named = !d.Back
+	case TicketOwn:
+		t.Own = true
 	case TicketParked:
 		t.Parked = !d.Back
 	case TicketDropped, TicketSplit:
