@@ -312,10 +312,10 @@ test('while the answer for a moment is on its way or does not come, nothing of a
   await expect(question(page)).toContainText(`Question of ${T}`);
   await expect(page.getByText('Your project cannot be shown now')).toHaveCount(0);
 
-  // And the other way round: nothing of the past under now.
+  // And the other way round: nothing of the past under now. What was known of now stands there at once.
   holds();
   await page.getByRole('button', { name: 'Back to now' }).click();
-  expect(await left()).toEqual(NONE);
+  expect(await question(page).textContent()).toContain('Question TODAY');
   answers();
   await expect(question(page)).toContainText('Question TODAY');
   expect(await chart.boundingBox(), 'the picture stands where it stood').toEqual(place);

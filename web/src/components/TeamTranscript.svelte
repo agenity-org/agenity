@@ -20,6 +20,7 @@
   import { projectName } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
   import { calledOf, chatOf } from '../lib/chats.svelte.js';
+  import { answeredAt, draft, goingFrom, idAt, writer } from '../lib/written.svelte.js';
 
   let { team = '', known = [], sessions = [], onteam = () => {}, only = 0, onall = () => {}, head } = $props();
 
@@ -31,7 +32,7 @@
   let selectedScope = $state(chosen || 'default');
   let teams = $state([]);            // their names
   let transcript = $state({ scope: '', channel: null, messages: [] });
-  let composeBody = $state('');
+  const place = () => `room ${selectedScope}`, typed = draft(place); // what they began to write in this room
   let composeError = $state('');
   let old = $state(false);           // it could not be read again
   let messagesEl = $state(null);
@@ -44,7 +45,7 @@
   // The list of names that opens at an @.
   let mentionOpen = $state(false);
   let mentionQuery = $state('');     // text after the @ up to the caret
-  let mentionStart = $state(-1);     // index in composeBody of the '@'
+  let mentionStart = $state(-1);     // index in typed.value of the '@'
   let mentionIndex = $state(0);      // highlighted item index
   let leadTargets = $state({});      // { teamName: leadHandle } populated lazily
 
@@ -63,7 +64,7 @@
     if (names.join('\n') !== teams.join('\n')) teams = names;
     const has = (n) => sessions.some((s) => s.team === n);
     const here = names.includes(selectedScope);
-    if (here && (chosen || composeBody || has(selectedScope))) return;
+    if (here && (chosen || typed.value || has(selectedScope))) return;
     if (!here) chosen = '';
     const next = [...names.filter((n) => n !== 'default'), 'default'].find((n) => names.includes(n) && has(n));
     if (next || !here) selectedScope = next || names[0];
@@ -120,25 +121,31 @@
     userScrolledUp = !atBottom;
   }
 
+  let sends = $state(false);
+  $effect(() => { const was = !sends && goingFrom(place()); if (was) untrack(() => { typed.value ||= was; }); }); // the page went away before anybody had answered
   async function send(body) {
     composeError = '';
+    sends = true;
     mentionOpen = false;
-    const back = (why) => { composeError = why; composeBody ||= body; }; // what was not sent stands in the box again
+    const here = place(), box = draft(here);
+    const back = (why) => { composeError = why; box.value ||= body; }; // what was not sent stands in the box again
     try {
       const got = await fetch(`${API}/teams/${encodeURIComponent(selectedScope)}/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ author: 'operator', body: body.trim() }),
+        body: JSON.stringify({ author: 'operator', body: body.trim(), id: idAt(here, body.trim()), by: writer() }),
       });
       const says = await got.json().catch(() => ({}));
+      if (says.id || says.error) answeredAt(here);
       if (!got.ok) return back(says.error || r.notSent);
       await refresh();
       if (says.stopped?.length) composeError = r.stopped(says.stopped);
     } catch { back(w.agent.noLine); }
+    finally { sends = false; }
   }
 
   // Who gets the message, as the server reads it: every name that is there.
-  const named = $derived([...new Set((composeBody.match(/@([a-zA-Z][a-zA-Z0-9_-]*)/g) || []).map(s => s.slice(1)))]);
+  const named = $derived([...new Set((typed.value.match(/@([a-zA-Z][a-zA-Z0-9_-]*)/g) || []).map(s => s.slice(1)))]);
   const inTeam = $derived((transcript.channel?.members || []).filter((n) => n !== 'operator')); // who is no agent
   const goesTo = $derived([...new Set(named.flatMap((n) => n === 'everyone' ? inTeam
     : n.startsWith('team-') ? sessions.filter((s) => s.team === n.slice(5)).map((s) => s.name)
@@ -247,15 +254,15 @@
   });
 
   // Re-evaluate whether the autocomplete should be open based on the
-  // caret position + current composeBody contents.
+  // caret position + current typed.value contents.
   function updateMentionState() {
     if (!composeEl) { mentionOpen = false; return; }
-    const caret = composeEl.selectionStart ?? composeBody.length;
+    const caret = composeEl.selectionStart ?? typed.value.length;
     // Walk back from caret to find the most recent '@'. Stop at whitespace
     // or a non-mention character — autocomplete only fires for fresh tokens.
     let i = caret - 1;
     while (i >= 0) {
-      const ch = composeBody[i];
+      const ch = typed.value[i];
       if (ch === '@') break;
       if (/[\s,;]/.test(ch)) { i = -1; break; }
       // Allow letters/digits/_-
@@ -265,22 +272,22 @@
     if (i < 0) { mentionOpen = false; return; }
     // The '@' must be at start-of-string or follow whitespace/punctuation —
     // otherwise it's an email address or similar.
-    if (i > 0 && !/[\s(,;]/.test(composeBody[i - 1])) {
+    if (i > 0 && !/[\s(,;]/.test(typed.value[i - 1])) {
       mentionOpen = false; return;
     }
     mentionStart = i;
-    mentionQuery = composeBody.slice(i + 1, caret);
+    mentionQuery = typed.value.slice(i + 1, caret);
     mentionOpen = true;
     mentionIndex = 0;
   }
 
   function acceptMention(handle) {
     if (mentionStart < 0 || !composeEl) return;
-    const caret = composeEl.selectionStart ?? composeBody.length;
-    const before = composeBody.slice(0, mentionStart);
-    const after = composeBody.slice(caret);
+    const caret = composeEl.selectionStart ?? typed.value.length;
+    const before = typed.value.slice(0, mentionStart);
+    const after = typed.value.slice(caret);
     const insert = '@' + handle + ' ';
-    composeBody = before + insert + after;
+    typed.value = before + insert + after;
     mentionOpen = false;
     mentionQuery = '';
     mentionStart = -1;
@@ -323,7 +330,7 @@
   }
 
   function handleInput() {
-    // After the textarea has updated composeBody (bind:value already fired),
+    // After the textarea has updated typed.value (bind:value already fired),
     // re-evaluate the mention popup.
     updateMentionState();
   }
@@ -479,7 +486,7 @@
           {/each}
         </ul>
       {/if}
-      <SayBox bind:value={composeBody} bind:element={composeEl} label={r.label} placeholder={r.write(calledOf(defaultTarget))} onsend={send} testid="transcript" data-testid="transcript-compose"
+      <SayBox bind:value={typed.value} bind:element={composeEl} label={r.label} placeholder={r.write(calledOf(defaultTarget))} onsend={send} testid="transcript" data-testid="transcript-compose"
         onkeydown={handleKeydown} oninput={handleInput} onclick={handleClickOrSelect} onkeyup={handleClickOrSelect} onblur={handleBlur}
         aria-autocomplete="list" aria-controls={mentionOpen ? `${id}-names` : undefined} aria-activedescendant={mentionOpen && mentionFiltered.length ? `${id}-${mentionIndex}` : undefined} />
     </div>

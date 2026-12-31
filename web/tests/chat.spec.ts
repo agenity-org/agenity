@@ -168,7 +168,7 @@ test('a message that the news brings before its own answer is there once', async
   await expect(messages(page).last()).toContainText('The two of the basket.'); // the page goes on
 });
 
-test('a message that did not go out stays and can be sent again', async ({ page }) => {
+test('a message that did not go out stays, and goes by itself', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ws-chat', 'tester'));
   await open(page);
   await expect(messages(page)).toHaveCount(1);
@@ -177,10 +177,9 @@ test('a message that did not go out stays and can be sent again', async ({ page 
   await box(page).fill('Which ones?');
   await box(page).press('Enter');
   await expect(messages(page).last()).toContainText('Which ones?');
-  await expect(messages(page).last()).toContainText('Not sent.');
+  await expect(messages(page).last()).toContainText('It waits for the line');
   down = false;
-  await page.getByRole('button', { name: 'Send it again' }).click();
-  await expect(messages(page).last()).not.toContainText('Not sent.');
+  await expect(messages(page).last()).not.toContainText('It waits for the line', { timeout: 20_000 });
   await expect(messages(page)).toHaveCount(2);
   api.messages.push(from('operator', 'Are you there?', 0, { undelivered: ['tester'] }));
   api.news();

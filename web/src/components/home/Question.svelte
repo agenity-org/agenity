@@ -13,8 +13,9 @@
     onsent  the answer has gone out
 -->
 <script>
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { answerIt, doneWith } from '../../lib/home.svelte.js';
+  import { answering, draft, throwAway } from '../../lib/written.svelte.js';
   import Button from '../../parts/Button.svelte';
   import Card from '../../parts/Card.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -29,18 +30,26 @@
   const choices = $derived((q.choices || []).filter((c) => c.toLowerCase() !== YOURS.toLowerCase()));
 
   const sent = $derived(doneWith(q.id)); // also when they have answered it in another place of this page
-  let wrong = $state(''), writes = $state(false), own = $state(''), field = $state();
+  const kept = $derived(answering(q.id)), own = draft(() => `question ${q.id}`);
+  let wrong = $state(''), opens = $state(null), field = $state();
+  const writes = $derived(opens ?? !!own.value); // what they began stands open
   const parts = $derived(q.plan ? [q.text.split('\n\n', 1)[0], q.text.split('\n\n').slice(1).join('\n\n')] : [q.text]);
   const which = $derived({ project: q.team || 'default', number: q.ticket, agent: q.team ? '' : q.from });
   const saw = (text) => answer(`${choices[1]}: ${text.trim()}`, text); // what does not work
-  async function answer(text, typed = text) {
+  function answer(text, typed = '') {
     if (sent) return;
     wrong = '';
-    wrong = await answerIt(q.id, text.trim());
-    if (!wrong) onsent();
-    else if (writes) own = typed;
+    answerIt(q.id, text.trim(), typed);
   }
-  async function write() { writes = !writes; await tick(); field?.focus(); }
+  $effect(() => {
+    if (kept?.arrived) untrack(onsent);
+    else if (kept?.question && kept.why) untrack(() => { // it was not taken, and they can say it again
+      wrong = kept.why;
+      if (kept.typed) { own.value ||= kept.typed; opens = true; }
+      throwAway(kept.id);
+    });
+  });
+  async function write() { opens = !writes; await tick(); field?.focus(); }
 </script>
 
 <Card ask data-testid="question" {...(who ? { id: `card-${q.id}`, tabindex: -1 } : {})}>
@@ -52,7 +61,9 @@
   {#if q.why}<p>{q.why}</p>{/if}
   {#if q.meanwhile}<p><b>{t.untilThen}</b> {q.meanwhile}</p>{/if}
   {#if past}<!-- nothing can be answered there -->
-  {:else if sent}<p class="sent" role="status">{t.answered(sent)}</p>
+  {:else if sent}
+    <p class="sent" role="status">{t.answered(sent)}</p>
+    {#if kept?.noLine}<p>{w.chat.waitsForLine} <Button quiet onclick={() => throwAway(kept.id)}>{w.chat.drop}</Button></p>{/if}
   {:else if q.proof && choices.length === 2}
     <div class="answers">
       <Button full sun onclick={() => answer(choices[0])}>{choices[0]}</Button>
@@ -60,7 +71,7 @@
       <Button href={to(which)} onclick={(e) => { if (!plain(e)) return; e.preventDefault(); openTicket(which); }}>{w.board.openIt}</Button>
       <Button onclick={() => answer(YOURS)}>{YOURS}</Button>
     </div>
-    {#if writes}<div class="own"><SayBox bind:value={own} bind:element={field} label={w.board.whatNot} placeholder={w.board.whatNot} onsend={saw} testid="own" /></div>{/if}
+    {#if writes}<div class="own"><SayBox bind:value={own.value} bind:element={field} label={w.board.whatNot} placeholder={w.board.whatNot} onsend={saw} testid="own" /></div>{/if}
   {:else}
     <div class="answers">
       {#each choices as c, i (c)}<Button full={i === 0} sun={i === 0} onclick={() => answer(c)}>{c}</Button>{/each}
@@ -68,7 +79,7 @@
       {#if q.plan && hasPlan(q.from)}<Button onclick={() => readPlan(q.from)}>{t.readPlan}</Button>{/if}
       <Button onclick={() => answer(YOURS)}>{YOURS}</Button>
     </div>
-    {#if writes}<div class="own"><SayBox bind:value={own} bind:element={field} label={t.yourAnswer} placeholder={t.yourAnswer} onsend={answer} testid="own" /></div>{/if}
+    {#if writes}<div class="own"><SayBox bind:value={own.value} bind:element={field} label={t.yourAnswer} placeholder={t.yourAnswer} onsend={(text) => answer(text, text)} testid="own" /></div>{/if}
   {/if}
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 </Card>

@@ -276,7 +276,7 @@ func (r *Runtime) watchedLocked(d *desired) bool {
 	case d.spec.itself, d.spec.trial != "", is.Team == "", is.Role == RoleShepherd:
 	case d.stopped, d.paused, d.state != stateRuns, d.halt != nil, d.rests != nil, r.spentLocked(d) != nil:
 	case d.shift != nil, d.led != "", d.took != nil && r.desired[d.took.From] != nil:
-	case !d.asked.IsZero(), d.plan != nil && d.plan.State == PlanWaits: // the next step will do
+	case d.plan != nil && d.plan.State == PlanWaits: // the next step will do
 	default:
 		return true
 	}
@@ -351,7 +351,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		}
 	}
 	r.mu.Lock()
-	watched := r.watchedLocked(d)
+	watched, asks := r.watchedLocked(d), !d.asked.IsZero()
 	r.mu.Unlock()
 	if !watched {
 		return ""
@@ -366,6 +366,9 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		return ""
 	}
 	s = s.of(leads)
+	if asks {
+		return r.sendsWhileItAsks(d, m, s, stays)
+	}
 	r.mu.Lock()
 	toProve, toSize, toReview := r.unproven, r.unsized, r.toReview
 	r.mu.Unlock()
@@ -450,6 +453,36 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		fmt.Fprintf(os.Stderr, "[agenity-method] %s is told what is missing: %s\n", name, strings.Join(tell, ", "))
 	}
 	return s.says(tell, new, unclear, review)
+}
+
+// sendsWhileItAsks is what d is told while its question to the person has no answer: only that what
+// it has committed is to be sent. The person is asked whether that works, so it has to be where they
+// and the Library find it. All else waits for the step after the answer, so nothing of this one
+// counts as seen.
+func (r *Runtime) sendsWhileItAsks(d *desired, m method, s stepEnd, stays func() bool) string {
+	if s.Unsent == 0 || slices.Contains(m.Lacks, LacksSent) || !stays() {
+		return ""
+	}
+	next, said := m, ""
+	switch {
+	case m.Told == nil:
+		next.Told = []string{LacksSent}
+		said = stepEnd{Unsent: s.Unsent, Remote: true}.says(next.Told, nil, nil, "")
+	case slices.Contains(m.Told, LacksSent): // it could not
+		next.Lacks = append(slices.Clone(m.Lacks), LacksSent)
+	default:
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.desired[d.id] != d {
+		return ""
+	}
+	d.method = &next
+	if err := r.saveLocked(d); err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-method] %s: %v\n", d.spec.Name, err)
+	}
+	return said
 }
 
 // makesTickets is whether an agent may make tickets, as the tool for them sees it (mayWrite).

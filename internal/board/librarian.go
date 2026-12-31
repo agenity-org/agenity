@@ -15,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Librarian gives the memory of each project (docs/adr/0036) its tickets and pull requests, with what
@@ -164,7 +165,7 @@ func inPlainWords(err error) string {
 	case errors.As(err, &refusal):
 		return refusal.Words
 	}
-	return "The tickets could not be read. The log says why."
+	return trouble.Says("The tickets could not be read.", err)
 }
 
 // give brings what waits on a shelf into the memory, the newest first, and takes it off the shelf.

@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/chats/*/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     sent.push(route.request().postDataJSON().body);
-    return route.fulfill({ status: 201, json: {} });
+    return route.fulfill({ status: 201, json: { id: route.request().postDataJSON().id } });
   });
   await page.route("**/api/v1/speech/listen*", (route) => {
     const b = route.request().postDataBuffer()!;

@@ -56,8 +56,8 @@ files are: whoever started the others answers for all of them, once they are sti
 
 ## What follows
 
-- A lead that ends its step with a question to the person is not told anything until the step after their answer. When they never answer, nothing says that something
-  is missing.
+- A lead that ends its step with a question to the person is told only that commits are not sent (since December 2026: it asked whether something works that was
+  nowhere to be found). All else waits for the step after their answer. When they never answer, nothing says that a ticket is missing or that files are in no commit.
 - Work in a copy that an agent made for itself elsewhere (`git worktree`) is not seen, only what comes back from there into its folder.
 - What a person changes in the folder during a step of an agent counts as the work of that step.
 - When the Git server does not answer, nobody is told that a ticket is missing.

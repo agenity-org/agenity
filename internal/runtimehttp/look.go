@@ -21,6 +21,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // What agents show the person (docs/adr/0031): they look at it, and keep it for the project, for
@@ -80,7 +81,7 @@ func givesFile(w http.ResponseWriter, f *os.File, name string, err error) {
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[for-you] a file that was shown: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "This file cannot be read. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("This file cannot be read now.", err)})
 		return
 	}
 	defer f.Close()
@@ -141,7 +142,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 		in, err := s.secretIn(is)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[for-you] whether a password is in something to look at could not be read: %v\n", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("It could not be kept.", err)})
 			return
 		}
 		if in != "" {
@@ -171,7 +172,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Fprintf(os.Stderr, "[for-you] something to look at could not be kept: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.NotKept(err)})
 		return
 	}
 	list.End(is.ID, how, "", time.Now())

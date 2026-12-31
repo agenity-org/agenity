@@ -112,10 +112,11 @@ export async function program(mode: 'none' | 'local', settings: Record<string, s
   });
   let runs = start();
   const a = {
-    port, tools, home, work, token: '', said: '', restart: async (signal: 'SIGTERM' | 'SIGKILL') => {
+    port, tools, home, work, token: '', said: '', restart: async (signal: 'SIGTERM' | 'SIGKILL', meanwhile = async () => {}) => {
       const over = ended;
       runs.kill(signal);
       await over;
+      await meanwhile(); // while it does not run
       runs = start();
       await answers();
     }, names: async () => [] as string[],

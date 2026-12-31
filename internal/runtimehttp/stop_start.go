@@ -2,10 +2,13 @@ package runtimehttp
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Stop, start and start fresh of an agent that stays in the list. DELETE on an agent
@@ -61,6 +64,10 @@ var programsWords = regexp.MustCompile(`\bruntime\.[A-Z][A-Za-z]*: (?:agent secr
 
 // plain is the text of an error for a person, without the names of our functions in it.
 func plain(err error) string {
+	if trouble.OfTheStore(err) {
+		fmt.Fprintf(os.Stderr, "[http] %v\n", err)
+		return trouble.Says("This did not work.", err)
+	}
 	if no := (*runtime.NoMemory)(nil); errors.As(err, &no) {
 		return no.ForPerson()
 	}

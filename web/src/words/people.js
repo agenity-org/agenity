@@ -27,7 +27,7 @@ export default {
 
   // More
   signedInAs: (name) => `Signed in as ${name}`,
-  leaves: { title: 'Sign out here?', text: 'You need a new link to come in again.', yes: 'Sign out all the same' },
+  leaves: { title: 'Sign out here?', text: 'You need a new link to come in again.', yes: 'Sign out all the same', loses: (n) => (n > 1 ? `${n} messages that you wrote have not been sent yet. They are deleted when you sign out.` : 'A message that you wrote has not been sent yet. It is deleted when you sign out.') },
 
   // The section People in More
   title: 'People',

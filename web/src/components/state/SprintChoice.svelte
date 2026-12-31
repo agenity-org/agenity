@@ -10,9 +10,8 @@
   import Button from '../../parts/Button.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import Trouble from '../../parts/Trouble.svelte';
-  import { askAgain } from '../../lib/courses.svelte.js';
+  import { askAgain, wants } from '../../lib/courses.svelte.js';
   import { flash } from '../../lib/says.svelte.js';
-  import { wants } from '../../lib/sprints.js';
   import { untrack } from 'svelte';
   import { w as words } from '../../words/index.js';
 
