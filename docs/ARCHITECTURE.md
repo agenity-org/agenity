@@ -183,7 +183,8 @@ subscriptions and the tokens of each ticket come from `internal/runtime/ledger.g
 project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
 waiting for the Git server; the event `course` says that there is news, and what is new is counted on from what was counted before (`Counting`). An event counts from when it was learned, so what is over does not change. `when.go` says when it is
 done, from what the project proved in its last days and from how good such dates were, or why nobody can say. The page only looks up
-(`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app does the
+(`web/src/lib/course.js`): how far it is, the board, what stands still, what it costs and who worked on what (`components/state/Questions.svelte`), for now or for the moment in its address (`web/src/lib/moment.svelte.js`). At an earlier one
+nothing on these pages can act (`components/state/OneMoment.svelte`). `alone.go` in `internal/runtimehttp` finds the tickets in work on which nobody works, and `tally.go` in `internal/ledger` counts what moves no line: checks, tokens, how long tickets took. The phone app does the
 same (`mobile/app/src/course.ts`, `moment.ts`). Only with an Agenity from before that it counts from the tickets (`web/src/lib/progress.js`).
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
