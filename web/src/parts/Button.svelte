@@ -43,8 +43,8 @@
   .quiet { padding-inline: 0; border-color: transparent; border-inline-width: 0; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
   @media (hover: hover) { .quiet:hover { background: none; text-decoration-thickness: 3px; } }
   .button.quiet:disabled { border-color: transparent; text-decoration: none; }
-  /* In a sentence the line stays as high as the others, and the finger still has its 44 pixels. */
   .button[aria-current='page'] { background: var(--ink); border-color: var(--ink); color: var(--ground); } /* one is there */
+  /* In a sentence the line stays as high as the others, and the finger still has its 44 pixels. */
   :global(p) > .quiet { margin-block: -12px; }
   .alone { width: var(--size-tap); padding: 0; border-color: transparent; border-radius: 50%; }
   .button[aria-pressed='true']:not(.full) { background: var(--ink); color: var(--ground); border-color: var(--ink); }

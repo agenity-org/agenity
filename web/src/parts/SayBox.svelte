@@ -8,7 +8,7 @@
     placeholder
     onsend        (text): the box is empty again after it
     onstop        there is something to stop
-    stopLabel     what
+    stopLabel     what, and stopTitle what the mouse reads there
     voice         the buttons to speak with
     element       the field itself
     onkeydown     hears of a key first, and may take it (preventDefault). What else is given goes to the field
@@ -16,10 +16,10 @@
 <script>
   import Button from './Button.svelte';
   import { w } from '../words/index.js';
-  let { value = $bindable(''), label, placeholder = '', onsend = () => {}, onstop = undefined, stopLabel = w.parts.stop, voice, element = $bindable(), testid = 'say', onkeydown: hears = undefined, ...rest } = $props();
+  let { value = $bindable(''), label, placeholder = '', onsend = () => {}, onstop = undefined, stopLabel = w.parts.stop, stopTitle = stopLabel, voice, element = $bindable(), testid = 'say', onkeydown: hears = undefined, ...rest } = $props();
 
   const stops = $derived(!!onstop && !value.trim());
-  function send() { const text = value; if (!text.trim()) return; value = ''; onsend(text); element?.focus(); }
+  function send() { const text = value; if (!text.trim()) return; onsend(text); value = ''; element?.focus(); }
   function onkeydown(e) {
     hears?.(e);
     if (e.defaultPrevented) return;
@@ -33,7 +33,7 @@
 
 <div class="box">
   <textarea bind:this={element} bind:value {onkeydown} rows="1" aria-label={label} {placeholder} data-testid="{testid}-box" {...rest}></textarea>
-  <div class="send"><Button sign={stops ? 'halt' : 'send'} label={stops ? stopLabel : w.parts.send} disabled={!stops && !value.trim()} onclick={() => (stops ? onstop() : send())} data-testid="{testid}-send" /></div>
+  <div class="send"><Button sign={stops ? 'halt' : 'send'} label={stops ? stopLabel : w.parts.send} title={stops ? stopTitle : w.parts.send} disabled={!stops && !value.trim()} onclick={() => (stops ? onstop() : send())} data-testid="{testid}-send" /></div>
   {@render voice?.()}
 </div>
 
@@ -41,6 +41,6 @@
   .box { display: flex; align-items: flex-end; gap: 2px; padding: 3px; padding-inline-start: var(--s4); border: var(--size-stroke) solid var(--ink); border-radius: 27px; background: var(--ground); }
   .box:has(textarea:focus-visible) { box-shadow: 0 0 0 1.5px var(--ink); }
   textarea { flex: 1; min-width: 0; max-height: 38vh; padding: 11px 0; border: 0; outline: 0; resize: none; background: none; line-height: 1.45; }
-  textarea::placeholder { color: var(--soft); opacity: 1; }
+  textarea::placeholder { color: var(--soft); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .send { flex: 0 0 auto; }
 </style>

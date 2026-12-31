@@ -24,12 +24,14 @@
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import { readBetween, withoutOwn } from "../../lib/own-words.js";
+  import { w as words } from "../../words/index.js";
   import TalkButtons from "./TalkButtons.svelte";
 
   const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
   const TAP = 600; // who holds the button for a shorter time and says nothing has only tapped on it
   const SILENT = 5000; // a microphone from which nothing has come for so long is told
 
+  const t = words.aloud;
   const ways = $derived(waysNow());
   let hearing = $state(""); // what the service does with the sound: listens, hears or writes
   let note = $state("");
@@ -87,15 +89,15 @@
   });
 
   // What the message box shows of it.
-  const who = $derived(/^(the|your) lead\b/.test(aloud.title) ? "Your lead" : aloud.title);
+  const who = $derived(/^(the|your) lead\b/.test(aloud.title) ? t.yourLead : aloud.title);
   const off = $derived(aloud.muted || !!trouble || rests);
   const says = $derived.by(() => {
     if (!aloud.agent) return "";
-    if (reads) return `${who} ${sounds ? "speaks" : "is about to speak"}`;
-    if (held) return "Let go to send";
-    if (!off && (writes || hearing === "writes")) return "Writing it down";
-    if (thinks && hearing !== "hears") return `${who} is thinking`;
-    return !can.listen ? "" : off ? "Your microphone is off" : hold ? "Hold to talk" : "Listening";
+    if (reads) return (sounds ? t.speaks : t.begins)(who);
+    if (held) return t.letGo;
+    if (!off && (writes || hearing === "writes")) return t.writes;
+    if (thinks && hearing !== "hears") return t.thinks(who);
+    return !can.listen ? "" : off ? t.micOff : hold ? t.hold : t.listens;
   });
   const deafNow = $derived(off || !!reads || (hold && !held));
   $effect(() => {
@@ -104,13 +106,13 @@
     return () => clearTimeout(t);
   });
   const lines = $derived([
-    ...(elsewhere ? [{ text: "You speak on another device now, so this one is quiet.", close: () => { elsewhere = false; } }] : []),
+    ...(elsewhere ? [{ text: t.elsewhere, close: () => { elsewhere = false; } }] : []),
     ...(aloud.agent ? [
       trouble || note,
-      rests && !reads && !trouble ? "Nobody has spoken for a minute, so your microphone is off." : "",
-      late && !heard && !deafNow ? `Nothing comes from “${microphone}” so far. If you are speaking, choose another microphone in Settings, Voice, or look whether it is muted.` : "",
+      rests && !reads && !trouble ? t.rests : "",
     ].filter(Boolean).map((text) => ({ text })) : []),
-    ...lost.map((it) => ({ text: `What you said to ${fullTitle(chatOf(it.to) ?? { name: it.to })} was not written down. ${it.why}`, close: () => { lost = lost.filter((l) => l !== it); } })),
+    ...(aloud.agent && late && !heard && !deafNow ? [{ text: t.silent(microphone), voice: true }] : []), // the settings of the voice help
+    ...lost.map((it) => ({ text: t.notWritten(fullTitle(chatOf(it.to) ?? { name: it.to }), it.why), close: () => { lost = lost.filter((l) => l !== it); } })),
   ]);
   $effect(() => { Object.assign(aloud, { says, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
 
@@ -222,7 +224,7 @@
         current = null;
         if (!w) { forget(it); if (!left) talks = hearing === "hears"; if (now === run) readsOn(); return; }
         spoke = true; unread = null;
-        if (how === "aside") return misses(to, "You turned the microphone off while you spoke.", [...(mine?.parts ?? []), w].join(" "), it, true);
+        if (how === "aside") return misses(to, t.turnedOff, [...(mine?.parts ?? []), w].join(" "), it, true);
         if (!left) { talks = hearing === "hears"; note = ""; } // they may be in the middle of the next one
         if (mine) { mine.parts.push(w); says().body = mine.parts.join(" "); return; }
         if (it) it.body = w;
@@ -305,7 +307,7 @@
     if (mine.parts.length) send(mine.parts.join(" "), to, now, mine.bubble); else forget(mine.bubble);
     if (now !== run) return;
     if (!held) hearing = "";
-    if (!mine.parts.length && !trouble && !note && !held) { if (!taps) note = "Nothing was heard."; else if (!aloud.live) return stop(); }
+    if (!mine.parts.length && !trouble && !note && !held) { if (!taps) note = t.nothing; else if (!aloud.live) return stop(); }
     readOut();
   }
   // The space bar holds it too, but not where it types or presses something else.
@@ -404,12 +406,12 @@
 
 <p class="unseen" role="status" data-testid="talk-state" data-with={aloud.agent}>{says}{aloud.boxes.length ? "" : lines.map((l) => ` ${l.text}`).join("")}</p>
 {#if aloud.agent && !aloud.boxes.length}
-  <div class="edge"><div class="pair" role="group" aria-label={`Speaking with ${aloud.title}`} data-testid="talk-pair"><TalkButtons /></div></div>
+  <div class="edge"><div class="pair" role="group" aria-label={t.with(aloud.title)} data-testid="talk-pair"><TalkButtons /></div></div>
 {/if}
 
 <style>
   .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* It has a place of its own below the view, so that it covers nothing, and looks like a part of it. */
-  .edge { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: 0.3rem 0.9rem 0.5rem; background: var(--calm-surface); }
-  .pair { display: flex; gap: 0.3rem; padding: 0.25rem; border: 1px solid var(--calm-border-strong); border-radius: 30px; }
+  .edge { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: var(--s1) var(--s4) var(--s2); }
+  .pair { display: flex; gap: 2px; padding: 3px; border: var(--size-stroke) solid var(--ink); border-radius: 27px; }
 </style>

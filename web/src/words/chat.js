@@ -1,5 +1,66 @@
-// What the chat says about the kinds of messages (docs/adr/0031). The rest of the chat still has its texts in itself.
+// What the chat says, and about the kinds of messages in it (docs/adr/0031).
+import { long } from './state.js';
+
 export default {
+  // The list
+  yours: 'Your conversations',
+  noProject: 'Without a project',
+  writing: 'writing …',
+  working: 'working on it …',
+  cannot: 'cannot answer now',
+  aboutAll: 'Speak with me about all your projects',
+  noMessages: 'No messages yet',
+  you: 'You',
+  fresh: (n) => `${n} new`,
+  today: 'Today',
+  yesterday: 'Yesterday',
+
+  // One conversation
+  with: (who, lead) => `Your conversation with ${lead ? `the Tech Lead of ${lead}` : who}`,
+  above: 'Above all your projects',
+  seeWork: 'See its work',
+  messages: 'Messages',
+  hello: 'What shall we do?',
+  helloWhy: 'I know how far your projects are. What is for a lead, I pass on, and I tell you the answer.',
+  hellos: ['How far are my projects?', 'Start a new project: ', 'I want to speak with a lead myself'],
+  empty: (who) => `Say what you need. ${who} answers here.`,
+  yourLead: 'your Tech Lead',
+  theLead: 'Your Tech Lead',
+  to: (who) => `Message to ${who}`,
+  write: (who) => `Message ${who}`,
+  newer: 'New message',
+  works: 'Working on it',
+  writes: 'Agenity writes',
+  helpers: (n) => (n > 1 ? `${n} helpers are working on it.` : 'A helper is working on it.'),
+  seeWhat: 'See what it does',
+  readAloud: 'Read answers aloud',
+  stopReading: 'Stop reading',
+  stopReadingKey: 'Stop reading (Esc)',
+
+  // What became of a message
+  notSent: (why) => `Not sent. ${why}`,
+  again: 'Send it again',
+  send: 'Send it',
+  drop: 'Delete',
+  soonAsItRuns: 'It gets this message as soon as it runs again.',
+  missed: 'It did not get this message.',
+
+  // Above the box
+  starts: 'Agenity is starting. You can write already.',
+  off: (why) => `Agenity cannot answer now: ${why}`,
+  startAgain: 'Start it again',
+  stopped: (who) => `${who} is stopped and gets no messages.`,
+  start: 'Start it',
+  starting: 'Starting it …',
+  speaksWith: (who) => `You are speaking with ${who}.`,
+  speakHere: 'Speak here instead',
+  notSentTo: (who) => `What you said to ${who} was not sent.`,
+  look: 'Look at it',
+
+  // An answer that came when more had been written since
+  late: (who, ms) => `${who}, ${ms < 60_000 ? 'a moment' : long(ms)} later`,
+  answeredAbove: (who, question) => `${who} has answered “${question}”`,
+
   kinds: {
     question: 'A question for you', decision: 'Decided for you', look: 'To look at', finished: 'Finished', problem: 'A problem, and they are on it',
     failure: 'A problem', stuck: 'It is stuck',

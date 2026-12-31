@@ -22,6 +22,7 @@
   import Face from './Face.svelte';
 
   let { sessions = [], list: alone = false, one: named = undefined, onopen = (name) => { choose(name); if (name) aloud.opens(name); }, onwork = () => {}, room = '', corner = null } = $props();
+  const t = w.chat;
   let wide = $state(1000);
   const narrow = $derived(alone || wide < 640);
   const list = $derived(chats());
@@ -35,9 +36,9 @@
   const now = $derived((one && chatOf(named)) || last);
 
   function when(at) {
-    const t = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
-    return days === 0 ? t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : days === 1 ? 'Yesterday'
-      : days < 7 ? t.toLocaleDateString([], { weekday: 'short' }) : t.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    const then = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 864e5);
+    return days === 0 ? then.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : days === 1 ? t.yesterday
+      : days < 7 ? then.toLocaleDateString([], { weekday: 'short' }) : then.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
   const helpers = $derived(helpersOf(now, list, sessions));
   const plain = (text) => text.replace(/[*_`#>|]+/g, '').trim();
@@ -45,11 +46,11 @@
 
 <div class="chat" bind:clientWidth={wide} data-testid="chat">
   {#if !narrow || !one}
-    <nav aria-label="Your conversations" class:alone={narrow}>
+    <nav aria-label={t.yours} class:alone={narrow}>
       <h1>{w.frame.talk}</h1>
       {#if !one}{@render corner?.()}{/if}
       {#each groups as p (p.of[0].itself ? 'itself' : `in ${p.team}`)}
-        {#if !p.of[0].itself}<h2>{p.team || 'Without a project'}</h2>{/if}
+        {#if !p.of[0].itself}<h2>{p.team || t.noProject}</h2>{/if}
         <ul>
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
@@ -59,8 +60,8 @@
                 <span class="text">
                   <span class="top"><strong>{titleOf(c)}</strong>{#if c.last}<time datetime={c.last.at}>{when(c.last.at)}</time>{/if}</span>
                   <span class="top">
-                    <span class="last">{#if c.itself ? c.state === 'works' && c.last : c.state === 'works' || works(s)}{c.itself ? 'writing' : 'working on it'} …{:else if c.state === 'off' || c.state === 'ended'}cannot answer now{:else if c.last}{c.last.by_person ? `${c.last.by || 'You'}: ` : ''}{plain(c.last.text)}{:else}{c.itself ? 'Speak with me about all your projects' : 'No messages yet'}{/if}</span>
-                    {#if c.unread && !((one || alone) && now === c)}<b aria-label={`${c.unread} new`}>{c.unread > 99 ? '99+' : c.unread}</b>{/if}
+                    <span class="last">{#if c.itself ? c.state === 'works' && c.last : c.state === 'works' || works(s)}{c.itself ? t.writing : t.working}{:else if c.state === 'off' || c.state === 'ended'}{t.cannot}{:else if c.last}{c.last.by_person ? `${c.last.by || t.you}: ` : ''}{plain(c.last.text)}{:else}{c.itself ? t.aboutAll : t.noMessages}{/if}</span>
+                    {#if c.unread && !((one || alone) && now === c)}<b aria-label={t.fresh(c.unread)}>{c.unread > 99 ? '99+' : c.unread}</b>{/if}
                   </span>
                 </span>
               </button>
@@ -77,7 +78,7 @@
 </div>
 
 <style>
-  .chat { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); height: 100%; min-height: 0; background: var(--calm-surface); color: var(--calm-fg); }
+  .chat { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); height: 100%; min-height: 0; background: var(--ground); }
   .chat > :global(.conversation) { grid-column: 2; }
   nav { position: relative; box-sizing: border-box; width: 19.5rem; min-height: 0; overflow-y: auto; padding: 0 0 var(--s5); border-inline-end: 1px solid var(--line); }
   nav.alone { width: 100vw; max-width: 100%; grid-column: 1 / -1; border: 0; }
@@ -98,5 +99,5 @@
   .room b { padding: 0; text-align: start; color: inherit; background: none; font-size: var(--text); font-weight: var(--w-strong); }
   .room span { color: var(--soft); font-size: var(--small); }
   .room:hover b { text-decoration: underline; text-underline-offset: 3px; }
-  b { flex: 0 0 auto; min-width: 20px; box-sizing: border-box; padding: 0 0.4rem; line-height: 20px; border-radius: 10px; text-align: center; font-size: 0.75rem; font-weight: 700; color: var(--calm-on-primary); background: var(--calm-primary); }
+  b { flex: 0 0 auto; min-width: 20px; box-sizing: border-box; padding: 0 0.4rem; line-height: 20px; border-radius: 10px; text-align: center; font-size: var(--tiny); font-weight: var(--w-strong); color: var(--ground); background: var(--ink); }
 </style>
