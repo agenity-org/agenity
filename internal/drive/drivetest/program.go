@@ -23,6 +23,9 @@ const (
 	Plain = "DRIVE_TEST_PLAIN" // what it cannot do: load, resume, steer, or hurry when it says it all again
 )
 
+// Full is a file in its folder: so often as it says there the program begins no new conversation.
+const Full = "full"
+
 type message struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
@@ -199,6 +202,13 @@ func (p *made) hears(m message) {
 			"agentCapabilities": map[string]any{"loadSession": !p.cannot("load"), "sessionCapabilities": session},
 			"_meta":             map[string]any{"steering": map[string]any{"supported": !p.cannot("steer")}}})
 	case "session/new":
+		full := filepath.Join(p.dir, Full)
+		times, _ := os.ReadFile(full)
+		if n, _ := strconv.Atoi(string(times)); n > 0 {
+			_ = os.WriteFile(full, []byte(strconv.Itoa(n-1)), 0o600)
+			p.fault(m.ID, -32603, "Internal error", map[string]any{"message": "no space left on device"})
+			return
+		}
 		p.session = "ses_" + uuid.NewString()
 		p.keep(Kept{Kind: "began"})
 		p.answer(m.ID, map[string]any{"sessionId": p.session, "configOptions": []any{map[string]any{"id": "model", "category": "model", "currentValue": "made/one"}}})

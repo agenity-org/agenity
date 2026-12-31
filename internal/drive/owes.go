@@ -333,7 +333,8 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 		return Cut // the program began it by itself
 	}
 	kept, _ := was.has(t.st.Owes[i].given())
-	if kept || was == nil && on.Shown { // it has the message, and it can have done half of it
+	answers := on.Shown && on.Took && !on.Busy && !t.st.Stirs // else what it has shown can be of a turn of its own
+	if kept || was == nil && answers {                        // it has the message, and it can have done half of it
 		if on.Off && !on.Busy { // it was to end, and nobody wants the agent to go on
 			return Cancelled
 		}

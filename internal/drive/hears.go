@@ -54,7 +54,7 @@ func (t *talk) isAnswered(m message) {
 			t.canDo(m)
 		}
 	case openID:
-		if t.st.Stage == stageOpening {
+		if t.st.Stage == stageOpening && id == t.st.opening() {
 			t.isOpen(m)
 		}
 	case "turn":
@@ -117,7 +117,7 @@ func (t *talk) begins() {
 	if t.st.Turn == nil && t.replay == nil {
 		t.beginTurn(&turn{ID: "own:" + t.place(), Own: true}, ToldData{})
 	}
-	if on := t.st.Turn; on != nil && !on.Busy {
+	if on := t.st.Turn; on != nil && !on.Busy && t.replay == nil { // what is said again tells nothing of the turn that runs
 		on.Shown = true
 	}
 	if t.limited {
@@ -337,6 +337,7 @@ func (t *talk) helps(raw json.RawMessage) {
 		t.st.Helpers, t.st.Wakes = append(t.st.Helpers, clean(h.ID)), time.Time{}
 	case !works && was:
 		t.st.Helpers = slices.DeleteFunc(slices.Clone(t.st.Helpers), func(id string) bool { return id == h.ID })
+		t.st.Stirs = true
 		t.mayBeAnother() // the program begins one for what the helper says
 		if len(t.st.Helpers) == 0 && t.st.Turn == nil {
 			t.st.Wakes = t.time().Add(wakesWithin)

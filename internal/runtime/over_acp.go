@@ -436,8 +436,7 @@ func (o *spoke) reacts(e drive.Event) bool {
 		o.saysNotTaken(e)
 		r.RecordEvent(Event{Kind: "agent_not_told", Actor: by.Name, Body: fmt.Sprintf("agent %q did not take a message: %s", by.Name, e.Text), Meta: map[string]any{"name": by.Name, "message": e.About}})
 	case drive.Noted:
-		log.Printf("[agenity-acp] %s: %s", by.Name, e.Text)
-		return false
+		log.Printf("[agenity-acp] %s: %s", by.Name, e.Text) // once: with the time of the next start it would look as if it had happened then
 	default:
 		return false
 	}
@@ -570,6 +569,10 @@ func (r *Runtime) stillStarts(name, session string) bool {
 	return !r.stopping && (id == session || id == spawnPendingSentinel)
 }
 
+// opensNoneText is what the person reads when the program of an agent speaks ACP, and opens no conversation any more. The way
+// into its terminal is no answer to that: the program may do no better there, and nobody would look.
+const opensNoneText = "The program of %s cannot begin a conversation, also after it was started again: %s. "
+
 // unfit starts an agent in its terminal whose program does not speak ACP, or not here.
 func (o *spoke) unfit(why error) {
 	r := o.r
@@ -599,6 +602,18 @@ func (o *spoke) unfit(why error) {
 	}
 	if err != nil && !errors.Is(err, ErrBusy) {
 		log.Printf("[agenity-acp] %s does not start in its terminal: %v", name, err)
+	}
+	if errors.Is(why, drive.ErrOpensNone) {
+		r.spoken.mu.Lock()
+		delete(r.spoken.not, o.by.ID) // that can be otherwise at its next start: a disk is full only until somebody makes room
+		r.spoken.mu.Unlock()
+		text := fmt.Sprintf(opensNoneText, name, strings.TrimSuffix(strings.TrimPrefix(why.Error(), drive.ErrOpensNone.Error()+": "), "."))
+		if err != nil && !errors.Is(err, ErrBusy) {
+			text += fmt.Sprintf("It does not start in its terminal either: %v.", err)
+		} else {
+			text += "It goes on in its terminal now and gets there what it has not read. When no answer comes, look there. Once the cause is gone, start it anew."
+		}
+		r.tellPerson(d, text)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -47,7 +47,7 @@ type Spec struct {
 	Rule func(AsksData) (Answer, bool)
 	// Shows gets what stands in the terminal beside the conversation, before the program speaks.
 	Shows func([]byte)
-	// Unfit is called once when the program does not speak ACP at all.
+	// Unfit is called once when the program does not speak ACP at all, or opens no conversation any more, see ErrOpensNone.
 	Unfit func(why error)
 }
 
