@@ -131,8 +131,10 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	b := newBench(t)
 	b.limit = 3 * time.Second
 	dir := b.slowed()
-	put(t, dir, map[string]string{"run": "cat >/dev/null\nexit 1\n"})
 	b.run()
+	b.ends(b.push("feat/a", "a box works here (#6)", nil), Green)
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	put(t, dir, map[string]string{"run": "cat >/dev/null\nexit 1\n"})
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.ends(commit, Broke)
 	if one.Words != "The box did not start within 3 seconds." || one.Help != helpPodman || one.Step != stepTools {
@@ -162,6 +164,45 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	b.computer.(*places.Podman).Forget()
 	b.goesOn()
 	b.becomes(commit, Green)
+}
+
+// A podman that has never started a box here: it answers, and the computer lacks something. Then the
+// rounds run as on a computer without podman, and the page says why. After a while it is tried again.
+func TestPodmanThatStartsNoBox(t *testing.T) {
+	b := newBench(t)
+	dir := b.slowed()
+	put(t, dir, map[string]string{"run": "echo 'Error: crun: there is no cgroup here' >&2\nexit 126\n"})
+	b.run()
+	one := b.ends(b.push("feat/x", "x (#7)", nil), Green)
+	const why = ", because podman is here, but it has started no box yet: Error: crun: there is no cgroup here."
+	if one.Tries != 2 || one.Where != "It ran beside Agenity"+why {
+		t.Errorf("%+v", one)
+	}
+	if is := b.rounds.Show("").Where; is.Place != Beside || is.Words != "The checks run beside Agenity, one after the other"+why {
+		t.Errorf("%+v", is)
+	}
+	if err := os.Remove(filepath.Join(dir, "run")); err != nil {
+		t.Fatal(err)
+	}
+	b.rounds.mu.Lock()
+	b.rounds.noBoxAt = time.Now().Add(-noBoxHolds)
+	b.rounds.mu.Unlock()
+	two := b.ends(b.push("feat/y", "y (#8)", map[string]string{"y": "y\n"}), Green)
+	if two.Where != "It ran in a box of its own on this computer, because podman is here." {
+		t.Errorf("%q", two.Where)
+	}
+}
+
+// On a Mac podman runs in a Linux computer of its own. The page says so before the first round.
+func TestPodmanInAComputerOfItsOwn(t *testing.T) {
+	foreign = true
+	t.Cleanup(func() { foreign = false })
+	b := newBench(t)
+	b.standIn()
+	is := b.open().Show("").Where
+	if is.Place != InBox || !strings.HasPrefix(is.Words, "Each check runs in a box of its own, in the Linux computer that podman keeps on this one. It has 16 GB of memory.") {
+		t.Errorf("%+v", is)
+	}
 }
 
 // Agenity starts again, as after each start of the computer, and podman answers later than it does.

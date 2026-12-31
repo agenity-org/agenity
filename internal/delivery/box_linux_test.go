@@ -33,6 +33,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == podmantest.Command {
 		os.Exit(podmantest.Main(os.Args[2:]))
 	}
+	if os.Getenv("AGENITY_TEST_PODMAN") != "" { // some have two boxes at once, and the disk is small there
+		usualDisk = leastDisk
+	}
 	os.Exit(m.Run())
 }
 

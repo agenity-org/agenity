@@ -235,8 +235,10 @@ type Rounds struct {
 	why     map[string]waitsFor // a round waits for a reason of its own
 	full    waitsFor            // why no other round begins now
 	beside  int                 // so many run beside Agenity now
-	pause   time.Duration       // before what nobody could run is tried again, see tryAgain. Tests change it
-	patient time.Duration       // so long a round waits before somebody hears of it, see tellWaiting. The same
+	noBox   string              // why the last box did not start, where none ever has
+	noBoxAt time.Time
+	pause   time.Duration // before what nobody could run is tried again, see tryAgain. Tests change it
+	patient time.Duration // so long a round waits before somebody hears of it, see tellWaiting. The same
 
 	place   Where
 	placed  time.Time
@@ -728,6 +730,9 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 	wait := func(so time.Duration) {
 		one.State, one.Step, one.Began, one.Took, one.Limit = Waits, "", nil, nil, ""
 		r.waits[one.ID] = time.Now().Add(so)
+	}
+	if did.noBox != "" && !r.kept.Boxed {
+		r.noBox, r.noBoxAt, r.placed = did.noBox, time.Now(), time.Time{}
 	}
 	if did.state != Waits { // also after one that was not green: a slow network makes none without a stock
 		r.due[one.Repo] = r.Computer != nil

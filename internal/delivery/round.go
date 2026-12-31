@@ -32,6 +32,7 @@ type did struct {
 	small                     bool           // its box had less disk than the settings say, see Round.Small
 	most                      int            // what it had of the limit that ended it, see Round.Most
 	within                    map[string]int // that a green one had, see Where.within
+	noBox                     string         // why its box did not start
 	refused                   []string       // hosts that it wanted and does not reach
 }
 
@@ -133,7 +134,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	} else if errors.Is(err, errTooMuch) {
 		return where.hits(stepMerge, limitDisk, where.DiskMiB, "the commits of this branch take more than the "+places.GB(where.DiskMiB)+" that a box may write")
 	} else if errors.Is(err, errNoStart) {
-		return broke(stepTools, capital(err.Error())+".", helpPodman, err)
+		d := broke(stepTools, capital(err.Error())+".", helpPodman, err)
+		d.noBox = seen(strings.TrimPrefix(err.Error(), errNoStart.Error()+": "))
+		return d
 	} else if err != nil {
 		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", helpLog, err)
 	}

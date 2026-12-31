@@ -113,10 +113,11 @@ jobs:
 
   boxes:
     # The tests of the rounds have a stand-in for podman, which has no walls. This is the real one,
-    # without root, as a person has it: the same tests, and those of the walls and limits.
+    # without root, as a person has it: the same tests, and those of the walls and limits. Then most of
+    # them through the service of podman, as from a container, and as root.
     name: checks in boxes, with podman
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:

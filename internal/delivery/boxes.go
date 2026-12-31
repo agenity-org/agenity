@@ -113,9 +113,10 @@ func (w Where) size() string {
 	return fmt.Sprintf("It may use %d processors, %s of memory and %s of disk, and take %d minutes.", w.Cores, places.GB(w.MemoryMiB), places.GB(w.DiskMiB), w.Minutes)
 }
 
+var usualDisk = 10 << 10 // MB. Tests with a real podman take less
+
 const (
 	leastMemory, mostMemory = 2 << 10, 8 << 10 // MB, that Agenity chooses
-	usualDisk               = 10 << 10
 	leastDisk               = 3 << 10
 	diskLeft                = 2 << 10 // MB, which the disk of the computer keeps
 	mostAtOnce              = 4       // that Agenity chooses
@@ -125,6 +126,10 @@ const (
 func (r *Rounds) where(ctx context.Context) Where {
 	r.mu.Lock()
 	limits, boxed, lasts := r.kept.Settings.Limits, r.kept.Boxed, time.Duration(r.kept.Settings.Minutes)*time.Minute
+	noBox := ""
+	if !boxed && time.Since(r.noBoxAt) < noBoxHolds {
+		noBox = r.noBox
+	}
 	r.mu.Unlock()
 	lasts = cmp.Or(lasts, r.Limit)
 	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(lasts / time.Minute), limit: lasts, open: r.walls().Open()}
@@ -146,6 +151,8 @@ func (r *Rounds) where(ctx context.Context) Where {
 			return w
 		} else if err != nil {
 			why = lower(strings.TrimSuffix(err.Error(), "."))
+		} else if noBox != "" && !r.wayOut() {
+			why = "podman is here, but it has started no box yet: " + noBox
 		} else {
 			in := r.inBox(is, limits)
 			in.Minutes, in.limit = w.Minutes, w.limit
@@ -156,6 +163,13 @@ func (r *Rounds) where(ctx context.Context) Where {
 	w.Ran = "It ran beside Agenity, because " + why + "."
 	return w
 }
+
+// noBoxHolds is how long nobody tries a box again where none has ever started. Where one has, the rounds
+// wait for the next one.
+const noBoxHolds = time.Hour
+
+// foreign: podman is in a computer of its own, as on a Mac. Tests change it.
+var foreign = runtime.GOOS != "linux"
 
 func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
 	memory := min(max(is.MemoryMiB/4, leastMemory), mostMemory)
@@ -168,6 +182,11 @@ func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
 	w := Where{Place: InBox, Limits: limits, Cores: max(is.Cores/2, 1), Most: is.MemoryMiB,
 		Words: "Each check runs in a box of its own on this computer, because podman is here.",
 		Ran:   "It ran in a box of its own on this computer, because podman is here."}
+	if foreign {
+		w.Words = "Each check runs in a box of its own, in the Linux computer that podman keeps on this one. It has " + places.GB(is.MemoryMiB) +
+			" of memory. How much of that is free nobody sees from here, so no check waits for it; `podman machine set --memory` gives it more."
+		w.Ran = "It ran in a box of its own, in the Linux computer that podman keeps on this one."
+	}
 	for _, what := range is.NotLimited {
 		w.open = append(w.open, map[string]string{"cpu": "how much of the processor it uses", "memory": "how much memory it uses", "pids": "how many processes it starts"}[what])
 	}

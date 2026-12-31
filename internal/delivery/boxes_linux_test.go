@@ -3,6 +3,7 @@ package delivery
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -42,11 +43,12 @@ const owner = "0a1b2c3d"
 func podman(t *testing.T, mise string) (engine, *places.Podman) {
 	t.Helper()
 	if image := os.Getenv("AGENITY_TEST_PODMAN"); image != "" {
-		p := &places.Podman{Command: []string{"podman"}, Image: image, Owner: owner}
+		// The call is another one where Agenity is in a container itself.
+		p := &places.Podman{Command: strings.Fields(cmp.Or(os.Getenv("AGENITY_TEST_PODMAN_CALL"), "podman")), Image: image, Owner: owner}
 		if _, err := p.Facts(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		return realPodman{t}, p
+		return realPodman{t, p.Command}, p
 	}
 	e := podmantest.New(t, "CHEPHERD_MISE="+mise)
 	return e, &places.Podman{Command: e.Call(), Image: "chepherd-agent:latest", Owner: owner}
@@ -89,10 +91,13 @@ func (b *bench) slowed() string {
 	return dir
 }
 
-type realPodman struct{ t *testing.T }
+type realPodman struct {
+	t    *testing.T
+	call []string
+}
 
 func (r realPodman) ask(args ...string) string {
-	out, err := exec.Command("podman", args...).CombinedOutput()
+	out, err := exec.Command(r.call[0], append(slices.Clone(r.call[1:]), args...)...).CombinedOutput()
 	if err != nil {
 		r.t.Fatalf("podman %q: %v: %s", args, err, out)
 	}
@@ -200,7 +205,7 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 		if real {
 			size, _ = sizeInside(t, log)
 		}
-		if !strings.Contains(log, size+" and 10 GB of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
+		if !strings.Contains(log, size+" and "+places.GB(usualDisk)+" of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
 			t.Errorf("a box has %q, and the log says:\n%s", size, log)
 		}
 	}
