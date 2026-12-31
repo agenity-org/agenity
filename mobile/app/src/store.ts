@@ -1,20 +1,36 @@
 // What the phone knows: how its line is, the chats and what was said in them. The screens read it
 // with a hook, and everything that asks Agenity goes through here.
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import home from '../../../web/src/words/home.js';
 import { closed } from './closed';
+import type { Item } from './home';
 import { liked } from './liked';
 import { line, type State } from './line/line';
 import { memory } from './memory';
 import { safe } from './safe';
+import { inFront, type Where } from './where';
+import { w } from './words';
 
 export type Chat = {
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
-  state?: 'starts' | 'works' | 'off' | 'stopped'; why?: string;
+  state?: 'starts' | 'works' | 'off' | 'stopped' | 'ended'; why?: string; program?: string; model?: string; // these two of Agenity itself
+  needs?: 'sign_in' | 'plan'; // it stands still until the person signs in again or pays, as Agenity says it
   last?: { by_person?: boolean; text: string; at: string };
+  calls?: { at: string }; // the last time that it called the person
 };
+/** A sentence of the person that holds longer (docs/adr/0042): where, '' for all their projects. */
+export type Noted = { id: string; text: string; project?: string; team?: string };
 export type Message = {
-  id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; repo?: string;
+  id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; later?: boolean; repo?: string;
+  answers?: string; // the message that this one belongs to
+  item?: Item & { ended?: string; said?: string }; // what Agenity knows about a question, a decision and something to look at
+  at_once?: { text: string; by?: string; at: string }; // the first word, because the agent was at work
+  noted?: Noted[];
+  not_noted?: boolean; // something of it looks like a password or a key, and nobody notes one
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
+  says?: boolean; // the person is still saying it
+  place?: Where; // where they were when they began to say it: a message can wait for the line longer than they stay there
 };
 export type Raci = { team: string; lead?: string; goal?: string; who: { name: string; program?: string; model?: string; model_name?: string; leads?: boolean }[]; rows: { role: string; name: string; what?: string; parts: Record<string, string> }[] };
 export type Ticket = { number: number; title: string; url?: string; points?: number; column: string; created: string; closed_at?: string; dropped?: boolean };
@@ -30,17 +46,20 @@ type Now = {
   progress: Record<string, Progress>;
   raci: Record<string, Raci>;
   rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
+  forYou: number; // questions that wait for the person, as Agenity counts them
+  talks: number; // when the person began the last conversation aloud, on whatever device: a number of Agenity
+  off: boolean; // the person speaks off the record, to every agent; each of their conversations says it
   trouble: string;
 };
 
-const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, trouble: '' };
+const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, forYou: 0, talks: 0, off: false, trouble: '' };
 let now: Now = NOTHING;
 const ears = new Set<() => void>();
 function change(part: Partial<Now>) {
   now = { ...now, ...part };
   for (const ear of ears) ear();
 }
-const subscribe = (ear: () => void) => { ears.add(ear); return () => { ears.delete(ear); }; };
+export const subscribe = (ear: () => void) => { ears.add(ear); return () => { ears.delete(ear); }; };
 export const state = () => now;
 /** What `pick` finds in it. It has to return the same thing while nothing has changed. */
 export function useApp<T>(pick: (now: Now) => T): T {
@@ -51,26 +70,42 @@ const CONNECTION = 'connection';
 
 /** Asks Agenity. A no comes as an error in its own words. */
 export async function ask<T = unknown>(method: string, path: string, body?: object): Promise<T> {
-  const a = await line.ask(method, '/api/v1' + path, body ? JSON.stringify(body) : '');
-  let said: any = null;
-  try { said = JSON.parse(a.text); } catch { /* it is not Agenity that answers */ }
-  if (a.status < 200 || a.status > 299) throw new Refusal(said?.error || 'Agenity did not answer as expected.');
-  return said as T;
+  return parsed(await askText(method, path, body)) as T;
 }
-/** Agenity has heard the question and says no. Every other error is one of the line. */
-export class Refusal extends Error {}
+/** The same as it came, for an answer that is long and often the one from before. */
+export async function askText(method: string, path: string, body?: object): Promise<string> {
+  const a = await line.ask(method, '/api/v1' + path, body ? JSON.stringify(body) : '');
+  if (a.status < 200 || a.status > 299) throw new Refusal(parsed(a.text)?.error || 'Agenity did not answer as expected.', a.status);
+  return a.text;
+}
+/** A picture that Agenity has, for an Image. */
+export async function picture(path: string): Promise<string> {
+  const a = await line.picture('/api/v1' + path);
+  if (a.status !== 200) throw new Refusal('', a.status);
+  return `data:image/png;base64,${a.body}`; // whoever draws it looks for itself which kind it is
+}
+function parsed(text: string): any { try { return JSON.parse(text); } catch { return null; /* it is not Agenity that answers */ } }
+/** Agenity has heard the question and says no: 404 also when it is older than what the app asks for. Every other error is one of the line. */
+export class Refusal extends Error { constructor(why: string, public status = 0) { super(why); } }
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '');
 
 // ---- The line ----
 
+let shut = ''; // the connection, while the app has been started and nobody sees it
+/** The phone has started the app for something of its own. Its screens would only ask for what nobody sees. */
+export const isShut = () => !!shut;
 /** At the start of the app. */
 export function begin() {
   const connection = safe.get(CONNECTION);
   if (!connection) return;
-  const known = memory.read<{ chats: Chat[]; said: Record<string, Message[]> }>();
-  change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {} });
+  const known = memory.read<{ chats: Chat[]; said: Record<string, Message[]>; forYou?: number }>('chats');
+  change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {}, forYou: known?.forYou ?? 0 });
+  // An iPhone starts the app also for an answer in a note, or to look what is new. The hub knows this phone by one key, so
+  // the line of the screens waits until somebody sees them.
+  if (AppState.currentState === 'background') { shut = connection; front = false; return; }
   if (closed.can && liked.get().tells) closed.on(connection, liked.get().lock); // the phone may have ended it
   open(connection);
+  line.wake(); // somebody sees the app now, so its notes have done their work
   beat();
 }
 function open(connection: string) {
@@ -81,11 +116,15 @@ function open(connection: string) {
       if (state === 'out') closed.off();
     },
     news(kind, data) {
+      for (const hear of listeners) hear(kind);
       if (kind === 'chats') { loadChats(); for (const name of looked.keys()) loadChat(name); }
       if (kind === 'connect') { try { const to = JSON.parse(data); for (const go of guides) go(to.meta?.agent || to.actor || to.body); } catch { /* another version */ } }
     },
   });
 }
+const listeners = new Set<(kind: string) => void>();
+/** Something is new at Agenity: "chats", "course", "connect". */
+export const onNews = (hear: (kind: string) => void) => { listeners.add(hear); return () => { listeners.delete(hear); }; };
 const guides = new Set<(agent: string) => void>();
 /** Agenity connects the person with somebody. */
 export const onConnect = (go: (agent: string) => void) => { guides.add(go); return () => { guides.delete(go); }; };
@@ -136,7 +175,12 @@ export function lockApp(on: boolean) {
 
 // ---- The chats ----
 
-export const titleOf = (c?: Chat) => (c?.lead ? 'Tech Lead' : c?.name ?? '');
+/** What an agent is called: as a person has named it, else what it is. The rule is the page's, and holds wherever they read of one. */
+export const titleOf = (c?: Chat) => home.agent(c?.name ?? '', !!c?.lead);
+/** The same by the name that the agents write to each other. Somebody who is not here any more keeps that. */
+export function useCalled() { const chats = useApp((a) => a.chats); return useCallback((name = '') => titleOf(chatOf(chats, name)) || name, [chats]); }
+/** The same where nothing beside it says of which project it is. */
+export const wholeTitle = (c: Chat) => (c.lead ? `${titleOf(c)} · ${c.team}` : titleOf(c));
 export const itself = (chats: Chat[] | null) => chats?.find((c) => c.itself && c.state !== 'off');
 export const chatOf = (chats: Chat[] | null, name: string) => chats?.find((c) => c.name === name);
 
@@ -153,7 +197,13 @@ function paced(what: () => Promise<void>) {
   };
 }
 export const loadChats = paced(async () => {
-  try { change({ chats: (await ask<{ chats: Chat[] }>('GET', '/chats')).chats ?? [], trouble: '' }); keep(); }
+  try {
+    const text = await askText('GET', '/chats'), got = (parsed(text) ?? {}) as { chats?: Chat[]; for_you?: number; talks?: number };
+    change({ chats: got.chats ?? [], forYou: got.for_you ?? 0, talks: got.talks ?? 0, trouble: '' });
+    closed.count(got.for_you ?? 0);
+    if (partner) closed.hears(text, partner);
+    keep();
+  }
   catch (e) { change({ trouble: words(e) }); }
 });
 
@@ -164,9 +214,9 @@ export function loadChat(name: string) {
   if (!load) {
     load = paced(async () => {
       try {
-        const got = (await ask<{ messages: Message[] }>('GET', at(name, 'messages'))).messages ?? [];
-        const mine = (now.mine[name] ?? []).filter((m) => !arrived(m, got));
-        change({ said: { ...now.said, [name]: got }, mine: { ...now.mine, [name]: mine } });
+        const is = await ask<{ messages: Message[]; off?: boolean }>('GET', at(name, 'messages')), got = is.messages ?? [];
+        const mine = (now.mine[name] ?? []).filter((m) => m.says || !arrived(m, got));
+        change({ said: { ...now.said, [name]: got }, mine: { ...now.mine, [name]: mine }, off: !!is.off });
         keep(); read(name);
         for (const hear of hears) hear(name, got);
       } catch { /* the line says what is wrong */ }
@@ -201,21 +251,31 @@ function read(name: string) {
 }
 
 let n = 0;
+const put = (name: string, what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
+const written = (name: string, body: string): Message => ({ id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), before: new Set(now.said[name]?.map((r) => r.id)), place: inFront(name) });
+/** What the person says stands in the chat from its first word on. send() makes the message of the same bubble. */
+export function saying(name: string, body: string, bubble?: Message): Message {
+  const m = bubble ? { ...bubble, body } : { ...written(name, body), says: true };
+  put(name, (all) => (bubble ? all.map((x) => (x.id === m.id ? m : x)) : [...all, m]));
+  return m;
+}
+/** It is not sent, and stays there with a way to do that. */
+export const unsaid = (name: string, bubble: Message, why: string) => put(name, (all) => all.map((x) => (x.id === bubble.id ? { ...x, says: undefined, unsent: why } : x)));
+
 const NEVER = 'It waits for the line';
 export async function send(name: string, body: string, instead?: Message) {
   body = body.trim();
   if (!body) return;
-  const m: Message = { id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), waits: true, before: new Set(now.said[name]?.map((r) => r.id)) };
-  const put = (what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
-  put((all) => [...all.filter((x) => x !== instead), m]);
+  const m: Message = { ...(instead?.says ? { ...instead, body, says: undefined } : { ...written(name, body), ...(instead && { place: instead.place }) }), waits: true };
+  put(name, (all) => (all.some((x) => x.id === m.id) ? all.map((x) => (x.id === m.id ? m : x)) : [...all.filter((x) => x !== instead), m]));
   try {
-    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body, zone: -new Date().getTimezoneOffset() }); // its clock is so many minutes ahead of UTC
-    put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
+    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body, zone: -new Date().getTimezoneOffset(), place: m.place }); // its clock is so many minutes ahead of UTC
+    put(name, (all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
     loadChat(name);
     return a;
   } catch (e) {
     const refused = e instanceof Refusal;
-    put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: !refused, unsent: refused ? words(e) : NEVER } : x)));
+    put(name, (all) => all.map((x) => (x.id === m.id ? { ...x, waits: !refused, unsent: refused ? words(e) : NEVER } : x)));
     throw e;
   }
 }
@@ -249,22 +309,42 @@ const LOOK = 5000; // nobody says when an agent begins or ends its work, so the 
 let beats: ReturnType<typeof setInterval> | undefined;
 function beat() { clearInterval(beats); beats = setInterval(() => { if (front && now.line.state === 'up') loadChats(); }, LOOK); }
 
-export function toFront() { front = true; if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); } }
-export function toBack() {
-  front = false;
-  clearInterval(beats);
-  if (now.phase === 'ready') line.sleep((now.chats ?? []).reduce((newest, c) => (c.last && Date.parse(c.last.at) > (Date.parse(newest) || 0) ? c.last.at : newest), ''));
+let partner = ''; // with whom one speaks while nobody sees the app
+/** When the newest thing was written that the person has seen in the list. */
+const newest = () => (now.chats ?? []).flatMap((c) => [c.last?.at, c.calls?.at]).reduce<string>((most, at) => (at && Date.parse(at) > (Date.parse(most) || 0) ? at : most), '');
+export function toFront() {
+  front = true; partner = '';
+  if (shut) { shut = ''; return begin(); }
+  if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); }
 }
+export function toBack() {
+  // Who has spoken until now has not seen what came meanwhile.
+  const seen = partner ? '' : newest();
+  front = false; partner = '';
+  clearInterval(beats);
+  for (const leave of leaves) leave();
+  if (now.phase === 'ready') line.sleep(seen);
+}
+/** The app goes away and one speaks on: the line stays, and what calls the person comes as a note. */
+export function stay(name: string) {
+  const c = chatOf(now.chats, name), seen = partner ? '' : newest();
+  partner = name;
+  closed.stays(c ? wholeTitle(c) : name, seen);
+}
+const leaves = new Set<() => void>();
+/** The app goes away: the moment to keep what is large. */
+export const onLeave = (keeps: () => void) => { leaves.add(keeps); return () => { leaves.delete(keeps); }; };
 export const wake = () => line.wake();
 
 const MOST = 60; // messages of a chat that are there before the line is
 let later: ReturnType<typeof setTimeout> | undefined;
-/** What the phone shows at its next start, before Agenity has answered. */
+/** What the phone shows at its next start, before Agenity has answered. What was noted of the person is not in it: that lies
+    locked at Agenity, and nowhere else (./mine.ts). */
 function keep() {
   clearTimeout(later);
   later = setTimeout(() => {
     if (now.phase !== 'ready') return;
-    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST)]));
-    memory.write({ chats: now.chats, said });
+    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST).map((m) => ({ ...m, noted: undefined, not_noted: undefined }))]));
+    memory.write('chats', { chats: now.chats, said, forYou: now.forYou });
   }, 1000);
 }

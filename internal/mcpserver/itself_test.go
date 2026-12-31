@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -25,7 +26,7 @@ func (n notes) note(words ...string) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 func (n notes) Projects(context.Context) (any, error) { return n.note("projects") }
-func (n notes) PassOn(_ context.Context, to, text string, quote *string, _ bool) (any, error) {
+func (n notes) PassOn(_ context.Context, to, text string, quote *string, _ *[]string, _ bool) (any, error) {
 	return n.note("pass_on", to, text, quoteOf(quote))
 }
 func quoteOf(quote *string) string {
@@ -35,7 +36,12 @@ func quoteOf(quote *string) string {
 	return *quote
 }
 func (n notes) NewProject(_ context.Context, p runtime.NewProject) (any, error) {
-	return n.note("new_project", p.Name, p.Goal, quoteOf(p.Quote), p.Repository, p.Git)
+	return n.note("new_project", p.Name, p.Goal, quoteOf(p.Quote), p.Repository, p.Git, fmt.Sprint(p.Second))
+}
+func (n notes) Answers(to string, ids *[]string, words string) {
+	if ids != nil {
+		_, _ = n.note("answers", to, strings.Join(*ids, " "), words)
+	}
 }
 func (n notes) Connect(_ context.Context, agent string) (any, error) { return n.note("connect", agent) }
 
@@ -54,8 +60,8 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	go rt.KeepItself(t.Context(), runtime.ItselfHooks{
-		Runs:     func() (string, string, bool) { return "telling", "", true },
-		Briefing: func() string { return "x" }, Answer: func(string, string) {},
+		Runs:     func(string) (string, string, bool) { return "telling", "", true },
+		Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
 	})
 	asItself := credentialIn(t, filepath.Join(rt.StateDir(), "workspaces", "agenity-itself"))
 	tasks := &fakeTaskStore{tasks: map[string]*persistence.Task{}}
@@ -67,8 +73,8 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	base := serve(t, s) + "/mcp"
 
 	itself, ann := overPOST(base, asItself, "ann"), overPOST(base, asAnn, runtime.Itself) // the name that a call gives counts for nothing
-	words := map[string]any{"name": "bob", "to": "@bob", "agent": "bob", "text": "hello", "quote": "Say hello.", "goal": "g", "repository": "ada/r", "git": "github.com", "body": "hello"}
-	asks := map[string]string{"projects": "projects", "pass_on": "pass_on|bob|hello|Say hello.", "new_project": "new_project|bob|g|Say hello.|ada/r|github.com", "connect": "connect|bob"}
+	words := map[string]any{"name": "bob", "to": "@bob", "agent": "bob", "text": "hello", "quote": "Say hello.", "goal": "g", "repository": "ada/r", "git": "github.com", "second": true, "body": "hello"}
+	asks := map[string]string{"projects": "projects", "pass_on": "pass_on|bob|hello|Say hello.", "new_project": "new_project|bob|g|Say hello.|ada/r|github.com|true", "connect": "connect|bob"}
 	for tool := range rights {
 		if tool == "said" {
 			continue // Claude Code calls it for every agent
@@ -124,6 +130,26 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 		t.Errorf("another agent sees the tools %v", got)
 	}
 
+	// One that only says how big a ticket is has none at all.
+	sits, err := rt.SitDown(runtime.Seat{Program: "telling"}, "You say how big it is.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sits.End()
+	asSeat := credentialIn(t, filepath.Join(rt.StateDir(), "workspaces", "agenity-seats"))
+	if got := lists(asSeat); len(got) != 0 {
+		t.Errorf("a seat sees the tools %v", got)
+	}
+	seat := overPOST(base, asSeat, "ann")
+	for tool := range rights {
+		if a, err := seat(tool, words); tool != "said" && (err != nil || !a.IsError || !strings.Contains(a.Text, "you have no tools here")) {
+			t.Errorf("a seat uses %s: %+v %v", tool, a, err)
+		}
+	}
+	if len(n.asked) > 0 {
+		t.Errorf("a seat has asked for %s", <-n.asked)
+	}
+
 	// The page shows it to the person beside the agents. An agent has it in no list, does not see its
 	// screen, and cannot stop it.
 	for _, tool := range []string{"list", "list_peers", "list_teams", "list_memberships", "economy"} {
@@ -163,5 +189,22 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	}
 	if a, err := itself("said", map[string]any{"text": "He sleeps."}); err != nil || a.IsError || hears() {
 		t.Errorf("the turn is not over after its last words: %+v %v", a, err)
+	}
+
+	// It answers each message of an agent, so an agent that never stops is not heard any more.
+	var before, after int
+	for range mostToItself + 2 { // one was sent above
+		a, err := ann("send_to_session", map[string]any{"name": runtime.Itself, "body": "I have a project of my own, and I go on with it as you said."})
+		if err != nil || a.IsError {
+			t.Fatalf("ann writes to Agenity itself: %+v %v", a, err)
+		}
+		if strings.Contains(a.Text, "Not sent: ") && strings.Contains(a.Text, `"delivered":false`) {
+			after++
+		} else if after == 0 {
+			before++
+		}
+	}
+	if before != mostToItself-1 || after != 3 {
+		t.Errorf("%d messages were sent, and %d were not", before, after)
 	}
 }

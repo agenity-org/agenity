@@ -1,3 +1,4 @@
+{{- if not .Values.home.line }}
 {{- with .Values.register.files }}
 apiVersion: v1
 kind: ConfigMap
@@ -7,4 +8,5 @@ metadata:
     {{- include "chepherd.labels" $ | nindent 4 }}
 data:
   {{- toYaml . | nindent 2 }}
+{{- end }}
 {{- end }}

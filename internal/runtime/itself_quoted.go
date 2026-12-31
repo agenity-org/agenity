@@ -12,6 +12,7 @@ type NewProject struct {
 	Quote      *string // see Quoted
 	Repository string  // one that exists
 	Git        string  // the server on which the person wants a new one, "" when they named none
+	Second     bool    // the person has said that it is to stand beside the project that is there
 }
 
 // Quoted is what the person said that belongs to a matter, out of all since something was passed on:
@@ -23,12 +24,20 @@ type NewProject struct {
 // An empty quote is on purpose: nothing belongs to the matter. Without one, nil, the model has
 // forgotten it, and that must not take the person's own words away from the lead: their newest message
 // of this turn goes along as it is, because it made the model act.
+//
+// With several people there is none: what somebody says to Agenity is theirs, and the project everybody reads.
 func (r *Runtime) Quoted(quote *string) []string {
 	t := &r.itself
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.people != nil && t.people.Several() {
+		return nil
+	}
 	if quote != nil {
-		return belonging(t.words, *quote)
+		if is := t.said[t.nowLocked()]; is != nil {
+			return belonging(is.words, *quote)
+		}
+		return nil
 	}
 	for _, h := range slices.Backward(t.now) {
 		if h.From == "" {

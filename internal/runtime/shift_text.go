@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	guard "github.com/agenity-org/agenity/internal/credential"
 )
 
 // What the agents of a shift read. Each word of it is read by a model again and again, so it
@@ -20,9 +22,17 @@ const mostNote = 3000
 // stateIs is what has to be known outside of a head, in a ticket and in a note.
 const stateIs = "what is done, what comes next, what was decided and why, what you tried that did not work, and how to check it"
 
+// toldAlone is for whoever writes a note where several people use Agenity.
+const toldAlone = "Several people use this Agenity. What one of them has told you alone, as an answer to a question of yours, stands in the note with their name, and in no ticket, commit or file: everybody here reads those. "
+
 // askText tells an agent to hand over. takes is the time that is kept free for it, and with the
-// model that a person chose, "" when it is because of the subscription.
-func askText(lead bool, takes time.Duration, with string) string {
+// model that a person chose, "" when it is because of the subscription. far: it has a container of its own, and the
+// next one gets another.
+func askText(lead, far bool, takes time.Duration, with string, several bool) string {
+	alone := ""
+	if several {
+		alone = toldAlone
+	}
 	minutes := max(int(takes.Minutes()/2), 1)
 	why := "The subscription that you work on is nearly used up. An agent on another one "
 	if with != "" {
@@ -31,12 +41,16 @@ func askText(lead bool, takes time.Duration, with string) string {
 	if lead {
 		return why + "becomes the lead in your place, and it knows nothing of this conversation. " +
 			"Start nothing new and give out no more pieces. Write into the tickets what is not in them yet. " +
-			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) +
+			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) + alone +
 			"Then end your turn. Until the next one leads, you still answer the person, and it may ask you something."
 	}
-	return why + "goes on with your work, in the same folder and on the same branch, and it knows nothing of this conversation. " +
+	where := "in the same folder and on the same branch"
+	if far {
+		where = "in a new container: your branch and your folder go along as they are then, also what is in no commit, and a program that you have started ends"
+	}
+	return why + "goes on with your work, " + where + ", and it knows nothing of this conversation. " +
 		fmt.Sprintf("When you can finish your piece within %d minutes, finish it and hand it in as always. Else stop at the next good point: commit what you have, also when it is not finished, and write into your ticket with `agenity.write_ticket` %s. ", minutes, stateIs) +
-		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. Then end your turn, and start nothing new."
+		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. " + alone + "Then end your turn, and start nothing new."
 }
 
 const (
@@ -55,13 +69,15 @@ const (
 // tellToBegin types the first word into an agent that goes on with the work of another one:
 // nobody else tells it that something is open. It is typed after each start until it works.
 func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
+	r.saying.Lock()
 	r.mu.Lock()
 	if d.took == nil || d.took.Worked {
 		r.mu.Unlock()
+		r.saying.Unlock()
 		return
 	}
 	t, on, asRole := *d.took, d.runsOnto(), d.chosen == nil
-	tells := t.Back != nil && !t.Told
+	tells := t.Back != nil && !t.Told && t.Moved == nil
 	r.mu.Unlock()
 	if tells { // before its own first sentence, and once also when it is started again
 		r.tellPerson(d, r.begun(on, t.Back.Program, t.Wrote, asRole))
@@ -72,8 +88,11 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 		}
 		r.mu.Unlock()
 	}
+	r.saying.Unlock()
 	text := ""
 	switch {
+	case t.Moved != nil:
+		text = t.Moved.begins(t.Begin, r.cameSince(info.Name, t.Since, ""))
 	case t.Again:
 		text = againBegins + r.cameSince(info.Name, t.Since, "")
 	case t.From == "":
@@ -94,9 +113,9 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 	}
 }
 
-// inQuotes is text of somebody else in a briefing.
+// inQuotes is text of somebody else in a briefing. No password goes on with it.
 func inQuotes(text string) string {
-	return "> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ") + "\n\n"
+	return "> " + strings.ReplaceAll(strings.TrimSpace(guard.Without(text)), "\n", "\n> ") + "\n\n"
 }
 
 func ticketsText(all []Ticket) string {
@@ -111,21 +130,28 @@ const lookBackText = "Its conversation is not yours. When something is missing t
 
 // helperText is what the briefing of a helper says that goes on with the work of another one.
 func (r *Runtime) helperText(n *desired) string {
+	if n.took.Moved != nil {
+		return n.moveText()
+	}
 	first := "Read `git status` and `git log`: they show what is there."
 	if len(n.tickets) > 0 {
 		first = "Read your ticket " + ticketsText(n.tickets) + " with `agenity.ticket`, then `git status` and `git log`."
 	}
-	why, says := fmt.Sprintf("worked in this folder, on the subscription %s. That one is nearly used up, so you go on. ", n.took.On), ""
+	at, are := "in this folder", "are as it left them"
+	if n.spec.Where != "" {
+		at, are = "in another container", "came along as it left them, also what is in no commit"
+	}
+	why, says := fmt.Sprintf("worked %s, on the subscription %s. That one is nearly used up, so you go on. ", at, n.took.On), ""
 	if n.took.Back != nil {
-		why, says = "worked in this folder. The person gave its work to you. ", tellFirst
+		why, says = "worked "+at+". The person gave its work to you. ", tellFirst
 	}
 	return "## You go on with the work of another agent\n\n" +
-		"Another agent had your name until now and " + why + "The folder, the branch and the ticket are as it left them. " +
+		"Another agent had your name until now and " + why + "The folder, the branch and the ticket " + are + ". " +
 		first + " Do not do again what is done." + says + " This is its note:\n\n" + inQuotes(n.took.Note) + lookBackText
 }
 
 // tellFirst is for an agent that a person chose: they want to see that it knows the work.
-const tellFirst = " Then tell the person with `agenity.send_to_session` and the name `operator`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
+const tellFirst = " Then tell the person with `agenity.send_to_session`, the name `operator` and the kind `finished`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
 
 // againText is what the briefing says of an agent that goes on with its own work, because the one
 // after it did not start.
@@ -167,7 +193,7 @@ const leadHead = "## You take over the lead\n\n"
 func (r *Runtime) leadStands(old *desired) string {
 	var b strings.Builder
 	if p := old.plan.holds(); p != nil {
-		fmt.Fprintf(&b, "This plan holds, for you too: %s\n", strings.TrimSpace(p.How))
+		fmt.Fprintf(&b, "This plan holds, for you too: %s\n", strings.TrimSpace(guard.Without(p.How)))
 		for _, a := range p.Agents {
 			fmt.Fprintf(&b, "- %s: `%s` %s", a.Does, a.Program, a.Model)
 			if len(a.Skills) > 0 {
@@ -188,7 +214,7 @@ func (r *Runtime) leadStands(old *desired) string {
 	case old.plan.partly():
 		fmt.Fprintf(&b, "`%s` has asked the person for more: %s. Work on without it. When they answer, note it with `agenity.plan_answered`.\n\n", old.spec.Name, old.plan.limits())
 	case old.plan.State == PlanWaits:
-		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(old.plan.How))
+		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(guard.Without(old.plan.How)))
 	}
 	var helpers []string
 	for _, d := range r.desired {
@@ -265,7 +291,7 @@ func (r *Runtime) LookBack(by Caller, words string) ([]string, error) {
 		lines := strings.Split(string(text), "\n")
 		for i := len(lines) - 1; i >= 0; i-- {
 			who, said := spoken(lines[i])
-			if part := excerpt(said, look); part != "" {
+			if part := excerpt(guard.Without(said), look); part != "" {
 				if found = append(found, who+": "+part); len(found) == mostExcerpts {
 					return found, nil
 				}

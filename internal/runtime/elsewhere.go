@@ -88,12 +88,14 @@ type FarPlace struct {
 	Apart bool
 }
 
-// elsewhere is what the daemon needs for them. mu of the Runtime guards runs and offers.
+// elsewhere is what the daemon needs for them. mu of the Runtime guards runs, offers and signs.
 type elsewhere struct {
 	host   *line.Host
 	places map[string]FarPlace // by the ID in the register
 	runs   map[string]*farRun  // by its ID
+	ready  map[string]*farRun  // the same, ordered for an agent that is about to move; see moves.go
 	offers map[string]*offer   // by place
+	signs  map[string]*signRun // by its ID, see signs_in_there.go
 	ended  map[string]bool     // the runs that this Agenity has given up, by their ID
 	read   bool                // LoadAgents has read whose containers there are
 	pace   farPace
@@ -107,6 +109,7 @@ type farRun struct {
 	Begun  bool   `json:"begun,omitempty"`  // the program of the agent, after all that comes before it
 	Repo   string `json:"repo,omitempty"`   // the only repository that it reaches with an account
 	Branch string `json:"branch,omitempty"` // the only one that it can push to
+	saves  string // the one instead, while Agenity saves its work, see savesThere
 	// Account is the one at the git server, and NoAccount says that whoever started the agent
 	// has none for this repository either.
 	Account   boundAccount `json:"account,omitzero"`
@@ -115,7 +118,17 @@ type farRun struct {
 	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
 	SignIn string `json:"sign_in,omitempty"`
 	Keeps  string `json:"keeps,omitempty"` // see places.Status
+	Moves  bool   `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
+	// Worked: its program had something to do. Whole: it began with all that the container before it had.
+	Worked bool `json:"worked,omitempty"`
+	Whole  bool `json:"whole,omitempty"`
 
+	brings     *luggage  // what is laid into its folder at the start, see luggage.go
+	began      time.Time // its program, as far as this Agenity has seen that
+	since      time.Time // then: when this Agenity began to wait for it,
+	signed     bool      // and that somebody is signed in there
+	heard      bool      // its program has said how its conversation began, see beganWith
+	talk       string    // the conversation that it brings, when this Agenity has started it
 	place      FarPlace
 	order      places.Order
 	agent      *desired
@@ -125,9 +138,18 @@ type farRun struct {
 	terminal   *line.Terminal
 	begins     chan struct{}
 	now        places.Status
-	signIn     bool   // it waits until somebody signs in
-	turned     string // why Agenity did not let it in
-	end        sync.Once
+	signIn     bool       // it waits until somebody signs in
+	turned     string     // why Agenity did not let it in
+	saving     sync.Mutex // see keeps_work.go
+	gives      bool       // nothing is saved: its agent goes on where it was, with what is there
+	lets       bool       // somebody has said that what cannot be saved may be lost
+	anew       bool       // the next one begins a new conversation when this one is too long to go along
+	again      time.Time  // before that nobody tries again to end it, see staysThere
+	gone       bool       // it went away with all that was in it
+	refused    bool       // its program does not go on with the conversation that came along
+	others     bool       // its conversation is that of one that did not start, and not the agent's
+	end        sync.Mutex
+	ended      bool
 	still      error // why it may still run after its end
 }
 
@@ -167,7 +189,10 @@ func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 		defer r.mu.Unlock()
 		for _, d := range r.desired {
 			if d.far != nil && d.far.ID == id {
-				return d.far.Key != "" && !d.stopped
+				return d.far.Key != "" // also of one that is stopped: its work is saved first, see endsLeft
+			}
+			if d.shift != nil && d.shift.Run != nil && d.shift.Run.ID == id { // ordered for its move
+				return d.shift.Run.Key != ""
 			}
 		}
 		return !r.far.ended[id] && !r.knowsAllLocked()
@@ -211,22 +236,31 @@ func (r *Runtime) sweep(place string) {
 		return
 	}
 	known := map[string]bool{}
-	r.mu.Lock() // after the list: what was ordered since is not in it
+	var left []*desired // they do not come back
+	r.mu.Lock()         // after the list: what was ordered since is not in it
 	for _, d := range r.desired {
-		switch {
-		case d.far == nil:
-		case d.stopped && r.far.runs[d.far.ID] == nil: // it does not come back
-			d.far = nil
-			_ = r.saveLocked(d)
-		default:
-			known[d.far.ID], known[d.far.At] = true, true
+		if d.far == nil {
+			continue
+		}
+		known[d.far.ID], known[d.far.At] = true, true
+		if d.stopped && d.spec.Where == place && r.far.runs[d.far.ID] == nil {
+			left = append(left, d)
 		}
 	}
 	for _, run := range r.far.runs { // also those that are being stopped
 		known[run.ID], known[run.At] = true, true
 	}
+	for _, run := range r.readyRunsLocked() {
+		known[run.ID], known[run.At] = true, true
+	}
+	for _, sign := range r.far.signs {
+		known[sign.id], known[sign.at] = true, true
+	}
 	all := r.knowsAllLocked()
 	r.mu.Unlock()
+	for _, d := range left {
+		r.endsLeft(d, false)
+	}
 	for _, s := range there {
 		if !strings.HasPrefix(s.Name, r.farName()) || known[s.ID] || s.State.Over() {
 			continue
@@ -356,7 +390,7 @@ func (r *Runtime) checkFar(ctx context.Context, spec *SpawnSpec) (FarPlace, plac
 		return place, order, fmt.Errorf("%s needs its key beside it, and no key of a person goes to another computer. It runs in this installation only. Elsewhere run OpenCode and Claude Code", cmp.Or(program.Name, spec.AgentSlug))
 	}
 	if program.AnySource {
-		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program))
+		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program, spec.order()))
 		if source, ok := sourceOf(program, runs); !ok || !r.gated(program, source, *spec) {
 			return place, order, fmt.Errorf("%w for the model of this agent. On another computer an agent reaches its model only through Agenity, so Agenity needs the key. Add one under Accounts", ErrNoKey)
 		}
@@ -442,7 +476,11 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	if err != nil {
 		return fail(fmt.Errorf("%w %q: %w", errUnknownAgent, spec.AgentSlug, err))
 	}
-	run, goes := r.farOfBefore(d, place)
+	run, goes, err := r.farOfBefore(d, place)
+	if err != nil {
+		return fail(err)
+	}
+	begins := !goes || run.Moves && !run.Begun // its program is not there yet
 	if !goes {
 		if err := r.signInThere(&spec, place); err != nil {
 			if errors.Is(err, errNoClaudeAccount) {
@@ -452,39 +490,55 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		}
 		run = &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account}
 	}
-	if err := r.willStart(d, talk{}); err != nil {
+	brings := ""
+	if begins {
+		if a := r.goesAlong(d); a != nil && a.path != "" {
+			brings = a.talk
+		} else if a != nil {
+			r.beganEmpty(d) // its record went away meanwhile, or is too long by now
+		}
+	}
+	if err := r.willStart(d, talk{id: brings}); err != nil {
 		return fail(err)
 	}
-	run.place, run.agent, run.session, run.begins = place, d, id, make(chan struct{})
-	run.credential = r.newCredential(id, d.id, spec.Name)
+	credential := r.newCredential(id, d.id, spec.Name)
+	r.mu.Lock() // one that was ordered for a move is in the list of those that are ready
+	run.place, run.agent, run.session, run.begins, run.credential, run.talk = place, d, id, make(chan struct{}), credential, brings
+	r.mu.Unlock()
 	if run.Begun {
 		close(run.begins)
+		if place.Apart { // of a version that kept no note
+			r.noteThere(run.SignIn, true)
+		}
 	}
 	r.mu.Lock()
 	if run.Repo != "" && run.Branch == "" {
-		run.Branch = r.farBranchLocked(run, d.place)
+		run.Branch = cmp.Or(d.moves.Branch, r.farBranchLocked(run, d.place))
 	}
-	d.far, r.far.runs[run.ID] = run, run
-	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program))
+	d.far, r.far.runs[run.ID], d.moves.Branch, run.brings = run, run, run.Branch, d.moves.Kept
+	if begins {
+		run.Whole = d.moves.Whole
+	}
+	delete(r.far.ready, run.ID)
+	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order()))
 	d.runsOn = spec.runsOn
 	_ = r.saveLocked(d) // before the order: else nobody knows whose it is when Agenity ends now
 	r.mu.Unlock()
 
 	argv, env := r.farCommand(catalog, program, spec, run)
+	if brings != "" {
+		argv, env = append(argv, "--resume", brings, "--settings", saysHowItBegan()), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+	}
 	if run.files, err = r.farFiles(program, spec, run); err != nil {
 		_ = r.endFar(run)
 		return fail(err)
 	}
 	if goes {
-		r.far.host.Admit(run.ID, run.Key)
+		if up, _ := r.far.host.Line(run.ID); !up { // else it is in already
+			r.far.host.Admit(run.ID, run.Key)
+		}
 	} else {
-		order.ID, order.Name, order.Image, order.SignIn = run.ID, r.farName()+farWord(d.place), place.Image, run.SignIn
-		door := line.Door{To: place.Door, As: run.ID, Token: r.far.host.Invite(run.ID, r.far.pace.patience), Key: r.far.host.Fingerprint()}
-		order.Settings = map[string]string{line.Variable: door.String()}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		run.now, err = place.Start(ctx, order)
-		cancel()
-		if err != nil {
+		if err = r.orders(run, order, d.place); err != nil {
 			_ = r.endFar(run)
 			r.mu.Lock()
 			delete(r.far.offers, spec.Where) // it is not as it said
@@ -518,13 +572,13 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
 		RepoURL: run.Repo, GitHubURL: githubFromGitURL(run.Repo), Branch: run.Branch,
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
-		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn, run: run,
+		CameBack: spec.cameBack, Resumed: !begins || brings != "", container: spec.place, goesOn: spec.goesOn, run: run,
 	}
 	info.ClaudeAccount = run.SignIn
 	if !register.IsClaude(spec.AgentSlug) {
 		info.ClaudeTokenID = spec.ClaudeTokenID // the key that somebody picked for its model
 	}
-	if goes {
+	if !begins {
 		info.Note = "It went on while Agenity was away."
 	} else {
 		run.terminal.Say(fmt.Sprintf("This agent runs on %s. Its terminal is here as soon as its computer has called home.", r.placeName(spec.Where)))
@@ -534,6 +588,17 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	}
 	go r.watchFar(run, s)
 	return info, s, nil
+}
+
+// orders sends the order for the container of a run. word is the name of the agent in the name of it.
+func (r *Runtime) orders(run *farRun, order places.Order, word string) (err error) {
+	order.ID, order.Name, order.Image, order.SignIn = run.ID, r.farName()+farWord(word), run.place.Image, run.SignIn
+	door := line.Door{To: run.place.Door, As: run.ID, Token: r.far.host.Invite(run.ID, r.far.pace.patience), Key: r.far.host.Fingerprint()}
+	order.Settings = map[string]string{line.Variable: door.String()}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	run.now, err = run.place.Start(ctx, order)
+	return err
 }
 
 // signInThere chooses the Claude account of an agent whose place has the folders of the accounts,
@@ -561,12 +626,24 @@ func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
 // firstAccount is the account of agents in the cluster where Agenity itself has none.
 const firstAccount = "claude"
 
+// firstAccountOf is that account of one person: a sign-in there is theirs, and no agent of somebody else finds it.
+func firstAccountOf(person string) string {
+	if person == "" {
+		return firstAccount
+	}
+	return firstAccount + "-" + person
+}
+
 // accountThere chooses the account of an agent whose place has folders of its own for them. It is
 // that of an agent here, but whether somebody is signed in to it here says nothing about there, so
 // nobody waits for that: the first agent of an account asks for a sign-in in its terminal.
 func (r *Runtime) accountThere(spec *SpawnSpec) error {
 	named := func(id string) bool { return id != "" && id != hostAccount && places.IsSignIn(id) }
-	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == firstAccount || r.hasAccount(want)) {
+	if err := r.onlyTheirs(spec); err != nil {
+		return err
+	}
+	mine := firstAccountOf(spec.For)
+	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == mine || r.hasAccount(want)) {
 		spec.account = want
 		return nil
 	}
@@ -574,26 +651,26 @@ func (r *Runtime) accountThere(spec *SpawnSpec) error {
 		return err
 	}
 	if !named(spec.account) { // nobody is signed in here, or to this computer only
-		spec.account = firstAccount
+		spec.account = mine
 	}
 	return nil
 }
 
-// farOfBefore is the run that an Agenity before this one has left, when it still goes on.
-func (r *Runtime) farOfBefore(d *desired, place FarPlace) (*farRun, bool) {
+// farOfBefore is the run that an Agenity before this one has left, when it still goes on. The error is NotKept while
+// the work of the last one lies only in its container.
+func (r *Runtime) farOfBefore(d *desired, place FarPlace) (run *farRun, goes bool, err error) {
 	r.mu.Lock()
-	run := d.far
+	run = d.far
 	var here *farRun
 	if run != nil {
 		here = r.far.runs[run.ID]
 	}
 	r.mu.Unlock()
 	if here != nil { // of this Agenity: it is over, and somebody was quick
-		_ = r.endFar(here)
-		return nil, false
+		return nil, false, r.endFar(here)
 	}
 	if run == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -604,12 +681,13 @@ func (r *Runtime) farOfBefore(d *desired, place FarPlace) (*farRun, bool) {
 	// A place that does not answer says nothing about the agent.
 	if run.Key != "" && (err == nil && !now.State.Over() || err != nil && places.CodeOf(err) != places.NotThere) {
 		run.now = now
-		return run, true
+		return run, true, nil
 	}
 	if run.Key != "" {
 		l := lost{why: cmp.Or(now.Reason, "Its computer went away while Agenity was not there."), memory: now.Memory}
 		r.mu.Lock()
 		l.cutsOffLocked(d)
+		d.goneLocked(run)
 		r.mu.Unlock()
 		r.tellGone(d, run, l.why, true) // it is being started right now
 	} else if run.At != "" && err == nil && !now.State.Over() { // it never came, and its token is lost
@@ -619,7 +697,7 @@ func (r *Runtime) farOfBefore(d *desired, place FarPlace) (*farRun, bool) {
 	d.far = nil
 	_ = r.saveLocked(d)
 	r.mu.Unlock()
-	return nil, false
+	return nil, false, nil
 }
 
 var notInABranch = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
@@ -660,7 +738,7 @@ const farStart = `
 home=$AGENITY_HOME work=$AGENITY_WORK
 fail() { echo; echo "$1"; exit 1; }
 cd || exit 1
-curl -fsS --retry 3 "$home/start" | tar -xmf - || fail "The briefing of the agent did not arrive."
+curl -fsS --retry 3 "$home/start" | tar -ixmf - || fail "The briefing of the agent did not arrive."
 mkdir -p .local/bin
 touch .local/came
 if [ "$AGENITY_PROGRAM" = claude ]; then
@@ -682,7 +760,8 @@ if [ "$AGENITY_PROGRAM" = claude ]; then
     (echo $BASHPID > .local/login; exec claude auth login)
     [ -z "$others" ] || kill "$others" 2>/dev/null
     claude auth status >/dev/null 2>&1 || fail "Nobody signed in, so the agent does not start."
-    curl -fsS -X DELETE "$home/sign-in"
+    other=$(claude auth status 2>/dev/null | curl -fsS -X DELETE --data-binary @- "$home/sign-in")
+    [ -z "$other" ] || { claude auth logout >/dev/null 2>&1; fail "$other"; }
   fi
 fi
 if [ -n "$AGENITY_REPOSITORY" ]; then
@@ -692,6 +771,9 @@ if [ -n "$AGENITY_REPOSITORY" ]; then
 else
   mkdir -p "$work" && cd "$work" || exit 1
 fi
+curl -fsS --retry 3 "$home/luggage" -o ~/.local/luggage.tar || fail "What the agent had in no commit did not arrive."
+[ ! -s ~/.local/luggage.tar ] || sh ~/.local/lay.sh ~/.local/luggage.tar ~ ~/.claude/projects/"$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')"/memory || fail "What the agent had in no commit is kept in Agenity."
+rm -f ~/.local/luggage.tar
 unset AGENITY_SIGN_IN AGENITY_PROGRAM AGENITY_REPOSITORY AGENITY_BRANCH AGENITY_HOME AGENITY_WORK
 curl -fsS -X POST "$home/begins"
 exec "$@"
@@ -768,7 +850,7 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 		}
 		files[name] = string(b)
 	}
-	files[".gitconfig"] = r.farGitConfig(run)
+	files[".gitconfig"], files[".local/lay.sh"] = r.farGitConfig(run), layScript
 
 	var b bytes.Buffer
 	out := tar.NewWriter(&b)
@@ -785,12 +867,26 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 }
 
 func farBriefing(place string, run *farRun) string {
-	text := fmt.Sprintf("\n\n## You run on another computer\n\nIt is one of %s and not that of Agenity. It can go away at any time, with everything on it. ", place)
+	text := fmt.Sprintf("\n\n## You run on another computer\n\nIt is one of %s and not that of Agenity. When somebody stops you, or your work goes on elsewhere, your folder goes along as it lies, also what is in no commit. But the computer can fail at any time, with everything on it. ", place)
 	if run.Repo == "" {
-		return text + "You were started without a repository, so send what you find to whoever asked you, early and in parts.\n"
+		return text + "You were started without a repository, so send what you find to whoever asked you, early and in parts." + run.briefing() + "\n"
 	}
-	return text + fmt.Sprintf("Your copy of %s is in `%s`, on the branch `%s`. **Commit often and push each commit**: only what is pushed stays, and the others see your work there. "+
-		"You can fetch everything and push to this branch only. When it has commits already, somebody with your name began this work: read them and go on from there.\n", run.Repo, farFolder, run.Branch)
+	return text + fmt.Sprintf("Your copy of %s is in `%s`, on the branch `%s`. **Commit often and push each commit**: only what is pushed is safe from that, and the others see your work there. "+
+		"You can fetch everything and push to this branch only. When it has commits already, somebody with your name began this work: read them and go on from there.%s\n", run.Repo, farFolder, run.Branch, run.briefing())
+}
+
+// briefing says what lies in the folder at the start.
+func (run *farRun) briefing() string {
+	switch {
+	case run.brings == nil:
+		return ""
+	case run.brings.File == "":
+		return run.brings.made()
+	case run.Repo == "":
+		return " Your folder lies here as it was in your last container." + run.brings.made()
+	}
+	return " What was in no commit when this work left its last place lies in your folder, in no commit as before. When your branch had moved on by then, it is in `git stash list`. " +
+		"A branch that was only there is here too, as `kept/...` where its name was taken." + run.brings.made()
 }
 
 // Home answers what the containers ask over their lines. tools is the tool server, which knows
@@ -799,9 +895,12 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		id, _ := line.Caller(req.Context())
 		r.mu.Lock()
-		run := r.far.runs[id]
+		run, sign := r.far.runs[id], r.far.signs[id]
 		r.mu.Unlock()
-		if run == nil {
+		if sign != nil {
+			r.signHome(w, req, sign)
+			return
+		} else if run == nil {
 			http.Error(w, "Agenity does not know this computer any more.", http.StatusForbidden)
 			return
 		}
@@ -809,24 +908,39 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 		case at == "/start" && req.Method == http.MethodGet:
 			w.Header().Set("Content-Type", "application/x-tar")
 			_, _ = w.Write(run.files)
+			r.sendsTalk(w, run) // a second archive behind the first one
+		case at == "/luggage" && req.Method == http.MethodGet:
+			r.sendsLuggage(w, run)
 		case at == "/sign-in" && (req.Method == http.MethodPost || req.Method == http.MethodDelete):
 			r.mu.Lock()
 			run.signIn = req.Method == http.MethodPost
 			r.mu.Unlock()
 			if req.Method == http.MethodDelete {
+				said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
+				is, _ := answerIn(string(said))
+				_, _ = io.WriteString(w, r.signedInAsAnother(run.SignIn, is.email))
 				return
+			}
+			if run.place.Apart {
+				r.noteThere(run.SignIn, false)
 			}
 			r.farSays(run, "sign_in", run.asksSignIn())
 			r.tell("agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), run.asksSignIn()))
 		case at == "/begins" && req.Method == http.MethodPost:
 			r.mu.Lock()
 			if !run.Begun {
-				run.Begun = true
+				run.Begun, run.began, run.agent.moves.Whole = true, time.Now(), false
 				close(run.begins)
 				_ = r.saveLocked(run.agent)
 			}
 			r.mu.Unlock()
+			if run.place.Apart {
+				r.noteThere(run.SignIn, true)
+			}
 			r.farSays(run, "runs", "")
+		case at == "/conversation" && req.Method == http.MethodPost:
+			said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
+			r.beganWith(run, said)
 		case strings.HasPrefix(req.URL.Path, farRepository+"/"):
 			r.serveRepository(w, req, run)
 		case at == req.URL.Path && (at == "/mcp" || strings.HasPrefix(at, "/model/")):
@@ -850,9 +964,13 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 func (r *Runtime) farKey(id, key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if run := r.far.runs[id]; run != nil {
+	run := cmp.Or(r.far.runs[id], r.far.ready[id])
+	if run != nil {
 		run.Key = key
 		_ = r.saveLocked(run.agent)
+		if run.Moves {
+			r.wakeShifts()
+		}
 	}
 }
 
@@ -904,7 +1022,7 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 	for began := time.Now(); ; {
 		select {
 		case <-s.Done(): // before it: a cluster without a free computer is no reason to give up
-			_ = r.endFar(run)
+			r.endsWhenKept(run)
 			return
 		case <-tick.C:
 		}
@@ -979,6 +1097,7 @@ func (r *Runtime) followPlace(ctx context.Context, run *farRun) {
 					why = sentence(errors.New(why)) + " The last that it wrote: " + lastLine(log)
 				}
 			}
+			r.wentAway(run)
 			r.tellGone(run.agent, run, why, r.loses(run, why, now.Memory))
 			run.terminal.Fail(why)
 			return
@@ -1044,10 +1163,11 @@ func (r *Runtime) loses(run *farRun, why string, memory bool) (back bool) {
 }
 
 // lostLocked: an agent gets a new container by itself in the cluster of the installation. In a place
-// that costs money for each one a person decides. The caller holds mu.
+// that costs money for each one a person decides. One that has just moved goes back to where it was, see
+// onTrial. The caller holds mu.
 func (r *Runtime) lostLocked(run *farRun, why string, memory bool) *lost {
 	d := run.agent
-	back := run.place.Brought && !run.place.Stranger && r.comeBack && !r.stopping && r.desired[d.id] == d && !d.stopped && d.attempts < maxAttempts
+	back := run.place.Brought && !run.place.Stranger && r.comeBack && !r.stopping && r.desired[d.id] == d && !d.stopped && !d.onTrial() && d.attempts < maxAttempts
 	return &lost{why: why, memory: memory, back: back}
 }
 
@@ -1073,9 +1193,12 @@ func (l *lost) cutsOffLocked(d *desired) {
 func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	name, lead := r.nameAndLead(d)
 	r.mu.Lock()
-	came, stands := run.Key != "", d.work.Stands
+	came, stands, returns := run.Key != "", d.work.Stands, d.onTrial() && !back
 	works := !d.work.Turn.IsZero() || len(d.work.Unread) > 0
 	r.mu.Unlock()
+	if returns {
+		return // nobody has to do anything: it goes on where it was, and the person reads why
+	}
 	if !came {
 		r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q did not begin. %s", name, sentence(errors.New(why))), Meta: map[string]any{"name": name}})
 		if lead != "" {
@@ -1129,10 +1252,23 @@ func (r *Runtime) payPlace(run *farRun) {
 	_ = r.changeLocked(changed{agents: rows})
 	name, spent := d.spec.Name, r.spentLocked(d)
 	r.mu.Unlock()
-	if spent != nil {
-		r.tell("agent_money_used_up", fmt.Sprintf("agent %q is stopped, because its computer costs money: %v", name, spent))
-		go func() { _ = r.StopAndKeep("runtime", name) }()
+	if spent == nil {
+		return
 	}
+	go func() {
+		not := (*NotKept)(nil)
+		if err := r.StopAndKeep(itDoes, name); !errors.As(err, &not) {
+			r.tell("agent_money_used_up", fmt.Sprintf("agent %q is stopped, because its computer costs money: %v", name, spent))
+			return
+		}
+		r.mu.Lock()
+		said := d.moves.Said == not.Why
+		d.moves.Said = not.Why
+		r.mu.Unlock()
+		if !said { // it is tried again each minute
+			r.tell("agent_money_used_up", fmt.Sprintf("agent %q was to be stopped, because its computer costs money: %v. But %s", name, spent, sentence(not)))
+		}
+	}()
 }
 
 // farOf is the run of a session, nil for one of this installation.
@@ -1161,7 +1297,8 @@ func (r *Runtime) stopFar(run *farRun, s *session.Session) error {
 	return r.endFar(run)
 }
 
-// endFar forgets a run and takes its container away. All who call it wait for the same end.
+// endFar saves what lies only in the container of a run, takes it away and forgets it. All who call it wait for
+// the same end. The error is NotKept when the container stays.
 func (r *Runtime) endFar(run *farRun) error {
 	r.mu.Lock()
 	leaves := r.stopping
@@ -1169,17 +1306,30 @@ func (r *Runtime) endFar(run *farRun) error {
 	if leaves {
 		return nil
 	}
-	run.end.Do(func() {
-		r.mu.Lock()
-		if d := run.agent; d.far == run {
-			d.far = nil
-			if r.desired[d.id] == d {
-				_ = r.saveLocked(d)
-			}
-		}
+	run.end.Lock()
+	defer run.end.Unlock()
+	if run.ended {
+		return run.still
+	}
+	if err := r.keepsLast(run); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	if r.stopping { // it began while this one saved: the container goes on, and the next Agenity knows it
 		r.mu.Unlock()
-		run.still = r.stopRun(run)
-	})
+		return nil
+	}
+	if d := run.agent; d.far == run {
+		if d.far = nil; !run.Begun { // what the one before it had is still there for the next one
+			d.moves.Whole = run.Whole
+		}
+		if r.desired[d.id] == d {
+			_ = r.saveLocked(d)
+		}
+	}
+	r.mu.Unlock()
+	run.ended = true
+	run.still = r.stopRun(run)
 	return run.still
 }
 

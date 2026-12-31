@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false # each part says all that is red in it
       matrix:
-        part: [rest, 1 5, 2 5, 3 5, 4 5, 5 5]
+        part: [rest, 1 5, 2 5, 3 5, 4 5, 5 5, 1 2 delivery, 2 2 delivery]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -99,30 +99,39 @@ jobs:
   real-cluster:
     # The tests above have a stand-in for the cluster, or an API server without a computer. This is
     # a Kubernetes with a real kubelet, real limits and a real network, made of containers (kind).
-    # Two halves beside each other: the images and the cluster take most of the time.
-    name: agents in a real cluster (${{ matrix.points }})
+    # Parts beside each other: the images and the cluster take most of the time.
+    name: ${{ matrix.what }} in a real cluster (${{ matrix.points }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false # each half says all that is red in it
+      fail-fast: false # each part says all that is red in it
       matrix:
-        points: ['1 2 3 4', '1 5 6']
+        include:
+          - {what: agents, points: 1 2 3 4}
+          - {what: agents, points: 1 5 6}
+          - {what: agents, points: 1 11 12}
+          - {what: checks, points: 7 8 9 10}
+          - {what: a cluster somewhere else, points: 13}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2 # a pull request with the commit that it is compared to
-      - name: Does this change how agents run in a cluster?
+      - name: Does this change what runs in a cluster?
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              deploy/chart Containerfile Dockerfile.agent scripts/agent-entrypoint.sh internal/pods internal/places internal/line \
+              deploy Containerfile Dockerfile.agent scripts/agent-entrypoint.sh internal/pods internal/places internal/line \
               internal/runtime/elsewhere.go internal/runtime/git_elsewhere.go internal/runtime/goes_on.go internal/runtime/stands_still.go \
               internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
               internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
+              internal/runtime/moves.go internal/runtime/keeps_work.go internal/runtime/luggage.go internal/runtime/changes.go \
+              internal/runtime/changes.sh internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/e2e/testdata/claude \
+              internal/delivery internal/runtime/boxes.go internal/runtime/pushed.go cmd/rounds.go \
+              internal/buildings internal/runtimehttp/clusters.go cmd/buildings.go cmd/pods_home.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
-            echo "Not run: this pull request does not change how agents run in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Not run: this pull request does not change what runs in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi
@@ -130,6 +139,46 @@ jobs:
         if: steps.changes.outputs.yes
         env:
           POINTS: ${{ matrix.points }}
+
+  real-github:
+    # The same cluster somewhere else, and the real GitHub. The token of this job may write into this repository,
+    # so it runs for its own branches and never for a fork. What it writes: two branches try/own-cluster-<run>-…
+    # with one commit each, and what Agenity says of these. The last step takes the branches away.
+    name: a cluster somewhere else, with the real GitHub (14)
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+          persist-credentials: false # the images are built from this folder
+      - name: Does this change what a check somewhere else goes through?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              deploy internal/pods internal/places internal/line internal/buildings internal/delivery \
+              internal/board/server.go internal/board/github.go internal/board/rounds.go internal/runtime/pushed.go \
+              internal/runtimehttp/clusters.go cmd/pods.go cmd/pods_home.go cmd/buildings.go cmd/rounds.go \
+              scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
+            echo "Not run: this pull request does not change what a check somewhere else goes through." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: scripts/real-cluster.sh
+        if: steps.changes.outputs.yes
+        timeout-minutes: 25 # the last step needs some of the time of the job
+        env:
+          POINTS: 14
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Take the two branches away
+        if: always() && steps.changes.outputs.yes
+        run: scripts/real-cluster/branches-away.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   relay:
     runs-on: ubuntu-latest
@@ -145,6 +194,63 @@ jobs:
       - run: go mod tidy -diff
       - run: go vet ./...
       - run: go test ./... -race -count=1 -timeout 25m
+
+  boxes:
+    # The tests of the rounds have stand-ins for podman and for a cluster, which have no walls. This is
+    # the real podman, without root, as a person has it: the same tests, and those of the walls and
+    # limits. Then most of them through the service of podman, as from a container, and as root. The real
+    # cluster is above.
+    name: checks in boxes, with podman
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change the boxes?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/delivery internal/places internal/line Dockerfile.agent scripts/boxes-real-podman.sh .github/workflows/ci.yml; then
+            echo "Not run: this pull request does not change the boxes of the checks." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - run: scripts/boxes-real-podman.sh
+        if: steps.changes.outputs.yes
+
+  real-gitea:
+    # The other tests of the Board and of the log ask a stand-in. This one is a Gitea that runs.
+    name: Board and log at a real Gitea
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change the Board or the log?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/board internal/ledger internal/memory internal/runtime scripts/board-real-gitea.sh; then
+            echo "Not run: this pull request changes neither the Board, the log, the memory nor what reads a repository." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - run: scripts/board-real-gitea.sh
+        if: steps.changes.outputs.yes
 
   web:
     # The dashboard was built only by the images workflow, after a merge.

@@ -5,18 +5,20 @@
   screen: then what it does stands here as text.
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
+  import { w } from '../../words/index.js';
   import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
   import AboveTerminal from './AboveTerminal.svelte';
   import { asMessage, chatAddress, onNews } from '../../lib/chats.svelte.js';
   import { ITSELF, askModel, nowOf, onWhat, readItself, seenItself } from '../../lib/itself.svelte.js';
+  import { answeredAt, draft, idAt, writer } from '../../lib/written.svelte.js';
 
   let { node, refused = '' } = $props();
-  const is = $derived(seenItself());
+  const is = $derived(seenItself()), a = w.agent;
 
   // ---- without a program ----
   let steps = $state([]);
   let paper = $state(null);
-  const BEFORE = { hears: 'It hears', uses: 'It uses', gets: 'The answer to that', says: 'It says', fails: 'It got no answer' };
   async function look() {
     const { got } = await readItself();
     if (!got?.steps || got.steps.at(-1)?.at === steps.at(-1)?.at) return;
@@ -32,42 +34,44 @@
   });
 
   // ---- what the person writes ----
-  let text = $state('');
+  const typed = draft(`to ${ITSELF}`); // the same words as in the conversation with it
   let line = $state(null);
   let trouble = $state('');
   let sends = $state(false);
   async function send(e) {
     e.preventDefault();
-    const words = text.trim();
+    const words = typed.value.trim();
     if (!words || sends) return;
     sends = true;
     trouble = '';
     try {
-      const r = await fetch(chatAddress(ITSELF, 'messages'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: asMessage(words) });
-      if (r.ok) text = '';
-      else trouble = (await r.json().catch(() => ({}))).error || 'This did not work. Try again.';
-    } catch { trouble = 'No connection to Agenity. Try again.'; }
+      const r = await fetch(chatAddress(ITSELF, 'messages'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: asMessage(words, undefined, { id: idAt('its work', words), by: writer() }) });
+      const says = await r.json().catch(() => ({}));
+      if (says.id || says.error) answeredAt('its work');
+      if (r.ok && says.id) typed.value = '';
+      else trouble = says.error || a.didNot;
+    } catch { trouble = a.noLine; }
     sends = false;
   }
   // The key goes to where the keyboard is by then.
   function onkeydown(e) {
-    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button')) return;
     e.stopPropagation();
     line?.focus();
   }
 </script>
 
 <div class="work" data-testid="itself-work">
-  {#if is}<AboveTerminal what={onWhat(is)} now={nowOf(is)} off={is.state === 'off'} change="Change the model" onchange={() => askModel()} />
-  {:else}<AboveTerminal now="Agenity itself is not here now. It needs a subscription or a source of models that it can run on." />{/if}
+  {#if is}<AboveTerminal what={onWhat(is)} now={nowOf(is)} off={is.state === 'off'} change={a.changeModel} onchange={() => askModel()} />
+  {:else}<AboveTerminal now={a.notHere} />{/if}
   {#if is?.paid}
-    <div class="steps" bind:this={paper} role="log" aria-label="What Agenity does">
-      <p class="note">This model costs per use and has no terminal. What Agenity does with it stands here.</p>
+    <div class="steps" bind:this={paper} role="log" aria-label={a.steps}>
+      <p class="note">{a.noTerminal}</p>
       {#each steps as s, i (s.at + i)}
         {#if s.kind === 'on'}
           <p class="note">{new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, {s.text}</p>
         {:else}
-          <p class="step {s.kind}"><b>{BEFORE[s.kind] ?? s.kind}</b>{s.text}</p>
+          <p class="step {s.kind}"><b>{a.step[s.kind] ?? s.kind}</b>{s.text}</p>
         {/if}
       {/each}
     </div>
@@ -79,8 +83,8 @@
   {/if}
   {#if is}
     <form onsubmit={send}>
-      <input bind:this={line} bind:value={text} type="text" autocomplete="off" aria-label="Write to Agenity" placeholder="Write to Agenity" />
-      <button type="submit" disabled={!text.trim() || sends}>Send</button>
+      <input bind:this={line} bind:value={typed.value} type="text" autocomplete="off" aria-label={a.writeTo} placeholder={a.writeTo} />
+      <Button type="submit" disabled={!typed.value.trim() || sends}>{a.send}</Button>
     </form>
     {#if trouble}<p class="trouble" role="status">{trouble}</p>{/if}
   {/if}
@@ -90,22 +94,14 @@
   .work { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .screen > :global(*) { flex: 1; min-height: 0; }
-  .steps { flex: 1; min-height: 0; overflow-y: auto; padding: 0.7rem 0.8rem; font-family: ui-monospace, monospace; font-size: 0.78rem; line-height: 1.5; }
-  .steps p { margin: 0 0 0.6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .note, .step b { color: var(--calm-fg-muted); font-weight: 400; }
+  .steps { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s3); font-family: var(--code); font-size: var(--small); }
+  .steps p { margin: 0 0 var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note, .step b { color: var(--soft); font-weight: var(--w-text); }
   .step b { display: block; }
   .step.gets { max-height: 9rem; overflow-y: auto; }
-  .step.fails { color: var(--calm-danger-text); }
-  form { flex: 0 0 auto; display: flex; gap: 0.4rem; padding: 0.45rem 0.6rem; border-top: 1px solid var(--calm-border); }
-  input { flex: 1; min-width: 0; padding: 0.45rem 0.65rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; font: inherit; font-size: 0.86rem; }
-  input::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  button { flex: 0 0 auto; padding: 0.4rem 0.75rem; background: var(--calm-chip); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 8px; font: inherit; font-size: 0.8rem; cursor: pointer; }
-  button:hover:not(:disabled) { background: var(--calm-chip-hover); }
-  button:disabled { color: var(--calm-fg-muted); cursor: default; }
-  :is(button, input):focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 1px; }
-  .trouble { flex: 0 0 auto; margin: 0; padding: 0 0.6rem 0.45rem; font-size: 0.78rem; color: var(--calm-danger-text); }
-  @media (max-width: 719px) {
-    button { min-height: 44px; }
-    input { min-height: 44px; font-size: 16px; }
-  }
+  .step.fails, .trouble { color: var(--red); }
+  form { flex: 0 0 auto; display: flex; gap: var(--s2); padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
+  input { flex: 1; min-width: 0; min-height: var(--size-tap); padding: 0 var(--s3); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); }
+  input::placeholder { color: var(--soft); opacity: 1; }
+  .trouble { flex: 0 0 auto; padding: 0 var(--s3) var(--s2); font-size: var(--small); }
 </style>

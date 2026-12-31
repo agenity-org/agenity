@@ -34,9 +34,17 @@ func main() {
 		return
 	}
 	config := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
-	if strings.Join(os.Args[1:], " ") == "auth status" {
-		_, err := os.Stat(filepath.Join(cmp.Or(os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"), config), ".credentials.json"))
+	signIn := filepath.Join(cmp.Or(os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"), config), ".credentials.json")
+	switch strings.Join(os.Args[1:], " ") {
+	case "auth status":
+		_, err := os.Stat(signIn)
 		fmt.Printf("{\n  \"loggedIn\": %v\n}\n", err == nil)
+		return
+	case "auth login": // whoever asks is signed in, and nothing is in the file
+		if err := os.WriteFile(signIn, []byte("{}\n"), 0o600); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -47,7 +55,7 @@ func main() {
 	cwd, _ := os.Getwd()
 	project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
 	file := func(id string) string { return filepath.Join(project, id+".jsonl") }
-	id, source := set["--session-id"], "startup"
+	id, source := cmp.Or(set["--session-id"], uuid.NewString()), "startup"
 	var said []string
 	if again := set["--resume"]; again != "" {
 		id, source = again, "resume"

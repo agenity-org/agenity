@@ -27,7 +27,7 @@ func (s *Server) jwksDynamic(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := s.KeyStore.JWKS()
 	if err != nil {
-		http.Error(w, "jwks: "+err.Error(), http.StatusInternalServerError)
+		http.Error(w, "jwks: "+plain(err), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

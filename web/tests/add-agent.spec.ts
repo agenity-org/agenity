@@ -32,7 +32,7 @@ const start = (page: Page) => sheet(page).getByRole('button', { name: 'Start it'
 const role = (page: Page, name: string) => sheet(page).getByRole('checkbox', { name });
 const account = (page: Page) => sheet(page).getByLabel('Account for this agent');
 const options = (page: Page) => sheet(page).getByRole('button', { name: 'Change the program and the model' });
-const program = (page: Page) => sheet(page).getByLabel('Agent type for this agent');
+const program = (page: Page) => sheet(page).getByLabel('Program for this agent');
 const model = (page: Page) => sheet(page).getByLabel('Model for this agent');
 const starts = async (page: Page) => { await start(page).click(); await expect(sheet(page)).toHaveCount(0); return api.launched.at(-1); };
 
@@ -41,7 +41,7 @@ test('it answers for what the person ticks, and works on the project of the team
   await open(page);
   await addAgent(page, 'shop');
   await expect(sheet(page).getByRole('heading', { name: 'Add an agent to shop' })).toBeVisible();
-  await expect(sheet(page)).toContainText('It is Claude Code with claude-opus-5-6.');
+  await expect(sheet(page)).toContainText('It is Claude Code with Opus 5.6.');
   await expect(sheet(page)).toContainText('It works on the same project as lead.');
   await expect(start(page)).toBeDisabled();
   await expect(sheet(page)).toContainText('Choose what it answers for first.');
@@ -214,12 +214,12 @@ test.describe('a changed choice', () => {
     await program(page).selectOption('opencode');
     await model(page).selectOption('deepseek/deepseek-flash');
     await expect(start(page)).toBeDisabled();
-    await sheet(page).getByRole('button', { name: '+ Add key' }).click();
-    await expect(sheet(page).getByRole('link', { name: 'Get a key →' })).toHaveAttribute('href', /deepseek\.com/);
-    await sheet(page).locator('.keyfield').fill('bad');
+    await sheet(page).getByRole('button', { name: 'Add a key' }).click();
+    await expect(sheet(page).getByRole('link', { name: 'Get a key' })).toHaveAttribute('href', /deepseek\.com/);
+    await sheet(page).getByLabel(/^The key for/).fill('bad');
     await sheet(page).getByRole('button', { name: 'Save key' }).click();
     await expect(sheet(page)).toContainText('the key was refused');
-    await sheet(page).locator('.keyfield').fill('good');
+    await sheet(page).getByLabel(/^The key for/).fill('good');
     await sheet(page).getByRole('button', { name: 'Save key' }).click();
     expect(await starts(page)).toMatchObject({ agent: 'opencode', account_id: 'key-deepseek-api', stat_sheet: { model_tier: 'deepseek/deepseek-flash' } });
     // The next one begins with it.
@@ -246,7 +246,7 @@ test.describe('a changed choice', () => {
     await role(page, 'QA engineer').check();
     await options(page).click();
     await expect(account(page)).toHaveValue('a');
-    await sheet(page).getByRole('button', { name: '+ Connect Claude account' }).click();
+    await sheet(page).getByRole('button', { name: 'Connect Claude account' }).click();
     await signsIn(page);
     await expect(account(page)).toHaveValue('account-1');
     expect(await starts(page)).toMatchObject({ account_id: 'account-1' });
@@ -260,7 +260,7 @@ test.describe('a changed choice', () => {
     await options(page).click();
     await expect(account(page)).toHaveValue('account-2');
     await account(page).selectOption('account-1');
-    await expect(sheet(page).locator('.state.miss')).toContainText('The Claude sign-in has ended.');
+    await expect(sheet(page)).toContainText('The Claude sign-in has ended.');
     await expect(start(page)).toBeDisabled();
     await sheet(page).getByRole('button', { name: 'The Claude sign-in has ended. Sign in again' }).click();
     await signsIn(page);
@@ -295,7 +295,7 @@ for (const theme of ['dark', 'light'] as const) {
     await open(page, theme);
     await addAgent(page, 'shop');
     await look('add-no-account');
-    await sheet(page).getByRole('button', { name: '+ Connect Claude account' }).click();
+    await sheet(page).getByRole('button', { name: 'Connect Claude account' }).click();
     await typesCode(page, 'bad');
     await expect(signInWindow(page).getByRole('alert')).toBeVisible();
     await page.getByRole('button', { name: 'Try again' }).click();
@@ -304,7 +304,7 @@ for (const theme of ['dark', 'light'] as const) {
     await look('add-agent');
     await options(page).click();
     await program(page).selectOption('qwen-code');
-    await sheet(page).getByRole('button', { name: '+ Add key' }).click();
+    await sheet(page).getByRole('button', { name: 'Add a key' }).click();
     await look('add-options');
     await program(page).selectOption('claude-code');
     await sheet(page).getByLabel('Its name').fill('my agent');
@@ -332,9 +332,9 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
   await expect(page.getByRole('region', { name: 'work' })).toContainText('lasts about 40 minutes at this speed');
   await expect(page.getByRole('region', { name: 'home' })).toContainText('takes over next');
   await expect(page.getByRole('row', { name: /^helper/ })).toContainText('$0.40 of $2.00');
-  await expect(page.getByRole('row', { name: /^lead/ })).toContainText(/Tech lead.*\$3\.50/);
+  await expect(page.getByRole('row', { name: /^Tech Lead/ })).toContainText(/Tech lead.*\$3\.50/);
   await page.screenshot({ path: info.outputPath('costs.png') });
-  expect(await paleTexts(page, '.settings-overlay')).toEqual([]);
+  expect(await paleTexts(page, '.settings')).toEqual([]);
 });
 
 test('the person writes what every agent has to know about the place', async ({ page }, info) => {
@@ -349,7 +349,7 @@ test('the person writes what every agent has to know about the place', async ({ 
   await expect(page.getByText('Saved. An agent hears it from its next start on.')).toBeVisible();
   expect(api.chosen).toMatchObject({ about: 'The test server is staging.example.org.' });
   await page.screenshot({ path: info.outputPath('about.png') });
-  expect(await paleTexts(page, '.settings-overlay')).toEqual([]);
+  expect(await paleTexts(page, '.settings')).toEqual([]);
 });
 
 test.describe('on a phone', () => {
@@ -381,7 +381,7 @@ test.describe('on a phone', () => {
       await sees(640);
       await start(page).tap();
       await expect(sheet(page)).toHaveCount(0);
-      await expect(page.getByTestId('phone-tabs').getByRole('tab', { name: 'tester' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('agents-strip').getByRole('link', { name: 'tester' })).toHaveAttribute('aria-current', 'page');
       await expect(page.locator('.xterm')).toBeVisible();
     });
   }
@@ -389,7 +389,7 @@ test.describe('on a phone', () => {
   test('shows the whole window of a sign-in to Claude, and a finger opens the link', async ({ page, context }, info) => {
     await open(page);
     await addAgent(page, 'shop');
-    await sheet(page).getByRole('button', { name: '+ Connect Claude account' }).click();
+    await sheet(page).getByRole('button', { name: 'Connect Claude account' }).click();
     await expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
     await page.screenshot({ path: info.outputPath('claude.png') });
     for (const name of ['Cancel', 'Paste the code']) await expect(signInWindow(page).getByRole('button', { name })).toBeInViewport({ ratio: 1 });

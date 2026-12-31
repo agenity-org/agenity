@@ -326,8 +326,8 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	}
 	h.r.mu.Unlock()
 	h.asks("ada", "Try it with a tenth.")
-	if text := h.reads(4); !strings.Contains(text, "> Try it with a tenth.") {
-		t.Errorf("ada reads %s", text)
+	if text := h.reads(4); !strings.Contains(text, "do it once") || strings.Contains(text, "> Try it with a tenth.") || !strings.Contains(text, "> Measure how much memory the page needs.") {
+		t.Errorf("ada has heard that already, and reads %s", text)
 	}
 }
 
@@ -417,7 +417,7 @@ func TestWhoGetsNoNewContainer(t *testing.T) {
 		h.reads(int32(n + 2))
 	}
 
-	ok(t, h.r.StopAndKeep("operator", "ada"))
+	ok(t, h.r.StopAndKeep(Doer{Actor: "operator"}, "ada"))
 	time.Sleep(300 * time.Millisecond)
 	if n := h.orders(); n != 6 || len(h.there.runs()) != 0 || run == nil {
 		t.Errorf("after the stop %d were ordered, and %v run", n, h.there.runs())

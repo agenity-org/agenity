@@ -12,11 +12,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	guard "github.com/agenity-org/agenity/internal/credential"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -53,14 +57,20 @@ type shifts struct {
 	plans   planBook             // what the makers of other plans said, see plans.go
 	saved   time.Time            // when the meters were written
 	sent    func(name string, since time.Time) []SentMessage
+	lent    atomic.Pointer[map[string][]string] // Lent as it is now, for who asks without mu; see says
 }
 
 // SentMessage is one that an agent got or sent.
 type SentMessage struct {
 	ID, From, To, Text string
 	At                 time.Time
-	Failed             bool // it did not get there
+	Failed             bool   // it did not get there
+	Talk               string // the message in a Talk that it brings, "" when it is one itself
+	Person, Private    string // of one that a person wrote, as in a2a.Message; who that is now
 }
+
+// alone is whether what a person wrote can be between them and the agent that got it. It counts once there are several people.
+func (m SentMessage) alone() bool { return IsPerson(m.From) && m.Private != a2a.ForEverybody }
 
 func (s *shifts) meterOf(account string) *meter {
 	if s.Meters == nil {
@@ -80,9 +90,11 @@ type shift struct {
 	Begin bool      `json:"begin,omitempty"` // something is open, so the next one begins at once
 	Next  string    `json:"next,omitempty"`  // the ID of the one that will be the lead
 	Tries int       `json:"tries,omitempty"`
-	To    *wanted   `json:"to,omitempty"` // a person chose this one, else it is the next with room; see continue_with.go
+	To    *wanted   `json:"to,omitempty"`  // a person chose this one, else it is the next with room; see continue_with.go
+	Run   *farRun   `json:"run,omitempty"` // the computer that was ordered for the next one, see moves.go
 
-	in string // the session in which it was told
+	in    string    // the session in which it was told
+	again time.Time // before that nobody tries again to save the work in its container, see savesFar
 }
 
 // took stands with an agent that goes on with the work of another one.
@@ -110,6 +122,7 @@ type took struct {
 	// Stays is the account of each maker with register.Plan.Alone that this work was on. It comes
 	// back to that one and gets to no other one of the same maker, also not over a third maker.
 	Stays map[string]string `json:"stays,omitempty"`
+	Moved *moved            `json:"moved,omitempty"` // it is the same agent in another place, see moves.go
 }
 
 // mayGoOn says whether the work of an agent with this past may go on at to by itself.
@@ -193,12 +206,14 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 			halted[info.AgentID] = h
 		}
 	}
+	r.leavesNotTheirs()
 	on := r.readMeters(now, halts)
 	r.askPlans(now, on)
 	room := r.rooms(now)
 	r.beginShifts(now, on, room, halted)
 	r.goOnAfterReset(now, halted)
 	r.sayWhoHasNoModel(halted)
+	r.movesByItself(now)
 
 	r.mu.Lock()
 	if r.stopping {
@@ -217,6 +232,8 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 		under.Go(func() { r.goOnWithShift(d, now, room, halted[d.id]) })
 	}
 	under.Wait()
+	r.tidiesReady()
+	r.keepsOnly(now)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -244,10 +261,14 @@ const (
 // room is a subscription, and what is left of it.
 type room struct {
 	id, name string
-	maker    string // "" for Claude, else the source of a plan (plans.go)
-	alone    bool   // no work goes by itself from one of its maker to another one, see register.Plan
-	first    bool   // the one of its maker that work comes to which was on none of them yet
-	able     able   // with what an agent of another maker goes on here
+	maker    string   // "" for Claude, else the source of a plan (plans.go)
+	alone    bool     // no work goes by itself from one of its maker to another one, see register.Plan
+	first    bool     // the one of its maker that work comes to which was on none of them yet, see forOrder
+	nth      int      // which one of its maker it is, from 1, 0 for Claude
+	owner    string   // whose it is, "" for the first person
+	here     bool     // its owner is one of the people here
+	lent     []string // the projects that may use it too, see whose_work.go
+	able     able     // with what an agent of another maker goes on here
 	use      string
 	used     float64   // per cent
 	reset    time.Time // when it is fresh again, zero when that is not known
@@ -271,23 +292,18 @@ const roomy = 60
 // begins with its first agent. Of those that are alike the newest one comes first, and that of
 // this computer last.
 //
-// Those of all makers stand in one list. next goes to the same maker first.
+// Those of all makers and of all people stand in one list. next goes to the same maker first, and
+// whose work may run on which one says forOrder: nobody chooses out of the whole list.
 func (r *Runtime) rooms(now time.Time) (all []room) {
 	plans, accounts := r.planAccounts(), r.ClaudeAccounts()
 	able := r.whoIsAble(plans)
-	makers, alone := map[string]string{}, map[string]bool{}
-	for _, a := range plans { // the newest one is last in this list
+	makers, alone, nth := map[string]string{}, map[string]bool{}, map[string]int{}
+	for i, a := range plans { // the newest one is last in this list
 		accounts = slices.Insert(accounts, 0, a.ClaudeAccount)
-		makers[a.ID], alone[a.ID] = a.of.ID, a.of.Plan.Alone
+		makers[a.ID], alone[a.ID], nth[a.ID] = a.of.ID, a.of.Plan.Alone, i+1
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	first := map[string]string{} // not the one with the most room: that would be a way around a limit
-	for _, a := range plans {
-		if first[a.of.ID] == "" && !a.Ended && r.shifts.Use[a.ID] != ForItself {
-			first[a.of.ID] = a.ID
-		}
-	}
 	for _, a := range accounts {
 		used, reset, _ := r.shifts.meterOf(a.ID).used(now)
 		if !reset.After(now) {
@@ -297,8 +313,9 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 		if !week.After(now) {
 			week = time.Time{}
 		}
-		all = append(all, room{week: week, id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
-			maker: makers[a.ID], alone: alone[a.ID], first: first[makers[a.ID]] == a.ID, able: able(makers[a.ID], r.shifts.Use[a.ID] == ForLeads),
+		owner, here := r.ownerOf(a.ID)
+		all = append(all, room{owner: owner, here: here, lent: r.shifts.Lent[a.ID], nth: nth[a.ID], week: week, id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
+			maker: makers[a.ID], alone: alone[a.ID], able: able(makers[a.ID], r.shifts.Use[a.ID] == ForLeads),
 			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.Bad[a.ID].After(now), barred: a.Barred})
 	}
 	slices.SortStableFunc(all, func(a, b room) int {
@@ -329,13 +346,15 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 // next is the subscription that an agent of from hands over to, "" when none has room. One
 // that is about as full itself is none. One of the same maker comes first: the same model goes
 // on there, but for a maker that does not want it (register.Plan.Alone). At another one there has
-// to be a model for this work. past is what the agent has of those before it.
-func (r *Runtime) next(all []room, from string, lead bool, past *took) string {
+// to be a model for this work. past is what the agent has of those before it. by is who ordered the
+// work: it goes only to theirs, and to what was lent to the project.
+func (r *Runtime) next(all []room, by Order, from string, lead bool, past *took) string {
+	is := roomOf(all, from)
+	maker := is.maker
+	all = forOrder(all, by)
 	if byItself(all, from) {
 		return ""
 	}
-	is := roomOf(all, from)
-	maker := is.maker
 	for _, same := range []bool{true, false} {
 		if same && is.alone {
 			continue
@@ -377,6 +396,7 @@ func nameIn(all []room, id string) string {
 func (r *Runtime) otherMaker(d *desired) (PlannedAgent, bool) {
 	var planned []PlannedAgent
 	r.mu.Lock()
+	by := d.spec.order()
 	if r.shifts.Use[d.spec.ClaudeAccount] == ForItself {
 		r.mu.Unlock()
 		return PlannedAgent{}, false
@@ -391,7 +411,7 @@ func (r *Runtime) otherMaker(d *desired) (PlannedAgent, bool) {
 	if len(planned) == 0 {
 		return PlannedAgent{}, false
 	}
-	c := r.Choices().ForAgents()
+	c := r.Choices(by).ForAgents()
 	for _, a := range planned {
 		i := slices.IndexFunc(c.Programs, func(p ProgramChoice) bool { return p.ID == a.Program })
 		if i < 0 || register.IsClaude(a.Program) {
@@ -425,7 +445,7 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		for _, id := range ids {
 			r.mu.Lock()
 			d := r.desired[id]
-			none := d != nil && r.next(all, account, false, d.took) == ""
+			none := d != nil && r.next(all, d.spec.order(), account, false, d.took) == ""
 			r.mu.Unlock()
 			if none {
 				_, elsewhere[id] = r.otherMaker(d)
@@ -458,12 +478,12 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		_, reset, _ := m.used(now)
 		var begin []*desired
 		for _, d := range append(helpers, leads...) {
-			if d.shift != nil || d.inShift() != "" || d.stopped || r.shifts.later[d.id].After(now) || d.took != nil && d.took.Back != nil {
+			if !d.shift.givesWay() && d.inShift() != "" || d.stopped || r.shifts.later[d.id].After(now) || d.took != nil && d.took.Back != nil {
 				continue
 			}
 			lead := r.leadsNowLocked(d)
-			if !r.shifts.Off && (r.next(all, account, lead, d.took) != "" || !lead && elsewhere[d.id]) {
-				d.shift, d.rests = &shift{}, nil
+			if !r.shifts.Off && (r.next(all, d.spec.order(), account, lead, d.took) != "" || !lead && elsewhere[d.id]) {
+				d.shift, d.rests = r.handsOverLocked(d, all, lead), nil
 				begin = append(begin, d)
 			} else if d.rests == nil {
 				d.rests = &reset
@@ -473,6 +493,7 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		_ = r.changeLocked(changed{agents: append(begin, pause...)}) // what is not saved is saved with the next change
 		off := r.shifts.Off
 		r.mu.Unlock()
+		r.limit(ledger.LimitReached, pause)
 		if len(begin) > 0 {
 			r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s is nearly used up: %s hand over", nameIn(all, account), namesOf(begin))})
 		}
@@ -504,11 +525,18 @@ func (r *Runtime) pause(agents []*desired, account string, until time.Time, all 
 	if known {
 		return
 	}
-	why := "No other subscription has room for them. "
+	why, whose := "No other subscription has room for them. ", "Your agents"
+	r.mu.Lock()
+	by := agents[len(agents)-1].spec.order()
+	r.mu.Unlock()
+	if who := r.NameOfPerson(by.Person); who != "" { // the project is read by all, so it says whose is needed
+		why = fmt.Sprintf("%s ordered this work and has no other one with room for it, and nobody has lent one to this project. %s can connect one more under More, Accounts. ", who, who)
+		whose = "The agents"
+	}
 	if off || byItself(all, account) {
 		why = ""
 	}
-	r.tellPerson(agents[len(agents)-1], fmt.Sprintf("%s is nearly used up. %sYour agents on it pause, and go on by themselves %s.", nameIn(all, account), why, timeFor(until)))
+	r.tellPerson(agents[len(agents)-1], fmt.Sprintf("%s is nearly used up. %s%s on it pause, and go on by themselves %s.", nameIn(all, account), why, whose, timeFor(until)))
 	_ = r.changeShiftBook(func(b *shiftBook) {
 		if b.Told == nil {
 			b.Told = map[string]time.Time{}
@@ -543,14 +571,14 @@ func (r *Runtime) sayTo(d *desired, text string) {
 func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 	r.mu.Lock()
 	var c changed
-	var goOn []*desired
+	var goOn, wait []*desired
 	for _, d := range r.desired {
 		h := halted[d.id]
 		switch {
 		case d.led != "":
 		case d.rests == nil && h != nil && h.Kind == HaltLimit && d.shift == nil:
 			d.rests = h.Until
-			c.agents = append(c.agents, d)
+			c.agents, wait = append(c.agents, d), append(wait, d)
 		case d.rests != nil && !d.rests.After(now) && h == nil && d.state == stateRuns && r.sessions[r.byName[d.spec.Name]] != nil:
 			d.rests = nil
 			if d.shift != nil && d.shift.Next == "" { // nothing had room for the next one
@@ -564,6 +592,8 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 		_ = r.changeLocked(c)
 	}
 	r.mu.Unlock()
+	r.limit(ledger.LimitReached, wait)
+	r.limit(ledger.LimitReset, goOn)
 	for _, d := range goOn {
 		if !r.isToldToGoOn(d) {
 			r.sayTo(d, goOnText)
@@ -576,6 +606,7 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 // goOnWithShift does the next step for one agent that is in a shift.
 func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) {
 	r.saysWhy(d)
+	several := r.several()
 	r.mu.Lock()
 	info := r.info[r.byName[d.spec.Name]]
 	runs := d.state == stateRuns && info != nil && !info.Exited
@@ -615,6 +646,16 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 		r.mu.Unlock()
 		return
 	}
+	if d.shift.To.moves() {
+		r.mu.Unlock()
+		if !r.readyToMove(d, now) {
+			return
+		}
+		if r.mu.Lock(); d.shift == nil {
+			r.mu.Unlock()
+			return
+		}
+	}
 	lead := r.leadsNowLocked(d)
 	if lead && d.shift.Asked.IsZero() && d.shift.Note == "" && r.helpersHandOverLocked(d) {
 		r.mu.Unlock()
@@ -630,7 +671,12 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			if d.shift.To != nil {
 				with = d.shift.To.shown()
 			}
-			text = askText(lead, r.shifts.rules.planned(r.shifts.Took), with)
+			text = askText(lead && d.spec.Where == "", d.spec.Where != "", r.shifts.rules.planned(r.shifts.Took), with, several)
+			if d.shift.To.moves() {
+				if text = fmt.Sprintf(moveAsks, toWhere(d.shift.To.Where)); several {
+					text += " " + strings.TrimSpace(toldAlone)
+				}
+			}
 		}
 		r.mu.Unlock()
 		if text != "" {
@@ -639,7 +685,8 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 		return
 	}
 	// Beside one that runs no other one is needed: a person can choose for a lead that is stopped.
-	beside := lead && (d.shift.To == nil || runs || d.shift.Next != "")
+	// One that has a container of its own ends first: only one of the two could go on with its branch.
+	beside := lead && d.spec.Where == "" && !d.shift.To.moves() && (d.shift.To == nil || runs || d.shift.Next != "")
 	r.mu.Unlock()
 	if beside {
 		r.nextLead(d, now, all)
@@ -653,7 +700,7 @@ func (r *Runtime) remove(d *desired) {
 	r.mu.Lock()
 	name := d.spec.Name
 	r.mu.Unlock()
-	if err := r.StopFor("runtime", name); err != nil && !errors.Is(err, ErrBusy) {
+	if err := r.Stop(name); err != nil && !errors.Is(err, ErrBusy) {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 }
@@ -663,7 +710,7 @@ func (r *Runtime) remove(d *desired) {
 func (r *Runtime) settledLocked(d *desired, info *SessionInfo, runs bool, now time.Time, all []room, h *Halt) {
 	signIn := h != nil && h.Kind == HaltSignIn || d.halt != nil && d.halt.Kind == HaltSignIn
 	switch from := d.spec.ClaudeAccount; {
-	case (d.state == stateFailed || signIn) && r.shifts.Use[from] != ForItself && r.next(all, from, false, d.took) != "":
+	case (d.state == stateFailed || signIn) && r.shifts.Use[from] != ForItself && r.next(all, d.spec.order(), from, false, d.took) != "":
 		r.isBadLocked(from, now)
 		d.shift = &shift{Asked: d.took.Since, Note: d.took.Note, Made: true}
 	case runs && h == nil && now.Sub(info.CreatedAt) > time.Minute:
@@ -759,6 +806,8 @@ func (r *Runtime) HandOver(by Caller, note string) error {
 		return errors.New("your note is there already. End your turn")
 	case note == "":
 		return errors.New("note: write what somebody has to know who knows nothing of this work")
+	case guard.Written(note):
+		return errors.New("note: it holds something that looks like a password or a key, and nobody hands one on. Take it out and say only what it is for. " + whereSecretsBelong)
 	case len([]rune(note)) > mostNote:
 		return fmt.Errorf("note: it has %d characters, and at most %d fit on its page. What is in the tickets or in a commit does not belong into it", len([]rune(note)), mostNote)
 	}
@@ -792,14 +841,14 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 		}
 		there++
 		if d.spec.itself { // it has nothing to hand over, and begins anew on another one, see itself.go
-			if !byItself(all, account) && itselfCanLeave(all, account) {
+			if mine := forOrder(all, d.spec.order()); !byItself(mine, account) && itselfCanLeave(mine, account) {
 				r.itselfOff, itself = account, 1
 				r.wakeItself()
 			}
 		} else if d.inShift() != "" {
 			under++
-		} else if r.next(all, account, r.leadsNowLocked(d), d.took) != "" {
-			d.shift, d.rests = &shift{}, nil
+		} else if r.next(all, d.spec.order(), account, r.leadsNowLocked(d), d.took) != "" {
+			d.shift, d.rests = r.handsOverLocked(d, all, r.leadsNowLocked(d)), nil
 			begin = append(begin, d)
 		}
 	}
@@ -854,7 +903,7 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 	n := &desired{
 		id: uuid.NewString(), spec: d.spec, created: d.created, repo: d.repo, tickets: d.tickets, icon: d.icon,
 		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, chosen: d.chosen, spent: d.spent, below: d.below, state: stateQueued,
-		volume: cmp.Or(d.volume, volumeOf(d.id)),
+		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves,
 		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
 		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
 	}
@@ -863,7 +912,12 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 		n.took.Name, n.took.On, n.took.Note, n.took.Since, n.took.Begin = d.took.Name, d.took.On, d.took.Note, d.took.Since, d.took.Begin
 	}
 	n.before = n.before[:min(len(n.before), mostBefore)]
-	if w := d.shift.To; w != nil {
+	w := d.shift.To
+	if w.moves() {
+		return n // the rest does movesLocked
+	}
+	n.forgetsTalkLocked() // that one is somebody else
+	if w != nil {
 		n.goesOnto(*w, d, roomOf(all, d.spec.ClaudeAccount))
 		n.took.Begin, n.took.Wrote = true, !d.shift.Made
 		return n
@@ -883,7 +937,7 @@ func volumeOf(agent string) string {
 // nextHelper puts a new agent in the place of d, under its name and in its folder, and ends d.
 func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room) {
 	r.mu.Lock()
-	past := d.took
+	past, lead, by := d.took, r.leadsNowLocked(d), d.spec.order()
 	var to *wanted
 	if d.shift != nil {
 		to = d.shift.To
@@ -891,14 +945,22 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	r.mu.Unlock()
 	account := ""
 	var other PlannedAgent
-	if to != nil {
+	var along *carried
+	if to.moves() {
+		var err error
+		if along, err = r.carries(d, time.Now()); err != nil {
+			r.doesNotMove(d, err, now)
+			return
+		}
+		account = to.Account
+	} else if to != nil {
 		account = to.Account
 		if why := r.cannotGo(d, to.Onto, now); why != "" {
 			r.staysAsItIs(d, why)
 			return
 		}
 		r.followTalks() // it may go on with its conversation
-	} else if account = r.next(all, from, false, past); account == "" {
+	} else if account = r.next(r.roomsFor(d, all), by, from, lead, past); account == "" {
 		var ok bool
 		if other, ok = r.otherMaker(d); !ok {
 			r.noRoomFor(d, now, all)
@@ -910,18 +972,28 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		r.mu.Unlock()
 		return // the next look takes another one
 	}
+	var saved time.Time // when the work in its container was, zero when there is none
+	if along == nil {
+		var ok bool
+		if saved, ok = r.savesFar(d, now); !ok {
+			return
+		}
+	}
 	session, release, ok := r.holds(d)
 	if !ok {
+		r.drops(along)
 		return
 	}
 	r.mu.Lock()
 	name := d.spec.Name
-	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting {
+	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting || !along.stillLocked(r, d) ||
+		!saved.IsZero() && r.quietLocked(d, time.Now()) < time.Since(saved) {
 		r.mu.Unlock()
 		release()
+		r.drops(along)
 		return
 	}
-	n := r.successorLocked(d, now, account, all, false)
+	n := r.successorLocked(d, now, account, all, lead)
 	if to != nil {
 		n.took.Back = d.ranOnto(to.Now)
 	}
@@ -929,12 +1001,17 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	if other.Program != "" {
 		n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.Skills, n.spec.AgentArgs = other.Program, other.Model, other.Skills, nil
 	}
+	if along != nil {
+		n.movesLocked(d, along)
+	}
 	n.took.Text = r.helperText(n)
 	if d.plan != nil { // a lead that does not run, or has not come back yet: this one is the next all the same
 		plan := *d.plan
 		plan.Term++
 		n.plan = &plan
-		n.took.Text += r.leadStands(d)
+		if !n.took.knows() {
+			n.took.Text += r.leadStands(d)
+		}
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
 	r.desired[n.id] = n
@@ -944,19 +1021,27 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		undo()
 		delete(r.desired, n.id)
 		r.desired[d.id] = d
+		along.undoneLocked(d)
 	}
 	r.mu.Unlock()
 	if err == nil && session != "" {
+		r.hearsUse(d)
 		if err := r.stop(name, session); err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 		}
 	}
 	release()
 	if err != nil {
+		r.drops(along)
 		return // nothing changed, and it is tried again
 	}
-	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account)), Meta: map[string]any{"name": name}})
-	if !made {
+	r.handsOver(d, n, reason(to))
+	body := fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account))
+	if along != nil {
+		body = fmt.Sprintf("%q moves to the place %s", name, to.Where)
+	}
+	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: body, Meta: map[string]any{"name": name}})
+	if !made && along == nil {
 		r.measured(now.Sub(asked))
 	}
 	if byPerson && to == nil { // of the others the lead tells what matters, and of a choice tellToBegin
@@ -1005,7 +1090,7 @@ func (r *Runtime) startsNow(n *desired) {
 		case r.wake <- struct{}{}:
 		default:
 		}
-	} else if _, err := r.StartNow(name, false, false); err != nil {
+	} else if _, err := r.StartNow(itDoes, name, n.conversation != "", false); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 	r.wakeShifts()
@@ -1035,6 +1120,7 @@ func (r *Runtime) noRoomFor(d *desired, now time.Time, all []room) {
 		return
 	}
 	if reset.After(now) {
+		r.limit(ledger.LimitReached, []*desired{d})
 		r.pause([]*desired{d}, account, reset, all, off, map[string]*Halt{d.id: {}})
 	} else {
 		r.sayTo(d, goOnText)
@@ -1150,7 +1236,7 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 			r.staysAsItIs(d, why)
 			return
 		}
-	} else if account = r.next(all, from, true, d.took); account == "" {
+	} else if account = r.next(all, r.orderOf(d.id), from, true, d.took); account == "" {
 		r.noRoomFor(d, now, all)
 		return
 	} else if !r.takesAgent(account, now) {
@@ -1206,6 +1292,13 @@ func (r *Runtime) homeForLocked(n *desired, before []earlier) {
 	}
 }
 
+// FreeName is a name like this one that no agent has.
+func (r *Runtime) FreeName(want string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.freeNameLocked(want)
+}
+
 func (r *Runtime) freeNameLocked(want string) string {
 	name := want
 	for n := 2; r.byName[name] != "" || r.wantedLocked(name) != nil; n++ {
@@ -1241,6 +1334,7 @@ func (r *Runtime) TakeOver(by Caller) (say string, err error) {
 	}
 	name, last, account, before, program := n.spec.Name, old.spec.Name, n.spec.ClaudeAccount, old.spec.ClaudeAccount, old.spec.AgentSlug
 	r.mu.Unlock()
+	r.handsOver(old, n, reason(to))
 	if !made {
 		r.measured(time.Since(asked))
 	}

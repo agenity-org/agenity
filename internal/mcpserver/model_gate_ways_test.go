@@ -138,7 +138,7 @@ func TestTheCallOfAStoppedHelperIsPaid(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() { _, got = call(t, base+"/model/house/chat/completions", "Authorization", key, askBig) })
 	<-arrived
-	if err := rt.StopFor("lead", "one"); err != nil {
+	if err := rt.StopFor(runtime.Doer{Actor: "lead"}, "one"); err != nil {
 		t.Fatal(err)
 	}
 	close(held)

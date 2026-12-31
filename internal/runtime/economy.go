@@ -49,6 +49,8 @@ type AgentCost struct {
 	Roles        []string `json:"roles,omitempty"`
 	Program      string   `json:"program"`
 	Model        string   `json:"model,omitempty"`
+	ProgramName  string   `json:"program_name"` // both as a person reads them
+	ModelName    string   `json:"model_name,omitempty"`
 	Subscription string   `json:"subscription,omitempty"`
 	Runs         bool     `json:"runs"`
 	USD          float64  `json:"usd_used,omitempty"`  // of what is paid by use
@@ -64,8 +66,9 @@ type AgentCost struct {
 
 func cents(usd float64) float64 { return math.Round(usd*100) / 100 }
 
-// Economy is that of everything a caller may see.
-func (r *Runtime) Economy(reach Reach) Economy {
+// Economy is that of everything a caller may see. With by it has only the subscriptions on which the work of that
+// order may run: an agent plans with no other one.
+func (r *Runtime) Economy(reach Reach, by *Order) Economy {
 	e := Economy{Now: time.Now().UTC().Truncate(time.Second), Subscriptions: []SubscriptionLeft{}, Agents: []AgentCost{}, Sources: r.today.all()}
 	all, handsOver := r.Subscriptions()
 	e.HandsOver = handsOver
@@ -73,6 +76,9 @@ func (r *Runtime) Economy(reach Reach) Economy {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, s := range all {
+		if by != nil && !r.MayRunOn(s.ID, *by) {
+			continue
+		}
 		one := SubscriptionLeft{ID: s.ID, Name: s.Label, For: s.Use, Next: s.Next, Ended: s.Ended}
 		m, agents := r.shifts.meterOf(s.ID), len(s.Agents)
 		one.Five, one.Week = r.leftOf(e.Now, m.Five, s.Five, agents), r.leftOf(e.Now, m.Week, s.Week, agents)
@@ -87,8 +93,10 @@ func (r *Runtime) Economy(reach Reach) Economy {
 	}
 	for _, d := range r.desired {
 		if name := d.spec.Name; reach.Sees(name) && d.led == "" {
+			model := cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)
 			e.Agents = append(e.Agents, AgentCost{
-				Name: name, Roles: carried[name], Program: d.spec.AgentSlug, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier),
+				Name: name, Roles: carried[name], Program: d.spec.AgentSlug, Model: model,
+				ProgramName: programName(d.spec.AgentSlug), ModelName: modelName(d.spec.AgentSlug, model),
 				Subscription: d.spec.ClaudeAccount, Runs: d.state != stateOff && !d.stopped,
 				USD: cents(d.spent.USD + d.spent.Place), Below: cents(d.below.USD + d.below.Place), Most: d.spec.StatSheet.TokenBudgetUSD,
 				Worth: cents(d.spent.Worth), Calls: d.spent.Calls, Tokens: d.spent.In + d.spent.Out, Cached: d.spent.Cached,

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -31,7 +32,9 @@ const secret = "the-sign-in-token"
 type household struct {
 	t                  *testing.T
 	home, state, repos string
-	started            string // where the stand-in for podman leaves its arguments
+	started            string            // where the stand-in for podman leaves its arguments
+	own                map[string]string // the credentials of the agents that call as themselves, see itsOwn
+	card string // what came with the last answer of a tool: what the agent has to know about the person
 	rt                 *runtime.Runtime
 	person             *Server
 	tools              string
@@ -49,6 +52,7 @@ func newHousehold(t *testing.T) *household {
 		started: filepath.Join(bin, "started"),
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "") // else what belongs into their home lies in the one of whoever runs the tests
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h.write(filepath.Join(h.state, "auth.printed"), secret)
 	h.write(filepath.Join(h.state, "vault.key"), secret)
@@ -56,7 +60,7 @@ func newHousehold(t *testing.T) *household {
 		h.mkdir(filepath.Join(home, dir))
 	}
 	// Each agent only waits.
-	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
+	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf %s \"$CHEPHERD_TOKEN\" > '"+h.started+".own'; printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
 		"inspect) printf 'running\\t\\n' ;;\nesac\n")
 	if err := os.Chmod(filepath.Join(bin, "podman"), 0o700); err != nil {
 		t.Fatal(err)
@@ -79,6 +83,7 @@ func (h *household) startDaemon() {
 	if err := tools.AddHTTPListener("127.0.0.1:0"); err != nil {
 		h.t.Fatal(err)
 	}
+	rt.KeepOwn(own.Open(h.state, own.Places(h.state, "")))
 	h.rt, h.person, h.tools = rt, New(rt), "http://"+tools.ExtraListenerAddrs()[0]+"/mcp?token=person"
 	h.t.Cleanup(func() {
 		tools.Stop()
@@ -121,6 +126,16 @@ func (h *household) read(path string) string {
 	return string(b)
 }
 
+// itsOwn lets the agent that was started last call the tools with its own credential, as in the program. All
+// others call with the token of the person, who may do more.
+func (h *household) itsOwn(name string) {
+	h.t.Helper()
+	if h.own == nil {
+		h.own = map[string]string{}
+	}
+	h.own[name] = h.read(h.started + ".own")
+}
+
 // call uses a tool as an agent.
 func (h *household) call(agent, tool string, args map[string]any) (answer string, refused bool) {
 	h.t.Helper()
@@ -130,6 +145,9 @@ func (h *household) call(agent, tool string, args map[string]any) (answer string
 		h.t.Fatal(err)
 	}
 	req.Header.Set("X-Chepherd-Agent", agent)
+	if own := h.own[agent]; own != "" {
+		req.Header.Set("Authorization", "Bearer "+own)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
@@ -142,8 +160,12 @@ func (h *household) call(agent, tool string, args map[string]any) (answer string
 			IsError bool
 		}
 	}
-	if err != nil || json.Unmarshal(body, &a) != nil || len(a.Result.Content) != 1 {
+	if err != nil || json.Unmarshal(body, &a) != nil || len(a.Result.Content) == 0 {
 		h.t.Fatalf("%s: not the answer of a tool (%v): %.300s", tool, err, body)
+	}
+	h.card = ""
+	for _, more := range a.Result.Content[1:] {
+		h.card += more.Text
 	}
 	return a.Result.Content[0].Text, a.Result.IsError
 }

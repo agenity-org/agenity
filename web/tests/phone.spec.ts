@@ -2,7 +2,7 @@
 // a time in full height, every agent one tap away, and the line one writes in stays in sight.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agenity, endAll, notBuilt, soon, types, type Agenity } from './program';
-import { bar, menu } from './page';
+import { bar, show } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 test.afterEach(endAll);
@@ -58,7 +58,7 @@ test('a tap opens the menu of an agent, and what one taps is 40 px', async ({ pa
     .filter((b) => b.width < 40 || b.height < 40).map((b) => `${b.of} ${Math.round(b.width)}x${Math.round(b.height)}`));
   expect(small).toEqual([]);
   // The whole menu is on the screen.
-  const menu = await box(page.locator('.ctx-menu'));
+  const menu = await box(page.getByRole('menu'));
   expect(menu.x).toBeGreaterThanOrEqual(0);
   expect(menu.x + menu.width).toBeLessThanOrEqual(390);
   expect(menu.y + menu.height).toBeLessThanOrEqual(844);
@@ -76,18 +76,19 @@ for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the l
   const keyboard = (height: number) => page.evaluate((h) => (window as any).keyboard(h), height);
   const a = await agenity('none');
   await opens(page, a);
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   const write = page.getByTestId('transcript-compose'), send = page.getByTestId('transcript-send');
   await write.fill('written on a phone');
   await keyboard(takes);
   for (const l of [write, send]) await expect.poll(async () => { const b = await box(l); return b.y + b.height; }).toBeLessThanOrEqual(tall - takes);
-  expect((await box(page.getByTestId('team-picker'))).y).toBeGreaterThanOrEqual(0);
+  expect((await box(page.getByTestId('team-transcript'))).y, 'and nothing is pushed out at the top').toBeGreaterThanOrEqual(0);
   await send.click();
   await expect(page.getByTestId('transcript-row').filter({ hasText: 'written on a phone' })).toBeVisible();
   await keyboard(0);
   await expect.poll(async () => { const b = await box(send); return b.y + b.height; }).toBeGreaterThan(tall - 144);
+  await expect(page.getByTestId('team-picker'), 'the head is back').toBeInViewport();
   // In a terminal what is left above the keyboard belongs to the agent.
-  await menu(page, 'Agents');
+  await show(page, 'Agents');
   await tab(page, 'mine').click();
   await page.locator('.xterm').click();
   await keyboard(takes);

@@ -1,31 +1,40 @@
 ---
-import '../styles/global.css';
-const { title = "Agenity — agent runtime for AI engineering", description = "Multi-agent dashboard + supervisor + runtime — one install, one team that grows" } = Astro.props;
+// The pages for visitors have the look of the app (Look.astro, docs/adr/0034) and no program of their own. `head`: what stands at the top, on the sun or
+// on the head of the colours that are chosen. Their words are in src/words/visitors.js.
+import Look from './Look.astro';
+import '../styles/visitors.css';
+import Icon from '../components/Icon.svelte';
+import { dir, lang, w as all } from '../words/index.js';
+const w = all.visitors, { title = w.title, description = w.description } = Astro.props;
+const REPOSITORY = 'https://github.com/agenity-org/agenity';
 ---
 <!DOCTYPE html>
-<html lang="en">
+<html lang={lang} dir={dir} class="visitors">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <Look title={title} />
     <meta name="description" content={description} />
-    <title>{title}</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
-    <nav class="topbar container">
-      <a href="/" class="brand-link">✻ Agenity</a>
-      <div>
-        <a href="/docs">Docs</a>
-        <a href="/download">Download</a>
-        <a href="https://github.com/agenity-org/agenity">GitHub</a>
-      </div>
-    </nav>
-    <slot />
+    <header data-on="sun">
+      <nav class="topbar container">
+        <a href="/" class="brand-link"><Icon name="wave" size={28} />{all.frame.agenity}</a>
+        <div>
+          <a href="/docs">{w.nav.docs}</a>
+          <a href="/download">{w.nav.get}</a>
+          <a href={REPOSITORY}>{w.nav.github}</a>
+        </div>
+      </nav>
+      <div class="head container"><slot name="head" /></div>
+    </header>
+    <main><slot /></main>
     <footer class="footer">
       <div class="container">
-        Agenity — agent runtime + supervisor + multi-agent dashboard ·
-        <a href="https://openova-io.github.io">powered by OpenOva</a> ·
-        MIT
+        <p>{w.footer.open}</p>
+        <nav>
+          <a href="/vs">{w.footer.beside}</a>
+          <a href="/brand">{w.footer.brand}</a>
+          <a href="https://github.com/openova-io/openova/tree/main/products/agenity">{w.footer.openova}</a>
+        </nav>
       </div>
     </footer>
   </body>

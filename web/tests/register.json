@@ -188,6 +188,7 @@
    "models": [
     {
      "id": "claude-opus-5-6",
+     "name": "Opus 5.6",
      "price": {
       "in": 4,
       "cached": 0.2,
@@ -198,6 +199,7 @@
     },
     {
      "id": "claude-sonnet-5-6",
+     "name": "Sonnet 5.6",
      "price": {
       "in": 2,
       "cached": 0.1,
@@ -208,6 +210,7 @@
     },
     {
      "id": "claude-haiku-5-5",
+     "name": "Haiku 5.5",
      "price": {
       "in": 0.1,
       "cached": 0.01,
@@ -236,6 +239,7 @@
    "models": [
     {
      "id": "gpt-oss-120b",
+     "name": "GPT-Oss 120b",
      "context": 131072,
      "limits": {
       "tokens_per_minute": 30000
@@ -287,32 +291,39 @@
    "models": [
     {
      "id": "claude-opus-5-6",
+     "name": "Opus 5.6",
      "limits": {},
      "leads": true
     },
     {
      "id": "claude-sonnet-5-6",
+     "name": "Sonnet 5.6",
      "limits": {},
      "speaks": true
     },
     {
      "id": "claude-haiku-5-5",
+     "name": "Haiku 5.5",
      "limits": {}
     },
     {
      "id": "claude-fable-5-2",
+     "name": "Fable 5.2",
      "limits": {}
     },
     {
      "id": "claude-opus-4-7",
+     "name": "Opus 4.7",
      "limits": {}
     },
     {
      "id": "claude-sonnet-4-6",
+     "name": "Sonnet 4.6",
      "limits": {}
     },
     {
      "id": "claude-haiku-4-5",
+     "name": "Haiku 4.5",
      "limits": {}
     }
    ],
@@ -354,10 +365,12 @@
    "models": [
     {
      "id": "qwen3-coder-plus",
+     "name": "Qwen3 Coder Plus",
      "limits": {}
     },
     {
      "id": "qwen3-coder",
+     "name": "Qwen3 Coder",
      "limits": {}
     }
    ],
@@ -482,10 +495,12 @@
    "models": [
     {
      "id": "gemini-2.5-pro",
+     "name": "Gemini 2.5 Pro",
      "limits": {}
     },
     {
      "id": "gemini-2.5-flash",
+     "name": "Gemini 2.5 Flash",
      "limits": {}
     }
    ],
@@ -514,6 +529,7 @@
    "models": [
     {
      "id": "llama-3.3-70b-versatile",
+     "name": "Llama 3.3 70B",
      "context": 131072,
      "limits": {
       "tokens_per_minute": 12000
@@ -564,6 +580,7 @@
    "models": [
     {
      "id": "gpt-5",
+     "name": "GPT-5",
      "limits": {}
     }
    ],
@@ -593,10 +610,12 @@
    "models": [
     {
      "id": "qwen3-coder-plus",
+     "name": "Qwen3 Coder Plus",
      "limits": {}
     },
     {
      "id": "qwen3-coder",
+     "name": "Qwen3 Coder",
      "limits": {}
     }
    ],

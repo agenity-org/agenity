@@ -42,7 +42,7 @@ func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run 
 		http.Error(w, "Agenity cannot read this request.", http.StatusUnsupportedMediaType)
 		return
 	case what == "/git-receive-pack":
-		body, no := readPush(req.Body, "refs/heads/"+run.Branch)
+		body, no := readPush(req.Body, "refs/heads/"+r.pushesTo(run))
 		if no != nil {
 			no.answer(w, req.Body)
 			return

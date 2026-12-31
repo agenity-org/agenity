@@ -23,17 +23,31 @@ func phonesOf(t *testing.T, hub string) *phones.Phones {
 // Whoever finds a phone finds no key, no terminal and no setting with it.
 func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
 	s := &Server{Phones: phonesOf(t, "")}
-	h := s.ForPhones()
+	h := noWayUp(s.whatAPhoneAsks())
 	for _, one := range []string{
 		"GET /api/v1/vault", "POST /api/v1/vault", "GET /api/v1/claude-accounts", "POST /api/v1/claude-logins", "GET /api/v1/setup", "PUT /api/v1/setup",
 		"GET /api/v1/sessions", "POST /api/v1/sessions", "DELETE /api/v1/sessions/lead", "GET /api/v1/sessions/lead/stream", "GET /api/v1/git-providers",
 		"GET /api/v1/phones", "POST /api/v1/phones", "DELETE /api/v1/phones/a", "POST /api/v1/jwt/mint", "PUT /api/v1/voice", "PUT /api/v1/roles/lead",
 		"POST /api/v1/teams", "DELETE /api/v1/teams/a", "POST /api/v1/teams/a/messages", "GET /api/v1/teams/a/canon", "GET /api-v08/v1/vault", "GET /", "GET /app/",
+		"GET /api/v1/kanban?repo=https://git.example.org/ada/app", "GET /api/v1/kanban/ticket?repo=https://git.example.org/ada/app&number=1", "POST /api/v1/kanban/move", "POST /api/v1/kanban/size", "POST /api/v1/teams/shop/flow",
+		"POST /api/v1/teams/a/tickets/1", "PUT /api/v1/teams/a/tickets/1", "DELETE /api/v1/teams/a/tickets/1", "POST /api/v1/teams/a/tickets/1/pictures/x",
+		"GET /api/v1/mine/along", "DELETE /api/v1/mine", "DELETE /api/v1/mine?sure=all",
 	} {
 		method, path, _ := strings.Cut(one, " ")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader("{}")))
 		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: a phone gets %d %s", one, w.Code, w.Body)
+		}
+	}
+	// One thing of the person's own is read, noted, changed and forgotten there. This server has none, and says so itself.
+	for _, one := range []string{
+		"GET /api/v1/mine", "GET /api/v1/mine/search?q=a", "GET /api/v1/mine/open?id=a", "POST /api/v1/mine", "PATCH /api/v1/mine/a", "DELETE /api/v1/mine/a", "PUT /api/v1/mine/off-the-record",
+	} {
+		method, path, _ := strings.Cut(one, " ")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader("{}")))
+		if w.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s: a phone gets %d %s", one, w.Code, w.Body)
 		}
 	}

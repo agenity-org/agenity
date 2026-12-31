@@ -400,11 +400,14 @@ func (p *Phones) Rings(id string, on bool) error {
 
 // Ring rings the phones that want it. What there is they ask for themselves, over their line. One
 // that does not hear it, because it is off or without a network, looks when it is back.
-func (p *Phones) Ring() {
+func (p *Phones) Ring() { p.RingThose(func(string) bool { return true }) }
+
+// RingThose does so with some of them, by their ID.
+func (p *Phones) RingThose(which func(id string) bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, one := range p.kept.Phones {
-		if one.Rings && one.Key != "" && p.owner != nil {
+		if one.Rings && one.Key != "" && p.owner != nil && which(one.ID) {
 			go p.ring(p.owner, one.room())
 		}
 	}

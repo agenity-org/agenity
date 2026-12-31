@@ -3,9 +3,15 @@
   minutes and works once; from then on it has a key of its own (docs/adr/0020).
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import Icon from '../Icon.svelte';
+  import more from '../../words/more.js';
+
+  const w = more.phones;
 
   const APP = 'https://github.com/agenity-org/agenity/releases/latest';
   let phones = $state([]);
@@ -73,84 +79,67 @@
 
   const inApp = $derived(code ? 'agenity://phone' + code.link.slice(code.link.indexOf('#')) : '');
   function when(p) {
-    if (p.here) return 'Connected now';
-    const days = Math.floor((Date.now() - new Date(p.seen).getTime()) / 86_400_000);
-    return days < 1 ? 'Last used today' : days === 1 ? 'Last used yesterday' : `Last used ${days} days ago`;
+    return p.here ? w.here : w.used(Math.floor((Date.now() - new Date(p.seen).getTime()) / 86_400_000));
   }
 </script>
 
-<h2>Phones</h2>
-<p class="lede">Talk to Agenity from anywhere: the app shows your chats and how far your projects are. Nothing has to be opened in your network, and nobody on the way can read along.</p>
+<h2>{more.places.phones}</h2>
+<p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
-{#if trouble && !error}<p class="bad" role="alert">Phones may not reach Agenity now: {trouble}.</p>{/if}
-{#if welcome}<p class="good" role="status"><Icon name="check" size={18} /> “{welcome}” is connected.</p>{/if}
+{#if trouble && !error}<p class="bad" role="alert">{w.trouble(trouble)}</p>{/if}
+{#if welcome}<p class="good" role="status"><Icon name="check" size={18} /> {w.isConnected(welcome)}</p>{/if}
 
 {#if code}
   <div class="code" data-testid="phone-code">
-    <svg viewBox="-3 -3 {code.size + 6} {code.size + 6}" role="img" aria-label="The code for the phone" shape-rendering="crispEdges">
+    <svg viewBox="-3 -3 {code.size + 6} {code.size + 6}" role="img" aria-label={w.code} shape-rendering="crispEdges">
       <rect x="-3" y="-3" width={code.size + 6} height={code.size + 6} fill="#fff" /><path d={code.path} fill="#000" />
     </svg>
     <div>
       <ol>
-        <li>Open the Agenity app on your phone. <a href={APP} target="_blank" rel="noreferrer">Get the app</a></li>
-        <li>Point its camera at this code.</li>
+        <li>{w.open} <a href={APP} target="_blank" rel="noreferrer">{w.get}</a></li>
+        <li>{w.point}</li>
       </ol>
-      <p class="aaa">It works once, for {left >= 60 ? `${Math.ceil(left / 60)} more minutes` : `${left} more seconds`}. Show it to nobody: whoever has it can talk in your name.</p>
+      <p class="aaa">{w.once(left)}</p>
       <div class="acts">
-        <a class="btn here" href={inApp}>Open in the app</a>
-        <button class="btn" onclick={copy}>{copied ? 'Copied' : 'Copy the link'}</button>
-        <button class="btn" onclick={() => (code = null)}>Close</button>
+        <span class="here"><Button href={inApp}>{w.openHere}</Button></span>
+        <Button onclick={copy}>{copied ? w.copied : w.copy}</Button>
+        <Button onclick={() => (code = null)}>{w.close}</Button>
       </div>
     </div>
   </div>
 {:else if !loading && hub}
-  <p><button class="btn primary" onclick={connect} disabled={making}>{making ? 'One moment…' : 'Connect a phone'}</button></p>
+  <p><Button full onclick={connect} busy={making}>{making ? w.connecting : w.connect}</Button></p>
 {:else if !loading && !error}
-  <p class="aaa">A phone finds this Agenity over a hub, and it has none. Start it with <code>--hub-url</code> and the address of one, or with <code>--direct-address</code> when phones reach it itself.</p>
+  <p class="aaa">{w.noHub[0]} <code>--hub-url</code> {w.noHub[1]} <code>--direct-address</code> {w.noHub[2]}</p>
 {/if}
 
 {#if phones.length}
-  <ul>
+  <Rows label={w.list}>
     {#each phones as p (p.id)}
-      <li>
-        <Icon name="phone" size={20} />
-        <span class="who"><b>{p.name}</b><span class:up={p.here}>{when(p)}</span></span>
-        {#if leaving === p.id}
-          <span class="sure">It has to be connected anew after that. <button class="btn danger" onclick={() => remove(p)}>Remove</button> <button class="btn" onclick={() => (leaving = null)}>Keep</button></span>
-        {:else}
-          <button class="btn" aria-label="Remove {p.name}" onclick={() => (leaving = p.id)}>Remove</button>
-        {/if}
-      </li>
+      <Row title={p.name} more={leaving === p.id ? w.anew : when(p)}>
+        {#snippet lead()}<Icon name="phone" size={24} />{/snippet}
+        {#snippet tail()}
+          {#if leaving === p.id}<Button danger onclick={() => remove(p)}>{w.remove}</Button><Button onclick={() => (leaving = null)}>{w.keep}</Button>
+          {:else}<Button label={w.removeOf(p.name)} onclick={() => (leaving = p.id)}>{w.remove}</Button>{/if}
+        {/snippet}
+      </Row>
     {/each}
-  </ul>
+  </Rows>
 {/if}
 
 <style>
-  .code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.4rem; align-items: center; margin: 0.4rem 0 1.2rem; padding: 1.1rem; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
-  svg { width: 100%; border-radius: 8px; }
-  ol { margin: 0 0 0.6rem; padding-left: 1.2rem; line-height: 1.7; font-size: 0.94rem; }
-  .acts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+  .code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s5); align-items: center; max-width: 44rem; margin-bottom: var(--s5); padding: var(--s4); background: var(--tint); }
+  svg { width: 100%; }
+  ol { margin: 0 0 var(--s3); padding-inline-start: 1.2rem; line-height: 1.7; }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
   .here { display: none; }
-  a { color: var(--calm-accent-text); }
-  ul { margin: 0.6rem 0 0; padding: 0; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; overflow: hidden; }
-  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.7rem 1rem; }
-  ol li { display: list-item; padding: 0; }
-  ul li + li { border-top: 1px solid var(--calm-border); }
-  .who { flex: 1; min-width: 9rem; display: grid; }
-  .who b { font-weight: 600; font-size: 0.94rem; overflow-wrap: anywhere; }
-  .who span { font-size: 0.82rem; color: var(--calm-fg-muted); }
-  .who .up { color: var(--calm-ok-text); }
-  .sure { font-size: 0.84rem; color: var(--calm-fg-muted); }
-  .btn { display: inline-flex; align-items: center; min-height: 34px; padding: 0 0.9rem; border: 1px solid var(--calm-border-strong); border-radius: 8px; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.86rem; text-decoration: none; cursor: pointer; }
-  .btn:hover { background: var(--calm-surface-2); }
-  .btn.primary { border-color: transparent; background: var(--calm-primary); color: var(--calm-on-primary); }
-  .btn.danger { color: var(--calm-danger-text); }
-  .bad { color: var(--calm-danger-text); }
-  .good { display: flex; align-items: center; gap: 0.5rem; color: var(--calm-ok-text); }
+  .aaa { color: var(--soft); }
+  .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
+  .good { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); color: var(--sea); font-weight: var(--w-strong); }
+  p + :global(ul) { margin-top: var(--s4); }
   @media (max-width: 700px) {
     .code { grid-template-columns: 1fr; }
     svg { max-width: 260px; justify-self: center; }
-    .btn { min-height: 44px; }
   }
   /* The page is open on the phone itself: its camera cannot see this. */
   @media (pointer: coarse) { .here { display: inline-flex; } }

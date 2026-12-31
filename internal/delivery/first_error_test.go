@@ -1,0 +1,73 @@
+package delivery
+
+import (
+	"strings"
+	"testing"
+)
+
+// What programs really write, and the line that a person would point at.
+func TestFirstError(t *testing.T) {
+	for name, c := range map[string]struct{ said, want string }{
+		"go, a test": {`--- FAIL: TestGreeting (0.00s)
+    main_test.go:7: greeting is "Good bye, Ada", want "Hello, Ada"
+FAIL
+FAIL	example.org/shop	0.002s
+FAIL
+[check] ERROR task failed
+`, `TestGreeting: main_test.go:7: greeting is "Good bye, Ada", want "Hello, Ada"`},
+		"go, it does not compile": {`# example.org/shop
+./main.go:6:9: undefined: fmt.Printn
+FAIL	example.org/shop [build failed]
+`, "./main.go:6:9: undefined: fmt.Printn"},
+		"TypeScript": {"\x1b[96msrc/greeting.ts\x1b[0m:\x1b[93m2\x1b[0m:\x1b[93m3\x1b[0m - \x1b[91merror\x1b[0m\x1b[90m TS2322: \x1b[0mType 'number' is not assignable to type 'string'.\n\nFound 1 error in src/greeting.ts:2\n",
+			"src/greeting.ts:2:3 - error TS2322: Type 'number' is not assignable to type 'string'."},
+		"pytest": {`F                                                                        [100%]
+=================================== FAILURES ===================================
+>       assert greeting("Ada") == "Hello, Ada"
+E       AssertionError: assert 'Good bye, Ada' == 'Hello, Ada'
+tests/test_main.py:5: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_main.py::test_greets_by_name - AssertionError: assert 'Good bye, Ada' == 'Hello, Ada'
+1 failed in 0.01s
+`, "FAILED tests/test_main.py::test_greets_by_name - AssertionError: assert 'Good bye, Ada' == 'Hello, Ada'"},
+		"a shell":                     {"working\nsh: 1: vitest: not found\n[check] ERROR task failed\n", "sh: 1: vitest: not found"},
+		"nothing that looks like one": {"one\ntwo\nthe last words\n", "the last words"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, around := firstError(c.said)
+			if first != c.want {
+				t.Errorf("%q", first)
+			}
+			if len(around) == 0 || len(around) > 12 {
+				t.Errorf("%d lines around it", len(around))
+			}
+		})
+	}
+	if d := red(stepCheck, ""); d.first == "" || len(d.last) != 0 {
+		t.Errorf("of nothing: %+v", d)
+	}
+	// It goes to an agent and to a page: no signs that move the cursor, and no line without an end.
+	first, around := firstError("Error: \x1b]0;title\x07" + strings.Repeat("x", 5000) + "\x00\u202e\n")
+	if len(first) > 400 || strings.ContainsAny(first+strings.Join(around, ""), "\x1b\x07\x00\u202e") {
+		t.Errorf("%d signs: %q", len(first), first)
+	}
+}
+
+func TestAMessageIsShort(t *testing.T) {
+	said := strings.Repeat("a line before\n", 100) + "x.go:1:1: undefined: y\n" + strings.Repeat("a line after\n", 100)
+	first, last := firstError(said)
+	job := Round{ID: "r1", Branch: "feat/x", Commit: strings.Repeat("a", 40), Tickets: []int{7}, State: Red, Step: "check", First: first, Last: last, Reds: 2}
+	for _, text := range []string{toAgent(job, 0), toLead(job)} {
+		if n := strings.Count(text, "\n") + 1; n > 20 {
+			t.Errorf("%d lines:\n%s", n, text)
+		}
+		if !strings.Contains(text, "agenity mise run check") || !strings.Contains(text, "x.go:1:1: undefined: y") {
+			t.Error(text)
+		}
+	}
+	// What a program wrote calls nobody at the Git server and closes no ticket there.
+	job.First = "`@everyone` closes #1"
+	if got := comment(job); !strings.HasSuffix(got, "\n\n`'@everyone' closes #1`") {
+		t.Error(got)
+	}
+}

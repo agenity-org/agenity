@@ -51,6 +51,8 @@ type Store interface {
 	Accounts() AccountRepository
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
+	Ledger() LedgerRepository
+	Memory() MemoryRepository
 
 	// Close releases the underlying connection pool.
 	Close() error
@@ -263,6 +265,29 @@ type EventListOpts struct {
 	Kinds []string
 }
 
+// ─── 8b. LedgerRepository ─────────────────────────────────────────
+
+// LedgerRepository keeps the log of what happened to the work of the projects (docs/adr/0032).
+// internal/ledger owns the shape of what stands in it. Rows are only added.
+type LedgerRepository interface {
+	// Append adds all rows in one step, or none. One whose ID is there already changes nothing.
+	Append(ctx context.Context, rows []LedgerRow) error
+	// Read returns what this Agenity has learned of a project since a time, the oldest first.
+	Read(ctx context.Context, project string, since time.Time) ([]LedgerRow, error)
+}
+
+// LedgerRow is one event of the log.
+type LedgerRow struct {
+	ID        string
+	At        time.Time // when it happened
+	Learned   time.Time // when this Agenity came to know it
+	Project   string
+	Ticket    int // 0 for none
+	Kind      string
+	Who, Data []byte // JSON
+	Origin    string // who told it
+}
+
 // ─── 9. RBACGrantRepository ───────────────────────────────────────
 // NEW in v0.9.2 (#7). Per-pair peering grants for cross-org A2A calls.
 
@@ -424,6 +449,8 @@ type ChannelMessage struct {
 	TaskID    string   // FK to A2A Task spawned by fan-out (per recipient)
 	CreatedAt time.Time
 	AuthorID  string // the lasting ID of the agent that wrote it, "" for a person
+	Person    string // the ID of the person who wrote it, "" for the first one (docs/adr/0029)
+	Private   string // who reads it, as the daemon knows it (docs/adr/0029, 6d); "" in a row of an earlier version
 }
 
 type ChannelRepository interface {
@@ -438,6 +465,8 @@ type ChannelRepository interface {
 	RemoveMember(ctx context.Context, channelID, member string) error
 
 	Messages(ctx context.Context, channelID string, limit int) ([]*ChannelMessage, error)
+	// Message is the one with this ID, nil when there is none.
+	Message(ctx context.Context, id string) (*ChannelMessage, error)
 	SaveMessage(ctx context.Context, msg *ChannelMessage) error
 	// KeepNewestAnswers removes what agents wrote in a channel, but the newest n of it.
 	KeepNewestAnswers(ctx context.Context, channelID string, n int) error

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -27,6 +28,17 @@ func TestEquivalence_Postgres(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
+
+	// An empty database that somebody made for this test. Not DATABASE_URL: that can be a real one.
+	if dsn := os.Getenv("AGENITY_TEST_POSTGRES"); dsn != "" {
+		store, err := NewStore(ctx, dsn)
+		if err != nil {
+			t.Fatalf("NewStore: %v", err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		equivalence.RunAll(t, store)
+		return
+	}
 
 	container, err := tcpostgres.Run(ctx,
 		"postgres:16-alpine",

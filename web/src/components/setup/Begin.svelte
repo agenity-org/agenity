@@ -10,10 +10,12 @@
   import { onMount } from 'svelte';
   import LeadStart from '../ws/LeadStart.svelte';
   import SetupWizard from './SetupWizard.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import { loadChats } from '../../lib/chats.svelte.js';
   import { ask, onSetupChanged, stepOfAddress } from '../../lib/setup.js';
+  import { w } from '../../words/index.js';
 
-  let { sessions = [], onstarted = () => {}, onclose = null, asks = $bindable(false) } = $props();
+  let { sessions = [], onstarted = () => {}, inside = false, asks = $bindable(false) } = $props();
 
   let setup = $state(null);
   let silent = $state(false); // the daemon did not say it: then the lead's page says what is wrong
@@ -31,8 +33,17 @@
   onMount(() => { look(); return onSetupChanged(look); });
 </script>
 
-{#if setup && asks}
-  <SetupWizard {setup} {onclose} onfinish={async () => { await loadChats(); asks = false; setup = null; look(); }} />
-{:else if setup || silent}
-  <LeadStart {sessions} {onstarted} {onclose} />
-{/if}
+<!-- On a sheet the sheet scrolls. As a page it does so itself: nothing around it would, and the button to go on lies below a small screen. -->
+<div class:whole={!inside}>
+  {#if setup && asks}
+    <SetupWizard {setup} {inside} onfinish={async () => { await loadChats(); asks = false; setup = null; look(); }} />
+  {:else if setup || silent}
+    <LeadStart {sessions} {onstarted} {inside} />
+  {:else}<div class="looks"><Waiting what={w.begin.whatIsThere} /></div>
+  {/if}
+</div>
+
+<style>
+  .whole { flex: 1; min-height: 0; overflow-y: auto; }
+  .whole > .looks { padding: var(--s5) var(--side, var(--size-side)); }
+</style>

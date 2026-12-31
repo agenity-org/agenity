@@ -16,8 +16,10 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -93,6 +95,67 @@ func seedTask(taskID, contextID, fromCaller string) *persistence.Task {
 		InputBlob:  inputBlob,
 		OutputBlob: outputBlob,
 	}
+}
+
+type twoPeople struct{}
+
+// eveWasFirst are the same people after the installation has named Ada: until then Eve was the first person.
+type eveWasFirst struct {
+	twoPeople
+	until time.Time
+}
+
+func (e eveWasFirst) NameOf(id string) string {
+	if id == "p-eve" {
+		return "Eve"
+	}
+	return e.twoPeople.NameOf(id)
+}
+
+func (e eveWasFirst) WhoIs(id string, at time.Time) string {
+	if id == "" && at.Before(e.until) {
+		return "p-eve"
+	}
+	return id
+}
+
+func (twoPeople) Several() bool                           { return true }
+func (twoPeople) IsHere(string) bool                      { return true }
+func (twoPeople) WhoseSubscription(string) (string, bool) { return "", true }
+func (twoPeople) NameOf(id string) string                 { return map[string]string{"": "Ada", "p-1": "Grace"}[id] }
+func (twoPeople) WhoIs(id string, _ time.Time) string     { return id }
+
+// Of several people an agent reads who has written to it, by the name alone. What another agent sends has none.
+func TestAMessageNamesItsPerson(t *testing.T) {
+	rt, err := runtime.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	s, store := New(rt), &fakeTaskStore{tasks: map[string]*persistence.Task{}}
+	s.SetTaskStore(store)
+	for id, m := range map[string]a2a.SavedMessage{
+		"first": {Message: a2a.Message{ContextID: "bob", From: "operator"}},
+		"hers":  {Message: a2a.Message{ContextID: "bob", From: "operator"}, Person: "p-1"},
+		"agent": {Message: a2a.Message{ContextID: "bob", From: "ann"}},
+	} {
+		blob, _ := json.Marshal(m)
+		store.tasks[id] = &persistence.Task{ID: id, InputBlob: blob, OutputBlob: []byte("{}")}
+	}
+	reads := func(want map[string]any) {
+		t.Helper()
+		for id, name := range want {
+			_, got := dispatchGetTask(s, "bob", id)
+			if b, _ := json.Marshal(got); got == nil || got["person"] != name || strings.Contains(string(b), "p-1") {
+				t.Errorf("%s: %s, want the name %v and no ID", id, b, name)
+			}
+		}
+	}
+	reads(map[string]any{"first": nil, "hers": nil, "agent": nil}) // one person needs no name
+	rt.KnowPeople(twoPeople{})
+	reads(map[string]any{"first": "Ada", "hers": "Grace", "agent": nil})
+	rt.KnowPeople(eveWasFirst{until: time.Now()}) // what waited since then is not of Ada
+	reads(map[string]any{"first": "Eve", "hers": "Grace", "agent": nil})
 }
 
 func TestK2_G1_HappyPath_RecipientCallerSucceeds(t *testing.T) {

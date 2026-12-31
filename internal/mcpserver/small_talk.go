@@ -1,17 +1,21 @@
 package mcpserver
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // smallTalk ends the thanks between two agents. Some models answer each message, also a thumb
 // up, and two of them never stop: each turn costs what their whole context costs.
 type smallTalk struct {
-	mu   sync.Mutex
-	runs map[[2]string]shortWords
+	mu    sync.Mutex
+	runs  map[[2]string]shortWords
+	talks map[[2]string]shortWords // of any length, see goesInCircles
 }
 
 type shortWords struct {
@@ -24,7 +28,50 @@ const (
 	shortWord    = 90 // characters: "Thanks, I will let you know if anything else is needed."
 	mostShort    = 2  // to and fro between two agents: one word and its answer
 	shortForgets = 10 * time.Minute
+
+	mostToItself = 4  // messages of one agent to Agenity itself, which answers each of them
+	mostToAndFro = 30 // between two agents, each answer counts too
 )
+
+// goesInCircles says that these two have written to each other so often without a pause that this
+// message is not sent. An answer wakes the other one, who answers it, and some models never end that:
+// a lead and Agenity itself used up the money of a day in twelve minutes. It ends here, for whoever
+// is not answered has nothing to answer.
+func (t *smallTalk) goesInCircles(from, to string, now time.Time) bool {
+	if from == "" || from == to {
+		return false
+	}
+	pair, most := [2]string{min(from, to), max(from, to)}, mostToAndFro
+	if to == runtime.Itself {
+		most = mostToItself
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.talks == nil {
+		t.talks = map[[2]string]shortWords{}
+	}
+	run := t.talks[pair]
+	if now.Sub(run.last) > shortForgets {
+		run = shortWords{}
+	}
+	if run.from != from || to == runtime.Itself { // the answers of Agenity itself do not come by here
+		run.many++
+	}
+	if run.many > most {
+		return true
+	}
+	run.from, run.last = from, now
+	t.talks[pair] = run
+	return false
+}
+
+// notInCircles is what the one hears whose message was not sent.
+func notInCircles(to string) string {
+	if to == runtime.Itself {
+		return "Not sent: you have written to Agenity itself several times within a few minutes, and it knows no more than it has told you. Do not write to it about this again. Decide yourself what you can decide and go on with your work, or end your turn. What only the person can answer, ask them with agenity.choices."
+	}
+	return fmt.Sprintf("Not sent: you and %s have answered each other many times without a pause, and each message costs a whole turn. Go on with the work on what you two know by now, or end your turn. Write down in the ticket what is still open. What only the person can answer, ask them with agenity.choices.", to)
+}
 
 // oneLeads says that one of the two leads work. A short word there is an order or a report.
 func (s *Server) oneLeads(names ...string) bool {

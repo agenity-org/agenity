@@ -57,7 +57,7 @@ func TestCanonRoot_PutBumpsVersion(t *testing.T) {
 	}
 	var got canon.Canon
 	_ = json.Unmarshal(rr.Body.Bytes(), &got)
-	if got.Version != 1 || got.Body != "first canon" || got.UpdatedBy != "alice" {
+	if got.Version != 1 || got.Body != "first canon" || got.UpdatedBy != "operator" { // who writes it, never what the body says
 		t.Fatalf("unexpected canon: %+v", got)
 	}
 }

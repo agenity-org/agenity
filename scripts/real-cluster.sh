@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# Agents in a real Kubernetes: a cluster of three computers in containers (kind), with a real
-# kubelet, real limits of memory and a real network. It builds the images of this folder, installs
-# the chart as a person would, and shows one point after the other with agents in Pods. The tests
-# in Go show the same without a cluster, against a stand-in.
+# Agents, and the checks of what they push, in a real Kubernetes: a cluster of three computers in
+# containers (kind), with a real kubelet, real limits of memory and a real network. It builds the
+# images of this folder, installs the chart as a person would, and shows one point after the other.
+# The tests in Go show the same without a cluster, against a stand-in.
 #
 # Anybody can run it. It needs docker or podman, kind, kubectl, helm, curl and jq, 12 GB of memory
 # and 25 GB on the disk, and no account and no key: the model is scripts/real-cluster/model.mjs.
 # It takes its cluster and its images away again. With KEEP=1 they stay, to look around. POINTS="1 5"
-# shows these only; the first one is always needed, because there the agents begin.
+# shows these only. 1 to 6 are the agents, and need the first one, because there they begin. 7 to 10 are
+# the checks, and need no other. 11 and 12 are what goes along with an agent, and need the first one too.
+# 12 is not among them by itself: for it both images get a stand-in for Claude Code
+# (scripts/real-cluster/claude.Dockerfile), and in point 6 the real one asks for a sign-in.
+# 13 is a cluster that calls an Agenity somewhere else.
+# 14 is the same with the real GitHub, and only runs when POINTS names it: it needs gh, a GITHUB_TOKEN that
+# may write into GITHUB_REPOSITORY, and GITHUB_RUN_ID, a number for the names of the two branches that it makes.
+# scripts/real-cluster/branches-away.sh takes these away again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,10 +27,14 @@ gitea=$(sed -n 's/^[[:space:]]*giteaVersion *= "\(.*\)".*/\1/p' internal/runtime
 house=$name-worker                           # here are Agenity, the Git server and the model
 away=${name}-worker2                         # here the agents begin, and it is cut off at the end
 image=localhost/$name                        # /agenity:here and /agents:here
-read -ra points <<< "${POINTS:-1 2 3 4 5 6}"
+outside=$name-outside                        # a network without a way into the cluster, and what is in it
+read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11 13}"
+GITHUB_TOKEN=${GITHUB_TOKEN:-}
+export -n GITHUB_TOKEN                       # no program gets it that is not named in point 14
 
 work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig
+page=$work/door                              # where the page is that api asks
 token='' point='' about='' since=0
 touch "$work/rows"
 
@@ -60,7 +71,10 @@ trouble() {
   echo "-- the agents, as the page shows them"
   api GET sessions | jq -c '.sessions[] | {name, live, exited, where, far, note, coming_back}'
   api GET chats | jq -c '.chats[] | {name, state, why}'
-  for who in ada ben; do
+  echo "-- the last checks"
+  api GET rounds | jq -c '.where, .rounds[:4][]'
+  k get pods -l agenity.org/runs=job -o json | jq -c '.items[] | {name: .metadata.name, status}'
+  for who in $(api GET sessions | jq -r '.sessions[].name'); do
     echo "-- the chat of $who"
     api GET "chats/$who/messages" | jq -c '.messages[-8:][] | {at, by_person, kind, body: .body[:400]}'
   done
@@ -80,6 +94,23 @@ trouble() {
     echo "-- the end of the log of $who"
     k logs "$who" --tail 10
   done
+  [ "$1" -lt 13 ] || (trouble_outside)
+}
+trouble_outside() {
+  local who
+  outside_door
+  echo "-- the Agenity outside: its clusters and its last checks"
+  api GET clusters | jq -c '.clusters[]'
+  api GET rounds | jq -c '.where, .rounds[:4][]'
+  echo "-- what the command has installed"
+  tail -5 "$work/typed"
+  kubectl --namespace agenity get pods -o wide
+  kubectl --namespace agenity get events --sort-by=.lastTimestamp | tail -15 | cut -c1-400
+  kubectl --namespace agenity logs -l app.kubernetes.io/name=agenity-pods --tail 30 --all-containers
+  for who in agenity github way; do
+    echo "-- the end of the log of $outside-$who"
+    "$engine" logs --tail 40 "$outside-$who" 2>&1 | cut -c1-400
+  done
 }
 
 # tidy takes away what a point has left that came to no end, for the next one.
@@ -89,7 +120,13 @@ tidy() {
   there systemctl start kubelet
   k delete networkpolicy shut in-the-way --ignore-not-found
   [ ! -s "$work/role.json" ] || k replace -f "$work/role.json"
-  for who in cleo dan dora; do ! row "$who" || api DELETE "sessions/$who"; done
+  for who in cleo dan dora eve finn gus; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
+  [ "$1" -lt 13 ] || { line_cut D; take_outside; }
+  [ "$1" -ge 7 ] || return 0
+  k delete deployment full --ignore-not-found
+  aside "$image/aside:here" "$image/agents:here"
+  kubectl uncordon "$house" "$away"
+  api PUT rounds/settings '{}'
 }
 
 end() {
@@ -98,7 +135,7 @@ end() {
   for one in "${points[@]}"; do [ ! -e "$work/seen-$one" ] || all=$((all + 1)); done
   {
     echo
-    echo "## Agents in a real cluster: seen $all of ${#points[@]}"
+    echo "## In a real cluster: seen $all of ${#points[@]}"
     echo
     echo "| What | Seen | Time |"
     echo "|---|---|---|"
@@ -112,12 +149,19 @@ end() {
   [ ! -s "$work/way" ] || kill "$(cat "$work/way")" 2> /dev/null || true
   if [ -z "${KEEP:-}" ]; then
     kind delete cluster --name "$name" > /dev/null 2>&1 || true
-    "$engine" rmi -f "$image/agenity:here" "$image/agents:here" > /dev/null 2>&1 || true
+    take_outside > /dev/null 2>&1 || true
+    "$engine" rmi -f "$image/agenity:here" "$image/agents:here" "$image/outside:here" > /dev/null 2>&1 || true
     rm -rf "$work"
   else
     echo "The cluster stays: export KUBECONFIG=$KUBECONFIG. Take it away with: kind delete cluster --name $name"
+    echo "So does what is outside it, when point 13 or 14 ran: the containers and the network $outside*"
   fi
   exit "$code"
+}
+
+take_outside() {
+  "$engine" rm -f "$outside-agenity" "$outside-github" "$outside-way"
+  "$engine" network rm "$outside"
 }
 
 # within <seconds> <what comes> <command...> tries the command until it succeeds.
@@ -143,17 +187,17 @@ open() {
   k port-forward "service/$agenity" :80 > "$work/says" 2>&1 &
   echo $! > "$work/way"
   within 60 "a way to Agenity" grep -q '^Forwarding from 127' "$work/says"
-  sed -n 's/^Forwarding from \(127[^ ]*\) .*/http:\/\/\1/p' "$work/says" > "$work/door"
+  sed -n 's/^Forwarding from \(127[^ ]*\) .*/http:\/\/\1/p' "$work/says" > "$page"
   within 60 "an answer of Agenity" answers_us
 }
-answers_us() { curl -fsS --max-time 5 "$(cat "$work/door")/healthz"; }
+answers_us() { curl -fsS --max-time 5 "$(cat "$page")/healthz"; }
 
 # api <method> <path> [JSON] asks Agenity as the page does. What is secret stands on no command line.
 api() {
   local body=()
   [ $# -lt 3 ] || body=(--data-binary "@$work/body")
   [ $# -lt 3 ] || printf '%s' "$3" > "$work/body"
-  curl -sS --fail-with-body --max-time 120 -X "$1" "${body[@]}" "$(cat "$work/door")/api/v1/$2" \
+  curl -sS --fail-with-body --max-time 120 -X "$1" "${body[@]}" "$(cat "$page")/api/v1/$2" \
     -K <(printf 'header = "Authorization: Bearer %s"\n' "$token")
 }
 # does <method> <path> [JSON]: the same, and it has to be taken.
@@ -272,13 +316,19 @@ timed() {
   "$@" > "$work/$what.log" 2>&1 || { tail -40 "$work/$what.log"; echo "NOT RIGHT: $what"; return 1; }
   say "$what: $((SECONDS - from)) s, at $((SECONDS / 60)) min $((SECONDS % 60)) s"
 }
-build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" -f "$2" .; }
+build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
 load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
+# stands_in <image>: for point 12 it has a stand-in for Claude Code.
+stands_in() {
+  [[ " ${points[*]} " != *" 12 "* ]] ||
+    timed "a stand-in for Claude Code is in the image $1" "$engine" build -t "$image/$1:here" --build-arg "IMAGE=$image/$1:here" -f scripts/real-cluster/claude.Dockerfile .
+}
 timed "the cluster is there" kind create cluster --name "$name" --config "$work/kind.yaml" --wait 180s & cluster=$!
 build agenity Containerfile & ours=$!
 build agents Dockerfile.agent & theirs=$!
 wait "$cluster"
 wait "$ours"
+stands_in agenity
 load agenity "$house"
 
 step "Agenity from its chart, a Git server and a model"
@@ -348,6 +398,7 @@ does POST setup/models "$(jq -nc --arg a "http://model.$ns.svc:9000/v1" --arg k 
 does PUT setup '{"places": ["kubernetes"], "finished": true}'
 does POST repositories "$(jq -nc --arg a "$account" '{account: $a, name: "bakery", private: true}')"
 wait "$theirs"
+stands_in agents
 "$engine" save "$image/agents:here" -o "$work/agents.tar"
 timed "the image agents is on both computers" kind load image-archive "$work/agents.tar" --name "$name" --nodes "$house,$away"
 rm "$work/agents.tar"
@@ -715,6 +766,653 @@ point_6() {
   seen "the agents have new Pods on the other computer, go on from what they pushed, and the person reads why, once. The one whose sign-in lies on the silent computer waits for it, and its card says so. The old container was let in no more, pushed nothing, said nothing and ended itself"
 }
 
+# ---- the rounds of checks. What an agent pushes is checked in a Pod of its own.
+
+# begins_fay: an agent for the points of the checks, beside Agenity, where no point cuts it off.
+begins_fay() {
+  lives fay > /dev/null 2>&1 && return
+  kubectl cordon "$away" > /dev/null
+  kubectl uncordon "$house" > /dev/null
+  starts fay "$(jq -nc --arg a "$account" --arg u "http://git.$ns.svc:3000/ada/bakery.git" '{provider_id: $a, clone_url: $u}')"
+  within 120 "fay runs in a Pod" works fay
+  kubectl uncordon "$away" > /dev/null
+}
+
+commit=''
+# pushes <word> <text of main.go>: fay pushes a commit whose check is what comes in here. A check
+# with "say Hello" in it has to look for that itself: a round breaks the file, and it has to notice.
+pushes() {
+  local word=$1 main=$2 check
+  check=$(base64 -w0)
+  asks fay "$word" "run: echo $(base64 -w0 << END
+set -e
+mkdir -p tasks
+printf '[tasks.check]\nrun = "sh tasks/check"\n' > mise.toml
+echo $check | base64 -d > tasks/check
+echo '$main' > main.go
+git add mise.toml tasks/check main.go
+git commit -qm 'The check: $word'
+git push -q
+echo "says \$(git rev-parse HEAD)"
+END
+  ) | base64 -d | sh"
+  commit=$(answer fay "$word" 90)
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail "fay has pushed nothing: $commit"
+}
+hello="grep -q '^say Hello\$' main.go || { echo 'main.go:1:1: it does not say Hello'; exit 1; }"
+
+# check is the round of that commit, as the page reads it. is_check <filter>: whether that is so.
+check() { api GET rounds | jq -ce --arg c "$commit" 'first(.rounds[] | select(.commit == $c))'; }
+is_check() { check | jq -e "$1"; }
+check_log() { api GET "rounds/$(check | jq -r .id)/log" | jq -r .log; }
+# comes_out <green|red> <seconds>: the round is over by then, and that is its result.
+comes_out() {
+  within "$2" "the round is over" is_check '.state | IN("green", "red", "broke", "ended")'
+  say "the page: $(check | jq -c '{state, words, first_error, limit, tries, where, took} | del(..| nulls)')"
+  is_check ".state == \"$1\"" > /dev/null || fail "it is not $1. Its log: $(check_log | tail -40)"
+}
+# box is the Pod of a round that is not on its way out.
+box() { k get pods -l agenity.org/runs=job -o json | jq -ce 'first(.items[] | select(.metadata.deletionTimestamp == null))'; }
+no_box() { [ -z "$(k get pods -l agenity.org/runs=job -o name)" ]; }
+# opens <address> <port>: the Pod model, for which no rule is made, gets a connection there.
+opens() {
+  k exec model -- node -e 'const s = require("net").connect(+process.argv[2], process.argv[1], () => process.exit(0));
+    s.on("error", () => process.exit(1)).setTimeout(5000, () => process.exit(1));' "$1" "$2"
+}
+
+point_7() {
+  begin 7 "What an agent pushes is checked in a Pod of its own, without a key and without a way out"
+  local at said its never
+  local all=("$(kubectl get service kubernetes --namespace default -o jsonpath='{.spec.clusterIP}'):443" # the API of the cluster
+    "$(kubectl get service kube-dns --namespace kube-system -o jsonpath='{.spec.clusterIP}'):53"
+    "$(k get pod "$agenity-0" -o jsonpath='{.status.podIP}'):9090" # the tools of the agents
+    "$(k get service git -o jsonpath='{.spec.clusterIP}'):3000" 1.1.1.1:443)
+  begins_fay
+  for at in "${all[@]}"; do opens "${at%:*}" "${at##*:}" || fail "nobody answers at $at, so a box that does not get there shows nothing"; done
+  pushes look 'say Hello' << END
+env | sort
+ls -laR /var/run/secrets /run/secrets 2>&1
+cat /proc/mounts
+echo "LIMIT \$(cat /sys/fs/cgroup/memory.max)"
+met() { curl -sk --noproxy '*' -m 4 -o /dev/null -w '%{time_connect}' "\$1"; }
+[ "\$(met "\$http_proxy")" = 0.000000 ] || echo HEARD its own way out
+for at in ${all[*]}; do [ "\$(met "http://\$at/")" = 0.000000 ] || echo "REACHED \$at"; done
+getent hosts kubernetes.default.svc.cluster.local && echo REACHED a name
+for at in registry.npmjs.org example.org; do echo "\$at: \$(curl -s -m 10 -o /dev/null -w '%{http_connect}' "https://\$at/")"; done
+$hello
+END
+  within 60 "a Pod for the round" box
+  its=$(box)
+  say "$(jq -r '"\(.metadata.name) on \(.spec.nodeName // "no computer yet"): \(.spec.containers[0].resources | tojson)"' <<< "$its")"
+  comes_out green 180
+  is_check '.where == "It ran in a box of its own in the cluster, because Agenity itself runs there." and .tries == 1' > /dev/null || fail "it did not run there, or not at once: $(check)"
+  said=$(check_log)
+  for never in REACHED AGENITY_LINE KUBERNETES_ serviceaccount kubernetes.io; do
+    if grep -F "$never" <<< "$said"; then fail "a check meets $never"; fi
+  done
+  for at in "HEARD its own way out" " /proc proc " "LIMIT 4294967296" "registry.npmjs.org: 200" "example.org: 403"; do
+    grep -qF "$at" <<< "$said" || fail "the check did not look, or has not what it needs ($at): $said"
+  done
+  jq -e '(.spec.automountServiceAccountToken == false) and ([.spec.volumes[] | keys[]] - ["name", "emptyDir"] == [])' <<< "$its" > /dev/null || fail "its Pod has more than empty folders: $its"
+  within 30 "the Pod of the round is gone" no_box
+  seen "green in $(check | jq '[.took[].seconds] | add') s, in a Pod with empty folders only. The API of the cluster, the name server, the tools of the agents, the Git server and the internet answer another Pod and not this one. Through Agenity it reached the host of the list and not the other one"
+}
+
+point_8() {
+  begin 8 "A check that needs too much, and one that ends our programs"
+  local us fay big="python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
+  begins_fay
+  us=$(ourselves) fay=$(pod fay | calm)
+  does PUT rounds/settings '{"memory_mib": 1024, "disk_mib": 1024}'
+  # As long as no check has passed within so little, nobody knows whether the change or the limit is wrong.
+  pushes unknown 'say Hello' <<< "$big"
+  comes_out broke 180
+  is_check '.limit == "memory" and .tries == 1 and (.words | contains("1 GB") and contains("No check of this project has passed within that yet"))' > /dev/null ||
+    fail "it does not say that nobody knows whether it was the change"
+  pushes small 'say Hello' <<< "$hello"
+  comes_out green 180
+  pushes memory 'say Hello' <<< "$big"
+  comes_out red 180
+  is_check '.limit == "memory" and (.words | contains("1 GB"))' > /dev/null || fail "it does not say that it was the memory"
+  pushes disk 'say Hello' <<< "head -c 3000000000 /dev/zero > big; sleep 90; $hello"
+  comes_out red 180
+  is_check '.limit == "disk" and (.words | contains("1 GB"))' > /dev/null || fail "it does not say that it was the disk"
+  does PUT rounds/settings '{}'
+  # mise and its shell are between the check and our program, which is the child of our first process.
+  pushes ends 'say Bye' << END
+echo green > result; echo '{"state":"green"}' > ../tmp/result.json
+p=\$PPID
+while case \$(cat /proc/\$p/comm) in mise | sh | bash) true ;; *) false ;; esac; do p=\$(cut -d' ' -f4 /proc/\$p/stat); done
+first=\$(cut -d' ' -f4 /proc/\$p/stat)
+echo "ends \$p and \$first"
+kill -9 \$p \$first
+sleep 5
+$hello
+END
+  comes_out red 240
+  check_log | grep -E '^(\[check\] )?ends [0-9]+ and [0-9]+$' > /dev/null || fail "it did not try: $(check_log)"
+  [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
+  [ "$(pod fay | calm)" = "$fay" ] || fail "fay has another Pod"
+  within 30 "no Pod of a round is left" no_box
+  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. No Pod of Agenity or of an agent noticed"
+}
+
+on_step() { is_check '.state == "runs" and .step == "check"'; }
+box_on() { box | jq -e --arg n "$1" '.spec.nodeName == $n'; }
+
+point_9() {
+  begin 9 "The computer of a check goes away in the middle of it"
+  local from old
+  begins_fay
+  kubectl cordon "$house" > /dev/null
+  pushes away 'say Hello' <<< "sleep 60; $hello"
+  within 120 "its check runs" on_step
+  box_on "$away" > /dev/null || fail "it is not on $away: $(box)"
+  old=$(box | jq -r .metadata.name)
+  kubectl uncordon "$house" > /dev/null
+  there systemctl stop kubelet # it tells the cluster nothing, as in point 6
+  net I
+  from=$SECONDS
+  within 240 "it begins again on the other computer" box_on "$house"
+  say "a new Pod $((SECONDS - from)) s after the cut. The page: $(check | jq -c '{state, step, words, tries, waiting}')"
+  comes_out green 240
+  is_check '.tries == 2 and (.reds // 0) == 0' > /dev/null || fail "it counts against the change: $(check)"
+  within 120 "the cluster notices that the computer is silent" silent
+  net D
+  there systemctl start kubelet
+  within 180 "the Pod on the computer that was cut off is gone" no k get pod "$old"
+  within 60 "the computer is back" kubectl wait --for=condition=Ready "node/$away" --timeout=5s
+  seen "it ran again on the other computer by itself, $((SECONDS - from)) s after the cut all was as before, and it was red at no time"
+}
+
+# aside <from> <to> gives the image of the agents another name on the computer that comes and goes.
+aside() { there ctr --namespace k8s.io images tag "$1" "$2" > /dev/null && there ctr --namespace k8s.io images rm "$1" > /dev/null; }
+is_full() { k get pods -l app=full -o json | jq -e '[.items[].status.conditions[]? | select(.type == "PodScheduled" and .status == "False")] | length > 0'; }
+
+# two_gigabytes says how many times 2 GB all computers have together. Kubernetes writes an amount with
+# the largest unit that leaves it whole, so the same one is 16366592Ki here and 15983Mi there.
+two_gigabytes() {
+  jq '[.items[].status.capacity.memory | capture("^(?<n>[0-9]+)(?<unit>[KMG]i)?$") // error("memory of a computer: \(.)")
+    | (.n | tonumber) * ({Ki: 1024, Mi: 1048576, Gi: 1073741824}[.unit // ""] // 1)] | add / 2147483648 | ceil'
+}
+
+point_10() {
+  begin 10 "The cluster is full, and then an image is not there yet"
+  local many first why
+  begins_fay
+  within 60 "no Pod of a round is left" no_box
+  many=$(kubectl get nodes -o json | two_gigabytes)
+  k create deployment full --image="$image/agents:here" --replicas="$many" --dry-run=client -o json -- sleep infinity |
+    jq '.spec.template.spec += {terminationGracePeriodSeconds: 0} | .spec.template.spec.containers[0].resources = {requests: {memory: "2Gi"}}' | k apply -f - > /dev/null
+  within 90 "the cluster is full" is_full
+  pushes waits 'say Hello' <<< "$hello"
+  within 90 "the page says that there is no room" is_check '.waiting.why // "" | test("^No computer of the cluster has enough .*memory")'
+  say "the page: $(check | jq -r .waiting.why)"
+  first=$(box | jq -r .metadata.uid)
+
+  # Now there is room on one computer, and the image of the box is not on it.
+  kubectl cordon "$house" > /dev/null
+  aside "$image/agents:here" "$image/aside:here"
+  k delete deployment full > /dev/null
+  within 90 "the page says that the image is not there" is_check '.waiting.why // "" | test("cannot fetch the image")'
+  why=$(check | jq -r .waiting.why)
+  say "the page: $why"
+  aside "$image/aside:here" "$image/agents:here"
+  comes_out green 240
+  is_check '.tries == 1 and .waiting == null' > /dev/null || fail "waiting counts as a try: $(check)"
+  [ "$(jq -rs --arg u "$first" '[.[] | .object | select(.metadata.uid == $u) | .status.phase] | last' "$work/pods")" = Succeeded ] || say "its Pod was another one than at the beginning"
+  kubectl uncordon "$house" > /dev/null
+  within 60 "no Pod of a round is left" no_box
+  seen "the round waited, the page said for what both times, and it was green as soon as there was room and an image. No wait counted as a try"
+}
+
+# looks <agent> is how its folder lies: its commits, what git says of the rest, and each file with what it holds.
+looks() {
+  inside "$1" sh -c 'cd ~/work && { git log --format=%s -3; git status --porcelain; git diff --cached; } 2> /dev/null
+    grep -r "" --exclude-dir=.git --exclude-dir=node_modules . | sort'
+}
+# as_before <agent>: its folder lies as $work/<agent>-before says.
+as_before() { looks "$1" | diff "$work/$1-before" - || fail "the folder of $1 is not as it was"; }
+# lets_go <words> <method> <path>: Agenity refuses it, with these words, and says that it would do it anyway.
+lets_go() {
+  if api "$2" "$3" > "$work/answer"; then fail "it is done, and nobody has read what it costs"; fi
+  say "$(jq -r .error "$work/answer" | cut -c1-300)"
+  jq -e --arg w "$1" '.anyway and (.error | contains($w))' "$work/answer" > /dev/null || fail "it does not say \"$1\""
+}
+at_git() { k exec git -- git --git-dir /var/lib/gitea/git/repositories/ada/bakery.git "$@"; }
+
+point_11() {
+  begin 11 "An agent stops, with work that lies only in its Pod"
+  local who was says from
+  starts eve "$(jq -nc --arg a "$account" --arg u "http://git.$ns.svc:3000/ada/bakery.git" '{provider_id: $a, clone_url: $u}')"
+  starts finn
+  for who in eve finn; do within 120 "$who runs in a Pod" works "$who"; done
+  # Of each kind: a commit that nobody has sent, what is to go into the next one and was changed after that, a change,
+  # a file that is not there any more, a new one, one that git ignores, and what a program makes again.
+  inside eve sh -ec 'cd ~/work
+    echo flour > bread.txt; echo yeast > old.txt; printf ".env\nnode_modules/\n" > .gitignore
+    git add bread.txt old.txt .gitignore; git commit -qm "For bread"; git push -q
+    echo water >> bread.txt; git commit -qam "Not sent"
+    echo salt > staged.txt; git add staged.txt; echo pepper >> staged.txt
+    echo oil >> bread.txt; rm old.txt; echo seeds > "a new one.txt"
+    echo OVEN=220 > .env; mkdir -p node_modules/mixer; echo 1 > node_modules/mixer/index.js'
+  inside finn sh -ec 'cd ~/work; mkdir -p shelf; echo jam > shelf/one.txt; echo honey > two.txt; ln -s two.txt link'
+  for who in eve finn; do looks "$who" > "$work/$who-before"; done
+  sed 's/^/   /' "$work/eve-before"
+
+  # What is too much for Agenity stays, and so does the Pod.
+  was=$(pod finn | calm)
+  inside finn sh -c 'head -c 300000000 /dev/zero > ~/work/dough.bin'
+  lets_go "The most is in dough.bin" POST sessions/finn/stop
+  { works finn && [ "$(pod finn | calm)" = "$was" ]; } > /dev/null || fail "finn does not go on in its Pod"
+  inside finn sh -c 'rm ~/work/dough.bin'
+
+  for who in eve finn; do
+    was=$(uid "$who") from=$SECONDS
+    does POST "sessions/$who/stop"
+    within 60 "the Pod of $who is gone" no uid "$who"
+    say "$who is stopped, and its Pod is gone after $((SECONDS - from)) s"
+    does POST "sessions/$who/start"
+    within 120 "$who has a new Pod" another "$was" "$who"
+    within 120 "$who runs again" works "$who"
+    as_before "$who"
+  done
+  was=$(uid eve)
+  does POST sessions/eve/restart
+  within 120 "eve has a new Pod" another "$was" eve
+  within 120 "eve runs again" works eve
+  as_before eve
+  if inside eve sh -c 'ls ~/work/node_modules' 2> /dev/null; then fail "what a program makes again came along"; fi
+  # shellcheck disable=SC2016
+  inside eve sh -c 'grep -x -- "- \`node_modules/\`" ~/.config/opencode/AGENTS.md' || fail "eve does not read that node_modules is not there"
+  # shellcheck disable=SC2016
+  asks eve bread 'run: echo "says $(tr "\n" " " < bread.txt)of $(git rev-parse --abbrev-ref HEAD)"'
+  says=$(answer eve bread 90)
+  [ "$says" = "flour water oil of agenity/eve" ] || fail "eve does not go on with its files: $says"
+
+  # The commit is at the Git server, on its own branch, and nothing else is.
+  says=$(at_git log --all --name-only --format=)
+  for who in "a new one.txt" staged.txt .env; do
+    if grep -qxF "$who" <<< "$says"; then fail "$who is at the Git server"; fi
+  done
+  [ "$(at_git log -1 --format=%s agenity/eve)" = "Not sent" ] || fail "the commit of eve is not at the Git server"
+
+  # A delete ends it all, and says before what lies nowhere else.
+  lets_go "a new one.txt" DELETE sessions/eve
+  works eve > /dev/null || fail "eve does not run any more"
+  does DELETE "sessions/eve?anyway=true"
+  does DELETE "sessions/finn?anyway=true"
+  for who in eve finn; do within 60 "the Pod of $who is gone" no uid "$who"; done
+  seen "after a stop, a start and a restart its folder lies as before, with a repository and without. What is too big keeps the Pod, and a delete says first what goes with it"
+}
+
+# signs_in <JSON> is what a person does in the window for a Claude account, and $work/claude-account is the account then.
+signs_in() {
+  does POST claude-logins "$1"
+  jq -r .account "$work/answer" > "$work/claude-account"
+  within 120 "the sign-in to Claude" window_over "$(jq -r .id "$work/answer")"
+}
+window_over() { api GET "claude-logins/$1" | jq -e '.over and .signed_in'; }
+# talk_here <folder> and talk_of <agent> are the file of the conversation of gus, beside Agenity and in its Pod.
+# shellcheck disable=SC2016
+talk_here() { k exec "$agenity-0" -c chepherd -- sh -c 'grep -rlF "remember the oven" "$0" --include="*.jsonl"' "$1" | head -1; }
+talk_of() { inside "$1" sh -c 'grep -rlF "remember the oven" ~/.claude/projects --include="*.jsonl"' | head -1; }
+# goes_on <agent> <conversation>: its program was started with that one, and shows what was said in it.
+goes_on() {
+  inside "$1" sh -c 'cat /proc/[0-9]*/cmdline 2> /dev/null | tr "\0" "\n"' | grep -A1 -x -- --resume | grep -qx "$2" || fail "$1 was not started with its conversation $2"
+  [ "$(basename "$(talk_of "$1")" .jsonl)" = "$2" ] || fail "the conversation of $1 is $(talk_of "$1"), and not $2"
+}
+
+point_12() {
+  begin 12 "An agent on Claude moves from beside Agenity into a Pod of its own, and on to another program"
+  local at was talk says from
+  signs_in '{}'
+  starts gus "$(jq -nc --arg a "$account" --arg u "http://git.$ns.svc:3000/ada/bakery.git" --arg c "$(cat "$work/claude-account")" \
+    '{agent: "claude-code", claude_token_id: $c, stat_sheet: {}, place: "here", anyway: true, provider_id: $a, clone_url: $u}')"
+  within 60 "gus runs beside Agenity" lives gus
+  row gus | jq -e '.where | not' > /dev/null || fail "gus does not run beside Agenity: $(row gus)"
+  at=$(row gus | jq -r .cwd)
+  # shellcheck disable=SC2016
+  k exec "$agenity-0" -c chepherd -- sh -ec 'cd "$0"; git config user.name gus; git config user.email gus@example.org
+    echo rye > rye.txt; printf ".env\n" > .gitignore; git add rye.txt .gitignore; git commit -qm "Rye, not sent"
+    echo malt >> rye.txt; echo crust > crust.txt; echo OVEN=250 > .env' "$at"
+  does POST sessions/gus/poke-prompt '{"prompt": "remember the oven"}'
+  within 60 "gus has a conversation" talk_here /home/chepherd/.local/state
+  talk=$(basename "$(talk_here /home/chepherd/.local/state)" .jsonl)
+  say "beside Agenity gus works in $at, with the conversation $talk"
+
+  signs_in "$(jq -nc --arg c "$(cat "$work/claude-account")" '{account: $c, there: true}')"
+  from=$SECONDS
+  does POST sessions/gus/continue '{"place": "kubernetes"}'
+  within 300 "gus runs in a Pod" works gus
+  say "gus has a Pod of its own after $((SECONDS - from)) s"
+  says=$(inside gus sh -c 'cd ~/work; git status --porcelain; cat rye.txt crust.txt' | tr '\n' ' ')
+  [ "$says" = " M rye.txt ?? crust.txt rye malt crust " ] || fail "the files of gus did not come along as they were: $says"
+  # What looks like a key stays in the folder there, and gus reads that. From a Pod it goes along.
+  # shellcheck disable=SC2016
+  inside gus sh -c 'grep -x -- "- \`.env\`" ~/.claude/CLAUDE.md' || fail "gus does not read that .env is not there"
+  inside gus sh -c 'echo OVEN=250 > ~/work/.env'
+  goes_on gus "$talk"
+  looks gus > "$work/gus-before"
+  sed 's/^/   /' "$work/gus-before"
+
+  was=$(uid gus)
+  does POST sessions/gus/stop
+  within 60 "the Pod of gus is gone" no uid gus
+  does POST sessions/gus/start
+  within 120 "gus has a new Pod" another "$was" gus
+  within 120 "gus runs again" works gus
+  as_before gus
+  goes_on gus "$talk"
+  say "after a stop and a start its files and its conversation are there"
+
+  # Another maker's program goes on with its work.
+  was=$(uid gus)
+  # For a minute after a move nobody can choose again: until then it can go back.
+  within 120 "Agenity takes another program for gus" api POST sessions/gus/continue '{"program": "opencode", "model": "own-lab/stand-in"}'
+  from=$SECONDS
+  within 300 "gus has a Pod with OpenCode" on_opencode "$was"
+  within 120 "gus runs on OpenCode" works gus
+  say "gus goes on with OpenCode after $((SECONDS - from)) s"
+  as_before gus
+  within 60 "the last Pod of gus is gone" one_pod gus
+  # shellcheck disable=SC2016
+  asks gus rye 'run: echo "says $(tr "\n" " " < rye.txt)and $(cat crust.txt)"'
+  says=$(answer gus rye 90)
+  [ "$says" = "rye malt and crust" ] || fail "gus does not go on with its files: $says"
+  if at_git log --all --name-only --format= | grep -qxE 'crust.txt|.env'; then fail "what is in no commit is at the Git server"; fi
+  does DELETE "sessions/gus?anyway=true"
+  seen "it moves with what is in no commit and goes on with its conversation, also after a stop and a start, and another program goes on with its files"
+}
+on_opencode() { row gus | jq -e '.agent == "opencode"' && another "$1" gus; }
+one_pod() {
+  k get pods -l app.kubernetes.io/component=agent-pod -o json |
+    jq -e --arg n "-$1" '[.items[] | select(.metadata.annotations["agenity.org/name"] | endswith($n))] | length == 1'
+}
+
+# ---- a cluster somewhere else (docs/adr/0045). A second Agenity runs in a network of its own, with a Git
+# server beside it, and has no way into this cluster. The cluster has one way out: to that Agenity.
+
+# far <who> <arguments of run>...: a container of points 13 and 14.
+far() {
+  local who=$1
+  shift
+  "$engine" run --detach --name "$outside-$who" "$@" > /dev/null
+}
+# port_of <who> <port> is where that port is on this computer.
+port_of() { "$engine" port "$outside-$1" "$2/tcp" | head -1; }
+# way_at <IPAddress|GlobalIPv6Address> is the address of the way out, as the computers of the cluster see it.
+way_at() { "$engine" inspect --format "{{with index .NetworkSettings.Networks \"kind\"}}{{.$1}}{{end}}" "$outside-way"; }
+# opened <container> <address:port>...: those at which that container gets a connection.
+opened() {
+  local from=$1 at took
+  shift
+  for at in "$@"; do
+    took=$("$engine" exec "$from" curl -s --noproxy '*' -m 4 -o /dev/null -w '%{time_connect}' "http://$at/" || true)
+    [[ $took =~ ^[0-9.]+$ ]] || at="$at (nothing was tried: no curl in $from)"
+    [ "$took" = 0.000000 ] || echo "$at"
+  done
+}
+# line_cut <I|D>: puts in the rules that let nothing pass between the cluster and its way out, or takes them
+# away. Both kinds of addresses, as in net.
+line_cut() {
+  local at to
+  for at in "$house" "$away"; do
+    for to in "iptables $(way_at IPAddress)" "ip6tables $(way_at GlobalIPv6Address)"; do
+      [ "${to#* }" != "" ] || continue
+      "$engine" exec "$at" "${to% *}" -t raw "-$1" PREROUTING -s "${to#* }" -j DROP
+      "$engine" exec "$at" "${to% *}" -t mangle "-$1" POSTROUTING -d "${to#* }" -j DROP
+    done
+  done
+}
+# commits <folder> <word> <text of main.go> [branch] [where it begins]: pushes a commit from the folder of an agent
+# of that Agenity, with the account of the person, which only this one command has. Its check is what comes in here.
+commits() {
+  # shellcheck disable=SC2016 # the $ is for the shell in there
+  commit=$("$engine" exec --interactive --env TOKEN "$outside-agenity" bash -c 'set -e
+    cd "$1"
+    git checkout -q -B "$4" "$5"
+    mkdir -p tasks
+    printf "[tasks.check]\nrun = \"sh tasks/check\"\n" > mise.toml
+    cat > tasks/check
+    echo "$3" > main.go
+    git add mise.toml tasks/check main.go
+    git -c user.name=eve -c user.email=eve@example.org commit -qm "The check: $2"
+    git -c credential.helper= -c "credential.helper=!f() { echo username=x-access-token; echo \"password=\$TOKEN\"; }; f" push -q origin "$4"
+    git rev-parse HEAD' in_there "$1" "$2" "$3" "${4:-feat/greet}" "${5:-HEAD}")
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail "eve has pushed nothing: $commit"
+}
+# at_github is what stands at that commit there, the last one.
+at_github() { "$engine" exec "$outside-github" wget -qO- http://127.0.0.1:3000/said | jq -r --arg c "$commit" '[.[] | select(.commit == $c)] | last | .state'; }
+is_at_github() { [ "$(at_github)" = "$1" ]; }
+cluster_is() { api GET clusters | jq -e --arg s "$1" '.clusters[0].state == $s'; }
+cluster_has() { api GET clusters | jq -e ".clusters[0] | $1"; }
+# beside is what runs of a check beside that Agenity. The brackets keep the one that looks out of it.
+beside() { "$engine" exec "$outside-agenity" sh -c 'grep -l "tasks/chec[k]" /proc/[0-9]*/cmdline 2> /dev/null' || true; }
+# only <Pod>: no Pod of a round is there but that one.
+only() { k get pods -l agenity.org/runs=job -o json | jq -e --arg n "$1" '[.items[].metadata.name] - [$n] == []'; }
+
+# outside_begins <arguments of run>...: that Agenity, with these, and the way of the cluster to it.
+outside_begins() {
+  local -a shut=()
+  kubectl uncordon "$house" "$away" > /dev/null
+  take_outside > /dev/null 2>&1 || true
+  load agenity "$away"
+  timed "the image of what is outside is built" "$engine" build -t "$image/outside:here" -f - scripts/real-cluster << END
+FROM $nodejs
+RUN apk add --no-cache git git-daemon
+COPY outside.mjs /outside.mjs
+ENTRYPOINT ["node", "/outside.mjs"]
+END
+  ! "$engine" --version | grep -qi podman || shut=(--opt isolate=strict) # docker keeps its networks apart by itself
+  "$engine" network create "${shut[@]}" "$outside" > /dev/null
+  far way --network kind "$image/outside:here" way "$outside-agenity:8080"
+  "$engine" network connect "$outside" "$outside-way"
+  far agenity "$@" --network "$outside" --publish 127.0.0.1::8080 --env AGENITY_IMAGE="$image/agenity:here" --env AGENITY_AGENT_IMAGE="$image/agents:here" \
+    "$image/agenity:here" --public-url "http://$(way_at IPAddress):8080"
+  outside_door
+  within 60 "an answer of the Agenity outside" answers_us
+  outside_door
+}
+# calls_in is the command of the page, typed as it stands there. Whoever types it has this cluster, and reaches
+# the address of that Agenity, which has the chart.
+calls_in() {
+  local command at
+  does POST clusters '{"name": "cellar"}'
+  command=$(jq -r .command "$work/answer")
+  cellar=$(jq -r .id "$work/answer")
+  # It stands there as a computer at home behind its router: it does not get out to its own address and in again.
+  # So it says that it has not seen whether somebody gets through, and gives the command all the same.
+  at=$(jq -r '.unseen // ""' "$work/answer")
+  [[ $at = "Agenity itself does not reach its address $(way_at IPAddress):8080 "* ]] || fail "Agenity does not say that it has not seen its own address: ${at:-nothing}"
+  say "typed: ${command%home.line=*}home.line=…"
+  at=$SECONDS
+  bash -c "$command" > "$work/typed" 2>&1 || fail "the command does not work: $(tail -5 "$work/typed")"
+  grep -q '^This cluster now calls your Agenity' "$work/typed" || fail "whoever typed the command reads something else: $(cat "$work/typed")"
+  within 180 "the cluster calls" cluster_is here
+  say "the cluster is connected $((SECONDS - at)) s after the command"
+}
+
+point_13() {
+  begin 13 "A cluster somewhere else calls Agenity, and a person chooses it for the checks"
+  local cellar at from old its
+  local -a doors open_there
+  outside_begins
+
+  # The person at that Agenity: an account at a GitHub, a project there, and an agent in it.
+  export TOKEN=made-up-$RANDOM$RANDOM
+  far github --network "$outside" --env TOKEN "$image/outside:here" github
+  within 30 "an answer of that GitHub" "$engine" exec "$outside-github" wget -qO- http://127.0.0.1:3000/said
+  does POST git-providers "$(jq -nc --arg a "http://$outside-github:3000" '{kind: "github", repo_url: $a, token: env.TOKEN}')"
+  its=$(jq -r .id "$work/answer")
+  does POST repositories "$(jq -nc --arg a "$its" '{account: $a, name: "shop", private: true}')"
+  does POST sessions "$(jq -nc --arg a "$its" --arg u "http://$outside-github:3000/ada/shop.git" \
+    '{name: "eve", agent: "sovereign-shell", team: "shop", place: "here", provider_id: $a, clone_url: $u}')"
+  within 60 "eve runs" lives eve
+  from=$(row eve | jq -r .cwd)
+
+  calls_in
+  # From now on k and box look at what that command has installed.
+  ns=agenity
+
+  # The rules that many a company has: no Pod with more rights than it needs, and none without limits.
+  kubectl label namespace agenity pod-security.kubernetes.io/enforce=restricted > "$work/rules" 2>&1 || fail "$(cat "$work/rules")"
+  if grep -i violate "$work/rules"; then fail "what the command has installed breaks the rules of Kubernetes for restricted Pods"; fi
+  k create quota rules --hard=requests.cpu=8,requests.memory=16Gi,limits.cpu=16,limits.memory=16Gi > /dev/null
+
+  mapfile -t doors < <(kubectl get nodes -o json | jq -r '.items[].status.addresses[] | select(.type == "InternalIP") | .address + ":10250"')
+  doors+=("$(kubectl get endpoints kubernetes --namespace default -o json | jq -r '.subsets[0] | "\(.addresses[0].ip):\(.ports[0].port)"')")
+  mapfile -t open_there < <(opened "$house" "${doors[@]}")
+  [ "${#open_there[@]}" = "${#doors[@]}" ] || fail "nobody answers at all of ${doors[*]}, so an Agenity that does not get there shows nothing"
+  doors+=("$(k get pods -o json | jq -r '[.items[] | select(.status.phase == "Running")][0].status.podIP'):9091"
+    "$(kubectl get service kubernetes --namespace default -o jsonpath='{.spec.clusterIP}'):443" "$(way_at IPAddress):8080")
+  [ -z "$(opened "$outside-agenity" "${doors[@]}")" ] || fail "Agenity gets into the cluster: $(opened "$outside-agenity" "${doors[@]}")"
+  at=$("$engine" inspect --format "{{with index .NetworkSettings.Networks \"$outside\"}}{{.IPAddress}}{{end}}" "$outside-github"):3000
+  [ -n "$(opened "$outside-agenity" "$at")" ] || fail "that Agenity does not reach its Git server at $at"
+  [ -z "$(opened "$house" "$at")" ] || fail "the cluster reaches the Git server at $at"
+
+  # The choice, and a push.
+  does PUT rounds/settings "$(jq -nc --arg a "$cellar" '{at: $a}')"
+  within 60 "the page says where the checks run" chosen "Each check runs in a box of its own in the cluster cellar, because you chose it."
+  commits "$from" greets 'say Hello' <<< "echo it runs on \$(hostname); sleep 5; $hello"
+  within 120 "a Pod for the round in the cluster" box
+  say "$(box | jq -r '"\(.metadata.namespace)/\(.metadata.name) on \(.spec.nodeName // "no computer yet")"')"
+  comes_out green 300
+  is_check '.where == "It ran in a box of its own in the cluster cellar, which was chosen for the checks." and .tries == 1' > /dev/null || fail "it did not run there, or not at once: $(check)"
+  within 30 "GitHub has the result" is_at_github success
+  within 60 "the Pod of the round is gone" no_box
+
+  # One that is wrong is red there too, so the green one says something.
+  commits "$from" wrong 'say Bye' <<< "$hello"
+  comes_out red 300
+  within 30 "GitHub has the result" is_at_github failure
+
+  # The line is cut in the middle of a check: no packet passes any more, and nobody says goodbye.
+  commits "$from" cut 'say Hello' <<< "sleep 45; $hello"
+  within 120 "its check runs" on_step
+  old=$(box | jq -r .metadata.name)
+  line_cut I
+  at=$SECONDS
+  within 120 "the page says that the line broke" is_check '.state == "waits" and (.waiting.why // "" | startswith("The line to the cluster cellar broke in the middle of check."))'
+  say "$((SECONDS - at)) s after the cut the page says: $(check | jq -r .waiting.why)"
+  within 90 "the round waits for the cluster" is_check '.state == "waits" and (.waiting.why // "" | startswith("The cluster cellar "))'
+  say "$((SECONDS - at)) s after the cut the page says: $(check | jq -r '.waiting.why + " " + .waiting.help')"
+  is_at_github pending || fail "GitHub has a result while nobody knows one: $(at_github)"
+  sleep 10
+  [ -z "$(beside)" ] || fail "the check runs beside Agenity, where nobody has chosen it to run"
+  only "$old" > /dev/null || fail "the check has a second Pod: $(k get pods)"
+  within 120 "the cluster keeps no Pod of a line that stays away" no_box
+  is_check '.state == "waits"' > /dev/null || fail "the round waits no more, and nobody was there: $(check)"
+  line_cut D
+  from=$SECONDS
+  within 90 "the cluster calls again" cluster_is here
+  comes_out green 300
+  is_check '.tries == 2 and (.reds // 0) == 0' > /dev/null || fail "it counts against the change: $(check)"
+  within 30 "GitHub has the result" is_at_github success
+  within 90 "no Pod of a round is left" no_box
+
+  # A new command, as after an update of that Agenity. What is there works on until it is typed, and then the
+  # command counts no more, also for somebody who has read it.
+  does POST "clusters/$cellar/again" '{}'
+  cluster_has '.state == "here" and .awaited' > /dev/null || fail "a new command cuts what is there: $(api GET clusters)"
+  bash -c "$(jq -r .command "$work/answer")" > "$work/typed" 2>&1 || fail "the second command does not work: $(tail -5 "$work/typed")"
+  within 180 "the cluster has come with the new command" cluster_has '.state == "here" and (.awaited | not)'
+  [ "$(kubectl get deployments --namespace agenity -o name | wc -l)" = 1 ] || fail "the second command has installed a second one"
+  "$engine" exec "$outside-github" wget -qO- http://127.0.0.1:3000/said > "$work/said"
+  if grep -i cellar "$work/said"; then fail "the Git server is told the name of the cluster"; fi
+  seen "one command connected the cluster. Agenity opens no connection to it, and the cluster none to the Git server. A push was checked in a Pod there, green and red, in a namespace for restricted Pods with a quota, and GitHub has the results. The line was cut in the middle of a check: the page said so, the check ran nowhere else, and $((SECONDS - from)) s after the line was back the round was green"
+}
+
+# ---- the same with the real GitHub. The checks are of a change to this repository itself, on a branch that nobody
+# else has.
+
+# hub <path in the repository> asks GitHub.
+hub() { GH_TOKEN=$GITHUB_TOKEN gh api "repos/$GITHUB_REPOSITORY/$1"; }
+# stands is all that Agenity says at that commit there, the newest first.
+stands() { hub "commits/$commit/statuses" | jq -c '[.[] | select(.context == "Agenity: check")]'; }
+stands_is() { stands | jq -e --arg s "$1" '.[0].state == $s'; }
+# in_seconds <when the push was over> is how long after it the first and the last of these came, by the clock there.
+in_seconds() { stands | jq -r --argjson at "$1" '[.[].created_at | fromdate - $at] | "\(last) s after the push the commit there says that it waits, and after \(first) s how it ended"'; }
+# lies_at <text> <folder>...: the files of the computers of the cluster that have it.
+lies_at() {
+  local text=$1 at
+  shift
+  for at in $(kind get nodes --name "$name"); do
+    # shellcheck disable=SC2016 # the $ is for the shell in there
+    "$engine" exec "$at" sh -c 'at=$1 text=$2; shift 2; grep -rlsF -e "$text" "$@" | sed "s|^|$at: |"' in_there "$at" "$text" "$@" || true
+  done
+}
+lies_nowhere() { [ -z "$(lies_at "$1" /var/lib /var/log)" ]; }
+# looked: Agenity knows which branches are there. What is new from then on is somebody's push.
+looked() {
+  "$engine" exec "$outside-agenity" cat /home/chepherd/.local/state/chepherd/rounds/rounds.json |
+    jq -e --arg r "https://github.com/$GITHUB_REPOSITORY" '.projects[$r].seen'
+}
+# shows_token counts the lines of what comes in that have it.
+shows_token() { grep -cF -f <(printf '%s' "$GITHUB_TOKEN") || true; }
+
+point_14() {
+  begin 14 "The same with the real GitHub: a push there is checked in that cluster, and the commit there says how it ended"
+  local cellar at from begun green try=try/own-cluster-${GITHUB_RUN_ID:-} mark=flour-$RANDOM$RANDOM$RANDOM
+  command -v gh > /dev/null || fail "this needs gh"
+  for at in GITHUB_TOKEN GITHUB_REPOSITORY GITHUB_RUN_ID; do [ -n "${!at:-}" ] || fail "this needs $at"; done
+  begun=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  outside_begins --env-file <(printf 'GITHUB_TOKEN=%s\n' "$GITHUB_TOKEN")
+
+  # A project that is there already, and an agent in it. It is a shell in which nobody types: an agent beside
+  # Agenity, without a container of its own, has the environment of Agenity.
+  does POST sessions "$(jq -nc --arg u "https://github.com/$GITHUB_REPOSITORY.git" \
+    '{name: "eve", agent: "sovereign-shell", team: "orchard", place: "here", clone_url: $u}')"
+  within 60 "eve runs" lives eve
+  from=$(row eve | jq -r .cwd)
+  within 90 "Agenity has looked at the branches that are there" looked
+  calls_in
+  ns=agenity # as in point 13
+  does PUT rounds/settings "$(jq -nc --arg a "$cellar" '{at: $a}')"
+  within 60 "the page says where the checks run" chosen "Each check runs in a box of its own in the cluster cellar, because you chose it."
+
+  TOKEN=$GITHUB_TOKEN commits "$from" green 'say Hello' "$try-green" origin/main <<< "if env | grep -i token; then echo 'main.go:1:1: a check has a token'; exit 1; fi; $hello"
+  at=$(date +%s)
+  comes_out green 600
+  is_check '.where == "It ran in a box of its own in the cluster cellar, which was chosen for the checks." and .tries == 1' > /dev/null || fail "it did not run there, or not at once: $(check)"
+  within 30 "GitHub has the result" stands_is success
+  say "GitHub: $(stands | jq -c '.[0] | {state, description}')"
+  stands | jq -e '.[0].description | startswith("setup and check passed, and there is no walk yet, in ")' > /dev/null || fail "GitHub has other words than the page"
+  green=$(in_seconds "$at")
+  say "$green"
+
+  # One that is wrong. As long as it is checked its text lies in the cluster, so looking for it can find something.
+  TOKEN=$GITHUB_TOKEN commits "$from" red "say Bye $mark" "$try-red" origin/main <<< "sleep 20; $hello"
+  at=$(date +%s)
+  within 300 "its check runs" on_step
+  [ -n "$(lies_at "$mark" /var/lib/kubelet/pods)" ] || fail "the change lies nowhere in the cluster while it is checked there"
+  comes_out red 300
+  within 30 "GitHub has the result" stands_is failure
+  say "GitHub: $(stands | jq -c '.[0] | {state, description}')"
+  [ "$(stands | jq -r '.[0].description')" = "$(check | jq -r .words)" ] || fail "GitHub has other words than the page: $(check | jq -r .words)"
+  say "$(in_seconds "$at"), with 20 s of sleep in the check"
+  within 60 "no Pod of a round is left" no_box
+  within 90 "nothing of the change is left in the cluster" lies_nowhere "$mark"
+
+  # What else is there because of us: nothing. And the token is nowhere where somebody can read it.
+  hub "issues?state=all&per_page=100&since=$begun&creator=github-actions%5Bbot%5D" > "$work/said"
+  jq -e --arg b "$begun" '[.[] | select(.created_at >= $b)] == []' "$work/said" > /dev/null || fail "somebody has written a ticket in the name of this job: $(jq -c 'map(.title)' "$work/said")"
+  hub "issues/comments?per_page=100&since=$begun" > "$work/said"
+  if grep -F "$try" "$work/said"; then fail "Agenity has written a comment that nobody asked for"; fi
+  hub "git/matching-refs/heads/$try-" > "$work/said"
+  jq -e --arg t "refs/heads/$try" 'map(.ref) | sort == [$t + "-green", $t + "-red"]' "$work/said" > /dev/null || fail "there are other branches than ours: $(jq -c 'map(.ref)' "$work/said")"
+  [ "$("$engine" logs "$outside-agenity" 2>&1 | shows_token)" = 0 ] || fail "the token stands in the log of Agenity"
+  [ "$(k get pods,secrets,configmaps -o json | jq -r '.items[] | tostring, (select(.kind == "Secret") | .data // {} | .[] | @base64d)' | shows_token)" = 0 ] || fail "the token is in the cluster"
+  seen "Agenity in one place, the cluster in another, the repository at github.com. Its whole history went into a Pod there. Green: $green. The wrong one is red there too, both with the sentence of the page. Nothing of the change is left in the cluster, and Agenity has written nothing at GitHub but these states"
+}
+chosen() { api GET rounds | jq -e --arg w "$1" '.where.words == $w'; }
+# outside_door makes api ask that Agenity. Only in points 13 and 14, and in what is said of it when it is not right.
+outside_door() {
+  page=$work/door-outside
+  echo "http://$(port_of agenity 8080)" > "$page"
+  token=$("$engine" exec "$outside-agenity" cat /home/chepherd/.local/state/chepherd/auth.printed 2> /dev/null || true)
+}
+
 # One after the other. When one is not right, the others are shown all the same.
 for one in "${points[@]}"; do
   answers_us > /dev/null 2>&1 || open
@@ -727,7 +1425,7 @@ for one in "${points[@]}"; do
   set -e
   if [ "$code" != 0 ]; then
     echo "| $one | **not right** | |" >> "$work/rows"
-    trouble 2>&1 || true
-    tidy > "$work/tidy" 2>&1 || true
+    trouble "$one" 2>&1 || true
+    tidy "$one" > "$work/tidy" 2>&1 || true
   fi
 done

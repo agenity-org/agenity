@@ -3,8 +3,11 @@ package core
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,17 +16,20 @@ import (
 
 // board is what a phone shows while the app is closed.
 type board struct {
-	said chan string
-	kept chan string
+	said  chan string
+	kept  chan string
+	count *atomic.Int64 // of the icon
 }
 
-func (b board) Say(chat, title, text string, asks bool) {
-	if asks {
-		text += " (asks)"
+func (b board) Say(n *Note) {
+	how := "says"
+	if n.Rings {
+		how = "rings"
 	}
-	b.said <- "say " + chat + ": " + title + ": " + text
+	b.said <- how + " " + n.Place + ": " + n.Title + ": " + strings.ReplaceAll(n.Text, "\n", " / ") + " [" + strings.ReplaceAll(n.Choices, "\n", ", ") + "] -> " + n.Opens
 }
-func (b board) Read(chat string)  { b.said <- "read " + chat }
+func (b board) Read(place string) { b.said <- "read " + place }
+func (b board) Counts(n int)      { b.count.Store(int64(n)) }
 func (b board) Works(bool)        {}
 func (b board) Keep(shown string) { b.kept <- shown }
 func (b board) Over(why string)   { b.said <- "over " + why }
@@ -61,7 +67,7 @@ func (b board) quiet(t *testing.T) {
 
 func listens(t *testing.T, connection, before string) (*Waiting, board) {
 	t.Helper()
-	b := board{make(chan string, 100), make(chan string, 100)}
+	b := board{make(chan string, 100), make(chan string, 100), new(atomic.Int64)}
 	w, err := Listen(connection, before, b)
 	if err != nil {
 		t.Fatal(err)
@@ -92,17 +98,11 @@ func hearsTheBell(t *testing.T, h *home) {
 	// The person has just seen these, so none of them is news.
 	w, b := listens(t, connection, Since("", at(2)))
 	b.looked(t)
-	if one := b.next(t); one != "read Agenity" {
-		t.Errorf("it says %q", one)
-	}
 	b.quiet(t)
 
 	h.lists(`{"chats":[{"name":"lead","team":"shop","lead":true,"unread":3,"last":{"text":"May I delete it?","kind":"question","at":"` + at(3) + `"}},{"name":"kim","team":"shop","unread":1,"through":true,"last":{"text":"Agenity tells it in short","at":"` + at(3) + `"}},{"name":"ann","team":"shop","unread":0,"last":{"by_person":true,"text":"Go on","at":"` + at(3) + `"}}]}`)
 	h.Ring()
-	if one := b.next(t); one != "say lead: Tech Lead · shop: May I delete it? (asks)" {
-		t.Errorf("it says %q", one)
-	}
-	if one := b.next(t); one != "read ann" {
+	if one := b.next(t); one != "rings n1: Tech Lead · shop: May I delete it? [Yes, No] -> chat/lead" {
 		t.Errorf("it says %q", one)
 	}
 	known := b.looked(t)
@@ -115,13 +115,13 @@ func hearsTheBell(t *testing.T, h *home) {
 	// The answer goes out at once, also while it waits for the bell.
 	time.Sleep(200 * time.Millisecond)
 	began := time.Now()
-	if err := w.Answer("lead", "Yes."); err != nil || time.Since(began) > 10*time.Second {
+	if err := w.Answer("lead", "", "Yes."); err != nil || time.Since(began) > 10*time.Second {
 		t.Errorf("the answer went out after %s: %v", time.Since(began), err)
 	}
 	if got := <-h.written; got != `lead: {"body":"Yes."}` {
 		t.Errorf("Agenity got %s", got)
 	}
-	if err := w.Answer("gone", "Yes."); err == nil || err.Error() != "There is no such agent." {
+	if err := w.Answer("gone", "", "Yes."); err == nil || err.Error() != "There is no such agent." {
 		t.Errorf("a no is said as %v", err)
 	}
 
@@ -130,9 +130,7 @@ func hearsTheBell(t *testing.T, h *home) {
 	w.Close()
 	_, b = listens(t, connection, known)
 	b.looked(t)
-	if one := b.next(t); one != "read ann" {
-		t.Errorf("it says again: %q", one)
-	}
+	b.quiet(t)
 
 	// Agenity was away, and the hub has started again: what came meanwhile is found.
 	h.Close()
@@ -141,7 +139,11 @@ func hearsTheBell(t *testing.T, h *home) {
 	h.lists(`{"chats":[{"name":"ann","team":"shop","unread":1,"last":{"text":"Done","at":"` + at(9) + `"}}]}`)
 	h.starts(t)
 	h.Ring() // as Agenity does when it starts: the phone may wait at the new hub already
-	if one := b.next(t); one != "say ann: ann · shop: Done" {
+	// The question of the lead is answered. Its note goes, also when it is only a few seconds old, and this one rings.
+	if one := b.next(t); one != "read n1" {
+		t.Errorf("it says %q", one)
+	}
+	if one := b.next(t); one != "rings n2: ann · shop: Done [] -> chat/ann" {
 		t.Errorf("it says %q", one)
 	}
 
@@ -151,6 +153,192 @@ func hearsTheBell(t *testing.T, h *home) {
 	}
 	if one := b.next(t); !strings.HasPrefix(one, "over ") || !strings.Contains(one, "Connect it again") {
 		t.Errorf("it says %q", one)
+	}
+}
+
+// An Agenity that knows the kinds of messages says itself what calls the person. What is only unread does not.
+func TestAClosedPhoneSaysOnlyWhatCalls(t *testing.T) {
+	rests = []time.Duration{50 * time.Millisecond, 200 * time.Millisecond}
+	ways(t, saysOnlyWhatCalls)
+}
+
+func saysOnlyWhatCalls(t *testing.T, h *home) {
+	connection, err := Connect(h.code(t), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Rings(h.List()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
+	at := func(minutes int) string { return t0.Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339Nano) }
+	chat := func(name, calls string) string {
+		return `{"name":"` + name + `","team":"shop","unread":4,"last":{"text":"Thanks, it goes on.","at":"` + at(20) + `"}` + calls + `}`
+	}
+	h.lists(`{"for_you":1,"chats":[` + chat("ann", `,"open":[{"id":"q1","text":"Which bank account?","choices":["The old one","You decide"],"asked":"`+at(3)+`"}],"calls":{"text":"Which bank account?","at":"`+at(3)+`","question":true}`) + `,` + chat("bob", "") + `]}`)
+	w, b := listens(t, connection, Since("", at(2)))
+	if one := b.next(t); one != "rings n1: ann · shop: Which bank account? [The old one, You decide] -> home" {
+		t.Errorf("it says %q", one)
+	}
+	b.looked(t)
+	b.quiet(t)
+	if n := b.count.Load(); n != 1 {
+		t.Errorf("the icon says %d", n)
+	}
+
+	// The answer names its question. Of two devices the first one counts, and the second one hears that.
+	if err := w.Answer("ann", "q1", "The old one"); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-h.written; !strings.HasPrefix(got, `question q1: {"text":"The old one","zone":`) {
+		t.Errorf("Agenity got %s", got)
+	}
+	if err := w.Answer("ann", "gone", "The old one"); err == nil || err.Error() != "It has its answer already." {
+		t.Errorf("a no is said as %v", err)
+	}
+
+	// It is answered, and ann writes on: the note goes, and no other one comes.
+	h.lists(`{"for_you":0,"chats":[` + chat("ann", "") + `]}`)
+	h.Ring()
+	if one := b.next(t); one != "read n1" {
+		t.Errorf("it says %q", one)
+	}
+	b.looked(t)
+	b.quiet(t)
+	if n := b.count.Load(); n != 0 {
+		t.Errorf("the icon says %d", n)
+	}
+
+	// While the person speaks with the app its own line is open, and the answer goes over that one.
+	w.Close()
+	p, _ := opens(t, connection)
+	if err := p.Answer("ann", "q2", "You decide"); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-h.written; !strings.HasPrefix(got, `question q2: {"text":"You decide","zone":`) {
+		t.Errorf("Agenity got %s", got)
+	}
+	if err := p.Answer("gone", "", "Yes."); err == nil || err.Error() != "There is no such agent." {
+		t.Errorf("a no is said as %v", err)
+	}
+}
+
+// What calls the person within a minute is one note, which rings once.
+func TestWhatComesTogetherIsOneNote(t *testing.T) {
+	type question struct {
+		who, id string
+		at      int // in seconds, as all the others here
+	}
+	t0 := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
+	clock := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	list := func(open []question, answers ...question) string {
+		all := map[string]map[string]any{}
+		of := func(q question) map[string]any {
+			if all[q.who] == nil {
+				all[q.who] = map[string]any{"name": q.who, "team": "shop", "open": []any{}}
+			}
+			return all[q.who]
+		}
+		for _, q := range open {
+			c := of(q)
+			c["open"] = append(c["open"].([]any), map[string]any{"id": q.id, "text": "What about " + q.id + "?", "choices": []string{"Yes", "No"}, "asked": clock(q.at)})
+			c["calls"] = map[string]any{"text": "What about " + q.id + "?", "at": clock(q.at), "question": true}
+		}
+		for _, a := range answers {
+			of(a)["calls"] = map[string]any{"text": a.id, "at": clock(a.at)}
+		}
+		b, _ := json.Marshal(map[string]any{"for_you": len(open), "chats": slices.Collect(maps.Values(all))})
+		return string(b)
+	}
+	a, b, c := question{"ann", "a", 1}, question{"bob", "b", 20}, question{"ann", "c", 90}
+	again := question{"ann", "a", 200}
+	kept := Since("", clock(0).Format(time.RFC3339Nano))
+	for _, step := range []struct {
+		what    string
+		at      int
+		list    string
+		partner string
+		want    []string
+	}{
+		{"the first one rings at once", 1, list([]question{a}), "", []string{"rings n1: ann · shop: What about a? [Yes, No, You decide] -> home"}},
+		{"nothing is new", 5, list([]question{a}), "", nil},
+		{"the second one joins it without a sound", 20, list([]question{a, b}), "", []string{"says n1: 2 questions for you: ann · shop: What about a? / bob · shop: What about b? [] -> home"}},
+		{"one is answered on the computer: the other one has its buttons again", 30, list([]question{b}), "", []string{"says n1: bob · shop: What about b? [Yes, No, You decide] -> home"}},
+		{"after a minute the next one rings, in a note of its own", 90, list([]question{b, c}), "", []string{"rings n2: ann · shop: What about c? [Yes, No, You decide] -> home"}},
+		{"an answer that they wait for joins, and it is no question", 100, list([]question{b, c}, question{"dan", "Done.", 99}), "", []string{"says n2: 2 messages for you: ann · shop: What about c? / dan · shop: Done. [] -> home"}},
+		{"all is answered and read", 110, list(nil), "", []string{"read n1", "read n2"}},
+		{"what is asked once more rings once more", 200, list([]question{again}), "", []string{"rings n3: ann · shop: What about a? [Yes, No, You decide] -> home"}},
+		{"what the partner of a conversation says is heard", 300, list([]question{again}, question{"Agenity", "Hello", 300}), "Agenity", nil},
+		{"and does not ring when the conversation is over", 310, list([]question{again}, question{"Agenity", "Hello", 300}), "", nil},
+		{"the clock of the phone went back: better a sound too much", 150, list([]question{again, {"bob", "b", 311}}), "", []string{"rings n4: bob · shop: What about b? [Yes, No, You decide] -> home"}},
+		{"all of it is answered, and something else comes within the minute: that rings", 160, list([]question{{"dan", "d", 320}}), "", []string{"read n3", "read n4", "rings n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
+		{"it is asked once more within the minute: its note stays, without a sound", 170, list([]question{{"dan", "d", 330}}), "", []string{"says n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
+		{"and later: it rings, and does not lie there twice", 300, list([]question{{"dan", "d", 400}}), "", []string{"read n5", "rings n6: dan · shop: What about d? [Yes, No, You decide] -> home"}},
+	} {
+		// Each step begins with what the one before has kept, as after a restart of the phone.
+		var is shown
+		var got chats
+		if err := json.Unmarshal([]byte(kept), &is); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(step.list), &got); err != nil {
+			t.Fatal(err)
+		}
+		things := got.call(step.partner)
+		slices.SortFunc(things, func(x, y thing) int { return x.at.Compare(y.at) })
+		say, gone := is.meets(things, clock(step.at))
+		hears := board{said: make(chan string, 9)}
+		for _, place := range gone {
+			hears.Read(place)
+		}
+		for _, n := range say {
+			hears.Say(&n)
+		}
+		close(hears.said)
+		if said := slices.Collect(func(yield func(string) bool) {
+			for one := range hears.said {
+				if !yield(one) {
+					return
+				}
+			}
+		}); !slices.Equal(said, step.want) {
+			t.Errorf("%s:\n got %q\nwant %q", step.what, said, step.want)
+		}
+		b, _ := json.Marshal(is)
+		kept = string(b)
+	}
+}
+
+// The person speaks with the app while the screen is off. It has its own line, and asks for the chats itself.
+func TestAnAppThatNobodySeesSaysWhatCalls(t *testing.T) {
+	b := board{make(chan string, 9), make(chan string, 9), new(atomic.Int64)}
+	list := `{"for_you":1,"chats":[{"name":"ann","team":"shop","open":[{"id":"q1","text":"Now?","asked":"2026-12-30T09:00:00Z"}]},{"name":"Agenity","itself":true,"calls":{"text":"Hello","at":"2026-12-30T09:00:00Z"}}]}`
+	kept := Meet("", list, "Agenity", b)
+	if one := b.next(t); one != "rings n1: ann · shop: Now? [You decide] -> home" || b.count.Load() != 1 {
+		t.Errorf("it says %q, and the icon %d", one, b.count.Load())
+	}
+	if again := Meet(kept, list, "Agenity", b); again != kept {
+		t.Errorf("it keeps %s after %s", again, kept)
+	}
+	if again := Meet(kept, "<html>", "", b); again != kept {
+		t.Error("what is no answer takes away what was known")
+	}
+	b.quiet(t)
+	// Then the app was opened: its notes are gone, and nothing joins one that is not there.
+	if again := Since(kept, ""); strings.Contains(again, "notes") {
+		t.Error("it still knows a note", again)
+	}
+}
+
+func TestANoteNamesWhatHasNoButton(t *testing.T) {
+	n := &Note{Text: "How?", Choices: "Now\nLater\nNever\nYou decide"}
+	for buttons, want := range map[int]string{2: "How?\n\nOr: Never · You decide", 3: "How?\n\nOr: You decide", 4: "How?"} {
+		if got := n.Says(buttons); got != want {
+			t.Errorf("with %d buttons it says %q", buttons, got)
+		}
+	}
+	if got := (&Note{Text: "Done."}).Says(0); got != "Done." {
+		t.Errorf("a message says %q", got)
 	}
 }
 
@@ -181,6 +369,16 @@ func (h *home) lists(chats string) { h.chats.Store(&chats) }
 
 func (h *home) chatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/chats", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, *h.chats.Load()) })
+	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == "gone" {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":"It has its answer already."}`)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		h.written <- "question " + r.PathValue("id") + ": " + string(b)
+		w.WriteHeader(http.StatusCreated)
+	})
 	mux.HandleFunc("POST /api/v1/chats/{name}/messages", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("name") == "gone" {
 			w.WriteHeader(http.StatusNotFound)
@@ -191,4 +389,17 @@ func (h *home) chatRoutes(mux *http.ServeMux) {
 		h.written <- r.PathValue("name") + ": " + string(b)
 		w.WriteHeader(http.StatusCreated)
 	})
+}
+
+// A lead to whom a person gave a name is called by it in a note as well (web/src/words/home.js).
+func TestANoteBearsTheNameOfTheAgent(t *testing.T) {
+	for name, want := range map[string]string{"ada": "ada · shop", "leader": "leader · shop", "lead": "Tech Lead · shop", "lead-2": "Tech Lead · shop", "shop-lead": "Tech Lead · shop"} {
+		var got chats
+		if err := json.Unmarshal([]byte(`{"chats":[{"name":"`+name+`","team":"shop","lead":true,"unread":1,"last":{"text":"Done","at":"2026-12-30T08:00:00Z"}}]}`), &got); err != nil {
+			t.Fatal(err)
+		}
+		if all := got.call(""); len(all) != 1 || all[0].Title != want {
+			t.Errorf("a note of %s says %+v, and not %s", name, all, want)
+		}
+	}
 }

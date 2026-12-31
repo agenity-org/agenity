@@ -12,8 +12,16 @@
 -->
 <script>
   import { onDestroy, tick, untrack } from 'svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
+  import { isCut, onBack } from '../../lib/line.svelte.js';
   import { looksLike } from '../../lib/preview.js';
   import { want, wanted } from '../../lib/work.svelte.js';
+  import { w } from '../../words/index.js';
+  import Button from '../../parts/Button.svelte';
+  import Empty from '../../parts/Empty.svelte';
+  import Fold from '../../parts/Fold.svelte';
+  import Switch from '../../parts/Switch.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import WsPreview from './WsPreview.svelte';
 
   let {
@@ -23,7 +31,7 @@
     onpick = () => {}, // the person wants to see the changes of this one
   } = $props();
 
-  const API = '/api/v1';
+  const API = '/api/v1', t = w.changes;
 
   let list = $state.raw(null);
   let trouble = $state('');       // why there is no list
@@ -39,25 +47,27 @@
   let loading = $state(false);    // a download is on its way
   let noDownload = $state('');    // why there was none
 
+  let unfolds = $state(null);     // the person opened or closed the list of all files
+
   let root = $state(null);
   let back = $state(null);
   let listCall, fileCall, download; // the calls that still count
 
-  const count = (n, one, many) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-
-  // ask answers with { answer } or { trouble }, or with nothing when nobody waits any more.
+  // ask answers with { answer } or { trouble }, or with nothing when nobody waits any more. Without a line it is { cut }:
+  // that is said above the page, what was known stays, and it asks again when the line is back.
   async function ask(file, call) {
     try {
       const r = await fetch(`${API}/sessions/${encodeURIComponent(agent)}/changes${file ? `?file=${encodeURIComponent(file.id)}${file.whole ? '&whole=1' : ''}` : ''}`, { signal: call.signal });
       const answer = await r.json().catch(() => null);
       if (call.signal.aborted) return;
       if (r.ok && answer) return { answer };
-      if (r.status === 410) return { trouble: 'Start the agent to see its changes.' };
-      if (r.status === 404) return { trouble: file ? 'This file is not there any more. Refresh the list.' : 'This agent is not there any more.' };
-      if (r.status === 504) return { trouble: 'This took too long and was stopped. Try again.' };
-      return { trouble: answer?.error ? `The changes cannot be shown: ${answer.error}` : 'The changes cannot be shown. Try again.' };
+      if (r.status === 410) return { trouble: t.start };
+      if (r.status === 404) return { trouble: file ? t.fileGone : t.agentGone };
+      if (r.status === 504) return { trouble: t.tooLong };
+      return { trouble: t.notShown(answer?.error) };
     } catch {
-      if (!call.signal.aborted) return { trouble: 'Agenity does not answer. Try again.' };
+      const cut = await isCut();
+      if (!call.signal.aborted) return cut ? { cut } : { trouble: t.noLine };
     }
   }
 
@@ -69,6 +79,7 @@
     const got = await ask(null, call);
     if (!got) return;
     looking = false;
+    if (got.cut) return;
     trouble = got.trouble || '';
     list = got.answer || null;
     at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -81,7 +92,7 @@
   function toWanted() {
     const work = wanted()?.files ? wanted() : missing;
     if (!list || work?.agent !== agent) return false;
-    if (work !== missing) want(null);
+    if (work !== missing) { want(null); if (!work.files.length) chosen = null; } // the folder, and no file of it
     const file = work.files.map((path) => list.lying?.find((f) => f.path === path)).find(Boolean);
     missing = file || !work.files.length ? null : work;
     if (file) open({ ...file, whole: true });
@@ -98,7 +109,7 @@
     }
     chosen = file;
     const got = await ask(file, call);
-    if (!got) return;
+    if (!got || got.cut) return;
     difference = got.answer || null;
     noDifference = got.trouble || '';
   }
@@ -119,9 +130,7 @@
       const r = await fetch(`${API}/sessions/${encodeURIComponent(agent)}/files${file ? `?file=${encodeURIComponent(file.id)}` : ''}`, { signal: call.signal });
       if (!r.ok) {
         const answer = await r.json().catch(() => null);
-        noDownload = r.status === 404 && file ? 'This file is not there any more. Refresh the list.'
-          : r.status === 410 ? 'Start the agent to download its files.'
-          : `It could not be downloaded: ${answer?.error || `code ${r.status}`}.`;
+        noDownload = r.status === 404 && file ? t.fileGone : r.status === 410 ? t.startDownload : t.notDownloaded(answer?.error || t.code(r.status));
         return;
       }
       const a = document.createElement('a');
@@ -130,7 +139,7 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     } catch {
-      if (!call.signal.aborted) noDownload = 'The download broke off. Try again.';
+      if (!call.signal.aborted) noDownload = t.brokeOff;
     } finally {
       if (download === call) loading = false;
     }
@@ -155,7 +164,7 @@
     void agent; void running;
     untrack(() => {
       leave();
-      missing = null;
+      missing = unfolds = null;
       download?.abort();
       loading = false;
       list = null; trouble = ''; at = '';
@@ -163,34 +172,30 @@
     });
   });
   $effect(() => { if (wanted()?.agent === agent && untrack(() => !looking)) untrack(refresh); });
+  $effect(() => onBack(refresh));
   onDestroy(() => { listCall?.abort(); fileCall?.abort(); download?.abort(); });
 
   let files = $derived((list?.files?.length || 0) + (list?.more_files || 0));
   let lying = $derived((list?.lying?.length || 0) + (list?.more_lying || 0));
 
   let filesLine = $derived.by(() => {
-    if (list?.own) return lying ? `${count(lying, 'file lies', 'files lie')} in this folder.` : 'No file lies in this folder yet.';
-    if (list?.no_commit) return files ? 'There is no saved version yet. Everything here is new.' : 'There is no saved version yet, and nothing to save.';
-    return files ? `${count(files, 'file', 'files')} changed since the last saved version.` : 'Nothing changed since the last saved version.';
+    if (list?.own) return t.lies(lying);
+    if (list?.no_commit) return files ? t.firstNew : t.firstNone;
+    return t.changed(files);
   });
 
   let commitsLine = $derived.by(() => {
     if (!list || list.own || list.no_commit) return '';
-    if (!list.remote) return 'The saved versions are only here. This folder has no place to send them to.';
-    if (list.not_counted) return 'It could not be found out which saved versions are not sent yet.';
-    if (!list.unsent) return 'Every saved version is sent.';
-    const n = list.unsent > 1000 ? 'More than 1000 saved versions' : count(list.unsent, 'saved version', 'saved versions');
-    if (list.not_noted) return `${n} may not be sent yet. This folder keeps no note of what was sent${list.branch ? ` for “${list.branch}”` : ''}. Ask the agent whether it sent them.`;
-    return `${n} ${list.unsent === 1 ? 'is' : 'are'} not sent yet.`;
+    if (!list.remote) return t.noPlace;
+    if (list.not_counted) return t.notCounted;
+    if (!list.unsent) return t.allSent;
+    return list.not_noted ? t.notNoted(list.unsent, list.branch) : t.notSent(list.unsent);
   });
 
-  let filesHint = $derived(list?.own ? `${agent} works without a repository, so there are no saved versions to compare with.${lying ? ' “Download all” saves the files on your computer.' : ' What it makes will stand here.'}` : files ? `Ask the agent to save${list.remote ? ' and send' : ''} its work, so that nothing is lost.` : '');
-  let commitsHint = $derived(list && !list.remote && lying ? '“Download all” saves the files on your computer.' : !files && list?.unsent && !list.not_noted ? 'Ask the agent to send its work, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
+  let filesHint = $derived(list?.own ? t.own(agent, lying) : files ? t.askSave(list.remote) : '');
+  let commitsHint = $derived(list && !list.remote && lying ? t.saveThem : !files && list?.unsent && !list.not_noted ? t.askSend : '');
 
-  let who = $derived.by(() => {
-    const names = list?.agents || [];
-    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} work in this folder. The list shows what they all ${list.own ? 'made' : 'changed'}.` : '';
-  });
+  let who = $derived(list?.agents?.length > 1 ? t.who(list.agents, list.own) : '');
 
   // The others of this project whose folder is another one: what they made can lie only there.
   let elsewhere = $derived.by(() => {
@@ -211,192 +216,159 @@
     const d = difference;
     if (!d) return [];
     const said = [];
-    if (d.link) said.push('This is a link. The lines say where it leads.');
-    if (d.rights) said.push('Whether this file can be run as a program has changed.');
-    if (d.binary) said.push('This file is not text, or it is too big to show here.');
-    if (d.empty) said.push('This file is empty.');
-    if (d.cut) said.push('Only a part is shown. The rest is too long for this page.');
+    if (d.link) said.push(t.link);
+    if (d.rights) said.push(t.rights);
+    if (d.binary) said.push(t.binary);
+    if (d.empty) said.push(t.empty);
+    if (d.cut) said.push(t.cut);
     if (chosen?.whole) return said;
-    if (!said.length && !d.parts?.length) said.push('This file is as in the last saved version now. Refresh the list.');
+    if (!said.length && !d.parts?.length) said.push(t.asBefore);
     return said;
   });
 
   const when = (seconds) => new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 
+{#snippet row(f, whole)}
+  <button type="button" class="file" data-file={f.id} aria-current={chosen?.id === f.id && !chosen.whole === !whole ? 'true' : undefined} onclick={() => open(whole ? { ...f, whole } : f)}>
+    {#if !whole}<span class="is {f.is}">{t.is[f.is] ?? f.is}</span>{/if}<span class="path">{f.path}</span>
+  </button>
+{/snippet}
+
 <div class="changes" class:with-file={chosen} bind:this={root}>
-  {#if !agent}
-    <p class="hollow">{sessions.length ? 'Choose an agent above to see its changes.' : 'No agent yet. Start one to see its changes here.'}</p>
+  {#if !agent}<div class="says"><Empty title={sessions.length ? t.choose : t.noAgent} /></div>
   {:else}
     <div class="bar">
-      {#if chosen}<button class="btn back" bind:this={back} onclick={close}>‹ All files</button>{/if}
-      <span class="as-of" role="status">{looking ? 'Looking…' : at && `As of ${at}`}</span>
-      {#if lying}<button class="btn" onclick={() => save()} disabled={loading}>{loading && !chosen ? 'Packing…' : 'Download all'}</button>{/if}
-      <button class="btn" onclick={refresh}>Refresh</button>
+      {#if chosen}<span class="back"><Button sign="back" bind:element={back} onclick={close}>{t.allFiles}</Button></span>{/if}
+      <span class="as-of" role="status">{looking ? w.parts.loading(t.what) : at && t.asOf(at)}</span>
+      {#if lying}<Button onclick={() => save()} busy={loading && !chosen} disabled={loading && !!chosen}>{loading && !chosen ? t.packing : t.downloadAll}</Button>{/if}
+      <Button sign="reload" label={t.refresh} onclick={refresh} />
     </div>
-    {#if noDownload}<p class="no-download" role="alert">{noDownload}</p>{/if}
-    {#if missing && !trouble}<p class="no-download" role="alert">“{missing.name}” does not lie in the folder of {agent}{elsewhere.length ? '. It can still lie with somebody else of this project' : ' any more, or not yet'}.</p>{/if}
+    {#if noDownload}<p class="bad" role="alert">{noDownload}</p>{/if}
+    {#if missing && !trouble}<p class="bad" role="alert">{t.missing(missing.name, calledOf(agent), elsewhere.length)}</p>{/if}
 
-    {#if trouble}
-      <p class="hollow" role="alert">{trouble}</p>
-    {:else if list && !list.repository && !list.own}
-      <p class="hollow">The folder of this agent keeps no versions, so there is no list of its changes.</p>
+    {#if trouble}<div class="says" role="alert"><Empty title={trouble} /></div>
+    {:else if list && !list.repository && !list.own}<div class="says"><Empty title={t.noVersions} /></div>
     {:else if list}
       <div class="both">
         <div class="list">
-          <section aria-label={list.own ? 'Files' : 'Changed files'}>
+          <section aria-label={list.own ? t.files : t.changedFiles}>
             <h3>{filesLine}</h3>
             {#if filesHint}<p>{filesHint}</p>{/if}
             {#if who}<p>{who}</p>{/if}
-            {#if elsewhere.length}<p>What others of this project make lies in a copy of their own until they hand it over: {#each elsewhere as name, i (name)}{i ? ', ' : ''}<button class="to" onclick={() => lookAt(name)}>{name}</button>{/each}</p>{/if}
+            {#if elsewhere.length}<p>{t.elsewhere} {#each elsewhere as name, i (name)}{i ? ', ' : ''}<Button quiet onclick={() => lookAt(name)}>{calledOf(name)}</Button>{/each}</p>{/if}
             {#if files}
               <ul>
                 {#each list.files as f (f.id)}
-                  <li>
-                    {#if f.folder}
-                      <div class="file"><span class="is new">new</span><span class="path">{f.path}<small>another project in a folder of its own</small></span></div>
-                    {:else}
-                      <button class="file" data-file={f.id} aria-current={chosen?.id === f.id && !chosen.whole ? 'true' : undefined} onclick={() => open(f)}>
-                        <span class="is {f.is}">{f.is}</span><span class="path">{f.path}</span>
-                      </button>
-                    {/if}
-                  </li>
+                  <li>{#if f.folder}<div class="file"><span class="is new">{t.is.new}</span><span class="path">{f.path}<small>{t.folder}</small></span></div>{:else}{@render row(f, false)}{/if}</li>
                 {/each}
               </ul>
-              {#if list.more_files}<p>And {count(list.more_files, 'more file', 'more files')} that this list leaves out.</p>{/if}
+              {#if list.more_files}<p>{t.moreFiles(list.more_files)}</p>{/if}
             {/if}
           </section>
           {#if commitsLine}
-            <section aria-label="Saved versions that are not sent">
+            <section aria-label={t.unsent}>
               <h3>{commitsLine}</h3>
               {#if commitsHint}<p>{commitsHint}</p>{/if}
               {#if list.commits?.length}
-                <ul>
-                  {#each list.commits as c (c.id)}
-                    <li class="commit"><span class="path">{c.subject || 'without a title'}</span><small>{when(c.at)}</small></li>
-                  {/each}
-                </ul>
-                {#if list.unsent > list.commits.length}<p>And older ones that this list leaves out.</p>{/if}
+                <ul>{#each list.commits as c (c.id)}<li class="commit"><span class="path">{c.subject || t.noTitle}</span><small>{when(c.at)}</small></li>{/each}</ul>
+                {#if list.unsent > list.commits.length}<p>{t.older}</p>{/if}
               {/if}
             </section>
           {/if}
           {#if lying}
             <!-- What an agent has committed is in no list above, and a person still looks for it. -->
-            <details open={!files || list.own}>
-              <summary>{lying === 1 ? 'The file in this folder' : `All ${lying} files in this folder`}</summary>
-              <ul>
-                {#each list.lying as f (f.id)}
-                  <li><button class="file" data-file={f.id} aria-current={chosen?.id === f.id && chosen.whole ? 'true' : undefined} onclick={() => open({ ...f, whole: true })}><span class="path">{f.path}</span></button></li>
-                {/each}
-              </ul>
-              {#if list.more_lying}<p>And {count(list.more_lying, 'more file', 'more files')} that this list leaves out. “Download all” has them.</p>{/if}
-            </details>
+            <Fold title={t.allHere(lying)} open={unfolds ?? (!files || !!list.own)} onopen={(open) => (unfolds = open)}>
+              <ul>{#each list.lying as f (f.id)}<li>{@render row(f, true)}</li>{/each}</ul>
+              {#if list.more_lying}<p>{t.moreHere(list.more_lying)}</p>{/if}
+            </Fold>
           {/if}
         </div>
 
         {#if chosen}
-          <section class="one" class:whole={chosen.whole} class:seen={looks && !(asLines && hasLines)} aria-label={chosen.whole ? 'What stands in the file' : 'What changed in the file'}>
-            <h3>
-              {#if !chosen.whole}<span class="is {chosen.is}">{chosen.is}</span>{/if}<span class="path">{chosen.path}</span>
-              {#if looks && hasLines}
-                <span class="ways" role="group" aria-label="How to see this file">
-                  <button class="btn" aria-pressed={!asLines} onclick={() => (asLines = false)}>Preview</button><button class="btn" aria-pressed={asLines} onclick={() => (asLines = true)}>{chosen.whole || chosen.is === 'new' ? 'Code' : 'What changed'}</button>
-                </span>
-              {/if}
-              {#if chosen.is !== 'gone' && difference && !difference.link}<button class="btn" onclick={() => save(chosen)} disabled={loading}>Download</button>{/if}
-            </h3>
-            {#if noDifference}
-              <p role="alert">{noDifference}</p>
-            {:else if !difference}
-              <p>Looking…</p>
+          <section class="one" class:whole={chosen.whole} class:seen={looks && !(asLines && hasLines)} aria-label={chosen.whole ? t.whatStands : t.whatChanged}>
+            <h3>{#if !chosen.whole}<span class="is {chosen.is}">{t.is[chosen.is] ?? chosen.is}</span>{/if}<span class="path">{chosen.path}</span></h3>
+            {#if looks && hasLines || chosen.is !== 'gone' && difference && !difference.link}
+              <div class="does">
+                {#if looks && hasLines}<Switch label={t.ways} value={asLines ? 'lines' : 'looks'} onchange={(as) => (asLines = as === 'lines')} options={[{ id: 'looks', label: t.preview }, { id: 'lines', label: chosen.whole || chosen.is === 'new' ? t.lines : t.difference }]} />{/if}
+                {#if chosen.is !== 'gone' && difference && !difference.link}<Button onclick={() => save(chosen)} busy={loading}>{t.download}</Button>{/if}
+              </div>
+            {/if}
+            {#if noDifference}<p role="alert">{noDifference}</p>
+            {:else if !difference}<Waiting what={t.what} rows={4} />
             {:else if looks && !(asLines && hasLines)}
               {#key chosen.id}<WsPreview {agent} file={chosen} lying={list.lying} />{/key}
             {:else}
-              {#each notes as note}<p>{note}</p>{/each}
-              {#each difference.parts || [] as part}
+              {#each notes as note (note)}<p>{note}</p>{/each}
+              {#each difference.parts || [] as part, i (i)}
                 <div class="part">
-                  <div class="from">Line {part.from}</div>
-                  {#each part.lines as line}
+                  <div class="from">{t.line(part.from)}</div>
+                  {#each part.lines as line, i (i)}
                     <div class="line" class:plus={line[0] === '+'} class:minus={line[0] === '-'}>{#if !chosen.whole}<span class="sign">{line[0]}</span>{/if}<span class="text">{line.slice(1)}</span></div>
                   {/each}
                 </div>
               {/each}
             {/if}
           </section>
-        {:else if files && !list.own}
-          <p class="one nothing">Choose a file to see what changed in it.</p>
-        {:else if lying}
-          <p class="one nothing">Choose a file to read it.</p>
-        {/if}
+        {:else if files && !list.own}<p class="one nothing">{t.chooseChanged}</p>
+        {:else if lying}<p class="one nothing">{t.chooseFile}</p>{/if}
       </div>
     {/if}
   {/if}
 </div>
 
 <style>
-  .changes { container-type: inline-size; height: 100%; display: flex; flex-direction: column; min-height: 0; color: var(--calm-fg); font-size: 0.84rem; }
-  .hollow { color: var(--calm-fg-muted); padding: 1.4rem; margin: 0.7rem; text-align: center; background: var(--calm-surface-2); border: 1px dashed var(--calm-border); border-radius: 6px; overflow-wrap: anywhere; }
-
-  .bar { flex: 0 0 auto; display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--calm-border); }
-  .as-of { flex: 1; min-width: 0; color: var(--calm-fg-muted); font-size: 0.74rem; }
-  .btn { background: var(--calm-chip); border: 1px solid var(--calm-border-strong); color: var(--calm-fg); border-radius: 6px; padding: 0.35rem 0.75rem; min-height: 32px; font: inherit; font-size: 0.78rem; cursor: pointer; }
-  .btn:hover { background: var(--calm-chip-hover); }
-  .btn:disabled { opacity: 0.6; cursor: default; }
+  .changes { container-type: inline-size; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .says { padding: var(--s4); }
+  .bar { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
+  .as-of { flex: 1; min-width: 0; }
+  .as-of, small, section p, .list :global(.fold p) { color: var(--soft); font-size: var(--small); }
   .back { display: none; }
-  .no-download { margin: 0; padding: 0.5rem 0.8rem; color: var(--calm-danger-text); border-bottom: 1px solid var(--calm-border); overflow-wrap: anywhere; }
+  .bad { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); color: var(--red); font-weight: var(--w-strong); overflow-wrap: anywhere; }
 
   .both { flex: 1; min-height: 0; display: flex; }
-  .list { flex: 1 1 0; min-width: 0; overflow-y: auto; padding: 0.7rem 0.8rem 1.2rem; }
-  .one { flex: 1.9 1 0; min-width: 0; overflow-y: auto; margin: 0; padding: 0.7rem 0.8rem 1.2rem; border-left: 1px solid var(--calm-border); }
-  .nothing { color: var(--calm-fg-muted); text-align: center; padding-top: 2rem; }
-  section + section, details { margin-top: 1.4rem; }
-  summary { font-size: 0.88rem; font-weight: 600; line-height: 1.4; padding: 0.2rem 0; cursor: pointer; }
-  details p { color: var(--calm-fg-muted); line-height: 1.45; }
-  h3 { margin: 0 0 0.35rem; font-size: 0.88rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-  section p { margin: 0 0 0.5rem; color: var(--calm-fg-muted); line-height: 1.45; overflow-wrap: anywhere; }
-  ul { list-style: none; margin: 0.5rem 0; padding: 0; }
-  small { display: block; color: var(--calm-fg-muted); font-size: 0.72rem; }
+  .list { flex: 1 1 0; min-width: 0; overflow-y: auto; padding: var(--s4); }
+  .one { flex: 1.9 1 0; min-width: 0; overflow-y: auto; padding: var(--s4); border-inline-start: 1px solid var(--line); }
+  .nothing { color: var(--soft); text-align: center; padding-top: var(--s6); }
+  section + section, .list > :global(.fold) { margin-top: var(--s5); }
+  h3 { margin-bottom: var(--s1); overflow-wrap: anywhere; }
+  section p { margin-bottom: var(--s2); overflow-wrap: anywhere; }
+  ul { list-style: none; margin: var(--s2) 0; }
+  small { display: block; }
 
-  .file { display: flex; align-items: baseline; gap: 0.55rem; width: 100%; padding: 0.4rem 0.45rem; background: transparent; border: 0; border-radius: 6px; color: inherit; font: inherit; text-align: left; }
+  .file { display: flex; align-items: baseline; gap: var(--s3); width: 100%; min-height: var(--size-tap); padding: 10px var(--s2); border: 0; border-bottom: 1px solid var(--line); background: none; text-align: start; }
   button.file { cursor: pointer; }
-  button.file:hover { background: var(--calm-chip-hover); }
-  button.file[aria-current] { background: color-mix(in srgb, var(--calm-accent) 16%, transparent); }
+  @media (hover: hover) { button.file:hover { background: var(--tint); } }
+  button.file[aria-current] { background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
   .path { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .is { flex: 0 0 4.2rem; font-size: 0.72rem; font-weight: 600; color: var(--calm-warn-text); }
-  .is.new { color: var(--calm-ok-text); }
-  .is.gone { color: var(--calm-danger-text); }
-  .commit { padding: 0.35rem 0.45rem; border-left: 2px solid var(--calm-border-strong); margin-bottom: 0.35rem; }
+  .is { flex: 0 0 4.4rem; font-size: var(--small); font-weight: var(--w-strong); }
+  .is.new { color: var(--sea); }
+  .is.gone { color: var(--soft); }
+  .commit { padding: var(--s1) var(--s3); border-inline-start: 4px solid var(--line); margin-bottom: var(--s2); }
 
-  .one h3 { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: baseline; }
+  .one h3 { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: baseline; }
   .one .is { flex-basis: auto; }
   .one h3 .path { flex: 1 1 8rem; }
   .one.seen { display: flex; flex-direction: column; }
-  .ways { display: inline-flex; }
-  .ways .btn:first-child { border-radius: 6px 0 0 6px; }
-  .ways .btn:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
-  .ways .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--calm-accent) 22%, var(--calm-surface)); font-weight: 600; }
-  .to { padding: 0; border: 0; background: none; color: var(--calm-accent-2-text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-  .whole .line { padding-left: 0.6rem; }
+  .does { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0 var(--s3); }
+  .does > :global(.switch) { flex: 0 1 18rem; }
+  .part { margin-bottom: var(--s3); border: 1px solid var(--line); }
+  .from { padding: 2px var(--s3); border-bottom: 1px solid var(--line); background: var(--tint); color: var(--soft); font-size: var(--tiny); }
+  .line { display: flex; padding-inline-end: var(--s2); font-family: var(--code); font-size: var(--small); line-height: 1.5; }
+  .whole .line { padding-inline-start: var(--s3); }
+  .line.plus { background: var(--sea-wash); }
+  .line.minus { background: var(--red-wash); }
   .whole .line.plus { background: none; }
-  .part { border: 1px solid var(--calm-border); border-radius: 6px; overflow: hidden; margin-bottom: 0.7rem; background: var(--calm-surface); }
-  .from { padding: 0.2rem 0.6rem; font-size: 0.7rem; color: var(--calm-fg-muted); background: var(--calm-surface-2); border-bottom: 1px solid var(--calm-border); }
-  .line { display: flex; font-family: ui-monospace, monospace; font-size: 0.76rem; line-height: 1.5; padding: 0 0.5rem 0 0; }
-  .line.plus { background: color-mix(in srgb, var(--calm-ok) 14%, transparent); }
-  .line.minus { background: color-mix(in srgb, var(--calm-danger) 14%, transparent); }
-  .sign { flex: 0 0 1.5rem; text-align: center; user-select: none; font-weight: 700; color: var(--calm-fg-muted); }
-  .plus .sign { color: var(--calm-ok-text); }
-  .minus .sign { color: var(--calm-danger-text); }
+  .sign { flex: 0 0 1.5rem; text-align: center; user-select: none; font-weight: var(--w-strong); color: var(--soft); }
+  .plus .sign { color: var(--sea); }
+  .minus .sign { color: var(--red); }
   .text { flex: 1; min-width: 0; min-height: 1.5em; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 
   /* A phone, or a narrow pane: the list or the file, not both. */
   @container (max-width: 640px) {
-    .one { border-left: 0; }
+    .one { border-inline-start: 0; }
     .nothing { display: none; }
-    .with-file .back { display: inline-block; }
+    .with-file .back { display: inline-flex; }
     .with-file .list { display: none; }
-    .btn { min-height: 40px; }
-    button.file, summary { padding: 0.65rem 0.45rem; }
   }
-
-  button:focus-visible, summary:focus-visible { outline: 2px solid var(--calm-accent); outline-offset: 1px; }
 </style>

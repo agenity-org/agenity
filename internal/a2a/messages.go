@@ -66,7 +66,27 @@ type Message struct {
 	// Talk is the ID of the message in the Talk of a team that this delivers to one of its
 	// recipients. Only Agenity sets it: it is never read from a request.
 	Talk string `json:"-"`
+
+	// Person is the ID of the person who wrote it, "" for the first one and where no person did. As with
+	// Talk, no request can say it.
+	Person string `json:"-"`
+
+	// Private says who else reads what a person wrote (docs/adr/0029, 6d). As with Talk, no request can say it.
+	Private string `json:"-"`
+
+	// Place is what the person had in front of them on the page, as one line of JSON. Only a message to Agenity
+	// itself has it, and the daemon writes it.
+	Place string `json:"-"`
 }
+
+// AgentAlone is the Talk of what Agenity itself tells one agent: to go on after a restart, how its round has ended. It stands in no
+// Talk, and no person reads it, on no way: it can quote what somebody has told that agent alone. It is the word that the versions
+// before have stored.
+const AgentAlone = "goes-on"
+
+// ForEverybody is the Private of a message that all who are here read. With every other one, also with "" of an earlier version, it
+// can be something between a person and the agent.
+const ForEverybody = "no"
 
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
 // says about it, and no caller can.
@@ -74,6 +94,12 @@ type SavedMessage struct {
 	Message
 	// Talk is Message.Talk. Such a task is a delivery, and no message of its own.
 	Talk string `json:"chepherd_talk,omitempty"`
+	// Person is Message.Person.
+	Person string `json:"agenity_person,omitempty"`
+	// Private is Message.Private. It is "" in a row of an earlier version.
+	Private string `json:"agenity_private,omitempty"`
+	// Place is Message.Place.
+	Place string `json:"agenity_place,omitempty"`
 	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row
 	// that does not say so: one of a version before, or a task that came another way.
 	Channels []string `json:"chepherd_channels"`

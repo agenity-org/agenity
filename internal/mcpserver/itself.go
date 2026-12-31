@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -16,12 +17,15 @@ type Above interface {
 	// Projects are all projects, with who works on them and what each lead told the person last.
 	Projects(ctx context.Context) (any, error)
 	// PassOn gives an agent a message: that of the person, with what they said about it, or of the
-	// agent that wrote to Agenity.
-	PassOn(ctx context.Context, to, text string, quote *string, now bool) (any, error)
+	// agent that wrote to Agenity. answers are the questions that it answers, as in Answers, which ends them after it.
+	PassOn(ctx context.Context, to, text string, quote *string, answers *[]string, now bool) (any, error)
 	// NewProject starts a lead on a new repository, or on the one that is named.
 	NewProject(ctx context.Context, wanted runtime.NewProject) (any, error)
 	// Connect opens the chat with this agent on the page of the person.
 	Connect(ctx context.Context, agent string) (any, error)
+	// Answers ends the questions of an agent that the message of the person has answered. ids is nil
+	// when the model has forgotten to say it, and empty when it answers none.
+	Answers(to string, ids *[]string, words string)
 }
 
 // SetItself says who does what Agenity itself asks for.
@@ -35,9 +39,16 @@ func words(of map[string]string, must ...string) map[string]any {
 	return map[string]any{"type": "object", "required": must, "properties": all}
 }
 
-// withNow adds the one thing that is no text.
+// withNow adds what is no text.
 func withNow(schema map[string]any) map[string]any {
+	schema["properties"].(map[string]any)["answers"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the ids of the questions under waits_for_the_person that the person has answered with this. An empty list when it answers none"}
 	schema["properties"].(map[string]any)["now"] = map[string]any{"type": "boolean", "description": "true only when the person wants the agent to stop, or to do something else than it does at this moment: then it does not wait for the end of the step"}
+	return schema
+}
+
+// withSecond adds the one thing that only the words of a person can open.
+func withSecond(schema map[string]any) map[string]any {
+	schema["properties"].(map[string]any)["second"] = map[string]any{"type": "boolean", "description": "true only when the person knows that a project works on this already, and has said that they want a second one beside it, with a lead of its own"}
 	return schema
 }
 
@@ -52,13 +63,13 @@ func itsTools() []map[string]any {
 			"text":  "what is wanted, in short and complete sentences, without anything that nobody said. It has to be enough without the quote",
 			"quote": itsQuote + ", or when an agent has written to you",
 		}, "to", "text", "quote"))},
-		{"name": "agenity.new_project", "description": "Begin a new project: it gets a repository on the person's Git account and a lead, who starts with the goal at once. Only when the person asked for it.", "inputSchema": words(map[string]string{
+		{"name": "agenity.new_project", "description": "Begin a new project: it gets a repository on the person's Git account and a lead, who starts with the goal at once. Only when the person asked for it. More work for a project that is there goes to its lead with agenity.pass_on.", "inputSchema": withSecond(words(map[string]string{
 			"name":       "short, in lower case, with hyphens and without spaces",
 			"goal":       "what the person wants, as they said it",
 			"quote":      itsQuote,
 			"repository": "only when the person named one that exists: owner/name",
 			"git":        "only when the person named the Git server on which the code has to lie, such as github.com. For Agenity's own one: agenity",
-		}, "name", "goal", "quote")},
+		}, "name", "goal", "quote"))},
 		{"name": "agenity.connect", "description": "Open the person's own chat with an agent on their page. Only when they want to speak with it themselves.", "inputSchema": words(map[string]string{"agent": "the name of the agent"}, "agent")},
 	}
 }
@@ -76,6 +87,8 @@ func onlyItself(tool string) bool {
 func notItsTool(tool string, w who, me runtime.Standing) string {
 	itself := w.agent && me.Itself()
 	switch {
+	case w.agent && me.Sits() && tool != "said":
+		return "you have no tools here. Answer in words"
 	case onlyItself(tool) && !itself:
 		return "unknown tool: " + tool
 	case itself && !onlyItself(tool) && tool != "said":
@@ -92,7 +105,8 @@ func (s *Server) itselfDoes(tool string, args json.RawMessage) (any, *rpcErr) {
 	var a struct {
 		To, Text, Name, Goal, Repository, Git, Agent string
 		Quote                                        *string // nil when the model has forgotten it
-		Now                                          bool
+		Now, Second                                  bool
+		Answers                                      *[]string // nil in the same way
 	}
 	if err := json.Unmarshal(args, &a); err != nil && len(args) > 0 {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -104,9 +118,15 @@ func (s *Server) itselfDoes(tool string, args json.RawMessage) (any, *rpcErr) {
 	case "projects":
 		out, err = s.above.Projects(ctx)
 	case "pass_on":
-		out, err = s.above.PassOn(ctx, strings.TrimPrefix(clean(a.To), "@"), clean(a.Text), a.Quote, a.Now)
+		to, said := strings.TrimPrefix(clean(a.To), "@"), clean(a.Text)
+		if out, err = s.above.PassOn(ctx, to, said, a.Quote, a.Answers, a.Now); err == nil {
+			if a.Quote != nil {
+				said = cmp.Or(clean(*a.Quote), said)
+			}
+			s.above.Answers(to, a.Answers, said)
+		}
 	case "new_project":
-		out, err = s.above.NewProject(ctx, runtime.NewProject{Name: clean(a.Name), Goal: clean(a.Goal), Quote: a.Quote, Repository: clean(a.Repository), Git: clean(a.Git)})
+		out, err = s.above.NewProject(ctx, runtime.NewProject{Name: clean(a.Name), Goal: clean(a.Goal), Quote: a.Quote, Repository: clean(a.Repository), Git: clean(a.Git), Second: a.Second})
 	case "connect":
 		out, err = s.above.Connect(ctx, strings.TrimPrefix(clean(a.Agent), "@"))
 	}

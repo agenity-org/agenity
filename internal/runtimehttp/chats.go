@@ -16,8 +16,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // A chat is the conversation of the person with one agent (docs/adr/0018). It is no store of its
@@ -33,12 +36,16 @@ type chat struct {
 	Team   string    `json:"team"`
 	Lead   bool      `json:"lead,omitempty"`
 	Last   *lastSaid `json:"last,omitempty"`
-	Unread int       `json:"unread"`
+	Unread int       `json:"unread"` // of those that isRead counts. It is not the number of the page, see for_you.go
+
+	Open  []foryou.Item `json:"open,omitempty"`  // its questions that wait for the person
+	Calls *calling      `json:"calls,omitempty"` // for a phone that lies there
 
 	Itself  bool   `json:"itself,omitempty"`  // it is that with Agenity itself, see itself.go
 	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
 	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped", "ended" when its program ended by itself; and of Agenity itself also "starts" and "off"
 	Why     string `json:"why,omitempty"`     // why it is off or has ended
+	Needs   string `json:"needs,omitempty"`   // for what it waits until the person does it, see needsOf
 	Program string `json:"program,omitempty"` // these three of Agenity itself: on what it runs
 	Model   string `json:"model,omitempty"`
 	Account string `json:"account,omitempty"`
@@ -49,23 +56,34 @@ type lastSaid struct {
 	Text     string    `json:"text"`
 	At       time.Time `json:"at"`
 	Kind     string    `json:"kind,omitempty"` // as in chatRow
+	By       string    `json:"by,omitempty"`   // as in chatRow
 }
 
 // chatRow is a message of a chat, the oldest one first.
 type chatRow struct {
 	ID       string    `json:"id"`
 	ByPerson bool      `json:"by_person,omitempty"`
+	By       string    `json:"by,omitempty"` // the name of the person, when somebody else than the reader wrote it
 	Body     string    `json:"body"`
 	At       time.Time `json:"at"`
-	Kind     string    `json:"kind,omitempty"` // "question", "failure" and so on as the agent called it; "shift" is a line of Agenity
+	Kind     string    `json:"kind,omitempty"` // as in foryou.Kinds, or an earlier name; "shift", "passed" and "theirs" are lines of the program
 	Missed   bool      `json:"missed,omitempty"`
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
+
+	Answers  string        `json:"answers,omitempty"`   // the message that this one belongs to: of a chat, or the question of an agent
+	Item     *foryou.Item  `json:"item,omitempty"`      // what the daemon knows about a question, a decision and so on
+	Noted    []own.Thing   `json:"noted,omitempty"`     // what of it holds longer (docs/adr/0042)
+	NotNoted bool          `json:"not_noted,omitempty"` // something of it looks like a password or a key, and nobody notes one
+	First    *foryou.First `json:"at_once,omitempty"`   // what the person read at once, because the agent was at work
+
+	passed bool // Agenity passed it on, with words of its own behind those of the person
 }
 
-func (s *Server) chatRoutes(mux *http.ServeMux) {
+func (s *Server) chatRoutes(mux router) {
 	if s.rt != nil {
-		s.read.begin(s.rt.StateDir())
+		s.read.begin(s.rt.StateDir(), time.Now())
+		s.rt.OnOwn(runtime.OwnHooks{Said: s.saidTo, Noted: s.newsOfMine})
 	}
 	mux.HandleFunc("GET /api/v1/chats", s.chats)
 	mux.HandleFunc("GET /api/v1/chats/{name}/messages", s.chatMessages)
@@ -77,36 +95,48 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	if s.keepsChats(w) {
 		// git: a link to the built-in Git server leads a person nowhere, so the page opens the same thing itself.
-		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit(), "talks": s.talksSince.Load()})
+		all := s.chatList(r.Context())
+		// for_you is the number of the page, of the phone and of the icon: the questions that are open, and nothing else.
+		writeJSON(w, http.StatusOK, map[string]any{"chats": all, "git": s.rt.BuiltInGit(), "talks": s.talks.of(s.who(r.Context())),
+			"for_you": len(s.waiting(r.Context(), foryou.Question, nil)), "to_look_at": len(s.waiting(r.Context(), foryou.Look, nil))})
 	}
 }
 
 func (s *Server) chatList(ctx context.Context) []chat {
-	tasks := s.readSent(ctx)
+	tasks, who := s.readSent(ctx), s.who(ctx)
+	read := s.readBy(who)
 	teams := map[string][]transcriptRow{}
 	all, names := []chat{}, s.allAgents()
 	if s.rt.HasItself() {
 		names = append(names, runtime.Itself)
 	}
-	runs := map[string]*runtime.SessionInfo{}
-	for _, is := range s.rt.List() {
+	running, waiting := s.rt.Agents()
+	runs, needs := map[string]*runtime.SessionInfo{}, map[string]string{}
+	for _, is := range running {
 		runs[is.Name] = is
 	}
+	for _, is := range slices.Concat(waiting, running) {
+		needs[is.Name] = s.needsOf(ctx, is)
+	}
+	asks := map[string][]foryou.Item{}
+	for _, q := range s.waiting(ctx, foryou.Question, nil) {
+		asks[q.From] = append(asks[q.From], q)
+	}
 	for _, name := range names {
-		is, known := s.chatPartner(name)
+		is, known := s.chatPartner(ctx, name)
 		if !known {
 			continue
 		}
-		rows, read := teams[is.Team]
-		if !read {
+		rows, had := teams[is.Team]
+		if !had {
 			rows = s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, tasks)
 			teams[is.Team] = rows
 		}
-		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name)}
+		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name, who), Open: asks[name]}
 		if c.Itself {
-			c.Lead = false
-			c.Program, c.Model, c.Account = s.rt.ItselfOn()
-			c.State, c.Why = s.itselfState()
+			c.Team, c.Lead = name, false
+			c.Program, c.Model, c.Account = s.rt.ItselfOn(who)
+			c.State, c.Why = s.itselfState(who)
 		} else if c.Why, _ = s.rt.Ended(name); s.rt.IsStopped(name) {
 			c.State = "stopped"
 		} else if c.Why != "" {
@@ -114,14 +144,26 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		} else if atWork(runs[name]) {
 			c.State = "works"
 		}
-		seen := s.read.until(s.rt.StateDir(), name)
-		for _, m := range chatWith(rows, name, c.Lead) {
-			if m.Kind == "shift" {
+		c.Needs = needs[name]
+		seen := read.until(s.rt.StateDir(), name)
+		for _, m := range s.linked(ctx, chatWith(rows, name, c.Lead)) {
+			if ofTheProgram(m) {
 				continue
 			}
-			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At, m.Kind}
-			if !m.ByPerson && m.At.After(seen) {
+			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At, m.Kind, m.By}
+			if m.ByPerson || !m.At.After(seen) {
+				continue
+			}
+			if isRead(m.Kind) || c.Itself {
 				c.Unread++
+			}
+			if !c.Through && s.answersThem(m, c.Itself) { // else Agenity itself says it, in its own chat
+				c.Calls = &calling{Text: beginning(m.Body), At: m.At}
+			}
+		}
+		for _, q := range c.Open {
+			if c.Calls == nil || !q.Asked.Before(c.Calls.At) {
+				c.Calls = &calling{beginning(q.Text), q.Asked, true, q.Choices}
 			}
 		}
 		all = append(all, c)
@@ -148,7 +190,7 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team)})
+	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team), "off": s.offTheRecord(r.Context())})
 }
 
 // chatRows are the messages between the person and one agent.
@@ -158,7 +200,7 @@ func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
 
 func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) []chatRow {
 	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks)
-	all := chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
+	all := s.noted(ctx, s.linked(ctx, chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)))
 	if _, since := s.rt.Ended(name); !since.IsZero() {
 		for i := range all {
 			all[i].Later = all[i].Missed && !all[i].At.Before(since)
@@ -168,10 +210,10 @@ func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) 
 }
 
 // chatPartner is what an agent is with which the person can talk. Agenity itself is there also when
-// it does not run now.
-func (s *Server) chatPartner(name string) (runtime.Standing, bool) {
+// it does not run now, and each person has their own conversation with it.
+func (s *Server) chatPartner(ctx context.Context, name string) (runtime.Standing, bool) {
 	if name == runtime.Itself && s.rt.HasItself() {
-		return runtime.Standing{Team: runtime.Itself}, true
+		return runtime.Standing{Team: runtime.ItselfTeam(s.who(ctx))}, true
 	}
 	return s.rt.Standing(name)
 }
@@ -183,27 +225,83 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var a struct {
-		Body string
-		Zone *int // how many minutes the clock of the person is ahead of UTC
+		fromPage
+		Body    string
+		Zone    *int      // how many minutes the clock of the person is ahead of UTC
+		Answers *[]string // the IDs of the questions that this answers, see answers
+		Place   *onPage   // what they had in front of them
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil || strings.TrimSpace(a.Body) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
 		return
 	}
-	if a.Zone != nil {
-		s.rt.PersonIsAt(*a.Zone)
-	}
-	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
-	var said map[string]any
-	if err == nil {
-		said, err = s.postTo(r.Context(), ch, team, "operator", strings.TrimSpace(a.Body), name)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[chat] a message to %s: %v\n", name, err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The message could not be kept. The log says why."})
+	if err := s.canBe(r.Context(), a.fromPage); err != nil {
+		notSaid(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name)})
+	// The page can go away in the middle, and a message is not kept without being delivered.
+	ctx := context.WithoutCancel(r.Context())
+	if a.Zone != nil {
+		s.rt.PersonIsAt(s.who(ctx), *a.Zone)
+	}
+	status := http.StatusCreated
+	says, err := s.once(ctx, a.ID, func() (any, error) {
+		was, err := s.saidAlready(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if was != nil {
+			status = http.StatusOK
+			return s.cameBefore(ctx, name, team, was), nil
+		}
+		return s.writes(s.withPlace(ctx, name, a.Place), a.ID, name, team, strings.TrimSpace(a.Body), a.Answers)
+	})
+	if err != nil {
+		notSaid(w, err)
+		return
+	}
+	writeJSON(w, status, says)
+}
+
+// cameBefore is what the page hears of a message that is there already: what it would have heard the first time.
+func (s *Server) cameBefore(ctx context.Context, name, team string, was *persistence.ChannelMessage) map[string]any {
+	missed, answered := false, []string{}
+	for _, m := range s.chatRows(ctx, name, team) {
+		missed = missed || m.ID == was.ID && m.Missed
+	}
+	if q := s.rt.ForYou().To(was.ID); q != "" {
+		answered = append(answered, q)
+	}
+	return map[string]any{"id": was.ID, "at": was.CreatedAt, "missed": missed, "stopped": s.rt.IsStopped(name), "answered": answered}
+}
+
+// writes keeps the message and delivers it. id is "" when the page has made none.
+func (s *Server) writes(ctx context.Context, id, name, team, body string, answers *[]string) (map[string]any, error) {
+	private := s.isAnAnswer(ctx, name, answers) // before answers, which ends what was asked
+	ended := s.answers(ctx, name, answers, body)
+	answered, over := []string{}, ""
+	for _, q := range ended {
+		answered = append(answered, q.ID)
+		over += s.answersTo(ctx, q)
+	}
+	if answers != nil && over != "" { // else it is only likely, and the agent sees for itself
+		body = over + "\n" + body
+	}
+	busy := s.isBusy(name)
+	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, team)
+	var said map[string]any
+	if err == nil {
+		said, err = s.postTo(ctx, id, ch, team, "operator", body, name, private)
+	}
+	id, _ = said["id"].(string)
+	s.belongs(id, ended, err)
+	if err != nil {
+		return nil, fmt.Errorf("to %s: %w", name, err)
+	}
+	if busy && len(ended) == 0 && runtime.IsQuestion(body) {
+		go s.answersFirst(ctx, name, id, body)
+	}
+	return map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered}, nil
 }
 
 // chatRead notes up to when the person has seen the messages, for every device of theirs.
@@ -217,10 +315,10 @@ func (s *Server) chatRead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Until when? Send the time of the newest message that was seen."})
 		return
 	}
-	moved, err := s.read.mark(s.rt.StateDir(), name, a.At)
+	moved, err := s.readBy(s.who(r.Context())).mark(s.rt.StateDir(), name, a.At)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[chat] what was read cannot be noted: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Agenity cannot write it down. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.NotKept(err)})
 		return
 	}
 	if moved && s.transcripts != nil {
@@ -243,7 +341,7 @@ func (s *Server) chatOf(w http.ResponseWriter, r *http.Request) (name, team stri
 		return "", "", false
 	}
 	name = r.PathValue("name")
-	is, known := s.chatPartner(name)
+	is, known := s.chatPartner(r.Context(), name)
 	if !known {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is no agent with the name %q any more.", name)})
 		return "", "", false
@@ -274,23 +372,54 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 		m := chatRow{ID: row.ID, Body: row.Body, At: row.CreatedAt, Repo: row.TeamGitHubURL}
 		switch {
 		case row.Author == "operator" || row.Author == "":
-			m.ByPerson = true
+			m.ByPerson, m.By = true, row.By
 			nobody := lead && row.ReachedNobody && len(row.Mentions) == 0
 			if !nobody && !slices.Contains(row.Recipients, name) {
 				continue
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
-			m.Body = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule), answerRule)
+			m.Body = strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" "))
+			_, m.passed = strings.CutSuffix(m.Body, answerRule)
+			m.Body = strings.TrimSuffix(strings.TrimSuffix(m.Body, viaRule), answerRule)
+			if row.private == anAnswer || row.private == "" && row.By == "" { // else a person has written that line
+				m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			}
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind
 			}
+			if m.Kind == string(foryou.Progress) { // it is for the team
+				continue
+			}
 		default:
 			continue
+		}
+		if row.Kind == theirs {
+			m.Kind = theirs
 		}
 		out = append(out, m)
 	}
 	return out
+}
+
+// linked adds what the daemon knows about the messages of a chat: which one answers which, and what
+// became of a question. The first answer to a message is for whoever has written it, and an item for whom it is.
+func (s *Server) linked(ctx context.Context, all []chatRow) []chatRow {
+	list := s.rt.ForYou()
+	for i := range all {
+		id := strings.TrimPrefix(all[i].ID, "alert:")
+		if all[i].Answers = list.To(id); all[i].Kind == theirs {
+			continue
+		}
+		if all[i].ByPerson && all[i].By == "" {
+			all[i].First = list.First(id)
+		}
+		if is, known := list.One(id); known && s.isFor(ctx, is) {
+			is = s.asItIsNow(is)
+			all[i].Item = &is
+		}
+	}
+	return all
 }
 
 // signs are those of Markdown: a list that shows one line of a message has no use for them.
@@ -305,9 +434,10 @@ func beginning(text string) string {
 	return text
 }
 
-// readMarks is until when the person has read what each agent wrote. It lies in one small file.
+// readMarks is until when a person has read what each agent wrote. It lies in one small file.
 type readMarks struct {
 	mu    sync.Mutex
+	of    string // the person, "" for the first one, who has the file of the versions before
 	known bool
 	kept  struct {
 		Since time.Time            `json:"since"` // nothing from before is new
@@ -316,6 +446,34 @@ type readMarks struct {
 }
 
 const readFile = "chats-read.json"
+
+func (m *readMarks) file(dir string) string {
+	if m.of == "" {
+		return filepath.Join(dir, readFile)
+	}
+	return filepath.Join(dir, "chats-read-"+m.of+".json")
+}
+
+// readBy are the marks of one person. What was there before they came is not new.
+func (s *Server) readBy(person string) *readMarks {
+	if person == "" {
+		return &s.read
+	}
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	is := s.readOf[person]
+	if is == nil {
+		is = &readMarks{of: person}
+		if one, known := s.People.Get(person); known {
+			is.begin(s.rt.StateDir(), one.Since)
+		}
+		if s.readOf == nil {
+			s.readOf = map[string]*readMarks{}
+		}
+		s.readOf[person] = is
+	}
+	return is
+}
 
 func (m *readMarks) until(dir, name string) time.Time {
 	m.mu.Lock()
@@ -328,11 +486,11 @@ func (m *readMarks) until(dir, name string) time.Time {
 }
 
 // begin sets the first mark: what was there before there were chats is not new.
-func (m *readMarks) begin(dir string) {
+func (m *readMarks) begin(dir string, at time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.loadLocked(dir); m.kept.Since.IsZero() {
-		m.kept.Since = time.Now().UTC()
+		m.kept.Since = at.UTC()
 		if err := m.saveLocked(dir); err != nil {
 			fmt.Fprintf(os.Stderr, "[chat] what was read cannot be noted: %v\n", err)
 		}
@@ -366,7 +524,7 @@ func (m *readMarks) saveLocked(dir string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, readFile)
+	path := m.file(dir)
 	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
 		return err
 	}
@@ -378,7 +536,7 @@ func (m *readMarks) loadLocked(dir string) {
 		return
 	}
 	m.known = true
-	b, err := os.ReadFile(filepath.Join(dir, readFile))
+	b, err := os.ReadFile(m.file(dir))
 	if err == nil {
 		err = json.Unmarshal(b, &m.kept)
 	}

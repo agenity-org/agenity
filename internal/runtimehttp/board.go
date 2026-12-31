@@ -1,28 +1,39 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // boardSays answers with the sentence of a refusal. It is never a 401: at that the page
 // asks a person to sign in to Agenity again.
 func boardSays(w http.ResponseWriter, err error) {
 	refusal := board.Refusal{Status: http.StatusBadGateway, Words: "This did not work. Try again in a few minutes."}
-	errors.As(err, &refusal)
+	if !errors.As(err, &refusal) && trouble.OfTheStore(err) {
+		refusal = board.Refusal{Status: http.StatusInternalServerError, Words: plain(err)}
+	}
 	writeJSON(w, refusal.Status, map[string]any{"error": refusal.Words})
 }
 
-// kanbanIssues answers GET /api/v1/kanban?repo=<address>&state=all with the issues of a
-// repository on GitHub, GitLab or Gitea, in one form for all: {server, issues, more}.
-// more says that there are others than these, which are the newest. What was closed because
-// nobody wants it any more is not on the Board.
-func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
+// kanbanTable answers GET /api/v1/kanban?repo=<address> with the board of a repository on GitHub,
+// GitLab or Gitea, in one form for all, see board.Table. all=1 is with every proven card. What was
+// closed because nobody wants it any more is not on the board.
+func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -32,58 +43,302 @@ func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo required"})
 		return
 	}
-	b, err := board.Open(s.rt.StateDir(), address)
+	table, err := s.Scribe.Table(r.Context(), address, r.URL.Query().Get("all") != "")
 	if err != nil {
 		boardSays(w, err)
 		return
 	}
-	issues, more, err := b.List(r.Context(), r.URL.Query().Get("state"))
-	if err != nil {
-		boardSays(w, err)
-		return
+	others := s.askedOthers(r.Context(), address)
+	for i := range table.Cards {
+		waitsFor(&table.Cards[i], others)
 	}
-	issues = slices.DeleteFunc(issues, func(i board.Issue) bool { return i.Dropped })
-	for i := range issues {
-		issues[i].Text = "" // the cards do not show it, and it can be long
-		issues[i].Column = issues[i].Shown()
-	}
-	if issues == nil {
-		issues = []board.Issue{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"server": b.Server, "issues": issues, "more": more})
+	writePacked(w, r, table)
 }
 
-// kanbanMove puts an issue into another column. The person has the last word: what they put under
-// Done is closed, and what they take from there is open again.
-// POST /api/v1/kanban/move  body: {repo, issue_number, status_label}
+// askedOthers are the tickets of a repository where somebody else than who asks was asked last whether they work, each
+// with their name. A question that is open and for who asks comes before all others.
+func (s *Server) askedOthers(ctx context.Context, repo string) map[int]string {
+	names, mine := map[int]string{}, []int{}
+	repo = runtime.RepoAddress(repo)
+	for _, q := range s.rt.ForYou().All(func(q foryou.Item) bool { return q.Proof && q.Repo == repo }) { // the oldest first
+		if names[q.Ticket] = s.notMeThen(ctx, q.Person, q.At); names[q.Ticket] == "" && q.Open() {
+			mine = append(mine, q.Ticket)
+		}
+	}
+	for _, n := range mine {
+		delete(names, n)
+	}
+	return names
+}
+
+func waitsFor(c *board.Card, others map[int]string) {
+	if c.Asked == ledger.Person {
+		c.WaitsFor = others[c.Number]
+	}
+}
+
+// kanbanMove puts a ticket into another column for the person, who has the last word: what they put
+// under Proven is proven, and what they take from there is open again. With said they say what they
+// saw. A page from before the update names a label instead of a column.
+// POST /api/v1/kanban/move  body: {repo, number, to, said}
 func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var req struct {
-		Repo        string `json:"repo"`
-		IssueNumber int    `json:"issue_number"`
-		StatusLabel string `json:"status_label"` // "" = backlog (no status label)
+		Repo, To, Said string
+		Number         int
+		IssueNumber    int    `json:"issue_number"`
+		StatusLabel    string `json:"status_label"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	b, err := board.Open(s.rt.StateDir(), req.Repo)
-	if err == nil {
-		err = b.Move(r.Context(), req.IssueNumber, req.StatusLabel)
+	if req.To == "" {
+		req.Number, req.To = req.IssueNumber, columnOfLabel(req.StatusLabel)
 	}
-	if err == nil {
-		var is board.Issue
-		done := strings.EqualFold(req.StatusLabel, board.Done.Label)
-		if is, err = b.Read(r.Context(), req.IssueNumber); err == nil && is.Closed != done {
-			err = b.Change(r.Context(), req.IssueNumber, board.Change{Closed: &done})
-		}
-	}
+	put, name, err := s.puts(r.Context(), req.Repo, req.Number, req.To, strings.TrimSpace(req.Said), "")
 	if err != nil {
 		boardSays(w, err)
 		return
 	}
+	answer := map[string]any{"ok": true, "column": put.Column}
+	if name != "" {
+		answer["told"] = name
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// puts puts a ticket somewhere for the person, and tells everybody whom it concerns, see tellsOf. Until they know it the
+// ticket is in the person's hand: that it is closed now wakes whoever ends the questions that nobody needs an answer
+// to, and a question that ended that way has lost the answer that is on its way.
+func (s *Server) puts(ctx context.Context, repo string, number int, to, seen, knows string) (put board.Put, repairs string, err error) {
+	defer s.hand.takes(runtime.RepoAddress(repo), number)()
+	if put, err = s.Scribe.Puts(ctx, repo, number, to, seen); err != nil {
+		return put, "", err
+	}
+	return put, s.tellsOf(ctx, repo, number, put, seen, knows), nil
+}
+
+// inHand are the tickets that a person puts somewhere at this moment. The zero value has none.
+type inHand struct {
+	mu  sync.Mutex
+	now map[string]int
+}
+
+func (h *inHand) takes(repo string, number int) (gives func()) {
+	ticket := fmt.Sprint(repo, "#", number)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.now == nil {
+		h.now = map[string]int{}
+	}
+	h.now[ticket]++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.now[ticket]--; h.now[ticket] == 0 {
+			delete(h.now, ticket)
+		}
+	}
+}
+
+func (h *inHand) has(repo string, number int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.now[fmt.Sprint(repo, "#", number)] > 0
+}
+
+// kanbanSize gives a ticket the size that the person says, whatever others have said.
+// POST /api/v1/kanban/size  body: {repo, number, points}
+func (s *Server) kanbanSize(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo           string
+		Number, Points int
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := s.Scribe.Sizes(r.Context(), req.Repo, req.Number, req.Points); err != nil {
+		boardSays(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// judges does what the person answers to the question whether a ticket works, with the same words as
+// on its card: it is proven, or whoever built it repairs it. Whoever asked gets the answer as every other one.
+func (s *Server) judges(ctx context.Context, q foryou.Item, passed bool, seen string) error {
+	to := ledger.InWork
+	if passed {
+		to = ledger.Proven
+	}
+	_, _, err := s.puts(ctx, q.Repo, q.Ticket, to, seen, s.rt.NameNow(q.By))
+	return err
+}
+
+// tellsOf tells everybody whom it concerns that the person has put a ticket somewhere. Whoever had asked
+// them whether it works gets that as the answer, but for knows, who has it already. Whoever repairs it
+// gets what they saw, and is returned.
+//
+// Whoever had asked somebody else hears how it stands, and not that they have answered: they have said nothing, and what
+// they were asked nobody else reads (docs/adr/0029).
+func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board.Put, seen, knows string) (repairs string) {
+	repo = runtime.RepoAddress(repo)
+	words, heard := board.Works, []string{knows}
+	stands := fmt.Sprintf("Ticket #%d “%s” works.", number, put.Issue.Title)
+	if put.Failed {
+		words = board.WorksNot + ": " + seen
+		stands = fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", number, put.Issue.Title, seen)
+	}
+	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+		if !q.Proof || q.Ticket != number || q.Repo != repo || !put.Failed && put.Column != ledger.Proven {
+			continue
+		}
+		if !s.isFor(ctx, q) {
+			_, first := s.rt.ForYou().End(q.ID, foryou.Closed, runtime.NoProofNow(number), time.Now())
+			if to := s.rt.NameNow(q.By); first && to != "" && !slices.Contains(heard, to) {
+				if there, err := s.tell(ctx, q.Team, to, stands, forEverybody); err == nil && there {
+					heard = append(heard, to)
+				}
+			}
+			continue
+		}
+		q, first := s.rt.ForYou().End(q.ID, foryou.Answered, words, time.Now())
+		if to := s.rt.NameNow(q.By); first && to != "" {
+			sent, err := s.toAgent(ctx, to, about("Answers your question", q.Text, "")+"\n"+words)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[board] the answer about ticket #%d to %s: %v\n", number, to, err)
+				continue
+			}
+			s.rt.ForYou().Belongs(sent["id"].(string), q.ID)
+			heard = append(heard, to)
+		}
+	}
+	switch put.Column {
+	case ledger.Proven:
+		s.rt.TicketClosed(repo, number)
+	case ledger.Unproven:
+	default:
+		s.rt.NoProof(repo, number)
+	}
+	if s.transcripts != nil {
+		s.transcripts.notify(allTeams)
+	}
+	if !put.Failed {
+		return ""
+	}
+	if repairs = s.rt.Repairs(put.Builders, put.Holder.Agent, ""); repairs == "" {
+		return ""
+	}
+	s.rt.WorksAt(repairs, number, true)
+	if slices.Contains(heard, repairs) {
+		return repairs
+	}
+	_, info := s.rt.Get(repairs)
+	if there, err := s.tell(ctx, info.Team, repairs, stands, forEverybody); err != nil || !there {
+		return ""
+	}
+	return repairs
+}
+
+func columnOfLabel(label string) string {
+	switch strings.ToLower(label) {
+	case board.Columns[1].Label:
+		return ledger.InWork
+	case board.Columns[2].Label:
+		return ledger.Unproven
+	case board.Done.Label:
+		return ledger.Proven
+	case board.Columns[4].Label:
+		return ledger.Parked
+	}
+	return ledger.Ready
+}
+
+// ticketNamed is the ticket that /api/v1/teams/{name}/tickets/{number} names. It goes by the name of
+// a project that is here, and the address of its repository comes from the agents that work in it;
+// ?agent= says of which one, for agents without a project can have several. Nobody can name another
+// repository: this is open to phones, and whoever finds one must not read all that the connected
+// account can reach.
+func (s *Server) ticketNamed(w http.ResponseWriter, r *http.Request) (repo string, number int) {
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || number < 1 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "A ticket has a number."})
+		return "", 0
+	}
+	repo, names := s.repoOf(r.PathValue("name"))
+	if agent := r.URL.Query().Get("agent"); slices.Contains(names, agent) {
+		is, _ := s.rt.Standing(agent)
+		repo = s.rt.TicketRepo(is)
+	} else if agent != "" {
+		repo = ""
+	}
+	if repo == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no project with this name here, or it is at no Git server."})
+	}
+	return repo, number
+}
+
+// teamTicket answers GET /api/v1/teams/{name}/tickets/{number} with all that there is to say about
+// one ticket, see board.Sheet.
+func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
+	repo, number := s.ticketNamed(w, r)
+	if repo == "" {
+		return
+	}
+	sheet, err := s.Scribe.Sheet(r.Context(), repo, number)
+	if err != nil {
+		boardSays(w, err)
+		return
+	}
+	waitsFor(&sheet.Card, s.askedOthers(r.Context(), repo))
+	answer := struct {
+		board.Sheet
+		Models map[string]string `json:"models"` // what a person reads for each
+		// Several people have been here, and the log says of a person only that it was one (docs/adr/0032). So nobody
+		// may read "you" there.
+		Several bool `json:"several,omitempty"`
+		Voices  *int `json:"voices,omitempty"` // how many can say how big it is, when nobody has said it
+	}{Sheet: sheet, Models: map[string]string{}, Several: s.People != nil && len(s.People.List()) > 1}
+	if sheet.Poker == nil && sheet.Card.Guessed && s.rt != nil {
+		most := min(len(s.rt.SeatsFree(repo, time.Now())), 2)
+		answer.Voices = &most
+	}
+	name := func(by ledger.By) {
+		if by.Model != "" {
+			answer.Models[by.Model] = runtime.ShownModel(by.Model)
+		}
+	}
+	for _, h := range sheet.Hands {
+		name(h.By)
+	}
+	for _, p := range sheet.Proofs {
+		name(p.By)
+	}
+	writePacked(w, r, answer)
+}
+
+// proofPicture answers GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof} with the picture
+// that somebody showed. An agent has made the file, so a browser is told that it is a picture and
+// nothing else.
+func (s *Server) proofPicture(w http.ResponseWriter, r *http.Request) {
+	repo, number := s.ticketNamed(w, r)
+	if repo == "" {
+		return
+	}
+	picture, err := s.Scribe.Picture(r.Context(), repo, number, r.PathValue("proof"))
+	if err != nil || !runtime.IsPicture(picture) {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", http.DetectContentType(picture))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	_, _ = w.Write(picture)
 }

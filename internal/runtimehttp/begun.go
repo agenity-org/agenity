@@ -20,6 +20,7 @@ type halfBegun struct {
 	FullName string    `json:"full_name"`
 	CloneURL string    `json:"clone_url"`
 	At       time.Time `json:"at"`
+	Person   string    `json:"person,omitempty"` // who wanted it, "" for the first person
 }
 
 // begun is the last of them, in one small file.
@@ -42,14 +43,15 @@ func (b *begun) keep(dir string, half halfBegun) {
 	}
 }
 
-// find is the one with this name on this account, when it is of the last hour. used says which
+// find is the one with this name on this account that this person wanted, when it is of the last hour:
+// what somebody else has begun is not theirs, also when both call it the same. used says which
 // names a project has already: then its lead has started after all.
-func (b *begun) find(dir, account, name string, used func(string) bool) (half halfBegun, ok bool) {
+func (b *begun) find(dir, account, name, person string, used func(string) bool) (half halfBegun, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	text, err := os.ReadFile(b.file(dir))
 	if err != nil || json.Unmarshal(text, &half) != nil {
 		return halfBegun{}, false
 	}
-	return half, half.Account == account && half.Name == name && time.Since(half.At) < stillWaits && !used(filepath.Base(half.FullName))
+	return half, half.Account == account && half.Name == name && half.Person == person && time.Since(half.At) < stillWaits && !used(filepath.Base(half.FullName))
 }

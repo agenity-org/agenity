@@ -16,6 +16,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Refusal is a sentence for a person about what the board could not do. Its status is
@@ -44,7 +45,7 @@ type server struct {
 	trouble func() string
 }
 
-const whereAccounts = "in the settings, under “Accounts”"
+const whereAccounts = "under More, Accounts"
 
 // known are the servers whose kind their address tells. A repository there can be public,
 // so it may be seen without an account.
@@ -71,7 +72,7 @@ func Open(stateDir, address string) (*Board, error) {
 	accounts, err := runtime.GitAccounts(stateDir, u.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "board: the connected accounts: %v\n", err)
-		return nil, Refusal{http.StatusInternalServerError, "The connected accounts could not be read. The log says why."}
+		return nil, Refusal{http.StatusInternalServerError, "The connected accounts could not be read. " + trouble.Later}
 	}
 	var keys []key
 	lacks := ""
@@ -98,7 +99,9 @@ func Open(stateDir, address string) (*Board, error) {
 	}
 
 	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys, lacks: lacks}
-	s.trouble = func() string { return runtime.BuiltInGitTrouble(stateDir, home) }
+	s.trouble = func() string {
+		return cmp.Or(runtime.BuiltInGitTrouble(stateDir, home), runtime.BuiltInGitSilent(home))
+	}
 	if known[u.Host] != kind || u.Host == "codeberg.org" {
 		s.name += " at " + u.Host
 	}
@@ -237,7 +240,7 @@ func (s *server) words(err error, said int, change bool) Refusal {
 	case said == http.StatusTooManyRequests || limit:
 		return Refusal{http.StatusUnprocessableEntity, s.name + " answers no more questions for the moment. Try again in an hour."}
 	case said == http.StatusBadRequest || said == http.StatusConflict || said == http.StatusUnprocessableEntity:
-		return Refusal{http.StatusUnprocessableEntity, s.name + " did not accept what was sent. The log says why."}
+		return Refusal{http.StatusUnprocessableEntity, s.name + " did not accept what was sent. " + trouble.InTheLog}
 	case len(s.keys) == 0 && s.lacks != "":
 		return Refusal{http.StatusUnprocessableEntity, s.lacks}
 	case len(s.keys) == 0 && change:

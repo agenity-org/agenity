@@ -2,9 +2,13 @@ package org.agenity.bridge
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Base64
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -27,6 +31,13 @@ class AgenityCoreModule : Module() {
     override fun event(kind: String?, data: String?) = sendEvent("news", mapOf("kind" to kind, "data" to data))
   }
 
+  private val networks: ConnectivityManager? get() = appContext.reactContext?.getSystemService(ConnectivityManager::class.java)
+  private fun online() = networks?.let { it.getNetworkCapabilities(it.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } == true
+  private val net = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) = sendEvent("net", mapOf("online" to true))
+    override fun onLost(network: Network) = sendEvent("net", mapOf("online" to online()))
+  }
+
   private inline fun <T> said(what: () -> T): T =
     try { what() } catch (why: Exception) { throw Said(why) }
 
@@ -36,7 +47,10 @@ class AgenityCoreModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AgenityCore")
-    Events("state", "news")
+    Events("state", "news", "net")
+
+    OnCreate { networks?.registerDefaultNetworkCallback(net) }
+    Function("online") { online() }
 
     Function("isCode") { link: String -> Core.isCode(link) }
     // The engine of the screens knows no names of languages.
@@ -51,6 +65,14 @@ class AgenityCoreModule : Module() {
       val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
       apart(promise) { now.ask(method, path, body).let { mapOf("status" to it.status.toInt(), "text" to it.text()) } }
     }
+    AsyncFunction("picture") { path: String, promise: Promise ->
+      val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
+      apart(promise) { now.ask("GET", path, "").let { mapOf("status" to it.status.toInt(), "body" to Base64.encodeToString(it.body ?: ByteArray(0), Base64.NO_WRAP)) } }
+    }
+    AsyncFunction("sound") { path: String, kind: String, before: String, body: ByteArray, most: Int, promise: Promise ->
+      val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
+      apart(promise) { now.sound(path, kind, before, body, most.toLong()).let { mapOf("status" to it.status.toInt(), "body" to (it.body ?: ByteArray(0))) } }
+    }
     Function("sleep") { newest: String -> phone?.sleep(); Closed.toBack(context, newest) }
     Function("wake") { Closed.toFront(context); phone?.wake() }
     // Messages while the app is closed, see Closed.kt.
@@ -62,6 +84,6 @@ class AgenityCoreModule : Module() {
         try { context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { /* this phone has no such question */ }
     }
     Function("close") { phone?.close(); phone = null }
-    OnDestroy { phone?.close(); phone = null; appContext.reactContext?.let { Closed.toBack(it, "") } }
+    OnDestroy { phone?.close(); phone = null; try { networks?.unregisterNetworkCallback(net) } catch (_: IllegalArgumentException) { /* it was never heard */ }; appContext.reactContext?.let { Closed.toBack(it, "") } }
   }
 }

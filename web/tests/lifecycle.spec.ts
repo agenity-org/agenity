@@ -4,11 +4,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { agenity, endAll, notBuilt, soon } from './program';
+import { show } from './page';
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const pane = (page: Page, name: string) => page.locator(`.term-pane[data-agent="${name}"]`);
 const question = (page: Page) => page.getByRole('dialog');
-const entries = (page: Page) => page.locator('.ctx-item').allTextContents();
+const entries = (page: Page) => page.getByRole('menu').getByRole('menuitem').allInnerTexts();
 async function pick(page: Page, name: string, entry: string) {
   await row(page, name).click({ button: 'right' });
   await page.getByRole('menuitem', { name: entry, exact: true }).click();
@@ -167,6 +168,46 @@ test.describe('with a stand-in for the daemon', () => {
     expect(calls()).toEqual([]);
   });
 
+  test('an agent in a container of its own whose work cannot be saved goes on, until the person says it may be lost', async ({ page }) => {
+    api.sessions = [agent('one', { where: 'kubernetes', team: 'solo' }), agent('two', { team: 'solo' }), agent('three')];
+    api.notKept = 'one goes on, because its work could not be saved and would end with its container: the Git server does not answer';
+    await open(page);
+    for (const [entry, yes, not, call] of [['Stop', 'Stop it anyway', 'was not stopped', 'POST /api/v1/sessions/one/stop'], ['Restart', 'Restart it anyway', 'was not restarted', 'POST /api/v1/sessions/one/restart']]) {
+      const before = calls().length;
+      await pick(page, 'one', entry);
+      await expect(question(page)).toContainText(`${entry} one anyway?`);
+      await expect(question(page)).toContainText('One goes on, because its work could not be saved and would end with its container: the Git server does not answer.');
+      await expect(page.getByText(`one ${not}.`)).toBeVisible();
+      await question(page).getByRole('button', { name: 'Cancel' }).click();
+      expect(calls().slice(before)).toEqual([call]);
+      expect(yes).toBeTruthy();
+    }
+    await pick(page, 'one', 'Restart');
+    await question(page).getByRole('button', { name: 'Restart it anyway' }).click();
+    await expect(page.getByText('one is restarted.')).toBeVisible();
+
+    api.notKept = 'this of one is nowhere else, and it goes away with the agent: late.go, .env';
+    await pick(page, 'one', 'Delete');
+    await expect(question(page)).toContainText('Its commits stay at the Git server.');
+    await expect(question(page)).not.toContainText('The files it worked on stay.');
+    await question(page).getByRole('button', { name: 'Delete' }).click();
+    await expect(question(page)).toContainText('Delete one anyway?');
+    await expect(question(page)).toContainText('This of one is nowhere else, and it goes away with the agent: late.go, .env.');
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(row(page, 'one')).toHaveCount(1);
+
+    // The same with its team.
+    await page.locator('.team-row', { hasText: 'solo' }).locator('.team-label').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete team', exact: true }).click();
+    await expect(page.getByTestId('team-delete-question')).toContainText('Of an agent in a container of its own the commits stay, and you read first what else goes away.');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete team', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('one: This of one is nowhere else, and it goes away with the agent: late.go, .env.');
+    await expect(row(page, 'one')).toHaveCount(1);
+    await expect(row(page, 'two')).toHaveCount(0);
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete team anyway' }).click();
+    await expect(row(page, 'one')).toHaveCount(0);
+  });
+
   test('Details offers the same', async ({ page }) => {
     api.sessions = [agent('one'), agent('three')];
     await open(page);
@@ -226,6 +267,7 @@ test.describe('with a stand-in for the daemon', () => {
     const age = (name: string, second: number) => agent(name, { agent_created_at: `2026-01-01T00:00:0${second}Z` });
     api.sessions = [age('first', 1), age('second', 2), age('third', 3)];
     api.startTakes = 3500; // so long that the page asks for the list meanwhile
+    await page.setViewportSize({ width: 1920, height: 1080 }); // room for three that one can read
     await open(page);
     await expect(page.locator('.term-pane .xterm')).toHaveCount(3);
     const places = () => page.locator('.term-pane').evaluateAll((all) => all.map((x) => {
@@ -280,12 +322,12 @@ test.describe('with the real program', () => {
     await expect(row(page, 'mine')).toContainText('Stopped', soon);
     expect(await a.names()).toEqual(['mine', 'other']);
 
-    await page.getByRole('tab', { name: 'Team room' }).click();
+    await show(page, 'Team room');
     await page.getByTestId('transcript-compose').fill('@mine go on');
     await page.getByTestId('transcript-compose').press('Enter');
     await expect(page.getByText('mine is stopped. Start it, then write again.')).toBeVisible(soon);
 
-    await page.getByRole('tab', { name: 'Agents' }).click();
+    await show(page, 'Agents');
     await pick(page, 'mine', 'Start');
     await expect(row(page, 'mine')).not.toContainText('Stopped', soon);
     await expect(pane(page, 'mine').locator('.xterm-rows')).toBeVisible(soon);
@@ -306,7 +348,7 @@ test.describe('with the real program', () => {
     const a = await started(page);
     await row(page, 'mine').click(); // from now on the panes are the person's, not the page's
     await pick(page, 'mine', 'Agent settings');
-    await page.getByRole('button', { name: '✎ Rename' }).click();
+    await page.getByRole('button', { name: 'Its name' }).click();
     const name = page.getByLabel('New name'), does = page.getByRole('button', { name: 'Rename', exact: true });
     for (const [wrong, says] of [
       ['other', 'The name "other" is taken. Choose another one.'],

@@ -1,12 +1,12 @@
 // The browser listens in place of the chosen voice, which goes on reading out: the row "Listening"
-// in Settings, Voice, and a live conversation with that mix. The microphone of the page is made of
+// under More, Voice, and a live conversation with that mix. The microphone of the page is made of
 // what the test lets somebody say, and of what is left there of the sound that the page plays.
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
 import { wav } from "../src/lib/speech.js";
-import { openSettings } from "./page";
+import { openSettings, show } from "./page";
 
 const IOGRID = { voice: "better", place: "iogrid" }, BROWSER = { voice: "browser", place: "browser" }, SMALL = { voice: "small", place: "here" };
 const NATURAL = "Natural voice", MINE = "This browser", GOES = "What you say goes to ioGrid";
@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/chats/*/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     sent.push(route.request().postDataJSON().body);
-    return route.fulfill({ status: 201, json: {} });
+    return route.fulfill({ status: 201, json: { id: route.request().postDataJSON().id } });
   });
   await page.route("**/api/v1/speech/listen*", (route) => { written++; return route.fulfill({ json: { text: "Wrong words." } }); });
   await page.route("**/api/v1/speech/say", async (route) => {
@@ -77,7 +77,7 @@ async function opens(page: Page, can = {}) {
       tone.start(); tone.stop(room.currentTime + seconds);
     };
   });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
 }
 const rows = (page: Page) => page.getByTestId("voice-rows");
 const row = (page: Page) => rows(page).getByLabel("Listening", { exact: true });
@@ -97,7 +97,7 @@ const browserEars = (page: Page) => page.evaluate(() => (window as any).ears.fil
 const microphones = (page: Page) => page.evaluate(() => (window as any).microphones.filter((t: any) => t.readyState === "live").length);
 const somebodySpeaks = (page: Page, seconds: number) => page.evaluate((s) => (window as any).somebodySpeaks(s), seconds);
 async function live(page: Page) {
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);
 }
@@ -115,6 +115,11 @@ for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [
     await expect(rows(page)).not.toContainText(MAKER);
     await expect(card(page, NATURAL)).toContainText(GOES);
     await page.screenshot({ path: info.outputPath("voice-listens.png") });
+
+    // Whether a switch is on is seen by its knob, on the light page and on the dark one.
+    const hold = rows(page).getByRole("switch");
+    const apart = () => hold.evaluate((e) => { const n = (v: string) => v.match(/[\d.]+/g)!.slice(0, 3).map(Number), a = n(getComputedStyle(e, "::after").backgroundColor), b = n(getComputedStyle(e).backgroundColor); return a.reduce((sum, x, i) => sum + Math.abs(x - b[i]), 0); });
+    for (const on of [true, false]) { await hold.setChecked(on); await expect.poll(apart).toBeGreaterThan(250); }
 
     await row(page).selectOption(MINE);
     await expect.poll(() => api.voices, "it counts at once").toEqual([{ listen: BROWSER, speak: IOGRID }]);

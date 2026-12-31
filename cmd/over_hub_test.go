@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -225,6 +226,22 @@ func TestTheHubHearsOfTheDroppedOnes(t *testing.T) {
 	}
 	if l := r.list(); len(l.Guests) != 2 || len(l.Gone) != mostGone {
 		t.Fatalf("%d may come in and %d are gone", len(l.Guests), len(l.Gone))
+	}
+	// One that gets a new command has two names until somebody comes with it, and its own key stays good.
+	token := host.Renew("ada", time.Minute)
+	if l := r.list(); len(l.Guests) != 3 || !slices.Contains(l.Guests, rooms.Of("SHA256:one")) || l.Gone[rooms.Of("SHA256:one")] != "" {
+		t.Errorf("with a new command: %q may come in", l.Guests)
+	}
+	if host.Spent("ada", line.Sum("another")) || !host.Spent("ada", line.Sum(token)) || host.Spent("ada", line.Sum(token)) {
+		t.Error("the token is not spent once")
+	}
+	if l := r.list(); len(l.Guests) != 2 || !slices.Contains(l.Guests, rooms.Of("SHA256:one")) {
+		t.Errorf("after it has come: %q may come in", l.Guests)
+	}
+	host.Drop("ada")
+	host.Admit("ada", "SHA256:one")
+	if l := r.list(); l.Gone[rooms.Of("SHA256:one")] != "" {
+		t.Error("the hub turns one away that is let in again")
 	}
 	host.Drop("bob")
 	host.Drop("ada")

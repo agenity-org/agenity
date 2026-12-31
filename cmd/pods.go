@@ -18,7 +18,7 @@ import (
 
 var podsSettings = pods.Settings{Say: log.Printf}
 
-var podsListen, podsFrom, podsAskCPU string
+var podsListen, podsFrom, podsAskCPU, podsKey, podsHere, podsPass string
 
 var podsCmd = &cobra.Command{
 	Use:    "pods",
@@ -32,6 +32,9 @@ func init() {
 	f, s := podsCmd.Flags(), &podsSettings
 	f.StringVar(&podsListen, "listen", ":9091", "where Agenity hands in its orders")
 	f.StringVar(&podsFrom, "from", "", "the service account of Agenity, system:serviceaccount:<namespace>:<name>. Nobody else gets anything")
+	f.StringVar(&podsKey, "key-secret", "", "Agenity is somewhere else: this program calls it, with the door in AGENITY_LINE, and keeps its own key in this Secret")
+	f.StringVar(&podsHere, "here", "", "with --key-secret: where its Pods reach this program, ws://<service>:<port>")
+	f.StringVar(&podsPass, "pass", ":9092", "with --key-secret: the port at which it passes the lines of its Pods on")
 	f.StringVar(&s.Owner, "owner", "agenity", "the name of the installation. It knows its Pods by it")
 	f.StringVar(&s.AgentImage, "agent-image", "", "the image of agents")
 	f.StringSliceVar(&s.Images, "image", nil, "another image that an order may name; more than once for more")
@@ -51,8 +54,8 @@ func init() {
 }
 
 func runPods() error {
-	if podsFrom == "" || podsSettings.AgentImage == "" {
-		return errors.New("--from and --agent-image are needed: the Helm chart gives them")
+	if (podsFrom == "") == (podsKey == "") || podsSettings.AgentImage == "" {
+		return errors.New("--agent-image and one of --from and --key-secret are needed: the Helm chart gives them")
 	}
 	var err error
 	if podsSettings.AskMilliCPU, err = pods.Millis(podsAskCPU); err != nil {
@@ -71,6 +74,9 @@ func runPods() error {
 	defer stop()
 	p := pods.New(cluster, podsSettings)
 	go p.Run(ctx)
+	if podsKey != "" {
+		return callsHome(ctx, cluster, p)
+	}
 	s := &http.Server{Addr: podsListen, Handler: &pods.Handler{Pods: p, From: podsFrom}, ReadHeaderTimeout: 10 * time.Second}
 	defer context.AfterFunc(ctx, func() { _ = s.Close() })()
 	log.Printf("Agenity starts its Pods in %s, for %s", podsSettings.Namespace, podsFrom)

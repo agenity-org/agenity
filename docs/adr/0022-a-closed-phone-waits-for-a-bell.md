@@ -1,6 +1,6 @@
 # 0022: A closed phone waits at the hub for a bell that says nothing
 
-- Status: accepted, 30 December 2026
+- Status: accepted, 30 December 2026. Point 6 was changed on 31 December 2026 by [0038](0038-the-phone-shows-the-same-agenity.md), points 11 to 13, which also say what one note holds
 - Patterns: doorbell (the sign carries no content, the content comes over the own line); long polling; at-least-once ringing with an idempotent look
   (the phone remembers what it has shown); backoff after a failure; least surprise (a visible line as long as the app waits)
 
@@ -28,8 +28,8 @@ the phone sleeps. Android shows a quiet line as long as the app waits; that is i
 **5. What Agenity itself tells the person rings once.** When they have asked a lead through Agenity, the answer of the lead does not ring; the
 short word of Agenity about it does.
 
-**6. An iPhone does not have it.** iOS stops an app that is closed, and lets only Apple's service wake it. For that we need a server with a key of Apple, and
-an app in Apple's store. The app does not offer the switch there.
+**6. An iPhone has a part of it.** iOS stops an app that is closed, and lets only Apple's service wake it at once. For that we need a server with a key of Apple,
+and an app in Apple's store. Without it an iPhone waits at the hub only while iOS lets the app run, and otherwise looks when iOS lets it: see 0038, point 13.
 
 ## Who could do what (STRIDE)
 

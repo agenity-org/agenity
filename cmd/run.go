@@ -22,23 +22,32 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // a day and a sprint end by the clock of the person, also where the computer knows no zones
 
 	"github.com/spf13/cobra"
 
+	"github.com/agenity-org/agenity/deploy"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -75,6 +84,7 @@ var (
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
 	runFlagDirectListen             string // where phones and other Agenities come straight in, and nobody else
 	runFlagDirectAddress            string // and the address under which they reach that
+	runFlagImages                   deploy.Images
 	runFlagItself                   bool   // docs/adr/0019
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
@@ -155,9 +165,13 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", hubFromStart(),
 		"The address of the hub over which other Agenities can join your projects when this one has no --direct-address, first from $AGENITY_HUB_URL. Nothing goes there before you invite somebody. With an empty address you can still join the projects of others: an invitation says where they are.")
 	runCmd.Flags().StringVar(&runFlagDirectListen, "direct-listen", os.Getenv("CHEPHERD_DIRECT_LISTEN"),
-		"Where your phones and the Agenities that you invite come in when this one has an address of its own, such as :8083. Nothing else is answered there, and nobody else. Goes with --direct-address. First from $AGENITY_DIRECT_LISTEN.")
+		"Where your phones, the Agenities that you invite and the clusters that you connect come in when this one has an address of its own, such as :8083. Nothing else is answered there, and nobody else. Goes with --direct-address. First from $AGENITY_DIRECT_LISTEN.")
 	runCmd.Flags().StringVar(&runFlagDirectAddress, "direct-address", os.Getenv("CHEPHERD_DIRECT_ADDRESS"),
 		"The address under which they reach --direct-listen, such as https://agents.example.org. Without it they find this Agenity over the hub. First from $AGENITY_DIRECT_ADDRESS.")
+	runCmd.Flags().StringVar(&runFlagImages.Agenity, "image", os.Getenv("CHEPHERD_IMAGE"),
+		"The image of this Agenity, with a fixed tag or a digest. A cluster somewhere else that you connect fetches it, so it is one that such a cluster can fetch. Without it that of the release. First from $AGENITY_IMAGE.")
+	runCmd.Flags().StringVar(&runFlagImages.Agents, "agent-image", os.Getenv("CHEPHERD_AGENT_IMAGE"),
+		"The same for the image of the agents, in which the checks run there. First from $AGENITY_AGENT_IMAGE.")
 	runCmd.Flags().StringVar(&runFlagInvitation, "invitation", os.Getenv("CHEPHERD_INVITATION"),
 		"The link of an invitation to a project of somebody else. Once you have a subscription and a Git account connected, the page shows whose project it is, and you say yes or no. First from $AGENITY_INVITATION.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
@@ -257,6 +271,17 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)
 	}
+	// Who the people are is settled before anything listens too: with an empty list the next one
+	// who comes would get all that belongs to the first person.
+	known, err := people.Open(stateDir, os.Getenv("CHEPHERD_FIRST_PERSON"))
+	if err != nil {
+		return fmt.Errorf("the people who use this Agenity: %w", err)
+	}
+	rt.KnowPeople(known)
+	phoneLasts, err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"))
+	if err != nil {
+		return err
+	}
 	if runFlagCwd != "" {
 		if err := rt.AllowFolder(runFlagCwd); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
@@ -276,6 +301,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "warn: %s\n", msg)
 		rt.RecordEvent(runtime.Event{Kind: "agent_not_saved", Actor: "runtime", Body: msg})
 	}
+	for _, was := range known.IDsOf(known.First()) { // also when the program ended while they became it
+		rt.IsFirstNow(was)
+	}
+	known.Hears(func(c people.Change) {
+		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
+		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
+		rt.WasFirst(c.Left)
+		rt.IsFirstNow(c.Was)
+		if mine := rt.Own(); mine != nil { // else it is not open yet, and settles then
+			settles(mine, known)
+		}
+	})
 	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions
 		if err := rt.TrustFolder(cwd); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: --trust-cwd: %v\n", err)
@@ -414,6 +451,30 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	callers, endCallers := context.WithCancel(context.Background())
+	defer endCallers()
+	clusters, err := openBuildings(callers, stateDir, runFlagDirectAddress, publicURL, runFlagHubURL, runFlagOrgID, runFlagImages)
+	if err != nil {
+		return fmt.Errorf("the clusters that call this Agenity: %w", err)
+	}
+	clusters.Takes(buildings.ForAgents, func(c net.Conn) { _ = far.Serve(c) })
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, clusters.Buildings, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
+	if rounds != nil {
+		mcpSrv.Rounds = rounds
+		clusters.Takes(buildings.ForBoxes, rounds.Serve)
+	}
+	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
+	rt.KeepLog(scribe.Log()) // before anybody works
+	mcpSrv.Scribe = scribe
+	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"))) // docs/adr/0042
+	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
+	}
+	settles(mine, known) // also when the program ended while somebody became the first person
+	rt.KeepOwn(mine)
+	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
+	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
 			return fmt.Errorf("--invitation: %w", err)
@@ -459,12 +520,15 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "shepherd Run: %v\n", err)
 		}
 	}()
+	go rt.FollowUse(shepCtx)
+	go librarian.Work(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
 	// and remote-TUI clients. Disabled when --listen "".
 	var httpSrv *http.Server
 	var above *runtimehttp.Server
+	forClusters := func(*http.ServeMux) {}
 	if runFlagListen != "" {
 		rs := runtimehttp.New(rt)
 		if runFlagItself {
@@ -477,11 +541,15 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Profile = &prof
 		rs.ReconnectAfter = reconnectAfter
 		rs.PublicURL = publicURL
+		rs.Clusters = clusters
+		forClusters = func(mux *http.ServeMux) { rs.ForClusters(mux) }
 		rs.AgentCardStore = store.AgentCards()
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
-		rs.Deliverer = daemonDeliverer     // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
+		rs.Scribe = scribe
+		rs.Memory = knows
+		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
 		// GrantCheck that consults it. The mint endpoint (#468 Wave D2)
 		// goes from "stub allow-all" to "real grant-gated" the moment
@@ -502,13 +570,26 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
-		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
+		if rounds != nil {
+			rs.Rounds = rounds
+			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
+		}
+		rs.People = known
+		rs.Company, _ = authProvider.(*auth.OIDCProvider)
+		rs.PhoneLasts = phoneLasts
+		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
-			rs.Phones = known
-			defer known.Close()
-			go known.Serve(rs.ForPhones())
+			rs.Phones = connected
+			defer connected.Close()
+			go connected.Serve(rs.ForPhones())
 			go rs.RingPhones(shepCtx)
+		}
+		if missing := rs.NobodyFirst(); missing != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+missing)
+		}
+		if loadErr == nil { // else all agents would look as if they were gone
+			go rs.KeepsForYou(shepCtx)
 		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
@@ -674,7 +755,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	go rt.FollowClaudeAccounts(shepCtx)
 	go rt.FollowShifts(shepCtx)
 
-	if err := comeStraight(shepCtx, runFlagDirectListen, front); err != nil {
+	if err := comeStraight(shepCtx, runFlagDirectListen, front, forClusters); err != nil {
 		return err
 	}
 
@@ -686,7 +767,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	signal.Notify(stop, ends...)
 	rt.StartVoice()
 	rt.KeepSkillsMeasured()
+	// These two ask the Git servers. The built-in one tells when it stands, and until then nobody asks it.
+	runtime.OnBuiltInGit(func() {
+		for _, repo := range rt.TicketRepos() {
+			if runtime.IsBuiltInGit(repo) {
+				scribe.Soon(repo)
+			}
+		}
+		knows.Soon()
+	})
 	rt.StartBuiltInGit(false)
+	go scribe.Follow(shepCtx, rt.TicketRepos)
+	go knows.Follow(shepCtx, rt.TicketRepos)
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}
@@ -732,7 +824,16 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
+	rt.KeepProofs(scribe.Unproven)
+	dealer := board.NewDealer(scribe, knows, board.AtTheTable{Runtime: rt})
+	rt.KeepSizes(dealer.Returned)
+	go dealer.Work(shepCtx, rt.TicketRepos)
+	rt.KeepReviews(scribe.ToReview)
+	go scribe.KeepSprints(shepCtx, rt.TicketRepos)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
+	if rounds != nil {
+		go rounds.Run(shepCtx)
+	}
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}
@@ -752,6 +853,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			projects.Close()
 		}
 		mcpSrv.Stop()
+		rt.BookUse()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
 		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
 		// would go on if this left before. scripts/stop.sh waits for 20.
@@ -782,6 +884,26 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 }
 
+// settles puts what each person has said for themselves under the ID that they have now.
+func settles(mine *own.Own, known *people.People) {
+	ids := []string{""}
+	for _, one := range known.List() {
+		ids = append(ids, known.IDsOf(one.ID)...)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if err := mine.Settles(ids, known.WhoIs); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] what somebody has here lies still under the ID that they had before, and nobody else reads it: %v\n", err)
+	}
+	gone, err := mine.Cleans(ids)
+	if gone > 0 {
+		fmt.Fprintf(os.Stderr, "[own] %d of the sentences that were noted looked like a password or a key, and are gone\n", gone)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[own] whether a password is noted could not be looked at everywhere: %v\n", err)
+	}
+}
+
 func defaultStateDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "state", "chepherd-v05")
@@ -789,7 +911,8 @@ func defaultStateDir() string {
 
 // setUpAuth returns the sign-in of the mode and the token to ask for. An error
 // must end the start: a daemon that cannot check its callers does not serve.
-// The token is empty only in the mode "none".
+// The token is empty in the mode "none", and in "oidc", where only the sign-in of the
+// company counts.
 func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	_, err := os.Stat(filepath.Join(stateDir, "auth.secret"))
 	first := errors.Is(err, os.ErrNotExist) // each version writes it at its first start
@@ -800,7 +923,11 @@ func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	switch p := ap.(type) {
 	case auth.NoneProvider:
 		fmt.Fprintln(os.Stderr, "warning: CHEPHERD_AUTH_MODE=none: Agenity checks nobody who comes to the dashboard. Whoever reaches its port "+
-			"controls the agents and everything they can reach. Keep it behind a sign-in gate. An agent can reach that port behind the gate.")
+			"controls the agents and everything they can reach, and all of them are one and the same person. Keep it to yourself, or behind a sign-in gate. "+
+			"With AGENITY_AUTH_MODE=oidc Agenity checks what the gate says and tells people apart. An agent can reach that port behind the gate.")
+		return p, "", nil
+	case *auth.OIDCProvider:
+		fmt.Printf("✓ People sign in with their company, and Agenity checks each sign-in itself\n")
 		return p, "", nil
 	case *auth.LocalProvider:
 		token, err := operatorToken(p, filepath.Join(stateDir, "auth.printed"), first)
@@ -916,6 +1043,18 @@ func (a *runtimeVaultAdapter) GetValue(id string) (string, error) { return a.v.G
 
 func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }
 
+// phoneDays reads for how many days a phone counts after the last sign-in of its person with the company.
+func phoneDays(set string) (time.Duration, error) {
+	if set == "" {
+		return runtimehttp.DefaultPhoneLasts, nil
+	}
+	days, err := strconv.Atoi(set)
+	if err != nil || days < 1 || days > 90 {
+		return 0, fmt.Errorf("AGENITY_PHONE_DAYS is %q. It has to be a number of days from 1 to 90: for so long a phone goes on after its person has signed in with the company", set)
+	}
+	return time.Duration(days) * 24 * time.Hour, nil
+}
+
 // bootstrapShepherd brings a freshly-spawned shepherd session into its
 // watch cycle: answer the first questions of claude-code + send a mission
 // prompt + then poke it on every spawn event AND on a regular tick so
@@ -952,7 +1091,7 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 			if live == nil || live != sess {
 				return
 			}
-			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
+			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human with kind=progress.")
 		}(name)
 	})
 

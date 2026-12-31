@@ -5,7 +5,8 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { addAgent } from './start';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
-import { bar, inPane, menu, openSettings } from './page';
+import { bar, go, inPane, more, newArrangement, openSettings, settings } from './page';
+import { defaultLayout } from '../src/components/ws/layoutWs.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -31,7 +32,7 @@ test.describe('the window of a sign-in to Claude', () => {
   const ended = () => api.calls.filter((c) => c.startsWith('DELETE /api/v1/claude-logins/'));
   const connect = async (page: Page) => {
     await open(page);
-    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await page.getByRole('button', { name: 'Connect Claude account' }).click();
   };
   const asks = (page: Page) => expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
   const isEnded = () => expect.poll(ended).toEqual(['DELETE /api/v1/claude-logins/login-1']);
@@ -126,7 +127,7 @@ test.describe('terminals', () => {
     await page.locator('.agent-pill', { hasText: 'one' }).click();
     for (const ws of connected.keys()) ws.send(Buffer.from('a line\r\n'.repeat(200)));
     await expect(page.locator('.term-pane').first()).toContainText('a line');
-    await page.locator('.agent-menu .menu-item', { hasText: 'three' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /^three/ }).click();
     await expect.poll(connections).toEqual({ three: 2 });
 
     // Close a pane.
@@ -140,11 +141,14 @@ test.describe('terminals', () => {
 
   test('a pane keeps one connection when the theme changes', async ({ page }) => {
     api.sessions = [agent('one')];
+    await page.emulateMedia({ colorScheme: 'dark' });
     await open(page);
     await expect.poll(connections).toEqual({ one: 1 });
     const screen = page.locator('.xterm-viewport');
     await expect(screen).toHaveCSS('background-color', 'rgb(10, 10, 10)');
-    await menu(page, 'Light theme');
+    // The device goes over to its light look while the person watches: nobody has chosen one here.
+    await page.evaluate(() => localStorage.removeItem('chepherd-theme'));
+    await page.emulateMedia({ colorScheme: 'light' });
     await expect(screen).toHaveCSS('background-color', 'rgb(250, 250, 250)');
     await page.waitForTimeout(1500); // a dropped connection is opened again after half a second
     // What is typed into a second one could overtake what the first still has to give.
@@ -152,8 +156,10 @@ test.describe('terminals', () => {
   });
 
   test('a new pane takes the first agent that runs', async ({ page }) => {
+    // Without agents nobody makes an arrangement: it is one of before, whose terminal nobody was given.
+    await page.addInitScript((layout) => localStorage.setItem('ws-workspaces-v6', JSON.stringify([{ id: 'mine', name: 'Mine', layout }])), defaultLayout());
     await open(page);
-    await page.getByRole('button', { name: 'Add a view' }).click();
+    await page.goto(api.url + '/app/#/watch/mine');
     await expect(page.getByTestId('ws-start')).toBeVisible();
     api.sessions = [agent('one')];
     await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
@@ -191,7 +197,7 @@ test.describe('terminals', () => {
     const ownWorkspace = async (page: Page) => {
       api.sessions = [agent('one')];
       await open(page);
-      await page.getByRole('button', { name: 'Add a view' }).click();
+      await newArrangement(page);
       await expect(page.locator('.term-pane')).toHaveCount(1);
       await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
     };
@@ -301,7 +307,7 @@ test.describe('an agent that no pane is given', () => {
   test('in a workspace of the person too', async ({ page }) => {
     api.sessions = [supervisor];
     await open(page);
-    await page.getByRole('button', { name: 'Add a view' }).click();
+    await newArrangement(page);
     await expect(page.locator('.srow')).toHaveCount(1);
     await expect.poll(() => names(page)).toEqual(['Choose an agent']);
     await goesOn(page, supervisor);
@@ -315,9 +321,9 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
   const names = () => page.locator('.agent-pill .aname').allInnerTexts();
   const give = async (pane: number, name: string) => {
     await page.locator('.agent-pill').nth(pane).click();
-    await page.locator('.agent-menu .menu-item', { hasText: name }).click();
+    await page.getByRole('menuitemcheckbox', { name: new RegExp(`^${name}`) }).click();
   };
-  await page.getByRole('button', { name: 'Add a view' }).click();
+  await newArrangement(page);
   await expect.poll(names).toEqual(['first']);
   await inPane(page.locator('.leaf', { has: page.locator('.agent-pill') }), 'Split right');
   await expect(page.locator('.agent-pill')).toHaveCount(2);
@@ -335,12 +341,12 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await page.routeWebSocket(/\/attach/, () => {});
   api.sessions = [agent('first'), agent('second')];
   await open(page);
-  await page.getByRole('button', { name: 'Add a view' }).click();
+  await newArrangement(page);
   await expect(page.locator('.xterm')).toHaveCount(1);
   // Another agent makes the terminal anew. The observer runs before every timer, so the
   // new terminal is replaced before xterm.js has measured itself.
   await page.evaluate(() => new Promise<void>((done) => {
-    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.click();
+    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.querySelector('button')!.click();
     const seen = new Set(document.querySelectorAll('.xterm'));
     new MutationObserver((_, observer) => {
       if (![...document.querySelectorAll('.xterm')].some((x) => !seen.has(x))) return;
@@ -355,10 +361,10 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await expect(page.locator('.agent-pill .aname')).toHaveText('first');
 });
 
-test('the menu shows the version of the daemon', async ({ page }) => {
+test('More shows the version of the daemon', async ({ page }) => {
   await open(page);
-  await menu(page);
-  await expect(page.locator('.um-foot')).toHaveText('Agenity v1.2.3');
+  await more(page);
+  await expect(settings(page).locator('.version')).toHaveText('Agenity v1.2.3');
 });
 
 test('on a phone every pane has a tab and the whole screen', async ({ page }) => {
@@ -435,7 +441,7 @@ test.describe('a lead decides', () => {
       await open(page, 'light');
       const start = page.getByTestId('ws-start'), send = start.getByRole('button', { name: 'Send' });
       // Nothing has to be chosen: the strongest model that is connected leads.
-      await expect(start.locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
+      await expect(start.locator('.runs')).toContainText('Your lead is Claude Code with Opus 5.6.');
       await expect(start.getByText('First connect your account')).toHaveCount(0);
       await expect(send).toBeDisabled();
       await start.getByRole('textbox').fill('Make a website for my coffee shop');
@@ -461,7 +467,7 @@ test.describe('a lead decides', () => {
     await expect(start.getByRole('button', { name: 'Send' })).toBeDisabled();
     await page.screenshot({ path: info.outputPath('connect.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
-    await start.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await start.getByRole('button', { name: 'Connect Claude account' }).click();
     await signsIn(page);
     await expect(start.getByText('First connect your account')).toHaveCount(0);
     await start.getByRole('button', { name: 'Send' }).click();
@@ -495,7 +501,7 @@ test.describe('a lead decides', () => {
     api.claude = [{ id: 'c1', label: 'my account' }];
     await page.reload();
     await page.getByRole('button', { name: 'New work', exact: true }).click();
-    await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
+    await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with Opus 5.6.');
   });
 
   // The accounts are slow to come, and the person is not.
@@ -536,15 +542,15 @@ test.describe('a lead decides', () => {
     await open(page);
     await page.getByRole('button', { name: 'New work', exact: true }).click();
     const start = page.getByRole('dialog', { name: 'New work' });
-    await expect(start.getByRole('button', { name: 'Go on with lead in first' })).toBeVisible();
+    await expect(start.getByRole('button', { name: 'Go on with the Tech Lead of first' })).toBeVisible();
     await expect(start.locator('.runs')).toContainText('with DeepSeek V4.1 Flash'); // it did best at leading
     await start.getByRole('button', { name: 'Change the lead' }).click();
     await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');
     await start.getByRole('textbox').first().fill('Repair the login');
-    await expect(start.locator('.project')).toContainText('A new project, repair-login, on The built-in Git server.');
+    await expect(start.locator('.project')).toContainText('A new project, repair-login, on the built-in Git server.');
     await start.getByRole('button', { name: 'Change the project' }).click();
     await start.getByRole('radio', { name: 'agenity/shop' }).check();
-    await expect(start.locator('.project')).toContainText('Project agenity/shop on The built-in Git server.');
+    await expect(start.locator('.project')).toContainText('Project agenity/shop on the built-in Git server.');
     await start.getByRole('button', { name: 'Send' }).click();
     await expect(start.getByRole('alert')).toContainText('this folder has settings of its own');
     await start.getByRole('button', { name: 'Trust this folder and start' }).click();
@@ -557,14 +563,15 @@ test.describe('a lead decides', () => {
       await page.setViewportSize({ width, height: 800 });
       api.sessions = [agent('lead', { plan: { ...plan, uncounted: ['Claude Code'] }, spent: { usd: 0.25 }, spent_below: { usd: 0 }, stat_sheet: { token_budget_usd: 2 } })];
       await open(page, 'light');
-      await expect(page.getByTestId('plan-line')).toContainText('lead has a plan. Say yes in the conversation, or what should be different.');
+      await expect(page.getByTestId('plan-line')).toContainText('Tech Lead has a plan. Say yes in the conversation, or what should be different.');
       await page.getByRole('button', { name: 'Read the plan' }).click();
-      const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
-      for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash, with the skills tdd, debugging', 'At most 2 helpers at the same time, and $3.00 in all.', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
+      const dialog = page.getByRole('dialog', { name: 'The plan of Tech Lead' });
+      for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'OpenCode, DeepSeek V4.1 Flash, with the skills tdd, debugging', 'At most 2 helpers at the same time, and $3.00 in all.', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
       await page.screenshot({ path: info.outputPath('plan.png') });
       expect(await paleTexts(page, 'dialog')).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect(dialog.getByRole('button'), 'nothing is approved here').toHaveText(['Close']);
+      await expect(dialog.getByRole('button'), 'nothing is approved here').toHaveCount(1);
+      await expect(dialog.getByRole('button')).toHaveAccessibleName('Close');
       // The lead proposes another one meanwhile, and then the person has said yes.
       api.sessions = [agent('lead', { plan: { ...plan, at: '2026-01-01T00:01:00Z', how: 'Ten write.' } })];
       await expect(dialog).toContainText('Ten write.');
@@ -581,21 +588,28 @@ test.describe('a lead decides', () => {
       api.sessions = [agent('lead', { plan: holds }), agent('second', { plan: { goal: 'x' } })];
       await open(page, theme);
       const line = page.getByTestId('plan-begun');
+      await expect(line, 'the other places say who works on what themselves').toHaveCount(0);
+      await go(page, 'Home');
       await expect(line).toHaveCount(1);
-      await expect(line).toContainText('lead works by a plan, at most 2 helpers at the same time, and at most $3.00 in all. If something should be different, say so in the conversation.');
+      await expect(line).toContainText('Tech Lead works by a plan.');
       await expect(page.getByTestId('plan-line')).toHaveCount(0);
       expect(await paleTexts(page, '[data-testid="plan-begun"]')).toEqual([]);
       await page.screenshot({ path: info.outputPath('begun.png') });
-      await line.getByRole('button', { name: 'Read the plan' }).click();
-      const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
-      await expect(dialog).toContainText('One writes, I look at it.');
+      await line.getByRole('button', { name: 'Read it' }).click();
+      const dialog = page.getByRole('dialog', { name: 'The plan of Tech Lead' });
+      for (const text of ['One writes, I look at it.', 'At most 2 helpers at the same time, and $3.00 in all.', 'If something should be different, say so in the conversation.']) await expect(dialog).toContainText(text);
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expect(line).toHaveCount(0);
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+      await expect(bar(page)).toBeVisible();
       await expect(line).toHaveCount(0);
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', agents: [], together: 0, usd: 0 } })]; // the next one
-      await expect(line).toContainText('lead works by a plan, alone. If');
+      await expect(line).toContainText('Tech Lead works by a plan.');
+      await line.getByRole('button', { name: 'Read it' }).click();
+      await expect(dialog).toContainText('does it alone.');
+      await page.keyboard.press('Escape');
+      api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:30Z' } })];
+      await expect(line).toHaveCount(1);
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', heard: '2026-01-02T00:01:00Z' } })]; // they have written to it
       await expect(line).toHaveCount(0);
     });
@@ -605,7 +619,7 @@ test.describe('a lead decides', () => {
     api.sessions = [agent('lead', { plan: { ...plan, together: 5, usd: 40, before: { ...plan, state: 'approved', together: 2, usd: 20 } } })];
     await open(page, 'light');
     const line = page.getByTestId('plan-line');
-    await expect(line).toContainText('lead works, and wants more than you have set: at most 5 helpers at the same time, and at most $40.00 in all. Say yes in the conversation');
+    await expect(line).toContainText('Tech Lead works, and wants more than you have set: at most 5 helpers at the same time, and at most $40.00 in all. Say yes in the conversation');
     await line.getByRole('button', { name: 'Read the plan' }).click();
     await expect(page.getByTestId('until-yes')).toHaveText('Until you say yes it works on at most 2 helpers at the same time, and at most $20.00 in all.');
     await page.screenshot({ path: info.outputPath('until.png') });
@@ -647,7 +661,7 @@ test.describe('a lead decides', () => {
     await open(page, 'light');
     const line = page.getByTestId('money-line');
     await expect(line).toHaveCount(1);
-    await expect(line).toContainText('lead has used its $2.00 and waits.');
+    await expect(line).toContainText('Tech Lead has used its $2.00 and waits.');
     expect(await paleTexts(page, '[data-testid="money-line"]')).toEqual([]);
     await line.getByLabel('Up to, in US dollars').fill('1');
     await line.getByRole('button', { name: 'Let it go on' }).click();

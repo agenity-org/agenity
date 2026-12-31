@@ -9,6 +9,7 @@
     onlisten(browser)  this browser shall listen, or the chosen voice itself
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
   import { onDestroy, onMount, tick } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { canChooseSpeaker, canHearChosen, choose, chosen, devicesOf, idOf } from "../../lib/devices.js";
@@ -16,6 +17,9 @@
   import { browserVoices, holds, languageName, sample, SPEEDS, speed, spokenLanguage, style, takeHold, takeLanguage, takeSpeed, takeStyle } from "../../lib/talk.js";
   import { browserCan } from "../../lib/voice.js";
   import MicLevel from "./MicLevel.svelte";
+  import words from "../../words/voice.js";
+
+  const w = words.rows;
 
   let { listener = null, onlisten = () => {} } = $props();
 
@@ -43,7 +47,7 @@
   $effect(() => { looks = styles.some((s) => s.id === style(reader, language)) ? style(reader, language) : styles[0]?.id ?? ""; });
 
   async function load() {
-    const one = async (kind) => { const id = await idOf(kind); return { ...(await devicesOf(kind)), id, missing: chosen(kind).id && !id ? chosen(kind).name || "Your choice" : "" }; };
+    const one = async (kind) => { const id = await idOf(kind); return { ...(await devicesOf(kind)), id, missing: chosen(kind).id && !id ? chosen(kind).name || w.yours : "" }; };
     [ears, speakers] = [await one("audioinput"), await one("audiooutput")];
   }
   onMount(() => {
@@ -64,7 +68,7 @@
     trouble = ""; level = 0;
     mayPlay(); // in this click, else the browser measures nothing
     stopLook = lookAt({
-      onMicrophone: async (n) => { name = n || "the microphone"; await load(); then(); },
+      onMicrophone: async (n) => { name = n || words.aMicrophone; await load(); then(); },
       onLevel: (l) => { level = l; },
       onTrouble: (why) => { deaf(); trouble = why; },
     });
@@ -86,7 +90,7 @@
 
 {#snippet devices(kind, some, name)}
   <select aria-label={name} bind:this={lists[kind]} value={some.id} onchange={(e) => takeDevice(kind, e)}>
-    <option value="">{some.standard || "Standard"}{some.missing ? ` (${some.missing} is not there)` : ""}</option>
+    <option value="">{some.standard || w.standard}{some.missing ? ` ${w.notThere(some.missing)}` : ""}</option>
     {#each some.all.filter((d) => d.name !== some.standard || d.id === some.id) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
   </select>
 {/snippet}
@@ -95,13 +99,13 @@
   {#if canRecord()}
     <div class="row">
       {#if other && ears.all.length}
-        <label><span>Microphone</span>
-          {@render devices("audioinput", ears, "Microphone")}
+        <label><span>{w.microphone}</span>
+          {@render devices("audioinput", ears, w.microphone)}
         </label>
       {:else}
-        <div class="label"><span>Microphone</span>
-          {#if ears === EMPTY}<span></span>{:else if other}<button type="button" aria-label="Choose a microphone" onclick={() => ask("audioinput")}>Choose</button>{:else}<span class="fixed">Standard</span>{/if}</div>
-        {#if !other}<small>Your browser always uses the one that is set in your computer.</small>{/if}
+        <div class="label"><span>{w.microphone}</span>
+          {#if ears === EMPTY}<span></span>{:else if other}<Button quiet aria-label={w.chooseMicrophone} onclick={() => ask("audioinput")}>{w.choose}</Button>{:else}<span class="fixed">{w.standard}</span>{/if}</div>
+        {#if !other}<small>{w.fixedMicrophone}</small>{/if}
       {/if}
       {#if name}<div class="hears">{#key name}<MicLevel {level} {name} />{/key}</div>{/if}
       {#if trouble}<small class="bad" role="alert">{trouble}</small>{/if}
@@ -109,49 +113,49 @@
   {/if}
   <div class="row">
     {#if reader && canChooseSpeaker() && speakers.all.length}
-      <label><span>Speakers</span>{@render devices("audiooutput", speakers, "Speakers")}</label>
+      <label><span>{w.speakers}</span>{@render devices("audiooutput", speakers, w.speakers)}</label>
     {:else}
-      <div class="label"><span>Speakers</span>{#if speakers === EMPTY}<span></span>{:else if reader && canChooseSpeaker() && canRecord()}<button type="button" aria-label="Choose speakers" onclick={() => ask("audiooutput")}>Choose</button>{:else}<span class="fixed">{speakers.standard || "Standard"}</span>{/if}</div>
-      {#if !reader}<small>Your browser's voice always uses the ones that are set in your computer.</small>{/if}
+      <div class="label"><span>{w.speakers}</span>{#if speakers === EMPTY}<span></span>{:else if reader && canChooseSpeaker() && canRecord()}<Button quiet aria-label={w.chooseSpeakers} onclick={() => ask("audiooutput")}>{w.choose}</Button>{:else}<span class="fixed">{speakers.standard || w.standard}</span>{/if}</div>
+      {#if !reader}<small>{w.fixedSpeakers}</small>{/if}
     {/if}
   </div>
   <div class="row">
-    <label><span>Spoken language</span>
-      <select aria-label="Spoken language" value={language} onchange={(e) => { language = e.currentTarget.value; takeLanguage(language); aloud.anew(); }}>
+    <label><span>{w.language}</span>
+      <select aria-label={w.language} value={language} onchange={(e) => { language = e.currentTarget.value; takeLanguage(language); aloud.anew(); }}>
         {#each languages as l (l)}<option value={l}>{languageName(l, languages)}</option>{/each}
       </select>
     </label>
   </div>
   {#if ear}
     <div class="row">
-      <label><span>Listening</span>
-        <select aria-label="Listening" value={ear.browser ? "browser" : ""} disabled={ear.waits} onchange={(e) => onlisten(e.currentTarget.value === "browser")}>
+      <label><span>{w.listening}</span>
+        <select aria-label={w.listening} value={ear.browser ? "browser" : ""} disabled={ear.waits} onchange={(e) => onlisten(e.currentTarget.value === "browser")}>
           <option value="">{ear.name}</option>
-          <option value="browser">This browser</option>
+          <option value="browser">{w.thisBrowser}</option>
         </select>
       </label>
-      {#if ear.browser}<small>{browserCan().listens ? ear.about : "This browser cannot listen. Chrome, Edge and Safari can."}</small>{/if}
+      {#if ear.browser}<small>{browserCan().listens ? ear.about : words.cannotListen}</small>{/if}
       {#if ear.trouble}<small class="bad" role="alert">{ear.trouble}</small>{/if}
     </div>
   {/if}
   <div class="row">
-    <label><span>Hold to record</span>
+    <label><span>{w.hold}</span>
       <input type="checkbox" role="switch" checked={hold} onchange={(e) => { hold = e.currentTarget.checked; takeHold(hold); aloud.anew(); }} />
     </label>
-    <small>You hold a button or the space bar while you speak, and let go to send.</small>
+    <small>{w.holdWhy}</small>
   </div>
   {#if styles.length > 1}
     <div class="row">
-      <label><span>Style</span>
-        <select aria-label="Style" value={looks} onchange={(e) => { looks = e.currentTarget.value; takeStyle(reader, language, looks); speak(); }}>
+      <label><span>{w.style}</span>
+        <select aria-label={w.style} value={looks} onchange={(e) => { looks = e.currentTarget.value; takeStyle(reader, language, looks); speak(); }}>
           {#each styles as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
         </select>
       </label>
     </div>
   {/if}
   <div class="row">
-    <label><span>Speed</span>
-      <select aria-label="Speed" value={String(fast)} onchange={(e) => { fast = Number(e.currentTarget.value); takeSpeed(fast); speak(); }}>
+    <label><span>{w.speed}</span>
+      <select aria-label={w.speed} value={String(fast)} onchange={(e) => { fast = Number(e.currentTarget.value); takeSpeed(fast); speak(); }}>
         {#each SPEEDS as [n, word] (n)}<option value={String(n)}>{word}</option>{/each}
       </select>
     </label>
@@ -159,24 +163,21 @@
 </div>
 
 <style>
-  .rows { max-width: 42rem; margin: 0 0 1.8rem; color: var(--calm-fg); }
-  .row { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); }
-  label, .label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; margin: 0; }
+  .rows { max-width: 44rem; margin: 0 0 var(--s5); }
+  .row { padding: var(--s1) 0; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  label, .label { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 48px; }
   label { cursor: pointer; }
-  label > span:first-child, .label > span:first-child { flex: 0 0 auto; }
-  small { display: block; margin: 0 0 0.45rem; font-size: 0.82rem; color: var(--calm-fg-muted); }
-  .fixed { color: var(--calm-fg-muted); text-align: right; }
-  .hears { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; margin: 0 0 0.45rem; font-size: 0.85rem; }
-  .bad { color: var(--calm-danger-text, #e74c3c); }
-  select, button { min-width: 0; max-width: 100%; min-height: 40px; padding: 0.3rem 0.5rem; font: inherit; text-align: right; text-overflow: ellipsis; color: var(--calm-fg); background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
-  select { flex: 0 1 auto; text-align-last: right; }
-  option { text-align: left; color: var(--calm-fg); background: var(--calm-surface); }
-  select:hover, button:hover { border-color: var(--calm-border-strong); }
-  select:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  input[role="switch"] { appearance: none; flex: 0 0 auto; position: relative; width: 44px; height: 24px; margin: 0 0.5rem 0 0; border-radius: 12px; background: var(--calm-fg-muted); cursor: pointer; transition: background 120ms; }
-  input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 120ms; }
-  input[role="switch"]:checked { background: var(--calm-accent); }
-  input[role="switch"]:checked::after { left: 23px; }
-  @media (prefers-reduced-motion: reduce) { input[role="switch"], input[role="switch"]::after { transition: none; } }
-  @media (max-width: 480px) { label, .label { gap: 0.6rem; } select { font-size: 16px; } }
+  label > span:first-child, .label > span:first-child { flex: 0 0 auto; font-weight: var(--w-strong); }
+  small { display: block; margin-bottom: var(--s2); color: var(--soft); }
+  .fixed { color: var(--soft); text-align: end; }
+  .hears { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s2); font-size: var(--small); }
+  .bad { color: var(--red); font-weight: var(--w-strong); }
+  select { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); text-overflow: ellipsis; cursor: pointer; }
+  select:focus-visible, input:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; }
+  input[role="switch"] { appearance: none; flex: 0 0 auto; position: relative; width: 52px; height: 30px; margin: 0; border: var(--size-stroke) solid var(--ink); border-radius: 15px; background: var(--ground); cursor: pointer; transition: background var(--quick); }
+  input[role="switch"]::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); transition: inset-inline-start var(--quick); }
+  input[role="switch"]:checked { background: var(--ink); }
+  input[role="switch"]:checked::after { inset-inline-start: 26px; background: var(--ground); }
+  @media (max-width: 480px) { label, .label { gap: var(--s3); } }
 </style>

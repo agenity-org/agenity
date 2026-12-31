@@ -114,7 +114,7 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		typeInto(sess, conn, looks, func() { s.rt.PersonSaid(sess.ID) })
+		typeInto(sess, conn, looks, func() { s.rt.PersonSaid(sess.ID, s.who(r.Context())) })
 	}()
 	for {
 		if send() != nil {

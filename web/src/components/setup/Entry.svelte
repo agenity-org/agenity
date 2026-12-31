@@ -11,6 +11,9 @@
 -->
 <script>
   import { tick } from 'svelte';
+  import Button from '../../parts/Button.svelte';
+  import Row from '../../parts/Row.svelte';
+  import w from '../../words/setup.js';
 
   let { name, about = '', says = '', lines = [], wrong = false, installation = false, remove = null, children } = $props();
 
@@ -39,37 +42,26 @@
   }
 </script>
 
-<li class="entry" class:wrong>
-  <div class="what">
-    <b>{name}</b>
-    {#if about}<span>{about}</span>{/if}
-    {#if installation}<span class="mark">from your installation</span>{/if}
-    {#if says}<span class:bad={wrong} class="says">{says}</span>{/if}
-  </div>
+<Row title={name} more={[about, installation && w.fromInstallation].filter(Boolean).join(', ')}>
+  {#snippet tail()}{#if says}<span class="says" class:bad={wrong}>{says}</span>{/if}{/snippet}
   {#each lines as line (line)}<p class="line">{line}</p>{/each}
   <div class="do">
     {@render children?.()}
     {#if remove && !installation}
       {#if sure}
-        <button bind:this={yes} class="link" type="button" disabled={busy} onclick={go}>Yes, remove {name}</button>
-        <button class="link" type="button" disabled={busy} onclick={() => turn(false)}>Keep it</button>
+        <Button bind:element={yes} quiet disabled={busy} onclick={go}>{w.entry.yes(name)}</Button>
+        <Button quiet disabled={busy} onclick={() => turn(false)}>{w.entry.keep}</Button>
       {:else}
-        <button bind:this={first} class="link" type="button" aria-label={`Remove ${name}`} onclick={() => turn(true)}>Remove</button>
+        <Button bind:element={first} quiet aria-label={w.entry.removeOf(name)} onclick={() => turn(true)}>{w.entry.remove}</Button>
       {/if}
     {/if}
   </div>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
-</li>
+</Row>
 
 <style>
-  .entry { padding: 0.55rem 0.8rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
-  .entry.wrong { border-color: var(--danger); }
-  .what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.7rem; overflow-wrap: anywhere; }
-  .what span { color: var(--calm-fg-muted); font-size: 0.85rem; }
-  .what .says { margin-left: auto; }
-  .what .bad { color: var(--danger); }
-  .what .mark { padding: 0 0.5rem; border: 1px solid var(--calm-border-strong); border-radius: 999px; }
-  .do { display: flex; flex-wrap: wrap; gap: 0 1rem; font-size: 0.85rem; }
-  p { margin: 0.3rem 0 0 !important; }
-  .line { color: var(--calm-fg-muted); font-size: 0.85rem; }
+  .says { max-width: 16rem; color: var(--soft); font-size: var(--small); text-align: end; }
+  .line { font-size: var(--small); }
+  .do { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); }
+  .bad { color: var(--red); font-weight: var(--w-strong); }
 </style>

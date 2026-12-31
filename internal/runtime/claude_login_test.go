@@ -99,7 +99,7 @@ func TestTwoAccountsSideBySide(t *testing.T) {
 	if info, _, err := first.Spawn(SpawnSpec{Name: "new", AgentSlug: "claude-code", Cwd: folder}); err != nil || info.ClaudeAccount != two {
 		t.Errorf("without a choice an agent gets the newest account: %+v, %v", info, err)
 	}
-	if info, err := first.Restart("a"); err != nil || info.ClaudeAccount != one {
+	if info, err := first.Restart(Doer{}, "a"); err != nil || info.ClaudeAccount != one {
 		t.Errorf("after a restart a runs on %+v, %v", info, err)
 	}
 
@@ -504,7 +504,7 @@ func TestAnAccountIsRemoved(t *testing.T) {
 	if err := r.RemoveClaudeAccount("work"); !errors.Is(err, ErrAccountInUse) || !strings.Contains(err.Error(), "ann") {
 		t.Errorf("an agent works with it: %v", err)
 	}
-	if err := r.StopAndKeep("operator", "ann"); err != nil {
+	if err := r.StopAndKeep(Doer{Actor: "operator"}, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.RemoveClaudeAccount("work"); err != nil {
@@ -600,7 +600,7 @@ func TestAClaudeWithoutTheVariable(t *testing.T) {
 
 			r.claude.apart = nil // a new daemon, with another claude
 			dir = notingClaude(t, asClaude)
-			if info, err = r.Restart("ann"); err != nil || !info.Resumed {
+			if info, err = r.Restart(Doer{}, "ann"); err != nil || !info.Resumed {
 				t.Fatalf("it goes on: %+v, %v", info, err)
 			}
 			whole()
@@ -616,7 +616,7 @@ func TestAClaudeWithoutTheVariable(t *testing.T) {
 			write(t, filepath.Join(talkDirs(bob.talksIn(), folder, bob.folder)[0], bob.ClaudeUUID+".jsonl"), "{\"of\":\"bob\"}\n")
 			no := false
 			r.claude.apart = &no
-			if info, err := r.Restart("bob"); err != nil || !info.Resumed {
+			if info, err := r.Restart(Doer{}, "bob"); err != nil || !info.Resumed {
 				t.Fatalf("bob goes on: %+v, %v", info, err)
 			}
 			if got := mustRead(t, filepath.Join(filepath.Dir(talk), bob.ClaudeUUID+".jsonl")); got != "{\"of\":\"bob\"}\n" {
@@ -681,7 +681,7 @@ func TestAnAgentFromBeforeKeepsItsPlace(t *testing.T) {
 	// Whoever picks another account for one of them in its place gets only the sign-in from there.
 	d := second.wantedLocked("ann")
 	d.spec.ClaudeTokenID = "work"
-	if _, err := second.Restart("ann"); err != nil {
+	if _, err := second.Restart(Doer{}, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	until(t, "it starts with the other account", func() bool {

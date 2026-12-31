@@ -4,9 +4,12 @@ import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, numbered, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
-import { openSettings } from "./page";
+import { openSettings, show } from "./page";
 import { louder } from "../src/lib/arriving.js";
-import { breaths, sentences, wav } from "../src/lib/speech.js";
+import { sentences, wav } from "../src/lib/speech.js";
+import { breaths } from "../src/lib/spoken.js";
+import { rgb } from './contrast';
+import { LOOKS } from '../src/lib/look.js';
 
 let api: StandIn;
 let sent: string[];
@@ -20,11 +23,10 @@ test.beforeEach(async ({ page }) => {
   sent = [];
   await page.route("**/api/v1/chats/*/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
-    const to = decodeURIComponent(route.request().url().split("/").at(-2)!), { body } = route.request().postDataJSON();
+    const to = decodeURIComponent(route.request().url().split("/").at(-2)!), { body, id } = route.request().postDataJSON();
     sent.push(`${to}: ${body}`);
-    const m = { ...from("operator", body), delivered: [to] };
-    api.messages.push(m);
-    return route.fulfill({ status: 201, json: { id: m.id } });
+    api.messages.push({ ...from("operator", body), id, delivered: [to] });
+    return route.fulfill({ status: 201, json: { id } });
   });
 });
 test.afterEach(() => api.close());
@@ -52,7 +54,7 @@ const LISTENS = "Listening", THINKS = "Agenity is thinking", OFF = "Your microph
 
 async function opens(page: Page, can = { hears: true, speaks: true }, chat = "Tech Lead") {
   await withVoice(page, can);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByTestId("chat-row").filter({ hasText: chat }).click();
   await expect(page.getByRole("heading", { name: chat })).toBeVisible();
 }
@@ -120,8 +122,58 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await read(page), "nothing is read twice").toHaveLength(3);
     await wave(page).click();
     await expect(state(page)).toHaveText("");
-    await expect(box(page)).toHaveAttribute("placeholder", "Message Agenity");
+    await expect(box(page)).toHaveAttribute("placeholder", "Say what you want");
     expect(await listening(page)).toBe(0);
+  });
+}
+
+for (const [look, size] of [["light", { width: 390, height: 844 }], ["dark", { width: 390, height: 640 }], ["light", { width: 1360, height: 860 }]] as const) {
+  test(`live it is dark, the newest words are large and the wave moves, ${size.width} wide, ${look}`, async ({ page }, info) => {
+    await nobodySpeaks(page);
+    await page.addInitScript((look) => localStorage.setItem("chepherd-theme", look), look);
+    await page.setViewportSize(size);
+    await opens(page, undefined, "Agenity");
+    const talk = page.getByTestId("conversation"), line = page.getByTestId("wave"), newest = talk.locator("article.newest");
+    const night = () => talk.evaluate((e) => getComputedStyle(e).backgroundColor), high = () => line.locator("i").evaluateAll((all) => Math.max(...all.map((e) => e.getBoundingClientRect().height)));
+    const letters = (e: ReturnType<Page["locator"]>) => e.evaluate((x) => parseFloat(getComputedStyle(x).fontSize));
+    await expect(line, "only live").toHaveCount(0);
+    await wave(page).click();
+    await expect(state(page)).toHaveText(LISTENS);
+    expect(await night(), "in both looks").toBe(rgb(LOOKS.dark.ground));
+    await expect(line).toHaveAttribute("data-does", "listens");
+    expect(await high(), "nobody speaks").toBeLessThan(16);
+    await expect(wave(page), "what ends it says so").toHaveText("End");
+    await hears(page, "How far is my shop");
+    await expect(newest).toContainText("How far is my shop");
+    await expect.poll(() => sent).toEqual(["Agenity: How far is my shop"]);
+    await expect(line).toHaveAttribute("data-does", "thinks");
+    comes(from("Agenity", "The shop is half done."));
+    await expect(line).toHaveAttribute("data-does", "speaks");
+    await expect(newest).toHaveCount(1);
+    await expect(newest).toContainText("The shop is half done.");
+    await expect.poll(high, { message: "it moves by itself while somebody speaks" }).toBeGreaterThan(40);
+    expect(await letters(newest.locator(".words")), "read from afar").toBeGreaterThanOrEqual(24);
+    expect(await letters(talk.getByTestId("message").filter({ hasText: "How far is my shop" }).locator(".bubble"))).toBeLessThan(18);
+    for (const part of [newest, line, box(page)]) await expect(part, "all of it is in sight").toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`live-${size.width}-${look}.png`) });
+    await ends(page);
+    await mute(page).click();
+    await expect(line).toHaveAttribute("data-does", "rests");
+    await expect.poll(high, { message: "nobody listens" }).toBeLessThan(16);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    comes(from("Agenity", "One question waits for you."));
+    await expect(line).toHaveAttribute("data-does", "speaks");
+    expect(await line.locator("i").first().evaluate((e) => getComputedStyle(e).animationName), "still, for who wants less motion").toBe("none");
+    // A long answer is read, not shouted.
+    comes(from("Agenity", "A long one. ".repeat(40)));
+    await expect(talk).toContainText("A long one.");
+    await expect(newest).toHaveCount(0);
+    await wave(page).click();
+    await expect(line).toHaveCount(0);
+    await expect.poll(night, { message: "as everything else again" }).toBe(rgb(LOOKS[look as "light" | "dark"].ground));
+    await expect(wave(page)).toHaveText("");
   });
 }
 
@@ -231,12 +283,12 @@ test("a chat that closes while it scrolls is no error", async ({ page }) => {
 });
 
 test("the page says on what Agenity runs, in its chat and among the agents", async ({ page }, info) => {
-  api.itself = { program: "Claude Code", model: "claude-sonnet-5-6", account: "my plan" };
+  api.itself = { program: "Claude Code", model: "Sonnet 5.6", account: "my plan" };
   api.sessions = [];
   await opens(page, undefined, "Agenity");
-  const runs = "Claude Code · claude-sonnet-5-6 · on my plan";
+  const runs = "Claude Code · Sonnet 5.6 · on my plan";
   await expect(page.getByTestId("conversation")).toContainText(runs);
-  await page.getByRole("tab", { name: "Agents" }).click();
+  await show(page, 'Team');
   const card = page.getByTestId("agent-itself");
   await expect(card).toContainText(runs);
   await expect(card).toContainText("Ready");
@@ -248,7 +300,7 @@ test("the page says on what Agenity runs, in its chat and among the agents", asy
   api.sessions = [agent("lead", { team: "shop", role: "orchestrator" })];
   api.itself = { program: "Claude Code", state: "off", why: "its sign-in has ended" };
   await page.reload();
-  await page.getByRole("tab", { name: "Agents" }).click();
+  await show(page, 'Agents');
   await expect(card).toContainText("It cannot answer now: its sign-in has ended");
 });
 
@@ -899,7 +951,7 @@ test.describe("on the clock of the person", () => {
   });
 });
 
-for (const size of [{ width: 1400, height: 900 }, { width: 390, height: 800 }]) {
+for (const size of [{ width: 1200, height: 900 }, { width: 390, height: 800 }]) { // wider than that the conversation stands beside
   test(`where no message box is the same two buttons stand alone, and cover nothing, ${size.width} wide`, async ({ page }, info) => {
     await nobodySpeaks(page);
     await page.setViewportSize(size);
@@ -907,12 +959,12 @@ for (const size of [{ width: 1400, height: 900 }, { width: 390, height: 800 }]) 
     await wave(page).click();
     await expect(state(page)).toHaveText(LISTENS);
     const pair = page.getByTestId("talk-pair");
-    for (const view of ["Board", "Team room", "Project"]) {
-      await page.getByRole("tablist", { name: "Views" }).getByRole("tab", { name: view }).click();
+    for (const view of ["Board", "Team room", "State"]) {
+      await show(page, view);
       await expect(pair).toHaveAccessibleName("Speaking with Agenity");
       await expect(pair.getByRole("button")).toHaveCount(2);
       expect((await pair.innerText()).trim(), "and nothing else").toBe("");
-      const [mine, body] = [(await pair.boundingBox())!, (await page.locator("main.center").boundingBox())!];
+      const [mine, body] = [(await pair.boundingBox())!, (await page.locator("#content").boundingBox())!];
       expect(mine.y, "below what the view shows").toBeGreaterThanOrEqual(body.y + body.height);
       expect(size.width - mine.x - mine.width, "at the right").toBeLessThan(30);
       await page.screenshot({ path: info.outputPath(`pair-${view.toLowerCase().replace(" ", "-")}.png`) });
@@ -929,10 +981,10 @@ for (const size of [{ width: 1400, height: 900 }, { width: 390, height: 800 }]) 
     await expect.poll(() => read(page)).toHaveLength(1);
     await ends(page);
     await speaksWith(page, "lead");
-    await page.getByRole("tab", { name: "Chat" }).click();
+    await show(page, 'Chat');
     await expect(page.getByRole("heading", { name: "Tech Lead" })).toBeVisible();
     await expect(pair).toHaveCount(0);
-    await page.getByRole("tablist", { name: "Views" }).getByRole("tab", { name: "Board" }).click();
+    await show(page, 'Board');
     await wave(page).click();
     await expect(pair, "it is over").toHaveCount(0);
     expect(await listening(page)).toBe(0);
@@ -957,9 +1009,10 @@ test("Escape and the button that sends make Agenity silent, unless something is 
   expect(await read(page)).toEqual(["One."]);
   comes(from("Agenity", "Three. Four."));
   await expect(state(page)).toHaveText(SPEAKS);
-  await openSettings(page, "Voice");
+  await page.getByRole("button", { name: "New work", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "New work" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Settings" }), "what is open goes first").toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New work" }), "what is open goes first").toHaveCount(0);
   await expect(state(page)).toHaveText(SPEAKS);
   await page.keyboard.press("Escape");
   await expect(state(page)).toHaveText(LISTENS);
@@ -974,7 +1027,7 @@ test("who looks at another chat reads with whom they speak, and can go on there"
   await expect(state(page)).toHaveText(LISTENS);
   await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click();
   await expect(page.getByTestId("conversation")).toContainText("You are speaking with Agenity.");
-  await expect(box(page)).toHaveAttribute("placeholder", "Message your Tech Lead");
+  await expect(box(page)).toHaveAttribute("placeholder", "Say what you want");
   await speaksWith(page, "Agenity");
   await page.getByRole("button", { name: "Speak here instead" }).click();
   await speaksWith(page, "lead");
@@ -986,7 +1039,7 @@ test("who looks at another chat reads with whom they speak, and can go on there"
 test("without Agenity itself there is only the microphone", async ({ page }) => {
   api.itself = null;
   await withVoice(page);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await expect(page.getByTestId("talk-aloud")).toBeVisible();
   await expect(wave(page)).toHaveCount(0);
 });

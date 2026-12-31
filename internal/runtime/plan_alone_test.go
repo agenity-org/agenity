@@ -77,11 +77,11 @@ func TestAPlanHoldsFromTheMomentItIsProposed(t *testing.T) {
 			t.Errorf("helper %d of 4: %v", i+4, err)
 		}
 	}
-	if _, err := r.AnswerPlan(lead, true, "I believe so", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "holds already") {
+	if _, err := r.AnswerPlan(lead, true, "I believe so", "", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "holds already") {
 		t.Errorf("a yes that nobody has said: %v", err)
 	}
-	r.PersonSaid("lead")
-	if p, err := r.AnswerPlan(lead, true, "Good", 0, 0); err != nil || p.State != PlanApproved || p.Together != 4 || p.USD != 5 || p.Named != (Named{}) {
+	r.PersonSaid("lead", "")
+	if p, err := r.AnswerPlan(lead, true, "Good", "", 0, 0); err != nil || p.State != PlanApproved || p.Together != 4 || p.USD != 5 || p.Named != (Named{}) {
 		t.Errorf("a yes to a plan that holds: %+v, %v", p, err)
 	}
 }
@@ -107,13 +107,13 @@ func TestOnlyWhatIsAboveALimitWaits(t *testing.T) {
 		}, aPlan(2, 6), aPlan(2, 7), 2, 6},
 		"fewer helpers, in the conversation": {func(t *testing.T, r *Runtime, lead Caller) {
 			proposes(t, r, lead, aPlan(4, 5))
-			if _, err := r.AnswerPlan(lead, true, "Two are enough", 2, 0); err != nil {
+			if _, err := r.AnswerPlan(lead, true, "Two are enough", "", 2, 0); err != nil {
 				t.Fatal(err)
 			}
 		}, aPlan(2, 9), aPlan(3, 9), 2, 9},
 		"less money, in the conversation": {func(t *testing.T, r *Runtime, lead Caller) {
 			proposes(t, r, lead, aPlan(4, 5))
-			if _, err := r.AnswerPlan(lead, true, "Not over four dollars", 0, 4); err != nil {
+			if _, err := r.AnswerPlan(lead, true, "Not over four dollars", "", 0, 4); err != nil {
 				t.Fatal(err)
 			}
 		}, aPlan(4, 4), aPlan(4, 5), 4, 4},
@@ -133,7 +133,7 @@ func TestOnlyWhatIsAboveALimitWaits(t *testing.T) {
 			if p.State != PlanWaits || p.Together != c.over.Together || p.USD != c.over.USD || p.Before == nil || p.Before.Together != c.together || p.Before.USD != usd {
 				t.Fatalf("over the limit: %+v, and what holds is %+v", p, p.Before)
 			}
-			if next := p.Next(); !strings.Contains(next, fmt.Sprintf("%d helpers at the same time at most and $%d.00 in all", c.together, c.usd)) || !strings.Contains(next, "Then go on") {
+			if next := p.Next(); !strings.Contains(next, fmt.Sprintf("%d helpers at the same time at most and $%d.00 in all", c.together, c.usd)) || !strings.Contains(next, "Go on in the same turn") {
 				t.Errorf("the lead hears %q", next)
 			}
 			moneyIs(t, r, "lead", usd)
@@ -142,7 +142,7 @@ func TestOnlyWhatIsAboveALimitWaits(t *testing.T) {
 					t.Errorf("helper %d of %d while the rest waits: %v", i+1, c.together, err)
 				}
 			}
-			if _, err := r.AnswerPlan(lead, true, "I believe so", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "go on with the work") {
+			if _, err := r.AnswerPlan(lead, true, "I believe so", "", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "Go on with the work") {
 				t.Errorf("a yes that nobody has said: %v", err)
 			}
 			if p, err := answers(r, true, 0, 0); err != nil || p.State != PlanApproved || p.Together != c.over.Together || p.USD != c.over.USD {
@@ -258,7 +258,7 @@ func TestPlanAfterPlanIsNoWayToMoreMoney(t *testing.T) {
 		}
 	}
 	moneyIs(t, r, "lead", 20)
-	r.PersonSaid("lead") // they are there, and $15 are used
+	r.PersonSaid("lead", "") // they are there, and $15 are used
 	if p := proposes(t, r, lead, aPlan(1, 35)); p.State != PlanApproved {
 		t.Errorf("the person has written since: %+v", p)
 	}
@@ -313,7 +313,7 @@ func TestANoStopsAPlanThatHolds(t *testing.T) {
 		}
 	}
 	costs(t, r, lead, 1)
-	p, err := r.AnswerPlan(lead, false, "No, leave that", 0, 0) // also when the lead has proposed in the same moment
+	p, err := r.AnswerPlan(lead, false, "No, leave that", "", 0, 0) // also when the lead has proposed in the same moment
 	if err != nil || p.State != PlanStopped {
 		t.Fatalf("%+v, %v", p, err)
 	}
@@ -392,7 +392,7 @@ func TestSmallerHoldsAtOnce(t *testing.T) {
 		}
 	}
 	costs(t, r, lead, 1)
-	p, err := r.AnswerPlan(lead, true, "Only one of them, and five dollars", 1, 5)
+	p, err := r.AnswerPlan(lead, true, "Only one of them, and five dollars", "", 1, 5)
 	if err != nil || p.State != PlanApproved || p.Together != 1 || p.USD != 5 || p.Named.Together != 1 || p.Named.USD != 5 {
 		t.Fatalf("%+v, %v", p, err)
 	}
@@ -400,11 +400,11 @@ func TestSmallerHoldsAtOnce(t *testing.T) {
 		t.Errorf("the lead hears %q", next)
 	}
 	moneyIs(t, r, "lead", 5)
-	if _, err := r.AnswerPlan(lead, true, "One dollar", 0, 0.5); err == nil || !strings.Contains(err.Error(), "Note it as a no") {
+	if _, err := r.AnswerPlan(lead, true, "One dollar", "", 0, 0.5); err == nil || !strings.Contains(err.Error(), "Note it as a no") {
 		t.Errorf("less than what is used: %v", err)
 	}
-	r.PersonSaid("lead")
-	if p, err := r.AnswerPlan(lead, true, "Take two then", 2, 0); err != nil || p.Together != 2 || p.Named.Together != 2 {
+	r.PersonSaid("lead", "")
+	if p, err := r.AnswerPlan(lead, true, "Take two then", "", 2, 0); err != nil || p.Together != 2 || p.Named.Together != 2 {
 		t.Errorf("more helpers, in their words: %+v, %v", p, err)
 	}
 

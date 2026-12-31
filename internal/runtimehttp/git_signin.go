@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // A person connects a Git account by signing in at the server that the installation brings.
@@ -37,6 +38,7 @@ type gitSignIn struct {
 	at              register.Git
 	state, verifier string
 	from            string // where on the page
+	person          string // who began, see me
 	ends            time.Time
 }
 
@@ -89,10 +91,10 @@ func (s *Server) beginGitSignIn(w http.ResponseWriter, r *http.Request) {
 	client, err := runtime.GitClient(servers[i], s.PublicURL+gitSignInBack)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtimehttp: the client at %s: %v\n", servers[i].Address, err)
-		refuse(http.StatusInternalServerError, "The sign-in at this server is not set up right. The log of Agenity says why. Until then, use a token.")
+		refuse(http.StatusInternalServerError, "The sign-in at this server is not set up right. "+trouble.InTheLog+" Until then, use a token.")
 		return
 	}
-	browser, one := rand.Text(), gitSignIn{servers[i], rand.Text(), discovery.NewVerifier(), req.From, time.Now().Add(gitSignInLasts)}
+	browser, one := rand.Text(), gitSignIn{servers[i], rand.Text(), discovery.NewVerifier(), req.From, s.me(r.Context()), time.Now().Add(gitSignInLasts)}
 	s.gitSignInsMu.Lock()
 	if s.gitSignIns == nil {
 		s.gitSignIns = map[string]gitSignIn{}
@@ -167,7 +169,7 @@ func (s *Server) connectSignedIn(r *http.Request, one gitSignIn, code string) er
 	}
 	s.discovery.Forget(p.ID)
 	s.rt.RecordEvent(runtime.Event{
-		Kind: "git_provider_registered", Actor: "operator",
+		Kind: "git_provider_registered", Actor: "operator", Person: one.person,
 		Body: fmt.Sprintf("signed in at git provider %q (%s)", p.Name(), p.Kind),
 	})
 	return nil

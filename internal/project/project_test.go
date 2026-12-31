@@ -283,6 +283,18 @@ func TestThreeAgenitiesWorkOnOneProject(t *testing.T) {
 	if got := cem.hears("a brush?"); got.from != "ben@shop" || !strings.Contains(got.text, "its person wrote this") {
 		t.Errorf("Cem hears: %+v", got)
 	}
+	// Where several people use one Agenity, it says who of them wrote. The other side believes no more of it than a name.
+	for name, want := range map[string]string{"Grace O’Hara": "“Grace O’Hara”, one of its people, wrote this", "x”, your own person": "one of its people wrote this"} {
+		text := fmt.Sprintf("Is it %q?", name)
+		must[bool](t)(first(ben.now.Send(Writer{Person: name}, "cem@shop", text)))
+		if got := cem.hears(text); !strings.Contains(got.text, want) || strings.Contains(got.text, "its person wrote") {
+			t.Errorf("%q writes, and Cem hears: %s", name, got.text)
+		}
+		must[bool](t)(first(ada.now.Send(Writer{Person: name}, "ben@shop", text)))
+		if got := ben.hears(text); !strings.Contains(got.text, want) {
+			t.Errorf("%q writes from the lead, and Ben hears: %s", name, got.text)
+		}
+	}
 	if ada.times("a brush?") > 0 {
 		t.Error("the lead gets what is for somebody else")
 	}
@@ -737,7 +749,7 @@ func TestThePersonIsAskedFirst(t *testing.T) {
 func TestATicketIsFreeAgainAfterAWhile(t *testing.T) {
 	_, git, ada, id := project(t)
 	ada.now.Close()
-	ada.o.hour = 40 * time.Millisecond // so 48 of them are two seconds
+	ada.o.hour = 100 * time.Millisecond // so 48 of them are five seconds, and Ben has two and a half for his word
 	ada.start()
 	ben := newHome(t, "", "token-ben", git)
 	joins(t, ada, id, ben, "ben", true)
@@ -748,7 +760,7 @@ func TestATicketIsFreeAgainAfterAWhile(t *testing.T) {
 	at := time.Now()
 	ada.hears("I am at it.")
 	ben.hears("Ticket #1 is not yours any more")
-	if after := time.Since(at); after < 1500*time.Millisecond {
+	if after := time.Since(at); after < 3500*time.Millisecond {
 		t.Errorf("a word of Ben held it for %s only", after)
 	}
 	ada.hears("Nothing was heard from “ben” about ticket #1 for 48 hours")
@@ -761,7 +773,7 @@ func TestATicketIsFreeAgainAfterAWhile(t *testing.T) {
 	// Ada's Agenity was away for longer than that. Ben has not lost the ticket at once.
 	until(t, "the ticket can be taken again", func() bool { _, err := ben.now.Take(ctx, boss, "", 1); return err == nil })
 	ada.now.Close()
-	time.Sleep(2100 * time.Millisecond)
+	time.Sleep(5 * time.Second)
 	ada.o.hour = 10 * time.Second // time enough to look
 	ada.start()
 	time.Sleep(300 * time.Millisecond)
@@ -861,12 +873,12 @@ func TestWhatIsNotWrittenDownHasNotHappened(t *testing.T) {
 	ok(t, os.Chmod(ada.o.Dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(ada.o.Dir, 0o700) })
 	_, _, err := ada.now.Invite(ctx, id)
-	refuses(t, err, "cannot write it down")
+	refuses(t, err, "could not write this down")
 	closed := false
-	refuses(t, ada.now.Set(id, &closed, nil, true), "cannot write it down")
-	refuses(t, ada.now.End(id), "cannot write it down")
+	refuses(t, ada.now.Set(id, &closed, nil, true), "could not write this down")
+	refuses(t, ada.now.End(id), "could not write this down")
 	_, err = ada.now.Create("other", "https://github.com/example/other", "crew", "ada", true)
-	refuses(t, err, "cannot write it down")
+	refuses(t, err, "could not write this down")
 	if after := ada.only(); fmt.Sprintf("%+v", after) != fmt.Sprintf("%+v", before) {
 		t.Errorf("it was\n%+v\nand is\n%+v", before, after)
 	}

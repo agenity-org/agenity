@@ -9,6 +9,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,11 +22,11 @@ import (
 // Notes is what a phone shows while the app is closed. The calls come one after the other, from
 // another thread.
 type Notes interface {
-	// Say shows the newest message of a chat, in the place of an earlier one of the same chat. asks
-	// is that the agent waits for a yes or a no.
-	Say(chat, title, text string, asks bool)
-	// Read takes it away: the person has read it elsewhere.
-	Read(chat string)
+	Say(note *Note)
+	// Read takes away the note at this place: the person has read or answered it elsewhere.
+	Read(place string)
+	// Counts says how many questions wait for the person, for the icon of the app.
+	Counts(questions int)
 	// Works is true while the phone must not fall asleep.
 	Works(on bool)
 	// Keep is what Listen needs the next time, so that nothing is said twice.
@@ -32,10 +35,49 @@ type Notes interface {
 	Over(why string)
 }
 
+// Note is one of them. What calls the person within a minute stands in one, and the phone rings once.
+type Note struct {
+	Place    string // the next one with this place comes instead of it
+	Title    string
+	Text     string
+	Rings    bool   // else it only changes what the person has there already
+	Opens    string // the page of the app that a tap leads to
+	Chat     string // an answer goes to this agent, "" when nothing can be answered here: there are several things in it
+	Question string // and to this question of it, "" is the chat itself
+	Choices  string // one on each line, the best first
+}
+
+// Says is the text on a phone that has room for so many choices as buttons: it names the others.
+func (n *Note) Says(buttons int) string {
+	all := strings.Split(n.Choices, "\n")
+	if n.Choices == "" || len(all) <= buttons {
+		return n.Text
+	}
+	return n.Text + "\n\nOr: " + strings.Join(all[buttons:], " · ")
+}
+
 // shown is what the person knows already.
 type shown struct {
-	Since time.Time            `json:"since"` // by the clock of Agenity; nothing from before is news
-	Chats map[string]time.Time `json:"chats,omitempty"`
+	Since time.Time            `json:"since"`           // by the clock of Agenity; nothing from before is news
+	Chats map[string]time.Time `json:"chats,omitempty"` // when each thing was written that was shown, see thing
+	Notes []noted              `json:"notes,omitempty"`
+	Last  int                  `json:"last,omitempty"` // counts the notes, so that each has a place of its own
+}
+
+// noted is a note that lies there, unless the person has wiped it away.
+type noted struct {
+	Place string    `json:"place"`
+	Rang  time.Time `json:"rang"` // by the clock of the phone
+	Of    []string  `json:"of"`   // the keys of its things
+}
+
+// thing is what calls the person: a question, or a message that they have not read.
+type thing struct {
+	Note
+	key  string // stays the same while it is there: a chat, or a chat and one of its questions
+	at   time.Time
+	asks bool
+	mute bool // the person knows of it another way
 }
 
 // Waiting is a phone whose app is closed. It has no line to Agenity, which would keep it awake. It
@@ -68,11 +110,25 @@ func Listen(connection, before string, notes Notes) (*Waiting, error) {
 	return w, nil
 }
 
+// Meet is what Listen does with the chats, for an app that nobody sees and that has its own line all
+// the same: the person speaks with it while the screen is off. list is the answer to GET /api/v1/chats.
+// With partner they speak right now, so nothing of that one is said. It returns what the next one needs.
+func Meet(before, list, partner string, notes Notes) string {
+	var is shown
+	var got chats
+	_ = json.Unmarshal([]byte(before), &is)
+	if json.Unmarshal([]byte(list), &got) != nil {
+		return before
+	}
+	return is.says(got, partner, notes)
+}
+
 // Since is what to give Listen when the app has just been open: the person has seen the list of the
 // chats, and at is when the newest message in it was written, as Agenity has said it.
 func Since(before, at string) string {
 	var is shown
 	_ = json.Unmarshal([]byte(before), &is)
+	is.Notes = nil // they went away when the app was opened
 	if t, err := time.Parse(time.RFC3339Nano, at); err == nil && t.After(is.Since) {
 		is.Since, is.Chats = t, nil
 	}
@@ -104,28 +160,56 @@ func (w *Waiting) Nudge(changed bool) {
 // overdue is after how long the hub has answered for certain, with a bell or without.
 const overdue = 5 * time.Minute
 
-// Answer sends what the person writes into a note.
-func (w *Waiting) Answer(chat, text string) error {
-	body, _ := json.Marshal(map[string]string{"body": text})
+// Answer sends what the person says in a note, to the question that it is about, or else into the chat.
+func (w *Waiting) Answer(chat, question, text string) error {
+	path, body := reply(chat, question, text)
 	w.mu.Lock()
 	if w.ends != nil {
 		w.ends() // the hub knows this phone by one key, so it can do one thing at a time
 	}
 	w.mu.Unlock()
 	err := w.with(func(ctx context.Context, client *http.Client) error {
-		a, err := ask(ctx, client, http.MethodPost, "/api/v1/chats/"+url.PathEscape(chat)+"/messages", string(body))
-		if err == nil && a.Status/100 != 2 {
-			var said struct{ Error string }
-			_ = json.Unmarshal(a.Body, &said)
-			return errSaid(cmp.Or(said.Error, "Agenity did not take it."))
+		a, err := ask(ctx, client, http.MethodPost, path, body)
+		if err != nil {
+			return err
 		}
-		return err
+		return taken(a)
 	})
 	var no errSaid
 	if err != nil && !errors.As(err, &no) {
 		return errors.New(sentence(err))
 	}
 	return err
+}
+
+// Answer is that of Waiting, over the line that the app has while the person speaks with it and the screen is off.
+func (p *Phone) Answer(chat, question, text string) error {
+	path, body := reply(chat, question, text)
+	a, err := p.Ask(http.MethodPost, path, body)
+	if err != nil {
+		return err
+	}
+	return taken(a)
+}
+
+// reply is where an answer goes to, and how it is written there.
+func reply(chat, question, text string) (path, body string) {
+	path, what := "/api/v1/chats/"+url.PathEscape(chat)+"/messages", map[string]any{"body": text}
+	if question != "" {
+		_, east := time.Now().Zone()
+		path, what = "/api/v1/for-you/"+url.PathEscape(question)+"/answer", map[string]any{"text": text, "zone": east / 60}
+	}
+	b, _ := json.Marshal(what)
+	return path, string(b)
+}
+
+func taken(a *Answer) error {
+	if a.Status/100 == 2 {
+		return nil
+	}
+	var said struct{ Error string }
+	_ = json.Unmarshal(a.Body, &said)
+	return errSaid(cmp.Or(said.Error, "Agenity did not take it."))
 }
 
 // errSaid is a no of Agenity, in its own words.
@@ -214,20 +298,7 @@ func (w *Waiting) rung() (bool, error) {
 
 // look opens the line, and says what is new.
 func (w *Waiting) look() error {
-	var got struct {
-		Chats []struct {
-			Name, Team   string
-			Lead, Itself bool
-			Through      bool // Agenity itself tells the person of it, so it is not said twice
-			Unread       int
-			Last         struct {
-				ByPerson bool `json:"by_person"`
-				Text     string
-				Kind     string
-				At       time.Time
-			}
-		}
-	}
+	var got chats
 	err := w.with(func(ctx context.Context, client *http.Client) error {
 		a, err := ask(ctx, client, http.MethodGet, "/api/v1/chats", "")
 		if err != nil {
@@ -241,27 +312,173 @@ func (w *Waiting) look() error {
 	if err != nil || w.ctx.Err() != nil {
 		return err
 	}
-	chats := map[string]time.Time{}
-	for _, c := range got.Chats {
-		switch at := c.Last.At; {
-		case c.Unread == 0 || c.Last.ByPerson:
-			w.notes.Read(c.Name)
-		case !c.Through && at.After(w.shown.Since) && at.After(w.shown.Chats[c.Name]):
-			title := c.Name
-			if c.Lead {
-				title = "Tech Lead"
-			}
-			if !c.Itself && c.Team != "" {
-				title += " · " + c.Team
-			}
-			w.notes.Say(c.Name, title, c.Last.Text, c.Last.Kind == "question")
-			fallthrough
-		default:
-			chats[c.Name] = at
+	w.notes.Keep(w.shown.says(got, "", w.notes))
+	return nil
+}
+
+// says shows what is new in the chats, and returns what to keep.
+func (is *shown) says(got chats, partner string, notes Notes) string {
+	say, gone := is.meets(got.call(partner), time.Now())
+	for _, place := range gone {
+		notes.Read(place)
+	}
+	if got.ForYou != nil {
+		notes.Counts(*got.ForYou) // before the notes: on some phones they carry it to the icon
+	}
+	for _, n := range say {
+		notes.Say(&n)
+	}
+	b, _ := json.Marshal(is)
+	return string(b)
+}
+
+// chats is what a closed phone reads of GET /api/v1/chats.
+type chats struct {
+	ForYou *int `json:"for_you"` // nil from an Agenity before there were kinds of messages
+	Chats  []struct {
+		Name, Team   string
+		Lead, Itself bool
+		Through      bool // Agenity itself tells the person of it, so it is not said twice
+		Unread       int
+		Last         struct {
+			ByPerson bool `json:"by_person"`
+			Text     string
+			Kind     string
+			At       time.Time
+		}
+		Open []struct { // its questions
+			ID, Text string
+			Choices  []string
+			Asked    time.Time
+		}
+		Calls *struct { // the newest of its open questions, or an unread answer: only that is worth a note
+			Text     string
+			At       time.Time
+			Question bool
 		}
 	}
-	w.shown.Chats = chats
-	b, _ := json.Marshal(w.shown)
-	w.notes.Keep(string(b))
-	return nil
+}
+
+// unnamed is a lead to whom nobody gave a name. It is called what it is, by the same rule as in web/src/words/home.js.
+var unnamed = regexp.MustCompile(`(^|-)lead(-\d+)?$`)
+
+// youDecide is an answer to every question. Agenity knows these words (web/src/words/home.js).
+const youDecide = "You decide"
+
+// call are the things that call the person, each by itself. What the partner says they hear.
+func (got chats) call(partner string) (all []thing) {
+	for _, c := range got.Chats {
+		title := c.Name
+		if c.Lead && unnamed.MatchString(c.Name) {
+			title = "Tech Lead"
+		}
+		if !c.Itself && c.Team != "" {
+			title += " · " + c.Team
+		}
+		is := func(key, question, text string, choices []string, at time.Time, asks, mute bool) {
+			opens := "chat/" + url.PathEscape(c.Name)
+			if question != "" {
+				opens = "home" // it stands there, with why it is asked and what goes on meanwhile
+			}
+			all = append(all, thing{Note{Title: title, Text: text, Opens: opens, Chat: c.Name, Question: question, Choices: strings.Join(choices, "\n")}, key, at, asks, mute || c.Name == partner})
+		}
+		switch {
+		case got.ForYou == nil && c.Unread > 0 && !c.Last.ByPerson:
+			asks, choices := c.Last.Kind == "question", []string(nil)
+			if asks {
+				choices = []string{"Yes", "No"}
+			}
+			is(c.Name, "", c.Last.Text, choices, c.Last.At, asks, c.Through)
+		case got.ForYou != nil:
+			for _, q := range c.Open {
+				choices := slices.DeleteFunc(q.Choices, func(one string) bool { return strings.EqualFold(one, youDecide) })
+				is(c.Name+"/"+q.ID, q.ID, q.Text, append(choices, youDecide), q.Asked, true, false)
+			}
+			if c.Calls != nil && !c.Calls.Question {
+				is(c.Name, "", c.Calls.Text, nil, c.Calls.At, false, false)
+			}
+		}
+	}
+	return all
+}
+
+// together is how long what comes goes into the note that is there.
+var together = time.Minute
+
+// meets compares what calls the person now with what they know. It returns the notes to show, and
+// the places of those that nobody needs any more.
+func (is *shown) meets(now []thing, clock time.Time) (say []Note, gone []string) {
+	things, changed, news := map[string]thing{}, map[string]bool{}, []string(nil)
+	for _, t := range now {
+		things[t.key] = t
+		if !t.mute && t.at.After(is.Since) && t.at.After(is.Chats[t.key]) {
+			news = append(news, t.key)
+		}
+	}
+	// What is answered, read or asked once more leaves its note.
+	left := is.Notes[:0]
+	for _, n := range is.Notes {
+		before := len(n.Of)
+		n.Of = slices.DeleteFunc(n.Of, func(key string) bool { _, there := things[key]; return !there })
+		if len(n.Of) == 0 { // the person is done with it, so what comes now rings anew
+			gone = append(gone, n.Place)
+			continue
+		}
+		n.Of = slices.DeleteFunc(n.Of, func(key string) bool { return slices.Contains(news, key) })
+		changed[n.Place] = len(n.Of) != before
+		left = append(left, n)
+	}
+	is.Notes = left
+	rings := ""
+	if len(news) > 0 {
+		last := len(is.Notes) - 1
+		if last < 0 || clock.Before(is.Notes[last].Rang) || clock.Sub(is.Notes[last].Rang) >= together {
+			is.Last++
+			rings = "n" + strconv.Itoa(is.Last)
+			is.Notes = append(is.Notes, noted{Place: rings, Rang: clock})
+			last++
+		}
+		is.Notes[last].Of = append(is.Notes[last].Of, news...)
+		changed[is.Notes[last].Place] = true
+	}
+	for _, n := range is.Notes {
+		switch {
+		case !changed[n.Place]:
+		case len(n.Of) == 0:
+			gone = append(gone, n.Place)
+		default:
+			note := oneOf(n.Of, things)
+			note.Place, note.Rings = n.Place, n.Place == rings
+			say = append(say, note)
+		}
+	}
+	is.Notes = slices.DeleteFunc(is.Notes, func(n noted) bool { return len(n.Of) == 0 })
+	is.Chats = map[string]time.Time{}
+	for key, t := range things {
+		is.Chats[key] = t.at
+	}
+	return say, gone
+}
+
+// oneOf is the note for these things. Several have no buttons: each needs an answer of its own.
+func oneOf(keys []string, things map[string]thing) Note {
+	if len(keys) == 1 {
+		return things[keys[0]].Note
+	}
+	asks, opens, lines := 0, "chats", make([]string, len(keys))
+	for i, key := range keys {
+		t := things[key]
+		if t.asks {
+			asks++
+		}
+		if t.Question != "" {
+			opens = "home"
+		}
+		lines[i] = t.Title + ": " + strings.Join(strings.Fields(t.Text), " ")
+	}
+	what := "messages"
+	if asks == len(keys) {
+		what = "questions"
+	}
+	return Note{Title: strconv.Itoa(len(keys)) + " " + what + " for you", Text: strings.Join(lines, "\n"), Opens: opens}
 }

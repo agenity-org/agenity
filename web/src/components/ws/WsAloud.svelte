@@ -19,17 +19,19 @@
 <script>
   import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
-  import { NO_ANSWER } from "../../lib/answer.js";
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews, talksSince } from "../../lib/chats.svelte.js";
+  import { asMessage, chatAddress, chatOf, fullTitle, itself, ofTheProgram, onNews, page, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import { readBetween, withoutOwn } from "../../lib/own-words.js";
+  import { newId, sends, unsent, writer } from "../../lib/written.svelte.js";
+  import { w as words } from "../../words/index.js";
   import TalkButtons from "./TalkButtons.svelte";
 
   const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
   const TAP = 600; // who holds the button for a shorter time and says nothing has only tapped on it
   const SILENT = 5000; // a microphone from which nothing has come for so long is told
 
+  const t = words.aloud;
   const ways = $derived(waysNow());
   let hearing = $state(""); // what the service does with the sound: listens, hears or writes
   let note = $state("");
@@ -87,16 +89,17 @@
   });
 
   // What the message box shows of it.
-  const who = $derived(/^(the|your) lead\b/.test(aloud.title) ? "Your lead" : aloud.title);
+  const who = $derived(/^(the|your) lead\b/.test(aloud.title) ? t.yourLead : aloud.title);
   const off = $derived(aloud.muted || !!trouble || rests);
   const says = $derived.by(() => {
     if (!aloud.agent) return "";
-    if (reads) return `${who} ${sounds ? "speaks" : "is about to speak"}`;
-    if (held) return "Let go to send";
-    if (!off && (writes || hearing === "writes")) return "Writing it down";
-    if (thinks && hearing !== "hears") return `${who} is thinking`;
-    return !can.listen ? "" : off ? "Your microphone is off" : hold ? "Hold to talk" : "Listening";
+    if (reads) return (sounds ? t.speaks : t.begins)(who);
+    if (held) return t.letGo;
+    if (!off && (writes || hearing === "writes")) return t.writes;
+    if (thinks && hearing !== "hears") return t.thinks(who);
+    return !can.listen ? "" : off ? t.micOff : hold ? t.hold : t.listens;
   });
+  const does = $derived(!aloud.agent ? "rests" : reads ? "speaks" : off || (hold && !held) ? "rests" : thinks && hearing !== "hears" ? "thinks" : "listens");
   const deafNow = $derived(off || !!reads || (hold && !held));
   $effect(() => {
     if (!microphone || heard || deafNow) return;
@@ -104,17 +107,17 @@
     return () => clearTimeout(t);
   });
   const lines = $derived([
-    ...(elsewhere ? [{ text: "You speak on another device now, so this one is quiet.", close: () => { elsewhere = false; } }] : []),
+    ...(elsewhere ? [{ text: t.elsewhere, close: () => { elsewhere = false; } }] : []),
     ...(aloud.agent ? [
       trouble || note,
-      rests && !reads && !trouble ? "Nobody has spoken for a minute, so your microphone is off." : "",
-      late && !heard && !deafNow ? `Nothing comes from “${microphone}” so far. If you are speaking, choose another microphone in Settings, Voice, or look whether it is muted.` : "",
+      rests && !reads && !trouble ? t.rests : "",
     ].filter(Boolean).map((text) => ({ text })) : []),
-    ...lost.map((it) => ({ text: `What you said to ${fullTitle(chatOf(it.to) ?? { name: it.to })} was not written down. ${it.why}`, close: () => { lost = lost.filter((l) => l !== it); } })),
+    ...(aloud.agent && late && !heard && !deafNow ? [{ text: t.silent(microphone), voice: true }] : []), // the settings of the voice help
+    ...lost.map((it) => ({ text: t.notWritten(fullTitle(chatOf(it.to) ?? { name: it.to }), it.why), close: () => { lost = lost.filter((l) => l !== it); } })),
   ]);
-  $effect(() => { Object.assign(aloud, { says, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
+  $effect(() => { Object.assign(aloud, { says, does, lines, off, hold, held: !!held, speaks: !!reads, hears: hearing === "hears" && !off, level: deafNow ? 0 : level }); });
 
-  const forMe = (m) => !m.by_person && m.kind !== "shift"; // that is a line of Agenity
+  const forMe = (m) => !m.by_person && !ofTheProgram(m);
   /** When the last message of a chat came, 0 when it has none, undefined when nobody knows the chat. */
   const lastOf = (agent) => { const chat = chatOf(agent); return chat && (Date.parse(chat.last?.at) || 0); };
 
@@ -169,7 +172,7 @@
   function goOn() {
     if (!next || voice || line.length) return; // it comes back when that is read
     if (talks) { clearTimeout(goes); goes = setTimeout(goOn, 300); return; } // who speaks is not cut off
-    if (!aloud.boxes.length) choose(next); // who comes back to the Chat finds the one with whom they speak
+    if (!aloud.boxes.length) page.turnsTo(next); // who comes back to the Chat finds the one with whom they speak
     start(next, null, fullTitle(chatOf(next) ?? { name: next }), { live: true, goesOn: true, after: nextSince });
   }
   function back() {
@@ -187,10 +190,9 @@
     readOut(); // what waited until the person had finished
   }
 
-  let n = 0;
   /** What the person says stands in the chat from the first words on, and it is the same bubble until the chat has it as a message. */
   function bubble(to) {
-    aloud.said.push({ id: `said-${++n}`, to, by_person: true, body: "", at: new Date().toISOString(), says: true });
+    aloud.said.push({ id: newId(), to, by_person: true, body: "", at: new Date().toISOString(), says: true });
     return aloud.said.at(-1);
   }
   function forget(it) { if (it) aloud.said = aloud.said.filter((s) => s.id !== it.id); }
@@ -222,7 +224,7 @@
         current = null;
         if (!w) { forget(it); if (!left) talks = hearing === "hears"; if (now === run) readsOn(); return; }
         spoke = true; unread = null;
-        if (how === "aside") return misses(to, "You turned the microphone off while you spoke.", [...(mine?.parts ?? []), w].join(" "), it, true);
+        if (how === "aside") return misses(to, t.turnedOff, [...(mine?.parts ?? []), w].join(" "), it, true);
         if (!left) { talks = hearing === "hears"; note = ""; } // they may be in the middle of the next one
         if (mine) { mine.parts.push(w); says().body = mine.parts.join(" "); return; }
         if (it) it.body = w;
@@ -305,7 +307,7 @@
     if (mine.parts.length) send(mine.parts.join(" "), to, now, mine.bubble); else forget(mine.bubble);
     if (now !== run) return;
     if (!held) hearing = "";
-    if (!mine.parts.length && !trouble && !note && !held) { if (!taps) note = "Nothing was heard."; else if (!aloud.live) return stop(); }
+    if (!mine.parts.length && !trouble && !note && !held) { if (!taps) note = t.nothing; else if (!aloud.live) return stop(); }
     readOut();
   }
   // The space bar holds it too, but not where it types or presses something else.
@@ -322,10 +324,13 @@
   /** To whom it was said, and in which conversation: nobody thinks in one that is over. */
   async function send(said, to = aloud.agent, mine = run, it = null) {
     const box = () => aloud.boxes.find((b) => b.name === to);
-    Object.assign(it ??= bubble(to), { body: said, says: false, waits: true, unsent: "", before: box()?.ids() });
-    const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: asMessage(said) }).catch(() => null);
+    Object.assign(it ??= bubble(to), { body: said, says: false, waits: true, unsent: "" });
+    const later = () => { forget(it); sends({ to, body: said }, it.id); }; // it waits for the line, with what they wrote before it
+    if (unsent(to).some((m) => m.waits)) return later();
+    const r = await fetch(chatAddress(to, "messages"), { method: "POST", headers: { "content-type": "application/json" }, body: asMessage(said, undefined, { id: it.id, by: writer() }) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
-    const why = r?.ok ? "" : answer?.error || NO_ANSWER;
+    if (!answer?.id && !answer?.error) return later(); // what stands in front of Agenity can answer too
+    const why = r.ok ? "" : answer.error;
     if (why) return misses(to, why, said, it);
     if (mine === run) thinks = aloud.live && aloud.agent === above;
     if (!box()) return forget(it); // who opens the chat finds it there
@@ -350,7 +355,8 @@
   async function loadOnce() {
     const mine = run;
     const r = await fetch(chatAddress(aloud.agent, "messages")).catch(() => null);
-    const all = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    // What Agenity says at once for somebody who is at work is read out as well, see the Conversation.
+    const all = r?.ok ? (await r.json().catch(() => null))?.messages?.flatMap((m) => (m.at_once ? [m, { id: `${m.id} at once`, body: m.at_once.text, at: m.at_once.at }] : [m])) : null;
     if (mine !== run || !all) return;
     const fresh = all.filter((m) => (known ? !known.has(m.id) : since !== null && Date.parse(m.at) > since));
     known ??= new Set();
@@ -403,12 +409,12 @@
 
 <p class="unseen" role="status" data-testid="talk-state" data-with={aloud.agent}>{says}{aloud.boxes.length ? "" : lines.map((l) => ` ${l.text}`).join("")}</p>
 {#if aloud.agent && !aloud.boxes.length}
-  <div class="edge"><div class="pair" role="group" aria-label={`Speaking with ${aloud.title}`} data-testid="talk-pair"><TalkButtons /></div></div>
+  <div class="edge"><div class="pair" role="group" aria-label={t.with(aloud.title)} data-testid="talk-pair"><TalkButtons /></div></div>
 {/if}
 
 <style>
   .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* It has a place of its own below the view, so that it covers nothing, and looks like a part of it. */
-  .edge { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: 0.3rem 0.9rem 0.5rem; background: var(--calm-surface); }
-  .pair { display: flex; gap: 0.3rem; padding: 0.25rem; border: 1px solid var(--calm-border-strong); border-radius: 30px; }
+  .edge { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: var(--s1) var(--s4) var(--s2); }
+  .pair { display: flex; gap: 2px; padding: 3px; border: var(--size-stroke) solid var(--ink); border-radius: 27px; }
 </style>

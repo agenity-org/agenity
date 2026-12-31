@@ -48,6 +48,8 @@ func (h *shiftHouse) goesOn(name string, to Onto) (steps []string) {
 			}
 		}
 	}
+	h.before = notes // the next one may have begun to run since the last look, and act ends that step
+	defer func() { h.before = nil }()
 	until(h.t, fmt.Sprintf("%s goes on with %+v", name, to), func() bool {
 		notes()
 		if all := h.leads(); len(all) != 1 || all[0] != "lead" {
@@ -125,8 +127,8 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 		to   Onto
 		says string // the line for the person
 	}{
-		{onto("claude-code", haiku, "work"), `helper: Goes on as claude-haiku-5-5 now, on "ann@example.org".`},
-		{onto("claude-code", opus, "newest"), `helper: Goes on as claude-opus-5-6 now, on "ann@example.org".`},
+		{onto("claude-code", haiku, "work"), `helper: Goes on as Haiku 5.5 now, on "ann@example.org".`},
+		{onto("claude-code", opus, "newest"), `helper: Goes on as Opus 5.6 now, on "ann@example.org".`},
 		{onto("opencode", "glm-plan/glm-5.4", "glm"), `helper: Goes on as GLM-5.4 now, with OpenCode, on "Plan glm".`},
 		{onto("opencode", "deepseek/deepseek-flash", ""), `helper: Goes on as DeepSeek V4.1 Flash now, with OpenCode. This model costs per use.`},
 	} {
@@ -139,7 +141,7 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 			h.continues("helper", one.to) // a second press
 			h.look(aLook)
 			hears(t, h, "helper", "The person wants this work to go on with "+name)
-			if got := h.shows("helper").Continues; got == nil || *got != (Continues{stepNote, name}) {
+			if got := h.shows("helper").Continues; got == nil || *got != (Continues{Step: stepNote, With: name}) {
 				t.Errorf("while it writes, the page shows %+v", got)
 			}
 			steps := h.goesOn("helper", one.to)
@@ -358,8 +360,8 @@ func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {
 		{name: "its source refuses it", to: onto("opencode", "deepseek/deepseek-flash", ""), now: refuses(http.StatusUnauthorized), why: "DeepSeek V4.1 Flash did not start: its source does not let Agenity in any more."},
 		{name: "its source has no money", to: onto("opencode", "deepseek/deepseek-flash", ""), now: refuses(http.StatusPaymentRequired), why: "DeepSeek V4.1 Flash did not start: there is no money left for it."},
 		{name: "its source has no such model", to: glm, now: refuses(http.StatusNotFound), why: "GLM-5.4 did not start: its source does not have this model."},
-		{name: "its subscription has no such model", to: onto("claude-code", opus, "newest"), now: halted("model_not_found"), why: "claude-opus-5-6 did not start: its subscription does not have this model."},
-		{name: "its subscription is not for this", to: onto("claude-code", opus, "newest"), now: halted("oauth_org_not_allowed"), why: "claude-opus-5-6 did not start: its maker does not let agents use this subscription."},
+		{name: "its subscription has no such model", to: onto("claude-code", opus, "newest"), now: halted("model_not_found"), why: "Opus 5.6 did not start: its subscription does not have this model."},
+		{name: "its subscription is not for this", to: onto("claude-code", opus, "newest"), now: halted("oauth_org_not_allowed"), why: "Opus 5.6 did not start: its maker does not let agents use this subscription."},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			h := newShiftHouse(t)
@@ -407,7 +409,7 @@ func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {
 				t.Errorf("it starts with %q", all[len(all)-1])
 			}
 			hears(t, h, "helper", againBegins)
-			want := "helper: " + one.why + " It goes on as before, on claude-sonnet-5-6."
+			want := "helper: " + one.why + " It goes on as before, on Sonnet 5.6."
 			if one.once {
 				want = "helper: helper has not read this yet"
 			}
@@ -574,7 +576,7 @@ func TestAChangeWithoutANoteAndOneThatIsTakenBack(t *testing.T) {
 	to := onto("claude-code", opus, "newest")
 	h.continues("helper", to)
 	h.look(aLook)
-	hears(t, h, "helper", "to go on with claude-opus-5-6")
+	hears(t, h, "helper", "to go on with Opus 5.6")
 	h.continues("helper", now.Now.Onto)
 	hears(t, h, "helper", staysText)
 	h.look(aLook)
@@ -600,7 +602,7 @@ func TestAChoiceForOneThatIsStopped(t *testing.T) {
 	h := newShiftHouse(t)
 	h.connects()
 	was, to := h.one("lead"), onto("claude-code", haiku, "newest")
-	if err := h.r.StopAndKeep("operator", "lead"); err != nil {
+	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "lead"); err != nil {
 		t.Fatal(err)
 	}
 	h.continues("lead", to)
@@ -615,8 +617,8 @@ func TestAChoiceForOneThatIsStopped(t *testing.T) {
 
 	h.continues("helper", to)
 	h.look(aLook)
-	hears(t, h, "helper", "to go on with claude-haiku-5-5")
-	if err := h.r.StopAndKeep("operator", "helper"); err != nil {
+	hears(t, h, "helper", "to go on with Haiku 5.5")
+	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "helper"); err != nil {
 		t.Fatal(err)
 	}
 	h.look(aLook)
@@ -645,7 +647,7 @@ func TestAShiftAtALimitBeginsFromTheChoice(t *testing.T) {
 	h.uses("helper", 97, 3*time.Hour)
 	h.goesOn("helper", onto("claude-code", opus, "newest"))
 	all, err := h.r.ContinueOptions("helper")
-	if err != nil || h.one("helper").chosen == nil || all.Role == nil || all.Role.Name != haiku || all.Role.Why != "" {
+	if err != nil || h.one("helper").chosen == nil || all.Role == nil || all.Role.Name != ShownModel(haiku) || all.Role.Why != "" {
 		t.Fatalf("after the shift the choice is %+v, and its role says %+v, %v", h.one("helper").chosen, all.Role, err)
 	}
 	h.look(61 * time.Second)
@@ -657,7 +659,7 @@ func TestAShiftAtALimitBeginsFromTheChoice(t *testing.T) {
 	if all, _ := h.r.ContinueOptions("helper"); h.one("helper").chosen != nil || all.Role != nil {
 		t.Error("the choice is still there")
 	}
-	h.last("Goes on as claude-haiku-5-5 now, as its role says")
+	h.last("Goes on as Haiku 5.5 now, as its role says")
 }
 
 // The change cannot be saved. Then nothing of it is so.
@@ -711,8 +713,8 @@ func TestAnAgentOnAnotherComputerContinuesWithAnotherModel(t *testing.T) {
 	if err := r.HandOver(Caller{ID: info.AgentID, Name: "ada"}, "It is pushed."); err != nil {
 		t.Fatal(err)
 	}
-	r.lookAtShifts(time.Now())
-	until(t, "the next one runs", func() bool {
+	until(t, "the next one runs", func() bool { // as soon as it has said its last words
+		r.lookAtShifts(time.Now())
 		now := infoOf(r, "ada")
 		return now != nil && now.AgentID != info.AgentID && now.StatSheet.ModelTier == to.Model && farStateOf(r, "ada").State == "runs"
 	})

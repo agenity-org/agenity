@@ -1,32 +1,68 @@
-// The colours of the page, for both looks of the phone.
-import { useMemo } from 'react';
+// The look of the app: the page's own (web/src/lib/look.js), for both looks of the phone. No colour, size or
+// distance is written out in the app (docs/adr/0038).
+import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import { Platform, StyleSheet, useColorScheme, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
+import { LETTERS, LOOKS, MOTION, NAMES, SCHEME, SCHEMES, SIZE, SPACE, on, onSunOf } from '../../../web/src/lib/look.js';
 
-const light = {
-  dark: false, ground: '#eef1f6', card: '#ffffff', card2: '#f5f7fb', chip: '#eef1f6', line: '#e2e7ef', line2: '#cdd5e1',
-  text: '#1b2330', quiet: '#51607a', blue: '#2a63e0', onBlue: '#ffffff', link: '#2459cc', mine: '#dce7fd',
-  ok: '#146c49', warn: '#7d5408', bad: '#b42828', bar: '#2a63e0', done: '#1f9d6b',
-  faces: ['#8a5600', '#0a6896', '#0a6b4c', '#6a5f00', '#1d5ba6', '#a8380f', '#8f3a6b', '#565656'],
-};
-export type Look = typeof light;
-const dark: Look = {
-  dark: true, ground: '#0c0e12', card: '#14171d', card2: '#181c23', chip: '#1d222b', line: '#242a33', line2: '#333b47',
-  text: '#eef1f5', quiet: '#a7b0bd', blue: '#6ea8fe', onBlue: '#06121f', link: '#6ea8fe', mine: '#23385c',
-  ok: '#5cd6a0', warn: '#f0c060', bad: '#ff7a7a', bar: '#6ea8fe', done: '#5cd6a0',
-  faces: ['#e69f00', '#56b4e9', '#2fbf8f', '#f0e442', '#4f9dd9', '#e8694a', '#cc79a7', '#9a9a9a'],
-};
-export const useLook = (): Look => (useColorScheme() === 'dark' ? dark : light);
+export { MOTION, SIZE, SPACE };
+
+/** The colours by their job. names are those of up to eight agents, to tell them apart. */
+export type Look = typeof LOOKS.light & { dark: boolean; sunWash: string; onSun: string; badge: string; onBadge: string; names: string[] };
+/** What something lies on: the page itself, a question to the person, the head of a page, the bar over a moment that is over, or the conversation aloud, which is dark in both looks. */
+export type Surface = 'ground' | 'ink' | 'sun' | 'red' | 'night';
+
+/** A pale ground of a colour, as color-mix() makes it on the page (web/src/styles/base.css). */
+function wash(of: string, ground: string, part: number) {
+  const one = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), under = one(ground);
+  return '#' + one(of).map((v, i) => Math.round(v * part + under[i] * (1 - part)).toString(16).padStart(2, '0')).join('');
+}
+const scheme: { head?: unknown; wash: number; badge: typeof SCHEMES.sun.badge } = SCHEMES[SCHEME];
+const make = (look: 'light' | 'dark', surface: Surface): Look => ({
+  sunWash: wash(LOOKS[look].sun, LOOKS[look].ground, scheme.wash / 100),
+  ...(surface === 'night' ? LOOKS.dark : surface === 'red' ? { ...LOOKS[look], ground: LOOKS[look].red, ink: LOOKS[look].ground, soft: LOOKS[look].ground } : on(surface, look)) as typeof LOOKS.light, dark: surface === 'night' || ((surface !== 'sun' || !!scheme.head) && (look === 'dark') !== (surface === 'ink')), // the head of a page is dark in the dark, but the sun never is
+  onSun: onSunOf(surface, look), badge: scheme.badge[look].ground, onBadge: scheme.badge[look].ink, names: Object.values(NAMES[look]),
+});
+const SURFACES: Surface[] = ['ground', 'ink', 'sun', 'red', 'night'];
+const all = (look: 'light' | 'dark') => Object.fromEntries(SURFACES.map((s) => [s, make(look, s)])) as Record<Surface, Look>;
+const looks = { light: all('light'), dark: all('dark') };
+
+const Here = createContext<Surface>('ground');
+/** What stands in it lies on this. It paints nothing itself. */
+export const On = ({ surface, children }: { surface: Surface; children?: ReactNode }) => createElement(Here.Provider, { value: surface }, children);
+export function useLook(surface?: Surface): Look {
+  const here = useContext(Here);
+  return looks[useColorScheme() === 'dark' ? 'dark' : 'light'][surface ?? here];
+}
 
 type Styles<T> = { [K in keyof T]: ViewStyle | TextStyle | ImageStyle };
 /** The styles of a part, made anew only when the look changes. */
 export function styles<T extends Styles<T>>(make: (c: Look) => T) {
   const made = new Map<Look, T>();
-  return (): T & { c: Look } => {
-    const c = useLook();
+  return (surface?: Surface): T & { c: Look } => {
+    const c = useLook(surface);
     return useMemo(() => {
       if (!made.has(c)) made.set(c, StyleSheet.create(make(c)));
       return { ...made.get(c)!, c };
     }, [c]);
   };
 }
+
+/** The three files in assets/fonts, by the names that they give themselves. */
+const FILES: Record<number, string> = { 400: 'Regular', 600: 'SemiBold', 800: 'ExtraBold' };
+type Weight = keyof typeof LETTERS.weight;
+const file = (weight: Weight) => `${LETTERS.family}-${FILES[LETTERS.weight[weight]]}`;
+export const FONT = { text: file('text'), strong: file('strong'), head: file('head') };
+
+const write = (size: number, weight: Weight = 'text', line = weight === 'head' ? LETTERS.line.head : LETTERS.line.text) => ({ fontFamily: FONT[weight], fontSize: size, lineHeight: Math.round(size * line) });
+/** How one writes: what is read second, what is read, a name, the head of a part, the head of a page. */
+export const LETTER = {
+  tiny: write(LETTERS.size.tiny), small: write(LETTERS.size.small), text: write(LETTERS.size.text), strong: write(LETTERS.size.text, 'strong'),
+  name: write(LETTERS.size.name, 'head'), title: write(LETTERS.size.title, 'head'), display: write(LETTERS.size.display[0], 'head'),
+  aloud: write(LETTERS.size.title, 'strong'), // what is said, to be read from an arm away
+};
 export const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, monospace' });
+/** The look for what the library of the screens draws itself, also for what one sees behind a screen that comes in. */
+export const theirs = (c: Look) => {
+  const letters = (fontFamily: string) => ({ fontFamily, fontWeight: 'normal' as const }); // the weight lies in the file
+  return { dark: c.dark, colors: { primary: c.ink, background: c.ground, card: c.ground, text: c.ink, border: c.line, notification: c.ink }, fonts: { regular: letters(FONT.text), medium: letters(FONT.strong), bold: letters(FONT.strong), heavy: letters(FONT.head) } };
+};

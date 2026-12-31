@@ -209,6 +209,8 @@ func (s *minimalStore) Channels() persistence.ChannelRepository     { return stu
 func (s *minimalStore) DesiredAgents() persistence.DesiredAgentRepository {
 	return stubDesiredAgents{}
 }
+func (s *minimalStore) Ledger() persistence.LedgerRepository { return nil }
+func (s *minimalStore) Memory() persistence.MemoryRepository { return nil }
 func (s *minimalStore) Close() error                                { return nil }
 
 type stubDesiredAgents struct{}
@@ -232,6 +234,9 @@ func (stubChannels) Members(_ context.Context, _ string) ([]*persistence.Channel
 func (stubChannels) AddMember(_ context.Context, _ *persistence.ChannelMember) error           { return nil }
 func (stubChannels) RemoveMember(_ context.Context, _, _ string) error                         { return nil }
 func (stubChannels) Messages(_ context.Context, _ string, _ int) ([]*persistence.ChannelMessage, error) {
+	return nil, nil
+}
+func (stubChannels) Message(_ context.Context, _ string) (*persistence.ChannelMessage, error) {
 	return nil, nil
 }
 func (stubChannels) SaveMessage(_ context.Context, _ *persistence.ChannelMessage) error { return nil }

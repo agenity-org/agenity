@@ -47,6 +47,10 @@ type wanted struct {
 	AsRole bool   `json:"as_role,omitempty"` // it takes the choice away
 	Now    string `json:"now,omitempty"`     // the name of the model that the agent runs on until then
 	Stood  bool   `json:"stood,omitempty"`   // the agent did not run, so nobody is asked for a note
+	// Where is the place that it goes on in, "" when it stays where it is; ByItself: nobody asked for
+	// that. See moves.go.
+	Where    string `json:"where,omitempty"`
+	ByItself bool   `json:"by_itself,omitempty"`
 }
 
 // ranOn is on what the one before ran, with all that lets it go on where it stopped.
@@ -55,12 +59,23 @@ type ranOn struct {
 	Now      string    `json:"now,omitempty"` // the name of the model, as the person saw it
 	TokenID  string    `json:"token_id,omitempty"`
 	Talk     string    `json:"talk,omitempty"` // its conversation
+	Kept     *luggage  `json:"kept,omitempty"` // the same, out of its container
 	Args     []string  `json:"args,omitempty"`
 	ArgsLost bool      `json:"args_lost,omitempty"`
 	Stopped  bool      `json:"stopped,omitempty"`
 	Chosen   *chosen   `json:"chosen,omitempty"`
 	Before   []earlier `json:"before,omitempty"`
 	Took     *took     `json:"took,omitempty"`
+	// Where it ran, when the place is what changed.
+	Moved       bool   `json:"moved,omitempty"`
+	Where       string `json:"where,omitempty"`
+	Cwd         string `json:"cwd,omitempty"`
+	FolderAt    string `json:"folder_at,omitempty"`
+	FolderReal  string `json:"folder_real,omitempty"`
+	Repo        string `json:"repo,omitempty"`
+	GitProvider string `json:"git_provider,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+	ClaudeHome  string `json:"claude_home,omitempty"`
 }
 
 // AgentOption is something that an agent can go on with here.
@@ -80,13 +95,16 @@ type AgentOption struct {
 type ContinueOptions struct {
 	Now     AgentOption   `json:"now"`
 	Options []AgentOption `json:"options"`
-	Role    *AgentOption  `json:"role,omitempty"` // what its role says, when a person chose something else
+	Role    *AgentOption  `json:"role,omitempty"`   // what its role says, when a person chose something else
+	Places  []PlaceOption `json:"places,omitempty"` // where it can run, when there is more than one place
 }
 
 // Continues is where an agent stands that a person gave to another model.
 type Continues struct {
 	Step string `json:"step"` // see the steps below
 	With string `json:"with"` // the name of the model
+	// Place is where it goes when that is what changes: "here", or a place of the register.
+	Place string `json:"place,omitempty"`
 }
 
 const (
@@ -106,11 +124,15 @@ func (d *desired) runsOnto() Onto {
 
 func (r *Runtime) continuesLocked(d *desired) *Continues {
 	if d.took != nil && d.took.Back != nil && d.shift == nil && (d.state == stateQueued || d.state == stateStarting || d.state == stateWaiting) {
-		return &Continues{stepStarts, d.runsOnto().shown()}
+		c := &Continues{Step: stepStarts, With: d.runsOnto().shown()}
+		if d.took.Back.Moved {
+			c.Place = cmp.Or(d.spec.Where, here)
+		}
+		return c
 	} else if d.shift == nil || d.shift.To == nil {
 		return nil
 	}
-	c := &Continues{stepWaits, d.shift.To.shown()}
+	c := &Continues{stepWaits, d.shift.To.shown(), d.shift.To.Where}
 	switch next := r.desired[d.shift.Next]; {
 	case next != nil && next.state == stateRuns:
 		c.Step = stepReads
@@ -132,11 +154,11 @@ func (c Choice) shown() string {
 	for _, s := range set.Providers {
 		for _, m := range s.Models {
 			if m.ID == c.Model && register.Fits(p, s) == register.Own {
-				return cmp.Or(m.Name, m.ID)
+				return m.Name
 			}
 		}
 	}
-	return cmp.Or(c.Model, p.Name, c.Program)
+	return cmp.Or(register.NameOf(c.Model), p.Name, c.Program)
 }
 
 // modelName is what a person reads for the model of an agent, "" when nobody knows which one it is.
@@ -145,6 +167,22 @@ func modelName(program, model string) string {
 		return ""
 	}
 	return Choice{program, model}.shown()
+}
+
+// ShownModel is that name where nobody knows which program ran it: the log has only the model.
+func ShownModel(model string) string {
+	for _, p := range register.Current().Programs {
+		if name := modelName(p.ID, model); name != register.NameOf(model) {
+			return name
+		}
+	}
+	return register.NameOf(model)
+}
+
+// programName is what a person reads for a program.
+func programName(id string) string {
+	p, _ := register.Current().Program(id)
+	return cmp.Or(p.Name, id)
 }
 
 // ─── what there is to choose from ────────────────────────────────
@@ -158,12 +196,13 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 		r.mu.Unlock()
 		return ContinueOptions{}, fmt.Errorf("unknown agent %q", name)
 	}
-	is, past, choice, lead, far, runsOn := d.runsOnto(), d.took, d.chosen, r.leadsNowLocked(d), d.spec.Where != "", d.runsOn
+	is, past, choice, lead, where, far, runsOn, by := d.runsOnto(), d.took, d.chosen, r.leadsNowLocked(d), d.spec.Where, d.spec.Where != "", d.runsOn, d.spec.order()
 	var info *SessionInfo
 	if at := r.info[r.byName[name]]; at != nil {
 		info = copyOf(at)
 	}
 	r.mu.Unlock()
+	_, signIns, apart := r.ownCluster(where) // there is a place for the sign-in of each account
 	is.Model = cmp.Or(is.Model, runsOn)
 	if info != nil && register.IsClaude(is.Program) { // a person can change it in its terminal, and of the usual one nobody else knows the name
 		if real := r.claudeRuntimeExtras(info).Model; real != "" {
@@ -174,7 +213,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 	if hasNoModel(is.Program) {
 		return ContinueOptions{Now: r.optionOf(is, nil, nil), Options: []AgentOption{}}, nil
 	}
-	c, rooms, table, now := r.Choices(), r.rooms(time.Now()), r.fitTable(), time.Now()
+	c, rooms, table, now := r.Choices(by), forOrder(r.rooms(time.Now()), by), r.fitTable(), time.Now()
 	c.Programs = slices.DeleteFunc(c.Programs, func(p ProgramChoice) bool { return p.Hidden })
 	all := ContinueOptions{Options: []AgentOption{}}
 	for _, p := range c.Programs {
@@ -194,7 +233,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 						whose = append(whose, AgentOption{Onto: Onto{Account: one.id}, From: one.name, Why: r.whyNotOn(one, is, rooms, past, now)})
 					}
 				}
-			} else if source := (modelSource{provider: s.Provider, via: via, env: cmp.Or(s.Env, "AGENITY_MODEL_KEY")}); len(s.Accounts) > 0 || via != register.Own && r.gateKey(source, "") != "" {
+			} else if source := (modelSource{provider: s.Provider, via: via, env: cmp.Or(s.Env, "AGENITY_MODEL_KEY")}); len(s.Accounts) > 0 || via != register.Own && r.gateKey(source, "", by) != "" {
 				one := AgentOption{From: cmp.Or(s.Name, s.ID), Paid: via != register.Own}
 				if err := r.today.spent(s.Provider); err != nil {
 					one.Why = "All that it may cost today is used up."
@@ -206,12 +245,14 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				switch {
 				case !p.Installed:
 					o.Why = o.Runs + " is not installed here."
-				case far && !p.AnySource: // it has a sign-in of its own there, and the next one gets another computer
+				case far && !p.AnySource && !(signIns && register.IsClaude(p.ID)): // it has a sign-in of its own there, and the next one gets another computer
 					o.Why = "On another computer it needs a sign-in of its own. Add an agent for that."
+				case apart && register.IsClaude(p.ID) && o.Why == "" && !r.signedInThere(o.Account):
+					o.Why = "Nobody has signed in to it in the cluster yet. Settings, \"Where agents run\", asks for it."
 				}
 				for _, m := range s.Models {
 					o := o
-					o.Model, o.Name = modelFor(via, s.ID, m.ID), cmp.Or(m.Name, m.ID)
+					o.Model, o.Name = modelFor(via, s.ID, m.ID), m.Name
 					if o.Now = o.Onto == is; o.Now {
 						o.Why = ""
 					}
@@ -233,6 +274,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 		}
 		all.Role = &role
 	}
+	all.Places = r.placesFor(name)
 	return all, nil
 }
 
@@ -243,7 +285,7 @@ func hasNoModel(program string) bool {
 	return known && len(p.Speaks) == 0
 }
 
-const connectAgain = "It has to be connected again, under Settings, Accounts."
+const connectAgain = "It has to be connected again, under More, Accounts."
 
 // whyNotOn is why an agent cannot go on with the subscription s now, "" when it can. Of the one that
 // it is on already it is known that it goes: whoever wants another model there gets it.
@@ -355,7 +397,7 @@ func (r *Runtime) ContinueWith(name string, to Onto, asRole bool) error {
 			told, d.shift = !d.shift.Asked.IsZero() && !d.stands(), nil
 		}
 	default:
-		if d.shift == nil {
+		if d.shift == nil || d.shift.To.moves() {
 			d.shift = &shift{}
 		} else {
 			d.shift = new(*d.shift)
@@ -373,7 +415,7 @@ func (r *Runtime) ContinueWith(name string, to Onto, asRole bool) error {
 	}
 	r.mu.Unlock()
 	if told {
-		r.saysItStays(d)
+		r.saysItStays(d, true)
 	}
 	r.broadcast()
 	return err
@@ -426,7 +468,7 @@ func (r *Runtime) staysAsItIs(d *desired, why string) {
 	if stood {
 		stays = "It is stopped as before"
 	} else {
-		r.saysItStays(d)
+		r.saysItStays(d, true)
 	}
 	if now != "" {
 		stays += ", on " + now
@@ -474,7 +516,7 @@ func (n *desired) goesOnto(w wanted, d *desired, was room) {
 func (d *desired) ranOnto(now string) *ranOn {
 	return &ranOn{
 		Onto: d.runsOnto(), Now: now, TokenID: d.spec.ClaudeTokenID, Talk: d.conversation, Args: d.spec.AgentArgs, ArgsLost: d.argsLost,
-		Stopped: d.stopped || d.state == stateOff, Chosen: d.chosen, Before: d.before, Took: d.took,
+		Stopped: d.stopped || d.state == stateOff, Chosen: d.chosen, Before: d.before, Took: d.took, Kept: d.moves.Kept,
 	}
 }
 
@@ -580,6 +622,11 @@ func (r *Runtime) haltOf(d *desired, h *Halt) *Halt {
 func (r *Runtime) worksOrGoesBack(d *desired, now time.Time, h *Halt) {
 	h = r.haltOf(d, h)
 	r.mu.Lock()
+	if d.took != nil && d.took.Moved != nil {
+		r.mu.Unlock()
+		r.movedOrGoesBack(d, now, h)
+		return
+	}
 	if r.desired[d.id] != d || d.took == nil || d.took.Back == nil || d.shift != nil {
 		r.mu.Unlock()
 		return
@@ -619,7 +666,7 @@ func (r *Runtime) saysWhy(d *desired) {
 	r.tellPerson(d, line)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d.took != nil {
+	if d.took != nil && d.took.Says == line { // else there is something new to say
 		d.took.Says = ""
 	}
 	_ = r.saveLocked(d)
@@ -632,9 +679,11 @@ func (r *Runtime) goesBack(d *desired, why string, now time.Time) {
 	if !ok {
 		return
 	}
+	r.saying.Lock()
 	r.mu.Lock()
 	if r.desired[d.id] != d || d.took == nil || d.took.Back == nil || session == "" && d.state == stateStarting {
 		r.mu.Unlock()
+		r.saying.Unlock()
 		release()
 		return
 	}
@@ -660,17 +709,33 @@ func (r *Runtime) goesBack(d *desired, why string, now time.Time) {
 	if d.state, d.stopped = stateQueued, b.Stopped; b.Stopped {
 		d.state = stateStopped
 	}
+	left := r.movesBackLocked(d, was, b, why, now)
+	if k := b.Kept; !b.Moved && k != nil && k.Talk != "" { // its files are as the other one leaves them
+		now := luggage{At: k.At}
+		if d.moves.Kept != nil {
+			now = *d.moves.Kept
+		}
+		now.Talk, now.Record = k.Talk, k.Record
+		d.moves.Kept = &now
+	}
+	if d.far != nil { // the work of one that has moved, and did not start, is where it was
+		d.far.others, d.far.gives = !b.Moved, d.far.gives || b.Moved
+	}
 	err := r.saveLocked(d)
 	if err != nil {
-		*d = was
+		*d, left = was, nil
 	}
 	r.mu.Unlock()
+	r.saying.Unlock()
 	if err == nil && session != "" {
 		if err := r.stop(name, session); err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 		}
 	}
 	release()
+	if left != nil {
+		_ = r.endFar(left)
+	}
 	if err != nil {
 		return // nothing changed, and it is tried again
 	}

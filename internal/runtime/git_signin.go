@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // An account that a person connected by signing in at its server has a token that ends after
@@ -80,7 +81,7 @@ func (p *GitProvider) Fresh(stateDir string) error {
 	_, host, _ := strings.Cut(discovery.Home(discovery.Kind(p.Kind), p.RepoURL), "://")
 	switch {
 	case p.SignIn.Ended:
-		return &GitRefusal{Private: true, Words: "Your sign-in at " + host + " has ended. Sign in there again, in the settings, under “Accounts”."}
+		return &GitRefusal{Private: true, Words: "Your sign-in at " + host + " has ended. Sign in there again, under More, Accounts."}
 	case err == nil:
 		return nil
 	}
@@ -88,7 +89,7 @@ func (p *GitProvider) Fresh(stateDir string) error {
 	if p.SignIn.lasts(0) {
 		return nil
 	}
-	return &GitRefusal{Words: "Agenity could not renew your sign-in at " + host + ". Try again in a few minutes. If it stays so, the log of Agenity says why."}
+	return &GitRefusal{Words: "Agenity could not renew your sign-in at " + host + ". Try again in a few minutes. " + trouble.InTheLog}
 }
 
 // renewed is the stored account after a renewal that it needed. Only one runs at a time for an

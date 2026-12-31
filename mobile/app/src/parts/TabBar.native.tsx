@@ -1,26 +1,25 @@
-// The bar of the system itself: glass on an iPhone, Material on Android.
+// The five places, in the bar of the system itself: glass on an iPhone, Material on Android. What waits for the
+// person has a number on Home, and an agent that needs them a dot on Team: a badge without a text is one.
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { useApp } from '../store';
-import { useLook } from '../theme';
+import { FONT, useLook } from '../theme';
+import { w } from '../words';
 
 export function TabBar() {
-  const c = useLook();
-  const unread = useApp((a) => (a.chats ?? []).reduce((n, x) => n + x.unread, 0));
+  const c = useLook(), forYou = useApp((a) => a.forYou), needs = useApp((a) => !!a.chats?.some((c) => c.needs));
   return (
-    <NativeTabs tintColor={c.blue} minimizeBehavior="onScrollDown">
-      <NativeTabs.Trigger name="chats">
-        <NativeTabs.Trigger.Icon sf={{ default: 'bubble.left', selected: 'bubble.left.fill' }} md="chat" />
-        <NativeTabs.Trigger.Label>Chats</NativeTabs.Trigger.Label>
-        {unread ? <NativeTabs.Trigger.Badge>{String(unread)}</NativeTabs.Trigger.Badge> : null}
+    <NativeTabs tintColor={c.ink} badgeBackgroundColor={c.badge} badgeTextColor={c.onBadge} labelStyle={{ fontFamily: FONT.strong }} indicatorColor={c.sun}>
+      <NativeTabs.Trigger name="home">
+        <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} md="home" /><NativeTabs.Trigger.Label>{w.tabs.home}</NativeTabs.Trigger.Label>
+        {forYou ? <NativeTabs.Trigger.Badge>{String(forYou)}</NativeTabs.Trigger.Badge> : null}
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="projects">
-        <NativeTabs.Trigger.Icon sf={{ default: 'folder', selected: 'folder.fill' }} md="folder" />
-        <NativeTabs.Trigger.Label>Projects</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="board"><NativeTabs.Trigger.Icon sf="rectangle.split.3x1" md="view_kanban" /><NativeTabs.Trigger.Label>{w.tabs.board}</NativeTabs.Trigger.Label></NativeTabs.Trigger>
+      <NativeTabs.Trigger name="talk"><NativeTabs.Trigger.Icon sf="waveform" md="graphic_eq" /><NativeTabs.Trigger.Label>{w.tabs.talk}</NativeTabs.Trigger.Label></NativeTabs.Trigger>
+      <NativeTabs.Trigger name="team" accessibilityLabel={needs ? `${w.tabs.team}, ${w.places.needsYou}` : undefined}>
+        <NativeTabs.Trigger.Icon sf={{ default: 'person.2', selected: 'person.2.fill' }} md="group" /><NativeTabs.Trigger.Label>{w.tabs.team}</NativeTabs.Trigger.Label>
+        {needs ? <NativeTabs.Trigger.Badge /> : null}
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="settings">
-        <NativeTabs.Trigger.Icon sf="slider.horizontal.3" md="tune" />
-        <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="library"><NativeTabs.Trigger.Icon sf="books.vertical" md="library_books" /><NativeTabs.Trigger.Label>{w.tabs.library}</NativeTabs.Trigger.Label></NativeTabs.Trigger>
     </NativeTabs>
   );
 }

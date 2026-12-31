@@ -2,20 +2,25 @@
 // opens the chat with one of them.
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useEffect, useMemo } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
-import { LineNote } from '../../parts/basics';
+import { FlatList, Pressable, View } from 'react-native';
+import frame from '../../../../../web/src/words/frame.js';
+import { nameColor } from '../../names';
+import { Empty } from '../../parts/Empty';
 import { Face } from '../../parts/Face';
 import { Head } from '../../parts/Head';
+import { LineNote } from '../../parts/LineNote';
+import { B, Text } from '../../parts/Text';
+import { Waiting } from '../../parts/Waiting';
 import { Words } from '../../parts/Words';
-import { chatOf, loadRoom, useApp, type Said } from '../../store';
-import { styles } from '../../theme';
+import { chatOf, loadRoom, useApp, useCalled, type Said } from '../../store';
+import { SIZE, SPACE, styles } from '../../theme';
 import { clock, dayOf } from '../../when';
+import { w } from '../../words';
 
+const FACE = 36;
 const useStyles = styles((c) => ({
-  paper: { flex: 1, backgroundColor: c.card }, list: { padding: 14 }, day: { alignSelf: 'center', color: c.quiet, fontSize: 13, fontWeight: '600', marginTop: 20, marginBottom: 6 },
-  one: { flexDirection: 'row', gap: 10, marginTop: 14 }, body: { flex: 1 }, top: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginBottom: 2 },
-  name: { color: c.text, fontSize: 15, fontWeight: '700' }, to: { flex: 1, color: c.quiet, fontSize: 14 }, time: { color: c.quiet, fontSize: 12 },
-  none: { flex: 1, justifyContent: 'center', padding: 40 }, noneText: { color: c.quiet, fontSize: 16, lineHeight: 23, textAlign: 'center' },
+  paper: { flex: 1, backgroundColor: c.ground }, list: { paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] }, day: { alignSelf: 'center', marginTop: SPACE[4], marginBottom: SPACE[1] },
+  one: { marginTop: SPACE[3] }, top: { minHeight: SIZE.tap, flexDirection: 'row', alignItems: 'center', gap: SPACE[2] }, to: { flex: 1 }, words: { paddingStart: FACE + SPACE[2] }, none: { padding: SIZE.side },
 }));
 
 export default function Room() {
@@ -31,29 +36,25 @@ export default function Room() {
   const rows = useMemo(() => (all ?? []).filter((m) => m.body?.trim()).map((m, i, list) => ({ ...m, day: list[i + 1] && dayOf(list[i + 1].created_at) === dayOf(m.created_at) ? '' : dayOf(m.created_at) })), [all]);
   return (
     <View style={s.paper}>
-      <Head title="Team room" more={name} />
+      <Head title={frame.room} more={name} />
       <LineNote />
-      {all && !rows.length ? <View style={s.none}><Text style={s.noneText}>Nobody has written anything here yet.</Text></View>
-        : <FlatList inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log" renderItem={({ item }) => <One m={item} team={name} />} />}
+      {rows.length ? <FlatList inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log" renderItem={({ item }) => <One m={item} team={name} />} />
+        : <View style={s.none}>{all ? <Empty title={w.room.none}>{w.room.noneWhy}</Empty> : up ? <Waiting what={w.room.what} /> : null}</View>}
     </View>
   );
 }
 
 const One = memo(function One({ m, team }: { m: Said & { day: string }; team: string }) {
   const s = useStyles(), router = useRouter();
-  const chat = useApp((a) => chatOf(a.chats, m.author));
-  const you = m.author === 'operator', to = (m.recipients ?? []).filter((r) => r !== m.author).map((r) => (r === 'operator' ? 'you' : r));
+  const chat = useApp((a) => chatOf(a.chats, m.author)), called = useCalled();
+  const you = m.author === 'operator', to = (m.recipients ?? []).filter((r) => r !== m.author).map((r) => (r === 'operator' ? w.room.toYou : called(r)));
+  const top = <><Face of={{ name: you ? w.room.you : m.author, team, lead: chat?.lead, state: chat?.state }} size={FACE} /><Text of="small" style={!you && { color: nameColor(m.author, s.c.names) }}><B>{you ? w.room.you : called(m.author)}</B></Text><Text of="small" soft style={s.to} numberOfLines={1}>{to.length ? w.room.to(to) : ''}</Text><Text of="tiny" soft>{clock(m.created_at)}</Text></>;
   return (
     <View>
-      {m.day ? <Text style={s.day}>{m.day}</Text> : null}
+      {m.day ? <Text of="tiny" soft style={s.day}><B>{m.day}</B></Text> : null}
       <View style={s.one}>
-        <Face of={{ name: you ? 'You' : m.author, team, lead: chat?.lead }} size={34} />
-        <View style={s.body}>
-          <Pressable style={s.top} disabled={!chat} role={chat ? 'button' : undefined} onPress={() => router.push({ pathname: '/chat/[name]', params: { name: m.author } })}>
-            <Text style={s.name}>{you ? 'You' : m.author}</Text><Text style={s.to} numberOfLines={1}>{to.length ? `to ${to.join(', ')}` : ''}</Text><Text style={s.time}>{clock(m.created_at)}</Text>
-          </Pressable>
-          <Words text={m.body} />
-        </View>
+        {chat ? <Pressable style={s.top} role="button" onPress={() => router.push({ pathname: '/chat/[name]', params: { name: m.author } })}>{top}</Pressable> : <View style={s.top}>{top}</View>}
+        <View style={s.words}><Words text={m.body} /></View>
       </View>
     </View>
   );

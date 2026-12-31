@@ -289,7 +289,7 @@ func ofPerson(at register.VoicePlace) bool {
 func (r *Runtime) voiceKey(at register.VoicePlace) string {
 	key := ""
 	if at.Account != "" {
-		key = r.keyFor(at.Account, "")
+		key = r.KeyOf(at.Account)
 	}
 	if key == "" && at.KeyFile != "" {
 		b, _ := os.ReadFile(at.KeyFile)

@@ -18,16 +18,21 @@ import (
 // (runtime.Standing). It gives nobody more than it has, and nobody but a person makes,
 // changes or stops a shepherd or an orchestrator. A person may do everything.
 var rights = map[string]right{
-	"get_task": {}, "send_to_session": {}, "alert_human": {}, "said": {},
+	"get_task": {}, "send_to_session": {}, "alert_human": {}, "close_question": {}, "said": {},
 	"list": {}, "choices": {}, "economy": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
 	"hand_over": {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
+	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
+	"remember": {}, // the words of the person to itself
+
 	"tickets":      {also: inATeam},
 	"ticket":       {also: inATeam},
 	"write_ticket": {also: mayWrite},
+	"prove":        {also: inATeam},
+	"sprint":       {also: maySprint},
 
 	"project_ticket": {only: arranging},
 
@@ -74,6 +79,8 @@ type asked struct {
 	Free                    *bool
 	Hours                   int
 	Points                  *int
+	Type, Dropped, By       string
+	ProvenWhen              *string `json:"proven_when"`
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a
@@ -106,6 +113,10 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	}
 	if why := notTheLead(tool, args, me); why != "" {
 		return &rpcErr{Code: -32004, Message: why}
+	}
+	if (tool == "spawn" || tool == "spawn_worker") && a.Name != "" && !s.reach(w).Writes(a.Name) {
+		// There is nothing to pass on: names are for all projects, and it only needs another one.
+		return &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.%s: the name %q is taken. Call it again with another one, such as %q", tool, a.Name, s.rt.FreeName(a.Name))}
 	}
 	if why := s.behindTheWall(tool, a, w); why != "" {
 		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. %s", tool, why, s.whoPassesOn())

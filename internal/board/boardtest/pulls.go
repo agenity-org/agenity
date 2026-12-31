@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Pull is a pull request of the stand-in, on GitLab a merge request.
@@ -20,6 +21,8 @@ type Pull struct {
 	Merged       string // the commit that was merged
 	Closed       bool
 	Comments     []string
+
+	Opened, Ended time.Time // with a Clock
 }
 
 // fork is a copy of the repository: its branches with the newest commit of each.
@@ -59,6 +62,37 @@ func (h *Host) has(owner, branch, commit string) {
 		if p.Owner == owner && p.Branch == branch && p.Merged == "" {
 			p.Commit = commit
 		}
+	}
+}
+
+// Offered is a pull request of ada for a ticket. Merged is how she left it.
+func (h *Host) Offered(ticket int, merged bool) (number int) {
+	branch := fmt.Sprintf("ticket-%d-work", ticket)
+	commit := h.Push("ada", branch)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := h.opened("ada", branch, "main", "The work", "It turns.", commit)
+	if merged {
+		h.merges(p)
+	}
+	return p.Number
+}
+
+// Merges merges it, as a person does on the page of the server.
+func (h *Host) Merges(number int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.pulls {
+		if p.Number == number {
+			h.merges(p)
+		}
+	}
+}
+
+func (h *Host) merges(p *Pull) {
+	p.Merged = p.Commit
+	if h.Clock != nil {
+		p.Ended = h.Clock()
 	}
 }
 
@@ -135,18 +169,24 @@ func (h *Host) pullJSON(p *Pull) map[string]any {
 	if p.Closed || p.Merged != "" {
 		state = "closed"
 	}
+	opened, merged := when(p.Opened, "2026-12-01T10:00:00Z"), any(nil)
+	updated := opened
+	if p.Merged != "" {
+		updated = when(p.Ended, closedAt)
+		merged = updated
+	}
 	if h.Kind == "gitlab" {
 		if p.Merged != "" {
 			state = "merged"
 		}
-		return map[string]any{"iid": p.Number, "web_url": fmt.Sprintf("%s/-/merge_requests/%d", h.Repo(), p.Number), "state": state, "sha": p.Commit,
-			"source_branch": p.Branch, "target_branch": p.Into, "author": map[string]any{"username": p.Owner}, "source_project_id": h.labID(p.Owner)}
+		return map[string]any{"title": p.Title, "description": p.Text, "created_at": opened, "updated_at": updated, "merged_at": merged, "iid": p.Number, "web_url": fmt.Sprintf("%s/-/merge_requests/%d", h.Repo(), p.Number), "state": state, "sha": p.Commit,
+			"changes_count": "4", "source_branch": p.Branch, "target_branch": p.Into, "author": map[string]any{"username": p.Owner}, "source_project_id": h.labID(p.Owner)}
 	}
 	head := map[string]any{"sha": p.Commit, "ref": p.Branch, "label": p.Owner + ":" + p.Branch, "repo": h.repoOf(p.Owner, false)}
 	if h.Kind == "github" {
 		head["user"] = map[string]any{"login": p.Owner}
 	}
-	return map[string]any{"number": p.Number, "html_url": fmt.Sprintf("%s/pull/%d", h.Repo(), p.Number), "state": state, "merged": p.Merged != "",
+	return map[string]any{"title": p.Title, "body": p.Text, "created_at": opened, "updated_at": updated, "merged_at": merged, "number": p.Number, "html_url": fmt.Sprintf("%s/pull/%d", h.Repo(), p.Number), "state": state, "merged": p.Merged != "", "changed_files": 4, "additions": 30, "deletions": 10,
 		"user": map[string]any{"login": p.Owner}, "head": head, "base": map[string]any{"ref": p.Into}}
 }
 
@@ -196,10 +236,18 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 	}
 	if m[1] == "" {
 		if !post {
+			if h.Bare && h.Kind == "gitea" { // the answer of 28.5.0
+				a.say(404, map[string]any{"message": "not found", "url": h.URL + "/api/swagger"})
+				return true
+			}
 			all := []any{}
-			for _, p := range h.pulls {
-				if p.Merged == "" && !p.Closed {
-					all = append(all, h.pullJSON(p))
+			for _, p := range slices.Backward(h.pulls) {
+				is := h.pullJSON(p)
+				if h.Kind == "gitlab" && !since(r, "updated_after", is["updated_at"].(string)) { // the others do not know it
+					continue
+				}
+				if p.Merged == "" && !p.Closed || r.URL.Query().Get("state") == "all" {
+					all = append(all, is)
 				}
 			}
 			a.say(200, page(r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
@@ -247,7 +295,7 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 			a.w.WriteHeader(http.StatusConflict)
 			_, _ = a.w.Write([]byte(`{"message":"Head branch was modified. Review and try the merge again."}`))
 		default:
-			p.Merged = commit
+			h.merges(p)
 			a.say(200, h.pullJSON(p))
 		}
 	default:
@@ -275,7 +323,14 @@ func (h *Host) open(a answer, owner, branch, into, title, body string) {
 			return
 		}
 	}
+	a.say(201, h.pullJSON(h.opened(owner, branch, into, title, body, commit)))
+}
+
+func (h *Host) opened(owner, branch, into, title, body, commit string) *Pull {
 	p := &Pull{Owner: owner, Branch: branch, Into: into, Title: title, Text: body, Commit: commit}
+	if h.Clock != nil {
+		p.Opened = h.Clock()
+	}
 	if h.Kind == "gitlab" {
 		p.Number = len(h.pulls) + 1
 	} else { // they number issues and pull requests together
@@ -283,5 +338,5 @@ func (h *Host) open(a answer, owner, branch, into, title, body string) {
 		h.issues = append(h.issues, &Issue{Number: p.Number, Title: title, Text: body, Pull: true})
 	}
 	h.pulls = append(h.pulls, p)
-	a.say(201, h.pullJSON(p))
+	return p
 }

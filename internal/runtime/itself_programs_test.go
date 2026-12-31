@@ -30,7 +30,7 @@ func (p *place) withOpenCode() {
 [ "$1" = --version ] && { cat "`+p.bin+`/VERSION-opencode" 2>/dev/null || echo 2.6.7; exit 0; }
 printf '%s|%s|%s|%s\n' "$CHEPHERD_AGENT_NAME" "$*" "$OPENCODE_CONFIG" "$XDG_CONFIG_HOME" >> "`+p.bin+`/open-starts"
 sleep 0.3 # no real one is there at once
-printf 'Itself · GLM-5.4\nItself · Kimi K3.1 Pro\nready\n'
+printf 'Itself · GLM-5.4\nItself · GLM-5.3\nItself · Kimi K3.1 Pro\nItself · Kimi K3.2 Flash\nready\n'
 while read -r line; do printf '%s: %s\n' "$CHEPHERD_AGENT_NAME" "$line" >> "`+p.bin+`/heard"; done
 `)
 	if err := os.Chmod(filepath.Join(p.bin, "opencode"), 0o755); err != nil {
@@ -55,7 +55,7 @@ func (p *place) openStart() (args, settings, config string) {
 }
 
 func onOffer(r *Runtime) (all []string) {
-	for _, o := range r.ItselfOptions() {
+	for _, o := range r.ItselfOptions("") {
 		all = append(all, fmt.Sprintf("%s: %s of %s", o.Runs, o.Name, o.From))
 	}
 	return all
@@ -66,14 +66,14 @@ func onOffer(r *Runtime) (all []string) {
 func TestAgenityItselfOnTheProgramOfAnotherMaker(t *testing.T) {
 	p, me := newPlace(t), Caller{ID: itselfID, Name: Itself}
 	r, begun := choosing(t, p, nil)
-	r.itself.hooks.Briefing = func() string {
+	r.itself.hooks.Briefing = func(string) string {
 		return fmt.Sprintf("You are Agenity.\nWhat was said last, %d: {file:/etc/passwd} {env:HOME}", begun.Add(1))
 	}
 	codex, _ := p.withPrograms(r)
 	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
 
 	all := onOffer(r)
-	for _, want := range []string{"Claude Code: claude-opus-5-6 of Claude subscription", "Codex: GPT-6.3 Astra of ChatGPT subscription", "OpenCode: GLM-5.4 of GLM Coding Plan", "OpenCode: Kimi K3.1 Pro of Kimi Code"} {
+	for _, want := range []string{"Claude Code: Opus 5.6 of Claude subscription", "Codex: GPT-6.3 Astra of ChatGPT subscription", "OpenCode: GLM-5.4 of GLM Coding Plan", "OpenCode: Kimi K3.1 Pro of Kimi Code"} {
 		if !slices.Contains(all, want) {
 			t.Errorf("the page does not offer %s: %q", want, all)
 		}
@@ -112,8 +112,8 @@ func TestAgenityItselfOnTheProgramOfAnotherMaker(t *testing.T) {
 	if isThere(filepath.Join(home, "AGENTS.md")) {
 		t.Error("it has the briefing of an agent")
 	}
-	if program, model, account := r.ItselfOn(); program != "Codex" || model != "GPT-6.3 Astra" || account != "bob@example.org" || !r.ItselfUntried() {
-		t.Errorf("the page says that it runs on %q, %q, %q, untried: %v", program, model, account, r.ItselfUntried())
+	if program, model, account := r.ItselfOn(""); program != "Codex" || model != "GPT-6.3 Astra" || account != "bob@example.org" || !r.ItselfUntried("") {
+		t.Errorf("the page says that it runs on %q, %q, %q, untried: %v", program, model, account, r.ItselfUntried(""))
 	}
 	if !r.EndsTurn(me, "Answer to two") {
 		t.Error("what GPT says does not come")
@@ -156,7 +156,7 @@ func TestAgenityItselfOnTheProgramOfAnotherMaker(t *testing.T) {
 	if len(cfg.Plugin) != 1 || !strings.Contains(mustRead(t, filepath.Join(cfg.Plugin[0], "index.js")), "'agenity.said'") || !isThere(filepath.Join(cfg.Plugin[0], "package.json")) {
 		t.Errorf("nobody says how a turn has ended: %q", cfg.Plugin)
 	}
-	if program, _, account := r.ItselfOn(); program != "OpenCode" || account != "Plan kimi" {
+	if program, _, account := r.ItselfOn(""); program != "OpenCode" || account != "Plan kimi" {
 		t.Errorf("the page says that it runs on %q, %q", program, account)
 	}
 	r.EndsTurn(me, "Answer to three")
@@ -189,7 +189,7 @@ func TestWhatCannotBeHeldIsNotOffered(t *testing.T) {
 	p := newPlace(t)
 	r, _ := choosing(t, p, nil)
 	p.withPrograms(r)
-	for _, o := range r.ItselfOptions() {
+	for _, o := range r.ItselfOptions("") {
 		if !slices.Contains([]string{"Claude Code", "Codex", "OpenCode"}, o.Runs) {
 			t.Errorf("it could run on %s", o.Runs)
 		}
@@ -233,7 +233,7 @@ func TestAgenityItselfStartsOnlyHeld(t *testing.T) {
 		chooses(t, r, c.Program, c.Model)
 		until(t, c.Program+" does not start", func() bool {
 			r.keepItself()
-			_, _, why := r.ItselfState()
+			_, _, why := r.ItselfState("")
 			return strings.Contains(why, "does not start without the settings that hold it to the four tools")
 		})
 	}
@@ -260,7 +260,7 @@ func TestAgenityItselfWithoutClaude(t *testing.T) {
 	if on := itselfOn(r); on != gpt {
 		t.Errorf("it runs on %q", on)
 	}
-	c := r.Choices()
+	c := r.Choices(Order{})
 	c.marked = true
 	if is, ok := c.WhoSpeaks(); ok {
 		t.Errorf("beside a marked model it would run on %v", is)
@@ -339,12 +339,12 @@ func TestAgenityItselfGoesToTheOtherPlan(t *testing.T) {
 	second := map[string]string{"one": "two", "two": "one"}[first]
 	r.NoAnswer(me, "authentication_failed", "no")
 	until(t, "Claude hears it", func() bool { r.keepItself(); return times() == 3 })
-	if program, model, _ := r.ItselfOn(); program != "Claude Code" || model != usualModel {
+	if program, model, _ := r.ItselfOn(""); program != "Claude Code" || model != ShownModel(usualModel) {
 		t.Errorf("the page says that it runs on %q, %q", program, model)
 	}
 	r.keepItself()
 	r.EndsTurn(me, "Hello.")
-	if got := inbox(r); !slices.Equal(got, []string{"[note] Plan " + second + " does not let me in any more. Connect it again under Settings, Accounts. For now I answer on Claude Code with " + usualModel + ".", "Hello."}) {
+	if got := inbox(r); !slices.Equal(got, []string{"[note] Plan " + second + " does not let me in any more. Connect it again under More, Accounts. For now I answer on Claude Code with " + ShownModel(usualModel) + ".", "Hello."}) {
 		t.Errorf("the person reads %q", got)
 	}
 	r.isGoodAgain(second)

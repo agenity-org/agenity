@@ -17,13 +17,15 @@
   import { spokenLanguage } from "../../lib/talk.js";
   import { browserCan, listenerSays } from "../../lib/voice.js";
   import MicLevel from "../ws/MicLevel.svelte";
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
+  import w from '../../words/voice.js';
 
   let { onchange = () => {} } = $props();
 
   const API = "/api/v1";
   const HALVES = ["listen", "speak"];
   const NOBODY = { voice: "", place: "" }, BROWSER = { voice: "browser", place: "browser" };
-  const TRY = "Hello. This is how I sound.";
 
   let now = $state.raw(null); // what the daemon says
   let picked = $state(null); // the voice that a person picked and that does not count yet, "" for none
@@ -188,7 +190,7 @@
 
   export async function finish() {
     if (!now || (picked === null && !(active === "own" && changed))) return true;
-    if (!complete(shown)) { error = placeOf(voiceOf(shown)).needs_key ? "Connect it first, or choose another voice." : "Fill in what is missing, or choose another voice."; return false; }
+    if (!complete(shown)) { error = placeOf(voiceOf(shown)).needs_key ? w.connectFirst : w.fillIn; return false; }
     await save();
     return !error;
   }
@@ -208,17 +210,17 @@
     waysNow()?.ready(); // in this click, else the browser lets the page make no sound
     const ways = await askWays(true);
     if (mine !== turn) return;
-    const says = (w) => { note = [note, w].filter(Boolean).join(" "); };
+    const says = (more) => { note = [note, more].filter(Boolean).join(" "); };
     if (ways.canRead("en")) {
       tries = "speaks";
-      const voice = ways.read(TRY, "en", says);
+      const voice = ways.read(w.sample, "en", says);
       stop = voice.stop;
       await voice.done;
       if (mine !== turn) return;
-    } else if (now.speak.state !== "off") says("This browser has no voice, so nobody reads to you.");
+    } else if (now.speak.state !== "off") says(w.noVoice);
     if (!ways.canListen(language)) {
       quiet();
-      if (now.listen.state !== "off") says("This browser cannot listen. Chrome, Edge and Safari can.");
+      if (now.listen.state !== "off") says(w.cannotListen);
       return;
     }
     tries = "listens";
@@ -226,21 +228,19 @@
     stop = ways.listen({
       language, onNote: says,
       onListener: (name) => { listener = name; },
-      onMicrophone: (name) => { microphone = name || "the microphone"; },
+      onMicrophone: (name) => { microphone = name || w.aMicrophone; },
       onLevel: (l) => { level = l; },
-      onWords: (w) => { heard = w; },
-      onSaid: (w) => { heard = w; over(); },
-      onQuiet: () => over("Nobody has spoken."),
+      onWords: (words) => { heard = words; },
+      onSaid: (words) => { heard = words; over(); },
+      onQuiet: () => over(w.silence),
       onTrouble: over,
     });
   }
 
-  const how = (h) => !h.name ? "Your browser does it."
-    : h.state === "failed" ? `${h.reason || "It does not answer."} Until it works, your browser does it.`
-    : h.state === "starting" ? `It is starting. ${h.reason ?? ""} Until then your browser does it.` : "It is ready.";
-  const lines = $derived(!now || !active || active === "browser" ? [] : how(now.listen) === how(now.speak) ? [how(now.listen)] : [`Listening: ${how(now.listen)}`, `Reading out: ${how(now.speak)}`]);
+  const how = (h) => !h.name ? w.byBrowser : h.state === "failed" ? w.failed(h.reason) : h.state === "starting" ? w.starting(h.reason) : w.ready;
+  const lines = $derived(!now || !active || active === "browser" ? [] : how(now.listen) === how(now.speak) ? [how(now.listen)] : [w.listening(how(now.listen)), w.reading(how(now.speak))]);
   const failed = $derived(HALVES.some((h) => now?.[h].state === "failed"));
-  const who = (h) => (h.state === "off" ? "nobody" : h.name || "your browser");
+  const who = (h) => (h.state === "off" ? w.nobody : h.name || w.browser);
 
   /** What a voice cannot do in the language of this person, so that nobody wonders later. */
   function foreign(v) {
@@ -248,12 +248,11 @@
     if (!code || (!lacks("listens") && !lacks("speaks"))) return "";
     let name = code;
     try { name = new Intl.DisplayNames(["en"], { type: "language" }).of(code); } catch {}
-    return `It does not ${[lacks("listens") && "understand", lacks("speaks") && "speak"].filter(Boolean).join(" or ")} ${name}. For that your browser helps.`;
+    return w.foreign(lacks("listens"), lacks("speaks"), name);
   }
   function browserLacks() {
     const { listens, reads } = browserCan();
-    return listens && reads ? "" : reads ? "This browser reads the answers to you, but it cannot listen. Chrome, Edge and Safari can."
-      : listens ? "This browser listens, but it has no voice to read the answers to you." : "This browser can neither listen nor speak. Chrome, Edge and Safari can.";
+    return w.lacks(listens, reads);
   }
 </script>
 
@@ -264,10 +263,10 @@
   <div class="card" class:on class:shut>
     <label>
       <input type="radio" name="voice" value={id} checked={on} disabled={shut && active !== id} onchange={() => choose(id)} />
-      <span><b>{name}</b>{#if active === id && !on}<em>In use</em>{/if}
+      <span><b>{name}</b>{#if active === id && !on}<em>{w.inUse}</em>{/if}
         <small>{about}</small>
         {#if v?.costs}<small>{v.costs}</small>{/if}
-        {#if shut && active !== id}<small class="why">Not possible here yet: {p.missing}</small>{/if}
+        {#if shut && active !== id}<small class="why">{w.notYet(p.missing)}</small>{/if}
         {#if id === "browser" && browserLacks()}<small class="why">{browserLacks()}</small>{/if}</span>
     </label>
     {#if on && v}
@@ -277,60 +276,60 @@
         {#if foreign(v)}<small>{foreign(v)}</small>{/if}
         {#if id === "own"}
           <div class="fields">
-            <label>Address <input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></label>
-            <label>Key, if it needs one <input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? "It is stored" : ""} autocomplete="off" /></label>
-            <label>Model that listens <input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></label>
-            <label>Model that speaks <input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></label>
-            <label>Name of its voice <input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></label>
-            <small>What you leave empty, your browser does.</small>
+            <Field label={w.address}><input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></Field>
+            <Field label={w.keyIf}><input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? w.stored : ""} autocomplete="off" /></Field>
+            <Field label={w.listens}><input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></Field>
+            <Field label={w.speaks}><input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></Field>
+            <Field label={w.voiceName}><input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></Field>
+            <small>{w.empty}</small>
           </div>
         {:else if p.connect}
-          {#if p.missing}<small class="why">{p.missing} Connect it again.</small>{/if}
+          {#if p.missing}<small class="why">{w.connectAgain(p.missing)}</small>{/if}
           {#if p.connect.url}
-            <p role="status">Say yes on the page of {p.key_for}. It shows the code <b>{p.connect.code}</b>.</p>
-            <a href={p.connect.url} target="_blank" rel="noopener noreferrer">Open that page again</a>
+            <p role="status">{w.sayYes(p.key_for)[0]} <b>{p.connect.code}</b>{w.sayYes(p.key_for)[1]}</p>
+            <a href={p.connect.url} target="_blank" rel="noopener noreferrer">{w.openAgain}</a>
           {:else if p.connect.reason && !error}<p class="bad" role="alert">{p.connect.reason}</p>{/if}
         {:else if p.needs_key}
           <div class="fields">
-            {#if p.missing}<small class="why">{p.missing} Enter another one.</small>{/if}
-            <label>Your {p.key_for} key <input type="password" bind:value={key} autocomplete="off" /></label>
-            {#if p.get_key}<a href={p.get_key} target="_blank" rel="noopener noreferrer">Get one at {p.key_for}</a>{/if}
+            {#if p.missing}<small class="why">{w.anotherKey(p.missing)}</small>{/if}
+            <Field label={w.keyOf(p.key_for)}><input type="password" bind:value={key} autocomplete="off" /></Field>
+            {#if p.get_key}<a href={p.get_key} target="_blank" rel="noopener noreferrer">{w.getKey(p.key_for)}</a>{/if}
           </div>
         {/if}
-        {#if busy && p.files}<p role="status">It is being fetched. That can take a moment, and is only once.</p>{/if}
+        {#if busy && p.files}<p role="status">{w.fetched}</p>{/if}
         {#if error}<p class="bad" role="alert">{error}</p>{/if}
         {#if p.connect}
-          {#if !p.connect.url}<button class="go" type="button" disabled={asks} onclick={() => connect(id, p)}>{asks ? "One moment…" : `Connect ${p.key_for}`}</button>{/if}
+          {#if !p.connect.url}<Button full disabled={asks} onclick={() => connect(id, p)}>{asks ? w.moment : w.connectTo(p.key_for)}</Button>{/if}
         {:else if active !== id || p.needs_key || failed || error || (id === "own" && changed)}
-          <button class="go" type="submit" disabled={busy || !complete(id)}>{busy ? "One moment…" : p.needs_key ? "Connect" : active === id && id === "own" && changed ? "Save" : failed && active === id || (error && plain(id)) ? "Try again" : "Switch it on"}</button>
+          <Button full type="submit" {busy} disabled={!complete(id)}>{busy ? w.moment : p.needs_key ? w.connect : active === id && id === "own" && changed ? w.save : failed && active === id || (error && plain(id)) ? w.again : w.on}</Button>
         {/if}
         <div role="status" data-testid="voice-state">{#if active === id}{#each lines as l}<p>{l}</p>{/each}{/if}</div>
         {#if active === id}
           <p class="try">
-            {#if tries}<button class="link" type="button" onclick={quiet}>Stop</button>{:else}<button class="link" type="button" onclick={tryIt} disabled={busy}>Try it</button>{/if}
+            {#if tries}<Button quiet onclick={quiet}>{w.stop}</Button>{:else}<Button quiet onclick={tryIt} disabled={busy}>{w.tryIt}</Button>{/if}
             <span role="status" data-testid="voice-try">{note}
-              {#if tries === "speaks"}You hear: “{TRY}”{:else if tries === "listens"}{heard ? `You are saying: “${heard}”` : "Now say a sentence."} {listenerSays(listener)}{:else if heard}You said: “{heard}”{/if}</span>
+              {#if tries === "speaks"}{w.youHear(w.sample)}{:else if tries === "listens"}{heard ? w.youAreSaying(heard) : w.sayNow} {listenerSays(listener)}{:else if heard}{w.youSaid(heard)}{/if}</span>
             {#if tries === "listens" && microphone}{#key microphone}<MicLevel {level} name={microphone} />{/key}{/if}
           </p>
         {/if}
       </div>
-    {:else if on && error}<p class="bad body" role="alert">{error} <button class="link" type="submit" disabled={busy}>Try again</button></p>{/if}
+    {:else if on && error}<p class="bad body" role="alert">{error} <Button quiet type="submit" disabled={busy}>{w.again}</Button></p>{/if}
   </div>
 {/snippet}
 
-<section class="voice" aria-label="Voice" data-testid="setup-voice">
+<section class="voice" aria-label={w.title} data-testid="setup-voice">
   {#if !now}
-    {#if error}<p class="bad" role="alert">{error} <button class="link" type="button" onclick={begin}>Try again</button></p>{:else}<p>Looking what there is…</p>{/if}
+    {#if error}<p class="bad" role="alert">{error} <Button quiet onclick={begin}>{w.again}</Button></p>{:else}<p>{w.looking}</p>{/if}
   {:else}
     <form onsubmit={save}>
       <fieldset>
-        <legend>Choose a voice</legend>
-        {#if active === null}<p data-testid="voice-mix">Now {who(now.listen)} listens, and {who(now.speak)} reads the answers out.</p>{/if}
-        {@render card("", "No voice", "You type and read.", undefined)}
+        <legend>{w.choose}</legend>
+        {#if active === null}<p data-testid="voice-mix">{w.mix(who(now.listen), who(now.speak))}</p>{/if}
+        {@render card("", w.none[0], w.none[1], undefined)}
         {#each early as v (v.id)}{@render card(v.id, v.name, v.about, v)}{/each}
         {#if more.length}
           <details open={more.some((v) => v.id === shown)}>
-            <summary>More voices</summary>
+            <summary>{w.more}</summary>
             {#each more as v (v.id)}{@render card(v.id, v.name, v.about, v)}{/each}
           </details>
         {/if}
@@ -340,36 +339,27 @@
 </section>
 
 <style>
-  .voice { max-width: 42rem; color: var(--calm-fg); line-height: 1.5; }
-  fieldset { display: flex; flex-direction: column; gap: 0.5rem; margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
-  legend { padding: 0; margin: 0 0 0.5rem; font-weight: 600; }
-  .card { margin: 0; padding: 0; box-shadow: none; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
-  .card.on { border-color: var(--calm-accent); }
-  .card.shut { border-style: dashed; }
-  .card:has(input[type="radio"]:focus-visible) { outline: 3px solid var(--calm-accent); outline-offset: 1px; }
-  .card > label { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.9rem; cursor: pointer; }
+  .voice { max-width: 44rem; }
+  fieldset { min-width: 0; margin: 0 0 var(--s4); padding: 0; border: 0; }
+  legend { margin-bottom: var(--s2); padding: 0; font-weight: var(--w-strong); }
+  .card { border-top: 1px solid var(--line); }
+  .card.on { border-top-color: transparent; background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
+  .card:has(input[type="radio"]:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 0; }
+  .card > label { display: flex; align-items: flex-start; gap: var(--s3); min-height: 60px; padding: var(--s3); padding-inline-start: 0; cursor: pointer; }
+  .card.on > label { padding-inline-start: var(--s4); }
   .card.shut > label { cursor: default; }
-  .card > label input { margin: 0.3rem 0 0; }
+  .card > label input { flex: 0 0 auto; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ink); }
   .card > label span { min-width: 0; }
-  .card em { margin-left: 0.6rem; font-style: normal; font-size: 0.8rem; color: var(--calm-ok-text); }
-  .body { display: grid; gap: 0.55rem; justify-items: start; padding: 0 0.9rem 0.8rem 2.5rem; }
-  small { display: block; font-size: 0.85rem; color: var(--calm-fg-muted); }
-  .why { color: var(--calm-fg); }
-  .fields { display: grid; gap: 0.6rem; width: 100%; }
-  .fields label { display: grid; gap: 0.25rem; font-size: 0.9rem; }
-  .fields input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
-  .fields input::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  .fields input:focus-visible, .go:focus-visible, .link:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  details { display: block; }
-  details .card { margin-top: 0.5rem; }
-  summary { display: inline-block; min-height: 44px; line-height: 44px; padding: 0 0.2rem; color: var(--calm-accent-2-text, #87ceeb); text-decoration: underline; cursor: pointer; list-style: none; }
+  .card em { margin-inline-start: var(--s3); font-style: normal; font-size: var(--small); color: var(--sea); }
+  .body { display: grid; gap: var(--s3); justify-items: start; padding: 0 var(--s4) var(--s4); padding-inline-start: 50px; }
+  small { display: block; color: var(--soft); }
+  .why { color: var(--ink); }
+  .fields { display: grid; gap: var(--s3); width: 100%; }
+  details .card:first-of-type { border-top: 1px solid var(--line); }
+  summary { display: inline-flex; align-items: center; min-height: var(--size-tap); font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  a { justify-self: start; font-size: 0.9rem; color: var(--calm-accent-2-text, #87ceeb); }
-  .go { min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 10px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
-  .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
-  p { margin: 0; color: inherit; }
-  .try { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8rem; }
-  .bad { color: var(--calm-danger-text, #e74c3c); }
-  .link { min-height: 32px; padding: 0.2rem 0; border: 0; background: none; color: var(--calm-accent-2-text, #87ceeb); font: inherit; text-decoration: underline; cursor: pointer; }
-  @media (max-width: 480px) { .body { padding-left: 0.9rem; } .go { width: 100%; } .fields input { font-size: 16px; } }
+  .try { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
+  .try > :global(.button) { margin: 0; }
+  .bad { color: var(--red); font-weight: var(--w-strong); }
+  @media (max-width: 480px) { .body { padding-inline-start: var(--s4); } }
 </style>

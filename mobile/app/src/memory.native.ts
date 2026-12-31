@@ -1,9 +1,19 @@
 // What the phone shows at its start, before Agenity has answered. It lies in the folder of the app.
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 
-const file = () => new File(Paths.document, 'last.json');
+const folder = () => new Directory(Paths.document, 'last');
+const file = (what: string) => new File(folder(), `${what}.json`);
 export const memory = {
-  read<T>(): T | null { try { return JSON.parse(file().textSync()) as T; } catch { return null; } },
-  write(what: unknown) { try { const f = file(); if (!f.exists) f.create(); f.write(JSON.stringify(what)); } catch { /* then it asks again */ } },
-  forget() { try { const f = file(); if (f.exists) f.delete(); } catch { /* it is not there */ } },
+  read<T>(what: string): T | null { try { return JSON.parse(file(what).textSync()) as T; } catch { return null; } },
+  write(what: string, is: unknown) {
+    try {
+      const all = folder(), f = file(what);
+      if (!all.exists) all.create();
+      if (!f.exists) f.create();
+      f.write(JSON.stringify(is));
+    } catch { /* then it asks again */ }
+  },
+  forget() {
+    for (const one of [folder(), new File(Paths.document, 'last.json')]) try { if (one.exists) one.delete(); } catch { /* it is not there */ } // that file is of an app before 0.37
+  },
 };

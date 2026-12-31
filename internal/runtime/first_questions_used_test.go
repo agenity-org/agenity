@@ -59,7 +59,7 @@ func TestAMessageWaitsForTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("ann") })
-	if err := r.PokePrompt("ann", "first"); err != nil {
+	if err := r.PokePrompt(Doer{}, "ann", "first"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewA2ADeliverer(r).Deliver(context.Background(), a2a.Message{
@@ -122,6 +122,35 @@ func TestMessagesKeepTheirOrder(t *testing.T) {
 	}
 	if got := strings.TrimPrefix(keys(), down+enter+down+enter); got != want {
 		t.Errorf("the agent got\n%q, want\n%q", got, want)
+	}
+}
+
+// Also of another program, which shows no prompt of claude-code: whoever goes on with the work of somebody gets
+// that text first, and what the person writes in the same moment after it.
+func TestASecondMessageDuringTheStartOfAnotherProgram(t *testing.T) {
+	dir := t.TempDir()
+	s, err := session.New("two", session.Spec{Cwd: dir, Command: []string{"/bin/sh", "-c", "stty raw -echo; sleep 1; echo 'Build · flash'; cat > keys"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	answering.Store(s, &underWay{words: "Build · flash"})
+	r := new(Runtime)
+	for _, text := range []string{"first\r", "second\r"} {
+		if waits, err := r.afterStart(s, text, func() error { _, err := s.Inject([]byte(text)); return err }, nil); err != nil || !waits {
+			t.Fatalf("%q waits: %v, %v", text, waits, err)
+		}
+	}
+	keys := ""
+	for end := time.Now().Add(15 * time.Second); keys != "first\rsecond\r" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "keys"))
+		keys = string(b)
+	}
+	if keys != "first\rsecond\r" {
+		t.Errorf("the agent got %q", keys)
+	}
+	if _, kept := answering.Load(s); kept {
+		t.Error("it is still noted as one that starts, and nobody can write to it")
 	}
 }
 
@@ -273,7 +302,7 @@ func TestAnAgentThatNobodyWritesTo(t *testing.T) {
 // The first Enter of a message only made a new line in the input.
 func TestAMessageThatWaitedIsSent(t *testing.T) {
 	for recording, send := range map[string]func(r *Runtime) error{
-		"typed-first": func(r *Runtime) error { return r.PokePrompt("ann", "first") },
+		"typed-first": func(r *Runtime) error { return r.PokePrompt(Doer{}, "ann", "first") },
 		"typed-with-enter": func(r *Runtime) error {
 			_, err := NewA2ADeliverer(r).Deliver(context.Background(), a2a.Message{
 				ContextID: "ann", From: "bob", Role: "user", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: "x"}},

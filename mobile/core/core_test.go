@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -39,7 +40,8 @@ type home struct {
 
 	keeps   atomic.Pointer[chan struct{}] // hears of a phone that says its name and gets no answer
 	chats   atomic.Pointer[string]
-	written chan string // what the person has written into a chat
+	written chan string   // what the person has written into a chat
+	hungUp  chan struct{} // the phone has not waited for the end
 }
 
 func newHome(t *testing.T) *home { return newHomeAt(t, false) }
@@ -52,7 +54,7 @@ func ways(t *testing.T, test func(t *testing.T, h *home)) {
 
 func newHomeAt(t *testing.T, own bool) *home {
 	t.Helper()
-	h := &home{news: make(chan string, 8), written: make(chan string, 8)}
+	h := &home{news: make(chan string, 8), written: make(chan string, 8), hungUp: make(chan struct{}, 8)}
 	h.hub.Store(rooms.NewHub())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if door := h.door.Load(); door != nil {
@@ -103,6 +105,17 @@ func (h *home) starts(t *testing.T) {
 	mux.HandleFunc("POST /echo", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.Copy(w, r.Body)
+	})
+	mux.HandleFunc("POST /sound", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = fmt.Fprintf(w, "%s|%s|", r.Header.Get("Content-Type"), r.Header.Get("X-Said-Before"))
+		_, _ = w.Write(body)
+	})
+	mux.HandleFunc("POST /silent", func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+		h.hungUp <- struct{}{}
 	})
 	mux.HandleFunc("GET /api/v1/events/stream", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -243,6 +256,51 @@ func comesInOnce(t *testing.T, h *home) {
 	}
 }
 
+func TestASoundGoesAndComesAsItIs(t *testing.T) {
+	ways(t, func(t *testing.T, h *home) {
+		connection, err := Connect(h.code(t), "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, says := opens(t, connection)
+		waits(t, says.states, Up)
+		sound := make([]byte, 300_000) // about six seconds of a voice
+		for i := range sound {
+			sound[i] = byte(i * 31 / 7)
+		}
+		began := time.Now()
+		a, err := p.Sound("/sound", "audio/wav", "%C5%9Fimdi%20yes", sound, 20_000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%d bytes went and came in %v", len(sound), time.Since(began))
+		if want := append([]byte("audio/wav|%C5%9Fimdi%20yes|"), sound...); a.Status != http.StatusAccepted || !bytes.Equal(a.Body, want) {
+			t.Errorf("%d, %d bytes: %.60q", a.Status, len(a.Body), a.Body)
+		}
+
+		// Who does not answer in time is not waited for, and hears that nobody waits.
+		began = time.Now()
+		if a, err := p.Sound("/silent", "audio/wav", "", sound, 300); err == nil {
+			t.Errorf("an answer: %+v", a)
+		}
+		if took := time.Since(began); took > 3*time.Second {
+			t.Errorf("it waited %v", took)
+		}
+		select {
+		case <-h.hungUp:
+		case <-time.After(10 * time.Second):
+			t.Error("Agenity goes on for nobody")
+		}
+		// Nor for a line that does not come back.
+		h.Close()
+		waits(t, says.states, Calling)
+		began = time.Now()
+		if _, err := p.Sound("/sound", "audio/wav", "", sound, 300); err == nil || time.Since(began) > 3*time.Second {
+			t.Errorf("without a line: %v after %v", err, time.Since(began))
+		}
+	})
+}
+
 func TestWhatIsKeptOfThePhonesIsForNobodyElse(t *testing.T) {
 	h := newHome(t)
 	h.code(t)
@@ -275,7 +333,7 @@ func TestAWrongCodeIsSaidInWords(t *testing.T) {
 		if IsCode(link) {
 			t.Errorf("%q is a code", link)
 		}
-		if _, err := Connect(link, "a"); err == nil || !strings.Contains(err.Error(), "Settings, then Phones") {
+		if _, err := Connect(link, "a"); err == nil || !strings.Contains(err.Error(), "More, then Phones") {
 			t.Errorf("%q: %v", link, err)
 		}
 	}

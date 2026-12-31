@@ -21,7 +21,8 @@ type Column struct {
 	color string // for a server where the label has to be made first
 }
 
-// Columns are those of the page (WidgetKanban.svelte), from the left.
+// Columns are those of the labels, from the left. Where a card stands on the page follows from all
+// that has happened to the ticket, see ledger.Ticket.Place.
 var Columns = []Column{
 	{ID: "backlog"},
 	{"in-progress", "status/in-progress", "0072f5"},
@@ -56,13 +57,17 @@ type Issue struct {
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
 
-	Points  int        `json:"points,omitempty"`    // 0 when nobody has estimated it
-	Ended   *time.Time `json:"closed_at,omitempty"` // when it was closed
-	Dropped bool       `json:"dropped,omitempty"`   // closed, but not because it was done
+	Type    string     `json:"type,omitempty"`        // see ledger.Types
+	Proven  string     `json:"proven_when,omitempty"` // as its text says it
+	Points  int        `json:"points,omitempty"`      // 0 when nobody has estimated it
+	Ended   *time.Time `json:"closed_at,omitempty"`   // when it was closed
+	Dropped bool       `json:"dropped,omitempty"`     // closed, but not because it was done
+	Why     string     `json:"-"`                     // it was closed, as GitHub says it
 }
 
 // Comment is one at an issue.
 type Comment struct {
+	ID      int64     `json:"id"`
 	Author  string    `json:"author"`
 	Created time.Time `json:"created"`
 	Text    string    `json:"text"`
@@ -72,6 +77,7 @@ type Comment struct {
 type Change struct {
 	Title, Text *string
 	Closed      *bool
+	Dropped     bool    // with Closed: nobody wants it any more. Only GitHub keeps that
 	Assignee    *string // the name at the Git server, "" for nobody
 }
 
@@ -86,7 +92,7 @@ type issues interface {
 	// change returns what the issue is then: a server leaves out in silence what
 	// the account may not change.
 	change(ctx context.Context, number int, to Change) (Issue, error)
-	comment(ctx context.Context, number int, text string) error
+	comment(ctx context.Context, number int, text string) (id int64, err error)
 	// move gives an issue the new label first and takes the old one away then. So a
 	// refusal leaves the issue where it was.
 	move(ctx context.Context, number int, to Column) error
@@ -183,9 +189,10 @@ func (b *Board) Change(ctx context.Context, number int, to Change) error {
 	return b.explain(ctx, err, number, true)
 }
 
-// Comment writes a comment at an issue.
-func (b *Board) Comment(ctx context.Context, number int, text string) error {
-	return b.explain(ctx, b.comment(ctx, number, text), number, true)
+// Comment writes a comment at an issue, and returns its number.
+func (b *Board) Comment(ctx context.Context, number int, text string) (int64, error) {
+	id, err := b.comment(ctx, number, text)
+	return id, b.explain(ctx, err, number, true)
 }
 
 // Move puts an issue into the column with this label, "" for the first one.

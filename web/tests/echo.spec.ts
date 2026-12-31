@@ -7,6 +7,7 @@ import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, voice, withVoice } from "./browser-voice";
 import { itself, readBetween, withoutOwn } from "../src/lib/own-words.js";
 import { sentences, wav } from "../src/lib/speech.js";
+import { show } from './page';
 
 const RATE = 16000;
 /** Without the silence before and after it, and so loud on the average of what is not silent. */
@@ -34,7 +35,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/chats/*/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     sent.push(route.request().postDataJSON().body);
-    return route.fulfill({ status: 201, json: {} });
+    return route.fulfill({ status: 201, json: { id: route.request().postDataJSON().id } });
   });
   await page.route("**/api/v1/speech/listen*", (route) => {
     const b = route.request().postDataBuffer()!;
@@ -88,8 +89,8 @@ async function opens(page: Page, { db, ms, way = "while it arrives" }: { db: num
       connect.call(from, person); from.start();
     };
   }, { gain: db === null ? 0 : 10 ** (db / 20), ms, faster: way === "faster" });
-  await page.goto(api.url + "/app/");
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await page.goto(api.url + "/app/#chat");
+  await show(page, 'Chat');
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);
 }

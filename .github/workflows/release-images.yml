@@ -50,7 +50,7 @@ jobs:
       - name: Ask the programs in it, as an agent finds them
         run: |
           podman run --rm --network none "$IMAGE" sh -c \
-            'agenity version && agenity elsewhere --help && claude --version && opencode --version && git --version && curl --version && grep disableRemoteControl /etc/claude-code/managed-settings.json'
+            'agenity version && agenity elsewhere --help && mise --version && claude --version && opencode --version && git --version && curl --version && grep disableRemoteControl /etc/claude-code/managed-settings.json'
       - uses: redhat-actions/podman-login@v1
         with:
           registry: ghcr.io
@@ -111,6 +111,38 @@ jobs:
           podman push --digestfile digest "$image:$tag"
           cosign sign --yes "$image@$(cat digest)"
           echo "Image \`$image:$tag\`, $(cat digest)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The chart, for whoever installs Agenity in a cluster. A cluster somewhere else that Agenity calls gets it from
+  # that Agenity (docs/adr/0045) and does not need this one. Its first name stays in the repository, because the
+  # names of what is installed today come from it.
+  chart:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: agent-image-both # what the chart starts is there before the chart is
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.1'
+      - name: Push it and sign it
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          to=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts
+          printf %s "$TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf %s "$TOKEN" | cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          sed -i 's/^name: chepherd$/name: agenity/' deploy/chart/Chart.yaml
+          helm package deploy/chart --version "${GITHUB_REF_NAME#v}" --app-version "${GITHUB_REF_NAME#v}"
+          helm push "agenity-${GITHUB_REF_NAME#v}.tgz" "oci://$to" 2>&1 | tee pushed
+          cosign sign --yes "$to/agenity@$(sed -n 's/^Digest: //p' pushed)"
+          echo "Chart \`oci://$to/agenity\`, ${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Does somebody without an account get it?
+        run: |
+          helm registry logout ghcr.io
+          helm show chart "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/agenity" --version "${GITHUB_REF_NAME#v}" ||
+            echo "::notice::The chart is there, but only with a sign-in, until the package charts/agenity is public."
 
   build-sign-attest:
     runs-on: ubuntu-latest

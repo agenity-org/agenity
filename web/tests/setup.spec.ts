@@ -5,7 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, openSettings } from './page';
+import { bar, go, openSettings, show } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -48,6 +48,32 @@ async function connectGit(where: Locator, kind: string, token = 'good') {
   await where.getByRole('group').getByRole('button', { name: kind }).click();
   await where.getByLabel('Token', { exact: true }).fill(token);
   await where.getByRole('button', { name: 'Save + Connect' }).click();
+}
+
+// A click of a test scrolls by itself also where a person cannot. So the hand does it here, with the wheel.
+for (const [width, height] of [[390, 480], [1280, 480]]) {
+  test(`a hand reaches the end of the first steps and of new work, ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const reaches = async (what: Locator, where: string) => {
+      await expect(what, where).toBeVisible();
+      await expect(what, `${where}: it lies below the screen, else this shows nothing`).not.toBeInViewport({ ratio: 1 });
+      await page.mouse.move(width / 2, height / 2);
+      await expect(async () => { await page.mouse.wheel(0, 400); await expect(what, where).toBeInViewport({ ratio: 1, timeout: 200 }); }).toPass({ timeout: 5000 });
+    };
+    let n = 0; // another address each time, so that the page begins anew
+    isNew();
+    await open(page);
+    for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
+      await page.goto(`${api.url}/app/?load=${++n}${at}`);
+      await reaches(setup(page).getByRole('button', { name: /^Voice/ }), `the first steps at ${at}`);
+    }
+    api.isNew = false;
+    api.providers = [ada];
+    for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
+      await page.goto(`${api.url}/app/?load=${++n}${at}`);
+      await reaches(lead(page).getByRole('button', { name: 'Send' }), `new work at ${at}`);
+    }
+  });
 }
 
 for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
@@ -238,7 +264,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await page.getByRole('link', { name: 'Cancel' }).click();
     await isOpen(page, 'Git accounts');
     await expect(git.getByRole('alert')).toHaveText('You did not agree there, so nothing is connected.');
-    await expect(page).toHaveURL(api.url + '/app/?setup=git');
+    await expect(page).toHaveURL(api.url + '/app/?setup=git#/');
     api.signInAs = '';
     await press(page, 'Connect');
     await page.getByRole('link', { name: 'Authorize' }).click();
@@ -254,7 +280,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await expect(git.getByRole('status').filter({ hasText: 'You signed in' })).toBeVisible();
     await expect(git.getByRole('listitem').filter({ hasText: 'ada at git.example.com' })).toBeVisible();
     await expect(git.getByRole('alert')).toHaveCount(0);
-    await expect(page).toHaveURL(api.url + '/app/?setup=git');
+    await expect(page).toHaveURL(api.url + '/app/?setup=git#/');
     await page.screenshot({ path: info.outputPath('signed-in.png') });
     await page.reload(); // it is said once
     await expect(git.getByRole('listitem').filter({ hasText: 'ada at git.example.com' })).toBeVisible();
@@ -278,7 +304,7 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   await expect(row).toBeVisible(); // the settings are open at the same place
   await expect(row).not.toContainText('Sign-in ended');
   await expect(page.getByTestId('setup-git').getByText('You signed in')).toBeInViewport();
-  await expect(page).toHaveURL(api.url + '/app/');
+  await expect(page).toHaveURL(api.url + '/app/#/settings/accounts');
   await expect(page.getByTestId('setup-git').getByRole('button', { name: 'New token for ada at github.com' })).toBeVisible();
 });
 
@@ -469,19 +495,19 @@ test('an installation with agents and no Git account is asked for one with the n
   api.claude = [CLAUDE];
   api.sessions = [agent('one')];
   await open(page);
-  await expect(page.getByTestId('chat-row').first()).toBeVisible();
+  await expect(page.getByTestId('home')).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'New work', exact: true }).click();
   await isOpen(page, 'Git accounts');
   await page.reload();
   await isOpen(page, 'Git accounts');
-  await setup(page).getByRole('button', { name: 'close' }).click();
+  await page.getByRole('dialog', { name: 'New work' }).getByRole('button', { name: 'Close' }).first().click();
   await expect(setup(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/setup=/);
   await page.reload();
-  await expect(page.getByTestId('chat-row').first()).toBeVisible();
+  await expect(page.getByTestId('home')).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Agents' }).click();
+  await show(page, 'Agents');
   await addAgent(page);
   await expect(setup(page)).toHaveCount(0);
 });
@@ -667,17 +693,21 @@ test('a GitHub of a company is connected at its own address', async ({ page }) =
 
 test('a place says who can read what runs there, what it costs, and what it needs', async ({ page }, info) => {
   isNew();
-  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192, by_itself: 'New agents on OpenCode go there by themselves.' }];
+  // Agents run in the second one, and there is no room for one more.
+  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192, by_itself: 'New agents on OpenCode go there by themselves.' },
+    { ...CLUSTER, id: 'second', name: 'Full cluster', ready: false, missing: 'Its share of the memory is used up.' }];
   await open(page, 'light');
   await step(page, 'Where agents run').click();
   const place = (name: string) => part(page, 'Where agents run').locator('.place', { has: page.getByRole('checkbox', { name }) });
   await expect(place('This installation')).toContainText('Nobody else can read what runs there. It costs nothing more.');
-  await expect(place('This installation')).not.toContainText('No agent runs there yet');
+  await expect(place('This installation')).not.toContainText('No agent can start there now');
   await expect(place('Our cluster')).toContainText('About $0.02 for each hour.');
   await expect(place('Our cluster')).toContainText('New agents on OpenCode go there by themselves.');
   await expect(place('This installation')).not.toContainText('by themselves');
-  await expect(place('Kubernetes')).toContainText('No agent runs there yet. This installation has no way there. Whoever runs it can set one up.');
+  await expect(place('Kubernetes')).toContainText('No agent can start there now. This installation has no way there. Whoever runs it can set one up.');
   await expect(place('Kubernetes').getByRole('checkbox')).toBeDisabled();
+  await expect(place('Full cluster')).toContainText('No agent can start there now. Its share of the memory is used up.');
+  await expect(place('Full cluster')).not.toContainText('No agent runs there');
   await page.screenshot({ path: info.outputPath('places.png'), fullPage: true });
   expect(await paleTexts(page, '[data-testid="setup"]')).toEqual([]);
 });
@@ -712,6 +742,6 @@ test('the settings have the same parts, and the page of the lead follows them', 
   await git.getByRole('button', { name: 'Remove ada at github.com' }).click();
   await git.getByRole('button', { name: 'Yes, remove ada at github.com' }).click();
   await expect(git.getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('button', { name: /Close/ }).last().click();
+  await go(page, 'Home');
   await expect(lead(page).locator('.project')).toContainText('A new project on bob at gitlab.com.');
 });

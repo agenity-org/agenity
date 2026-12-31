@@ -3,29 +3,29 @@
 import { marked, type Token, type Tokens } from 'marked';
 import { memo, useMemo, type ReactNode } from 'react';
 import { Linking, ScrollView, Text, View } from 'react-native';
-import { MONO, styles } from '../theme';
+import { FONT, LETTER, MONO, SPACE, styles } from '../theme';
+import { HEAD_MOST } from './Text';
 
 const web = (to?: string) => (/^(https?:\/\/|mailto:)[^\s]+$/i.test(to || '') ? to! : '');
 const open = (to: string) => () => { Linking.openURL(to).catch(() => {}); };
 
 const useStyles = styles((c) => ({
-  text: { color: c.text, fontSize: 16, lineHeight: 23 },
-  block: { marginBottom: 10 },
-  head: { fontWeight: '700', marginTop: 6 }, big: { fontSize: 18, lineHeight: 25 },
-  strong: { fontWeight: '700' }, em: { fontStyle: 'italic' }, del: { textDecorationLine: 'line-through' },
-  code: { fontFamily: MONO, fontSize: 14, backgroundColor: c.chip },
-  pre: { backgroundColor: c.card2, borderColor: c.line, borderWidth: 1, borderRadius: 12, flexGrow: 0 }, preIn: { padding: 12 },
-  preText: { fontFamily: MONO, fontSize: 13, lineHeight: 19, color: c.text },
-  link: { color: c.link, textDecorationLine: 'underline' },
-  quote: { borderLeftWidth: 3, borderLeftColor: c.line2, paddingLeft: 12 },
-  item: { flexDirection: 'row', marginBottom: 4 }, dot: { color: c.quiet, fontSize: 16, lineHeight: 23, minWidth: 20, paddingRight: 6 }, inItem: { flex: 1 },
-  rule: { height: 1, backgroundColor: c.line, marginVertical: 12 },
+  text: { ...LETTER.text, color: c.ink }, block: { marginBottom: SPACE[2] + 2 },
+  head: { ...LETTER.name, lineHeight: LETTER.text.lineHeight, marginTop: SPACE[1] + 2 }, big: { ...LETTER.title },
+  strong: { fontFamily: FONT.strong }, del: { textDecorationLine: 'line-through' }, // Archivo lies in the app upright only, so what is stressed is strong
+  code: { fontFamily: MONO, fontSize: LETTER.small.fontSize, backgroundColor: c.tint },
+  pre: { backgroundColor: c.tint, borderColor: c.line, borderWidth: 1, flexGrow: 0 }, preIn: { padding: SPACE[3] },
+  preText: { fontFamily: MONO, fontSize: LETTER.tiny.fontSize, lineHeight: LETTER.tiny.lineHeight, color: c.ink },
+  link: { textDecorationLine: 'underline' },
+  quote: { borderStartWidth: 3, borderStartColor: c.edge, paddingStart: SPACE[3] },
+  item: { flexDirection: 'row', marginBottom: SPACE[1] }, dot: { ...LETTER.text, color: c.soft, minWidth: 20, paddingEnd: 6 }, inItem: { flex: 1 },
+  rule: { height: 1, backgroundColor: c.line, marginVertical: SPACE[3] },
   row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line },
-  cell: { width: 150, paddingVertical: 7, paddingRight: 12 }, th: { fontWeight: '600', color: c.quiet },
+  cell: { width: 150, paddingVertical: SPACE[2], paddingEnd: SPACE[3] }, th: { fontFamily: FONT.strong, color: c.soft },
 }));
 
-export const Words = memo(function Words({ text, repo = '' }: { text: string; repo?: string }) {
-  const s = useStyles();
+export const Words = memo(function Words({ text, repo = '', big }: { text: string; repo?: string; big?: boolean }) {
+  const own = useStyles(), s = big ? { ...own, text: { ...LETTER.name, color: own.c.ink } } : own; // big: a question
   const parts = useMemo<Token[]>(() => { try { return marked.lexer(text, { gfm: true, breaks: true }); } catch { return [{ type: 'text', raw: text, text } as Token]; } }, [text]);
   const tickets = /^https?:\/\/[^\s"'<>`\\]+$/.test(repo.replace(/\/+$/, '')) ? repo.replace(/\/+$/, '') : '';
 
@@ -41,7 +41,7 @@ export const Words = memo(function Words({ text, repo = '' }: { text: string; re
     const inside = (t as Tokens.Generic).tokens;
     switch (t.type) {
       case 'strong': return <Text key={i} style={s.strong}>{inline(inside)}</Text>;
-      case 'em': return <Text key={i} style={s.em}>{inline(inside)}</Text>;
+      case 'em': return <Text key={i} style={s.strong}>{inline(inside)}</Text>;
       case 'del': return <Text key={i} style={s.del}>{inline(inside)}</Text>;
       case 'codespan': return <Text key={i} style={s.code}>{` ${(t as Tokens.Codespan).text} `}</Text>;
       case 'br': return '\n';
@@ -57,7 +57,7 @@ export const Words = memo(function Words({ text, repo = '' }: { text: string; re
     const gap = i < list.length - 1 ? s.block : null;
     const inside = (t as Tokens.Generic).tokens;
     switch (t.type) {
-      case 'heading': return <Text key={i} role="heading" style={[s.text, gap, s.head, (t as Tokens.Heading).depth < 3 && s.big]}>{inline(inside)}</Text>;
+      case 'heading': return <Text key={i} role="heading" maxFontSizeMultiplier={HEAD_MOST} style={[s.text, gap, s.head, (t as Tokens.Heading).depth < 3 && s.big]}>{inline(inside)}</Text>;
       case 'code': return <ScrollView key={i} horizontal style={[s.pre, gap]} contentContainerStyle={s.preIn}><Text selectable style={s.preText}>{(t as Tokens.Code).text}</Text></ScrollView>;
       case 'blockquote': return <View key={i} style={[s.quote, gap]}>{block(inside!)}</View>;
       case 'hr': return <View key={i} style={s.rule} />;

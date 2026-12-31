@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { inPane, view } from './page';
+import { inPane, restsAt, show } from './page';
 
 let api: StandIn;
 let typed: string[]; // what arrived in its terminal
@@ -24,11 +24,11 @@ test.beforeEach(async ({ page }) => {
     ws.onMessage((m) => { if (name === 'Agenity' && !String(m).includes('"resize"')) typed.push(String(m)); });
     ws.onClose(() => ws.close());
   });
-  api.itself = { program: 'Claude Code', model: 'claude-sonnet-5-6', account: 'my plan', used: 34.4, reset: new Date(Date.now() + 3 * 86_400_000).toISOString() };
+  api.itself = { program: 'Claude Code', model: 'Sonnet 5.6', account: 'my plan', used: 34.4, reset: new Date(Date.now() + 3 * 86_400_000).toISOString() };
   api.itselfOptions = [
-    { program: 'claude-code', model: 'claude-opus-5-6', name: 'claude-opus-5-6', runs: 'Claude Code', from: 'Claude subscription', untried: true },
-    { program: 'claude-code', model: 'claude-sonnet-5-6', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'Claude subscription', usual: true, chosen: true },
-    { program: 'claude-code', model: 'claude-haiku-4-5', name: 'claude-haiku-4-5', runs: 'Claude Code', from: 'Claude subscription', untried: true },
+    { program: 'claude-code', model: 'claude-opus-5-6', name: 'Opus 5.6', runs: 'Claude Code', from: 'Claude subscription', untried: true },
+    { program: 'claude-code', model: 'claude-sonnet-5-6', name: 'Sonnet 5.6', runs: 'Claude Code', from: 'Claude subscription', usual: true, chosen: true },
+    { program: 'claude-code', model: 'claude-haiku-4-5', name: 'Haiku 4.5', runs: 'Claude Code', from: 'Claude subscription', untried: true },
     { model: 'openrouter/moonshotai/kimi-k2.6', name: 'Kimi K2.6', from: 'OpenRouter', about_usd: 0.0074, untried: true },
     { model: 'openrouter/z-ai/glm-5.2', name: 'GLM-5.2', from: 'OpenRouter', about_usd: 0.0132, untried: true },
   ];
@@ -52,7 +52,7 @@ async function open(page: Page) {
 
 test('Agenity itself is the first of the agents, with what a person can do with it', async ({ page }, info) => {
   await open(page);
-  await expect(card(page)).toContainText('Claude Code · claude-sonnet-5-6 · on my plan');
+  await expect(card(page)).toContainText('Claude Code · Sonnet 5.6 · on my plan');
   await expect(card(page)).toContainText('Ready · 34% used');
   const first = (await page.locator('.srow').first().boundingBox())!;
   expect((await card(page).boundingBox())!.y, 'it stands above them').toBeLessThan(first.y);
@@ -77,11 +77,12 @@ test('Agenity itself is the first of the agents, with what a person can do with 
 });
 
 test('a click shows its screen, and what a person types there goes to it as their word', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1080 }); // room for three that one can read
   await open(page);
   await expect.poll(() => panes(page)).toEqual(['lead', 'tester']);
   await card(page).click();
   await expect(work(page)).toContainText('I am Agenity, Agenity-1');
-  await expect(work(page)).toContainText('Claude Code · claude-sonnet-5-6 · on my plan');
+  await expect(work(page)).toContainText('Claude Code · Sonnet 5.6 · on my plan');
   await expect(work(page)).not.toContainText('not tried');
   await expect.poll(() => panes(page), 'the others keep their panes').toEqual(['Agenity', 'lead', 'tester']);
   await expect(page.getByTestId('itself-details')).toContainText(/34% used, fresh again \w+/);
@@ -119,14 +120,14 @@ test('a click shows its screen, and what a person types there goes to it as thei
 
 test('it can be chosen in a terminal like every agent', async ({ page }) => {
   await open(page);
-  await view(page, 'Terminal').click();
+  await show(page, 'Terminal');
   await pane(page, 'tester').locator('.agent-pill').click();
-  const list = page.locator('.agent-menu');
-  await expect(list.getByRole('button').first()).toContainText('Agenity');
-  await list.getByRole('button', { name: /Agenity/ }).click();
+  const list = page.getByRole('menu', { name: /^Choose which agent this/ });
+  await expect(list.getByRole('menuitemcheckbox').first()).toContainText('Agenity');
+  await list.getByRole('menuitemcheckbox', { name: /Agenity/ }).click();
   await expect(work(page)).toContainText('I am Agenity');
   await expect.poll(() => panes(page)).toEqual(['lead', 'Agenity']);
-  await view(page, 'Changes').click(); // it changes no files
+  await show(page, 'Changes'); // it changes no files
   await page.locator('.agent-pill').click();
   await expect(list).toContainText('lead');
   await expect(list).not.toContainText('Agenity');
@@ -140,10 +141,10 @@ test('the model is chosen from what is connected, and says what an answer costs'
   const perUse = question(page).getByRole('group', { name: 'Models that cost per use' });
   await expect(perUse.getByRole('radio')).toHaveCount(2);
   await expect(perUse).toContainText('OpenRouter · about $0.007 an answer · not tried yet for this');
-  await expect(question(page).getByRole('radio', { name: 'claude-opus-5-6 not tried yet for this' })).toBeEnabled();
-  await expect(question(page).getByRole('radio', { name: 'claude-sonnet-5-6 the usual one', exact: true })).toHaveCount(1);
+  await expect(question(page).getByRole('radio', { name: 'Opus 5.6 not tried yet for this' })).toBeEnabled();
+  await expect(question(page).getByRole('radio', { name: 'Sonnet 5.6 the usual one', exact: true })).toHaveCount(1);
   await expect(question(page)).toContainText('“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.');
-  await expect(question(page).getByRole('radio', { name: /sonnet/ })).toBeChecked();
+  await expect(question(page).getByRole('radio', { name: /Sonnet/ })).toBeChecked();
   await expect(question(page)).toContainText('The choice counts from your next message on.');
   await expect(question(page)).not.toContainText(/API key/i);
   await page.screenshot({ path: info.outputPath('itself-model.png') });
@@ -155,16 +156,16 @@ test('the model is chosen from what is connected, and says what an answer costs'
 
   await work(page).getByRole('button', { name: 'Change the model' }).click();
   api.itselfNo = 'Agenity cannot answer on this model now. Choose another one.';
-  await question(page).getByRole('radio', { name: /opus-5-6/ }).check();
+  await question(page).getByRole('radio', { name: /Opus 5.6/ }).check();
   await question(page).getByRole('button', { name: 'Use this model' }).click();
   await expect(question(page).getByRole('alert')).toHaveText(api.itselfNo);
   api.itselfNo = '';
   await question(page).getByRole('button', { name: 'Use this model' }).click();
   await expect(question(page)).toHaveCount(0);
-  await expect(page.getByText('Agenity answers on claude-opus-5-6 from your next message on.')).toBeVisible();
+  await expect(page.getByText('Agenity answers on Opus 5.6 from your next message on.')).toBeVisible();
   expect(api.itselfChosen.at(-1)).toEqual({ program: 'claude-code', model: 'claude-opus-5-6' });
-  await expect(card(page)).toContainText('Claude Code · claude-opus-5-6 · on my plan');
-  await expect(work(page)).toContainText('Claude Code · claude-opus-5-6 · on my plan · not tried yet for this');
+  await expect(card(page)).toContainText('Claude Code · Opus 5.6 · on my plan');
+  await expect(work(page)).toContainText('Claude Code · Opus 5.6 · on my plan · not tried yet for this');
   await expect(page.getByTestId('itself-details')).toContainText('not tried yet for this');
 });
 
@@ -190,9 +191,9 @@ test('from Claude to GPT and to Kimi: each subscription brings its program', asy
   expect(api.itselfChosen).toEqual([{ program: 'codex', model: 'gpt-6.3-astra' }, { program: 'opencode', model: 'kimi-plan/k3.1-pro' }]);
   await work(page).getByRole('button', { name: 'Change the model' }).click();
   await expect(question(page).getByRole('radio')).toHaveCount(8);
-  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
+  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.');
   await page.setViewportSize({ width: 390, height: 844 });
-  const box = (await question(page).boundingBox())!;
+  const box = await restsAt(question(page));
   expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
   await page.screenshot({ path: info.outputPath('itself-programs-phone.png') });
 });
@@ -230,12 +231,12 @@ test('on a model that costs per use there is no program: what it does stands the
 
 test('without any other agent its terminal is one click away too, and so is the way back', async ({ page }) => {
   api.sessions = [];
-  await open(page);
-  await expect(page.getByTestId('ws-start')).toBeVisible();
-  await card(page).click();
-  await expect(work(page)).toContainText('I am Agenity');
+  await page.goto(api.url + '/app/#/team');
   await expect(card(page)).toBeVisible();
-  await inPane(pane(page, 'Agenity'), 'Close pane');
+  await expect(page.getByTestId('ws-start')).toBeVisible();
+  await card(page).getByRole('link').first().click();
+  await expect(work(page)).toContainText('I am Agenity');
+  await page.locator('#content').getByRole('link', { name: 'Team', exact: true }).click();
   await expect(work(page)).toHaveCount(0);
   await expect(page.getByTestId('ws-start')).toBeVisible();
   // When it is not here any more, nobody looks for it.
@@ -258,7 +259,7 @@ test.describe('on a phone', () => {
     await page.screenshot({ path: info.outputPath('itself-terminal-phone.png') });
     await work(page).getByRole('button', { name: 'Change the model' }).tap();
     await expect(question(page).getByRole('radio')).toHaveCount(5);
-    const box = (await question(page).boundingBox())!;
+    const box = await restsAt(question(page));
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(box.y + box.height).toBeLessThanOrEqual(844);

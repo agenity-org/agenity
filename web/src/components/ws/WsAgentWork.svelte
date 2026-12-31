@@ -3,6 +3,7 @@
   work to another model there, at any moment.
 -->
 <script>
+  import { w } from '../../words/index.js';
   import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
   import AboveTerminal from './AboveTerminal.svelte';
   import { runsOn } from '../../lib/chats.svelte.js';
@@ -24,7 +25,7 @@
 
 <div class="work">
   {#if can}
-    <AboveTerminal {what} now={stepOf(session) || (is?.paid ? 'It costs per use' : '')} change="Continue with …" onchange={() => askOnto(name)} />
+    <AboveTerminal {what} now={stepOf(session) || (is?.paid ? w.agent.perUse : '')} change={w.agent.goOnWith} onchange={() => askOnto(name)} />
   {/if}
   <WidgetTerminal selectedAgent={name} {sessions} {node} {refused} />
 </div>

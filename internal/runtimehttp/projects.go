@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 
 	"github.com/agenity-org/agenity/internal/project"
+	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // The projects on which other Agenities work too (internal/project), for the page. Who calls
@@ -22,12 +25,12 @@ type projectAsk struct {
 	Sure, Yes                       bool
 }
 
-func (s *Server) projectRoutes(mux *http.ServeMux) {
+func (s *Server) projectRoutes(mux router) {
 	handle := func(route string, do func(r *http.Request, a projectAsk) (any, error)) {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			var a projectAsk
 			var what any
-			err := error(project.Refusal{Status: http.StatusServiceUnavailable, Words: "The projects are off. The log says why."})
+			err := error(project.Refusal{Status: http.StatusServiceUnavailable, Words: "The projects are off. " + trouble.InTheLog})
 			if s.Projects != nil {
 				err = nil
 				if r.Method != http.MethodGet && r.ContentLength != 0 && json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&a) != nil {
@@ -84,7 +87,12 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	})
 	handle("POST "+at+"/{id}/wishes/{number}", func(r *http.Request, a projectAsk) (any, error) {
 		number, _ := strconv.Atoi(r.PathValue("number"))
-		return nil, s.Projects.Decide(r.Context(), r.PathValue("id"), number, a.Yes)
+		err := s.Projects.Decide(r.Context(), r.PathValue("id"), number, a.Yes)
+		if err == nil && s.rt != nil {
+			says := map[bool]string{true: "yes", false: "no"}[a.Yes]
+			s.record(r.Context(), runtime.Event{Kind: "wish_answered", Body: fmt.Sprintf("said %s to wish %d", says, number), Meta: map[string]any{"project": r.PathValue("id"), "wish": number, "yes": a.Yes}})
+		}
+		return nil, err
 	})
 	handle("POST "+at+"/look", func(r *http.Request, a projectAsk) (any, error) {
 		one, err := s.Projects.Look(r.Context(), a.Link)
@@ -95,16 +103,25 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	handle("POST "+at+"/join", func(r *http.Request, a projectAsk) (any, error) {
 		return nil, s.Projects.Join(r.Context(), a.ID, a.You, a.Team, a.Self != nil && *a.Self)
 	})
-	handle("POST "+at+"/messages", func(_ *http.Request, a projectAsk) (any, error) {
-		waits, known, err := s.Projects.Send(project.Writer{}, a.To, a.Text)
+	handle("POST "+at+"/messages", func(r *http.Request, a projectAsk) (any, error) {
+		waits, known, err := s.Projects.Send(s.writesOut(r.Context()), a.To, a.Text)
 		if err == nil && !known {
 			err = project.Refusal{Status: http.StatusNotFound, Words: "There is nobody with this name in a project here."}
 		}
 		return map[string]any{"waits": waits}, err
 	})
-	handle("POST "+at+"/free", func(_ *http.Request, a projectAsk) (any, error) {
-		return nil, s.Projects.Release(project.Writer{}, a.Project, a.Number, a.Text)
+	handle("POST "+at+"/free", func(r *http.Request, a projectAsk) (any, error) {
+		return nil, s.Projects.Release(s.writesOut(r.Context()), a.Project, a.Number, a.Text)
 	})
+}
+
+// writesOut is who asks, for another Agenity: that one knows the name of this Agenity in the project, and where several people use
+// it, that alone would be the name of the wrong one.
+func (s *Server) writesOut(ctx context.Context) (is project.Writer) {
+	if s.People != nil && s.People.Several() {
+		is.Person = s.nameOf(s.me(ctx))
+	}
+	return is
 }
 
 // over notes that the invitation with which Agenity was started needs no answer any more: the

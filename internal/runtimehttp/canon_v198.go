@@ -31,27 +31,22 @@ func (s *Server) canonRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		c, err := s.canon.Get()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, c)
 	case http.MethodPut:
 		var body struct {
-			Body      string `json:"body"`
-			Title     string `json:"title,omitempty"`
-			UpdatedBy string `json:"updated_by,omitempty"`
+			Body  string `json:"body"`
+			Title string `json:"title,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
-		actor := body.UpdatedBy
-		if actor == "" {
-			actor = "operator"
-		}
-		next, err := s.canon.Put(body.Body, actor, body.Title)
+		next, err := s.canon.Put(body.Body, s.wrote(r.Context()), body.Title)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, next)
@@ -78,13 +73,13 @@ func (s *Server) canonHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	hist, err := s.canon.History(limit)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, plain(err), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, hist)
 }
 
-// canonRollback — POST /api/v1/canon/rollback {to_version, actor}
+// canonRollback — POST /api/v1/canon/rollback {to_version}
 func (s *Server) canonRollback(w http.ResponseWriter, r *http.Request) {
 	if s.canon == nil {
 		http.Error(w, "canon store not initialised", http.StatusServiceUnavailable)
@@ -95,8 +90,7 @@ func (s *Server) canonRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ToVersion int    `json:"to_version"`
-		Actor     string `json:"actor,omitempty"`
+		ToVersion int `json:"to_version"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -106,17 +100,13 @@ func (s *Server) canonRollback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "to_version must be positive", http.StatusBadRequest)
 		return
 	}
-	actor := body.Actor
-	if actor == "" {
-		actor = "operator"
-	}
-	next, err := s.canon.Rollback(body.ToVersion, actor)
+	next, err := s.canon.Rollback(body.ToVersion, s.wrote(r.Context()))
 	if err != nil {
 		if errors.Is(err, canon.ErrVersionNotFound) {
 			http.Error(w, "version not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, plain(err), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, next)

@@ -2,12 +2,13 @@
 Agents in Pods of their own: the small program that creates them, and what surrounds them.
 Agenity itself gets no right in the cluster, only a token that this program understands.
 */}}
-{{- if .Values.elsewhere.kubernetes.enabled }}
+{{- if or .Values.elsewhere.kubernetes.enabled .Values.home.line }}
+{{- $home := .Values.home.line }}
 {{- $k := .Values.elsewhere.kubernetes }}
 {{- $name := printf "%s-pods" (include "chepherd.fullname" .) }}
 {{- $where := default .Release.Namespace $k.namespace }}
 {{- $account := printf "system:serviceaccount:%s:%s" $where $name }}
-{{- $agents := include "chepherd.pinned" (printf "%s:%s" $k.image.repository ($k.image.tag | default .Values.image.tag | default (include "chepherd.tag" .))) }}
+{{- $agents := include "chepherd.pinned" (include "chepherd.agentImage" .) }}
 {{- $images := list $agents }}
 {{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
 {{- $secrets := list }}
@@ -62,7 +63,34 @@ rules:
     resources: ["persistentvolumeclaims"]
     verbs: ["create", "get"]
   {{- end }}
+  {{- if $home }}
+  # Its own key, by which Agenity knows it again. This one Secret, and no other.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ printf "%s-line" $name | toJson }}]
+    verbs: ["get", "update"]
+  {{- end }}
 ---
+{{- if $home }}
+# The program adds its key to it. Helm leaves alone what it has not written.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-line
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+type: Opaque
+data:
+  line: {{ $home | toString | b64enc }}
+  {{- with .Values.home.proxy }}
+  proxy: {{ . | toString | b64enc }}
+  {{- end }}
+  {{- with .Values.home.ca }}
+  ca.crt: {{ . | toString | b64enc }}
+  {{- end }}
+---
+{{- end }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -103,6 +131,9 @@ spec:
   variables:
     - name: main
       expression: object.spec.containers[0]
+    # A round of checks: a program of Agenity itself, which runs code that nobody has read yet.
+    - name: job
+      expression: object.metadata.?labels[?"agenity.org/runs"].orValue("") == "job"
     {{- if $each }}
     # Over 63 characters it is cut and ends with a part of its hash. Nothing here can compute that,
     # so of such a name the first 52 characters count, and the program reads the labels of the claim.
@@ -117,10 +148,10 @@ spec:
         dyn(object.spec).filter(k, !(k in ["containers", "volumes", "restartPolicy", "terminationGracePeriodSeconds", "activeDeadlineSeconds",
         "securityContext", "automountServiceAccountToken", "enableServiceLinks", "imagePullSecrets", "nodeSelector",
         "serviceAccountName", "serviceAccount", "dnsPolicy", "schedulerName", "tolerations", "affinity", "topologySpreadConstraints",
-        "priority", "priorityClassName", "preemptionPolicy"]))
+        "priority", "priorityClassName", "preemptionPolicy"]) && !(variables.job && k == "dnsConfig"))
         + dyn(object.spec.securityContext).filter(k, !(k in ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "fsGroupChangePolicy", "seccompProfile"]))
         + dyn(variables.main).filter(k, !(k in ["name", "image", "imagePullPolicy", "args", "workingDir", "env", "ports", "resources", "resizePolicy",
-        "volumeMounts", "securityContext", "readinessProbe", "terminationMessagePath", "terminationMessagePolicy"]))
+        "volumeMounts", "securityContext", "readinessProbe", "terminationMessagePath", "terminationMessagePolicy"]) && !(variables.job && k == "command"))
         + dyn(variables.main.securityContext).filter(k, !(k in ["allowPrivilegeEscalation", "privileged", "readOnlyRootFilesystem", "capabilities"]))
         + dyn(variables.main).?readinessProbe.orValue({}).filter(k, !(k in ["httpGet", "tcpSocket", "periodSeconds", "timeoutSeconds", "successThreshold", "failureThreshold"]))
         + dyn(variables.main).?readinessProbe.?httpGet.orValue({}).filter(k, !(k in ["port", "path", "scheme"]))
@@ -131,7 +162,8 @@ spec:
       expression: >-
         object.metadata.labels.all(k, k in ["agenity.org/pods-of", "agenity.org/order", "agenity.org/runs", "app.kubernetes.io/component", "app.kubernetes.io/name", "app.kubernetes.io/managed-by"{{ if $each }}, "agenity.org/account"{{ end }}])
         && object.metadata.labels["agenity.org/pods-of"] == {{ include "chepherd.fullname" . | toJson }}
-        && object.metadata.labels["app.kubernetes.io/name"] in ["agenity-agent", "agenity-program"]
+        && object.metadata.labels[?"agenity.org/runs"].orValue("") in ["agent", "program", "job"]
+        && object.metadata.labels["app.kubernetes.io/name"] == "agenity-" + object.metadata.labels["agenity.org/runs"]
         && object.metadata.labels[?"app.kubernetes.io/component"].orValue("") == "agent-pod"
     - message: These Pods belong to the account that creates them, and go with it.
       expression: >-
@@ -169,6 +201,13 @@ spec:
       expression: >-
         variables.main.image in {{ $images | toJson }}
         && object.spec.?imagePullSecrets.orValue([]).all(s, s.name in {{ $secrets | toJson }})
+    - message: A round of checks is the program of Agenity for it, for a limited time, with no volume but empty folders and nobody to ask for a name.
+      expression: >-
+        !variables.job || variables.main.image == {{ $agents | toJson }}
+        && variables.main.?command.orValue([]) == ["/usr/local/bin/agenity"] && variables.main.?args.orValue([]) == ["round-box", "first"]
+        && object.spec.?activeDeadlineSeconds.orValue(0) > 0 && object.spec.?volumes.orValue([]).all(v, has(v.emptyDir))
+        && object.spec.dnsPolicy == "None" && object.spec.dnsConfig.nameservers == ["127.0.0.1"]
+        && !has(object.spec.dnsConfig.searches) && !has(object.spec.dnsConfig.options)
     - message: These Pods read no Secret and no ConfigMap.
       expression: >-
         size(variables.main.?envFrom.orValue([])) == 0 && variables.main.?env.orValue([]).all(e, !has(e.valueFrom))
@@ -266,10 +305,19 @@ metadata:
     {{- include "chepherd.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
+  {{- if $home }}
+  # Its Pods call it here also while it has no line itself, and wait. The first port says how it is.
+  publishNotReadyAddresses: true
+  {{- end }}
   ports:
     - name: orders
       port: 9091
       targetPort: orders
+    {{- if $home }}
+    - name: lines
+      port: 9092
+      targetPort: lines
+    {{- end }}
   selector:
     app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
     app.kubernetes.io/instance: {{ .Release.Name }}
@@ -283,6 +331,10 @@ metadata:
     {{- include "chepherd.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  {{- if $home }}
+  strategy:
+    type: Recreate # it has one line, and two of them would take it from each other
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
@@ -292,6 +344,10 @@ spec:
       labels:
         app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
         app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- if $home }}
+      annotations:
+        agenity.org/line: {{ printf "%s %s %s" $home .Values.home.proxy .Values.home.ca | sha256sum }} # another command begins the program anew
+      {{- end }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:
@@ -305,13 +361,18 @@ spec:
       {{- end }}
       containers:
         - name: pods
-          image: {{ include "chepherd.pinned" (printf "%s:%s" .Values.image.repository (.Values.image.tag | default (include "chepherd.tag" .))) }}
+          image: {{ include "chepherd.pinned" (include "chepherd.image" .) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/usr/local/bin/agenity"]
           args:
             - pods
             - --listen=:9091
+            {{- if $home }}
+            - --key-secret={{ $name }}-line
+            - --here=ws://{{ $name }}.{{ $where }}.svc:9092
+            {{- else }}
             - --from=system:serviceaccount:{{ .Release.Namespace }}:{{ include "chepherd.serviceAccountName" . }}
+            {{- end }}
             - --owner={{ include "chepherd.fullname" . }}
             - --agent-image={{ $agents }}
             {{- range $k.images }}
@@ -337,6 +398,27 @@ spec:
             - --most-memory={{ int $k.most.memoryMiB }}
             - --most-disk={{ $k.most.disk }}
             - --most-pods={{ int $k.most.pods }}
+          {{- if $home }}
+          env:
+            - name: AGENITY_LINE
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-line, key: line}
+            {{- if .Values.home.proxy }}
+            - name: HTTPS_PROXY
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-line, key: proxy}
+            {{- end }}
+            {{- if .Values.home.ca }}
+            - name: SSL_CERT_DIR # beside those that the image has
+              value: /etc/agenity/ca
+            {{- end }}
+          {{- if .Values.home.ca }}
+          volumeMounts:
+            - name: ca
+              mountPath: /etc/agenity/ca
+              readOnly: true
+          {{- end }}
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -345,9 +427,13 @@ spec:
           ports:
             - name: orders
               containerPort: 9091
+            {{- if $home }}
+            - name: lines
+              containerPort: 9092
+            {{- end }}
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: {{ if $home }}/ready{{ else }}/healthz{{ end }}
               port: orders
             periodSeconds: 5
           livenessProbe:
@@ -361,6 +447,13 @@ spec:
             limits:
               cpu: 500m
               memory: 128Mi
+      {{- if and $home .Values.home.ca }}
+      volumes:
+        - name: ca
+          secret:
+            secretName: {{ $name }}-line
+            items: [{key: ca.crt, path: ca.crt}]
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -370,7 +463,12 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
 ---
+{{- if $home }}
+# Only the Pods that it has made call it. Its other port takes no order: it says how the program is, and
+# answers everybody, so that a box that does not get there shows that the network keeps it.
+{{- else }}
 # Orders come from Agenity and from nobody else.
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -385,6 +483,16 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes: ["Ingress"]
   ingress:
+    {{- if $home }}
+    - from:
+        - podSelector:
+            matchLabels:
+              agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+      ports:
+        - port: 9092
+    - ports:
+        - port: 9091
+    {{- else }}
     - from:
         - namespaceSelector:
             matchLabels:
@@ -394,6 +502,7 @@ spec:
               {{- include "chepherd.selectorLabels" . | nindent 14 }}
       ports:
         - port: 9091
+    {{- end }}
 ---
 # The Pods with agents and programs: nobody reaches an agent, and only Agenity reaches a
 # program. They reach the line to Agenity, the names of the cluster, and what is set.
@@ -408,6 +517,10 @@ spec:
   podSelector:
     matchLabels:
       agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+    matchExpressions:
+      - key: agenity.org/runs
+        operator: NotIn
+        values: ["job"]
   policyTypes: ["Ingress", "Egress"]
   egress:
     - to:
@@ -416,9 +529,9 @@ spec:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
           podSelector:
             matchLabels:
-              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+              {{- include "chepherd.calledLabels" . | nindent 14 }}
       ports:
-        - port: {{ .Values.chepherd.mcpListenPort }}
+        - port: {{ if $home }}9092{{ else }}{{ .Values.chepherd.mcpListenPort }}{{ end }}
     - to:
         - namespaceSelector: {}
           podSelector:
@@ -442,6 +555,33 @@ spec:
     {{- toYaml . | nindent 4 }}
     {{- end }}
 ---
+# The boxes of the checks: nobody reaches them, and they reach the one port of Agenity where they
+# call. Nothing else is behind it. They ask nobody for a name and have no internet: what they fetch
+# comes through that port, from the hosts of a list.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-jobs
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+      agenity.org/runs: job
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "chepherd.calledLabels" . | nindent 14 }}
+      ports:
+        - port: 9092
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -462,5 +602,5 @@ spec:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
           podSelector:
             matchLabels:
-              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+              {{- include "chepherd.calledLabels" . | nindent 14 }}
 {{- end }}

@@ -86,6 +86,28 @@ if each --set elsewhere.kubernetes.signIns.volume=both | grep -q '^kind: '; then
 	exit 1
 fi
 
+# A cluster that calls an Agenity somewhere else gets the small program and nothing of Agenity itself.
+# It may read and write one Secret, by its name, and has no way in from outside.
+home() { helm template here deploy/chart --namespace agenity --set-string home.line=bWFkZS11cA "$@"; }
+if [ "$(home | grep -E '^kind: ' | sort -u | tr -d '\n')" != "kind: Deploymentkind: NetworkPolicykind: Rolekind: RoleBindingkind: Secretkind: Servicekind: ServiceAccountkind: ValidatingAdmissionPolicykind: ValidatingAdmissionPolicyBinding" ] ||
+	[ "$(home | grep -c '^kind: Deployment$')" != 1 ]; then
+	echo "FAIL: a cluster that calls gets something else than the program that creates Pods"
+	exit 1
+fi
+if [ "$(home | grep -A2 'resources: \["secrets"\]$' | tail -2 | sed 's/^ *//' | tr '\n' ' ')" != 'resourceNames: ["here-chepherd-pods-line"] verbs: ["get", "update"] ' ]; then
+	echo "FAIL: in a cluster that calls the program does not have the right to its own Secret alone"
+	exit 1
+fi
+if home | grep -qE 'type: (NodePort|LoadBalancer)|nodePort:|hostPort:|hostNetwork: true|- --from=' || ! home | grep -q 'type: ClusterIP$'; then
+	echo "FAIL: a cluster that calls has a way in"
+	exit 1
+fi
+# The token of the command is in that Secret and in no argument, which everybody with a look at the Pod reads.
+if [ "$(home | grep -c 'bWFkZS11cA\|YldGa1pTMTFjQQ')" != 1 ]; then
+	echo "FAIL: the token of the command does not lie in the Secret alone"
+	exit 1
+fi
+
 # Agenity writes on the disk that it is given, and not beside it.
 if [ "$(helm template chepherd deploy/chart | grep -oE '(--state-dir=|mountPath: )/home/chepherd/[^ ]+$' | grep -o '/.*' | sort | uniq -c | tr -s ' ' | cut -d' ' -f2)" != 2 ]; then
 	echo "FAIL: the data of Agenity does not lie on the disk of the chart"
@@ -95,6 +117,15 @@ fi
 # What the installation brings lies where Agenity looks for it.
 if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --set register.keysSecret=k | grep -cE 'mountPath: /etc/agenity/(register|keys)$|^  a.yaml: x$|secretName: k$')" != 4 ]; then
 	echo "FAIL: the files of the installation do not get to Agenity"
+	exit 1
+fi
+
+# What opens the things of each person comes from the place that the installation names, and from no other.
+own='name: AGENITY_OWN_SECRET_FILE$|value: /etc/agenity/own/secret$|mountPath: /etc/agenity/own$'
+if [ "$(helm template chepherd deploy/chart --set own.secret=k | grep -cE "$own|secretName: k$")" != 4 ] ||
+	[ "$(helm template chepherd deploy/chart --set own.secretProviderClass=k | grep -cE "$own|driver: secrets-store.csi.k8s.io$|secretProviderClass: k$")" != 5 ] ||
+	helm template chepherd deploy/chart | grep -qE "$own"; then
+	echo "FAIL: the secret for what each person has here does not get to Agenity"
 	exit 1
 fi
 

@@ -71,8 +71,14 @@ lock. Before several Pods share an account in earnest, that is to be tried on th
 - **All Pods of an account are on one node.** Each has the two labels, and asks for a node where another Pod with both is (`podAffinity`, required). The first one matches nobody but itself. The scheduler lets such a
   Pod run anywhere, because otherwise none of a series would ever begin (`satisfyPodAffinity` in Kubernetes). Its code of version 1.34.1 was tried with Pods as this program makes them: the first one may go to each of
   three nodes, the second one only to that of the first, one of the other installation to all three. Without the label on the Pod itself it may go nowhere.
-- **A person signs in once, in the terminal of the first agent of the account.** The later ones find it. When several wait at the same time, one sign-in is enough: the others see that the file was written, without
-  reading it, and go on. Where Agenity has no account at all, the agents in the cluster share one that is called `claude`. An agent of the account beside Agenity needs a sign-in of its own. Settings, "Where agents run", says it.
+- **A person signs in once for each account, and no agent waits for it.** While nobody has signed in to an account in the cluster, its agents start and stay beside Agenity (`StartsIn` in
+  `internal/runtime/signs_in_there.go`). The page asks once for each account, in Settings, "Where agents run", and on the first page when agents work on it: "Sign in once more for <account>, then its agents get containers
+  of their own." The button opens the program's own sign-in in a small container with the disk of the account, as the window for an account here does. When Claude Code says there that somebody else is signed in than
+  the one as whom the agents of that account work, the sign-in is taken away again and the person reads why.
+- **Agenity knows that an account is signed in there from Claude Code only.** `claude auth status` in a container says it, and Agenity keeps the ID of the account and the time in `signed-in-there.json`, nothing else. When a
+  container finds no sign-in any more, the note goes and the question is there again.
+- **Where no agent may run beside Agenity,** one on Claude goes to the cluster all the same and asks in its terminal, because the choice is to wait there or not to start. The page asks for that account too. When several wait
+  at the same time, one sign-in is enough: the others see that the file was written, without reading it, and go on. Where Agenity has no account at all, the agents in the cluster share one that is called `claude`.
 - **When the node is full, the next Pod waits,** although other nodes have room. Its card says that all agents of one account share one computer, and that it begins when another one ends. Nothing is lost.
 - **The rights of the files stay as they are** (`fsGroupChangePolicy: OnRootMismatch`). Without it the node opens every file of the disk for the group at each start of a Pod, also the sign-in, while others work with it.
 
@@ -80,7 +86,7 @@ lock. Before several Pods share an account in earnest, that is to be tried on th
 
 ## What follows
 
-- An agent that starts by itself on an account nobody has signed in to in the cluster waits for a person. A helper stays on the account of its lead as long as that has room, so mostly this is once.
+- A sign-in in the cluster that ends while its agents work is noticed at the next start of a container. An agent that is asked for it in the middle of its work waits, and the page says so.
 - The shared volume has to be usable by several nodes at the same time (`ReadWriteMany`). Most disks of clouds are not. With `accessMode: ReadWriteOnce` all Pods with a sign-in run on the node of
   Agenity. Each still has its own memory, but the cluster cannot spread them. The claim alone does not see to that: a Pod on another node would wait for its volume for ever, so
   the Pods ask for that node.

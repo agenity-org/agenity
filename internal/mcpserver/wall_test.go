@@ -83,6 +83,15 @@ func TestAgentsOfTwoProjectsDoNotMeet(t *testing.T) {
 			t.Errorf("a lead uses %s on another project: %s", c.tool, got.Text)
 		}
 	}
+	// The names hold for all projects. A lead that wants one that is taken hears which one is free, and has
+	// nobody to ask.
+	for _, tool := range []string{"spawn", "spawn_worker"} {
+		got := ask(as["shop-lead"], tool, map[string]any{"name": "blog-writer", "agent": "telling"})
+		got.Text = strings.ReplaceAll(got.Text, "\\", "")
+		if !got.IsError || !strings.Contains(got.Text, `the name "blog-writer" is taken`) || !strings.Contains(got.Text, `such as "blog-writer-2"`) || strings.Contains(got.Text, "pass") || behind(got) {
+			t.Errorf("%s with a name of another project: %s", tool, got.Text)
+		}
+	}
 	for _, name := range []string{"shop-lead", "shop-part"} {
 		got := ask(as[name], "list", map[string]any{})
 		if strings.Contains(got.Text, "blog") || !strings.Contains(got.Text, "shop-lead") || !strings.Contains(got.Text, "shop-part") {
@@ -139,6 +148,10 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"grant_channel":  "only for a person",
 		"ticket":         "of the caller's own repository",
 		"tickets":        "of the caller's own repository",
+		"sprint":         "of the caller's own repository",
+		"search":         "of the caller's own repository, which no argument changes",
+		"fetch":          "of the caller's own repository, which no argument changes",
+		"related":        "of the caller's own repository, which no argument changes",
 		"record_event":   "in the caller's own name",
 		"list_teams":     "leaves out what the caller may not see",
 		"propose_plan":   "its own",
@@ -147,6 +160,8 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"take_over":      "its own",
 		"look_back":      "its own",
 		"alert_human":    "to the person",
+		"close_question": "of the caller's own project",
+		"remember":       "only what the person has said to the caller",
 		"choices":        "of the installation",
 		"get_task":       "to the caller",
 		"said":           "to the person",

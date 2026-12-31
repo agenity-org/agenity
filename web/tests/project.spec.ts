@@ -3,7 +3,10 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
-import { bar } from './page';
+import { bar, show } from './page';
+import { courseOf } from './courses';
+import { ticket as onBoard } from './tickets';
+import { ticketsAt, unpack } from '../src/lib/course.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -19,7 +22,8 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-const NOW = '2026-03-10T12:30:00Z';
+const NOW = '2027-01-16T14:00:00Z';
+const MARCH = '2026-03-10T12:30:00Z';
 const day = (n: number, h = 8) => new Date(Date.UTC(2026, 2, n, h)).toISOString();
 const ticket = (number: number, points: number, created: string, closed_at = '', extra: object = {}) => ({ number, title: `Piece ${number}`, url: `https://github.com/example/app/issues/${number}`, points, column: closed_at ? 'completed' : 'backlog', created, ...(closed_at ? { closed_at } : {}), ...extra });
 const TICKETS = [
@@ -32,7 +36,7 @@ function team() {
   api.sessions = [agent('lead', { team: 'shop', repo_url, plan: { goal: 'A shop' } }), agent('builder', { team: 'shop', repo_url }), agent('reader', { team: 'shop' })];
   api.raci.shop = {
     team: 'shop', lead: 'lead', goal: 'Build the shop, with a basket and payment.',
-    who: [{ name: 'person' }, { name: 'lead', program: 'claude-code', model: 'claude-opus-5-6', leads: true }, { name: 'builder', program: 'opencode', model: 'deepseek/deepseek-flash' }, { name: 'reader', program: 'claude-code', model: 'claude-haiku-5-5' }],
+    who: [{ name: 'person' }, { name: 'lead', program: 'claude-code', model: 'claude-opus-5-6', model_name: 'Opus 5.6', leads: true }, { name: 'builder', program: 'opencode', model: 'deepseek/deepseek-flash', model_name: 'DeepSeek Flash' }, { name: 'reader', program: 'claude-code', model: 'claude-haiku-5-5' }],
     rows: [
       { role: 'product-owner', name: 'Product Owner', what: 'What is built', parts: { person: 'A', lead: 'R', reader: 'I' } },
       { role: 'tech-lead', name: 'Tech Lead', parts: { lead: 'AR', person: 'I' } },
@@ -41,6 +45,7 @@ function team() {
       { role: 'frontend-developer', name: 'Frontend Developer', parts: { lead: 'AR', builder: 'C', reader: 'I' } },
     ],
   };
+  api.course.shop = courseOf('shop', +new Date(NOW));
   api.progress.shop = { repo: repo_url, server: 'GitHub', tickets: TICKETS, agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'builder', program: 'opencode', runs: true, usd_used: 2.4, tokens: 480_000 }] };
 }
 
@@ -49,10 +54,9 @@ async function open(page: Page, theme = 'light') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
   await page.goto(api.url + '/app/#agents');
   await expect(bar(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await show(page, 'State');
 }
 const project = (page: Page) => page.getByTestId('project-page');
-const part = (page: Page, name: string) => project(page).getByRole('tab', { name });
 
 test('a project whose lead has ended is still there', async ({ page }) => {
   team();
@@ -61,19 +65,19 @@ test('a project whose lead has ended is still there', async ({ page }) => {
   await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
 });
 
-test('what is left and the speed follow from the tickets', () => {
-  const p = progress(TICKETS, +new Date(NOW));
+test('a phone counts from the tickets where Agenity gives no course', () => {
+  const p = progress(TICKETS, +new Date(MARCH));
   expect(p).toMatchObject({ unit: 'points', all: 32, done: 24, open: 8, tickets: 7, ready: 5, without: 1, parked: 1, each: 'day' });
   expect(p.left.map((s) => s.left)).toEqual([19, 16, 8, 21, 16, 13, 8]);
   expect(p.speed.reduce((n, s) => n + s.done, 0)).toBe(24);
   expect(p.speed).toHaveLength(10);
   expect(p.pace).toBe((5 + 3 + 0 + 5) / 4);
   // Nobody has estimated a ticket: each one counts as one.
-  expect(progress([ticket(1, 0, day(1), day(2)), ticket(2, 0, day(1))], +new Date(NOW))).toMatchObject({ unit: 'tickets', all: 2, done: 1, without: 0 });
+  expect(progress([ticket(1, 0, day(1), day(2)), ticket(2, 0, day(1))], +new Date(MARCH))).toMatchObject({ unit: 'tickets', all: 2, done: 1, without: 0 });
   // Work of one morning is cut into hours, work of a year into months.
-  expect(progress([ticket(1, 3, day(10, 8), day(10, 11))], +new Date(NOW)).each).toBe('hour');
-  expect(progress([ticket(1, 3, '2025-03-10T08:00:00Z', day(10, 11))], +new Date(NOW)).each).toBe('month');
-  expect(progress([], +new Date(NOW))).toMatchObject({ all: 0, left: [], speed: [], pace: 0 });
+  expect(progress([ticket(1, 3, day(10, 8), day(10, 11))], +new Date(MARCH)).each).toBe('hour');
+  expect(progress([ticket(1, 3, '2025-03-10T08:00:00Z', day(10, 11))], +new Date(MARCH)).each).toBe('month');
+  expect(progress([], +new Date(MARCH))).toMatchObject({ all: 0, left: [], speed: [], pace: 0 });
   expect([ticks(0), ticks(3), ticks(21), ticks(1000)]).toEqual([[0, 1], [0, 1, 2, 3], [0, 10, 20, 30], [0, 500, 1000]]);
   expect(costs([{ usd_used: 2, worth_usd: 10, tokens: 60 }, { usd_used: 1 }], 13)).toEqual({ paid: 3, worth: 10, tokens: 60, all: 13, each: 1, tokensEach: 60 / 13 });
 });
@@ -83,31 +87,117 @@ for (const theme of ['light', 'dark']) {
     team();
     await open(page, theme);
     await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
-    await expect(project(page)).toContainText('24 of 32');
-    await expect(project(page).getByRole('listitem').filter({ hasText: 'Piece 6' })).toContainText('8 points');
+    const course = unpack(api.course.shop), end = course.many - 1, now = (line: string) => course.lines[line][end];
+    await expect(project(page).getByTestId('hero').getByRole('heading')).toHaveText(`${now('proven')} of ${now('scope')} points proven`);
+    const works = ticketsAt(course, end).filter((t: any) => t.place === 'work');
+    expect(works.length).toBeGreaterThan(0);
+    for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
-    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*claude-opus-5-6/s, /builder/, /reader/]);
+    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /Tech Lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
     await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
     await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
-    await part(page, 'Charts').click();
-    await expect(project(page)).toContainText('8 points of 32 are open. At the present speed they are done about Friday, March 13.');
-    await expect(project(page)).toContainText('About 3.3 points a day lately.');
-    await expect(project(page)).toContainText('$0.50');
-    await expect(project(page)).toContainText('1 ticket has no points yet');
-    const left = page.getByRole('group', { name: /What was left/ });
-    await left.focus();
+    await expect(project(page)).toContainText(`${now('proven')} points proven in 7 days.`);
+    await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
+    const daily = page.getByRole('group', { name: /What was proven on each day/ });
+    await daily.focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(left.getByRole('status')).toContainText('8 points left');
-    await expect(left.getByRole('status')).toContainText('5 points done');
+    await expect(daily.getByRole('status')).toContainText('points');
+    await expect(daily.getByRole('status')).toContainText('proven on Sat 16');
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-charts-${theme}.png`) });
     await page.getByText('The numbers as a table').click();
-    await expect(page.getByRole('row', { name: /13 points new/ })).toContainText('21');
+    await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15', '6']);
   });
 }
+
+for (const theme of ['light', 'dark']) {
+  test(`a project shows the checks after each push (${theme})`, async ({ page }, info) => {
+    team();
+    const round = (id: string, branch: string, state: string, extra: object = {}) => ({ id, repo: api.progress.shop.repo, branch, commit: id.repeat(40).slice(0, 40), agent: 'builder', tickets: [6], state, asked: NOW, ...extra });
+    api.progress.shop.checks = { rounds: [
+      round('6', 'feat/pay', 'waits'), round('5', 'feat/basket', 'runs', { step: 'check' }),
+      round('4', 'feat/search', 'red', { step: 'check', first_error: 'search.test.ts:14: <b>expected</b> 3, got 2' }), round('3', 'feat/search', 'green'),
+      round('2', 'main', 'green', { no_walk: true }), round('1', 'feat/old', 'ended', { words: 'A newer push took its place.' }),
+    ], open: ['the ports of Agenity', 'ending other programs of yours'] };
+    api.roundLogs['4'] = 'the whole story\n<img src=x onerror=alert(1)>';
+    await open(page, theme);
+    const rows = page.getByTestId('checks').getByRole('listitem');
+    await expect(rows).toHaveText([/waits feat\/pay 66666666, builder, #6/, /runs feat\/basket.*check/s, /red feat\/search.*check: search\.test\.ts:14: <b>expected<\/b> 3, got 2/s, /green main.*there is no walk yet/s]);
+    await expect(project(page)).toContainText('here it is not kept from: the ports of Agenity, ending other programs of yours.');
+    await rows.nth(2).getByText('The log').click();
+    await expect(rows.nth(2).locator('pre')).toHaveText('the whole story\n<img src=x onerror=alert(1)>');
+    expect(await page.getByTestId('checks').locator('img, code b').count()).toBe(0);
+    expect(await paleTexts(page, '.project')).toEqual([]);
+    await page.getByTestId('checks').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`project-checks-${theme}.png`) });
+  });
+}
+
+// One waits and says for how long, one was ended by a limit, one wanted a host: one tap allows it and checks again.
+for (const theme of ['light', 'dark']) {
+  test(`a check in a box says where it runs, why it waits and what ended it (${theme})`, async ({ page }, info) => {
+    team();
+    const round = (id: string, branch: string, state: string, extra: object = {}) => ({ id, repo: api.progress.shop.repo, branch, commit: id.repeat(40).slice(0, 40), agent: 'builder', tickets: [6], state, asked: NOW, ...extra });
+    const checks = { rounds: [
+      round('6', 'feat/late', 'broke', { step: 'merge', words: 'The commit could not be fetched from the Git server.', help: 'Look whether the Git server of this project answers.', next: new Date(new Date(NOW).getTime() + 5 * 60e3).toISOString() }),
+      round('5', 'feat/pay', 'waits', { waiting: { before: 1, why: '2 checks run, and no more run at once.', soon: 130 } }),
+      round('4', 'feat/basket', 'runs', { step: 'check' }),
+      round('3', 'feat/search', 'red', { step: 'setup', words: 'Setup wanted something from registry.example.org, and a box does not reach that.', refused: ['registry.example.org'], onto: 'abcdef0123456789abcdef0123456789abcdef01', where: 'It ran in a box of its own on this computer, because podman is here.' }),
+      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', help: 'If the project really needs more, the person can raise it under More, Checks.', where: 'It ran beside Agenity, because there was no image for a box.' }),
+    ], where: { ...api.rounds.where, ran: 'It ran in a box of its own on this computer, because podman is here.' }, settings: { memory_mib: 4096, hosts: ['npm.example.org'] } };
+    api.progress.shop.checks = checks;
+    await open(page, theme);
+    const rows = page.getByTestId('checks').getByRole('listitem');
+    await expect(project(page)).toContainText('Each check runs in a box of its own on this computer, because podman is here.');
+    await expect(rows.nth(0)).toContainText('Look whether the Git server of this project answers. It is tried again by itself in about 5 minutes.');
+    await expect(rows.nth(1)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
+    await expect(rows.nth(4)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
+    await expect(rows.nth(4)).toContainText('the person can raise it under More, Checks.');
+    await expect(rows.nth(4)).toContainText('It ran beside Agenity'); // elsewhere than now
+    await expect(rows.nth(3)).toContainText('Joined with the main branch at abcdef01.');
+    await expect(rows.nth(3)).not.toContainText('It ran');
+    await expect(rows.nth(4).getByRole('button')).toHaveCount(0);
+    expect(await paleTexts(page, '.project')).toEqual([]);
+    await page.getByTestId('checks').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`project-boxes-${theme}.png`) });
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The phone has another frame, so all of it is built anew.
+    await expect(() => page.getByTestId('checks').scrollIntoViewIfNeeded({ timeout: 1000 })).toPass();
+    expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`project-boxes-phone-${theme}.png`) });
+    await rows.nth(3).getByRole('button', { name: 'Let the checks of this project reach registry.example.org, and check again' }).click();
+    await expect.poll(() => api.again).toEqual(['3']);
+    expect(api.rounds.settings).toEqual({ memory_mib: 4096, hosts: ['npm.example.org'], hosts_of: { [api.progress.shop.repo]: ['registry.example.org'] } });
+  });
+}
+
+// In a cluster a round has its turn, and its box can still wait for a computer. The page says that and no step.
+test('a check whose box waits for a computer of the cluster', async ({ page }, info) => {
+  team();
+  const why = 'No computer of the cluster has room for it now. It waits.';
+  api.progress.shop.checks = { rounds: [{ id: '4', repo: api.progress.shop.repo, branch: 'feat/basket', commit: '4'.repeat(40), agent: 'builder', tickets: [6], state: 'runs', step: 'tools', asked: new Date(Date.parse(NOW) - 4 * 60_000).toISOString(), waiting: { before: 0, why } }],
+    where: { place: 'box', kind: 'cluster', words: 'Each check runs in a box of its own in the cluster, because Agenity itself runs there.' } };
+  await open(page, 'light');
+  const row = page.getByTestId('checks').getByRole('listitem');
+  await expect(row).toHaveText(/^waits feat\/basket .*, #6 No computer of the cluster has room for it now\. It waits\. It has waited 4 minutes\.\s*$/);
+  await expect(row).not.toContainText('tools');
+  await page.getByTestId('checks').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('project-cluster.png') });
+});
+
+test('it says so when nothing is checked, and why', async ({ page }) => {
+  team();
+  await open(page);
+  await expect(project(page)).toContainText('Is it good?');
+  await expect(project(page)).not.toContainText('Checks after each push');
+  api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
+  await page.reload();
+  await show(page, 'State');
+  await expect(project(page)).toContainText('this computer cannot keep the code apart');
+});
 
 test('it counts who works and what is done, and the Board counts the same', async ({ page }, info) => {
   team();
@@ -115,32 +205,27 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   Object.assign(lead, { idle_seconds: 90, bytes_5m: 4000 }); // it waits for the builder
   Object.assign(builder, { idle_seconds: 1, bytes_5m: 4000 });
   Object.assign(reader, { idle_seconds: 1, bytes_5m: 0 });
-  // As the daemon says it: what is closed is done, and what was dropped is not on the Board.
-  api.board.issues = TICKETS.filter((t) => !(t as any).dropped).map((t) => ({ number: t.number, title: t.title, column: t.column, closed: 'closed_at' in t, labels: [] }));
+  // As the daemon says it: what is proven is closed, and what was dropped is not on the Board.
+  api.board.cards = TICKETS.filter((t) => !(t as any).dropped).map((t) => onBoard(t.number, t.title, { completed: 'proven', backlog: 'ready', 'in-progress': 'work' }[t.column] ?? t.column, { points: t.points }));
   await open(page);
-  const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
-  await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
-  await expect(tile(/^Points done, 5 of 7 tickets$/)).toHaveText('24 of 32');
+  await expect(page.getByTestId('who')).toContainText('1 of 3 agents is at work.');
   await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('counts.png') });
   builder.idle_seconds = 60;
-  await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');
+  await expect(page.getByTestId('who')).toContainText('0 of 3 agents are at work.');
 
-  await part(page, 'Board').click();
-  const column = (name: string) => page.locator('.kanban .col').filter({ has: page.locator('.col-label', { hasText: new RegExp(`^${name}$`) }) });
-  await expect(column('Done').locator('.col-count')).toHaveText('5');
-  await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
-  await expect(column('In progress').getByTestId('kanban-card')).toHaveText(/Piece 6/);
-  await expect(project(page).getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click();
-  await expect(page.locator('.repo-hint')).toHaveText('shop');
-  await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
+  await show(page, 'Board');
+  const column = (id: string) => page.locator(`[data-column="${id}"]`);
+  await expect(column('proven')).toContainText('24 points');
+  await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
+  await expect(column('work').getByTestId('ticket-card')).toHaveText(/Piece 6/);
+  await expect(page.locator('#content').getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
 });
 
 test('what was left undone stands there in one line, and only then', async ({ page }) => {
   team();
   await open(page);
-  await expect(project(page)).toContainText('24 of 32');
+  await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await expect(project(page).locator('.undone')).toHaveCount(0);
   api.progress.shop.undone = ['ticket', 'sent'];
   await page.reload();
@@ -161,25 +246,23 @@ test('the lead gives a role away, and the matrix follows', async ({ page }) => {
   await expect(page.getByTestId('raci').getByRole('columnheader', { name: /newcomer/ })).toBeVisible({ timeout: 15_000 });
 });
 
-test('each part of a project, on two of them', async ({ page }) => {
+test('the state, the costs and the board of a project, on two of them', async ({ page }) => {
   team();
   api.sessions.push(agent('writer', { team: 'blog' }));
   api.raci.blog = { team: 'blog', who: [{ name: 'person' }, { name: 'writer', program: 'claude-code' }], rows: [] };
   api.progress.blog = { tickets: [], agents: [] };
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
-  await part(page, 'Board').click();
-  await expect(project(page)).toContainText('The first issue');
-  await part(page, 'Costs').click();
-  await expect(project(page).getByRole('row', { name: /^lead/ })).toContainText('$9.60');
+  await page.getByLabel('Project', { exact: true }).selectOption('shop');
+  await expect(project(page).getByRole('row', { name: /^Tech Lead/ }).filter({ hasText: '$' })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
-  await part(page, 'Costs').press('ArrowLeft');
-  await expect(part(page, 'Team room')).toHaveAttribute('aria-selected', 'true');
+  await show(page, 'Board');
+  await expect(page.getByTestId('board')).toContainText('The first issue');
+  await expect(page.getByLabel('Project', { exact: true })).toHaveValue('shop'); // the choice holds for every place
 
+  await show(page, 'State');
   await page.getByLabel('Project', { exact: true }).selectOption('blog');
-  await part(page, 'Overview').click();
   await expect(project(page)).toContainText('Nobody here has a role yet.');
-  await part(page, 'Charts').click();
   await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
   await page.reload(); // it stays where the person was
   await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
@@ -187,7 +270,7 @@ test('each part of a project, on two of them', async ({ page }) => {
 
 test('without an agent there is no project yet', async ({ page }) => {
   await open(page);
-  await expect(project(page)).toContainText('There is no project yet.');
+  await expect(page.locator('#content')).toContainText('There is no project yet');
 });
 
 test('a project fits on a phone', async ({ page }, info) => {
@@ -197,8 +280,7 @@ test('a project fits on a phone', async ({ page }, info) => {
   await expect(page.getByTestId('raci')).toBeVisible();
   await page.screenshot({ path: info.outputPath('project-phone.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await part(page, 'Charts').click();
-  await expect(page.getByRole('group', { name: /What was left/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: /What was proven/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('project-phone-charts.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

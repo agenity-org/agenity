@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, openSettings } from './page';
+import { bar, openSettings, show } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -24,7 +24,7 @@ test.afterEach(async () => {
 });
 
 const ENDED = 'The Claude sign-in has ended.';
-const SILENT = 'The workspace does not answer, trying again';
+const SILENT = /^\s*Agenity does not answer\. This is how it was at [\d:]+( [AP]M)?, and it goes on by itself\.\s*$/;
 const ADDRESS = 'person@example.com';
 const work = (extra: object = {}) => ({ id: 'account-1', label: ADDRESS, email: ADDRESS, plan: 'max', ...extra });
 const signIn = { claude_account: 'account-1', halt: { kind: 'sign_in', answered: '2026-06-01T07:30:00Z' } };
@@ -35,7 +35,7 @@ async function open(page: Page) {
   await expect(bar(page)).toBeVisible();
 }
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
-const line = (page: Page) => page.locator('.top-line');
+const line = (page: Page) => page.locator('.notice');
 async function accounts(page: Page) {
   await openSettings(page, 'Accounts');
 }
@@ -80,7 +80,7 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await details(page, 'one');
     await expect(inspector(page)).toContainText('Sign in again, then it starts by itself.');
     await expect(inspector(page)).toContainText('Sign-in ended');
-    await page.getByRole('tab', { name: 'Team room' }).click();
+    await show(page, 'Team room');
     await expect(page.getByText('No answer yet from one: the Claude sign-in has ended.')).toBeVisible();
     await line(page).getByRole('button', { name: 'Sign in again' }).click();
     await signsIn(page);
@@ -153,7 +153,7 @@ test('a number in Talk leads to the repository of the team, and only an address 
     ({ id, author: 'one', body: `${id} sees #12`, kind: 'post', mentions: [], recipients: [], team: 'default', created_at: at, team_github_url: repo });
   api.messages = [says('good', web), says('none'), says('quote', web + '" onmouseover="window.hit=1" x="'), says('tag', web + '"><img src=x onerror="window.hit=1">'), says('script', 'javascript:window.hit=1//')];
   await open(page);
-  await page.getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   const row = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `${id} sees #12` });
   await expect(row('good').locator('a.ticket')).toHaveAttribute('href', web + '/issues/12');
   for (const id of ['none', 'quote', 'tag', 'script']) {
@@ -187,7 +187,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   api.sessions = [agent('one', signIn), agent('two', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } }), agent('four', { halt: { kind: 'model' } })];
   api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'two', 'three', 'seven77', 'four'])];
   await open(page);
-  await page.getByRole('tab', { name: 'Team room' }).click();
+  await show(page, 'Team room');
   const became = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `message ${id}` }).getByTestId('became');
   await expect(became('early')).toHaveText(['delivered to one']);
   await expect(became('late')).toHaveText([
@@ -200,7 +200,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await expect(became('late')).toHaveText(['delivered to one, two, three, seven77, four']);
 });
 
-test.describe('Settings, Accounts', () => {
+test.describe('More, Accounts', () => {
   test('an agent gets another model of its program', async ({ page }) => {
     api.sessions = [agent('one'), agent('three', { agent: 'opencode', stat_sheet: { model_tier: 'groq/an-older-one' } })];
     api.vault = [{ id: 'd', label: 'mine', provider: 'deepseek-api' }];
@@ -208,7 +208,7 @@ test.describe('Settings, Accounts', () => {
     const settings = async (name: string) => {
       await page.getByLabel(`More for ${name}`).click();
       await page.getByRole('menuitem', { name: 'Agent settings' }).click();
-      await page.getByRole('button', { name: '🎮 Skills' }).click();
+      await page.getByRole('button', { name: 'Its model and its limits' }).click();
     };
     const model = page.locator('label', { hasText: /^Model/ }).locator('select');
     await settings('three');
@@ -219,7 +219,7 @@ test.describe('Settings, Accounts', () => {
     await page.getByRole('button', { name: 'Save and restart' }).click();
     expect((await saved).postDataJSON().model_tier).toBe('deepseek/deepseek-flash');
     await again;
-    await page.locator('.modal').getByRole('button', { name: '×' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
     await settings('one'); // Claude Code has other ones
     await model.selectOption('claude-sonnet-5-6');
@@ -241,7 +241,7 @@ test.describe('Settings, Accounts', () => {
     expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api']);
   });
 
-  const entry = (page: Page, text: string) => page.locator('.entry', { hasText: text });
+  const entry = (page: Page, text: string) => page.getByRole('list', { name: 'Connected subscriptions' }).getByRole('listitem').filter({ hasText: text });
 
   test('has each Claude account, and says which one needs a new sign-in', async ({ page }) => {
     api.claude = [work(), { id: 'account-2', label: 'home', name: 'home', email: 'home@example.com', ended: true }, { id: 'host', label: 'This computer' }];

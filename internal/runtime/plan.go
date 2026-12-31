@@ -49,7 +49,13 @@ type Plan struct {
 	// Heard is when the person wrote to the lead first since it proposed this plan. Before that
 	// nobody can have said yes to it.
 	Heard time.Time `json:"heard,omitzero"`
-	Named Named     `json:"named,omitzero"`
+	// Voices are the people who have written to the lead since then, by their ID, and By is whose yes it was. ""
+	// is the first person, also where a version before has written the plan down. Yes: a person has said it. A plan can
+	// also hold without that.
+	Voices []string `json:"voices,omitempty"`
+	Yes    bool     `json:"yes,omitempty"`
+	By     string   `json:"by,omitempty"`
+	Named  Named    `json:"named,omitzero"`
 	// AfterNo: the person has stopped the plan before this one, and this one waits for their yes.
 	// Until then nobody new starts.
 	AfterNo bool `json:"after_no,omitempty"`
@@ -100,9 +106,22 @@ func (p *Plan) holds() *Plan {
 type PlannedAgent struct {
 	Program string   `json:"program"`
 	Model   string   `json:"model,omitempty"` // as agenity.choices names it
+	Runs    string   `json:"runs,omitempty"`  // both as a person reads them, only for the page
 	Does    string   `json:"does"`
 	Roles   []string `json:"roles,omitempty"`  // what it answers for, see carries.go
 	Skills  []string `json:"skills,omitempty"` // of the library, see skills.go
+}
+
+// named is the plan as the page gets it: beside the programs and the models stand their names.
+func (p Plan) named() Plan {
+	p.Agents = slices.Clone(p.Agents)
+	for i, a := range p.Agents {
+		p.Agents[i].Runs = strings.Join(slices.DeleteFunc([]string{programName(a.Program), modelName(a.Program, a.Model)}, func(s string) bool { return s == "" }), ", ")
+	}
+	if p.Before != nil {
+		p.Before = new(p.Before.named())
+	}
+	return p
 }
 
 const (
@@ -127,10 +146,11 @@ const unseenUSD = 20
 func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 	// Only this is the lead's to say.
 	p := Plan{Goal: says.Goal, How: says.How, Agents: slices.Clone(says.Agents), Together: says.Together, USD: says.USD}
-	if err := r.checkPlan(p); err != nil {
+	if err := r.checkPlan(p, r.orderOf(by.ID)); err != nil {
 		return Plan{}, err
 	}
 	asks := r.Setup().AskFirst
+	defer r.AsksAboutPlans()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	me, _ := r.standingLocked(r.nowLocked(by))
@@ -288,7 +308,7 @@ func (d *desired) holdsNow(most int) {
 
 // heldNow is what the person reads of that.
 func (p *Plan) heldNow() string {
-	const own = " If something should be different, say so here. If you want to be asked first, tick \"Ask me before bigger work\" in the settings under All agents."
+	const own = " If something should be different, say so here. If you want to be asked first, tick \"Ask me before bigger work\" under More, All agents."
 	if p.partly() {
 		return "The plan that waited for your yes holds now, as far as it stays inside what you have set: " + p.Before.limits() + ". The rest of it waits for your yes." + own
 	}
@@ -341,7 +361,7 @@ func (d *desired) moreThan() error {
 
 // checkPlan says what in a plan cannot work, so that its lead can repair it before a person
 // reads it.
-func (r *Runtime) checkPlan(p Plan) error {
+func (r *Runtime) checkPlan(p Plan, by Order) error {
 	most := r.Setup().MostTogether()
 	switch {
 	case strings.TrimSpace(p.How) == "":
@@ -349,11 +369,11 @@ func (r *Runtime) checkPlan(p Plan) error {
 	case p.Together < 0 || p.Together > mostTogether:
 		return fmt.Errorf("together: between 0 and %d", mostTogether)
 	case p.Together > most:
-		return fmt.Errorf("together: the person has set at most %d helpers at the same time, in the settings under All agents. Propose no more than that, and go on", most)
+		return fmt.Errorf("together: the person has set at most %d helpers at the same time, under More, All agents. Propose no more than that, and go on", most)
 	case len(p.Agents) == 0 != (p.Together == 0):
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
-	c := r.Choices().ForAgents()
+	c := r.Choices(by).ForAgents()
 	for n, a := range p.Agents {
 		i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == a.Program })
 		if i < 0 {
@@ -397,8 +417,8 @@ func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
 
 // modelFor is the name of a model that an agent chose for a new one, as the program calls it. One
 // that no source here has is refused: the new agent would start and never answer.
-func (r *Runtime) modelFor(program, model string) (string, error) {
-	c := r.Choices().ForAgents()
+func (r *Runtime) modelFor(program, model string, by Order) (string, error) {
+	c := r.Choices(by).ForAgents()
 	i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == program })
 	if i < 0 || strings.TrimSpace(model) == "" {
 		return model, nil // the start says why the program cannot be used
@@ -407,9 +427,9 @@ func (r *Runtime) modelFor(program, model string) (string, error) {
 	return model, c.Programs[i].takes(c.Providers, model)
 }
 
-// PersonSaid notes that the person has written to an agent, in the conversation or in its
+// PersonSaid notes that a person has written to an agent, in the conversation or in its
 // terminal. It is named by its name or by the ID of its run.
-func (r *Runtime) PersonSaid(agent string) {
+func (r *Runtime) PersonSaid(agent, person string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(agent)
@@ -419,18 +439,18 @@ func (r *Runtime) PersonSaid(agent string) {
 	if d != nil {
 		r.goesOnForPersonLocked(d)
 	}
-	if d != nil && d.through {
-		d.through = false // they speak with it directly again
+	if d != nil && slices.Contains(d.through, person) {
+		d.through = without(d.through, person) // they speak with it directly again
 		_ = r.saveLocked(d)
 	}
 	if d == nil || d.plan == nil {
 		return
 	}
 	p := *d.plan
-	if p.Heard.IsZero() && (p.State == PlanWaits || p.State == PlanApproved) {
-		p.Heard = time.Now().UTC()
+	if p.State == PlanWaits || p.State == PlanApproved {
+		p.hears(person)
 	}
-	if p.Named.Known = max(p.Named.Known, d.used()); p.Heard.Equal(d.plan.Heard) && p.Named == d.plan.Named {
+	if p.Named.Known = max(p.Named.Known, d.used()); len(p.Voices) == len(d.plan.Voices) && p.Named == d.plan.Named {
 		return
 	}
 	if err := r.planLocked(d, &p); err != nil {
@@ -441,9 +461,16 @@ func (r *Runtime) PersonSaid(agent string) {
 // AnswerPlan is what the person said to the plan of a lead, as the lead understood it: yes,
 // also with other numbers (0 leaves the one of the plan, and more money is another plan), or no. Whether it was a yes is the
 // judgement of the lead. That the person said something at all since they could know the plan is
-// not: Agenity has seen it. Only what makes a plan smaller counts at once.
-func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd float64) (Plan, error) {
+// not: Agenity has seen it. Only what makes a plan smaller counts at once. who is the name of the person, see
+// whoAnswers.
+func (r *Runtime) AnswerPlan(by Caller, yes bool, said, who string, together int, usd float64) (Plan, error) {
 	most := r.Setup().MostTogether()
+	lead, whose, heard := "", "", false
+	defer func() { // when mu is free again
+		if lead != "" {
+			r.planAnswered(lead, whose, said, heard)
+		}
+	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	me, _ := r.standingLocked(r.nowLocked(by))
@@ -458,16 +485,34 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	case p.Heard.IsZero() && holds:
 		return Plan{}, fmt.Errorf("%w: this plan holds already, and the person has written nothing to you since you proposed it. Go on with the work", ErrPlan)
 	case p.Heard.IsZero() && p.partly():
-		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Tell them with agenity.send_to_session what waits for their yes, and go on with the work inside what you have", ErrPlan)
+		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Agenity has asked them. Go on with the work inside what you have", ErrPlan)
 	case p.Heard.IsZero():
-		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Tell them about it with agenity.send_to_session, end your turn and wait for their answer", ErrPlan)
+		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Agenity has asked them. End your turn and wait for their answer", ErrPlan)
 	}
 	if strings.TrimSpace(said) == "" {
 		return Plan{}, errors.New("said: what did the person say, in their own words?")
 	}
-	if !yes {
-		return r.noLocked(d)
+	whose, err := r.whoAnswers(&p, who)
+	if err != nil {
+		return Plan{}, err
 	}
+	now, err := r.answerLocked(d, p, yes, whose, together, usd, most)
+	if err == nil {
+		lead, heard = d.id, !p.Heard.IsZero()
+	}
+	return now, err
+}
+
+// answerLocked is a yes or a no of whose to the plan p of d, with the numbers that they named. The caller holds mu.
+func (r *Runtime) answerLocked(d *desired, p Plan, yes bool, whose string, together int, usd float64, most int) (Plan, error) {
+	if !yes {
+		p, err := r.noLocked(d)
+		p.By = whose
+		return p, err
+	}
+	holds, less := p.State == PlanApproved, usd > 0 && usd < p.USD
+	fewer := together > 0 && together < p.Together
+	p.Yes, p.By = !p.Heard.IsZero(), whose
 	if usd > p.USD && p.USD > 0 {
 		return Plan{}, fmt.Errorf("usd: the plan names $%.2f. Propose it again with more, so that the person knows the sum before they agree", p.USD)
 	}
@@ -479,7 +524,7 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	}
 	p.State, p.Together, p.USD, p.Before, p.AfterNo = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil, false
 	if p.Together < 0 || p.Together > most {
-		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets in the settings, under All agents", most)
+		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets under More, All agents", most)
 	}
 	if d.count(&p); !d.enough(p) {
 		return Plan{}, d.moreThan()
@@ -538,9 +583,9 @@ func (r *Runtime) withMoneyLocked(d *desired, p *Plan, usd float64) error {
 func (p Plan) Next() string {
 	switch {
 	case p.partly():
-		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Tell them the plan with agenity.send_to_session in two or three sentences, and what of it waits. Then go on in the same turn inside what holds. When they answer, note it with agenity.plan_answered."
+		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Agenity has asked them, with your words and a yes and a no to tap, so do not ask them again. Go on in the same turn inside what holds. Their answer comes as a message. It says whether Agenity has noted it; when not, note it with agenity.plan_answered."
 	case p.State == PlanWaits:
-		return "Tell the person about it now with agenity.send_to_session, in two or three sentences, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."
+		return "It waits for the yes of the person. Agenity has asked them, with your words and a yes and a no to tap, so do not ask them again: end your turn. Their answer comes as a message. It says whether Agenity has noted it; when not, note it with agenity.plan_answered."
 	}
 	return "The plan holds, and nobody has to say yes to it. Tell the person about it with agenity.send_to_session in two or three sentences, and go on in the same turn."
 }
@@ -576,9 +621,17 @@ func (r *Runtime) helpersLocked(lead string) (names []string) {
 	return names
 }
 
+// HelpersOf are the agents below another one, by their names.
+func (r *Runtime) HelpersOf(name string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.helpersLocked(name)
+}
+
 // GiveMoney is a person's word on how much an agent and all below it may use in all. It
 // counts at once, and for a lead it is the money of its plan from now on.
 func (r *Runtime) GiveMoney(name string, usd float64) error {
+	defer r.AsksAboutPlans()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(name)
@@ -679,7 +732,7 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		case lead.plan.AfterNo:
 			return fmt.Errorf("%w: the person said no to the plan of %q before, and the new one waits for their yes. Nobody new starts before that", ErrPlan, lead.spec.Name)
 		case runs >= set:
-			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
+			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, under More, All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0) && asks:
 			return fmt.Errorf("%w: %d helpers of %q are there. More are bigger work, and for that the person says yes first: the lead proposes a plan with agenity.propose_plan and tells them about it in the conversation", ErrPlan, runs, lead.spec.Name)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0):
@@ -695,11 +748,11 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 var (
 	leadDecides = `2. **Decide what is open, and go on.** What the person left open you decide as is usual for such a work. Write each decision that changes the result as one line, "Decided: ...", into the ticket that it belongs to, and tell the person in the same message what you do and what you decided. They can change it at any time with a word, so never end your turn to wait for an answer. Ask only for what nobody but they can give: a right, a sign-in, a payment, a fact that only they know. Do everything else meanwhile, and say in the message what goes on.
 `
-	leadBegins = `4. **Begin in the same turn**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers. Before you start more helpers, or need more money than you have, call ` + "`agenity.propose_plan`" + ` with the goal as you see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. The plan holds at once: tell the person the same in two or three sentences, and go on. The tool says when a part of it is more than the person has set. Only that part waits for their yes: tell them, and work on inside what you have. When they answer to a plan, in whatever words, note it with ` + "`agenity.plan_answered`" + `. After a "no" or "smaller" do that first, then stop the helpers that are too many; what they made is kept. Never send the person to a button or a form: their word to you is enough.
+	leadBegins = `4. **Begin in the same turn**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers. Before you start more helpers, or need more money than you have, call ` + "`agenity.propose_plan`" + ` with the goal as you see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. The plan holds at once: tell the person the same in two or three sentences, and go on. The tool says when a part of it is more than the person has set. Only that part waits for their yes. Agenity asks them for it, so you do not: work on inside what you have. When they answer to a plan in their own words, note it with ` + "`agenity.plan_answered`" + `; a yes or a no that they tapped Agenity has noted already, and the message says so. After a "no" or "smaller" do that first, then stop the helpers that are too many; what they made is kept. Never send the person to a button or a form: their word to you is enough.
 `
-	leadAsks = `2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions in one message, each with what you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
+	leadAsks = `2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions, each in a message of its own with the kind ` + "`question`" + `, with choices and first the one that you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
 `
-	leadWaits = `4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money, and tell the person the same in the conversation, in two or three sentences. Then end your turn. When their answer comes, in whatever words, note it with ` + "`agenity.plan_answered`" + `, and after a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
+	leadWaits = `4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. Agenity puts it before the person in your words and asks for their yes, so you do not ask. Then end your turn. When their answer comes in their own words, note it with ` + "`agenity.plan_answered`" + `; a yes or a no that they tapped Agenity has noted already, and the message says so. After a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
 `
 )
 
@@ -715,7 +768,7 @@ func leadsText(goal string, asks bool) string {
 	}
 	return `## You lead this work
 
-A person talks to you about this work. ` + whose + ` They see what you send to ` + "`operator`" + ` with ` + "`agenity.send_to_session`" + `, not your terminal. Write to them as in a conversation: the answer first, short, in plain words, in their language. This is how it began, in the person's words:
+A person talks to you about this work. ` + whose + ` They see what you send to ` + "`operator`" + ` with ` + "`agenity.send_to_session`" + `, not your terminal. Say each time with ` + "`kind`" + ` what it is for them: only a ` + "`question`" + ` calls them, and only what nobody but they can answer is one. Write to them as in a conversation: the answer first, short, in plain words, in their language. This is how it began, in the person's words:
 
 > ` + strings.ReplaceAll(strings.TrimSpace(goal), "\n", "\n> ") + `
 
@@ -723,10 +776,11 @@ A person talks to you about this work. ` + whose + ` They see what you send to `
 ` + open + `3. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one.
    **How many agents** follows from the size, not from the roles: all roles are carried in every work. A piece or two you do alone, with all of them. When pieces can go on side by side, or a second pair of eyes is worth its price, give some of the roles away: one helper can carry several, and whoever wrote a change is not the one who checks it. Who checks runs on a model of another maker when there is one, else on another model: the same model overlooks its own mistakes. A big work has several teams: each gets a helper with the role ` + "`tech-lead`" + ` for its part, which starts its own helpers, and with many tickets one with ` + "`scrum-master`" + `. When the work gets smaller, stop helpers, and their roles are yours again.
 ` + begins + `   For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. Each helper gets the skills of its roles by itself, in the version that its model needs: name others, at most three, only when they fit the piece better.
+   **A new project begins with the ticket “Each change is tried out by itself before it counts”** where it has one (in older projects “The line stands”): do it yourself, before the first feature and before any helper. From then on Agenity runs ` + "`setup`" + ` and ` + "`check`" + ` of ` + "`mise.toml`" + ` after each push, on the merge with the main branch, and tells whoever pushed what came out: end your turn after a push, and do not wait or ask. A ticket whose round is red is not done.
 5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, with the ` + "`roles`" + ` that it answers for, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, what to hand in, and the number of its ticket. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
 6. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.economy`" + ` says what each one has cost, and how full the subscriptions are. When the money or the helpers will not do, ` + until + `
 7. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.
-8. **Keep the state outside your head**, in the tickets of the repository. When it is clear what to do, make one ticket for each piece with ` + "`agenity.write_ticket`" + `: what, where, the check, and its ` + "`points`" + `: how big it is beside the others, 1, 2, 3, 5, 8 or 13; what is bigger is cut into several. The person sees from them how much is left and how fast it goes, so give points to every ticket and do not change them afterwards to look better. Give it to its helper, move it to the next column after each step, and close it only when its check has passed and the piece is in: closed means done. Where ` + "`agenity.tickets`" + ` says that there are none, keep the state in the file ` + "`.agenity/state.md`" + ` in your folder. You can be restarted at any time and have to go on from there, so read it first. Names such as ben@shop in ` + "`agenity.list`" + ` are people of other Agenities in a project that you share: the lead of the project makes a ticket free to take with ` + "`agenity.write_ticket`" + `, the others take it, and both do the rest with ` + "`agenity.project_ticket`" + `.
+8. **Keep the state outside your head**, in the tickets of the repository. When it is clear what to do, make one ticket for each piece with ` + "`agenity.write_ticket`" + `: what, where, ` + "`proven_when`" + ` (what somebody who did not build it does where people use it, and what they see then), and its ` + "`type`" + `. How big it is say others who have no part in it, a few minutes later and without you: the person sees from that how much is left and how fast it goes. Give ` + "`points`" + ` (1, 2, 3, 5 or 8 beside the others) only where the answer tells you that nobody else can. What comes back without a size is cut into several, or says more clearly what is wanted. A sprint is four hours of the clock and starts or stops nothing: ` + "`agenity.sprint`" + ` says what it promises, and urgent work goes in at once. Give it to its helper, and move it to the next column after each step. When the piece is in, ask somebody who did not build it to look, with ` + "`agenity.prove`" + `: a helper, or the person where only they can see it. Only what somebody else has seen work counts as done, and then the ticket closes by itself. Where ` + "`agenity.tickets`" + ` says that there are none, keep the state in the file ` + "`.agenity/state.md`" + ` in your folder. You can be restarted at any time and have to go on from there, so read it first. Names such as ben@shop in ` + "`agenity.list`" + ` are people of other Agenities in a project that you share: the lead of the project makes a ticket free to take with ` + "`agenity.write_ticket`" + `, the others take it, and both do the rest with ` + "`agenity.project_ticket`" + `.
 9. **Say when it is finished**, or when you cannot get further: what is there now, how to see it, what is missing, and what it cost.
 10. **Stay for what comes next.** The person goes on talking to you. A question you answer, a small wish you do, and a new goal begins again at 1 with a plan of its own.
 

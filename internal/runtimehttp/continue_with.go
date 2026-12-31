@@ -12,7 +12,7 @@ import (
 // internal/runtime/continue_with.go.
 //
 //	GET  /api/v1/sessions/{name}/continue  on what it runs, and what it can go on with here
-//	POST /api/v1/sessions/{name}/continue  {"program","model","account"} or {"as_role":true}
+//	POST /api/v1/sessions/{name}/continue  {"program","model","account"}, {"as_role":true} or {"place"}
 //
 // The POST answers at once. Where it stands, the list of agents says ("continues").
 // It reports whether the call was one of them.
@@ -26,18 +26,33 @@ func (s *Server) continueWith(w http.ResponseWriter, r *http.Request, name, sub 
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": plain(err)})
 			return true
 		}
+		for i, o := range all.Options {
+			if whose := s.namesAnothers(r, name, all.Now.Account, o.Account); whose != "" && o.Why == "" {
+				all.Options[i].Why = whose + " has connected this subscription, and only they can choose it for an agent."
+			}
+		}
 		writeJSON(w, http.StatusOK, all)
 		return true
 	}
 	var to struct {
 		runtime.Onto
-		AsRole bool `json:"as_role"`
+		AsRole bool   `json:"as_role"`
+		Place  string `json:"place"` // it goes on as it is, and somewhere else, see internal/runtime/moves.go
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&to); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The choice cannot be read."})
 		return true
 	}
-	err := s.rt.ContinueWith(name, to.Onto, to.AsRole)
+	if all, err := s.rt.ContinueOptions(name); err == nil && !to.AsRole && to.Place == "" && s.namesAnothers(r, name, all.Now.Account, to.Account) != "" {
+		notForYou(w)
+		return true
+	}
+	var err error
+	if to.Place != "" {
+		err = s.rt.MoveTo(name, to.Place)
+	} else {
+		err = s.rt.ContinueWith(name, to.Onto, to.AsRole)
+	}
 	no := runtime.SetupRefusal("")
 	switch {
 	case err == nil:

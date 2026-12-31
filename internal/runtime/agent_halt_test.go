@@ -203,12 +203,12 @@ func TestALeadHearsThatTheModelOfAHelperIsNotThere(t *testing.T) {
 func TestTheNameOfAModelOfClaude(t *testing.T) {
 	h := newShiftHouse(t)
 	for _, name := range []string{"claude-haiku-5-5", "claude/claude-haiku-5-5", " claude/claude-haiku-5-5 "} {
-		if got, err := h.r.modelFor("claude-code", name); got != "claude-haiku-5-5" || err != nil {
+		if got, err := h.r.modelFor("claude-code", name, Order{}); got != "claude-haiku-5-5" || err != nil {
 			t.Errorf("%q is %q, %v", name, got, err)
 		}
 	}
 	for _, name := range []string{"claude-haiku-9", "claude/claude-haiku-9", "deepseek/deepseek-flash", "claude/"} {
-		if _, err := h.r.modelFor("claude-code", name); err == nil || !strings.Contains(err.Error(), "claude-opus-5-6") || strings.Contains(err.Error(), "deepseek/deepseek-v4") {
+		if _, err := h.r.modelFor("claude-code", name, Order{}); err == nil || !strings.Contains(err.Error(), "claude-opus-5-6") || strings.Contains(err.Error(), "deepseek/deepseek-v4") {
 			t.Errorf("%q: %v", name, err)
 		}
 	}

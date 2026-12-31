@@ -1,3 +1,4 @@
+{{- if not .Values.home.line }}
 {{- $state := "/home/chepherd/.local/state/chepherd-v05" }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -29,7 +30,7 @@ spec:
       {{- end }}
       containers:
         - name: chepherd
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (include "chepherd.tag" .) }}"
+          image: "{{ include "chepherd.image" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -64,6 +65,11 @@ spec:
             {{- end }}
             {{- end }}
           env:
+            # What a cluster somewhere else fetches when somebody connects it to this Agenity (docs/adr/0045).
+            - name: AGENITY_IMAGE
+              value: "{{ include "chepherd.image" . }}"
+            - name: AGENITY_AGENT_IMAGE
+              value: "{{ include "chepherd.agentImage" . }}"
             - name: CHEPHERD_NAMESPACE
               valueFrom:
                 fieldRef:
@@ -79,6 +85,13 @@ spec:
               value: /var/run/agenity/pods/token
             - name: AGENITY_LINE_URL
               value: ws://{{ include "chepherd.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.mcpPort }}/line
+            {{- /* Where the boxes of the checks call: this Pod, by its address. */}}
+            - name: AGENITY_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: AGENITY_BOX_LISTEN
+              value: ":9092"
             {{- if include "chepherd.accountClaims" . }}
             - name: AGENITY_PODS_SIGN_INS
               value: account
@@ -86,6 +99,10 @@ spec:
             - name: AGENITY_PODS_SIGN_INS
               value: "yes"
             {{- end }}
+            {{- end }}
+            {{- if or .Values.own.secretProviderClass .Values.own.secret }}
+            - name: AGENITY_OWN_SECRET_FILE
+              value: /etc/agenity/own/secret
             {{- end }}
             {{- if .Values.voice.small.enabled }}
             - name: AGENITY_VOICE_SMALL_URL
@@ -98,6 +115,11 @@ spec:
             - name: mcp
               containerPort: {{ .Values.chepherd.mcpListenPort }}
               protocol: TCP
+            {{- if .Values.elsewhere.kubernetes.enabled }}
+            - name: boxes
+              containerPort: 9092
+              protocol: TCP
+            {{- end }}
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}
           readinessProbe:
@@ -121,6 +143,11 @@ spec:
               mountPath: /etc/agenity/keys
               readOnly: true
             {{- end }}
+            {{- if or .Values.own.secretProviderClass .Values.own.secret }}
+            - name: own
+              mountPath: /etc/agenity/own
+              readOnly: true
+            {{- end }}
             {{- if .Values.elsewhere.kubernetes.enabled }}
             - name: pods-token
               mountPath: /var/run/agenity/pods
@@ -131,7 +158,7 @@ spec:
               mountPath: /etc/chepherd/tls
               readOnly: true
             {{- end }}
-      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.register.keysSecret }}
+      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.register.keysSecret .Values.own.secretProviderClass .Values.own.secret }}
       volumes:
         {{- if .Values.register.files }}
         - name: register
@@ -142,6 +169,18 @@ spec:
         - name: register-keys
           secret:
             secretName: {{ . }}
+        {{- end }}
+        {{- if .Values.own.secretProviderClass }}
+        - name: own
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ .Values.own.secretProviderClass }}
+        {{- else if .Values.own.secret }}
+        - name: own
+          secret:
+            secretName: {{ .Values.own.secret }}
         {{- end }}
         {{- with include "chepherd.signIns" . }}
         - name: sign-ins
@@ -203,3 +242,4 @@ spec:
           requests:
             storage: {{ .Values.persistence.size }}
   {{- end }}
+{{- end }}

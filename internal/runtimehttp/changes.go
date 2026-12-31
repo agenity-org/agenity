@@ -98,6 +98,6 @@ func cannotLook(w http.ResponseWriter, name string, err error) {
 	case errors.Is(err, runtime.ErrSlowLook):
 		writeJSON(w, http.StatusGatewayTimeout, map[string]any{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 	}
 }

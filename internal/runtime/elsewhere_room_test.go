@@ -27,7 +27,7 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 		return r.PlaceFor("opencode") + "," + r.PlaceFor("claude-code") + "," + r.PlaceFor("codex")
 	}
 	says := func() string {
-		for _, p := range r.Choices().ForAgents().Places {
+		for _, p := range r.Choices(Order{}).ForAgents().Places {
 			if p.ID == "kubernetes" {
 				return p.ByItself
 			}
@@ -95,10 +95,9 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 		t.Errorf("with the sign-ins they start at %q, and a person reads %q", got, says())
 	}
 	// So it does when the cluster has a folder of its own for each account, and a person reads that
-	// an agent here has another sign-in.
+	// somebody has to sign in there first.
 	a.hasFoldersOfItsOwn(r)
-	if got := goes(); got != "kubernetes,kubernetes," || !strings.Contains(says(), "The first one on Claude asks you to sign in in its terminal, once for each account") ||
-		!strings.Contains(says(), "An agent on the same account in this installation needs a sign-in of its own.") {
+	if got := goes(); got != "kubernetes,kubernetes," || !strings.Contains(says(), "One on Claude goes there when you have signed in to its account there, once for each account. Until then it works in this installation.") {
 		t.Errorf("with folders of its own there they start at %q, and a person reads %q", got, says())
 	}
 	if err := r.ChangeSetup(&[]string{"here"}, nil, nil, nil, nil); err != nil {

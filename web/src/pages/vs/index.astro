@@ -1,0 +1,36 @@
+---
+// Agenity beside three other tools. What stands here about one of them can be read at its own page, which is linked with the day on which somebody read it.
+import Layout from '../../layouts/Layout.astro';
+import Button from '../../parts/Button.svelte';
+import { w as all } from '../../words/index.js';
+const w = all.visitors.vs;
+const TOOLS = [['claude-code', w.claude], ['openrouter', w.openrouter], ['tmux', w.tmux]];
+---
+<Layout title={w.title} description={w.about}>
+  <Fragment slot="head">
+    <h1>{w.title}</h1>
+    <p class="lede">{w.about}</p>
+    <div class="acts">{TOOLS.map(([id, tool]) => <Button href={`#${id}`}>{tool.name}</Button>)}</div>
+  </Fragment>
+
+  {TOOLS.map(([id, tool]) => (
+    <section class="section" id={id}>
+      <h2>{tool.name}</h2>
+      <div class="grid">
+        <div>
+          <h3>{w.theirs}</h3>
+          <ul role="list">{tool.is.map((text) => <li>{text}</li>)}</ul>
+          <p class="small">{w.read}: {tool.sources.map(([name, href], i) => <>{i > 0 && ', '}<a href={href}>{name}</a></>)}</p>
+        </div>
+        <div>
+          <h3>{w.together}</h3>
+          <ul role="list">{tool.with.map((text) => <li>{text}</li>)}</ul>
+        </div>
+        <div>
+          <h3>{w.alone}</h3>
+          <p>{tool.enough}</p>
+        </div>
+      </div>
+    </section>
+  ))}
+</Layout>

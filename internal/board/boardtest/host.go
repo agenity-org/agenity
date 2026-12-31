@@ -17,7 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Issue is one of the stand-in, in no server's form.
@@ -29,7 +31,11 @@ type Issue struct {
 	Labels      []string
 	Assignees   []string
 	Comments    []string
-	Reason    string // why GitHub says that it was closed, "completed" when it is empty
+	Reason      string // why GitHub says that it was closed, "completed" when it is empty
+
+	Created, Updated, Ended time.Time   // with a Clock
+	said                    []time.Time // when each comment came
+	lost                    bool
 }
 
 // Host is a server with one private repository, ada/app.
@@ -48,7 +54,17 @@ type Host struct {
 	Guests map[string]string // the name by the token
 	Stuck  bool              // no pull request can be merged
 	Slow   int               // so many times a Gitea wants more time before it merges
+	Clock  func() time.Time  // see history.go
+	Bare   bool              // the repository has no commit yet
+	// Before hears of each request before it is answered. What it waits for holds up that one and no other.
+	Before func(r *http.Request)
+	// Guarded is a main branch that takes a change only through a pull request, see files.go.
+	Guarded bool
 
+	Code atomic.Pointer[http.Handler] // answers git, when a test has a repository to read
+
+	held   atomic.Value // see Hold
+	lists  atomic.Value // see HoldLists
 	mu     sync.Mutex
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
@@ -60,6 +76,12 @@ type Host struct {
 	forks  map[string]fork // by the name of the owner
 	own    fork            // the branches of the repository itself
 	pushed int             // commits
+
+	files   map[string]string // of the main branch
+	commits []string          // the messages of what was written through the API
+
+	happened []happening
+	hides    int // the histories do not have what came from this one on, see Hides
 }
 
 // People are those who work in the repository.
@@ -84,6 +106,7 @@ func (h *Host) Repo() string { return h.URL + "/ada/app" }
 func (h *Host) Add(i Issue) *Issue {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	defer h.remember(h.snapshot())
 	i.Number = len(h.issues) + 1
 	h.issues = append(h.issues, &i)
 	for _, l := range i.Labels {
@@ -137,6 +160,30 @@ func (h *Host) Fail(status int) {
 	h.down = status
 }
 
+// Hold keeps each answer back until a channel is closed, nil for not any more.
+func (h *Host) Hold(until <-chan struct{}) { h.held.Store(until) }
+
+var ofAll = regexp.MustCompile(`/app/issues(/events)?$`)
+
+// HoldLists keeps back what tells of all tickets of the project, until goesOn is called: only who reads all of it asks
+// for that. Whoever waits for it longer than anybody should fails the test.
+func (h *Host) HoldLists(t testing.TB) (goesOn func()) {
+	until := make(chan struct{})
+	opens := sync.OnceFunc(func() {
+		h.lists.Store((<-chan struct{})(nil))
+		close(until)
+	})
+	h.lists.Store((<-chan struct{})(until))
+	late := time.AfterFunc(20*time.Second, func() {
+		t.Error("somebody waits until the whole project was read")
+		opens()
+	})
+	return func() {
+		late.Stop()
+		opens()
+	}
+}
+
 func (h *Host) label(name string) int {
 	at := slices.IndexFunc(h.labels, func(l string) bool { return strings.EqualFold(l, name) })
 	if at < 0 {
@@ -179,12 +226,26 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.Before != nil {
+		h.Before(r)
+	}
+	if code := h.Code.Load(); code != nil && (strings.HasSuffix(r.URL.Path, "/info/refs") || strings.HasSuffix(r.URL.Path, "/git-upload-pack")) {
+		(*code).ServeHTTP(w, r)
+		return
+	}
+	if until, holds := h.held.Load().(<-chan struct{}); holds && until != nil {
+		<-until
+	}
+	if until, holds := h.lists.Load().(<-chan struct{}); holds && until != nil && r.Method == http.MethodGet && ofAll.MatchString(r.URL.Path) {
+		<-until
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.came++
 	body, _ := io.ReadAll(r.Body)
 	a := answer{w: w, kind: h.Kind}
 	if r.Method != http.MethodGet {
+		defer h.remember(h.snapshot())
 		h.asked = append(h.asked, strings.TrimSpace(r.Method+" "+strings.TrimPrefix(r.URL.EscapedPath(), base[h.Kind])+" "+string(body)))
 	}
 	if h.down != 0 {
@@ -234,6 +295,13 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.no(403)
 		return
 	}
+	if strings.HasPrefix(rest, "/statuses/") && r.Method == http.MethodPost { // a status at a commit, the same path at all three
+		a.say(201, map[string]any{"id": 1})
+		return
+	}
+	if h.answerFile(a, r, rest, sent) {
+		return
+	}
 	if h.Off {
 		a.no(map[string]int{"github": 410, "gitlab": 403, "gitea": 404}[h.Kind])
 		return
@@ -253,9 +321,23 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		issue = h.issues[number-1]
+		if issue = h.issues[number-1]; issue.lost {
+			a.no(404)
+			return
+		}
 	}
 	last, _ := url.PathUnescape(m[3])
+	switch {
+	case h.Kind == "github" && issue == nil && last == "events":
+		a.say(200, page(r, "per_page", 100, h.eventsOfAll()))
+		return
+	case h.Kind == "github" && issue != nil && last == "events":
+		a.say(200, page(r, "per_page", 100, h.eventsOf(issue)))
+		return
+	case h.Kind == "gitea" && issue != nil && last == "timeline":
+		a.say(200, page(r, "limit", h.Largest, h.timeline(r, issue)))
+		return
+	}
 	switch h.Kind {
 	case "github":
 		h.github(a, r, issue, m[2], last, sent)
@@ -301,15 +383,20 @@ func (h *Host) ListStands() {
 }
 
 // list has the newest issues first, as all three do.
-func (h *Host) list(state, open string, pulls bool) (found []*Issue) {
+func (h *Host) list(r *http.Request, open string, pulls bool) (found []*Issue) {
+	state := r.URL.Query().Get("state")
 	issues := h.issues
 	if h.before != nil {
 		issues = h.before
 	}
 	for _, i := range slices.Backward(issues) {
-		if (state == "all" || i.Closed == (state != open)) && (pulls || !i.Pull) {
+		if (state == "all" || i.Closed == (state != open)) && (pulls || !i.Pull) && !i.lost &&
+			since(r, map[string]string{"gitlab": "updated_after"}[h.Kind], i.updated()) && since(r, "since", i.updated()) {
 			found = append(found, i)
 		}
+	}
+	if q := r.URL.Query(); q.Get("direction") == "asc" || h.Kind == "gitlab" && q.Get("sort") == "asc" {
+		slices.Reverse(found)
 	}
 	return found
 }
@@ -319,10 +406,10 @@ const closedAt = "2026-12-03T10:00:00Z"
 // hub is an issue as GitHub and Gitea write it.
 func (h *Host) hub(i *Issue) map[string]any {
 	to := map[string]any{"number": i.Number, "title": i.Title, "body": i.Text, "state": "open", "html_url": fmt.Sprintf("%s/issues/%d", h.Repo(), i.Number),
-		"user": person(h.Kind, "grace"), "labels": h.hubLabels(i.Labels), "comments": len(i.Comments), "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}
+		"user": person(h.Kind, "grace"), "labels": h.hubLabels(i.Labels), "comments": len(i.Comments), "created_at": i.created(), "updated_at": i.updated()}
 	to["closed_at"] = nil
 	if i.Closed {
-		to["state"], to["closed_at"] = "closed", closedAt
+		to["state"], to["closed_at"] = "closed", when(i.Ended, closedAt)
 		if h.Kind == "github" {
 			to["state_reason"] = cmp.Or(i.Reason, "completed")
 		}
@@ -359,14 +446,21 @@ func (h *Host) hubChange(i *Issue, sent map[string]any) {
 		i.Text = s
 	}
 	if s, is := sent["state"].(string); is {
-		i.Closed = s == "closed"
+		i.Closed, i.Reason = s == "closed", ""
+		if why, is := sent["state_reason"].(string); is && h.Kind == "github" && i.Closed {
+			i.Reason = why
+		}
 	}
 }
 
-func comments(kind string, texts []string) (all []any) {
+func comments(kind string, i *Issue) (all []any) {
 	all = []any{}
-	for n, text := range texts {
-		all = append(all, map[string]any{"id": n + 1, "body": text, "created_at": "2026-12-01T10:00:00Z", "system": false,
+	for n, text := range i.Comments {
+		var at time.Time
+		if n < len(i.said) {
+			at = i.said[n]
+		}
+		all = append(all, map[string]any{"id": n + 1, "body": text, "created_at": when(at, "2026-12-01T10:00:00Z"), "system": false,
 			"user": person(kind, "grace"), "author": person(kind, "grace")})
 	}
 	return all
@@ -393,7 +487,7 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 	switch {
 	case i == nil && part == "" && r.Method == http.MethodGet: // "GitHub's REST API considers every pull request an issue"
 		all := []any{}
-		for _, i := range page(r, "per_page", 100, h.list(r.URL.Query().Get("state"), "open", true)) {
+		for _, i := range page(r, "per_page", 100, h.list(r, "open", true)) {
 			all = append(all, h.hub(i))
 		}
 		a.say(200, all)
@@ -413,13 +507,13 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 		}
 		a.say(200, h.hub(i))
 	case part == "/comments" && r.Method == http.MethodGet: // "ordered by ascending ID"
-		a.say(200, page(r, "per_page", 100, comments("github", i.Comments)))
+		a.say(200, page(r, "per_page", 100, comments("github", i)))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
 		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
 			h.pulls[at].Comments = i.Comments
 		}
-		a.say(201, map[string]any{"id": 1})
+		a.say(201, map[string]any{"id": len(i.Comments)})
 	case part == "/labels" && r.Method == http.MethodGet:
 		a.say(200, h.hubLabels(i.Labels))
 	case part == "/labels" && r.Method == http.MethodPost: // one that is not in the repository is made
@@ -455,10 +549,10 @@ func (i *Issue) run(text string) string {
 func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map[string]any) {
 	write := func(i *Issue) map[string]any {
 		to := map[string]any{"id": 9000 + i.Number, "iid": i.Number, "title": i.Title, "description": i.Text, "state": "opened", "web_url": fmt.Sprintf("%s/-/issues/%d", h.Repo(), i.Number),
-			"author": person("gitlab", "grace"), "user_notes_count": len(i.Comments), "created_at": "2026-12-01T10:00:00.000Z", "updated_at": "2026-12-02T10:00:00.000Z"}
+			"author": person("gitlab", "grace"), "user_notes_count": len(i.Comments), "created_at": i.created(), "updated_at": i.updated()}
 		to["closed_at"] = nil
 		if i.Closed {
-			to["state"], to["closed_at"] = "closed", closedAt
+			to["state"], to["closed_at"] = "closed", when(i.Ended, closedAt)
 		}
 		labels, assignees := []any{}, []any{}
 		for _, l := range i.Labels {
@@ -477,7 +571,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 	switch {
 	case i == nil && part == "" && r.Method == http.MethodGet:
 		all := []any{}
-		for _, i := range page(r, "per_page", 100, h.list(r.URL.Query().Get("state"), "opened", false)) {
+		for _, i := range page(r, "per_page", 100, h.list(r, "opened", false)) {
 			all = append(all, write(i))
 		}
 		a.say(200, all)
@@ -521,7 +615,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return slices.Contains(strings.Split(remove, ","), l) })
 		a.say(200, write(i))
 	case part == "/notes" && r.Method == http.MethodGet: // with what GitLab itself writes there
-		all := comments("gitlab", i.Comments)
+		all := comments("gitlab", i)
 		all = append(all, map[string]any{"id": 999, "body": "added ~5 label", "system": true, "created_at": "2026-12-03T10:00:00Z", "author": person("gitlab", "ada")})
 		if r.URL.Query().Get("sort") == "desc" {
 			slices.Reverse(all)
@@ -531,7 +625,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		if text := i.run(fmt.Sprint(sent["body"])); text != "" {
 			i.Comments = append(i.Comments, text)
 		}
-		a.say(201, map[string]any{"id": 1})
+		a.say(201, map[string]any{"id": len(i.Comments)})
 	default:
 		a.no(404)
 	}
@@ -560,7 +654,7 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		a.say(201, map[string]any{"id": len(h.labels) + 100, "name": name, "color": "00aabb"})
 	case i == nil && part == "" && r.Method == http.MethodGet:
 		all := []any{}
-		for _, i := range page(r, "limit", h.Largest, h.list(r.URL.Query().Get("state"), "open", r.URL.Query().Get("type") != "issues")) {
+		for _, i := range page(r, "limit", h.Largest, h.list(r, "open", r.URL.Query().Get("type") != "issues")) {
 			all = append(all, h.hub(i))
 		}
 		a.say(200, all)
@@ -589,13 +683,13 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		}
 		a.say(201, h.hub(i))
 	case part == "/comments" && r.Method == http.MethodGet: // all of them, it knows no pages here
-		a.say(200, comments("gitea", i.Comments))
+		a.say(200, comments("gitea", i))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
 		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
 			h.pulls[at].Comments = i.Comments
 		}
-		a.say(201, map[string]any{"id": 1})
+		a.say(201, map[string]any{"id": len(i.Comments)})
 	case part == "/labels" && r.Method == http.MethodGet:
 		a.say(200, h.hubLabels(i.Labels))
 	case part == "/labels" && r.Method == http.MethodPost:
