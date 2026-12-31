@@ -40,7 +40,7 @@ export default {
   nothing: 'Nothing waits for you.',
   goesOn: 'Nothing waits for you. The team goes on.',
   nothingThen: 'Nothing.',
-  waited: (days, asked, hours) => `In the last ${days} days you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
+  waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
   youDecide: 'You decide',
   answer: 'Answer …',
   somethingElse: 'Something else …',

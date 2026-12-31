@@ -354,7 +354,7 @@ test.describe('what each of them sees', () => {
     expect(await paleTexts(page, '[data-testid="browser-line"]')).toEqual([]);
     await openSettings(page, 'People');
     const here = list(page, 'Where you are signed in');
-    await expect(here).toHaveText([/^Chrome on Windows.*with a link that Ada has made\s+Sign out there$/, /^Firefox on Linux\s*This is the one that you use now · Came in on [^·]*$/]);
+    await expect(here).toHaveText([/^\s*Chrome on Windows.*with a link that Ada has made\s+Sign out there\s*$/, /^\s*Firefox on Linux\s*This is the one that you use now · Came in on [^·]*$/]);
     await here.first().getByRole('button', { name: 'Sign out in Chrome on Windows' }).click();
     await expect(here).toHaveCount(1);
     await expect(line).toHaveCount(0);

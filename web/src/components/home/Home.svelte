@@ -12,7 +12,7 @@
     trouble           why there is nothing new, "" when there is
     hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
                       its burn-down
-    state(name)       a snippet with the state of the project in six questions
+    state(name)       a snippet with the way to all of the state, where the page has no name for it in sight
     corner            a snippet at the end of the first line: where a phone goes on to all else
     onproject(name)   another project, null for all of them
     onwork(name)      to see what an agent does
@@ -78,6 +78,7 @@
     const days = home?.waited || [], asked = days.reduce((n, d) => n + d.asked, 0), hours = days.reduce((n, d) => n + d.hours, 0);
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
+  const calm = $derived(!home?.questions.length && !look.length && !home?.kept); // nothing waits: what is new stands under the sentence that says so
   const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
@@ -119,7 +120,7 @@
       {/if}
 
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
-      <div class="columns" class:waits inert={waits}>
+      <div class="columns" class:calm class:waits inert={waits}>
         {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</p>{/if}
         <div class="left">
           <section class="you" aria-labelledby="home-you">
@@ -239,5 +240,22 @@
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
     .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
+    /* What waits needs the room for a question with its answers and for a picture with what one does about it: it has the
+       whole width, and all else stands beside each other under it. */
+    .columns:not(.calm) > div { grid-column: 1 / -1; }
+    .columns:not(.calm) > .right { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; margin-top: var(--s6); }
+    .columns:not(.calm) .charts, .work:last-child { grid-column: 1 / -1; }
+    /* Nothing waits: that is one sentence, so what is new stands under it, and who is at work beside both. */
+    .calm { grid-template-rows: auto auto auto 1fr; }
+    .calm > div { display: contents; }
+    .calm .you { grid-area: 2 / 1; }
+    .calm :is(.charts, .projects) { grid-area: 3 / 1; margin-top: var(--s6); }
+    .calm .news { grid-area: 4 / 1; margin-top: var(--s6); }
+    .calm .work { grid-area: 2 / 2 / span 3; }
+  }
+  @container (min-width: 1060px) {
+    .columns { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+    .columns:not(.calm) > .left { grid-column: 1; }
+    .columns:not(.calm) > .right { grid-column: 2; display: flex; margin-top: 0; }
   }
 </style>

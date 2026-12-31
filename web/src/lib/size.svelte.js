@@ -31,6 +31,7 @@ function fitPhone() {
   const v = window.visualViewport;
   phoneFit = !rail && v && v.scale < 1.05 && v.height < window.innerHeight - 40
     ? `top:${Math.round(v.offsetTop)}px;height:${Math.round(v.height)}px;bottom:auto` : '';
+  document.documentElement.style.setProperty('--keyboard', phoneFit ? `${Math.max(0, Math.round(window.innerHeight - v.height - v.offsetTop))}px` : '0px'); // parts/Sheet.svelte
   if (window.innerWidth !== wide) { wide = window.innerWidth; tallest = 0; } // turned around
   if (v) tallest = Math.max(tallest, v.height);
   low = !rail && !!v && v.scale < 1.05 && v.height < tallest * 0.75;

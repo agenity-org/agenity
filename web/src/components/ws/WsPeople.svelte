@@ -6,7 +6,15 @@
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { linkFor, loadPeople, people } from '../../lib/people.svelte.js';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import { w } from '../../words/index.js';
   import Icon from '../Icon.svelte';
+
+  const p = w.people;
 
   let error = $state('');
   let loading = $state(true);
@@ -68,120 +76,97 @@
   });
 
   const until = (at) => new Date(at).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' });
-  function seen(p) {
-    if (p.me) return 'This is you';
-    if (!p.seen) return 'Has not been here yet';
-    const days = Math.floor((Date.now() - new Date(p.seen).getTime()) / 86_400_000);
-    return days < 1 ? 'Here today' : days === 1 ? 'Last here yesterday' : `Last here ${days} days ago`;
-  }
+  const seen = (one) => (one.me ? p.isYou : one.seen ? p.lastHere(Math.floor((Date.now() - new Date(one.seen).getTime()) / 86_400_000)) : p.never);
+  const inLine = (...parts) => parts.filter(Boolean).join(' · ');
 </script>
 
-<h2>People</h2>
-<p class="lede">
-  {#if company}Whoever may sign in with your company comes in as themselves.{:else}Each person comes in as themselves.{/if}
-  Everybody speaks with Agenity alone, and has their own phones. The projects belong to all of you.
-</p>
+<h2>{p.title}</h2>
+<p class="lede">{company ? p.ledeCompany : p.lede} {p.ledeAll}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 
 {#if me && !company}
-  <form class="mine" onsubmit={(e) => { e.preventDefault(); rename(); }}>
-    <label for="my-name">Your name, as the others see it</label>
-    <div class="acts">
-      <input id="my-name" type="text" maxlength="80" autocomplete="name" bind:value={name} oninput={() => (saved = false)} />
-      <button class="btn" disabled={busy || !name.trim() || name.trim() === (me.name ?? '')}>Save</button>
-      {#if saved}<span class="good" role="status">Saved.</span>{/if}
-    </div>
+  <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
+    <Field label={p.yourName}><input type="text" maxlength="80" autocomplete="name" bind:value={name} oninput={() => (saved = false)} /></Field>
+    <Button type="submit" disabled={busy || !name.trim() || name.trim() === (me.name ?? '')}>{p.save}</Button>
+    {#if saved}<span class="soft" role="status">{p.saved}</span>{/if}
   </form>
 {/if}
 
 {#if here.length}
-  <ul aria-label="Who is here">
-    {#each here as p (p.id)}
-      <li>
-        <Icon name="person" size={20} />
-        <span class="who"><b>{p.shown}</b><span>{[p.mail !== p.shown && p.mail, seen(p), p.first && (p.me ? 'it is your Agenity' : 'it is their Agenity')].filter(Boolean).join(' · ')}</span></span>
-        {#if leaving === p.id}
-          <span class="sure">What they have open here ends at once, and their phones go. What they wrote stays, and so do their subscriptions, until you remove those under Accounts.
-            <button class="btn danger" disabled={busy} onclick={() => takeOut(p)}>Take out</button> <button class="btn" onclick={() => (leaving = '')}>Keep</button></span>
-        {:else}
-          {#if !company && (p.me || me?.first)}<button class="btn" disabled={busy} aria-label={p.me ? undefined : `New link for ${p.shown}`} onclick={() => makeLink(p)}>{p.me ? 'Sign in on another device' : 'New link'}</button>{/if}
-          {#if me?.first && !p.me}<button class="btn" aria-label="Take {p.shown} out" onclick={() => (leaving = p.id)}>Take out</button>{/if}
+  <Rows label={p.whoIsHere}>
+    {#each here as one (one.id)}
+      <Row title={one.shown} more={inLine(one.mail !== one.shown && one.mail, seen(one), one.first && (one.me ? p.yours : p.theirs))}>
+        {#snippet lead()}<Icon name="person" size={24} />{/snippet}
+        {#if leaving === one.id}
+          <p class="soft">{p.sureOut}</p>
+          <div class="acts"><Button danger disabled={busy} onclick={() => takeOut(one)}>{p.takeOut}</Button><Button onclick={() => (leaving = '')}>{p.keepThem}</Button></div>
+        {:else if me?.first && !one.me || !company && one.me}
+          <div class="acts">
+            {#if !company}<Button disabled={busy} label={one.me ? undefined : p.newLinkFor(one.shown)} onclick={() => makeLink(one)}>{one.me ? p.anotherDevice : p.newLink}</Button>{/if}
+            {#if me?.first && !one.me}<Button label={p.takeThemOut(one.shown)} onclick={() => (leaving = one.id)}>{p.takeOut}</Button>{/if}
+          </div>
         {/if}
-      </li>
+      </Row>
     {/each}
-  </ul>
-{:else if loading}<p role="status">Loading…</p>{/if}
+  </Rows>
+{:else if loading}<Waiting what={p.whoIsHere} rows={2} />{/if}
 
 {#if link}
   <div class="link" data-testid="people-link">
-    <label for="the-link">{link.mine ? 'Open this on your other device' : link.name ? `Send this to ${link.name}` : 'Send this to the person whom you let in'}</label>
-    <input id="the-link" type="text" readonly value={link.link} onfocus={(e) => e.currentTarget.select()} />
-    <p class="aaa">It works once, until {until(link.until)}. Whoever opens it first comes in{link.mine ? ' as you' : link.name ? ` as ${link.name}` : ''}, so send it to nobody else. Agenity does not show it again.</p>
-    {#if !link.mine}<p class="aaa">Who is in can give work to all agents here, and the agents have your files and accounts. So let in only whom you trust with that.</p>{/if}
-    {#if link.onlyHere}<p class="aaa">This address works only on this computer. For another one start Agenity with <code>--public-url</code> and the address at which others reach it.</p>{/if}
+    <Field label={link.mine ? p.openThere : link.name ? p.sendTo(link.name) : p.sendNew} why={p.linkWhy(until(link.until), link.mine ? p.you : link.name)}>
+      <input type="text" readonly value={link.link} onfocus={(e) => e.currentTarget.select()} />
+    </Field>
+    {#if !link.mine}<p class="soft">{p.trust}</p>{/if}
+    {#if link.onlyHere}<p class="soft">{p.onlyHere[0]}<code>--public-url</code>{p.onlyHere[1]}</p>{/if}
     <div class="acts">
-      <button class="btn primary" onclick={copy}>{copied ? 'Copied' : 'Copy the link'}</button>
-      <button class="btn" disabled={busy} onclick={() => takeBack(link.id)}>Take it back</button>
-      <button class="btn" onclick={() => (link = null)}>Close</button>
+      <Button full onclick={copy}>{copied ? p.copied : p.copy}</Button>
+      <Button disabled={busy} onclick={() => takeBack(link.id)}>{p.takeItBack}</Button>
+      <Button onclick={() => (link = null)}>{p.close}</Button>
     </div>
   </div>
 {:else if me?.first && !company}
-  <p><button class="btn primary" disabled={busy} onclick={() => makeLink()}>Let somebody in</button></p>
+  <div class="acts"><Button full disabled={busy} onclick={() => makeLink()}>{p.letIn}</Button></div>
 {/if}
 
 {#if browsers.length}
-  <h3>Where you are signed in</h3>
-  <ul aria-label="Where you are signed in">
+  <h3>{p.signedIn}</h3>
+  <Rows label={p.signedIn}>
     {#each browsers as b (b.id)}
-      <li><span class="who"><b>{b.what || 'A browser'}</b><span>{[b.me && 'This is the one that you use now', `Came in on ${until(b.since)}`, b.by && `with a link that ${b.by} has made`].filter(Boolean).join(' · ')}</span></span>
-        {#if !b.me}<button class="btn" disabled={busy} aria-label="Sign out in {b.what || 'this browser'}" onclick={() => signOutThere(b)}>Sign out there</button>{/if}</li>
+      {#snippet out()}<Button disabled={busy} label={p.signOutIn(b.what)} onclick={() => signOutThere(b)}>{p.signOutThere}</Button>{/snippet}
+      <Row title={b.what || p.aBrowser} more={inLine(b.me && p.thisOne, p.cameOn(until(b.since)), b.by && p.byLinkOf(b.by))} tail={b.me ? undefined : out} />
     {/each}
-  </ul>
+  </Rows>
 {/if}
 
 {#if others.length}
-  <h3>Links that nobody has used yet</h3>
-  <ul aria-label="Links that nobody has used yet">
+  <h3>{p.unused}</h3>
+  <Rows label={p.unused}>
     {#each others as l (l.id)}
-      <li><span class="who"><b>{l.for ? `For ${who(l.for)?.me ? 'you' : who(l.for)?.shown ?? 'somebody'}` : 'For somebody new'}</b><span>Until {until(l.until)}</span></span>
-        <button class="btn" disabled={busy} onclick={() => takeBack(l.id)}>Take it back</button></li>
+      <Row title={l.for ? p.linkFor(who(l.for)?.me ? p.you : who(l.for)?.shown) : p.linkForNew} more={p.until(until(l.until))}>
+        {#snippet tail()}<Button disabled={busy} onclick={() => takeBack(l.id)}>{p.takeItBack}</Button>{/snippet}
+      </Row>
     {/each}
-  </ul>
+  </Rows>
 {/if}
 
 {#if gone.length}
-  <h3>Not here any more</h3>
-  <ul aria-label="Not here any more">
-    {#each gone as p (p.id)}
-      <li><span class="who"><b>{p.shown}</b>{#if p.mail && p.mail !== p.shown}<span>{p.mail}</span>{/if}</span>
-        {#if me?.first}<button class="btn" disabled={busy} aria-label="Let {p.shown} back in" onclick={() => letBack(p)}>Let back in</button>{/if}</li>
+  <h3>{p.gone}</h3>
+  <Rows label={p.gone}>
+    {#each gone as one (one.id)}
+      {#snippet back()}<Button disabled={busy} label={p.letBackIn(one.shown)} onclick={() => letBack(one)}>{p.letBack}</Button>{/snippet}
+      <Row title={one.shown} more={one.mail !== one.shown ? one.mail : ''} tail={me?.first ? back : undefined} />
     {/each}
-  </ul>
+  </Rows>
 {/if}
 
 <style>
-  h3 { margin: 1.4rem 0 0.4rem; font-size: 0.94rem; }
-  .mine { display: grid; gap: 0.35rem; margin: 0 0 1.2rem; }
-  label { font-size: 0.86rem; color: var(--calm-fg-muted); }
-  input { min-height: 34px; padding: 0 0.7rem; box-sizing: border-box; border: 1px solid var(--calm-border-strong); border-radius: 8px; background: var(--calm-input); color: var(--calm-fg); font: inherit; font-size: 0.9rem; }
-  .mine input { flex: 1; min-width: 10rem; max-width: 22rem; }
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-  .link { display: grid; gap: 0.6rem; margin: 1rem 0; padding: 1.1rem; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
-  .aaa { margin: 0; color: var(--calm-fg-muted); font-size: 0.86rem; line-height: 1.5; }
-  .link input { width: 100%; font-family: ui-monospace, monospace; font-size: 0.82rem; }
-  ul { margin: 0.6rem 0 1rem; padding: 0; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; overflow: hidden; }
-  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.7rem 1rem; }
-  li + li { border-top: 1px solid var(--calm-border); }
-  .who { flex: 1; min-width: 9rem; display: grid; }
-  .who b { font-weight: 600; font-size: 0.94rem; overflow-wrap: anywhere; }
-  .who span { font-size: 0.82rem; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
-  .sure { flex-basis: 100%; font-size: 0.84rem; color: var(--calm-fg-muted); line-height: 1.6; }
-  .btn { display: inline-flex; align-items: center; min-height: 34px; padding: 0 0.9rem; border: 1px solid var(--calm-border-strong); border-radius: 8px; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.86rem; cursor: pointer; }
-  .btn:hover { background: var(--calm-surface-2); }
-  .btn:disabled { opacity: 0.6; cursor: default; }
-  .btn.primary { border-color: transparent; background: var(--calm-primary); color: var(--calm-on-primary); }
-  .btn.danger { color: var(--calm-danger-text); }
-  .bad { color: var(--calm-danger-text); }
-  .good { color: var(--calm-ok-text); font-size: 0.86rem; }
-  @media (max-width: 700px) { .btn, input { min-height: 44px; } }
+  h3 { margin: var(--s5) 0 var(--s1); font-size: 1.0625rem; }
+  form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3); max-width: 40rem; margin-bottom: var(--s5); }
+  form > :global(.field) { flex: 1 1 14rem; }
+  .soft { color: var(--soft); font-size: var(--small); }
+  .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0; }
+  .link { max-width: 44rem; margin: var(--s4) 0; padding: var(--s4); background: var(--tint); }
+  .link > p { margin-top: var(--s2); }
+  .link > .acts { margin: var(--s4) 0 0; }
 </style>
