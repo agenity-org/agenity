@@ -227,6 +227,9 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 			if c.Shift = d.inShift(); d.led == "" {
 				c.Rests = d.rests
 			}
+			if h := r.restsLocked(d); h != nil && !c.Exited {
+				c.Halt = h
+			}
 			c.Continues, c.Chosen = r.continuesLocked(d), d.chosen != nil
 			c.ModelName = modelName(d.spec.AgentSlug, cmp.Or(d.spec.StatSheet.ModelTier, d.runsOn))
 		}

@@ -232,18 +232,28 @@ func (d *desired) moneyOf(p Plan) float64 {
 // names a sum: it could have had that with a word, and without money it cannot say one. The caller holds mu.
 func (r *Runtime) planGoesOnLocked(d *desired) {
 	for _, id := range append([]string{d.id}, d.above()...) {
-		a := r.desired[id]
-		if a == nil || a.plan == nil || a.plan.Named.USD > 0 || !a.namesNoSum() {
-			continue
-		}
-		p := *a.plan
-		if holds := p.holds(); holds != nil {
-			p.Agents = holds.Agents
-		}
-		if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(p) > most && !r.Setup().AskFirst {
-			_ = r.withMoneyLocked(a, a.plan, a.unseen(p)) // what is not saved is given again
+		if a := r.desired[id]; a != nil {
+			if usd := r.unaskedLocked(a); usd > 0 {
+				_ = r.withMoneyLocked(a, a.plan, usd) // what is not saved is given again
+			}
 		}
 	}
+}
+
+// unaskedLocked is up to how much money a lead can use without a yes when it has used what it has, 0 when that is no
+// more. The caller holds mu.
+func (r *Runtime) unaskedLocked(a *desired) float64 {
+	if a.plan == nil || a.plan.Named.USD > 0 || !a.namesNoSum() {
+		return 0
+	}
+	p := *a.plan
+	if holds := p.holds(); holds != nil {
+		p.Agents = holds.Agents
+	}
+	if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(p) > most && !r.Setup().AskFirst {
+		return a.unseen(p)
+	}
+	return 0
 }
 
 // namesNoSum says whether a lead could not have named how much money it needs: it has noted no plan,
@@ -631,6 +641,7 @@ func (r *Runtime) HelpersOf(name string) []string {
 // GiveMoney is a person's word on how much an agent and all below it may use in all. It
 // counts at once, and for a lead it is the money of its plan from now on.
 func (r *Runtime) GiveMoney(name string, usd float64) error {
+	defer r.wakeShifts() // those that rest for want of it go on, see goOnWithMoney
 	defer r.AsksAboutPlans()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -655,6 +666,9 @@ func (r *Runtime) GiveMoney(name string, usd float64) error {
 			}
 		}
 		p = &now
+	}
+	if len(d.work.Unread) == 0 { // whoever calls this tells it
+		d.owed = false
 	}
 	return r.withMoneyLocked(d, p, usd)
 }

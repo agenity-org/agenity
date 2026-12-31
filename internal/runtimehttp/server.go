@@ -1236,9 +1236,14 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 	if s.rt != nil {
 		live, waits := s.rt.Agents()
 		out = make([]map[string]any, 0, len(live)+len(waits))
+		busy, now := s.stepsAmong(live), time.Now()
 		for _, info := range live {
 			liveIDs[info.ID] = struct{}{} // key by ID to match SessionStore.List()
-			out = append(out, infoToMap(info, true))
+			one := infoToMap(info, true)
+			if why := whyNot(info, true, busy[info.Name], now); why.rests() {
+				one["rest"] = why // the same as on Home and in State
+			}
+			out = append(out, one)
 		}
 		for _, info := range waits { // with "coming_back"
 			out = append(out, infoToMap(info, false))

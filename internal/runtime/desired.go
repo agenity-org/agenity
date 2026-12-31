@@ -92,6 +92,7 @@ type desired struct {
 	led    string     // it was the lead, and this one is it now: it only answers that one
 	ends   time.Time  // then: until when
 	rests  *time.Time // it waits until its subscription is fresh again
+	owed   bool       // its model refused it for want of money, or a message waits for that: it hears when there is some again, see used_up.go
 	chosen *chosen    // a person chose on what it runs, see continue_with.go
 	volume string     // the one that it works in, "" for its own
 	moves  moves      // from one place to another, see moves.go
@@ -122,6 +123,9 @@ type desired struct {
 	// Whether the source of its model answered it since its last start, or why not; see RefusedModel.
 	answered bool
 	refused  string
+	last     time.Time // when its model answered it last on the way through Agenity
+
+	refusedMoney bool // the gate has passed on no call since then for want of money, and the log says so
 
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
@@ -183,6 +187,8 @@ type savedSpec struct {
 	Before        []earlier       `json:"before,omitempty"`
 	Led           string          `json:"led,omitempty"`
 	Rests         *time.Time      `json:"rests,omitempty"`
+	Owed          bool            `json:"owed,omitempty"`
+	Last          time.Time       `json:"last,omitzero"`
 	Chosen        *chosen         `json:"chosen,omitempty"`
 	Volume        string          `json:"volume,omitempty"`
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
@@ -255,7 +261,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
-		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
+		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Owed: d.owed, Last: d.last, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
 		Work: new(d.work),
 	}
 	s.Through, s.ThroughOf = d.savedThrough()
@@ -346,7 +352,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, knows: s.Knows, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
-		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
+		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, owed: s.Owed, last: s.Last, chosen: s.Chosen, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
@@ -357,6 +363,9 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			For: s.For, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
+	}
+	if d.last.IsZero() && d.spent.Calls > 0 { // an Agenity before did not note it, so nothing from then counts as without an answer
+		d.last = time.Now().UTC()
 	}
 	if s.Moves != nil {
 		d.moves = *s.Moves

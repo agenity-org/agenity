@@ -3,6 +3,7 @@ package runtimehttp
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -13,11 +14,13 @@ import (
 
 // alone is a ticket that is in work while nobody works on it: the board says "In work", and nothing happens.
 type alone struct {
-	Ticket int        `json:"ticket"`
+	Ticket int        `json:"ticket,omitempty"`
 	Who    string     `json:"who,omitempty"` // has it, by the name of now
 	Why    string     `json:"why"`
 	For    string     `json:"for,omitempty"`   // Waits: whom it has asked, when that is somebody else than who reads this
-	Halt   string     `json:"halt,omitempty"`  // Halted: the kind of runtime.Halt
+	Halt   string     `json:"halt,omitempty"`  // Halted: the kind of runtime.Halt. Rests: runtime.HaltDay, or "" for its subscription
+	Of     string     `json:"of,omitempty"`    // runtime.HaltDay and HaltMoney: whose money is used up, as there
+	Most   float64    `json:"most,omitempty"`  // and how much that was
 	Since  *time.Time `json:"since,omitempty"` // Waits and Quiet
 	Until  *time.Time `json:"until,omitempty"` // Rests and Again: it goes on by itself then
 	Needs  bool       `json:"needs,omitempty"` // nothing goes on before whoever reads this does something
@@ -30,8 +33,8 @@ const (
 	isGone      = "gone"    // whoever had it is no agent any more
 	isStopped   = "stopped" // or its program has ended, and nothing starts it but a person
 	isPaused    = "paused"  // by the person
-	isHalted    = "halted"  // its model does not answer
-	isResting   = "rests"   // until its subscription is fresh again
+	isHalted    = "halted"  // its model does not answer before a person does something
+	isResting   = "rests"   // until its subscription is fresh again, or the next day of a source of models begins
 	startsAgain = "again"   // it did not start, and Agenity tries again at a known time
 	isQuiet     = "quiet"   // it runs and has done nothing for longer than aRest
 )
@@ -39,10 +42,30 @@ const (
 // aRest is how long an agent can do nothing before anybody says so: between two steps it is still for minutes.
 const aRest = 10 * time.Minute
 
-// whyNot says why an agent does nothing now, with an empty Why while it works.
+// rests is whether an agent cannot go on now, whatever somebody tells it.
+func (a alone) rests() bool { return a.Why == isResting || a.Why == isHalted }
+
+// inWords is why it rests, for Agenity itself, which says it to the person in its own words. when writes a time.
+func (a alone) inWords(when func(time.Time) string) string {
+	says := map[string]string{
+		"":                 "its subscription is used up",
+		runtime.HaltDay:    "all that " + a.Of + " may cost in a day is used up",
+		runtime.HaltMoney:  fmt.Sprintf("the $%.2f for %s and its helpers are used up, and the person can give more on the page", a.Most, a.Of),
+		runtime.HaltSignIn: "its sign-in has ended, and it goes on after a new one",
+		runtime.HaltModel:  "its account does not have its model",
+		runtime.HaltPlan:   "its subscription is refused",
+	}[a.Halt]
+	if a.Until != nil {
+		says += ". It goes on by itself then: " + when(*a.Until)
+	}
+	return "cannot go on now: " + says
+}
+
+// whyNot says why an agent does nothing now, with an empty Why while it works. One whose model is refused does not work,
+// whatever its screen does: it prints the refusal.
 func whyNot(is *runtime.SessionInfo, known, inAStep bool, now time.Time) alone {
 	switch {
-	case inAStep:
+	case inAStep && (is == nil || is.Halt == nil):
 		return alone{}
 	case is == nil && known:
 		return alone{Why: isStopped}
@@ -64,11 +87,17 @@ func whyNot(is *runtime.SessionInfo, known, inAStep bool, now time.Time) alone {
 	if is.Paused {
 		return alone{Why: isPaused}
 	}
-	if is.Halt != nil && is.Halt.Kind == runtime.HaltLimit {
-		return alone{Why: isResting, Until: is.Halt.Until}
+	if is.Continues != nil { // with another model, and that one takes calls
+		return alone{}
 	}
-	if is.Halt != nil {
-		return alone{Why: isHalted, Halt: is.Halt.Kind}
+	if h := is.Halt; h != nil {
+		switch h.Kind {
+		case runtime.HaltLimit:
+			return alone{Why: isResting, Until: h.Until}
+		case runtime.HaltDay:
+			return alone{Why: isResting, Halt: h.Kind, Of: h.Of, Most: h.Most, Until: h.Until}
+		}
+		return alone{Why: isHalted, Halt: h.Kind, Of: h.Of, Most: h.Most}
 	}
 	if is.Rests != nil {
 		return alone{Why: isResting, Until: is.Rests}
@@ -107,18 +136,22 @@ func leftAlone(is ledger.State, agents []string, whoHas func(*ledger.Way) string
 	return all
 }
 
-// leftAlone asks the agents of a project what they do now. A question belongs to one person (docs/adr/0029): the others
-// read whom the ticket waits for, and nothing of what was asked.
-func (s *Server) leftAlone(ctx context.Context, repo string, agents []string, is ledger.State, now time.Time) []alone {
+// doing asks all agents what they do now, once. It answers for each by its name, see whyNot.
+func (s *Server) doing(now time.Time) func(agent string) alone {
 	runs, waits := s.rt.Agents()
-	infos, busy := map[string]*runtime.SessionInfo{}, s.inAStep()
+	infos, busy := map[string]*runtime.SessionInfo{}, s.stepsAmong(runs)
 	for _, info := range slices.Concat(waits, runs) {
 		infos[info.Name] = info
 	}
-	doing := func(agent string) alone {
+	return func(agent string) alone {
 		_, known := s.rt.Standing(agent)
 		return whyNot(infos[agent], known, busy[agent], now)
 	}
+}
+
+// leftAlone looks at what the agents of a project do now. A question belongs to one person (docs/adr/0029): the others
+// read whom the ticket waits for, and nothing of what was asked.
+func (s *Server) leftAlone(ctx context.Context, repo string, agents []string, is ledger.State, doing func(string) alone) []alone {
 	holders := s.rt.TicketHolders(repo)
 	whoHas := func(w *ledger.Way) string { return cmp.Or(holders[w.Number], s.whoHad(w, is.Course)) }
 	var mine, theirs []foryou.Item

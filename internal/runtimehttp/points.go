@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Who speaks says one thing after the other, and an agent in the middle of a step loses its thread
@@ -176,8 +178,16 @@ func (s *Server) inAStep() map[string]bool {
 	if s.steps != nil {
 		return s.steps()
 	}
-	busy := map[string]bool{}
 	runs, _ := s.rt.Agents()
+	return s.stepsAmong(runs)
+}
+
+// stepsAmong is that for whoever has asked for the agents already.
+func (s *Server) stepsAmong(runs []*runtime.SessionInfo) map[string]bool {
+	if s.steps != nil {
+		return s.steps()
+	}
+	busy := map[string]bool{}
 	for _, info := range runs {
 		busy[info.Name] = atWork(info)
 	}

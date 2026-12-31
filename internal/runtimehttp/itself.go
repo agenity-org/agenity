@@ -352,7 +352,7 @@ func (s *Server) readsTickets(ctx context.Context, all []itsProject, look itsLoo
 func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) []itsProject {
 	ctx = s.inNameOf(ctx, person)
 	all := []itsProject{}
-	busy := s.inAStep()
+	busy, doing := s.inAStep(), s.doing(time.Now())
 	_, waits := s.points.waiting(s.rt.StateDir(), s.whoIs)
 	teams := map[string]bool{}
 	for _, name := range s.allAgents() {
@@ -382,6 +382,8 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 				agent.State = "does not run now: " + s.rt.WhyNot(name).Error()
 			case ended != "": // without the reason: it can hold what the program printed
 				agent.State = "does not run: its program has ended, and the chat with it says why and starts it again"
+			case doing(name).rests():
+				agent.State = doing(name).inWords(look.when)
 			case busy[name]:
 				agent.State = "works"
 			}
@@ -518,6 +520,9 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, answe
 		out["note"] = to + " is stopped. It reads this when the person starts it again."
 	} else if why != nil || len(said["delivered"].([]string)) == 0 {
 		out["note"] = to + " does not run at this moment. It reads this when it runs again."
+	} else if is := s.doing(time.Now())(to); is.rests() {
+		clock := s.rt.PersonsClock(by.Person)
+		out["note"] = to + " " + is.inWords(func(t time.Time) string { return runtime.OnTheClock(t.In(clock.Location())) }) + ". It has this message and answers as soon as it can go on. Tell the person so."
 	}
 	return out, nil
 }

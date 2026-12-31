@@ -204,6 +204,12 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if from == "" {
 		from = "daemon"
 	}
+	if from != "daemon" {
+		if why := d.rt.holdsBack(task.ID); why != "" {
+			task.Status.Message = statusText(restsText + why + ".")
+			return task, nil
+		}
+	}
 	// Tell comes with the message and not before: a supervising agent that came
 	// back begins its rounds then, and they may not type into an open question.
 	send := func() error {
@@ -242,6 +248,9 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 
 // waitsText is what the sender of a message hears that is not typed yet.
 const waitsText = "The message is accepted and waits: the agent is starting, a question is open in its terminal, or somebody is typing there. It gets the message by itself as soon as that is over. Do not send it again."
+
+// restsText is what they hear when the agent cannot go on for want of money (used_up.go). The reason follows.
+const restsText = "The message is accepted and waits: the agent gets no answer of its model now. It gets the message by itself as soon as that is over. Do not send it again. The reason: "
 
 func statusText(text string) *a2a.Message {
 	return &a2a.Message{Role: "agent", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: text}}}

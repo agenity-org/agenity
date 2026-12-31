@@ -52,6 +52,18 @@ func TestWhyAnAgentDoesNothing(t *testing.T) {
 		"its sign-in has ended":            {is: with(quiet(50), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltSignIn} }), known: true, want: alone{Why: isHalted, Halt: runtime.HaltSignIn}},
 		"the limit of its plan is reached": {is: with(quiet(50), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltLimit, Until: &later} }), known: true, want: alone{Why: isResting, Until: &later}},
 		"it pauses":                        {is: with(quiet(50), func(i *runtime.SessionInfo) { i.Rests = &later }), known: true, want: alone{Why: isResting, Until: &later}},
+		"it pauses after this step":        {is: with(quiet(0), func(i *runtime.SessionInfo) { i.Rests = &later }), known: true, busy: true},
+		"it prints that it is refused":     {is: with(quiet(0), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltLimit, Until: &later} }), known: true, busy: true, want: alone{Why: isResting, Until: &later}},
+		"the day of its source is used up": {is: with(quiet(0), func(i *runtime.SessionInfo) {
+			i.Halt = &runtime.Halt{Kind: runtime.HaltDay, Until: &later, Of: "Open models", Most: 5}
+		}), known: true, busy: true, want: alone{Why: isResting, Halt: runtime.HaltDay, Of: "Open models", Most: 5, Until: &later}},
+		"its money is used up": {is: with(quiet(0), func(i *runtime.SessionInfo) {
+			i.Halt = &runtime.Halt{Kind: runtime.HaltMoney, Of: "ann", Most: 2}
+		}), known: true, busy: true, want: alone{Why: isHalted, Halt: runtime.HaltMoney, Of: "ann", Most: 2}},
+		"its model is not there": {is: with(quiet(0), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltModel} }), known: true, want: alone{Why: isHalted, Halt: runtime.HaltModel}},
+		"it goes on with another model": {is: with(quiet(0), func(i *runtime.SessionInfo) {
+			i.Halt, i.Continues = &runtime.Halt{Kind: runtime.HaltDay, Until: &later}, &runtime.Continues{Step: "starts"}
+		}), known: true},
 	} {
 		if got := whyNot(c.is, c.known, c.busy, now); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v, and not %+v", name, got, c.want)
