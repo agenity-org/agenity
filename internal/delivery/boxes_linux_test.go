@@ -705,7 +705,7 @@ func TestHowLongARoundWaits(t *testing.T) {
 	if got["r3"].Soon != nil || soon("r4") != 60 {
 		t.Errorf("with two at once: %+v, %d", got["r3"], soon("r4"))
 	}
-	r.why["r2"] = "No computer of the cluster has room." // so nobody knows when the others begin
+	r.why["r2"] = waitsFor{words: "No computer of the cluster has room."} // so nobody knows when the others begin
 	got = r.waitingLocked(Where{Limits: Limits{AtOnce: 1}})
 	if soon("r3") != -1 || soon("r4") != -1 || got["r2"].Why == "" {
 		t.Errorf("behind one that waits for its box: %d %d %+v", soon("r3"), soon("r4"), got["r2"])

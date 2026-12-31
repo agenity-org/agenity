@@ -157,8 +157,6 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		_, _ = fmt.Fprintf(log, "[%s took %s]\n", step, inWords(time.Since(began)))
 		return e, said, err
 	}
-	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
-	defer end()
 	e, said, err := run(tools, stepTools, stepTools, "install")
 	if d := r.came(ctx, job, where, b, stepTools, e, said, err); d != nil {
 		return *d
@@ -228,9 +226,8 @@ const atWork = "at-"
 // open makes the box of a round, with the files of its commit in it, and what lies in the file stock.
 func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main, stock string, log io.Writer) (box, error) {
 	locked := r.has(ctx, w.tree, lockFile)
-	began := func() (context.Context, context.CancelFunc) { return context.WithTimeoutCause(ctx, r.Limit, errLimit) }
 	if where.Place != InBox {
-		ctx, end := began()
+		ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 		defer end()
 		mise, err := r.Mise.Program(ctx)
 		if err != nil {
@@ -246,12 +243,17 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[job.Repo])
 	r.mu.Unlock()
 	c, err := r.boxes.open(ctx, r.Site, job.ID, where, hosts, log, func(what waitsFor) { r.says(job.ID, what) })
-	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later { // it is full, or does not answer now
-		return nil, waitsFor{words: no.Message, help: ofKind[r.Site.Kind].help}
+	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later {
+		if no.Code == places.NotReached { // it does not answer now
+			return nil, waitsFor{words: no.Message, help: ofKind[r.Site.Kind].help}
+		}
+		return nil, waitsFor{words: no.Message, help: helpGoesOn} // it is full, and its words say what helps
 	} else if err != nil {
 		return nil, err
 	}
 	r.boxed()
+	ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit) // it can have waited for its box for longer than a round lasts
+	defer end()
 	c.locked = locked
 	if err := c.fill(ctx, bundle, commit, main); err != nil {
 		c.close()

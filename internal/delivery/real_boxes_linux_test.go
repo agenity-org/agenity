@@ -173,7 +173,7 @@ func holdABox() int {
 	b, err := newBoxes()
 	if err == nil {
 		p := &places.Podman{Command: strings.Split(os.Getenv("THE_PODMAN"), " "), Image: os.Getenv("THE_IMAGE"), Owner: owner}
-		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard, func(string) {})
+		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard, func(waitsFor) {})
 	}
 	if err != nil {
 		fmt.Println("no box:", err)

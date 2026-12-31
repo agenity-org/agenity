@@ -1094,8 +1094,8 @@ func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
 	}
 	for _, one := range r.kept.Rounds {
 		if one.State == Runs && one.Began != nil {
-			if why := r.why[one.ID]; why != "" { // it has its turn, and waits for its box: nobody knows how long
-				all[one.ID] = &Waiting{Why: why}
+			if why := r.why[one.ID]; why.words != "" { // it has its turn, and waits for its box: nobody knows how long
+				all[one.ID] = &Waiting{Why: why.words, Help: why.help}
 				known = false
 			}
 			add(one.Repo, time.Since(*one.Began))

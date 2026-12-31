@@ -193,23 +193,31 @@ func TestTheDoorOfTheBoxes(t *testing.T) {
 	}
 }
 
-// What a cluster does to a Pod is said as what it is, and nothing of it makes a round green.
+// What a cluster does to a Pod is said as what it is, and nothing of it makes a round green. The change is
+// to blame for a limit within which a check has passed before, and never for a computer that goes away.
 func TestHowAClusterEndsAPod(t *testing.T) {
 	for name, c := range map[string]struct {
 		says  map[string]any
+		new   bool // no check of this project has passed yet
 		state string
-		first string
+		words string
 		limit string
+		help  string
 		twice bool
 	}{
-		"its memory is used up":  {podstest.NoMemory, Red, "check needed more than the 4 GB of memory that a box may use", limitMemory, false},
-		"it wrote too much":      {podstest.TooMuch, Red, "check wrote more than the 10 GB that a box may write", limitDisk, false},
-		"its computer went away": {podstest.NodeGone, Red, "the box broke in the middle of check", "", true},
+		"its memory is used up":        {podstest.NoMemory, false, Red, "Check needed more than the 4 GB of memory that a box may use.", limitMemory, helpRaise, false},
+		"it wrote too much":            {podstest.TooMuch, false, Red, "Check wrote more than the 10 GB that a box may write.", limitDisk, helpMost, false}, // the cluster gives no more
+		"the same in a new project":    {podstest.TooMuch, true, Broke, "Check wrote more than the 10 GB that a box may write. No check of this project has passed within that yet", limitDisk, helpMost, false},
+		"its computer went away":       {podstest.NodeGone, false, Broke, "The box broke in the middle of check", "", helpBoxThere, true},
+		"the same in a project so new": {podstest.NodeGone, true, Broke, "The box broke in the middle of check", "", helpBoxThere, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			cluster := b.inCluster()
 			b.run()
+			if !c.new {
+				b.passed()
+			}
 			commit := b.push("feat/x", "x (#7)", map[string]string{"tasks/check": "sleep 20\n" + honest})
 			for tries := 1; tries <= 2; tries++ {
 				b.until(commit, func(r Round) bool { return r.Step == "check" && r.State == Runs && r.Tries == tries })
@@ -220,8 +228,11 @@ func TestHowAClusterEndsAPod(t *testing.T) {
 				}
 			}
 			one := b.ends(commit, c.state)
-			if one.First != c.first || one.Limit != c.limit || (one.Tries == 2) != c.twice {
+			if !strings.HasPrefix(one.Words, c.words) || one.Limit != c.limit || one.Help != c.help || (one.Tries == 2) != c.twice || (one.First != "") != (c.state == Red) {
 				t.Errorf("%+v", one)
+			}
+			if got := b.rounds.MayClose(t.Context(), b.repo, 7); got == "" {
+				t.Error("its ticket may be closed")
 			}
 			b.nothingLeft(cluster)
 		})
@@ -284,11 +295,12 @@ func TestWhatAClusterDoesBeforeTheChecksBegin(t *testing.T) {
 		hold  map[string]any
 		then  func(*podstest.Cluster)
 		waits string
+		help  string // "" where it ends by itself
 	}{
-		"the image cannot be fetched": {podstest.NoImage, nil, "The cluster cannot fetch the image. It tries again. It says: Back-off pulling image"},
-		"nobody has room":             {podstest.NoRoom, nil, "No computer of the cluster has"},
-		"its computer goes away":      {podstest.SlowImage, func(c *podstest.Cluster) { c.End(podstest.NodeGone) }, "The computer of the cluster went away with it. The check begins again."},
-		"somebody takes it away":      {podstest.SlowImage, (*podstest.Cluster).Take, "Somebody took its Pod away. The check begins again."},
+		"the image cannot be fetched": {podstest.NoImage, nil, "The cluster cannot fetch the image. It tries again. It says: Back-off pulling image", helpImage},
+		"nobody has room":             {podstest.NoRoom, nil, "No computer of the cluster has", helpGoesOn},
+		"its computer goes away":      {podstest.SlowImage, func(c *podstest.Cluster) { c.End(podstest.NodeGone) }, "The computer of the cluster went away with it. The check begins again.", ""},
+		"somebody takes it away":      {podstest.SlowImage, (*podstest.Cluster).Take, "Somebody took its Pod away. The check begins again.", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -303,10 +315,11 @@ func TestWhatAClusterDoesBeforeTheChecksBegin(t *testing.T) {
 					c.then(cluster)
 				}
 				one := b.until(commit, func(r Round) bool { return r.State != Runs })
-				if one.State != Waits || one.Tries != 0 || one.Waiting == nil || !strings.HasPrefix(one.Waiting.Why, c.waits) {
+				if one.State != Waits || one.Tries != 0 || one.Waiting == nil || !strings.HasPrefix(one.Waiting.Why, c.waits) || one.Waiting.Help != c.help {
 					t.Fatalf("after %d: %+v %+v", times, one, one.Waiting)
 				}
-				if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "is not over") {
+				b.rounds.tellWaiting()
+				if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, map[bool]string{true: "is not over", false: "cannot begin: " + c.waits}[c.help == ""]) {
 					t.Errorf("its ticket may be closed: %q", got)
 				}
 				if times == 3 {
@@ -319,6 +332,37 @@ func TestWhatAClusterDoesBeforeTheChecksBegin(t *testing.T) {
 			}
 			b.nothingLeft(cluster)
 		})
+	}
+}
+
+// In a cluster a round that waits for its box has begun already. Whoever is told of long waits hears of
+// it like of the others: the lead and the person, once, with since when and what helps.
+func TestALongWaitInAClusterIsHeard(t *testing.T) {
+	b := newBench(t)
+	c := b.inCluster()
+	c.Hold(podstest.NoRoom)
+	b.run()
+	r := b.rounds
+	r.mu.Lock()
+	r.patient = 200 * time.Millisecond
+	r.mu.Unlock()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.until(commit, func(r Round) bool { return r.Heard })
+	if one.State != Runs || one.Lacks == nil || one.Waiting == nil || one.Waiting.Help != helpGoesOn {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	if got := r.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "cannot begin: No computer of the cluster has") {
+		t.Errorf("its ticket: %q", got)
+	}
+	time.Sleep(500 * time.Millisecond) // it goes on to wait, and nobody hears it again
+	for who, heard := range map[string][]string{"the lead": b.agents.heard("lead"), "the person": b.toPerson()} {
+		if len(heard) != 1 || !strings.Contains(heard[0], "No computer of the cluster has") || !strings.Contains(heard[0], "and cannot begin") {
+			t.Errorf("%s heard %q", who, heard)
+		}
+	}
+	c.Hold(nil)
+	if one = b.ends(commit, Green); one.Lacks != nil || one.Heard || one.Tries != 1 {
+		t.Errorf("%+v", one)
 	}
 }
 
@@ -413,7 +457,7 @@ func TestTheSizeOfABoxInACluster(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", s, got, want)
 		}
 	}
-	if w := r.where(t.Context()); cmp.Or(w.waits, w.room(1)) != "" || w.room(2) != "2 checks run, and no more run at once." {
+	if w := r.where(t.Context()); cmp.Or(w.waits, w.room(1)).words != "" || w.room(2).words != "2 checks run, and no more run at once." {
 		t.Errorf("%+v: %q", w, w.room(1))
 	}
 }

@@ -421,18 +421,9 @@ func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []
 		return fail(err)
 	}
 	if place, is := at.Boxes.(hands); is {
-		conn, err := place.Line(id)
-		if err != nil {
-			return fail(err)
-		}
-		c.over = make(chan struct{})
-		go func() { defer close(c.over); _ = b.host.Serve(conn) }()
-	}
-	place, is := at.Boxes.(hands)
-	if is {
-		var conn net.Conn
-		if conn, err = place.Line(id); err != nil {
-			return fail(err)
+		conn, no := place.Line(id)
+		if no != nil {
+			return fail(no)
 		}
 		c.over = make(chan struct{})
 		go func() { defer close(c.over); _ = b.host.Serve(onceItSpeaks(conn)) }()
@@ -647,7 +638,7 @@ func (c *container) holds(ctx context.Context) error {
 	is, err := c.asks(ctx, nil, boxWall, c.wall)
 	if err == nil && is != wallHolds {
 		c.of.leaks.Store(true)
-		return waitsFor{"This cluster does not keep a box from its network, so the check runs beside Agenity."}
+		return waitsFor{words: "This cluster does not keep a box from its network, so the check runs beside Agenity."}
 	}
 	return err
 }
