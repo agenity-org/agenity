@@ -161,15 +161,29 @@ const (
 // NeedOfSize is how many of a size have to be proven before something is said of that size.
 const NeedOfSize = 3
 
-var spans = []time.Duration{time.Hour, 4 * time.Hour, 8 * time.Hour, 24 * time.Hour, 48 * time.Hour, 72 * time.Hour, 7 * 24 * time.Hour}
+// The names are made once: they are asked for with each proof of a long history.
+var (
+	spans          = []int{1, 4, 8, 24, 48, 72, 7 * 24} // hours
+	within         [8]string                            // for each of them, and the last for all that is longer
+	ofSize, middle [MostPoints + 1]string
+)
+
+func init() {
+	for i, hours := range spans {
+		within[i] = Within + strconv.Itoa(hours*3600)
+	}
+	within[len(spans)] = Within + "0"
+	for points := range ofSize {
+		ofSize[points], middle[points] = OfSize+strconv.Itoa(points), Middle+strconv.Itoa(points)
+	}
+}
 
 func spanOf(took int) string {
-	for _, span := range spans {
-		if n := int(span / time.Second); took <= n {
-			return Within + strconv.Itoa(n)
-		}
+	i := slices.IndexFunc(spans, func(hours int) bool { return took <= hours*3600 })
+	if i < 0 {
+		i = len(spans)
 	}
-	return Within + "0"
+	return within[i]
 }
 
 func middleOf(took []int) int64 {

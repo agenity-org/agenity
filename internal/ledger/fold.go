@@ -3,7 +3,6 @@ package ledger
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -311,8 +310,9 @@ func (f *fold) add(e *Event, on time.Time) {
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
 	f.time(k, was.Place(), on)
-	// A lead that puts a ticket into work and gives it to somebody a moment later has not worked at it, see placed.
-	if e.Kind == WorkHandedOver && was.Who != "" && was.Who != e.Data.To && (k.begun.IsZero() || on.Sub(k.begun) > toPlace) {
+	// It went over when another agent has it now than before. What is learned late changes nothing when somebody has it since, and a lead that puts a ticket
+	// into work and gives it away a moment later has not worked at it, see placed.
+	if e.Kind == WorkHandedOver && k.Come && was.Who != "" && k.Who != "" && k.Who != was.Who && (k.begun.IsZero() || on.Sub(k.begun) > toPlace) {
 		f.Took.add(on, map[string]int64{Handed + e.Data.Why: 1})
 	}
 	f.move(e, k, was, on)
@@ -359,10 +359,10 @@ func (f *fold) takes(k *known, on time.Time, by int64) {
 		if f.sized == nil {
 			f.sized = map[int][]int{}
 		}
-		all, size := f.sized[k.size], strconv.Itoa(k.size)
+		all := f.sized[k.size]
 		was := middleOf(all)
 		all = changed(all, k.took, by)
-		f.sized[k.size], row[OfSize+size], row[Middle+size] = all, by, middleOf(all)-was
+		f.sized[k.size], row[ofSize[k.size]], row[middle[k.size]] = all, by, middleOf(all)-was
 	}
 	f.Took.add(on, row)
 }

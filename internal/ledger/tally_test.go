@@ -137,9 +137,16 @@ func tookThen(s State) map[string]int64 {
 			all[fmt.Sprint(Middle, size)] = int64(list[int(math.Ceil(float64(len(list))/2))-1])
 		}
 	}
-	for _, m := range s.Course.Moments {
-		if m.Event.Kind == WorkHandedOver && m.Event.Ticket > 0 {
-			all[Handed+m.Event.Data.Why]++
+	for _, w := range s.Course.Ways {
+		for i, m := range s.Course.Moments {
+			if m.Event.Kind != WorkHandedOver || m.Event.Ticket != w.Number {
+				continue
+			}
+			had, has := w.At(i-1).Who, w.At(i).Who
+			begun := w.Begun >= 0 && w.Begun <= i
+			if had != "" && has != "" && had != has && (!begun || m.At.Sub(s.Course.Moments[w.Begun].At) > 2*time.Minute) {
+				all[Handed+m.Event.Data.Why]++
+			}
 		}
 	}
 	return all

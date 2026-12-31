@@ -68,7 +68,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		for _, i := range is.Issues {
 			answer.Cards = append(answer.Cards, card{i.Number, i.Title, i.URL})
 		}
-		for name := range is.State.Cost.Until(now) {
+		for name := range is.Cost.Until(now) {
 			if model, by := strings.CutPrefix(name, ledger.ByModel); by && model != "" {
 				answer.Models[model] = runtime.ShownModel(model)
 			}
