@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,7 +70,8 @@ func TestAnAutomationStaysWithItsHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	clock, agent := time.Now(), &saysAtOnce{says: automations.Result{Kind: automations.Nothing}}
+	agent := &saysAtOnce{says: automations.Result{Kind: automations.Nothing}}
+	began, days := time.Now(), atomic.Int64{} // the engine before this one can still look at it
 	starts := func(names string) (*people.People, *automations.Engine) {
 		t.Helper()
 		p, err := people.Open(dir, names)
@@ -77,7 +79,7 @@ func TestAnAutomationStaysWithItsHuman(t *testing.T) {
 			t.Fatal(err)
 		}
 		rt.KnowPeople(p)
-		e, err := automations.New(t.Context(), automations.Options{Store: store.Automations(), Here: agent, Owners: ownersOfAutomations{p}, Look: time.Millisecond, Now: func() time.Time { return clock }})
+		e, err := automations.New(t.Context(), automations.Options{Store: store.Automations(), Here: agent, Owners: ownersOfAutomations{p}, Look: time.Millisecond, Now: func() time.Time { return began.Add(time.Duration(days.Load()) * 24 * time.Hour) }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +104,7 @@ func TestAnAutomationStaysWithItsHuman(t *testing.T) {
 	day := func(when string) {
 		t.Helper()
 		before := len(agent.began())
-		clock = clock.Add(24 * time.Hour)
+		days.Add(1)
 		e.Once(t.Context())
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(2 * time.Millisecond) {
 			e.Once(t.Context())
@@ -152,7 +154,7 @@ func TestAnAutomationStaysWithItsHuman(t *testing.T) {
 
 	p.Disown(people.Automation, ids["ada"]) // the list of the people is another one: nobody knows whose it is
 	before := len(agent.began())
-	clock = clock.Add(24 * time.Hour)
+	days.Add(1)
 	for range 3 {
 		e.Once(t.Context())
 	}
