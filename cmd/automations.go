@@ -14,6 +14,7 @@ import (
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
@@ -22,8 +23,8 @@ import (
 // openAutomations opens those of this Agenity (docs/adr/0060). It is nil when what is stored cannot be read;
 // all else works without them. tell and sent are what the agents are told, and what they were told since a time.
 func openAutomations(store persistence.AutomationRepository, rt *runtime.Runtime, stateDir string,
-	tell func(agent, text string) error, sent func(agent string, since time.Time) []runtime.SentMessage, isHere func(person string) bool, events automations.Source) *automations.Engine {
-	e, err := automations.New(context.Background(), automations.Options{Store: store, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, IsHere: isHere, Events: events, Ticket: ticketWords(stateDir),
+	tell func(agent, text string) error, sent func(agent string, since time.Time) []runtime.SentMessage, known *people.People, events automations.Source) *automations.Engine {
+	e, err := automations.New(context.Background(), automations.Options{Store: store, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Ticket: ticketWords(stateDir),
 		Others: agentsOfOthers{colleague.Client(), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second},
 		Tell:   func(a automations.Automation, line string) { rt.ItselfTells(a.Owner, line) }})
 	if err != nil {
@@ -31,6 +32,21 @@ func openAutomations(store persistence.AutomationRepository, rt *runtime.Runtime
 		return nil
 	}
 	return e
+}
+
+// ownersOfAutomations is the list of the people. Phones and subscriptions go with their human there too, and a run is paid
+// by what the owner has at that moment.
+type ownersOfAutomations struct{ known *people.People }
+
+func (o ownersOfAutomations) Own(id, person string) error {
+	return o.known.Own(people.Automation, id, person)
+}
+func (o ownersOfAutomations) Disown(id string) { o.known.Disown(people.Automation, id) }
+func (o ownersOfAutomations) Whose(a automations.Automation) (person string, here bool) {
+	if person, here = o.known.Whose(people.Automation, a.ID); person == "" {
+		return runtime.NoPerson, false
+	}
+	return o.known.WhoIs(person, time.Time{}), here
 }
 
 // programsHere runs them on the programs that Agenity starts.

@@ -493,7 +493,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
 	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
-	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known.IsHere, newProjectEvents(scribe.Log(), rounds, librarian))
+	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian))
 	mcpSrv.Automations = automated
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {

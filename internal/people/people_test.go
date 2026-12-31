@@ -404,6 +404,64 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 			t.Error("two are the first person, or one is there twice", p.List())
 		}
 	})
+	t.Run("what opens something of theirs goes with the human", func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "")
+		if err := p.Own(Source, "connected on the PC", ""); err != nil { // before there was a company
+			t.Fatal(err)
+		}
+		if come(t, p, signIn("eve"), nothing) != p.First() {
+			t.Fatal("she is the first of a new one")
+		}
+		p = open(t, dir, "ada") // from here on, before anybody has come
+		eve, here := p.Whose(Source, "connected on the PC")
+		if eve == p.First() || !here {
+			t.Errorf("it waits for the next first person: %q, %v", eve, here)
+		}
+		ada := come(t, p, signIn("ada"), something)
+		if err := p.Own(Source, "hers", ada); err != nil {
+			t.Fatal(err)
+		}
+		for name, p := range map[string]*People{"now": p, "after a start": open(t, dir, "ada")} {
+			if is, _ := p.Whose(Source, "connected on the PC"); is != eve || is != come(t, p, signIn("eve"), something) {
+				t.Errorf("%s: Eve does not have what she has connected, but %q", name, is)
+			}
+			if is, here := p.Whose(Source, "hers"); is != p.First() || !here {
+				t.Errorf("%s: Ada does not have hers, but %q", name, is)
+			}
+			if is, here := p.Whose(Source, "nobody noted it"); is != "" || here {
+				t.Errorf("%s: what nobody has noted is that of %q", name, is)
+			}
+		}
+		if err := p.TakeOut(eve); err != nil {
+			t.Fatal(err)
+		}
+		if is, here := p.Whose(Source, "connected on the PC"); is != eve || here {
+			t.Errorf("she was taken out, and it is of %q, %v", is, here)
+		}
+	})
+	t.Run("what somebody wrote under an ID of their own stays theirs", func(t *testing.T) {
+		dir := t.TempDir()
+		come(t, open(t, dir, "eve"), signIn("eve"), something)
+		p := open(t, dir, "eve")
+		was := come(t, p, signIn("ada"), something)
+		during := time.Now() // Eve is the first person, and both write something
+		p = open(t, dir, "ada")
+		if come(t, p, signIn("ada"), something) != p.First() {
+			t.Fatal("Ada is not the first person")
+		}
+		eve := come(t, p, signIn("eve"), something)
+		if p.WhoIs(was, during) != "" || p.WhoIs("", during) != eve || p.WhoIs(p.First(), during) != eve {
+			t.Errorf("Ada wrote it, and it is that of %q; Eve wrote the other, and it is that of %q", p.WhoIs(was, during), p.WhoIs("", during))
+		}
+		p = open(t, dir, "eve") // and back
+		if come(t, p, signIn("eve"), something) != p.First() {
+			t.Fatal("Eve is not the first person")
+		}
+		if ada := come(t, p, signIn("ada"), something); p.WhoIs(was, during) != ada || p.WhoIs("", during) != "" {
+			t.Errorf("after the way back Ada wrote it as %q, and Eve as %q", p.WhoIs(was, during), p.WhoIs("", during))
+		}
+	})
 	t.Run("a new address at the issuer takes nothing away", func(t *testing.T) {
 		dir := t.TempDir()
 		come(t, open(t, dir, "ada@example.org"), signIn("ada"), something)

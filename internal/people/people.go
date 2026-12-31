@@ -45,6 +45,8 @@ const (
 	Phone        = "phone"
 	Subscription = "subscription"
 	GitAccount   = "git"
+	Source       = "source"     // a sign-in where their documents lie (docs/adr/0050)
+	Automation   = "automation" // it runs on what is theirs (docs/adr/0060)
 )
 
 var (
@@ -314,12 +316,13 @@ func (p *People) noFirstLocked() bool {
 }
 
 // WhoIs is whom an ID means that was written down at a time, "" for the first person: whoever was the first one
-// then can be another one now, and somebody can have had another ID. Without a time it is who they are now.
+// then can be another one now, and somebody can have had another ID. Without a time it is who they are now. What was written
+// down under an ID of their own is theirs, whoever was the first person then.
 func (p *People) WhoIs(id string, at time.Time) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	id = p.nowLocked(id)
-	if id == p.kept.First && !at.IsZero() {
+	asFirst := id == "" || id == p.kept.First
+	if id = p.nowLocked(id); asFirst && !at.IsZero() {
 		for _, was := range p.kept.Were {
 			if !at.Before(was.From) && at.Before(was.Until) {
 				id = p.nowLocked(was.Person)
@@ -915,6 +918,18 @@ func (p *People) WhoseAccount(id string) (person string) {
 		return whose
 	}
 	return ""
+}
+
+// Whose is whose something is that opens what this human alone may see: it goes with them, whoever is the first person now or
+// later. here is false when they were taken out. What nobody has noted is nobody's, and not the first person's.
+func (p *People) Whose(what, which string) (person string, here bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	one := p.byIDLocked(p.kept.Owns[what][which])
+	if one == nil {
+		return "", false
+	}
+	return one.ID, one.Out.IsZero()
 }
 
 // Disown forgets whose it was, because it is gone.

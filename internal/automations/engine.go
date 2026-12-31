@@ -42,13 +42,37 @@ type Options struct {
 	Post   Post
 	Events Source
 	// Tell says one line to the owner of an automation.
-	Tell func(a Automation, line string)
-	// IsHere says whether this person is still one of those who are here.
-	IsHere func(person string) bool
+	Tell   func(a Automation, line string)
+	Owners Owners // without them an automation is that of the ID in it
 
 	Now  func() time.Time
 	Look time.Duration // how often a run is looked at while it works
 	Step time.Duration // how often the clock and the events are looked at
+}
+
+// Owners know whose an automation is. It stays with the human who has made it, whoever is the first person later.
+type Owners interface {
+	Own(automation, person string) error
+	Disown(automation string)
+	// Whose is the ID that this human has now, "" for the first person. here is false when they were taken out, and when
+	// nobody knows whose it is: then the ID is that of nobody.
+	Whose(a Automation) (person string, here bool)
+}
+
+type asWritten struct{}
+
+func (asWritten) Own(string, string) error          { return nil }
+func (asWritten) Disown(string)                     {}
+func (asWritten) Whose(a Automation) (string, bool) { return a.Owner, true }
+
+// ownedNow is an automation with the ID that its owner has now, and whether they are here. A proposed one waits for its owner.
+func (e *Engine) ownedNow(a Automation) (Automation, bool) {
+	if a.Proposed != "" {
+		return a, true
+	}
+	here := false
+	a.Owner, here = e.o.Owners.Whose(a)
+	return a, here
 }
 
 // Runner starts the agent of a run.
@@ -107,6 +131,8 @@ type Happened struct {
 	At      time.Time // when it happened
 	Learned time.Time // when Agenity came to know it
 	Ticket  int
+	From    []int  // more tickets that it comes from
+	Made    bool   // an automation has made one of these tickets, of this Agenity or of another one
 	Why     string // for a person
 	What    string // for the agent. It can have words of somebody outside in it
 	Look    string // how an agent here reads more about it
@@ -141,8 +167,8 @@ func New(ctx context.Context, o Options) (*Engine, error) {
 	if o.Tell == nil {
 		o.Tell = func(Automation, string) {}
 	}
-	if o.IsHere == nil {
-		o.IsHere = func(string) bool { return true }
+	if o.Owners == nil {
+		o.Owners = asWritten{}
 	}
 	o.Look, o.Step = cmp.Or(o.Look, usualLook), cmp.Or(o.Step, usualStep)
 	e := &Engine{o: o, wake: make(chan struct{}, 1), all: map[string]*Automation{}, runs: map[string]*Run{}, work: map[string]*working{}, made: map[string]*Run{}, rest: map[string]time.Time{}}
@@ -221,6 +247,7 @@ func (e *Engine) soon() {
 // Once does all that is to do now. The results go first: what a run has made is known before the events
 // are read that come from it.
 func (e *Engine) Once(ctx context.Context) {
+	e.rests(ctx)
 	e.delivers(ctx)
 	e.tells(ctx)
 	e.hears(ctx)
@@ -362,11 +389,30 @@ func (e *Engine) copies(is func(Automation) bool) (all []Automation) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, id := range slices.Sorted(maps.Keys(e.all)) {
-		if a := *e.all[id]; is(a) {
+		if a, _ := e.ownedNow(*e.all[id]); is(a) {
 			all = append(all, a)
 		}
 	}
 	return all
+}
+
+// rests switches off what has nobody any more on whose things it could run.
+func (e *Engine) rests(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, id := range slices.Sorted(maps.Keys(e.all)) {
+		a, here := e.ownedNow(*e.all[id])
+		if here || !a.Active {
+			continue
+		}
+		a.Active, a.Off = false, "Its owner is not here any more. Somebody else can make it anew, on what is theirs."
+		a.Tell = fmt.Sprintf("The automation “%s” rests now. %s", a.Name, a.Off)
+		err := e.saveLocked(ctx, &a)
+		if e.complain("the automation "+a.Name, err); err == nil {
+			e.stopsLocked(a.ID, errOff)
+			e.dropsLocked(ctx, a, "Dropped: its owner is not here any more.")
+		}
+	}
 }
 
 func (e *Engine) looksAtTheClock(ctx context.Context) {
@@ -460,9 +506,17 @@ func (e *Engine) starts(ctx context.Context, id string, asked time.Time, all []H
 		} else if h.Look != "" {
 			run.What += " " + h.Look
 		}
-		if by := e.made[ticketAt(a.Project, h.Ticket)]; h.Ticket > 0 && by != nil {
+		var by *Run // the one with the longest chain
+		for _, ticket := range append([]int{h.Ticket}, h.From...) {
+			if one := e.made[ticketAt(a.Project, ticket)]; ticket > 0 && one != nil && (by == nil || len(one.Chain) > len(by.Chain)) {
+				by = one
+			}
+		}
+		if by != nil {
 			run.Chain = append(slices.Clone(by.Chain), by.Automation)
 			run.Says = e.circleLocked(a, run.Chain)
+		} else if h.Made {
+			continue // it comes from an automation whose chain is not known here
 		}
 		if _, err := e.addLocked(ctx, a, run); err != nil {
 			return err
@@ -586,7 +640,7 @@ func (e *Engine) delivers(ctx context.Context) {
 			e.mu.Unlock()
 			continue
 		}
-		a := *is
+		a, _ := e.ownedNow(*is)
 		e.mu.Unlock()
 		result, err := *r.Result, error(nil)
 		if result.Kind != Nothing {
@@ -616,7 +670,7 @@ func (e *Engine) deliveredLocked(ctx context.Context, id string, result Result, 
 	if err != nil {
 		if now.Sub(r.Ended) < deliverFor && !errors.As(err, new(ErrNo)) {
 			e.rest[id] = now.Add(againSoon)
-			r.Says = "Its result is not delivered yet: " + err.Error()
+			r.Says = line("Its result is not delivered yet: " + err.Error())
 			return e.saveLocked(ctx, nil, &r)
 		}
 		return e.failLocked(ctx, of, r, "Its result could not be delivered: "+err.Error())
@@ -640,7 +694,7 @@ func says(r Result) string {
 
 // failLocked ends a run that did not work, and switches its automation off after the third one.
 func (e *Engine) failLocked(ctx context.Context, a Automation, r Run, why string) error {
-	r.State, r.Says, r.Ended = Failed, cut(inOneLine(why), mostLine), e.o.Now().UTC()
+	r.State, r.Says, r.Ended = Failed, line(why), e.o.Now().UTC()
 	a.Fails++
 	if a.Fails >= mostFails && a.Active {
 		a.Active, a.Off = false, fmt.Sprintf("It failed %d times in a row. The last time: %s", a.Fails, r.Says)
@@ -651,10 +705,15 @@ func (e *Engine) failLocked(ctx context.Context, a Automation, r Run, why string
 	return err
 }
 
-// tells says to the owners what they have to hear. When Agenity ends right after it they hear it once more, and never not at all.
+// tells says to the owners what they have to hear, and to whoever is first when an owner is not here. When Agenity ends right
+// after it they hear it once more, and never not at all.
 func (e *Engine) tells(ctx context.Context) {
 	for _, a := range e.copies(func(a Automation) bool { return a.Tell != "" }) {
-		e.o.Tell(a, a.Tell)
+		to, here := e.ownedNow(a)
+		if !here {
+			to.Owner = ""
+		}
+		e.o.Tell(to, harmless(a.Tell)) // Agenity says it itself, with a name and a reason that others have written
 		e.mu.Lock()
 		if is := e.all[a.ID]; is != nil && is.Tell == a.Tell {
 			now := *is

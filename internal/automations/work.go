@@ -59,10 +59,9 @@ func (e *Engine) beginLocked(ctx context.Context, a Automation, r Run) error {
 	if !a.Active && r.Cause != byPerson(r.ID) {
 		return over(Dropped, "Dropped: the automation was switched off.")
 	}
-	if !e.o.IsHere(a.Owner) {
-		a.Active, a.Off = false, "Its owner is not here any more. Somebody else can make it anew, on what is theirs."
-		r.State, r.Says, r.Ended = Dropped, "Dropped: its owner is not here any more.", now.UTC()
-		return e.saveLocked(ctx, &a, &r)
+	a, here := e.ownedNow(a)
+	if !here {
+		return over(Dropped, "Dropped: its owner is not here any more.")
 	}
 	if now.Before(e.rest[r.ID]) {
 		return nil
@@ -152,7 +151,7 @@ func (e *Engine) works(ctx context.Context, w *working, a Automation, r Run) {
 		return
 	}
 	defer worker.End()
-	e.complain("a run of "+a.Name, e.change(ctx, r.ID, func(r *Run) { r.On = worker.On() }))
+	e.complain("a run of "+a.Name, e.change(ctx, r.ID, func(r *Run) { r.On = line(worker.On()) }))
 
 	watch, end := context.WithCancel(ctx)
 	defer end()
@@ -234,7 +233,7 @@ func (e *Engine) did(id, what string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if is := e.runs[id]; is != nil && len(is.Steps) < mostSteps {
-		is.Steps = append(slices.Clone(is.Steps), Step{e.o.Now().UTC(), cut(inOneLine(what), mostLine)})
+		is.Steps = append(slices.Clone(is.Steps), Step{e.o.Now().UTC(), line(what)})
 	}
 }
 
@@ -318,11 +317,11 @@ func (e *Engine) ends(ctx context.Context, id string, tokens int64, usd float64,
 	case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled): // Agenity ends
 		err = e.saveLocked(ctx, &a, &r) // the next Agenity begins it again
 	case errors.As(err, &room) && now.Sub(r.At) < waitsAtDay:
-		r.State, r.Tries, r.Says = Waits, r.Tries-1, cut(inOneLine("It waits: "+room.Words), mostLine)
+		r.State, r.Tries, r.Says = Waits, r.Tries-1, line("It waits: "+room.Words)
 		e.rest[id] = now.Add(againSoon)
 		err = e.saveLocked(ctx, &a, &r)
 	case errors.As(err, &room):
-		r.State, r.Says, r.Ended = Dropped, cut(inOneLine("Dropped after a day: "+room.Words), mostLine), now.UTC()
+		r.State, r.Says, r.Ended = Dropped, line("Dropped after a day: "+room.Words), now.UTC()
 		err = e.saveLocked(ctx, &a, &r)
 	case errors.Is(err, errStopped), errors.Is(err, errOff):
 		r.State, r.Says, r.Ended = Stopped, "Stopped: "+err.Error()+".", now.UTC()
