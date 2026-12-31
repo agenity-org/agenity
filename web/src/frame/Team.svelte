@@ -21,7 +21,7 @@
   import { stays, to } from '../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
   import { live } from '../lib/live.svelte.js';
-  import { projectName } from '../lib/project.svelte.js';
+  import { byProject, projectName } from '../lib/project.svelte.js';
   import { wayOn } from '../lib/rests.svelte.js';
   import { onBack } from '../lib/line.svelte.js';
   import { ask } from '../lib/setup.js';
@@ -45,7 +45,7 @@
     const last = (s) => (s.exited ? 1 : 0);
     return [...by].filter(([team, of]) => of.length || (!asked && team !== 'default'))
       .map(([team, of]) => ({ team, of: of.sort((a, b) => last(a) - last(b) || (a.name || '').localeCompare(b.name || '')) }))
-      .sort((a, b) => (a.team === 'default' ? 1 : 0) - (b.team === 'default' ? 1 : 0) || a.team.localeCompare(b.team));
+      .sort((a, b) => byProject(a.team, b.team));
   });
 
   /** The way on for one that stands still. */

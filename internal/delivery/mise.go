@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // mise runs the commands and brings the tools that mise.lock names (https://mise.jdx.dev, MIT
@@ -105,7 +107,7 @@ func fetchProgram(ctx context.Context, from, sum, to string) error {
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		return safety.NotReached(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {

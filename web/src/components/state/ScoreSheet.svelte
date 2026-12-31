@@ -14,6 +14,7 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import Course from './Course.svelte';
+  import Found from './Found.svelte';
   import { askAgain, courseOf, follow } from '../../lib/courses.svelte.js';
   import { unitOf } from '../../lib/course.js';
   import { seen } from '../../lib/moment.svelte.js';
@@ -75,7 +76,9 @@
         </li>
       {/each}
     </ul>
-    {#if is.day}<p class="soft">{w.onlyNow}</p>{:else if axis === 'code'}<p class="soft">{w.noFiles}</p>{/if}
+    {#if is.day}<p class="soft">{w.onlyNow}</p>
+    {:else if axis === 'security'}<Found {team} counted={Math.max(...a.parts.map((p) => p.at ?? 0))} {onticket} />
+    {:else if axis === 'code'}<p class="soft">{w.noFiles}</p>{/if}
 
     {#if way.length > 1}
       <details>

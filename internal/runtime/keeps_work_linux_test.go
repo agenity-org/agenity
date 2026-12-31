@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -232,6 +233,44 @@ func TestNothingEndsThatCannotBeSaved(t *testing.T) {
 		t.Errorf("after the delete %d files are there", len(left))
 	}
 	m.notAtTheServer()
+}
+
+// A move does not work, and the agent goes on in its old place while its container is still saved, which takes minutes. Then
+// nothing of it is missing, and nobody reads that it does not run and that Agenity goes on trying.
+func TestASaveThatTheAgentHasLeftBehindIsNoTrouble(t *testing.T) {
+	m := newMovers(t)
+	m.apart("ada")
+	m.container("ada", half)
+	waits, slow := filepath.Join(t.TempDir(), "waits"), filepath.Join(t.TempDir(), "slow")
+	write(t, slow, "")
+	hook := filepath.Join(m.bare, "hooks", "pre-receive")
+	write(t, hook, "#!/bin/sh\ntouch '"+waits+"'\nwhile [ -e '"+slow+"' ]; do sleep 0.05; done\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	has := func(run *farRun) (was *farRun) {
+		m.r.mu.Lock()
+		defer m.r.mu.Unlock()
+		d := m.r.wantedLocked("ada")
+		was, d.far = d.far, run
+		return was
+	}
+	run, kept := has(nil), m.one("ada").moves.Kept
+	has(run)
+	saved := make(chan error, 1)
+	go func() { saved <- m.r.keepsLast(run) }()
+	until(t, "its commit is on the way", func() bool { _, err := os.Stat(waits); return err == nil })
+	has(nil) // as when it goes back
+	if err := os.Remove(slow); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Errorf("the person reads: %v", err)
+	}
+	if now := m.one("ada").moves.Kept; now != kept {
+		t.Errorf("its row names what was saved for somebody else: %+v", now)
+	}
+	has(run)
 }
 
 // The program of an agent ends by itself while the Git server is away. Its container waits for it, also when the

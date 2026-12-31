@@ -1,14 +1,21 @@
 <!--
   Notice: one line above the page, for what holds wherever one is: something waits for this person, or something stops all agents.
-  It is there as long as that is so, and nobody can press it away.
+  It is there as long as that is so, and nobody can press it away. What only makes something better waits until none of these stands there (`standing`).
 
     line      it says little and takes one line, on a phone too: what is too long is cut, and all of it stands behind its action
     needs     this person has to do something: red at its side
     trouble   why what one pressed was not done
     actions   what one can do at once
 -->
+<script module>
+  let needed = $state(0);
+  /** How many lines are there now for which this person has to do something. */
+  export const standing = () => needed;
+</script>
 <script>
+  import { untrack } from 'svelte';
   let { line = false, needs = false, trouble = '', children, actions, ...rest } = $props();
+  $effect(() => { if (!needs) return; untrack(() => needed++); return () => { needed--; }; });
 </script>
 
 <div class="notice" class:line class:needs role="status" {...rest}>

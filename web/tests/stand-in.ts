@@ -152,6 +152,7 @@ export async function standIn() {
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
     flows: [] as any[], // what somebody has said of the sprints
     flowNo: '', // why that is not taken
+    found: {} as Record<string, any>, // what is not safe, by the project
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
@@ -276,6 +277,7 @@ export async function standIn() {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
         if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
         if (s.moves && body.moves !== undefined) s.moves.on = body.moves;
+        if (body.sign_in_later) s.asksThere = s.asksThere.map((a) => (a.account === body.sign_in_later ? { ...a, line: false } : a));
         Object.assign(s.chosen, body);
       }
       return json(setup());
@@ -620,6 +622,8 @@ export async function standIn() {
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
     const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
     if (waits) return json(s.waited(query.get('at')));
+    const [, leaks] = path.match(/^\/api\/v1\/teams\/([^/]+)\/found$/) ?? [];
+    if (leaks) return json(s.found[leaks] ?? {});
     if (run) {
       const is = s.course[run], answer = (typeof is === 'function' ? is(query.get('since') ?? '') : is) ?? { cards: [], course: { at: [], lines: {}, ways: [] } }, tag = `"${answer.mark}"`;
       if (answer.mark) res.setHeader('etag', tag);

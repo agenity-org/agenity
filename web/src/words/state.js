@@ -82,8 +82,8 @@ const words = {
   done: (e, now) => {
     switch (e.no) {
       case 'early': { // only what is missing
-        const all = [e.day && ['a day of work', many(e.hours, 'hour')], e.need && [many(e.need, 'proven ticket'), many(e.done, 'proven ticket')]].filter(Boolean);
-        return `When it is done can be said after ${all.map(([is]) => is).join(' and ')}. So far: ${all.map(([, is]) => is).join(', ')}.`;
+        const all = [e.day && many(Math.max(1, e.day - e.hours), 'more hour'), e.need && many(Math.max(1, e.need - e.done), 'more proven ticket')].filter(Boolean);
+        return `No date yet: that takes ${all.join(' and ')}.`;
       }
       case 'quiet': return `Nothing was proven${e.since ? ` since ${DATE.format(e.since)}` : ' yet'}, so nobody can say when it is done.`;
       case 'untested': return `There is a date once ${say(e.need)} earlier ones could be compared with what really happened. So far: ${say(e.of)}.`;

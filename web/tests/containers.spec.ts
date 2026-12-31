@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   api.ownPlaces = [{ id: 'cluster', name: 'Our cluster', about: 'Each agent has a container of its own.', trust: 'own', ready: true, by_itself: 'New agents go there by themselves.' }];
   api.chosen.places = ['here', 'cluster'];
   api.sessions = [agent('boss', { role: 'orchestrator', claude_account: 'work' }), agent('ada', { claude_account: 'work' })];
-  api.asksThere = [{ account: 'work', label: 'ann@example.org', place: 'cluster', agents: ['ada', 'boss'] }, { account: 'spare', label: 'Spare', place: 'cluster' }];
+  api.asksThere = [{ account: 'work', label: 'ann@example.org', place: 'cluster', agents: ['ada', 'boss'], line: true }, { account: 'spare', label: 'Spare', place: 'cluster' }];
 });
 test.afterEach(async () => {
   await api.close();
@@ -31,18 +31,20 @@ async function open(page: Page, theme: 'dark' | 'light', view = '') {
   await expect(bar(page)).toBeVisible();
 }
 const asks = (page: Page) => page.getByTestId('sign-in-there');
-const WORK = 'Sign in once more for ann@example.org, then its agents get containers of their own.';
-const SPARE = 'Sign in once more for Spare, then its agents get containers of their own.';
+const LINE = 'Nothing is wrong. Your agents on ann@example.org share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
+const WORK = 'Agents on ann@example.org share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
+const SPARE = 'Agents on Spare share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
   test(`the page asks once for each account, and the answer is a sign-in in the cluster, ${size.width} wide`, async ({ page }, info) => {
     await page.setViewportSize(size);
     await open(page, theme);
-    // On the first page only for an account that agents work on.
+    // On the first page only for an account of which the daemon says so.
     await expect(asks(page)).toHaveCount(1);
-    await expect(asks(page)).toContainText(WORK);
-    await expect(asks(page).getByRole('button')).toBeInViewport({ ratio: 1 });
+    await expect(asks(page)).toContainText(LINE);
+    await expect(asks(page).getByRole('button')).toHaveText(['Sign in with Claude', 'Not now']);
+    for (const b of await asks(page).getByRole('button').all()) await expect(b).toBeInViewport({ ratio: 1 });
     expect(await wide(page)).toBeLessThanOrEqual(0);
     expect(await paleTexts(page, '[data-testid="sign-in-there"]')).toEqual([]);
     await page.screenshot({ path: info.outputPath('first-page.png') });
@@ -54,7 +56,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await page.screenshot({ path: info.outputPath('settings.png') });
 
     // A wrong code changes nothing. The right one takes the question away, in both places.
-    await settings.getByRole('button', { name: 'Sign in for ann@example.org' }).click();
+    await settings.getByRole('button', { name: 'Sign in with Claude for ann@example.org' }).click();
     await expect(signInWindow(page)).toContainText('Sign in to Claude in your cluster');
     await expect(signInWindow(page)).toContainText('This window runs in a small container of your cluster');
     await page.screenshot({ path: info.outputPath('window.png') });
@@ -71,6 +73,70 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     expect(api.claude, 'the account here is as it was').toEqual([{ id: 'work', label: 'ann@example.org' }, { id: 'spare', label: 'Spare' }]);
   });
 }
+
+/** Until the page has what the daemon says of the accounts, and a moment to show it: before that nothing stands there anyway. */
+async function knows(page: Page, comes: () => Promise<unknown>) {
+  const said = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/sessions');
+  await comes();
+  await said;
+  await expect(page.locator('#content')).toContainText('For you');
+  await page.waitForTimeout(500);
+}
+
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const) {
+  test(`"Not now" puts the question away for good, on every device, and the settings go on asking, ${width} ${theme}`, async ({ page, browser }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, theme);
+    await expect(asks(page)).toContainText(LINE);
+    expect(await paleTexts(page, '[data-testid="sign-in-there"]')).toEqual([]);
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    for (const b of await asks(page).getByRole('button').all()) expect((await b.boundingBox())!.height, 'to tap').toBeGreaterThanOrEqual(43.5);
+    await page.screenshot({ path: info.outputPath(`share-line-${width}-${theme}.png`) });
+    await page.route('**/api/v1/setup', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, json: { error: 'The disk is full.' } }) : r.fallback()));
+    await asks(page).getByRole('button', { name: 'Not now for ann@example.org' }).click();
+    await expect(asks(page).getByRole('alert')).toHaveText('The disk is full.');
+    await page.unroute('**/api/v1/setup');
+    await asks(page).getByRole('button', { name: 'Not now' }).click();
+    await expect(asks(page)).toHaveCount(0);
+    await knows(page, () => page.reload());
+    await expect(asks(page)).toHaveCount(0);
+
+    const other = await browser.newContext({ viewport: { width, height: 800 } }), second = await other.newPage();
+    await claudeCode(second, api);
+    await knows(second, () => open(second, theme));
+    await expect(asks(second)).toHaveCount(0);
+    await other.close();
+
+    await openSettings(page, 'Accounts');
+    const still = theSettings(page).getByTestId('sign-in-there');
+    await expect(still).toHaveCount(2);
+    await expect(still.first()).toContainText(WORK);
+    await still.first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`share-settings-${width}-${theme}.png`) });
+  });
+}
+
+test('it is one line, and stands there only when nothing else needs the person', async ({ page }) => {
+  api.asksThere = api.asksThere.map((a) => ({ ...a, line: true }));
+  api.sessions = [agent('boss', { role: 'orchestrator', claude_account: 'work', stat_sheet: { token_budget_usd: 2 }, spent: { usd: 2 } }), agent('ada', { claude_account: 'work' })];
+  await open(page, 'light');
+  await expect(page.getByTestId('money-line')).toBeVisible();
+  await expect(asks(page)).toHaveCount(0);
+  changes('boss', { spent: { usd: 1 } });
+  await expect(page.getByTestId('money-line')).toHaveCount(0);
+  await expect(asks(page)).toHaveCount(1); // and not one for each account
+});
+
+test('an agent that does nothing before the sign-in is said at once, and cannot be put away', async ({ page }, info) => {
+  api.asksThere = api.asksThere.map((a) => ({ ...a, line: true, ...(a.account === 'work' && { waits: ['ada', 'boss'] }) }));
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, 'light');
+  await expect(asks(page)).toHaveCount(1);
+  await expect(asks(page)).toContainText('ann@example.org: ada and boss wait until you sign in with Claude in your cluster, once.');
+  await expect(asks(page).getByRole('button')).toHaveText(['Sign in with Claude']);
+  await expect(asks(page)).toHaveClass(/needs/);
+  await page.screenshot({ path: info.outputPath('share-waits-390-light.png') });
+});
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const STAYS = 'What it has changed is saved on its branch first. A program that it has started ends, and files outside of its repository stay in this installation.';

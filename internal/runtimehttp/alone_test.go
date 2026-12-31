@@ -50,6 +50,8 @@ func TestWhyAnAgentDoesNothing(t *testing.T) {
 		"the person has paused it":         {is: with(quiet(1), func(i *runtime.SessionInfo) { i.Paused = true }), known: true, want: alone{Why: isPaused}},
 		"paused, and in a last step":       {is: with(quiet(0), func(i *runtime.SessionInfo) { i.Paused = true }), known: true, busy: true},
 		"its sign-in has ended":            {is: with(quiet(50), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltSignIn} }), known: true, want: alone{Why: isHalted, Halt: runtime.HaltSignIn}},
+		"it waits for one before it runs":  {is: with(*back("waiting"), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltSignIn} }), known: true, want: alone{Why: isHalted, Halt: runtime.HaltSignIn}},
+		"it waits for one elsewhere":       {is: with(quiet(9), func(i *runtime.SessionInfo) { i.Far = &runtime.FarState{State: "sign_in"} }), known: true, busy: true, want: alone{Why: isHalted, Halt: runtime.HaltSignIn}},
 		"the limit of its plan is reached": {is: with(quiet(50), func(i *runtime.SessionInfo) { i.Halt = &runtime.Halt{Kind: runtime.HaltLimit, Until: &later} }), known: true, want: alone{Why: isResting, Until: &later}},
 		"it pauses":                        {is: with(quiet(50), func(i *runtime.SessionInfo) { i.Rests = &later }), known: true, want: alone{Why: isResting, Until: &later}},
 		"it pauses after this step":        {is: with(quiet(0), func(i *runtime.SessionInfo) { i.Rests = &later }), known: true, busy: true},

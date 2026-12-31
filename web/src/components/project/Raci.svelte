@@ -1,6 +1,6 @@
 <!--
   Raci: who does what in a project. A row for each role, a column for the person and for each
-  agent. The daemon makes it from what the agents carry now (GET /api/v1/teams/{name}/raci), so
+  agent, and in it what they are for that role, in words. The daemon makes it from what the agents carry now (GET /api/v1/teams/{name}/raci), so
   it changes by itself when the lead gives a role away or gets it back.
 
   Props:
@@ -12,7 +12,6 @@
   let { matrix } = $props();
 
   const t = w.roles;
-  const words = (part) => [...part].map((p) => t.parts[p]).join(t.and);
   const called = (who) => (who.name === 'person' ? t.you : calledOf(who.name));
 </script>
 
@@ -37,12 +36,7 @@
           {#each matrix.who as who (who.name)}
             {@const part = row.parts[who.name]}
             <td>
-              {#if part}
-                <span class="parts" title={`${called(who)}: ${words(part)}`}>
-                  {#each [...part] as p (p)}<span class="part {p}" aria-hidden="true">{p}</span>{/each}
-                  <span class="heard">{words(part)}</span>
-                </span>
-              {/if}
+              {#if part}<span class="parts">{#each [...part] as p (p)}<span class="part {p}">{t.parts[p]}</span>{' '}{/each}</span>{/if}
             </td>
           {/each}
         </tr>
@@ -50,9 +44,6 @@
     </tbody>
   </table>
 </div>
-<ul class="key" aria-label={t.key}>
-  {#each Object.entries(t.parts) as [letter, says] (letter)}<li><span class="part {letter}" aria-hidden="true">{letter}</span> {says}</li>{/each}
-</ul>
 
 <style>
   .wide { position: relative; overflow-x: auto; border-block: 1px solid var(--line); }
@@ -65,13 +56,9 @@
   thead th:not(:first-child) { min-width: 5.5rem; }
   .name { display: block; overflow-wrap: break-word; }
   .sub { display: block; color: var(--soft); font-size: var(--tiny); font-weight: var(--w-text); overflow-wrap: break-word; }
-  .parts { display: inline-flex; gap: var(--s1); }
-  .part { display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; border: 1px solid transparent; font-weight: var(--w-strong); }
-  .R { background: var(--ink); color: var(--ground); }
-  .A { border: 2px solid var(--ink); }
-  .C, .I { background: var(--tint); }
-  .key { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s3); list-style: none; color: var(--soft); font-size: var(--small); }
-  .key li { display: inline-flex; align-items: center; gap: var(--s2); }
-  .key .part { color: var(--ink); }
-  .key .R { color: var(--ground); }
+  .parts { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: var(--s1); }
+  .part { padding: 2px var(--s2); border: 2px solid transparent; white-space: nowrap; }
+  .R { background: var(--ink); color: var(--ground); font-weight: var(--w-strong); }
+  .A { border-color: var(--ink); font-weight: var(--w-strong); }
+  .C { background: var(--tint); }
 </style>

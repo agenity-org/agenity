@@ -202,6 +202,38 @@ func (r *Runtime) NobodyAsks() {
 	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return i.By != "" && r.NameNow(i.By) == "" })
 }
 
+// NoProject ends what waits for somebody in projects that are gone: their questions, what there is to look at, and the
+// decisions that nobody can take back any more.
+func (r *Runtime) NoProject() {
+	is := r.KnownProjects()
+	r.endsWith(func(team string) bool { return !is(team) })
+}
+
+func (r *Runtime) endsWith(gone func(team string) bool) {
+	told := map[string]bool{}
+	for _, i := range r.forYou.EndsAll(func(i foryou.Item) bool { return foryou.OfOne(i.Kind) && gone(i.Team) }, foryou.Gone, "The project is deleted.", time.Now()) {
+		if !told[i.Team] {
+			told[i.Team] = true
+			r.wakeForPerson(i.Team)
+		}
+	}
+}
+
+// KnownProjects says of a name whether there is a team that is called so now, or still somebody who works in it. Those who are in
+// no team are always there.
+func (r *Runtime) KnownProjects() (is func(name string) bool) {
+	all := map[string]bool{"": true, "default": true, Itself: true}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name := range r.teams {
+		all[name] = true
+	}
+	for _, a := range r.agentsLocked() {
+		all[a.Team] = true
+	}
+	return func(name string) bool { return all[name] }
+}
+
 func (r *Runtime) endsAll(how foryou.How, why string, is func(foryou.Item) bool) (all []foryou.Item) {
 	for _, q := range r.forYou.Waiting(foryou.Question) {
 		if !is(q) {

@@ -6,8 +6,12 @@
   line says it to whoever is not asked, until somebody has written to the lead. Nothing is approved here. An agent that has
   used its money stops, and a line lets the person give it more.
 
+  Each line belongs to its project and stands whole where the page is about that one. For all the others there is one line
+  at most, however many wait there, and it leads to them.
+
   Props:
     sessions    as the workspace told them last
+    about       the project that the page is about, "" for none or all of them
     onchanged() an agent has more money
 -->
 <script>
@@ -19,14 +23,15 @@
   import { w } from '../../words/index.js';
   import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
-  import { here, to } from '../../lib/here.svelte.js';
+  import { go, here, to } from '../../lib/here.svelte.js';
   import { chatOf } from '../../lib/chats.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
-  import { moneyOf, planOf, readPlan } from '../../lib/plan.svelte.js';
+  import { moneyOf, planOf, readPlan, toMoney, wantsMoney } from '../../lib/plan.svelte.js';
+  import { choose, project, projectName } from '../../lib/project.svelte.js';
 
   const p = w.plan;
-  let { sessions = [], onchanged } = $props();
+  let { sessions = [], about = '', onchanged } = $props();
 
   const READ = 'ws-plans-read'; // lead → the time of its plan that was read here
   let read = $state((() => { try { return JSON.parse(localStorage.getItem(READ)) || {}; } catch { return {}; } })());
@@ -43,6 +48,15 @@
   const most = (s) => s.stat_sheet?.token_budget_usd ?? 0;
 
   let empty = $derived(sessions.filter((s) => most(s) > 0 && used(s) >= most(s)));
+  // What is of the project that the page is about, and of the others.
+  const own = (s) => project.all.length < 2 || s.team === about;
+  const ownMoney = $derived(empty.filter((s) => own(s) || s.name === wantsMoney()));
+  const others = $derived([...empty.filter((s) => !ownMoney.includes(s)).map((s) => ({ s, says: p.needsMoney })), ...waiting.filter((s) => !own(s) && !empty.includes(s)).map((s) => ({ s, says: p.hasPlan }))]);
+  const whose = (s) => w.home.of(calledOf(s.name), projectName(s.team));
+  let which = $state(false); // of several others, which one they want to see
+  function there({ s }) { which = false; choose(s.team); go(to('home'), { replace: true }); }
+  $effect(() => { about; here.under.place; return () => { which = false; toMoney(''); }; });
+
   let more = $state({});     // agent → the new sum that the person wrote
   let refused = $state({});  // agent → why not
   const sum = (s) => more[s.name] ?? Math.ceil(most(s) * 2);
@@ -99,14 +113,14 @@
   </Notice>
 {/if}
 
-{#each waiting as s (s.name)}
+{#each waiting.filter(own) as s (s.name)}
   <Notice needs data-testid="plan-line">
     <b>{calledOf(s.name, true)}</b>{partly(s.plan) ? p.wantsMore(s.plan) : p.has}
     {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
   </Notice>
 {/each}
 
-{#if begun.length}
+{#if begun.length && (about || !others.length)}
   <Notice line data-testid="plan-begun">
     {#if begun.length === 1}<b>{calledOf(begun[0].name, true)}</b>{p.begun}{:else}{p.several(begun.length)}{/if}
     {#snippet actions()}<Button quiet onclick={() => { if (begun.length === 1) open(begun[0]); else chooses = true; }}>{begun.length === 1 ? p.readIt : p.readThem}</Button>{/snippet}
@@ -118,7 +132,7 @@
   </Sheet>
 {/if}
 
-{#each empty as s (s.name)}
+{#each ownMoney as s (s.name)}
   <Notice needs trouble={refused[s.name]} data-testid="money-line">
     <b>{calledOf(s.name, true)}</b>{p.spent(most(s))}
     {#snippet actions()}
@@ -127,6 +141,18 @@
     {/snippet}
   </Notice>
 {/each}
+
+{#if others.length}
+  <Notice line needs data-testid="elsewhere-line">
+    {#if others.length === 1}<b>{whose(others[0].s)}</b>{others[0].says}{:else}{p.elsewhere(others.length, about)}{/if}
+    {#snippet actions()}<Button quiet onclick={() => { if (others.length === 1) there(others[0]); else which = true; }}>{p.goThere}</Button>{/snippet}
+  </Notice>
+{/if}
+{#if which && others.length > 1}
+  <Sheet title={p.whoNeeds} onclose={() => (which = false)}>
+    <Rows label={p.whoNeeds}>{#each others as one (one.s.name)}<Row title={whose(one.s)} more={one.says.trim()} onclick={() => there(one)} />{/each}</Rows>
+  </Sheet>
+{/if}
 
 {#if shown}
   <Sheet title={p.title(calledOf(lead, true))} onclose={close}>
