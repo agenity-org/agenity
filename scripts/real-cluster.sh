@@ -880,12 +880,19 @@ point_9() {
 aside() { there ctr --namespace k8s.io images tag "$1" "$2" > /dev/null && there ctr --namespace k8s.io images rm "$1" > /dev/null; }
 is_full() { k get pods -l app=full -o json | jq -e '[.items[].status.conditions[]? | select(.type == "PodScheduled" and .status == "False")] | length > 0'; }
 
+# two_gigabytes says how many times 2 GB all computers have together. Kubernetes writes an amount with
+# the largest unit that leaves it whole, so the same one is 16366592Ki here and 15983Mi there.
+two_gigabytes() {
+  jq '[.items[].status.capacity.memory | capture("^(?<n>[0-9]+)(?<unit>[KMG]i)?$") // error("memory of a computer: \(.)")
+    | (.n | tonumber) * ({Ki: 1024, Mi: 1048576, Gi: 1073741824}[.unit // ""] // 1)] | add / 2147483648 | ceil'
+}
+
 point_10() {
   begin 10 "The cluster is full, and then an image is not there yet"
   local many first why
   begins_fay
   within 60 "no Pod of a round is left" no_box
-  many=$(kubectl get nodes -o json | jq '[.items[].status.capacity.memory | rtrimstr("Ki") | tonumber] | add / 2097152 | ceil')
+  many=$(kubectl get nodes -o json | two_gigabytes)
   k create deployment full --image="$image/agents:here" --replicas="$many" --dry-run=client -o json -- sleep infinity |
     jq '.spec.template.spec += {terminationGracePeriodSeconds: 0} | .spec.template.spec.containers[0].resources = {requests: {memory: "2Gi"}}' | k apply -f - > /dev/null
   within 90 "the cluster is full" is_full

@@ -57,6 +57,7 @@ type Cluster struct {
 	TokenOfPods, TokenOfAgenity string
 
 	key     *ecdsa.PrivateKey
+	disks   string // the folders of the Pods
 	mu      sync.Mutex
 	pods    map[string]*pod
 	events  []object
@@ -84,7 +85,7 @@ func New(t testing.TB, audience string, env ...string) *Cluster {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &Cluster{t: t, Env: env, key: key, pods: map[string]*pod{}, changed: make(chan struct{})}
+	c := &Cluster{t: t, Env: env, key: key, disks: podmantest.Folder(t), pods: map[string]*pod{}, changed: make(chan struct{})}
 	srv := httptest.NewUnstartedServer(c)
 	srv.Config.SetKeepAlivesEnabled(true)
 	srv.Start()
@@ -423,7 +424,12 @@ func (c *Cluster) startLocked(name string, p *pod) {
 		return
 	}
 	main := p.object["spec"].(object)["containers"].([]any)[0].(object)
-	home := filepath.Join(c.t.TempDir(), "home")
+	disk, err := os.MkdirTemp(c.disks, "pod-")
+	if err != nil {
+		c.t.Error(err)
+		return
+	}
+	home := filepath.Join(disk, "home")
 	args := []string{Command}
 	for _, one := range main["args"].([]any) {
 		args = append(args, one.(string))

@@ -38,7 +38,7 @@ type Engine struct {
 // New makes one that has an image. env is the environment of that image.
 func New(t testing.TB, env ...string) *Engine {
 	t.Helper()
-	e := &Engine{t, folder(t)}
+	e := &Engine{t, Folder(t)}
 	t.Setenv(stateVariable, e.Dir)
 	e.Put("facts", "8 17179869184 [cpu io memory pids]")
 	e.Put("image", "sha256:0123456789ab 1")
@@ -49,10 +49,10 @@ func New(t testing.TB, env ...string) *Engine {
 	return e
 }
 
-// folder is where the containers lie. A job may write in /tmp, which a real container has for itself.
+// Folder is where the containers lie. A job may write in /tmp, which a real container has for itself.
 // These have it in common, so none of them may lie there: the others could reach it. t.TempDir is
 // there on most computers.
-func folder(t testing.TB) string {
+func Folder(t testing.TB) string {
 	t.Helper()
 	home, err := os.UserCacheDir()
 	if err != nil {
