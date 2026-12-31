@@ -5,11 +5,11 @@ name: openova-image
 on: {push: {branches: [image/openova-workspace]}}
 permissions: {contents: read}
 env:
-  AGENITY: 95b15402233b8889dfb3e3747138542455b2bb03
-  OPENOVA: 07ef365e7d2198299158f18f6ab3a0c18c151bed
+  AGENITY: 6b27b3df66da02809a33572061fb83720e526a3a
+  OPENOVA: 82f9b2f56341392835138355024bf7503f387f1d
   # The project's own package, beside `latest`; the registry lets no job make a new one.
   IMAGE: ghcr.io/agenity-org/agenity
-  TAG: openova-0.37.0-95b15402
+  TAG: openova-0.37.0-6b27b3df
 jobs:
   image:
     runs-on: ubuntu-latest
