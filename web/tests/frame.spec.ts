@@ -6,6 +6,8 @@ import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, 
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { ticket } from './tickets';
+import { rgb } from './contrast';
+import { on } from '../src/lib/look.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -559,7 +561,7 @@ for (const [width, look] of [[390, 'light'], [1360, 'dark']] as const) test(`the
   await page.goto(`${api.url}/app/`);
   const door = page.locator('.login'), field = door.getByRole('textbox', { name: 'Sign-in token' });
   await expect(door.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
-  expect(await door.locator('header').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(look === 'light' ? 'rgb(255, 213, 0)' : 'rgb(242, 200, 0)');
+  expect(await door.locator('header').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(rgb(on('sun', look as 'light' | 'dark').ground));
   await door.getByRole('button', { name: 'Enter' }).click();
   await expect(door.getByRole('alert')).toHaveText('Paste the sign-in token first.');
   await field.fill('wrong');

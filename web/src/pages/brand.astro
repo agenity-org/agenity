@@ -4,9 +4,10 @@ import Layout from '../layouts/Layout.astro';
 import Button from '../parts/Button.svelte';
 import Icon from '../components/Icon.svelte';
 import { COLOURS } from '../lib/brand.js';
-import { LETTERS } from '../lib/look.js';
-import { w as all } from '../words/index.js';
+import { LETTERS, SCHEME, SCHEMES } from '../lib/look.js';
+import { lang, w as all } from '../words/index.js';
 const w = all.visitors.brand, name = all.frame.agenity;
+const others = new Intl.ListFormat(lang).format(Object.keys(SCHEMES).filter((id) => id !== SCHEME).map((id) => all.frame.schemes[id]));
 ---
 <Layout title={w.title} description={w.about}>
   <Fragment slot="head">
@@ -29,6 +30,7 @@ const w = all.visitors.brand, name = all.frame.agenity;
   <section class="section">
     <h2>{w.colours}</h2>
     <p>{w.coloursWhy}</p>
+    <p>{w.colourSets(all.frame.schemes[SCHEME], others)}</p>
     <ul class="colours" role="list">
       {COLOURS.map(({ job, looks }) => (
         <li>

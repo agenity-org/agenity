@@ -105,6 +105,13 @@ began, `sends()` for what they sent. The second is an outbox in the browser: one
 heard once (`internal/runtimehttp/once.go`), also after a restart. What the daemon refuses waits for the person and is never sent again by itself. All of it lies under the person who wrote it, a message says whose it is and the daemon
 does not take it in the name of somebody else. A sign-out deletes it, and so does another person who comes in there: this can be a computer of many, and it lies there as plain text. A sign-in that only ended deletes nothing.
 
+**21. The person chooses the colours.** `SCHEMES` in `web/src/lib/look.js` holds six: Ocean, Forest, Clay, Violet, Graphite and Sun, the yellow one that the
+app began with. Each has the same names for light and dark, so no view knows which one is shown, and the two rules of point 2 hold in all of them: the sun is
+Agenity itself and where one is, red is only what needs the person. A scheme also says what is written on its sun, and it can give the head of a page a pale
+ground of its own, because a whole head in a strong colour is loud, and was the first thing that a person asked to change. `web/tests/look.spec.ts` measures every pair of colours in every scheme, so a
+seventh is a few lines and a green test. The choice stands under More, Appearance, holds in that browser as light and dark do, and is there before the first thing is
+drawn. Who has chosen nothing sees `SCHEME`, which is Ocean. The phone app shows that one too; choosing there comes with its next version.
+
 ## What we decided against
 
 | Instead | Why not |

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { paleTexts } from './contrast';
 import { standIn, type StandIn } from './stand-in';
-import { LOOKS, on } from '../src/lib/look.js';
+import { LOOKS, SCHEMES, on } from '../src/lib/look.js';
 
 const HOME = '/index.html'; // at / a daemon shows its own page, and a site this one
 const PAGES = [HOME, '/docs/', '/download/', '/brand/', '/vs/'];
@@ -50,6 +50,19 @@ for (const look of ['light', 'dark'] as const) for (const width of [360, 390, 72
   }
   expect(wrong).toEqual([]);
   await context.close();
+});
+
+test('who has chosen other colours in the app sees them here too', async ({ page }) => {
+  for (const [id, scheme] of Object.entries(SCHEMES)) for (const look of ['light', 'dark'] as const) {
+    await page.goto(api.url + '/download/');
+    await page.evaluate(([s, t]) => { localStorage.setItem('ws-scheme', s); localStorage.setItem('chepherd-theme', t); }, [id, look]);
+    for (const path of [HOME, '/brand/']) {
+      await page.goto(api.url + path);
+      await expect(page.locator('body')).toHaveCSS('background-color', rgb(scheme[look].ground));
+      await expect(page.locator('header')).toHaveCSS('background-color', rgb(on('sun', look, id as keyof typeof SCHEMES).ground));
+      expect(await paleTexts(page, 'body'), `${path}, ${id}, ${look}`).toEqual([]);
+    }
+  }
 });
 
 test('a visitor reads the pages without a script', async ({ browser }) => {

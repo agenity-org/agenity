@@ -8,6 +8,8 @@ import { openSettings, show } from "./page";
 import { louder } from "../src/lib/arriving.js";
 import { sentences, wav } from "../src/lib/speech.js";
 import { breaths } from "../src/lib/spoken.js";
+import { rgb } from './contrast';
+import { LOOKS } from '../src/lib/look.js';
 
 let api: StandIn;
 let sent: string[];
@@ -137,7 +139,7 @@ for (const [look, size] of [["light", { width: 390, height: 844 }], ["dark", { w
     await expect(line, "only live").toHaveCount(0);
     await wave(page).click();
     await expect(state(page)).toHaveText(LISTENS);
-    expect(await night(), "in both looks").toBe("rgb(19, 19, 19)");
+    expect(await night(), "in both looks").toBe(rgb(LOOKS.dark.ground));
     await expect(line).toHaveAttribute("data-does", "listens");
     expect(await high(), "nobody speaks").toBeLessThan(16);
     await expect(wave(page), "what ends it says so").toHaveText("End");
@@ -170,7 +172,7 @@ for (const [look, size] of [["light", { width: 390, height: 844 }], ["dark", { w
     await expect(newest).toHaveCount(0);
     await wave(page).click();
     await expect(line).toHaveCount(0);
-    await expect.poll(night, { message: "as everything else again" }).toBe(look === "light" ? "rgb(255, 255, 255)" : "rgb(19, 19, 19)");
+    await expect.poll(night, { message: "as everything else again" }).toBe(rgb(LOOKS[look as "light" | "dark"].ground));
     await expect(wave(page)).toHaveText("");
   });
 }

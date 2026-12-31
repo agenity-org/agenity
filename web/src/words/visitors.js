@@ -104,6 +104,7 @@ export default {
 
     colours: 'The colours',
     coloursWhy: 'A colour is named after its job and not after its hue, so the look can change and every rule stays. The number is the contrast: 4.5 is enough for text, and 3 for a border.',
+    colourSets: (first, others) => `Whoever uses Agenity chooses the colours under More, Appearance. Here are those of ${first}, with which it begins. The others are ${others}.`,
     looks: { light: 'Light', dark: 'Dark' },
     jobs: {
       ground: 'What everything lies on', ink: 'What one reads first, and full buttons', soft: 'What one reads second', sun: 'Agenity itself, and the place where one is',

@@ -190,9 +190,9 @@
   .all { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 2 5; }
   .floor, .tick { fill: none; stroke: var(--ink); stroke-width: 1.3; }
   .until { stroke: var(--ink); stroke-width: 2; }
+  circle, .tag { fill: var(--ink); }
   .point { fill: var(--sun); stroke: var(--ink); stroke-width: 4; }
-  .spot, .tag { fill: var(--ink); }
-  .time { fill: var(--sun); font-weight: var(--w-strong); font-variant-numeric: tabular-nums; }
+  .time { fill: var(--ground); font-weight: var(--w-strong); font-variant-numeric: tabular-nums; }
   .tip { position: absolute; top: 0; margin: 0; padding: 0.35rem 0.6rem; pointer-events: none; background: var(--ink); color: var(--ground); font-size: var(--small); line-height: 1.3; white-space: nowrap; }
   .tip b { display: block; }
   .scrub { display: flex; align-items: center; height: 48px; }
