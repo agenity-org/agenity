@@ -157,16 +157,26 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	// Does the check notice anything? Its source files are broken in the copy, which is thrown away
 	// after that, and it runs once more. One that says yes even then checks nothing.
 	at(stepCheck + ", with broken files")
+	if len(sources) == 0 {
+		d.words = "Whether the check notices a fault was not tried: Agenity knows no source file here."
+		return d
+	}
 	broken, err := b.breaks(whole, sources)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: the files could not be broken: %v\n", err)
 	}
-	if broken == 0 {
-		d.words = "Whether the check notices a fault was not tried: Agenity knows no source file here."
-		return d
+	switch {
+	case whole.Err() != nil || errors.Is(err, errBoxGone) || err != nil && noRoom.MatchString(err.Error()):
+		if whole.Err() == nil {
+			return *r.came(ctx, job, where, b, stepCheck, ending{}, "", err)
+		}
+	case err != nil || broken == 0:
+		return did{state: Red, step: stepCheck, words: takesAway, first: strings.TrimSuffix(takesAway, "."), noWalk: d.noWalk}
 	}
 	e, _, err = run(whole, stepCheck, fmt.Sprintf("check once more, with %d broken source files: it has to say no", broken), "run", stepCheck)
 	switch {
+	case err != nil && whole.Err() == nil:
+		return *r.came(ctx, job, where, b, stepCheck, e, "", err)
 	case err != nil:
 		d.words = "Whether the check notices a fault was not seen in time."
 	case e.Code == 0:
@@ -370,7 +380,13 @@ func (e *ends) String() string {
 
 // ─── does the check notice anything? ─────────────────────────────
 
-const hollow = "The check says yes also when all source files are broken, so it checks nothing."
+const (
+	hollow    = "The check says yes also when all source files are broken, so it checks nothing."
+	takesAway = "The check takes its source files away, or keeps them from being changed, so nobody can see whether it checks anything."
+)
+
+// noRoom is what the system says when the disk has no room or a fault. Then the check is not to blame.
+var noRoom = regexp.MustCompile(`(?i)no space left|quota exceeded|input/output error`)
 
 const nonsense = ")))( broken by Agenity on purpose: the check has to say no now\n"
 
@@ -386,31 +402,60 @@ var languages = strings.Fields(".ts .tsx .mts .cts .js .jsx .mjs .cjs .astro .sv
 var notOurs = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist)/|\.config\.\w+$|\.d\.ts$`)
 
 // breakAll writes nonsense into source files. The code of the round has run in this folder, so
-// what lies there now can be a link to somewhere else: each file is made anew, and never outside.
+// what lies there now can be a link to somewhere else: each file is made anew, and never outside. It
+// can have shut its folders too. They belong to the same user, so they are opened again.
 func breakAll(tree string, sources []string) (broken int, err error) {
+	if is, err := os.Lstat(tree); err != nil || !is.IsDir() {
+		return 0, errors.Join(err, errors.New("the folder of the files is gone"))
+	}
+	if err := os.Chmod(tree, 0o700); err != nil {
+		return 0, err
+	}
 	root, err := os.OpenRoot(tree)
 	if err != nil {
 		return 0, err
 	}
 	defer root.Close()
 	for _, name := range sources {
-		if is, err := root.Lstat(name); err != nil || !is.Mode().IsRegular() {
-			continue
+		is, err := breakOne(root, name)
+		if errors.Is(err, fs.ErrPermission) {
+			opens(root, path.Dir(name))
+			is, err = breakOne(root, name)
 		}
-		if err := root.Remove(name); err != nil {
-			return broken, err
-		}
-		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err != nil {
 			return broken, err
 		}
-		_, err = f.WriteString(cmp.Or(nonsenseIn[path.Ext(name)], nonsense))
-		if err := errors.Join(err, f.Close()); err != nil {
-			return broken, err
+		if is {
+			broken++
 		}
-		broken++
 	}
 	return broken, nil
+}
+
+// opens gives each folder on the way back its rights, the outer ones first.
+func opens(root *os.Root, folder string) {
+	if folder != "." {
+		opens(root, path.Dir(folder))
+	}
+	_ = root.Chmod(folder, 0o700)
+}
+
+// breakOne is false for what is no file any more.
+func breakOne(root *os.Root, name string) (bool, error) {
+	if is, err := root.Lstat(name); errors.Is(err, fs.ErrPermission) {
+		return false, err
+	} else if err != nil || !is.Mode().IsRegular() {
+		return false, nil
+	}
+	if err := root.Remove(name); err != nil {
+		return false, err
+	}
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false, err
+	}
+	_, err = f.WriteString(cmp.Or(nonsenseIn[path.Ext(name)], nonsense))
+	return true, errors.Join(err, f.Close())
 }
 
 // saysNothing is for a check like `true` or `echo ok`, which needs no try.

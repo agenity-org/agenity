@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -416,6 +417,38 @@ func TestACheckThatChecksNothingIsRed(t *testing.T) {
 	}
 }
 
+// Whether a check notices anything shows when its files are broken. One that checks nothing keeps them
+// from that, and an honest one can leave a folder read-only as well.
+func TestACheckThatLocksItsFiles(t *testing.T) {
+	bad := map[string]string{"main.go": "say Bye\n", "src/a.go": "say Bye\n"}
+	for name, c := range map[string]struct {
+		check, state, words string
+	}{
+		"it shuts its folder":                 {"echo '12 passed'\nchmod a-w .\n", Red, hollow},
+		"it shuts each folder":                {"echo '12 passed'\nchmod 0 src\nchmod a-wx .\n", Red, hollow},
+		"it takes its files away":             {"echo '12 passed'\nrm main.go src/a.go\n", Red, takesAway},
+		"it puts folders in their place":      {"echo '12 passed'\nrm main.go src/a.go\nmkdir main.go src/a.go\n", Red, takesAway},
+		"it is honest, and shuts its folders": {honest + "chmod a-w . src\n", Green, ""},
+	} {
+		for _, place := range []string{Beside, InBox} {
+			t.Run(name+", "+place, func(t *testing.T) {
+				b := newBench(t)
+				if place == InBox {
+					b.boxed()
+				}
+				b.run()
+				files := map[string]string{"tasks/check": c.check, "src/a.go": "say Hello\n"}
+				if c.state == Red {
+					maps.Copy(files, bad)
+				}
+				if one := b.ends(b.push("feat/x", "sly (#7)", files), c.state); one.Words != c.words {
+					t.Errorf("%+v", one)
+				}
+			})
+		}
+	}
+}
+
 func TestSaysNothing(t *testing.T) {
 	for text, want := range map[string]bool{
 		`run = "true"`:                                   true,
@@ -649,9 +682,18 @@ func TestBreakingFilesStaysInTheFolder(t *testing.T) {
 	if err := os.Link(filepath.Join(outside, "main.go"), filepath.Join(tree, "hard.go")); err != nil {
 		t.Fatal(err)
 	}
-	n, err := breakAll(tree, []string{"main.go", "sub/a.go", "real.go", "hard.go", "page.astro", "gone.go", "../" + filepath.Base(outside) + "/main.go"})
-	if err != nil || n != 3 {
+	put(t, tree, map[string]string{"shut/in/b.go": "x"})
+	for _, folder := range []string{"shut/in", "shut", "."} {
+		if err := os.Chmod(filepath.Join(tree, folder), 0o100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := breakAll(tree, []string{"main.go", "sub/a.go", "real.go", "hard.go", "page.astro", "gone.go", "shut/in/b.go", "../" + filepath.Base(outside) + "/main.go"})
+	if err != nil || n != 4 {
 		t.Errorf("%d files, %v", n, err)
+	}
+	if _, err := breakAll(filepath.Join(tree, "sub"), []string{"a.go"}); err == nil {
+		t.Error("it goes into a folder that is a link")
 	}
 	if read(t, outside, "main.go") != "mine" || read(t, outside, "sub/a.go") != "mine" {
 		t.Error("it wrote outside")

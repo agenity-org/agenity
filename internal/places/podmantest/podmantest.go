@@ -9,6 +9,7 @@ package podmantest
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -64,11 +65,25 @@ func folder(t testing.TB) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
+		if err := removes(dir); err != nil {
 			t.Error(err)
 		}
 	})
 	return dir
+}
+
+// removes takes a folder away in which a job has shut some, as podman can.
+func removes(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(at string, e fs.DirEntry, _ error) error {
+		if e != nil && e.IsDir() {
+			_ = os.Chmod(at, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // Call is how the engine is called.
@@ -246,7 +261,7 @@ func run(dir string, args []string) (int, error) {
 		return 125, fmt.Errorf("creating container storage: the container name %q is already in use", name)
 	}
 	if len(got["--rm"]) > 0 {
-		defer os.RemoveAll(at)
+		defer removes(at)
 	}
 	home := filepath.Join(at, "home")
 	if err := os.Mkdir(home, 0o755); err != nil {
@@ -357,5 +372,5 @@ func remove(dir string, args []string) (int, error) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return 0, os.RemoveAll(at)
+	return 0, removes(at)
 }
