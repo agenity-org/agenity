@@ -58,6 +58,8 @@ test('a decision is taken back, and something to look at is kept', async ({ app,
 
 test('the point of the burn-down takes the numbers, the board and Home back, as the daemon has counted them', async ({ app, agenity }) => {
   const page = await app('/'), shop = courseOf('shop'), now = shop.moments.at(-1)!, stands = () => page.evaluate(() => (globalThis as any).momentTest as number);
+  const waits = page.getByRole('img', { name: /waits? for you$/ });
+  await expect(waits).not.toHaveCount(0);
   await page.getByTestId('project-row').filter({ hasText: 'bookshop' }).click();
   await expect(page.getByTestId('hero').getByRole('heading')).toHaveText(far(now.lines));
   const picture = (await page.getByTestId('burn').boundingBox())!;
@@ -77,7 +79,7 @@ test('the point of the burn-down takes the numbers, the board and Home back, as 
   await expect.poll(asks, 'Home asks how it was then').toBe(1);
   await expect(page.getByRole('heading', { name: 'Waited for you then' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Before' }), 'nothing can be answered in the past').toHaveCount(0);
-  await expect(page.getByRole('main').getByRole('img', { name: /wait/ }), 'and a red number says what waits now').toHaveCount(0);
+  await expect(waits, 'a red number says what waits now').toHaveCount(0);
 
   const at = await stands(), then = countedAt(shop, at)!;
   expect(at).toBeLessThan(now.at);
@@ -414,6 +416,7 @@ test('an answer belongs to what was read: it is asked again when more was read, 
 test('what an agent has shown opens in its parts, and leads to the message in which it did', async ({ app, agenity, page }) => {
   const known = agenity.state.memory = memoryOf(), [id, is] = Object.entries(known.open).find(([at, o]) => o.passages && o.part && at.startsWith('file:'))!;
   const said = agenity.state.said.ada[0].id;
+  agenity.state.said.ada.push(...Array.from({ length: 60 }, (_, i) => ({ id: `later${i}`, body: `Word ${i} after it.`, at: new Date(Date.now() - (60 - i) * 1000).toISOString() })));
   known.open[id] = { ...is, chat: 'ada', shown: { ...is.shown, message: `message:${said}` } };
   await app('/source?team=bookshop&id=' + encodeURIComponent(id));
   const sheet = page.getByRole('dialog');
@@ -423,7 +426,7 @@ test('what an agent has shown opens in its parts, and leads to the message in wh
   await expect(sheet.getByText(libraryWords.partOf)).toBeAttached();
   await sheet.getByRole('button', { name: libraryWords.toMessage }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByTestId('message').first()).toBeInViewport();
+  await expect(page.getByText('Build a small shop for used books.', { exact: false }), 'it lies far above the end of the chat').toBeInViewport();
   await expect(page.getByText(chatWords.notThere)).toHaveCount(0);
   await app('/chat/ada?at=gone');
   await expect(page.getByText(chatWords.notThere)).toBeVisible();
