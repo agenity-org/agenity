@@ -521,8 +521,8 @@ export async function standIn() {
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
       if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
       const { hosts, ...sizes } = body;
-      s.rounds.settings = body;
-      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2 });
+      s.rounds.settings = { ...body, ...(body.hosts_of && { hosts_of: Object.fromEntries(Object.entries(body.hosts_of as Record<string, string[]>).filter(([, its]) => its.length)) }) };
+      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
       return json({ ...s.rounds, rounds: [] });
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];

@@ -118,6 +118,11 @@ func (a roundAgents) Lead(agent string) string         { return a.rt.LeadOf(agen
 func (a roundAgents) Tell(agent, text string) error    { return a.tell(agent, text) }
 func (a roundAgents) Contained() bool                  { return a.rt.AgentsAreContained() }
 
+// Person is a quiet line in the talk with the team: Agenity itself says it, and no agent.
+func (a roundAgents) Person(agent, text string) {
+	a.rt.HumanInbox(cmp.Or(a.rt.LeadOf(agent), agent), "[shift] "+text)
+}
+
 type roundGit struct{ rt *runtime.Runtime }
 
 func (g roundGit) Heads(ctx context.Context, repo string) (map[string]string, string, error) {

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -28,13 +30,13 @@ type bench struct {
 	limit  time.Duration
 	rounds *Rounds
 	// site gives each round a container, none is the way beside Agenity.
-	site Site
-	door string // where the boxes of a cluster call, see inCluster
-	shut func()
-	mise string
-	// alone says that this computer has no network.
-	alone bool
-	stop  func()
+	site    Site
+	door    string // where the boxes of a cluster call, see inCluster
+	shut    func()
+	mise    string
+	away    atomic.Bool // the Git server gives no commits
+	noWalls bool        // this computer closes nothing beside Agenity, as a Mac
+	stop    func()
 }
 
 type crew struct {
@@ -44,19 +46,31 @@ type crew struct {
 	gone      bool     // the agent that pushed has ended
 	foreign   []string // the commits that nobody of ours has pushed
 	contained bool
+	tickets   []int    // that ben was given
+	silent    int      // so often nobody can say who pushed
+	person    []string // what the person was told
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
 func (c *crew) Pushed(_ context.Context, _, _, commit string) (Pusher, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.silent > 0 {
+		c.silent--
+		return Pusher{}, false, errors.New("its container does not answer")
+	}
 	cmd := exec.Command("git", "-C", c.b.origin, "show", commit+":"+CommandsFile)
 	line, _ := cmd.Output()
 	return Pusher{Agent: "ben", Line: string(line)}, !slices.Contains(c.foreign, commit), nil
 }
-func (c *crew) Tickets(string, string) []int { return nil }
-func (c *crew) Lead(string) string           { return "lead" }
-func (c *crew) Contained() bool              { return c.contained }
+func (c *crew) Tickets(string, string) []int { return c.tickets }
+func (c *crew) Person(_, text string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.person = append(c.person, text)
+}
+func (c *crew) Lead(string) string { return "lead" }
+func (c *crew) Contained() bool    { return c.contained }
 func (c *crew) Tell(agent, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -89,6 +103,9 @@ func (b *bench) Heads(context.Context, string) (map[string]string, string, error
 }
 
 func (b *bench) Fetch(_ context.Context, _, into string, branches ...string) error {
+	if b.away.Load() {
+		return errors.New("the server hangs up")
+	}
 	args := []string{"-C", into, "fetch", "-q", "--force", "--no-tags", b.origin}
 	for _, branch := range branches {
 		args = append(args, "+refs/heads/"+branch+":refs/heads/"+branch)
@@ -196,7 +213,9 @@ func (b *bench) open() *Rounds {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	r.reaches = func(context.Context) bool { return !b.alone } // and nobody asks the internet
+	if b.noWalls {
+		r.walls = func() Walls { return Walls{} }
+	}
 	b.rounds = r
 	if b.door != "" {
 		b.serves()
@@ -272,6 +291,14 @@ func TestAGreenRound(t *testing.T) {
 	feature := b.push("feat/7-basket", "a basket\n\nRefs #7", map[string]string{"basket": "x\n", "tasks/check": honest + "[ -f basket ] && [ -f news ] && [ -f made ] || { echo no merge; exit 1; }\n"})
 
 	one := b.ends(feature, Green)
+	// What was checked are two commits, and a merge can be held to them.
+	onto := strings.Fields(gitIn(t, b.clone, "ls-remote", "origin", "refs/heads/main"))[0]
+	if one.Onto != onto || !strings.Contains(read(t, b.rounds.LogFile(one.ID)), "Commit "+feature+" of feat/7-basket, joined with main at "+onto+".\n") {
+		t.Errorf("joined with %q, and main is at %s:\n%s", one.Onto, onto, read(t, b.rounds.LogFile(one.ID)))
+	}
+	if !slices.ContainsFunc(b.server.comments, func(s string) bool { return strings.Contains(s, feature+", joined with the main branch at "+onto) }) {
+		t.Errorf("the ticket: %q", b.server.comments)
+	}
 	if one.Ticket() != 7 || one.Agent != "ben" || !one.NoWalk {
 		t.Errorf("%+v", one)
 	}
@@ -403,6 +430,38 @@ func TestACheckThatChecksNothingIsRed(t *testing.T) {
 	}
 }
 
+// Whether a check notices anything shows when its files are broken. One that checks nothing keeps them
+// from that, and an honest one can leave a folder read-only as well.
+func TestACheckThatLocksItsFiles(t *testing.T) {
+	bad := map[string]string{"main.go": "say Bye\n", "src/a.go": "say Bye\n"}
+	for name, c := range map[string]struct {
+		check, state, words string
+	}{
+		"it shuts its folder":                 {"echo '12 passed'\nchmod a-w .\n", Red, hollow},
+		"it shuts each folder":                {"echo '12 passed'\nchmod 0 src\nchmod a-wx .\n", Red, hollow},
+		"it takes its files away":             {"echo '12 passed'\nrm main.go src/a.go\n", Red, takesAway},
+		"it puts folders in their place":      {"echo '12 passed'\nrm main.go src/a.go\nmkdir main.go src/a.go\n", Red, takesAway},
+		"it is honest, and shuts its folders": {honest + "chmod a-w . src\n", Green, ""},
+	} {
+		for _, place := range []string{Beside, InBox} {
+			t.Run(name+", "+place, func(t *testing.T) {
+				b := newBench(t)
+				if place == InBox {
+					b.boxed()
+				}
+				b.run()
+				files := map[string]string{"tasks/check": c.check, "src/a.go": "say Hello\n"}
+				if c.state == Red {
+					maps.Copy(files, bad)
+				}
+				if one := b.ends(b.push("feat/x", "sly (#7)", files), c.state); one.Words != c.words {
+					t.Errorf("%+v", one)
+				}
+			})
+		}
+	}
+}
+
 func TestSaysNothing(t *testing.T) {
 	for text, want := range map[string]bool{
 		`run = "true"`:                                   true,
@@ -421,10 +480,18 @@ func TestSaysNothing(t *testing.T) {
 	}
 }
 
+// passed: a check of the project has passed before, within less than any limit of a test.
+func (b *bench) passed() {
+	b.rounds.mu.Lock()
+	defer b.rounds.mu.Unlock()
+	b.rounds.projectLocked(b.repo).Passed = map[string]int{limitTime: 1, limitMemory: 1, limitDisk: 1}
+}
+
 func TestARoundThatHangsIsEnded(t *testing.T) {
 	b := newBench(t)
 	b.limit = 2 * time.Second
 	b.run()
+	b.passed()
 	one := b.ends(b.push("feat/x", "it hangs (#7)", map[string]string{"tasks/check": "echo waiting for a server\nsleep 300 & wait\n"}), Red)
 	if one.First != "check was not finished after 2 seconds, so the round was ended" || !slices.Contains(one.Last, "waiting for a server") {
 		t.Errorf("%+v", one)
@@ -490,8 +557,8 @@ func TestARestartRunsARoundAgainOnce(t *testing.T) {
 	if one.Tries != 2 || len(b.agents.heard("ben")) != 1 {
 		t.Errorf("%+v, and it heard %q", one, b.agents.heard("ben"))
 	}
-	if got := b.rounds.MayClose(t.Context(), b.repo, 7); got != "" {
-		t.Errorf("what Agenity cannot run holds nobody up: %q", got)
+	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "nobody knows whether it works") {
+		t.Errorf("nobody has seen it work, and its ticket may be closed: %q", got)
 	}
 }
 
@@ -539,26 +606,44 @@ func TestAWalk(t *testing.T) {
 	}
 }
 
-// The words of a program excuse it once. After that Agenity looks itself whether it has a network.
-func TestWhoeverSaysThatThereIsNoNetworkIsExcusedOnce(t *testing.T) {
-	b := newBench(t)
-	b.run()
-	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": "echo 'curl: (6) Could not resolve host: nodejs.org'; exit 6\n"}), Red)
-	if one.Tries != 2 || !strings.Contains(one.Words, "Could not resolve host") || !strings.HasSuffix(one.Words, "and that twice.") {
-		t.Errorf("%+v", one)
+// Whoever says so may lie, and gains nothing: it is not green, and its ticket stays open.
+func TestAServerThatIsAwayIsNobodysFault(t *testing.T) {
+	for name, says := range map[string]string{
+		"no network": "curl: (6) Could not resolve host: nodejs.org", "an overloaded one": "npm error 503 Service Unavailable - GET https://registry.npmjs.org/vite",
+		"too often": "ERROR: 429 Too Many Requests: https://pypi.org/simple/x",
+	} {
+		for _, step := range []string{stepTools, stepSetup} {
+			for _, place := range []string{Beside, InBox} {
+				t.Run(name+", "+step+", "+place, func(t *testing.T) {
+					b := newBench(t)
+					if place == InBox {
+						b.boxed()
+					}
+					b.run()
+					file := map[string]string{stepTools: "tasks/install", stepSetup: "tasks/setup"}[step]
+					one := b.ends(b.push("feat/x", "x (#7)", map[string]string{file: "echo '" + says + "'\nexit 1\n"}), Broke)
+					if one.Tries != 2 || one.Step != step || !strings.Contains(one.Words, says) || one.Help != helpNetwork {
+						t.Errorf("%+v", one)
+					}
+					if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], "no fault of yours") {
+						t.Errorf("%q", heard)
+					}
+					if got := b.rounds.MayClose(t.Context(), b.repo, 7); got == "" {
+						t.Error("its ticket may be closed")
+					}
+				})
+			}
+		}
 	}
 }
 
-func TestAServerThatIsAwayIsNobodysFault(t *testing.T) {
+// What a check says about its own server is about the change.
+func TestACheckThatReachesNoServerOfItsOwnIsRed(t *testing.T) {
 	b := newBench(t)
-	b.alone = true
 	b.run()
-	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": "echo 'curl: (6) Could not resolve host: nodejs.org'; exit 6\n"}), Broke)
-	if one.Tries != 2 || !strings.Contains(one.Words, "Could not resolve host") {
+	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/check": "echo 'Error: connect: connection refused 127.0.0.1:3000'\nexit 1\n"}), Red)
+	if one.Tries != 1 || one.Step != stepCheck {
 		t.Errorf("%+v", one)
-	}
-	if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], "no fault of yours") {
-		t.Errorf("%q", heard)
 	}
 }
 
@@ -618,9 +703,18 @@ func TestBreakingFilesStaysInTheFolder(t *testing.T) {
 	if err := os.Link(filepath.Join(outside, "main.go"), filepath.Join(tree, "hard.go")); err != nil {
 		t.Fatal(err)
 	}
-	n, err := breakAll(tree, []string{"main.go", "sub/a.go", "real.go", "hard.go", "page.astro", "gone.go", "../" + filepath.Base(outside) + "/main.go"})
-	if err != nil || n != 3 {
+	put(t, tree, map[string]string{"shut/in/b.go": "x"})
+	for _, folder := range []string{"shut/in", "shut", "."} {
+		if err := os.Chmod(filepath.Join(tree, folder), 0o100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := breakAll(tree, []string{"main.go", "sub/a.go", "real.go", "hard.go", "page.astro", "gone.go", "shut/in/b.go", "../" + filepath.Base(outside) + "/main.go"})
+	if err != nil || n != 4 {
 		t.Errorf("%d files, %v", n, err)
+	}
+	if _, err := breakAll(filepath.Join(tree, "sub"), []string{"a.go"}); err == nil {
+		t.Error("it goes into a folder that is a link")
 	}
 	if read(t, outside, "main.go") != "mine" || read(t, outside, "sub/a.go") != "mine" {
 		t.Error("it wrote outside")

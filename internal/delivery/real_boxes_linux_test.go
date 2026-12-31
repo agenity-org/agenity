@@ -3,10 +3,12 @@ package delivery
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +153,17 @@ func TestTheToolsOfEachStackComeIntoABox(t *testing.T) {
 	}
 }
 
+// What podman answers when an image is not there differs from one to the next. Its code does not.
+func TestAnImageThatIsNotThere(t *testing.T) {
+	needsPodman(t)
+	_, p := podman(t, "")
+	_, err := (&places.Podman{Command: p.Command, Image: "localhost/agenity-is-not-there:now", Owner: owner}).Facts(t.Context())
+	no := (*places.Refusal)(nil)
+	if !errors.As(err, &no) || no.Code != places.NotPossible || no.Later {
+		t.Errorf("%v", err)
+	}
+}
+
 // ─── Agenity is killed ───────────────────────────────────────────
 
 const holdsABox = "holds-a-box"
@@ -187,6 +200,11 @@ func TestABoxEndsWithAgenity(t *testing.T) {
 	}
 	_ = cmd.Process.Kill() // as the system does it: nothing is tidied up
 	_ = cmd.Wait()
+	if slices.Contains(p.Command, "--remote") { // podman is a service then, and goes on. The next Agenity tidies up
+		if err := p.Sweep(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
 	for range 300 {
 		if len(engine.Left()) == 0 {
 			return

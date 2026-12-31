@@ -140,16 +140,38 @@ func (p *Podman) ask(ctx context.Context) (is Facts, err error) {
 		}
 	}
 	out, err = p.call(ctx, "image", "inspect", "--format", `{{.Id}} {{index .Labels "`+BoxLabel+`"}}`, p.Image)
-	id, label, _ := strings.Cut(out, " ")
-	switch {
-	case err != nil:
+	if err != nil && p.lacksImage(ctx, err) {
 		return is, &Refusal{Code: NotPossible, Message: "Podman is here, but not the image of the agents. `make agent-image` builds it."}
-	case label == "":
+	} else if err != nil {
+		return is, &Refusal{Code: NotReached, Later: true, Message: "Podman does not answer: " + err.Error()}
+	}
+	id, label, _ := strings.Cut(out, " ")
+	if label == "" {
 		return is, &Refusal{Code: NotPossible, Message: "Podman is here, but the image of your agents is from before Agenity had boxes. `make agent-image` builds it anew."}
 	}
 	is.image = id
 	return is, nil
 }
+
+// lacksImage says whether an image could not be looked at because it is not there. Podman has a code
+// for that alone: 1. With a locked storage or a full disk it ends with another one, and the words
+// differ from one podman to the next.
+func (p *Podman) lacksImage(ctx context.Context, fault error) bool {
+	ended := (*podmanEnded)(nil)
+	if !errors.As(fault, &ended) {
+		return false // it did not answer in time, and would not do so now
+	}
+	_, err := p.call(ctx, "image", "exists", p.Image)
+	return errors.As(err, &ended) && ended.code == 1
+}
+
+// podmanEnded is a call that podman itself ended with a fault.
+type podmanEnded struct {
+	words string
+	code  int
+}
+
+func (e *podmanEnded) Error() string { return e.words }
 
 // call runs a short command of podman and returns what it printed.
 func (p *Podman) call(ctx context.Context, args ...string) (string, error) {
@@ -166,7 +188,7 @@ func (p *Podman) call(ctx context.Context, args ...string) (string, error) {
 	case ctx.Err() != nil:
 		return "", errors.New("no answer in time")
 	case err != nil:
-		return "", errors.New(cmp.Or(lastLine(said.String()), err.Error()))
+		return "", &podmanEnded{cmp.Or(lastLine(said.String()), err.Error()), cmd.ProcessState.ExitCode()}
 	}
 	return strings.TrimSpace(out.String()), nil
 }

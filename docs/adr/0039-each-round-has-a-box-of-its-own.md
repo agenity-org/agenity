@@ -27,6 +27,8 @@ them too, and no other branch. The box knows no address of the Git server and no
 has added, and never to an address of the computer itself. A name that points into the network at home counts only when the person has added it. A host that was refused stands in the result by its name, with
 the button that allows it. The hosts are a setting of the person and stand nowhere in the repository, because an agent could change them there.
 
+The button allows the host for the project that asked for it, and for no other one. What a person adds in the settings holds for all of them.
+
 A filter in the network of the container would need root, and would know addresses and no names. The price: all that is fetched passes through Agenity.
 
 **5. Two witnesses say what came out, and the code of the change is neither.** The *place* knows that the container ended, with which code, and whether a limit ended it. *Our program* is the first process of the container; it starts each step, and the
@@ -42,25 +44,49 @@ Both run as the same user: a second one needs rights that a careful cluster give
 | to read the pass, write into the line, or change our program in memory | Our programs take themselves out of reach (`PR_SET_DUMPABLE`): the kernel then refuses `ptrace`, `/proc/1/mem`, `/proc/1/fd` and the environment to a process of the same user |
 | to put another `mise`, `git` or shell into place in `setup` | They are in the image, which nobody in the box can write |
 | to leave something running after `setup` | Each step ends with all that it has started, before the next one begins |
-| to say "no such host" or "the box is broken" and be excused | What our program has to say comes on a way of its own. Words of the change excuse a round once; the second time it is red |
+| to say "no such host" or "the box is broken" and be excused | What our program has to say comes on a way of its own. Where the words of the change can be true, nobody knows, and that closes no ticket ([0030](0030-each-push-is-checked-in-a-round.md), point 6) |
+| to take its files away, or shut them, so that nobody can try the check with broken ones | Agenity is the same user and opens them. Where they are gone the round is red |
 | to use up memory, disk, processes or time | A limit, and its name in the result |
 
 What stays possible is a check that the change itself has made weak. That is a matter of the check and not of the box: 0030 tries one with broken files, and more comes with the tickets for the judge.
 
-**6. Limits.** Half of the processors, a quarter of the memory (2 to 8 GB), 10 GB of disk, 2,048 processes, and the time of 0030; the person can change memory, disk and how many run at once. Podman holds memory, processor and processes. Without root nobody can give a
+**6. Limits.** Half of the processors, a quarter of the memory (2 to 8 GB), 10 GB of disk, 2,048 processes, and the time of 0030; the person can change memory, disk, time and how many run at once. Podman holds memory, processor and processes. Without root nobody can give a
 folder a size: our program measures what the box has written and ends the step, as Kubernetes does it for its volumes, and it ends it too when the disk of the computer has less than 2 GB left. What a computer cannot limit without root is named on the page, never left out in silence.
 
+A limit says which it was, how much there was, and where the person can raise it. Whoever raises it has what it ended checked again. Agenity has chosen the size by the size of the computer, so a limit is the fault of a change only where a check of the project has passed
+within it before; else nobody knows. The same holds when the whole computer had no memory left: the kernel ends a box first then, and counts it apart from a box that came to its own limit (`oom` and `oom_kill` in `memory.events`).
+
+The time of a step does not run while something comes over the network, up to six times the limit: each box begins with nothing, and a slow line is no fault of a change. Before the files of a commit are laid out on the computer their size is read in the repository, and it has the
+limit of the disk too, as has the history of the branch.
+
 **7. Only the main branch fills the cache.** Tools and packages are fetched once and kept as one file that Agenity holds. Each box gets a copy and can do with it what it likes. The file is made in a box of its own from the main branch
-alone, when its lock files have changed and nobody waits. Everybody who has landed something there is in each round anyway, because a round runs on the merge with it. So no branch can leave something for another one, which was
+alone, after a round, when its lock files have changed and nobody waits. That round need not be green: on a slow line none ever is without the file. A round that is tried again waits until it is there. Everybody who has landed something there is in each round anyway, because a round runs on the merge with it. So no branch can leave something for another one, which was
 possible until now.
 
-**8. Full means waiting, and the page says for how long.** So many boxes run at once as have room, and one begins only when its memory and its disk are free now. Until then the round stands in the row, with how long it has waited and what it waits for. It is never started
-beside an agent instead.
+**8. Full means waiting, and the page says for how long.** So many boxes run at once as have room, and one begins only when its memory and its disk are free now. What the boxes that run may write counts as taken. Until then the round stands in the row, with how long it has waited and what it waits for. It is never started
+beside an agent instead. With little room a box gets less disk than the settings say, at least 3 GB; when that is not enough, the round waits for one that has all of it, and is not red.
+
+Waiting for another check ends by itself. Waiting for memory, for room on the disk or for podman need not: after ten minutes the lead hears once since when it lasts, for what and what helps, and the person reads it in the talk of the team.
 
 **9. Where a round runs is said in one sentence, with the reason,** at the ticket and in the settings. How long it waited, how long each step took and which limit ended it stand in its log and with the event.
 
 **10. Without podman the way of 0030 stays:** one round at a time, beside Agenity, behind its walls, and the page says what they do not close. The same holds while the image of the agents is older than this. Whether there is a box is decided before a round begins. When podman does not
-answer, the round waits; it does not run beside Agenity in secret.
+answer, the round waits; it does not run beside Agenity in secret. That a box has worked here is kept on the disk, so this holds also when Agenity starts before podman does. A container that podman
+starts slowly is waited for as long as podman works at it. Only podman's own "no" says that the image is not there (`podman image exists`, code 1); a locked store is no answer.
+
+A podman that answers and has never started a box, because the computer lacks something that it needs, is as good as none: the rounds run beside Agenity, with podman's own words as the reason, and a box is tried again after an hour. Where agents have containers and nothing here
+can close such a round in, it stays unchecked and says why.
+
+**11. Other ways to podman.**
+
+| Agenity runs | What holds |
+|---|---|
+| on Linux, as a person | All of the above |
+| on Linux, as root | The same. Podman can limit everything then. In a box runs user 1000 of the image, and that is a number of this computer too, because root's podman gives out no numbers of its own: what keeps the box apart are its own view of files, processes and network, no rights of root (`--cap-drop all`, `no-new-privileges`) and nothing of the computer inside. An agent gets the same container there. Without root is better |
+| in a container, and calls the service of the podman outside (`podman --remote`) | The same. One thing differs: when Agenity is killed, the service goes on with a box. The next Agenity removes it when it starts, and without one it ends by its time |
+| on a Mac | Podman keeps a Linux computer of its own there, and the boxes are in it. The sizes are those of that computer, often 2 GB. How much memory it has free nobody sees from outside, so no round waits for it; a box that finds none is "nobody knows". The page says this before the first round. **Nobody has seen it on a Mac yet** |
+
+The first three are tested with a real podman (`scripts/boxes-real-podman.sh`): two boxes at once, the walls, the limits, what a change tries to be believed, and the end of Agenity.
 
 **11. Where Agenity runs in a cluster, the box is a Pod there.** The small program of 0008 that starts the Pods of agents (`agenity pods`) starts it from the same order, with the same image, the same first process and the same line. The files of a project
 do not know the difference. What is different is what a cluster can do and what it must not be asked for:
@@ -98,6 +124,8 @@ The image is that of the agents, called by its content and not by its name, so o
 
 - A box that may fetch from `github.com` can also send there. Nothing in it is secret but the project's own files, and those of a private project can leave that way. Fewer hosts are better, so none is on the list that a round did not need.
 - A project that needs another host for its check is red after this change, with the name of the host and one tap to allow it. Beside Agenity, without podman, the network stays open as it was.
+- What a Git server gives out is fetched whole into the repository that Agenity keeps of it, before anybody can read a size. That has only the time limit of a fetch.
+- The folders with tools and packages of rounds beside Agenity go away once a box has worked.
 - Docker is not used for boxes yet: the way of 0030 stays there.
 - In a cluster all that a round fetches passes through the Pod of Agenity, and the tools and packages of the main branch go from there into each new box. That costs its network a few hundred MB for each round, and no volume that several computers share.
 - A cluster of its own that adds its rules for Pods has to allow the form of point 11: `command` and `dnsConfig` for the label `agenity.org/runs: job`, and the way to port 9092.

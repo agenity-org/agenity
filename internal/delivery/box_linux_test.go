@@ -22,6 +22,10 @@ import (
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
+		diskOfTests()
+		if _, err := os.Stat("tree/kernel"); err == nil { // what the kernel counts, as the commit says it
+			ofContainer, _ = filepath.Abs("tree/kernel")
+		}
 		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == holdsABox {
@@ -33,7 +37,57 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == podstest.Command {
 		os.Exit(podstest.Main(os.Args[2:]))
 	}
+	if os.Getenv("AGENITY_TEST_PODMAN") != "" { // some have two boxes at once, and the disk is small there
+		usualDisk = leastDisk
+	}
 	os.Exit(m.Run())
+}
+
+// diskOfTests makes the disk of a box of the stand-in so large as its file "disk" says, in MB. All
+// boxes lie on it, and a file with holes takes as much of it as if it had none.
+func diskOfTests() {
+	about, err := os.ReadFile("../../../disk") // from the home of a container
+	if err != nil {
+		return
+	}
+	takesOf = func(is *syscall.Stat_t) int64 { return max(is.Size, is.Blocks*512) }
+	freeOn = func(folder string) (int64, error) {
+		mib, err := strconv.ParseInt(strings.TrimSpace(string(about)), 10, 64)
+		return mib<<20 - sizeOf(filepath.Join(folder, "../..")), err
+	}
+}
+
+// Whose limit it was at which a program was ended for memory.
+func TestWhoHadNoMemory(t *testing.T) {
+	was := ofContainer
+	t.Cleanup(func() { ofContainer = was })
+	in, beside := Spec{Folder: "/box", Memory: 1000}, Spec{}
+	for name, c := range map[string]struct {
+		files map[string]string
+		now   noMemory
+		spec  Spec
+		want  string
+	}{
+		"nobody was ended":                  {nil, noMemory{}, in, ""},
+		"another program of this computer":  {nil, noMemory{computer: 1}, in, ""},
+		"the limit of the box":              {nil, noMemory{own: 1, killed: 1, computer: 1}, in, limitMemory},
+		"it was short of it and got over":   {nil, noMemory{own: 1}, in, limitMemory}, // its last program ended with a fault
+		"the computer had none":             {map[string]string{"memory.max": "1000\n", "memory.peak": "990\n"}, noMemory{killed: 1, computer: 1}, in, limitComputer},
+		"a limit that nobody sees, its own": {map[string]string{"memory.max": "max\n", "memory.peak": "990\n"}, noMemory{killed: 1, computer: 1}, in, limitMemory},
+		"a limit that nobody sees, another": {map[string]string{"memory.max": "max\n", "memory.peak": "300\n"}, noMemory{killed: 1, computer: 1}, in, limitComputer},
+		"beside Agenity":                    {nil, noMemory{computer: 1}, beside, limitComputer},
+		"beside Agenity, and nobody was":    {nil, noMemory{own: 1, killed: 1}, beside, ""},
+	} {
+		ofContainer = t.TempDir()
+		put(t, ofContainer, c.files)
+		if got := c.now.since(noMemory{}, c.spec); got != c.want {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
+		}
+	}
+	put(t, ofContainer, map[string]string{"memory.events": "low 0\nhigh 0\nmax 12\noom 3\noom_kill 2\noom_group_kill 0\n"})
+	if is := memoryNow(); is.own != 3 || is.killed != 2 {
+		t.Errorf("%+v", is)
+	}
 }
 
 func self(t *testing.T) []string {

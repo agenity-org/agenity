@@ -186,14 +186,17 @@ func tries(address string, lasts time.Duration) string {
 	return "open"
 }
 
-// freeOn is how many bytes the disk under a folder has free for this user.
-func freeOn(folder string) (int64, error) {
+// freeOn is how many bytes the disk under a folder has free for this user. Tests change it, and takesOf.
+var freeOn = func(folder string) (int64, error) {
 	var is unix.Statfs_t
 	if err := unix.Statfs(folder, &is); err != nil {
 		return 0, err
 	}
 	return int64(is.Bavail) * is.Bsize, nil
 }
+
+// takesOf is what a file takes on the disk.
+var takesOf = func(is *syscall.Stat_t) int64 { return is.Blocks * 512 }
 
 // watchDisk ends a step that writes too much, or when the disk of the computer has nearly no room
 // left. Without root nobody can give a folder a size, so what lies there is counted again and again,
@@ -240,7 +243,7 @@ func sizeOf(folder string) (bytes int64) {
 		if is.Nlink > 1 && !e.IsDir() {
 			seen[is.Ino] = true
 		}
-		bytes += is.Blocks * 512
+		bytes += takesOf(is)
 		return nil
 	})
 	return bytes

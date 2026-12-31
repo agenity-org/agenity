@@ -37,22 +37,24 @@ type Spec struct {
 	Folder string `json:"folder,omitempty"`
 	Most   int64  `json:"most,omitempty"`
 	Left   int64  `json:"left,omitempty"`
+	Memory int64  `json:"memory,omitempty"` // that the container has, in bytes
 }
 
 // ending is how a step ended. Our own program tells it, and not the one that ran.
 type ending struct {
 	Code int `json:"-"` // below 0 when the step ended the program that ran it
-	// Limit is what ended it: limitMemory, limitDisk, or limitFull when the disk of the computer
-	// had no room left.
+	// Limit is what ended it: limitMemory, limitDisk, or limitFull and limitComputer when the disk or
+	// the memory of the whole computer was used up.
 	Limit string `json:"limit,omitempty"`
 	Fault string `json:"fault,omitempty"` // the box could not be built
 }
 
 const (
-	limitTime   = "time"
-	limitMemory = "memory"
-	limitDisk   = "disk"
-	limitFull   = "full"
+	limitTime     = "time"
+	limitMemory   = "memory"
+	limitDisk     = "disk"
+	limitFull     = "full"
+	limitComputer = "computer"
 )
 
 // read is an ending out of the exit code and what our program said on its own way.

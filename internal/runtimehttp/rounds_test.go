@@ -59,10 +59,10 @@ func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
 	}
 	dir := t.TempDir()
 	s.Rounds = someRounds{dir}
-	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"memory_mib":4096,"at_once":2,"hosts":["registry.example.org"]}`); code != 200 || !strings.Contains(text, `"where":`) {
+	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"memory_mib":4096,"at_once":2,"minutes":20,"hosts":["registry.example.org"],"hosts_of":{"https://git.example.org/ada/shop":["npm.example.org"]}}`); code != 200 || !strings.Contains(text, `"where":`) {
 		t.Errorf("%d %s", code, text)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{{4096 0 2} [registry.example.org]}" {
+	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{{4096 0 2} 20 [registry.example.org] map[https://git.example.org/ada/shop:[npm.example.org]]}" {
 		t.Errorf("%s", got)
 	}
 	for body, want := range map[string]string{`{"hosts":["x/y"]}`: "no name of a host", `{"memory":1}`: "unknown field", `[]`: "cannot be read"} {
