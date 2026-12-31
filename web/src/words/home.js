@@ -1,7 +1,6 @@
 // What Home says, and the questions and the things to look at that stand in the chat too.
+import { long } from './state.js';
 const times = (n) => (n === 1 ? 'once' : `${n} times`);
-const many = (n, one) => `${n} ${one}${Number(n) === 1 ? '' : 's'}`;
-const some = (n) => `${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)}`;
 
 export default {
   title: 'Home',
@@ -41,7 +40,7 @@ export default {
   nothing: 'Nothing waits for you.',
   goesOn: 'Nothing waits for you. The team goes on.',
   nothingThen: 'Nothing.',
-  waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}, and that waited ${hours < 1 ? many(Math.max(1, Math.round(hours * 60)), 'minute') : many(some(hours), 'hour')} in all.`,
+  waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
   youDecide: 'You decide',
   answer: 'Answer …',
   somethingElse: 'Something else …',
