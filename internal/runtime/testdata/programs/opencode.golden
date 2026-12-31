@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.config/opencode/AGENTS.md (3005 bytes, b93eb522a4ccaf413fbfaa5f4dc)
+text state/agents/a1/home/.config/opencode/AGENTS.md (3119 bytes, a6b90e928d54c921a77a97535bf)
 also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
@@ -70,7 +70,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENCODE_MODEL=source/model-1
-text state/agents/a1/home/.config/opencode/AGENTS.md (3005 bytes, b93eb522a4ccaf413fbfaa5f4dc)
+text state/agents/a1/home/.config/opencode/AGENTS.md (3119 bytes, a6b90e928d54c921a77a97535bf)
 also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
