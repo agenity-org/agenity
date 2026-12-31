@@ -23,11 +23,12 @@ import (
 // it opened.
 type building struct {
 	*podstest.Cluster
-	post *line.Post
-	mu   sync.Mutex
-	open []net.Conn
-	n    int  // how often it has called
-	away bool // the way out is cut
+	post   *line.Post
+	orders *pods.Handler
+	mu     sync.Mutex
+	open   []net.Conn
+	n      int  // how often it has called
+	away   bool // the way out is cut
 }
 
 func (at *building) cut(away bool) {
@@ -71,10 +72,10 @@ func (b *bench) inBuilding() *building {
 		}
 		return func(c net.Conn) { b.rounds.Serve(c) }
 	}
-	orders := &pods.Handler{Pods: p, Wall: "127.0.0.1:1"} // Agenity knows neither address, only the program there does
+	at.orders = &pods.Handler{Pods: p, Wall: "127.0.0.1:1"} // Agenity knows neither address, only the program there does
 	at.post = &line.Post{
 		Door: line.Door{To: "agenity", As: "cellar", Token: host.Invite("cellar", time.Hour), Key: host.Fingerprint()},
-		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Orders: orders.OverLine(), Say: b.t.Logf,
+		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Orders: at.orders.OverLine(), Say: b.t.Logf,
 		Dial: func(context.Context) (net.Conn, error) {
 			at.mu.Lock()
 			defer at.mu.Unlock()
@@ -96,7 +97,7 @@ func (b *bench) inBuilding() *building {
 	b.t.Cleanup(func() { cancel(); over.Wait() })
 	door := httptest.NewServer(at.post.ServePost("box")) // in the building, for its boxes
 	b.t.Cleanup(door.Close)
-	orders.Door = "ws" + strings.TrimPrefix(door.URL, "http")
+	at.orders.Door = "ws" + strings.TrimPrefix(door.URL, "http")
 	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute, Door: line.Beside + "box",
 		Boxes: places.Called("cellar", func(ctx context.Context) (net.Conn, error) { return host.Orders(ctx, "cellar") })}
 	if _, err := host.Await(b.t.Context(), "cellar"); err != nil {
@@ -151,6 +152,20 @@ func TestTheLineOfABuildingBreaksInTheMiddle(t *testing.T) {
 	if r.Reds != 0 {
 		t.Errorf("a line that broke counts against the change: %+v", r)
 	}
+}
+
+// The program there says which address no box may reach, and it is tried before a file of the change is
+// in the box.
+func TestABuildingWithoutAWall(t *testing.T) {
+	b := newBench(t)
+	at := b.inBuilding()
+	open := httptest.NewServer(http.NotFoundHandler())
+	defer open.Close()
+	at.orders.Wall = strings.TrimPrefix(open.URL, "http://")
+	b.run()
+	b.until(b.push("feat/x", "x (#7)", nil), func(r Round) bool {
+		return r.State == Waits && r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "This cluster does not keep a box from its network")
+	})
 }
 
 // A token of the cluster is asked for at the port also when nobody was named who may come in.
