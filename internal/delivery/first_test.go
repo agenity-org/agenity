@@ -17,6 +17,7 @@ type gitServer struct {
 	name     string
 	tickets  []string // title, a line end, and the text
 	points   []int
+	kinds    []string // their types
 	comments []string // "7 text"
 	statuses []string // "commit state sentence"
 	down     error
@@ -30,13 +31,13 @@ func (g *gitServer) Untouched(context.Context, string) (bool, error) {
 	return len(g.tickets) == 0, g.down
 }
 
-func (g *gitServer) Ticket(_ context.Context, _, title, text string, points int) (int, error) {
+func (g *gitServer) Ticket(_ context.Context, _, title, text, kind string, points int) (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.down != nil {
 		return 0, g.down
 	}
-	g.tickets, g.points = append(g.tickets, title+"\n"+text), append(g.points, points)
+	g.tickets, g.points, g.kinds = append(g.tickets, title+"\n"+text), append(g.points, points), append(g.kinds, kind)
 	return len(g.tickets), nil
 }
 

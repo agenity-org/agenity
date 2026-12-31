@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,24 +27,32 @@ const overHub = "hub+"
 // guestOf is the end of the line in a container, with the way to its Agenity.
 func guestOf(door line.Door, ice []webrtc.ICEServer) (*line.Guest, error) {
 	g := &line.Guest{Door: door, Say: log.Printf}
-	hub, ok := strings.CutPrefix(door.To, overHub)
-	if !ok {
+	if !strings.HasPrefix(door.To, overHub) {
 		return g, nil
 	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
+	g.Key, g.Dial = key, dialOver(door, key, ice)
+	return g, nil
+}
+
+// dialOver opens the way to an Agenity over the hub that is in its door. It is nil when the door is an
+// address: the line opens a WebSocket there itself. The hub knows whoever comes by the key of the line.
+func dialOver(door line.Door, key ed25519.PrivateKey, ice []webrtc.ICEServer) func(context.Context) (net.Conn, error) {
+	hub, ok := strings.CutPrefix(door.To, overHub)
+	if !ok {
+		return nil
+	}
 	room := rooms.Room{Hub: hub, Name: rooms.Of(door.Key), Key: key, ICE: ice}
-	g.Key = key
-	g.Dial = func(ctx context.Context) (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
 		c, err := room.DialWith(ctx, door.Token)
 		if errors.Is(err, rooms.ErrFarewell) { // only that Agenity can say this, not the hub
 			return nil, fmt.Errorf("%w (%w)", line.ErrRefused, err)
 		}
 		return c, err
 	}
-	return g, nil
 }
 
 // mostGone is how many of those that were dropped the hub still tells so. It takes no more.
@@ -57,12 +66,12 @@ type hubRoom struct {
 	news  chan struct{}
 
 	mu   sync.Mutex
-	now  map[string]string // the name in the room of each container
-	gone []string          // names that are dropped, the newest last
+	now  map[string][]string // the names in the room of each container: two while a new one is awaited for it
+	gone []string            // names that are dropped, the newest last
 }
 
 func newHubRoom(room rooms.Room, host *line.Host) *hubRoom {
-	r := &hubRoom{key: room.Key, news: make(chan struct{}, 1), now: map[string]string{}}
+	r := &hubRoom{key: room.Key, news: make(chan struct{}, 1), now: map[string][]string{}}
 	r.owner = rooms.NewOwner(room, func(c net.Conn) { _ = host.Serve(c) })
 	host.OnGuest = r.guest
 	return r
@@ -70,27 +79,30 @@ func newHubRoom(room rooms.Room, host *line.Host) *hubRoom {
 
 // guest hears from the host of the line who may come in. See line.Host.OnGuest.
 func (r *hubRoom) guest(id, token, key string) {
-	name := ""
-	switch {
-	case key != "":
-		name = rooms.Of(key)
-	case token != "":
-		name = rooms.Name(rooms.KeyOf(token).Public().(ed25519.PublicKey))
+	var names []string
+	if key != "" {
+		names = append(names, rooms.Of(key))
+	}
+	if token != "" {
+		names = append(names, rooms.Name(rooms.KeyOf(token).Public().(ed25519.PublicKey)))
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	old := r.now[id]
-	if old == name {
+	if slices.Equal(old, names) {
 		return
 	}
-	if old != "" {
-		r.gone = append(r.gone, old)
-		r.gone = r.gone[max(len(r.gone)-mostGone, 0):]
+	for _, name := range old {
+		if !slices.Contains(names, name) {
+			r.gone = append(r.gone, name)
+		}
 	}
-	if name == "" {
+	r.gone = slices.DeleteFunc(r.gone, func(name string) bool { return slices.Contains(names, name) }) // it is back
+	r.gone = r.gone[max(len(r.gone)-mostGone, 0):]
+	if len(names) == 0 {
 		delete(r.now, id)
 	} else {
-		r.now[id] = name
+		r.now[id] = names
 	}
 	select {
 	case r.news <- struct{}{}:
@@ -102,8 +114,8 @@ func (r *hubRoom) list() rooms.List {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := rooms.List{Guests: make([]string, 0, len(r.now)), Gone: make(map[string]string, len(r.gone))}
-	for _, name := range r.now {
-		l.Guests = append(l.Guests, name)
+	for _, names := range r.now {
+		l.Guests = append(l.Guests, names...)
 	}
 	for _, name := range r.gone {
 		l.Gone[name] = rooms.Farewell(r.key, name)

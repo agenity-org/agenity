@@ -15,13 +15,13 @@
 -->
 <script>
   import { onMount, tick, untrack } from 'svelte';
-  import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
+  import { agentHalt, haltAdvice, restOf, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { draft, hasThem, sends, sendsAgain, throwAway, unsent } from '../../lib/written.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { chatAddress, chatOf, fullTitle, loadChats, messageFound, modelOf, ofTheProgram, onNews, page, runsOn, soughtMessage, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
-  import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import { atWork, callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
@@ -36,6 +36,7 @@
   import SayBox from '../../parts/SayBox.svelte';
   import Look from '../home/Look.svelte';
   import Question from '../home/Question.svelte';
+  import Rests from '../state/Rests.svelte';
   import Face from './Face.svelte';
   import Noted from './Noted.svelte';
   import Wave from './Wave.svelte';
@@ -137,7 +138,7 @@
       tick().then(() => lookAt(m));
     });
   });
-  $effect(() => { shown; works; helpers.length; offers.length; live; if (untrack(() => below)) toEnd(); });
+  $effect(() => { shown; works; kept; helpers.length; offers.length; live; if (untrack(() => below)) toEnd(); });
 
   // A message that belongs to an earlier one. When the person has written more since they asked, the answer stands under what they asked, and one
   // line stands where it came and leads there: nobody searches for it, and nobody misses it. What the person answers says to which question.
@@ -183,7 +184,11 @@
 
   // Nobody is at work on what never reached them, and without a line nobody knows.
   const hears = $derived(!line.away && !all.at(-1)?.unsent && !mine.some((m) => m.noLine));
-  const works = $derived(hears && (chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0));
+  // One that cannot go on now does not work on it. What the person has just said is kept, and stands there with the reason.
+  const rest = $derived(restOf(session)), rests = $derived(rest ? [rest] : []);
+  const works = $derived(hears && !rest && (chat.state === 'works' || atWork(session)));
+  const lastIsTheirs = $derived(!!words.at(-1)?.by_person);
+  const kept = $derived(hears && !!rest && lastIsTheirs && !mine.length && !said.length);
   // Agenity writes when somebody has said something. Before the first word nothing moves here.
   const writes = $derived(works && !!chat.itself && all.some((m) => m.by_person));
   const off = $derived(!!session && isStopped(session));
@@ -295,6 +300,7 @@
           </article>
         {/if}
       {/each}
+      {#if kept}<div class="kept" data-testid="kept"><p>{t.kept}</p><Rests {rests} /></div>{/if}
       {#if writes}
         <p class="works" data-testid="at-work"><i></i><i></i><i></i><span class="heard">{t.writes}</span></p>
       {:else if works && !chat.itself}
@@ -312,6 +318,7 @@
     {:else if session?.continues}<p class="note" role="status">{stepOf(session)}.</p>
     {:else if chat.why}<p class="note" role="status">{chat.why} <Button quiet onclick={start}>{t.startAgain}</Button> {starts}</p>
     {:else if off}<p class="note">{t.stopped(title)} <Button quiet onclick={start}>{t.start}</Button> {starts}</p>
+    {:else if rest}{#if !lastIsTheirs}<div class="note"><Rests {rests} /></div>{/if}
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
     {#if unnoted}<p class="note" role="status" data-testid="off-the-record">{w.mine.offHere} <Button quiet onclick={notes}>{w.mine.offEnds}</Button></p>{/if}
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
@@ -381,6 +388,8 @@
   @media (hover: hover) { .about:hover { color: var(--ink); } }
   .at-once { align-self: flex-start; max-width: min(92%, 38rem); margin-top: var(--s3); padding: var(--s2) var(--s4) var(--s3); border-inline-start: 6px solid var(--sun); background: var(--tint); overflow-wrap: anywhere; }
   .at-once .soft { margin-top: var(--s1); font-size: var(--small); color: var(--soft); }
+  .kept { margin-top: var(--s4); padding: var(--s2) var(--s4) var(--s3); border-inline-start: 4px solid var(--edge); background: var(--tint); font-size: var(--small); }
+  .kept > p { margin-bottom: 2px; font-weight: var(--w-strong); }
   .over, .wrong { margin-top: var(--s1); font-size: var(--small); color: var(--soft); }
   .wrong { color: var(--red); }
   .undo, article > :global(:is([data-testid=question], [data-testid=look])) { margin-top: var(--s2); }

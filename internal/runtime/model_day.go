@@ -3,7 +3,6 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -63,22 +62,29 @@ func (m *modelDay) add(source string, usd float64) {
 }
 
 func (m *modelDay) used(source string) float64 {
+	usd, _ := m.usedUntil(source)
+	return usd
+}
+
+// usedUntil is what a source has cost today, and when the next day begins.
+func (m *modelDay) usedUntil(source string) (usd float64, next time.Time) {
 	if m == nil {
-		return 0
+		return 0, time.Time{}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.turnLocked()
-	return m.USD[source]
+	return m.USD[source], m.now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 }
 
-// spent is an error when the day of a source is used up.
-func (m *modelDay) spent(p register.Provider) error {
-	if used := m.used(p.ID); p.PerDay > 0 && used >= p.PerDay {
-		next := m.now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
-		return fmt.Errorf("%w: all agents together have used $%.2f of the $%.2f that %s may cost in a day. It goes on in %d hours, at 00:00 UTC. Until then take a model of another source", ErrSpent, used, p.PerDay, p.Name, int(math.Ceil(next.Sub(m.now()).Hours())))
+// spent is why a source passes on no call today, nil when its day is not used up.
+func (m *modelDay) spent(p register.Provider) *noMoney {
+	used, next := m.usedUntil(p.ID)
+	if p.PerDay <= 0 || used < p.PerDay {
+		return nil
 	}
-	return nil
+	return &noMoney{Halt{Kind: HaltDay, Of: p.Name, Most: p.PerDay, Until: &next},
+		fmt.Sprintf("all agents together have used $%.2f of the $%.2f that %s may cost in a day. It goes on by itself at %s. Until then take a model of another source", used, p.PerDay, p.Name, clock(next))}
 }
 
 // SourceDay is what a source of models has cost today.

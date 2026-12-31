@@ -12,7 +12,7 @@ import t from '../../../../web/src/words/state.js';
 import { useCourse, type Course } from '../course';
 import { useFocused } from '../focus';
 import { useMoment } from '../moment';
-import { ask, useApp } from '../store';
+import { ask, useApp, useCalled } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { Bars, type One } from './Bars';
 import { Button } from './Button';
@@ -25,7 +25,7 @@ const useStyles = styles((c) => ({
   squares: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }, square: { width: SIZE.tap, height: SIZE.tap, alignItems: 'center', justifyContent: 'center' }, in: { width: 34, height: 34, backgroundColor: c.ink, borderWidth: 3, borderColor: c.ink }, back: { backgroundColor: 'transparent' }, pressed: { opacity: 0.5 },
 }));
 type Lines = Record<string, number>;
-type Ticket = { number: number; title: string; place: string; name: string; points: number; guessed: boolean; back: number; age: number; alone?: { why: string; who: string; for: string; halt: string; needs: boolean; since: number; until: number } };
+type Ticket = { number: number; title: string; place: string; name: string; points: number; guessed: boolean; back: number; age: number; alone?: { why: string; who: string; for: string; halt: string; of?: string; most?: number; needs: boolean; since: number; until: number } };
 type Waited = { open: number; days: { day: string; asked: number; hours: number }[] };
 
 /** How much the person was needed. Asked when something may have changed, and where the finger has come to rest. */
@@ -52,7 +52,7 @@ function One({ id, title, children }: { id: string; title: string; children: Rea
 }
 
 const Answers = memo(function Answers({ team, course, at, now, waited }: { team: string; course: Course; at: number; now: number; waited: Waited | null }) {
-  const s = useStyles(), router = useRouter(), [all, showAll] = useState(false), until = at || now;
+  const s = useStyles(), router = useRouter(), called = useCalled(), [all, showAll] = useState(false), until = at || now;
   const onticket = (number: number) => router.push({ pathname: '/ticket', params: { team, number } }), title = (k: { title: string; number: number }) => k.title || board.ticket(k.number);
   const is = useMemo(() => {
     const place = momentAt(course, at), there = ticketsAt(course, place), since = Math.max(course.at[0], until - WEEK);
@@ -69,8 +69,8 @@ const Answers = memo(function Answers({ team, course, at, now, waited }: { team:
     const a = k.alone, there = a && !['waits', 'gone', 'nobody'].includes(a.why) ? a.who : '';
     return {
       id: k.number, name: title(k), value: k.age, says: t.long(k.age), needs: a?.needs, onPress: () => onticket(k.number),
-      more: [a ? t.why(a, now) : t.hasIt(k.name, t.size(k)), k.place === 'review' ? t.handedInNow : k.place === 'built' ? t.waitsForProof : '', usual && k.age > usual ? t.tooLong : '', k.back ? t.back(k.back) : ''].filter(Boolean).join(' '),
-      tail: there ? <Button onPress={() => router.push({ pathname: '/chat/[name]', params: { name: there } })}>{t.show(there)}</Button> : undefined,
+      more: [a ? t.why({ ...a, who: called(a.who), for: called(a.for), of: a.halt === 'money' ? called(a.of) : a.of }, now) : t.hasIt(called(k.name), t.size(k)), k.place === 'review' ? t.handedInNow : k.place === 'built' ? t.waitsForProof : '', usual && k.age > usual ? t.tooLong : '', k.back ? t.back(k.back) : ''].filter(Boolean).join(' '),
+      tail: there ? <Button onPress={() => router.push({ pathname: '/chat/[name]', params: { name: there } })}>{t.show(called(there))}</Button> : undefined,
     };
   });
   const still = (

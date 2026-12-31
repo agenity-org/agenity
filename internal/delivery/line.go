@@ -490,7 +490,7 @@ const goFormat = `test -z "$(gofmt -l .)" || { gofmt -l . | sed 's/$/: not in th
 var goCommands = usually{
 	"setup":      {run: []string{"go mod download"}},
 	"check:fast": {run: []string{goFormat, "go vet ./...", "go test -short ./..."}},
-	"check":      {run: []string{goFormat, "go vet ./...", "go test ./..."}},
+	"check":      {run: []string{goFormat, "go vet ./...", "mkdir -p out && go test -coverprofile=out/coverage.out ./..."}},
 	"build":      {run: []string{"mkdir -p out && go build -o out/ ./..."}},
 }
 

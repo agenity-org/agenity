@@ -28,6 +28,7 @@ const (
 	Message = "message"
 	// Own is one of the things that a person has for themselves (docs/adr/0042). No project has any.
 	Own = "own"
+	// Name and Term are in cite.go.
 )
 
 // The signs with a meaning in an address, and those that would end it in a text.
@@ -62,7 +63,7 @@ func ParseAddress(s string) (Address, error) {
 		*part = unwritten(*part)
 	}
 	switch a.Kind {
-	case File, Commit, Message, Own:
+	case File, Commit, Message, Own, Name, Term:
 	case Ticket, Change:
 		if !number(a.Name) {
 			a.Name = ""

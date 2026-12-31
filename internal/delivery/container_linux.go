@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -31,6 +32,9 @@ import (
 // Nobody outside knows where the folder of a box is. So {box} stands for it in what Agenity says,
 // {mise} for the program that runs the commands, and {proxy} for the address at which the programs in
 // the box find their way out.
+
+// processor is the kind for which the programs of this image are. Tests change it.
+var processor = runtime.GOARCH
 
 // proxyVariable tells the verbs of a box where its proxy listens.
 const proxyVariable = "AGENITY_BOX_PROXY"
@@ -71,6 +75,9 @@ func inContainer(verb string, args []string, in io.Reader, out, says io.Writer) 
 			return 0, errors.New("wall <address>")
 		}
 		_, err := fmt.Fprint(out, tries(args[0], 10*time.Second))
+		return 0, err
+	case boxKind:
+		_, err := fmt.Fprint(out, processor)
 		return 0, err
 	case boxFree:
 		free, err := freeOn(box)

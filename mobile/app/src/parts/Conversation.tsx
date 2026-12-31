@@ -7,6 +7,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { feel } from '../feel';
 import c from '../../../../web/src/words/chat.js';
+import own from '../../../../web/src/words/mine.js';
 import { Button } from './Button';
 import { Dots } from './Dots';
 import { Face } from './Face';
@@ -18,11 +19,13 @@ import { Noted } from './Noted';
 import { Question } from './Question';
 import { SayBox, type Field } from './SayBox';
 import { TakeBack } from './TakeBack';
+import { Tap } from './Tap';
 import { B, Text } from './Text';
 import { Waiting } from './Waiting';
 import { Words } from './Words';
+import { offTheRecord, wordsOf } from '../mine';
 import { inOneLine } from '../said';
-import { chatOf, itself, look, send, titleOf, useApp, type Message } from '../store';
+import { chatOf, itself, loadChat, look, send, titleOf, useApp, type Message } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { talkWith } from '../voice/talk';
 import { clock, dayOf } from '../when';
@@ -115,7 +118,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
                   <Text soft style={s.center}>{w.chat.helloWhy}</Text>
                   {w.chat.ideas.map((words) => <Button key={words} wide onPress={() => { write(words); field.current?.focus(); }}>{words.trim()}</Button>)}
                 </>
-              ) : <Text soft style={s.center}>{w.chat.begin(chat?.lead ? w.chat.yourLead : title)}</Text>}
+              ) : <Text soft style={s.center}>{w.chat.begin(title === w.head.lead ? w.chat.yourLead : title)}</Text>}
             </View>
           )}
           {away ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
@@ -123,10 +126,29 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
         <View style={[s.foot, { paddingBottom: low }]}>
           {at && said && sought < 0 ? <Text of="small" role="alert" style={s.note}>{c.notThere}</Text> : null}
           {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
-          <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={chat?.lead ? w.chat.messageLead : w.chat.message(title)}
+          <Unnoted name={name} />
+          <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={title === w.head.lead ? w.chat.messageLead : w.chat.message(title)}
             voice={name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />} />
         </View>
       </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/** They speak off the record, here and everywhere: it stands where they write, and one tap ends it. */
+function Unnoted({ name }: { name: string }) {
+  const s = useStyles(), off = useApp((a) => a.off), [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
+  async function ends() {
+    if (busy) return;
+    setBusy(true); setWrong('');
+    try { await offTheRecord(false); await loadChat(name); } catch (e) { setWrong(wordsOf(e)); }
+    setBusy(false);
+  }
+  if (!off) return null;
+  return (
+    <View style={s.note} testID="off-the-record">
+      <Text of="small" soft role="status">{own.offHere}</Text><Tap busy={busy} onPress={ends}>{own.offEnds}</Tap>
+      {wrong ? <Text of="small" role="alert" style={s.red}>{wrong}</Text> : null}
     </View>
   );
 }
@@ -149,7 +171,7 @@ const One = memo(function One({ m, chat, title, sought, onagain }: { m: Shown; c
           : m.unsent ? <View style={[s.under, { flexWrap: 'wrap' }]}><Text of="small" style={s.red}>{w.chat.unsent(m.unsent)}</Text><Button onPress={onagain}>{w.chat.again}</Button></View>
           : m.missed ? <Text of="small" style={m.later ? undefined : s.red}>{m.later ? w.chat.later : w.chat.missed}</Text>
           : m.last && !m.says ? <View style={s.under}><Text of="tiny" soft>{clock(m.at)}</Text></View> : null}
-        {m.by_person && !m.says && !m.waits ? <Noted name={chat} all={m.noted} body={m.body} /> : null}
+        {m.by_person && !m.says && !m.waits ? <Noted name={chat} all={m.noted} not={m.not_noted} body={m.body} /> : null}
         {m.item ? <View style={s.item}><About m={m} /></View> : null}
         {m.at_once ? <View style={s.item} testID="at-once"><Text of="small"><B>{c.atOnce}</B></Text><Text>{m.at_once.text}</Text>{m.waited ? <Text of="small" soft>{c.later(title)}</Text> : null}</View> : null}
       </View>

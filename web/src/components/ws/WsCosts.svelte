@@ -68,7 +68,7 @@
             <tr>
               <td><b>{calledOf(a.name, !only)}</b></td>
               <td>{a.roles?.map(roleName).join(', ') || '–'}</td>
-              <td>{a.program}{a.model ? `, ${a.model}` : ''}</td>
+              <td>{[a.program_name, a.model_name].filter(Boolean).join(', ')}</td>
               {#if paid}<td class="n">{a.usd_most ? w.of(usd(a.usd_used), usd(a.usd_most)) : a.usd_used ? usd(a.usd_used) : '–'}</td>{/if}
               {#if worth}<td class="n">{a.worth_usd ? usd(a.worth_usd) : '–'}</td>{/if}
             </tr>

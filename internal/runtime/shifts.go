@@ -212,6 +212,10 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 	room := r.rooms(now)
 	r.beginShifts(now, on, room, halted)
 	r.goOnAfterReset(now, halted)
+	for id, h := range r.rests() { // it can write no note either
+		halted[id] = h
+	}
+	r.goOnWithMoney(halted)
 	r.sayWhoHasNoModel(halted)
 	r.movesByItself(now)
 
@@ -596,7 +600,7 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 	r.limit(ledger.LimitReset, goOn)
 	for _, d := range goOn {
 		if !r.isToldToGoOn(d) {
-			r.sayTo(d, goOnText)
+			r.sayTo(d, goOnText+unreadText(r.Unread(d.spec.Name)))
 		}
 	}
 }
@@ -787,6 +791,11 @@ func (r *Runtime) noteLocked(d *desired, info *SessionInfo, runs, lead bool, now
 	}
 	if h != nil && h.Answered != nil && h.Answered.Before(sh.Asked) {
 		sh.Asked = *h.Answered // what came since then has no answer
+	} else if h != nil && h.Answered == nil { // nor has anything that came to it at all
+		sh.Asked = d.created
+		if d.took != nil {
+			sh.Asked = d.took.At
+		}
 	}
 	_ = r.saveLocked(d)
 	return true

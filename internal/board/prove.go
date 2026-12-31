@@ -2,11 +2,13 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +28,7 @@ type Looked struct {
 	Passed  bool
 	Seen    string // what they did, and what they saw
 	Link    string // where others can look at it
+	Before  string // what it printed before: with the fault planted, or at the start
 	Output  string // what a program printed
 	Check   string // the name of the one that holds it from now on
 	Picture []byte
@@ -36,7 +39,8 @@ type Looked struct {
 type Judged struct {
 	Issue    Issue
 	Builders []ledger.By
-	Note     int64 // the comment that says it
+	Note     int64  // the comment that says it
+	Unseen   string // what could not be looked up, "" when all was
 }
 
 // Builder is the refusal for the one who built it.
@@ -56,25 +60,33 @@ func builders(log []ledger.Event, number int, holder ledger.By) []ledger.By {
 	return who
 }
 
-// sees reads a ticket, and what the log says of it. The server is asked first what is new: whatever
-// somebody did a moment ago counts here.
-func (s *Scribe) sees(ctx context.Context, repo string, number int) (*Board, Issue, ledger.Ticket, []ledger.Event, error) {
-	b, err := Open(s.stateDir, repo)
-	if err != nil {
-		return nil, Issue{}, ledger.Ticket{}, nil, err
+// seen is a ticket as it is at this moment, with what the log says of it.
+type seen struct {
+	b     *Board
+	issue Issue
+	is    ledger.Ticket
+	log   []ledger.Event
+}
+
+// sees reads one ticket, and what the log says of it. The server is asked first what is new there: whatever
+// somebody did to it a moment ago counts here. The other tickets of the project have no part in it. Whoever calls it has
+// the turn.
+func (s *Scribe) sees(ctx context.Context, repo string, number int) (at seen, err error) {
+	if at.b, at.issue, err = s.readsOne(ctx, runtime.RepoAddress(repo), number); err != nil {
+		return at, err
 	}
-	if err := s.Read(ctx, repo); err != nil {
-		return nil, Issue{}, ledger.Ticket{}, nil, err
-	}
-	issue, err := b.Read(ctx, number)
-	if err != nil {
-		return nil, issue, ledger.Ticket{}, nil, err
-	}
-	is, log, err := s.Standing(ctx, repo, issue)
-	if err == nil && is.Gone {
+	at.is, at.log, err = s.Standing(ctx, repo, at.issue)
+	if err == nil && at.is.Gone {
 		err = Refusal{http.StatusConflict, fmt.Sprintf("Nobody wants ticket #%d any more: it was dropped.", number)}
 	}
-	return b, issue, is, log, err
+	return at, err
+}
+
+// waitsForAnother says whether another ticket would prove this one, and the log knows of none. sees asks the server
+// about this one alone, so only a reading of the project can tell.
+func (at seen) waitsForAnother() bool {
+	return at.is.Built && !ledger.Through(at.log, at.is.Number, builtAt(at.log, at.is.Number)) &&
+		slices.ContainsFunc(rulesOf(at.is, at.log), func(r ledger.Rule) bool { return r.Goes })
 }
 
 func conflict(words string, about ...any) error {
@@ -88,10 +100,29 @@ func missing(words string, about ...any) error {
 // Prove writes down what somebody saw. A ticket that works is proven and closed, and one that does
 // not goes back into work.
 func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, error) {
-	b, issue, is, log, err := s.sees(ctx, repo, l.Number)
+	ends, err := s.turn(ctx, repo, l.Number)
 	if err != nil {
 		return Judged{}, err
 	}
+	defer ends()
+	at, err := s.sees(ctx, repo, l.Number)
+	if err == nil && l.Passed && !l.By.Person && at.waitsForAnother() { // its merge can be of a moment ago
+		if err = s.Read(ctx, repo); err == nil {
+			at.is, at.log, err = s.Standing(ctx, repo, at.issue)
+		}
+	}
+	if err != nil {
+		return Judged{}, err
+	}
+	did, err := s.proves(ctx, repo, at, l)
+	if err == nil {
+		s.Look(ctx, repo, l.Number)
+	}
+	return did, err
+}
+
+func (s *Scribe) proves(ctx context.Context, repo string, at seen, l Looked) (Judged, error) {
+	b, issue, is, log := at.b, at.issue, at.is, at.log
 	who := builders(log, l.Number, l.Holder)
 	if l.Link = strings.TrimSpace(l.Link); l.Link != "" && link(l.Link) == "" {
 		return Judged{}, missing("“%s” is no address that others can open: it begins with https:// or http://.", l.Link)
@@ -108,6 +139,12 @@ func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, erro
 	}
 
 	did := Judged{Issue: issue, Builders: who}
+	var err error
+	if l.Passed && !l.By.Person {
+		if did.Unseen, err = s.looksUp(ctx, b, repo, rulesOf(is, log), log, l); err != nil {
+			return Judged{}, err
+		}
+	}
 	if strings.TrimSpace(l.Seen) != "" || l.shows() != "" { // the person needs no words where it works
 		if did.Note, err = b.once(ctx, issue, l.Sign(l.words())); err != nil {
 			return did, err
@@ -131,11 +168,7 @@ func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, erro
 			return did, err
 		}
 	}
-	if err := s.Says(ctx, repo, e); err != nil {
-		return did, err
-	}
-	s.Look(ctx, repo, l.Number)
-	return did, nil
+	return did, s.Says(ctx, repo, e)
 }
 
 // What the person can choose from when they are asked whether a ticket works.
@@ -162,7 +195,7 @@ func Verdict(answer string) (is, passed bool, seen string) {
 
 // mayProve is why the word of an agent does not count.
 func mayProve(issue Issue, is ledger.Ticket, log []ledger.Event, who []ledger.By, l Looked, now time.Time) error {
-	n, rule := l.Number, ledger.RuleOf(is.Type)
+	n := l.Number
 	switch {
 	case ledger.Built(who, l.By):
 		return Builder{Refusal{http.StatusForbidden, fmt.Sprintf("You have built ticket #%d, or a part of it, so you cannot prove it: somebody else has to see it work.", n)}, who}
@@ -180,16 +213,110 @@ func mayProve(issue Issue, is ledger.Ticket, log []ledger.Event, who []ledger.By
 		return missing("Say in seen what you did and what you saw: where you were, what you pressed or called, and what came. “It works” says nothing that others could check.")
 	case !l.Passed:
 		return nil
-	case rule.Shows && l.shows() == "":
-		return missing("A ticket like #%d needs something that others can look at: picture (a file in your folder), link, or output (what the program printed). %s", n, rule.Says)
-	case rule.Holds && strings.TrimSpace(l.Check) == "":
-		return missing("Name the check that holds it from now on (check): the test or the watch that fails when it comes back. %s", rule.Says)
-	case rule.After > 0:
-		if since := builtAt(log, n); now.Sub(since) < rule.After {
-			return conflict("Ticket #%d is in since %s UTC. %s Look at it again then.", n, since.UTC().Format("2 January 15:04"), rule.Says)
+	}
+	since := builtAt(log, n)
+	in := fmt.Sprintf("Ticket #%d is in since %s UTC.", n, since.UTC().Format("2 January 15:04"))
+	for i, rule := range rulesOf(is, log) {
+		why, out := "", strings.TrimSpace(l.Output)
+		if i > 0 {
+			why = " It had another type when the work began, and whoever builds a ticket does not choose what proves it: so it needs this too."
+		}
+		switch {
+		case rule.Was != "" && (strings.TrimSpace(l.Before) == "" || out == ""), rule.Written && l.Link == "" && out == "", rule.Shows && l.shows() == "":
+			return missing("A ticket like #%d needs %s. %s%s", n, rule.Needs(), rule.Says, why)
+		case rule.Was != "" && strings.Join(strings.Fields(l.Before), " ") == strings.Join(strings.Fields(out), " "):
+			return missing("What you give as before and as output is the same, so it shows nothing. %s%s", rule.Says, why)
+		case rule.Moves && (len(numbers(l.Before)) == 0 || slices.Equal(numbers(l.Before), numbers(out))):
+			return missing("The number has not moved, or there is none in before and output. %s%s", rule.Says, why)
+		case rule.Holds && strings.TrimSpace(l.Check) == "":
+			return missing("Name the check that holds it from now on (check): the test or the watch that fails when it comes back. %s%s", rule.Says, why)
+		case rule.Goes && !ledger.Through(log, n, since):
+			return conflict("%s No other change was merged since then, and no push of one had a green round. %s Look at it again then.%s", in, rule.Says, why)
+		case rule.After > 0 && now.Sub(since) < rule.After:
+			return conflict("%s %s Look at it again then.%s", in, rule.Says, why)
 		}
 	}
 	return nil
+}
+
+// rulesOf are those that a ticket has to keep: that of its type, and that of the one with which the work began.
+func rulesOf(is ledger.Ticket, log []ledger.Event) []ledger.Rule {
+	rules := []ledger.Rule{ledger.RuleOf(is.Type)}
+	if began := ledger.RuleOf(ledger.Began(log, is.Number)); began != rules[0] {
+		rules = append(rules, began)
+	}
+	return rules
+}
+
+// numbers are those in a text, as they stand there.
+func numbers(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsDigit(r) })
+}
+
+const mostNamed = 20 // tickets of a review that the server is asked for
+
+// looksUp is why a proof does not count although it says all that it has to: something that it names is not there.
+// unseen is what nobody could look at.
+func (s *Scribe) looksUp(ctx context.Context, b *Board, repo string, rules []ledger.Rule, log []ledger.Event, l Looked) (unseen string, err error) {
+	if slices.ContainsFunc(rules, func(r ledger.Rule) bool { return r.Lists }) {
+		known, asked := ledger.Tickets(log), map[int]bool{l.Number: true}
+		for _, m := range aNumber.FindAllStringSubmatch(l.Seen+"\n"+l.Output, -1) {
+			n, _ := strconv.Atoi(m[1])
+			if _, is := known[n]; is || asked[n] || len(asked) > mostNamed {
+				continue
+			}
+			asked[n] = true
+			if _, err := b.Read(ctx, n); err != nil {
+				if no := (Refusal{}); errors.As(err, &no) && no.Status == http.StatusNotFound {
+					return "", missing("There is no ticket #%d, so nobody finds what became of that finding. Name those that there are.", n)
+				}
+				return "", err
+			}
+		}
+	}
+	if l.Link != "" || !slices.ContainsFunc(rules, func(r ledger.Rule) bool { return r.Holds }) {
+		return "", nil
+	}
+	name, names := inOneLine(l.Check), checkNames(l.Check)
+	if len(names) == 0 {
+		return "", missing("“%s” is no name of a check. Say what the test is called in the code, or its file. For a watch elsewhere say link too.", name)
+	}
+	if s.Librarian == nil || s.Librarian.Memory == nil {
+		return fmt.Sprintf("Nobody looked whether there is a check “%s”: this Agenity reads no code.", name), nil
+	}
+	switch is, err := s.Librarian.Memory.Named(ctx, runtime.RepoAddress(repo), names); {
+	case err != nil:
+		return fmt.Sprintf("Nobody looked whether there is a check “%s”: the code could not be read.", name), nil
+	case !is:
+		return "", missing("Nothing in the code of the main branch is called “%s”. Say what the test is called there, or its file. For a watch elsewhere say link too.", name)
+	}
+	return "", nil
+}
+
+// checkNames are the ways in which a check can stand in the code: as it was said, and each part of it that looks like
+// a name. A single plain word is none, for it stands everywhere.
+func checkNames(check string) (names []string) {
+	const quotes = "`'\"“”‘’"
+	whole := strings.Trim(inOneLine(check), quotes+" .")
+	parts := strings.FieldsFunc(whole, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(quotes+"/›>#:,;()[]", r) })
+	words := 0
+	for _, p := range parts {
+		p = strings.Trim(p, ".-")
+		if !empty[strings.ToLower(p)] {
+			words++
+		}
+		inner := strings.IndexFunc(p, func(r rune) bool { return r == '_' || r == '.' || r == '-' }) > 0
+		for i, r := range p {
+			inner = inner || i > 0 && unicode.IsUpper(r) && strings.ToUpper(p) != p
+		}
+		if inner && len(p) > 5 {
+			names = append(names, p)
+		}
+	}
+	if len(parts) > 1 && words > 1 && !slices.Contains(names, whole) {
+		names = append(names, whole)
+	}
+	return names
 }
 
 // builtAt is since when a ticket is in.
@@ -243,16 +370,11 @@ func (l Looked) words() string {
 	if l.Link != "" {
 		said = append(said, l.Link)
 	}
-	if out := []rune(strings.TrimSpace(lineEnds.Replace(l.Output))); len(out) > 0 {
-		text := string(out)
-		if len(out) > mostShown {
-			text = string(out[:mostShown]) + "\n…"
-		}
-		fence := "```"
-		for strings.Contains(text, fence) {
-			fence += "`"
-		}
-		said = append(said, fence+"\n"+text+"\n"+fence)
+	if was := printed(l.Before); was != "" {
+		said = append(said, "Before:", was, "Now:")
+	}
+	if out := printed(l.Output); out != "" {
+		said = append(said, out)
 	}
 	if check := inOneLine(l.Check); check != "" {
 		said = append(said, "The check that holds it: "+check)
@@ -264,6 +386,22 @@ func (l Looked) words() string {
 		said[i] = strings.TrimSpace(said[i])
 	}
 	return strings.Join(said, "\n\n")
+}
+
+// printed is what a program said, as it stands in a comment.
+func printed(text string) string {
+	out := []rune(strings.TrimSpace(lineEnds.Replace(text)))
+	if len(out) == 0 {
+		return ""
+	}
+	if text = string(out); len(out) > mostShown {
+		text = string(out[:mostShown]) + "\n…"
+	}
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + "\n" + text + "\n" + fence
 }
 
 // once writes a comment, unless it stands there: then somebody does again what broke off.
@@ -316,11 +454,17 @@ func (s *Scribe) back(ctx context.Context, b *Board, repo string, issue Issue, l
 // AsksForProof notes who is to look whether a ticket works: an agent, or the person with what they
 // are to look at. It says what the one who is asked has to know.
 func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, to, holder ledger.By, why string, sign func(string) string) (Issue, error) {
-	b, issue, is, log, err := s.sees(ctx, repo, number)
+	ends, err := s.turn(ctx, repo, number)
+	if err != nil {
+		return Issue{}, err
+	}
+	defer ends()
+	at, err := s.sees(ctx, repo, number)
+	b, issue, is := at.b, at.issue, at.is
 	if err != nil {
 		return issue, err
 	}
-	who := builders(log, number, holder)
+	who := builders(at.log, number, holder)
 	switch {
 	case is.Proven && is.Proof != ledger.Closed:
 		return issue, conflict("Ticket #%d is proven already.", number)

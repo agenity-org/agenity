@@ -14,7 +14,7 @@
   import Row from '../parts/Row.svelte';
   import Rows from '../parts/Rows.svelte';
   import { doesNow, faceOf, forWhat, isWhat, placeOf } from '../lib/agent.js';
-  import { agentHalt, clock } from '../lib/agentHalt.js';
+  import { agentHalt, clock, restOf } from '../lib/agentHalt.js';
   import { calledOf } from '../lib/chats.svelte.js';
   import { crewOf, followCrew } from '../lib/crew.svelte.js';
   import { askOnto, canContinue } from '../lib/continue.svelte.js';
@@ -22,6 +22,7 @@
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
   import { live } from '../lib/live.svelte.js';
   import { projectName } from '../lib/project.svelte.js';
+  import { wayOn } from '../lib/rests.svelte.js';
   import { onBack } from '../lib/line.svelte.js';
   import { ask } from '../lib/setup.js';
   import { size } from '../lib/size.svelte.js';
@@ -46,6 +47,9 @@
       .map(([team, of]) => ({ team, of: of.sort((a, b) => last(a) - last(b) || (a.name || '').localeCompare(b.name || '')) }))
       .sort((a, b) => (a.team === 'default' ? 1 : 0) - (b.team === 'default' ? 1 : 0) || a.team.localeCompare(b.team));
   });
+
+  /** The way on for one that stands still. */
+  const onOf = (s, now) => (restOf(s) ? wayOn([restOf(s)]) : (now.needs || agentHalt(s)) && canContinue(s) ? { says: f.continueWith, does: () => askOnto(s.name) } : null);
 
   // How full the subscriptions are, where agents may run, and which programs from elsewhere have announced themselves.
   let accounts = $state.raw(null), owners = $state.raw({}), lent = $state.raw({}), handOver = $state(true), places = $state.raw([]), peers = $state.raw([]);
@@ -76,7 +80,7 @@
       </div>
       <button type="button" class="menu" aria-label={f.moreFor(calledOf(name, true))} title={f.moreFor(calledOf(name, true))} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
     </div>
-    {#if onto}<div class="acts"><Button onclick={onto}>{f.continueWith}</Button></div>{/if}
+    {#if onto}<div class="acts"><Button onclick={onto.does}>{onto.says}</Button></div>{/if}
   </li>
 {/snippet}
 
@@ -105,7 +109,7 @@
             <ul>
               {#each g.of as s (s.name)}
                 {@const now = doesNow(s, f)}
-                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, (now.needs || agentHalt(s)) && canContinue(s) ? () => askOnto(s.name) : null, crewOf(s.name)?.ticket, g.team)}
+                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, onOf(s, now), crewOf(s.name)?.ticket, g.team)}
               {:else}<li class="none">{f.nobody}</li>{/each}
             </ul>
           </section>

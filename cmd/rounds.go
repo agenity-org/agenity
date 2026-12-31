@@ -14,15 +14,17 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // openRounds opens the rounds of the projects. It is nil when they are switched off or their state
-// cannot be read; the agents work without them then. tools and more are the addresses of Agenity here,
-// the first of them that of its tools.
-func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateDir, tools string, more ...string) *delivery.Rounds {
+// cannot be read; the agents work without them then. clusters are those somewhere else that a person can
+// choose for them. tools and more are the addresses of Agenity here, the first of them that of its tools.
+func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, clusters *buildings.Buildings, stateDir, tools string, more ...string) *delivery.Rounds {
 	if os.Getenv("CHEPHERD_ROUNDS") == "off" { // AGENITY_ROUNDS
 		return nil
 	}
@@ -33,9 +35,9 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 	dir := filepath.Join(stateDir, "rounds")
 	site, noBox := siteOfBoxes(rt, tools)
 	r, err := delivery.New(delivery.Options{
-		Site: site, NoSite: noBox,
+		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
-		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt},
+		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
 		},
@@ -53,6 +55,32 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		go func() { _ = (&http.Server{Handler: r.Door(), ReadHeaderTimeout: 10 * time.Second}).Serve(door) }()
 	}
 	return r
+}
+
+// searchIn looks the changes through for what is not safe (docs/adr/0046). Its programs and what is known of libraries are fetched when they
+// are needed, unless the installation brings them: AGENITY_SAFE_PROGRAMS is a folder with the files of internal/safety/programs.go, and
+// AGENITY_SAFE_DATA an address with the lists of osv.dev.
+func searchIn(dir string) *safety.Search {
+	return &safety.Search{
+		Programs: &safety.Programs{Dir: filepath.Join(dir, "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")},
+		Data:     &safety.Data{Dir: filepath.Join(dir, "known"), From: os.Getenv("CHEPHERD_SAFE_DATA")},
+	}
+}
+
+// boxWaits is how long a box waits for a computer of a cluster: one that adds computers takes minutes.
+const boxWaits = 15 * time.Minute
+
+// clustersForBoxes are those somewhere else that call this Agenity. Their boxes find it at the program that
+// started them, which passes their line on.
+func clustersForBoxes(all *buildings.Buildings) (known []delivery.Cluster) {
+	for _, one := range all.List() {
+		c := delivery.Cluster{Site: delivery.Site{ID: one.ID, Name: one.Name, Kind: delivery.InBuilding, Door: buildings.ForBoxes, Patience: boxWaits}, Here: one.State == buildings.Here}
+		if at, is := all.Place(one.ID); is {
+			c.Boxes, c.Since = at, one.Since
+		}
+		known = append(known, c)
+	}
+	return known
 }
 
 // boxListen is where the boxes of a cluster call, "" when no port is open for them. It is a port of
@@ -78,7 +106,7 @@ func siteOfBoxes(rt interface {
 	}
 	// By its address: a box asks nobody for a name, and does not outlive this Pod.
 	return delivery.Site{Kind: delivery.InCluster, Boxes: cluster, Door: "ws://" + net.JoinHostPort(own, port) + delivery.DoorPath,
-		Wall: net.JoinHostPort(own, wall), Patience: 15 * time.Minute}, ""
+		Wall: net.JoinHostPort(own, wall), Patience: boxWaits}, ""
 }
 
 // portsHere are the ports of those addresses that are on this computer: "127.0.0.1:9090", ":8080"
@@ -138,8 +166,12 @@ func (g roundGit) Fetch(ctx context.Context, repo, into string, branches ...stri
 type roundLog struct{ rt *runtime.Runtime }
 
 func (l roundLog) Event(e delivery.Event) {
-	if e.Kind == delivery.Line {
+	switch e.Kind {
+	case delivery.Line:
 		l.rt.PutThere(e.Repo, e.Ticket)
+		return
+	case delivery.Measured:
+		l.rt.Measured(e.Repo, e.Measures)
 		return
 	}
 	meta := map[string]any{"repo": e.Repo}

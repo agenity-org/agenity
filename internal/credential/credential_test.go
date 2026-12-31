@@ -153,7 +153,7 @@ func TestATable(t *testing.T) {
 	}
 	for _, text := range []string{
 		"| Field | Password |\n|---|---|\n| needed | yes |\n| length | 12 characters |\n| type | string |", "| Password | Strength |\n|---|---|\n| short | weak |", "| Shop | Password rule |\n|---|---|\n| one | sunflower |",
-		"| Who | Password |\n|---|---|\n| ada | **** |\n| ben | (in the vault) |\n| cleo | |", "| Password |\n|---|\n\n| Flower |\n|---|\n| sunflower |", "| Password | Who |\n| Bread | ada |", "| Token | Password |\n|---|---|", "|", "||\n||",
+		"| Who | Password |\n|---|---|\n| ada | **** |\n| ben | (in the vault) |\n| cleo | |", "| Password |\n|---|\n\n| Flower |\n|---|\n| sunflower |", "| Password | Who |\n| Bread | ada |", "| Token | Password |\n|---|---|", "| What | Is |\n|---|---|\n| Password | in the vault |\n| sunflower | a flower |", "|", "||\n||",
 	} {
 		if Written(text) {
 			t.Errorf("goes: %q", text)

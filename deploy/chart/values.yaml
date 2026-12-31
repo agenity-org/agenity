@@ -10,7 +10,7 @@
 image:
   # Operators with a private registry: override repository + pullPolicy.
   repository: ghcr.io/agenity-org/agenity
-  tag: ""            # default: that of the version of this chart
+  tag: ""            # default: that of the version of this chart. A digest (sha256:...) is one too
   pullPolicy: IfNotPresent
   pullSecrets: []    # imagePullSecrets list ([{name: my-secret}])
 
@@ -85,6 +85,24 @@ serviceAccount:
   name: ""
 
 # Agents that do not run beside the daemon.
+# This cluster is not where Agenity runs: it calls an Agenity somewhere else, which then runs agents and
+# checks here (docs/adr/0045). The page of that Agenity shows the command with all that is needed, under
+# More, Clusters. With it this chart installs the small program that creates Pods and nothing of
+# Agenity itself. No port of this cluster is opened to the outside, and no key of it leaves it. What is
+# set under elsewhere.kubernetes holds here too: how much, which images, and which network.
+home:
+  # What that command brings: where Agenity is, and a token that counts once and for an hour.
+  line: ""
+  # The proxy over which this cluster gets out, such as http://proxy.example.org:3128. Agenity's address has to
+  # begin with https then. A name and a password for it lie in the Secret with the line.
+  proxy: ""
+  # The certificate authority of your company, as PEM, when that proxy or Agenity's address has a certificate of it:
+  # --set-file home.ca=ca.pem
+  ca: ""
+  # Each Claude account gets a disk of its own here, so that somebody signs in once for each and not in
+  # each new Pod. See elsewhere.kubernetes.signIns.
+  signIns: true
+
 elsewhere:
   # Each in a Pod of its own. Agenity gets no right in the cluster for that: a small second
   # program (`agenity pods`) with an account of its own creates the Pods, in its namespace and

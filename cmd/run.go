@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -35,9 +36,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/agenity-org/agenity/deploy"
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
@@ -82,6 +85,7 @@ var (
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
 	runFlagDirectListen             string // where phones and other Agenities come straight in, and nobody else
 	runFlagDirectAddress            string // and the address under which they reach that
+	runFlagImages                   deploy.Images
 	runFlagItself                   bool   // docs/adr/0019
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
@@ -162,9 +166,13 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", hubFromStart(),
 		"The address of the hub over which other Agenities can join your projects when this one has no --direct-address, first from $AGENITY_HUB_URL. Nothing goes there before you invite somebody. With an empty address you can still join the projects of others: an invitation says where they are.")
 	runCmd.Flags().StringVar(&runFlagDirectListen, "direct-listen", os.Getenv("CHEPHERD_DIRECT_LISTEN"),
-		"Where your phones and the Agenities that you invite come in when this one has an address of its own, such as :8083. Nothing else is answered there, and nobody else. Goes with --direct-address. First from $AGENITY_DIRECT_LISTEN.")
+		"Where your phones, the Agenities that you invite and the clusters that you connect come in when this one has an address of its own, such as :8083. Nothing else is answered there, and nobody else. Goes with --direct-address. First from $AGENITY_DIRECT_LISTEN.")
 	runCmd.Flags().StringVar(&runFlagDirectAddress, "direct-address", os.Getenv("CHEPHERD_DIRECT_ADDRESS"),
 		"The address under which they reach --direct-listen, such as https://agents.example.org. Without it they find this Agenity over the hub. First from $AGENITY_DIRECT_ADDRESS.")
+	runCmd.Flags().StringVar(&runFlagImages.Agenity, "image", os.Getenv("CHEPHERD_IMAGE"),
+		"The image of this Agenity, with a fixed tag or a digest. A cluster somewhere else that you connect fetches it, so it is one that such a cluster can fetch. Without it that of the release. First from $AGENITY_IMAGE.")
+	runCmd.Flags().StringVar(&runFlagImages.Agents, "agent-image", os.Getenv("CHEPHERD_AGENT_IMAGE"),
+		"The same for the image of the agents, in which the checks run there. First from $AGENITY_AGENT_IMAGE.")
 	runCmd.Flags().StringVar(&runFlagInvitation, "invitation", os.Getenv("CHEPHERD_INVITATION"),
 		"The link of an invitation to a project of somebody else. Once you have a subscription and a Git account connected, the page shows whose project it is, and you say yes or no. First from $AGENITY_INVITATION.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
@@ -452,9 +460,17 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
+	callers, endCallers := context.WithCancel(context.Background())
+	defer endCallers()
+	clusters, err := openBuildings(callers, stateDir, runFlagDirectAddress, publicURL, runFlagHubURL, runFlagOrgID, runFlagImages)
+	if err != nil {
+		return fmt.Errorf("the clusters that call this Agenity: %w", err)
+	}
+	clusters.Takes(buildings.ForAgents, func(c net.Conn) { _ = far.Serve(c) })
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, clusters.Buildings, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
+		clusters.Takes(buildings.ForBoxes, rounds.Serve)
 	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
@@ -521,6 +537,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// and remote-TUI clients. Disabled when --listen "".
 	var httpSrv *http.Server
 	var above *runtimehttp.Server
+	forClusters := func(*http.ServeMux) {}
 	if runFlagListen != "" {
 		rs := runtimehttp.New(rt)
 		if runFlagItself {
@@ -533,6 +550,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Profile = &prof
 		rs.ReconnectAfter = reconnectAfter
 		rs.PublicURL = publicURL
+		rs.Clusters = clusters
+		forClusters = func(mux *http.ServeMux) { rs.ForClusters(mux) }
 		rs.AgentCardStore = store.AgentCards()
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()
@@ -745,7 +764,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	go rt.FollowClaudeAccounts(shepCtx)
 	go rt.FollowShifts(shepCtx)
 
-	if err := comeStraight(shepCtx, runFlagDirectListen, front); err != nil {
+	if err := comeStraight(shepCtx, runFlagDirectListen, front, forClusters); err != nil {
 		return err
 	}
 

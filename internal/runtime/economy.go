@@ -49,6 +49,8 @@ type AgentCost struct {
 	Roles        []string `json:"roles,omitempty"`
 	Program      string   `json:"program"`
 	Model        string   `json:"model,omitempty"`
+	ProgramName  string   `json:"program_name"` // both as a person reads them
+	ModelName    string   `json:"model_name,omitempty"`
 	Subscription string   `json:"subscription,omitempty"`
 	Runs         bool     `json:"runs"`
 	USD          float64  `json:"usd_used,omitempty"`  // of what is paid by use
@@ -91,8 +93,10 @@ func (r *Runtime) Economy(reach Reach, by *Order) Economy {
 	}
 	for _, d := range r.desired {
 		if name := d.spec.Name; reach.Sees(name) && d.led == "" {
+			model := cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)
 			e.Agents = append(e.Agents, AgentCost{
-				Name: name, Roles: carried[name], Program: d.spec.AgentSlug, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier),
+				Name: name, Roles: carried[name], Program: d.spec.AgentSlug, Model: model,
+				ProgramName: programName(d.spec.AgentSlug), ModelName: modelName(d.spec.AgentSlug, model),
 				Subscription: d.spec.ClaudeAccount, Runs: d.state != stateOff && !d.stopped,
 				USD: cents(d.spent.USD + d.spent.Place), Below: cents(d.below.USD + d.below.Place), Most: d.spec.StatSheet.TokenBudgetUSD,
 				Worth: cents(d.spent.Worth), Calls: d.spent.Calls, Tokens: d.spent.In + d.spent.Out, Cached: d.spent.Cached,

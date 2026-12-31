@@ -82,7 +82,7 @@ func (c Choices) speakers() (all []ItselfOption) {
 				continue
 			}
 			for _, m := range s.Models {
-				all = append(all, ItselfOption{Choice: Choice{p.ID, modelFor(via, s.ID, m.ID)}, Name: cmp.Or(m.Name, m.ID), Runs: cmp.Or(p.Name, p.ID), From: cmp.Or(s.Name, s.ID), Untried: !m.Tried})
+				all = append(all, ItselfOption{Choice: Choice{p.ID, modelFor(via, s.ID, m.ID)}, Name: m.Name, Runs: cmp.Or(p.Name, p.ID), From: cmp.Or(s.Name, s.ID), Untried: !m.Tried})
 			}
 		}
 	}

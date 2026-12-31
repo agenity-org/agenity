@@ -54,7 +54,7 @@ export function inFront() {
     agent: (is.place === 'agent' ? is.what : is.place === 'ticket' && is.agent) || undefined,
   };
 }
-const OF_PROJECT = ['home', 'state', 'board', 'ticket', 'room', 'library', 'document'];
+const OF_PROJECT = ['home', 'state', 'score', 'board', 'ticket', 'room', 'library', 'document'];
 
 /** A tap that wants the link here, and not beside or as a file. */
 export const plain = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;

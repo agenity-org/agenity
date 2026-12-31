@@ -91,7 +91,7 @@
   @media (hover: hover) { .rail :is(a, button):not([aria-current='page'], .brand):hover { background: var(--tint); } }
   hr { flex: 0 0 auto; width: 100%; margin: 10px 0; border: 0; border-top: 1px solid var(--line); }
 
-  .bar { flex: 0 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0); background: var(--ground); }
+  .bar { flex: 0 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-top: 1px solid var(--line); background: var(--ground); }
   .bar a { position: relative; box-sizing: border-box; display: grid; justify-items: center; align-content: start; gap: 2px; min-height: 58px; padding: 8px 0; color: var(--soft); font-size: var(--tiny); }
   .bar [aria-current] { color: var(--ink); font-weight: var(--w-strong); }
   .bar .count { position: absolute; top: 3px; inset-inline-start: calc(50% + 8px); }

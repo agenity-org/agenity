@@ -274,7 +274,7 @@ func (r *Runtime) watchedLocked(d *desired) bool {
 	is, _ := r.standingLocked(d.spec.Name)
 	switch {
 	case d.spec.itself, d.spec.trial != "", is.Team == "", is.Role == RoleShepherd:
-	case d.stopped, d.paused, d.state != stateRuns, d.halt != nil, d.rests != nil, r.spentLocked(d) != nil:
+	case d.stopped, d.paused, d.state != stateRuns, d.halt != nil, d.rests != nil, r.spentLocked(d) != nil, r.usedUpLocked(d) != nil:
 	case d.shift != nil, d.led != "", d.took != nil && r.desired[d.took.From] != nil:
 	case d.plan != nil && d.plan.State == PlanWaits: // the next step will do
 	default:

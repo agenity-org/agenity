@@ -282,9 +282,9 @@ func TestTheNotesOfAPhoneAreForItsPerson(t *testing.T) {
 	defer graces.Close()
 
 	bank := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.", "choices=copperbank|silverbank")
-	note := ada.shows(t, "rings: Tech Lead · shop: Which bank shall the starfish use? [copperbank|silverbank|You decide]")
+	note := ada.shows(t, "rings: ann · shop: Which bank shall the starfish use? [copperbank|silverbank|You decide]")
 	bread := h.agent("cat", "question", "How sweet is the bread?", "why=You eat it.")
-	hers := grace.shows(t, "rings: Tech Lead · bakery: How sweet is the bread? [You decide]") // and not that of Ada before it
+	hers := grace.shows(t, "rings: cat · bakery: How sweet is the bread? [You decide]") // and not that of Ada before it
 	if note.Question != bank || hers.Question != bread {
 		t.Errorf("the notes answer %q and %q", note.Question, hers.Question)
 	}

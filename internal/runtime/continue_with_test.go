@@ -127,8 +127,8 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 		to   Onto
 		says string // the line for the person
 	}{
-		{onto("claude-code", haiku, "work"), `helper: Goes on as claude-haiku-5-5 now, on "ann@example.org".`},
-		{onto("claude-code", opus, "newest"), `helper: Goes on as claude-opus-5-6 now, on "ann@example.org".`},
+		{onto("claude-code", haiku, "work"), `helper: Goes on as Haiku 5.5 now, on "ann@example.org".`},
+		{onto("claude-code", opus, "newest"), `helper: Goes on as Opus 5.6 now, on "ann@example.org".`},
 		{onto("opencode", "glm-plan/glm-5.4", "glm"), `helper: Goes on as GLM-5.4 now, with OpenCode, on "Plan glm".`},
 		{onto("opencode", "deepseek/deepseek-flash", ""), `helper: Goes on as DeepSeek V4.1 Flash now, with OpenCode. This model costs per use.`},
 	} {
@@ -360,8 +360,8 @@ func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {
 		{name: "its source refuses it", to: onto("opencode", "deepseek/deepseek-flash", ""), now: refuses(http.StatusUnauthorized), why: "DeepSeek V4.1 Flash did not start: its source does not let Agenity in any more."},
 		{name: "its source has no money", to: onto("opencode", "deepseek/deepseek-flash", ""), now: refuses(http.StatusPaymentRequired), why: "DeepSeek V4.1 Flash did not start: there is no money left for it."},
 		{name: "its source has no such model", to: glm, now: refuses(http.StatusNotFound), why: "GLM-5.4 did not start: its source does not have this model."},
-		{name: "its subscription has no such model", to: onto("claude-code", opus, "newest"), now: halted("model_not_found"), why: "claude-opus-5-6 did not start: its subscription does not have this model."},
-		{name: "its subscription is not for this", to: onto("claude-code", opus, "newest"), now: halted("oauth_org_not_allowed"), why: "claude-opus-5-6 did not start: its maker does not let agents use this subscription."},
+		{name: "its subscription has no such model", to: onto("claude-code", opus, "newest"), now: halted("model_not_found"), why: "Opus 5.6 did not start: its subscription does not have this model."},
+		{name: "its subscription is not for this", to: onto("claude-code", opus, "newest"), now: halted("oauth_org_not_allowed"), why: "Opus 5.6 did not start: its maker does not let agents use this subscription."},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			h := newShiftHouse(t)
@@ -409,7 +409,7 @@ func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {
 				t.Errorf("it starts with %q", all[len(all)-1])
 			}
 			hears(t, h, "helper", againBegins)
-			want := "helper: " + one.why + " It goes on as before, on claude-sonnet-5-6."
+			want := "helper: " + one.why + " It goes on as before, on Sonnet 5.6."
 			if one.once {
 				want = "helper: helper has not read this yet"
 			}
@@ -576,7 +576,7 @@ func TestAChangeWithoutANoteAndOneThatIsTakenBack(t *testing.T) {
 	to := onto("claude-code", opus, "newest")
 	h.continues("helper", to)
 	h.look(aLook)
-	hears(t, h, "helper", "to go on with claude-opus-5-6")
+	hears(t, h, "helper", "to go on with Opus 5.6")
 	h.continues("helper", now.Now.Onto)
 	hears(t, h, "helper", staysText)
 	h.look(aLook)
@@ -617,7 +617,7 @@ func TestAChoiceForOneThatIsStopped(t *testing.T) {
 
 	h.continues("helper", to)
 	h.look(aLook)
-	hears(t, h, "helper", "to go on with claude-haiku-5-5")
+	hears(t, h, "helper", "to go on with Haiku 5.5")
 	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "helper"); err != nil {
 		t.Fatal(err)
 	}
@@ -647,7 +647,7 @@ func TestAShiftAtALimitBeginsFromTheChoice(t *testing.T) {
 	h.uses("helper", 97, 3*time.Hour)
 	h.goesOn("helper", onto("claude-code", opus, "newest"))
 	all, err := h.r.ContinueOptions("helper")
-	if err != nil || h.one("helper").chosen == nil || all.Role == nil || all.Role.Name != haiku || all.Role.Why != "" {
+	if err != nil || h.one("helper").chosen == nil || all.Role == nil || all.Role.Name != ShownModel(haiku) || all.Role.Why != "" {
 		t.Fatalf("after the shift the choice is %+v, and its role says %+v, %v", h.one("helper").chosen, all.Role, err)
 	}
 	h.look(61 * time.Second)
@@ -659,7 +659,7 @@ func TestAShiftAtALimitBeginsFromTheChoice(t *testing.T) {
 	if all, _ := h.r.ContinueOptions("helper"); h.one("helper").chosen != nil || all.Role != nil {
 		t.Error("the choice is still there")
 	}
-	h.last("Goes on as claude-haiku-5-5 now, as its role says")
+	h.last("Goes on as Haiku 5.5 now, as its role says")
 }
 
 // The change cannot be saved. Then nothing of it is so.

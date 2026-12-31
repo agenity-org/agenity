@@ -16,7 +16,8 @@ type Rounds interface {
 	Show(repo string) checks.Shown
 	// LogFile is where the log of a round lies, "" when there is no such round.
 	LogFile(id string) string
-	// Set takes the settings of the person: how much a round may use and which hosts it reaches.
+	// Set takes the settings of the person: where the rounds run, how much one may use and which hosts it
+	// reaches.
 	Set(checks.Settings) error
 	// Again puts a round that is over into the queue once more.
 	Again(id string) error
@@ -45,6 +46,11 @@ func (s *Server) setRounds(w http.ResponseWriter, r *http.Request) {
 	from.DisallowUnknownFields() // a setting that nobody knows would be gone without a word
 	if err := from.Decode(&want); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "These settings cannot be read: " + err.Error()})
+		return
+	}
+	// The code of every project goes there, so it is as with connecting a cluster (whoMay).
+	if !askedBy(r.Context()).first && want.At != s.Rounds.Show("").Settings.At {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the person whose Agenity this is chooses where the checks run."})
 		return
 	}
 	if err := s.Rounds.Set(want); err != nil {

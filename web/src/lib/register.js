@@ -42,7 +42,7 @@ export function modelName(reg, program, model) {
   const named = sourceOf(reg, program, model);
   const id = named ? model.slice(named.id.length + 1) : model;
   const known = (named ? [named] : sources(reg, program)).flatMap((s) => s.models ?? []).find((m) => m.id === id);
-  return known?.name || model;
+  return known?.name ?? '';
 }
 
 /** The keys that the installation brings, in the form of the stored ones. */

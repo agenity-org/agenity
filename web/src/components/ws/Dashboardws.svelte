@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
+  import ScoreSheet from '../state/ScoreSheet.svelte';
   import NotSent from './NotSent.svelte';
   import WsAloud from './WsAloud.svelte';
   import Door from '../../frame/Door.svelte';
@@ -30,7 +31,7 @@
   import State from '../../frame/State.svelte';
   import Talk from '../../frame/Talk.svelte';
   import Team from '../../frame/Team.svelte';
-  import { closeAll, does, newWork, added, withOthers } from '../../frame/does.svelte.js';
+  import { closeAll, does, newWork, added, showTicket, withOthers } from '../../frame/does.svelte.js';
   import { beside, leads, showTalk } from '../../frame/leads.svelte.js';
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
@@ -172,6 +173,7 @@
 
   <Dialogs />
   {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
+  {#if here.place === 'score' && project.now}{#key here.what}<ScoreSheet team={project.now} axis={here.what} title={projectName(project.now)} onticket={(n) => showTicket(project.now, n)} onclose={away} />{/key}{/if}
   {#if here.place === 'new'}<Sheet title={f.newWork} fixed onclose={away}><Later is="begin" inside sessions={live.sessions} onstarted={onLeadStarted} /></Sheet>{/if}
   {#if overThePage.nothing}{@render toast()}{/if}
 {/if}
@@ -188,21 +190,22 @@
 
 <style>
   /* Clip, not hidden: what is hidden can still be moved by whatever brings something into sight, and then the whole page stands too high. */
-  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: clip; }
+  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; padding: var(--in-top) var(--in-right) var(--in-bottom) var(--in-left); background: var(--ground); color: var(--ink); overflow: clip; }
+  .frame.writing { padding-bottom: 0; } /* there is the keyboard */
   .frame.rail { flex-direction: row; }
   @media (min-width: 760px) { .frame { --side: var(--size-sideWide); } }
   .middle { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: clip; outline: none; }
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
-  .skip:focus { inset-block-start: var(--s2); }
+  .skip:focus { inset-block-start: max(var(--s2), var(--in-top)); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */
   .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip, .offers)) { display: none; }
   .frame:not(.rail) :global(.xterm-helper-textarea) { font-size: 16px; }
 
-  .toast { position: fixed; z-index: 1400; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }
-  @media (min-width: 960px) { .toast { bottom: var(--s4); } }
+  .toast { position: fixed; z-index: 1400; bottom: calc(76px + var(--in-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }
+  @media (min-width: 960px) { .toast { bottom: max(var(--s4), var(--in-bottom)); } }
 
-  .alone { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: var(--s4); background: var(--ground); color: var(--ink); overflow-y: auto; }
+  .alone { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: max(var(--s4), var(--in-top)) max(var(--s4), var(--in-right)) max(var(--s4), var(--in-bottom)) max(var(--s4), var(--in-left)); background: var(--ground); color: var(--ink); overflow-y: auto; }
   .alone p { margin: 0; color: var(--soft); }
   .brand { font-size: 1.375rem; font-weight: var(--w-head); }
   form { display: grid; gap: var(--s3); width: 100%; }

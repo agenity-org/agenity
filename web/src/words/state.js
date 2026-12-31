@@ -29,7 +29,7 @@ const listed = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).joi
 const ACTIVITIES = { build: 'Building', rework: 'Repairing', review: 'Reading', proof: 'Looking whether it works', poker: 'Saying how big it is', planning: 'Planning and talking' };
 const HANDED = { limit: 'because a subscription was used up', chosen: 'because you chose another model', given: 'because the lead gave it to another one' };
 const usd = (n) => `$${n < 10 ? n.toFixed(2) : say(Math.round(n))}`;
-const STEPS = { setup: 'Setup', check: 'Check', walk: 'Walk' };
+const STEPS = { safe: 'Safety', setup: 'Setup', check: 'Check', walk: 'Walk' };
 
 /** How often the safe date held until now. Under five nobody can say that. */
 function kept({ held, of }) {
@@ -110,16 +110,24 @@ const words = {
   // The questions of the page State
   still: 'What stands still?',
   alone: (n) => `Nobody works on ${many(n, 'ticket')} that ${n === 1 ? 'is' : 'are'} in work.`,
-  /** Why nobody works on a ticket (internal/runtimehttp/alone.go). `now` is the clock of now. */
-  why: ({ why, who, for: other, halt, since, until }, now) => {
-    const ago = long(Math.max(0, now - since)), it = who || 'An agent';
+  /** Several agents in one sentence. */
+  several: (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${say(names.length - 2)} more` : listed(names)),
+  /** Why nobody works on a ticket, and why an agent rests (internal/runtimehttp/alone.go). `now` is the clock of now, `n` how
+   *  many `who` names, `of` whose money is used up. Home, Team, State and the conversation show the same sentence. */
+  why: ({ why, who, n = 1, for: other, halt, of = '', most = 0, since, until }, now) => {
+    const ago = long(Math.max(0, now - since)), it = who || 'An agent', many = n > 1, goesOn = many ? 'They go on' : 'It goes on';
     switch (why) {
       case 'waits': return other ? `${it} asked ${other} ${ago} ago and waits for the answer.` : `${it} asked you ${ago} ago and waits for your answer.`;
       case 'gone': return `${it} had it and is not here any more.`;
       case 'stopped': return `${it} is stopped.`;
       case 'paused': return `${it} is paused.`;
-      case 'halted': return halt === 'model' ? `The model of ${it} is not there.` : halt === 'plan' ? `The subscription of ${it} is refused.` : `The sign-in of ${it} has ended.`;
-      case 'rests': return `The subscription of ${it} is used up${until ? ` until ${soon(until, now)}` : ''}. It goes on by itself then.`;
+      case 'halted':
+        if (halt === 'money') return of === it ? `${it} has used its ${usd(most)} and waits. ${goesOn} when you give it more.` : `The money of ${of} is used up, so ${it} ${many ? 'wait' : 'waits'}. ${goesOn} when you give more.`;
+        return halt === 'model' ? `The model of ${it} is not there. ${goesOn} with another one.` : halt === 'plan' ? `The subscription of ${it} is refused: it has ended, or a payment is due. ${goesOn} with another one.` : `The sign-in of ${it} has ended. ${goesOn} after a new one.`;
+      case 'rests': {
+        const then = until ? ` until ${soon(until, now)}` : '', alone = `${goesOn} by ${many ? 'themselves' : 'itself'} then.`;
+        return halt === 'day' ? `The daily limit of ${of} is used up, so ${it} ${many ? 'rest' : 'rests'}${then}. ${alone}` : `The subscription of ${it} is used up${then}. ${alone}`;
+      }
       case 'again': return `${it} did not start.${until ? ` Agenity tries again ${soon(until, now)}.` : ''}`;
       case 'quiet': return `${it} has done nothing for ${ago}.`;
       default: return 'No agent has it.';
@@ -145,7 +153,7 @@ const words = {
   between: (from, to) => `${DATE.format(from)} to ${DATE.format(to)}`,
   nowWord: 'now',
 
-  good: 'Is it good?',
+  good: 'Is it right at the first try?',
   right: (first, done, shown) => {
     if (!done) return 'Nothing is proven yet.';
     const all = first === done, squares = `Each square is ${done > shown ? `one of the last ${say(shown)}` : 'one of them'}${all ? '' : ', and a hollow one came back'}.`;

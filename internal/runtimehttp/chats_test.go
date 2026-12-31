@@ -287,6 +287,7 @@ func TestTheChatSaysWhatItsAgentDoes(t *testing.T) {
 		{&runtime.SessionInfo{Bytes5m: 9, IdleSeconds: 7}, false},
 		{&runtime.SessionInfo{IdleSeconds: 2}, false}, // it has only started
 		{&runtime.SessionInfo{Bytes5m: 9, IdleSeconds: 2, Exited: true}, false},
+		{&runtime.SessionInfo{Bytes5m: 9, IdleSeconds: 2, Halt: &runtime.Halt{Kind: runtime.HaltDay}}, false}, // it prints the refusal
 	} {
 		if got := atWork(c.is); got != c.want {
 			t.Errorf("%+v is at work: %v", c.is, got)
@@ -353,7 +354,7 @@ func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
 	}
 	h.rt.HumanInbox("ann", "What has no kind calls nobody.")
 	h.rt.AsksPerson("ann", foryou.Item{Text: "Shall I go on?"})
-	b.shows(t, "rings: Tech Lead · one: Shall I go on? [You decide]")
+	b.shows(t, "rings: ann · one: Shall I go on? [You decide]")
 	if b.count != 1 {
 		t.Errorf("at the icon stands %d", b.count)
 	}

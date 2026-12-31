@@ -13,6 +13,8 @@
 // animation puts there later. Scripts would open two more: WebRTC sends to any address past every
 // rule, and a loop without an end stops this page too. So they never run here.
 
+import { w } from '../words/index.js';
+
 const PICTURES = new Map(Object.entries({
   avif: 'image/avif', bmp: 'image/bmp', gif: 'image/gif', ico: 'image/x-icon', jpeg: 'image/jpeg', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', webp: 'image/webp',
 }));
@@ -50,7 +52,7 @@ export function harmless(html) {
     for (const own of doc.querySelectorAll('meta')) own.remove();
     html = doc.documentElement.outerHTML;
   }
-  throw new Error('This page is not written in a way that can be shown here.');
+  throw new Error(w.changes.pageNotShown);
 }
 
 /** The path of what a file names beside itself, "" for something elsewhere. */
@@ -69,7 +71,7 @@ const asData = (blob, path) => new Promise((done, failed) => {
 });
 
 /** A picture as it may stand in the frame. */
-export const pictureInFrame = async (blob, path) => `${OWN}<style>html,body{height:100%;margin:0}body{display:grid;place-items:center}img{max-width:100%;max-height:100%}</style><img src="${await asData(blob, path)}" alt="This picture cannot be shown.">`;
+export const pictureInFrame = async (blob, path) => `${OWN}<style>html,body{height:100%;margin:0}body{display:grid;place-items:center}img{max-width:100%;max-height:100%}</style><img src="${await asData(blob, path)}" alt="${w.changes.pictureNotShown}">`;
 
 /** A web page with its styles and pictures as it may stand in the frame. take(path) gets a file of the folder, or nothing. */
 export async function pageInFrame(html, path, take) {

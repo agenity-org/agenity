@@ -1,12 +1,11 @@
 // The frame of the page (docs/adr/0034): the places and their addresses, on a computer and on a phone, the arrangements side by side, More with the
 // settings. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
-import { paleTexts } from './contrast';
+import { paleTexts, rgb } from './contrast';
 import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { ticket } from './tickets';
-import { rgb } from './contrast';
 import { on } from '../src/lib/look.js';
 
 let api: StandIn;
@@ -276,7 +275,7 @@ test('what a person had before 0.32 is left as they changed it, and what is a pl
   await expect(page.getByTestId('team-transcript')).toBeVisible();
 });
 
-test('on a phone the five places are below, and More holds the others', async ({ page }) => {
+test('on a phone the five places are below, and More holds the others', async ({ page }, info) => {
   await open(page, { phone: true });
   const places = bar(page).getByRole('link');
   await expect(places).toHaveText(['Home', 'Board', 'Talk', 'Team', 'Library']);
@@ -284,7 +283,15 @@ test('on a phone the five places are below, and More holds the others', async ({
   expect(Math.round(b.y + b.height)).toBe(780);
   for (const t of await places.all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await more(page);
-  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'Checks', 'About', 'Dark theme', 'Sign out']);
+  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Clusters', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'Checks', 'About', 'Dark theme', 'Sign out']);
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    const entry = settings(page).getByRole('link', { name: 'Clusters', exact: true });
+    await entry.scrollIntoViewIfNeeded();
+    expect((await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: info.outputPath(`more-${width}.png`) });
+  }
   await show(page, 'Agents');
   await expect(page.locator('.srow')).toHaveCount(2);
   await more(page, 'New work');
@@ -340,43 +347,117 @@ test('on a phone each of the five is one tap away from anywhere, and shows what 
   }
 });
 
-// Counted is the time that the processor gave to the scripts, the styles and the layout of the page: a clock on the wall also counts the other tests of the same machine.
-test('500 tickets, 20 agents and their talk on a phone four times slower: each place stands with the tap', async ({ browser }, info) => {
-  test.setTimeout(120_000);
+// A computer that does something else as well takes twice the milliseconds for the same page. So each place is compared with a fixed piece of work that
+// the same page does right before and right after it: 1 is what 200 cards by themselves take.
+test('500 tickets, 20 agents and their talk on a phone: each place stands with the tap', async ({ browser }, info) => {
+  test.setTimeout(180_000);
   const now = Date.UTC(2026, 2, 10, 12), url = 'https://github.com/example/shop', names = Array.from({ length: 20 }, (_, i) => `helper-${i + 1}`);
   api.sessions = names.map((name, i) => agent(name, { team: 'shop', repo_url: url, plan: i ? undefined : { goal: 'A shop' }, idle_seconds: i, crew: { ticket: { number: i + 1, title: `Piece ${i + 1}`, url: `${url}/issues/${i + 1}` } } }));
   api.board = { server: 'GitHub', cards: Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'work', 'built', 'proven'][i % 5], { points: [1, 2, 3, 5, 8][i % 5] })) } as any;
   api.course = { shop: long(50_000, 500, now) } as any;
   api.messages = Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, author: i % 2 ? names[i % 20] : 'operator', body: `Piece ${i} is **done**, see #${1 + (i % 500)}, and a longer line about what comes after it.`, created_at: new Date(now - (2000 - i) * 60_000).toISOString(), delivered: i % 2 ? undefined : [names[(i + 1) % 20]] })) as any;
-  const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 } }), page = await context.newPage(), cdp = await context.newCDPSession(page);
-  await page.addInitScript(() => { localStorage.setItem('chepherd-token', 'x'); });
-  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  await page.goto(`${api.url}/app/?project=shop`);
-  await expect(page.getByTestId('home-says').or(page.getByRole('heading', { name: /points proven/ })).first()).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(3000); // the pieces of the other places are fetched while the page rests
-  const PARTS = ['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'];
-  const spent = async () => { const all = new Map((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value * 1000])); return PARTS.reduce((sum, n) => sum + all.get(n)!, 0); };
-  const SHOWS: Record<string, string> = { Board: '[data-testid=ticket-card]', Talk: '[data-testid=message]', Team: '.term-pane', Library: '.library, [data-testid=library]', Home: '[data-testid=home] header' };
-  const took: Record<string, { first: number; then: number }> = {};
-  for (let round = 0; round < 4; round++) for (const name of ['Board', 'Talk', 'Team', 'Library', 'Home']) {
-    const before = await spent();
-    await page.evaluate(async ([name, shows]) => {
-      [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim().startsWith(name))!.click();
-      const next = () => new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
-      const from = performance.now();
-      do await next(); while (![...document.querySelectorAll(shows)].some((e) => e.checkVisibility()) && performance.now() - from < 5000);
-      await next();
-    }, [name, SHOWS[name]]);
-    const ms = Math.round((await spent()) - before);
-    await expect(place(page, name)).toHaveAttribute('aria-current', 'page');
-    if (!round) took[name] = { first: ms, then: ms }; else if (round === 1 || ms < took[name].then) took[name].then = ms;
-    await page.waitForTimeout(400);
+  const SHOWS: Record<string, string> = { Board: '[data-testid=ticket-card]', Talk: '[data-testid=chat-row]', Team: '.term-pane', Library: '.library, [data-testid=library]', Home: '[data-testid=home] header' };
+  const first: Record<string, number[]> = {}, then: Record<string, number[]> = {}, cards: number[] = [], pieces: number[] = [];
+  for (let phone = 0; phone < 3; phone++) { // each one comes to every place the first time once
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 } }), page = await context.newPage(), cdp = await context.newCDPSession(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('chepherd-token', 'x');
+      // With `still` the page begins no other picture until it is taken away: so what is counted ends at the same moment each time.
+      const w = window as any, next = w.requestAnimationFrame.bind(w), held: FrameRequestCallback[] = [];
+      w.still = false;
+      w.requestAnimationFrame = (draws: FrameRequestCallback) => next((t: number) => { if (w.still) held.push(draws); else draws(t); });
+      w.goesOn = () => { w.still = false; for (const draws of held.splice(0)) w.requestAnimationFrame(draws); };
+      w.picture = () => new Promise((goes) => next(() => setTimeout(goes))); // after the next one
+    });
+    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+    await page.goto(`${api.url}/app/?project=shop`);
+    await expect(page.getByTestId('home-says').or(page.getByRole('heading', { name: /points proven/ })).first()).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(3000); // the pieces of the other places are fetched while the page rests
+    const PARTS = ['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'];
+    const spent = async () => { const all = new Map((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value * 1000])); return PARTS.reduce((sum, n) => sum + all.get(n)!, 0); };
+    const takes = async (does: () => Promise<unknown>) => { const before = await spent(); await does(); return (await spent()) - before; };
+    const piece = () => takes(() => page.evaluate(async () => {
+      const all = document.body.appendChild(document.createElement('ul'));
+      all.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px; visibility: hidden';
+      for (let i = 0; i < 200; i++) {
+        const card = document.createElement('li'), name = document.createElement('b'), line = document.createElement('span');
+        card.style.cssText = 'display: block; padding: 11px 12px';
+        name.textContent = `Piece ${i + 1} of what the bakery wants to have`;
+        line.textContent = `Story #${i + 1}, ${i % 8} points`;
+        card.append(name, line);
+        all.append(card);
+        card.getBoundingClientRect();
+      }
+      await (window as any).picture();
+      all.remove();
+      await (window as any).picture();
+    }));
+    for (let i = 0; i < 5; i++) await piece(); // until it takes the same each time
+    let was = await piece();
+    for (let round = 0; round < 3; round++) for (const name of ['Board', 'Talk', 'Team', 'Library', 'Home']) {
+      const ms = await takes(async () => {
+        const { stands, count } = await page.evaluate(async ([name, shows]) => {
+          const w = window as any, from = performance.now(), there = () => [...document.querySelectorAll(shows)].some((e) => e.checkVisibility());
+          [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim().startsWith(name))!.click();
+          do await w.picture(); while (!there() && performance.now() - from < 5000);
+          w.still = true;
+          return { stands: there(), count: document.querySelectorAll('[data-testid=ticket-card]').length };
+        }, [name, SHOWS[name]]);
+        expect(stands, `${name} stands`).toBe(true);
+        if (name === 'Board') cards.push(count);
+      });
+      await page.evaluate(() => (window as any).goesOn());
+      await expect(place(page, name)).toHaveAttribute('aria-current', 'page');
+      await page.waitForTimeout(400);
+      const is = await piece(), ratio = Math.round((ms / ((was + is) / 2)) * 100) / 100;
+      ((round ? then : first)[name] ??= []).push(ratio);
+      pieces.push(Math.round(was = is));
+    }
+    await context.close();
   }
-  console.log(`MEASURED places ${JSON.stringify(took)}`);
+  const middle = (all: number[]) => all.sort((a, b) => a - b)[all.length >> 1];
+  const took = Object.fromEntries(Object.keys(first).map((name) => [name, { first: middle(first[name]), then: middle(then[name]) }]));
+  console.log(`MEASURED places ${JSON.stringify(took)} all ${JSON.stringify({ first, then, cards, pieces })}`);
   await info.attach('measured', { body: JSON.stringify(took) });
-  for (const [name, { first, then }] of Object.entries(took)) { expect(first, `${name}, the first time`).toBeLessThan(320); expect(then, `${name}, later`).toBeLessThan(170); } // a board that lays out all of its cards at once takes 350 and 210
-  await context.close();
+  // By place: the first time, and later. A board that lays out all of its 500 cards at once takes 7 to 9.6, and 5.4 to 8.4.
+  const MOST: Record<string, [number, number]> = { Board: [3.2, 2], Talk: [3.6, 2.6], Team: [1.8, 1.6], Library: [1.4, 1.1], Home: [1.4, 1.3] };
+  for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then); }
+  expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(40);
+});
+
+// A lazy program would take the ID away and say nothing, or change one place: so each has to say the name, and none the ID.
+test('a model has one name wherever it stands, and its ID is never seen', async ({ page }) => {
+  test.slow();
+  const url = 'https://github.com/example/shop', now = Date.UTC(2026, 2, 10, 12), opus = 'claude-opus-5-6';
+  api.sessions = [
+    agent('ada', { team: 'shop', repo_url: url, model: opus, plan: { goal: 'A shop', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes.', together: 2, agents: [{ program: 'claude-code', model: 'claude-sonnet-5-6', does: 'writes the code' }] } }),
+    agent('ben', { team: 'shop', repo_url: url, stat_sheet: { model_tier: opus } }), agent('cem', { team: 'shop', repo_url: url, model: opus, stat_sheet: { model_tier: opus }, halt: { kind: 'model' } }),
+  ];
+  api.raci = { shop: { team: 'shop', lead: 'ada', goal: 'A shop', who: [{ name: 'person' }, { name: 'ada', program: 'claude-code', model: opus, leads: true }, { name: 'ben', program: 'claude-code' }], rows: [{ role: 'tech-lead', parts: { ada: 'A' } }] } };
+  api.economy = { subscriptions: [], agents: [{ name: 'ada', roles: ['tech-lead'], program: 'claude-code', model: opus }, { name: 'ben', program: 'codex' }] };
+  api.skillFit = { checks: true, skills: [{ id: 'tdd', name: 'Tests first', asks: 'A test for each thing.', full: 'Write the test.', measurable: true }], models: [{ program: 'claude-code', model: opus, fits: { tdd: { level: 'light', by: 'person' } } }] };
+  api.course = { shop: long(200, 20, now) } as any;
+  api.vault = [{ id: 'k', provider: 'claude-oauth', label: 'Work' }];
+  api.providers = [];
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await open(page, { to: '#/home' });
+  const says = () => page.evaluate(() => {
+    const all = [document.body.innerText];
+    for (const e of document.querySelectorAll('[aria-label], [title], [placeholder], option')) all.push(e.getAttribute('aria-label') ?? '', e.getAttribute('title') ?? '', e.getAttribute('placeholder') ?? '', e.tagName === 'OPTION' ? e.textContent! : '');
+    return all.join('\n');
+  });
+  const names: Record<string, string> = { '#/state': 'Opus 5.6', '#/team': 'Opus 5.6', '#/agent/ada/about': 'Opus 5.6', '#/agent/ben/about': 'Opus 5.6', '#/talk/ada': 'Opus 5.6', '#/talk/cem': 'Opus 5.6', '#/settings/costs': 'Claude Code, Opus 5.6', '#/settings/skills': 'Opus 5.6 on Claude Code', '#/new': 'Claude Code with Opus 5.6' };
+  const seesNone = async (at: string) => expect((await says()).match(/\b(?:claude-(?:opus|sonnet|haiku|fable)|gpt|glm|kimi|gemini|deepseek)-[\w.\-]*\d[\w.\-]*/gi) ?? [], at).toEqual([]);
+  for (const at of ['#/home', '#/board', '#/library', '#/room', '#/projects', '#/more', '#/settings/accounts', '#/settings/roles', '#/settings/runtime', ...Object.keys(names)]) {
+    await page.evaluate((to) => { location.hash = to; }, at);
+    if (names[at]) await expect.poll(says, `${at} says which model it is`).toContain(names[at]);
+    else await page.waitForTimeout(500);
+    await seesNone(at);
+  }
+  await page.evaluate(() => { location.hash = '#/talk/ada'; });
+  await page.getByRole('button', { name: 'Read the plan' }).first().click();
+  await expect(page.getByRole('dialog'), 'the plan').toContainText('Claude Code, Sonnet 5.6');
+  await seesNone('the plan');
 });
 
 test('a phone opens where the person was, and with Agenity itself when it is alone', async ({ page }, info) => {
@@ -588,7 +669,7 @@ test('new work is for the project that one is in, and never for another one', as
     ['bakery', 'cem', 'Project ada/bakery on bob at github.com.'], // on the account of the last time
     ['band', 'bea', 'Project ada/band on bob at github.com.'],
     ['choir', 'dan', 'Project ada/choir on ada at github.com.'], // nobody has begun work there from here yet
-    ['drums', 'eva', 'Project agenity/drums on The built-in Git server.'],
+    ['drums', 'eva', 'Project agenity/drums on the built-in Git server.'],
     ['far', 'fay', 'A new project on bob at github.com.'], // no account reaches it
     ['talk', 'gil', 'A new project on bob at github.com.'], // it has no repository
   ]) {
@@ -751,6 +832,7 @@ for (const [theme, phone] of [['light', true], ['dark', true], ['light', false],
   await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'lead', name: 'Tech Lead', category: 'leadership', description: 'Leads the team.', default_skills: [], sort_order: 1 }, { id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: ['tests', 'review'], sort_order: 2 }] }));
   api.claude = [{ id: 'a', label: 'Work', email: 'ada@example.org', plan: 'max', agents: ['ann'], five_hours: { used: 93, reset: '2030-01-01T10:00:00Z' }, week: { used: 41, reset: '2030-01-03T10:00:00Z' } }, { id: 'b', label: 'Home', next: true }];
   api.providers = [{ id: 'g', kind: 'github', repo_url: 'https://github.com', login: 'ada', display_name: 'ada at github.com' }];
+  api.clusters.clusters = [{ id: 'c-1', name: 'Our building', state: 'here', since: new Date().toISOString() }, { id: 'c-2', name: 'The branch in the north, with a name that is long', state: 'silent', since: '2029-12-01T10:00:00Z' }];
   api.phones = [{ id: 'p1', name: 'A phone with a name that goes on and on, as people like to give them', here: true, seen: new Date().toISOString() }, { id: 'p2', name: 'Old phone', here: false, seen: '2025-12-01T10:00:00Z' }];
   api.economy = { hands_over_by_itself: true, subscriptions: [{ id: 'a', name: 'Work', agents: ['ann'], five_hours: { used_per_cent: 93, fresh_again: '2030-01-01T10:00:00Z', lasts_minutes: 25 }, week: { used_per_cent: 41, fresh_again: '2030-01-03T10:00:00Z' } }, { id: 'b', name: 'Home', takes_over_next: true }], agents: [{ name: 'ann', roles: ['orchestrator'], program: 'Claude Code', model: 'claude-opus-5-6', worth_usd: 12.5 }] };
   api.skillFit = { checks: true, skills: [{ id: 'review', name: 'Review of a change', asks: 'Each finding names the file and the line.', light: 'Run the code in your head.', full: 'Read the ticket first.', everybody: false, measurable: true }, { id: 'thrift', name: 'Token economy', what: 'Reach the goal with little money.', full: 'Look before you spend.', everybody: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { review: { level: 'light', by: 'person', on: '2026-03-09' } } }] };
@@ -759,7 +841,7 @@ for (const [theme, phone] of [['light', true], ['dark', true], ['light', false],
     people: [ada, { id: 'p2', name: 'Grace', shown: 'Grace with quite a long name that she wants the others to see', seen: now }, { id: 'p3', name: 'Eve', shown: 'Eve', out: true }] };
   await open(page, { theme, phone, to: '#/more' });
   const parts = settings(page).locator('a.nav-item[href*="settings"]');
-  await expect(parts).toHaveCount(12);
+  await expect(parts).toHaveCount(13);
   const names = await parts.allInnerTexts();
   for (const name of names) {
     if (phone) await page.evaluate(() => { location.hash = '#/more'; });

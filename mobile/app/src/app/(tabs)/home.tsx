@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { restsTogether, whyTheyRest } from '../../../../../web/src/lib/agentHalt.js';
 import frame from '../../../../../web/src/words/frame.js';
 import t from '../../../../../web/src/words/home.js';
 import { AsOf } from '../../parts/AsOf';
@@ -21,6 +22,7 @@ import { PastBar } from '../../parts/PastBar';
 import { Projects } from '../../parts/Projects';
 import { Question } from '../../parts/Question';
 import { Row, Rows } from '../../parts/Row';
+import { Small } from '../../parts/Small';
 import { TakeBack } from '../../parts/TakeBack';
 import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
@@ -37,7 +39,7 @@ import { w } from '../../words';
 const useStyles = styles((c) => ({
   paper: { flex: 1, backgroundColor: c.ground }, all: { paddingBottom: SPACE[6] },
   head: { backgroundColor: c.ground, paddingHorizontal: SIZE.side, paddingBottom: SPACE[3] }, top: { flexDirection: 'row', alignItems: 'center', minHeight: SIZE.tap }, name: { flex: 1 }, says: { marginTop: SPACE[1] }, far: { marginTop: SPACE[3] },
-  old: { marginHorizontal: SIZE.side, marginTop: SPACE[3] }, part: { marginTop: SPACE[5], marginHorizontal: SIZE.side, gap: SPACE[3] }, title: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] },
+  tail: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] }, old: { marginHorizontal: SIZE.side, marginTop: SPACE[3] }, part: { marginTop: SPACE[5], marginHorizontal: SIZE.side, gap: SPACE[3] }, title: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] },
 }));
 const pointsOf = (n: number) => String(n);
 
@@ -109,7 +111,7 @@ function Part({ title, count, badge, children }: { title?: string; count?: numbe
 }
 
 function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
-  const router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined;
+  const s = useStyles(), router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined;
   const leads = new Set([home.lead, ...home.projects.map((p) => p.lead)].filter(Boolean));
   const whoIs = (name: string, team: string) => { const is = t.agent(name, leads.has(name)); return home.all && team ? t.of(is, team) : is; };
   const when = (at: string) => whenWas(at, now), line = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
@@ -123,7 +125,8 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   return (
     <>
       <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : home.questions.length} count={past ? home.questions.length : 0}>
-        {home.questions.length ? <Text of="small" soft>{t.only}</Text> : <Text of="small" soft>{past ? t.nothingThen : home.at_work ? t.goesOn : t.nothing}</Text>}
+        {home.questions.length ? <Text of="small" soft>{t.only}</Text> : past || t.quiet(home) ? <Text of="small" soft>{past ? t.nothingThen : t.quiet(home)}</Text> : null}
+        {past ? null : restsTogether(home.rest ?? []).map((all) => <Text key={all[0].who} testID="rests">{whyTheyRest(all, whoIs)}</Text>)}
         {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
         {past ? null : <Offer />}
       </Part>
@@ -131,7 +134,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
       {home.kept && !past ? <Part><Button onPress={() => router.navigate({ pathname: '/library', params: { whose: 'mine' } })}>{t.mineCount(home.kept)}</Button></Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
-          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
+          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<View style={s.tail}>{p.left ? <Small left={p.left} /> : null}<Badge count={past ? 0 : p.for_you} /></View>} onPress={() => { choose(p.name); }} />)}
         </Rows></Part>
       ) : null}
       <Part title={past ? t.workThen : t.work} count={home.work.length}>

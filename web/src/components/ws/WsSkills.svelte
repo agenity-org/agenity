@@ -40,7 +40,6 @@
       default: return measurable ? w.unmeasured : w.noExercise;
     }
   }
-  const name = (m) => m.model.split('/').pop();
 </script>
 
 <div class="skills">
@@ -52,14 +51,14 @@
     <div class="bar">
       <Field label={w.model}>
         <select value={key(model)} onchange={(e) => (chosen = e.currentTarget.value)}>
-          {#each f.models as m (key(m))}<option value={key(m)}>{w.modelOn(name(m), m.program)}</option>{/each}
+          {#each f.models as m (key(m))}<option value={key(m)}>{w.modelOn(m.model_name, m.program_name)}</option>{/each}
         </select>
       </Field>
       <Button disabled={busy || runs} onclick={() => act('/skill-fit/measure', 'POST', { program: model.program, model: model.model })}>{runs ? w.measuring : w.measure}</Button>
     </div>
     {#if f.trial}
       <p class={f.trial.failed ? 'bad' : 'hint'} role="status">
-        {f.trial.failed ? w.failed(name(f.trial), f.trial.failed) : w.trial(name(f.trial), f.trial.step, f.trial.of)}
+        {f.trial.failed ? w.failed(f.trial.model_name, f.trial.failed) : w.trial(f.trial.model_name, f.trial.step, f.trial.of)}
       </p>
     {/if}
   {:else}
@@ -73,7 +72,7 @@
         <div class="top">
           <div><b>{s.name}</b><p>{s.asks || s.what}</p></div>
           {#if e}
-            <Switch label={w.told(s.name, name(model))} options={LEVELS.map(([id, label]) => ({ id, label }))} value={e.level} disabled={busy} onchange={(level) => act('/skill-fit', 'PUT', { skill: s.id, program: model.program, model: model.model, level })} />
+            <Switch label={w.told(s.name, model.model_name)} options={LEVELS.map(([id, label]) => ({ id, label }))} value={e.level} disabled={busy} onchange={(level) => act('/skill-fit', 'PUT', { skill: s.id, program: model.program, model: model.model, level })} />
           {/if}
         </div>
         {#if e}

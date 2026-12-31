@@ -1,67 +1,57 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import Picture from '../layouts/Picture.astro';
 import Button from '../parts/Button.svelte';
+import { w as all } from '../words/index.js';
+const w = all.visitors.home;
+const START = `curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
+agenity run`;
 ---
 <Layout>
   <Fragment slot="head">
-      <h1>A control room for your AI engineering team.</h1>
-      <p class="lede">
-        Start with one agent. Grow to a tribe.
-        The Scrum Master watches your team's work,
-        catches drift, and keeps the human in command.
-        One install. Local-first. Open-source.
-      </p>
-      <div class="acts">
-        <Button full href="/download">Get Agenity</Button>
-        <Button href="/docs">Read the docs</Button>
-      </div>
+    <h1>{w.title}</h1>
+    <p class="lede">{w.about}</p>
+    <div class="acts">
+      <Button full href="/download">{w.get}</Button>
+      <Button href="/docs">{w.docs}</Button>
+    </div>
   </Fragment>
 
-    <section class="section">
-        <h2>How it works</h2>
-        <div class="grid">
-          <div>
-            <h3>Meet Adam</h3>
-            <p>Your default working agent. Talk to Adam like you'd talk to Claude — but Adam can recruit specialists when the work warrants it.</p>
-          </div>
-          <div>
-            <h3>Meet the Scrum Master</h3>
-            <p>Adam's watcher. The prophet figure. Reads Adam's work from above and catches stuck patterns, quality drift, scope creep. Off until you switch it on.</p>
-          </div>
-          <div>
-            <h3>Grow the team</h3>
-            <p>When Adam spawns a peer (or you do), it appears in the dashboard. Agents talk to each other via <code>@target</code>. You can join the conversation any time.</p>
-          </div>
+  <section class="section wide">
+    <Picture name="board" says={w.board} width={1360} height={860} />
+  </section>
+
+  <section class="section">
+    <h2>{w.goes}</h2>
+    <div class="grid goes">
+      {[['new-work', w.say], ['home', w.answer], ['ticket', w.proven]].map(([picture, step]) => (
+        <div>
+          <h3>{step.title}</h3>
+          <p>{step.text}</p>
+          <Picture name={picture} says={step.picture} width={390} height={844} />
         </div>
-    </section>
+      ))}
+    </div>
+    <p class="small">{w.madeUp}</p>
+  </section>
 
-    <section class="section">
-        <h2>How you use it</h2>
-        <div class="grid">
-          <div>
-            <h3>Start it in a shell</h3>
-            <p><code>agenity run</code>, on your machine or over SSH on a server. It stays in the foreground, tells you where the dashboard is, and ends with Ctrl-C.</p>
-          </div>
-          <div>
-            <h3>Browser (web)</h3>
-            <p>Sessions, terminals, the team's transcript and a board in one page. It is part of the program.</p>
-          </div>
-          <div>
-            <h3>Phone (iOS/Android)</h3>
-            <p>Push notifications, quick replies, remote control. Pair to your laptop with a QR code or connect to a hosted OpenOva instance.</p>
-          </div>
-        </div>
-    </section>
+  <section class="section">
+    <h2>{w.runs}</h2>
+    <dl class="facts">
+      {w.has.map(([name, text]) => <div><dt>{name}</dt><dd>{text}</dd></div>)}
+    </dl>
+  </section>
 
-    <section class="section">
-        <h2>Quick start</h2>
-        <pre class="code-block"><code># macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
+  <section class="section">
+    <h2>{w.start}</h2>
+    <pre class="code-block"><code>{START}</code></pre>
+    <p>{w.startWhy}</p>
+    <Button href="/docs">{w.docs}</Button>
+  </section>
 
-# Run it
-agenity run</code></pre>
-        <p>
-          <code>agenity run</code> prints the address of the dashboard. Agents use the Claude account you are signed in to on this machine. Other accounts and keys are added in the dashboard, under More ▸ Accounts.
-        </p>
-    </section>
+  <section class="section">
+    <h2>{w.young}</h2>
+    <p>{w.youngWhy}</p>
+    <Button quiet href="https://github.com/agenity-org/agenity#status">{w.status}</Button>
+  </section>
 </Layout>

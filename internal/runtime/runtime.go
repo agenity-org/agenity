@@ -199,7 +199,7 @@ type SessionInfo struct {
 	// ComingBack is set for an agent that should run and does not; see Waiting.
 	ComingBack *ComingBack `json:"coming_back,omitempty"`
 
-	Halt *Halt `json:"halt,omitempty"` // why it runs and does not answer; set by Agents
+	Halt *Halt `json:"halt,omitempty"` // why it runs and does not answer; all of it is known to Agents alone
 	// Shift says that it hands over ("hands_over"), will be the lead ("next") or was it
 	// ("before"), and Rests until when it pauses; see shifts.go.
 	Shift string     `json:"shift,omitempty"`
@@ -2335,7 +2335,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 		// Refresh Claude extras (model + context tokens + sessionId UUID)
 		// from the JSONL transcript. Cheap: tail-reads last ~200 lines.
 		extras := r.claudeRuntimeExtras(&c)
-		c.Halt = r.stillHalted(&c, extras.halt)
+		if h := r.stillHalted(&c, extras.halt); h != nil {
+			c.Halt = h
+		}
 		if signerFor(c.AgentSlug) == codexSigns && !c.Exited {
 			c.Halt = r.codexHalt(c.ClaudeAccount)
 		}
@@ -2343,8 +2345,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 			c.Halt = r.stillHalted(&c, p.act.over.halt.Load())
 		}
 		if extras.Model != "" {
-			c.Model, c.ModelName = extras.Model, modelName(c.AgentSlug, extras.Model)
+			c.Model = extras.Model
 		}
+		c.ModelName = modelName(c.AgentSlug, cmp.Or(c.Model, c.StatSheet.ModelTier))
 		if extras.ContextSize != 0 {
 			c.ContextSize = extras.ContextSize
 		}

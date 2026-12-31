@@ -197,6 +197,53 @@ func TestWhoBuiltIt(t *testing.T) {
 	}
 }
 
+// The rule of the type with which the work began stays, whatever label whoever builds it, or somebody unknown, gives it later.
+func TestTheRuleOfTheBeginningStays(t *testing.T) {
+	ann, lea := By{Agent: "ann", ID: "1"}, By{Agent: "lea", ID: "2"}
+	at := func(hour int, kind Kind, by By, d Data) Event {
+		e := event(fmt.Sprint(hour), 1, kind, noon.Add(time.Duration(hour)*time.Hour), d)
+		e.By = by
+		return e
+	}
+	bug := []Event{at(0, TicketCreated, lea, Data{}), at(1, TicketTyped, lea, Data{Type: "story"}), at(2, TicketTyped, ann, Data{Type: "bug"}), at(3, WorkStarted, ann, Data{})}
+	for _, c := range []struct {
+		when string
+		then []Event
+		want string
+	}{
+		{"nobody changes it", nil, "bug"},
+		{"whoever builds it", []Event{at(4, TicketTyped, ann, Data{Type: "spike"})}, "bug"},
+		{"somebody unknown, with a label at the server", []Event{at(4, TicketTyped, By{}, Data{Type: "spike"})}, "bug"},
+		{"one who does not build it", []Event{at(4, TicketTyped, lea, Data{Type: "spike"})}, "spike"},
+		{"one who does not build it takes the label away, and somebody unknown gives another", []Event{at(4, TicketTyped, lea, Data{WasType: "bug"}), at(5, TicketTyped, By{}, Data{Type: "spike"})}, "bug"},
+		{"the person", []Event{at(4, TicketTyped, By{Person: true}, Data{Type: "spike"})}, "spike"},
+		{"one who builds a part of it later", []Event{at(4, TicketTyped, lea, Data{Type: "spike"}), at(5, TokensUsed, lea, Data{Activity: Build, Calls: 1})}, "bug"},
+	} {
+		if got := Began(append(slices.Clone(bug), c.then...), 1); got != c.want {
+			t.Errorf("%s: it began as a %s, and not as a %s", c.when, got, c.want)
+		}
+	}
+}
+
+func TestAnotherChangeWentThroughIt(t *testing.T) {
+	for _, c := range []struct {
+		when string
+		e    Event
+		want bool
+	}{
+		{"another one is merged", event("1", 2, WorkBuilt, noon.Add(time.Hour), Data{Pull: 5}), true},
+		{"a push without a ticket is green", event("1", 0, RoundGreen, noon.Add(time.Hour), Data{}), true},
+		{"it is red", event("1", 0, RoundRed, noon.Add(time.Hour), Data{How: "test"}), false},
+		{"it was before", event("1", 2, WorkBuilt, noon.Add(-time.Hour), Data{Pull: 5}), false},
+		{"it is its own", event("1", 1, WorkBuilt, noon.Add(time.Hour), Data{Pull: 5}), false},
+		{"another one is only handed in", event("1", 2, WorkSubmitted, noon.Add(time.Hour), Data{Pull: 5}), false},
+	} {
+		if got := Through([]Event{c.e}, 1, noon); got != c.want {
+			t.Errorf("%s: %v", c.when, got)
+		}
+	}
+}
+
 func TestTheWayOfATicket(t *testing.T) {
 	var events []Event
 	add := func(kind Kind, agent string, d Data) {
@@ -246,8 +293,11 @@ func TestEachTypeHasItsRule(t *testing.T) {
 			t.Errorf("%s: %q, as %s", kind, says, said[says])
 		}
 		said[says] = kind
+		if r := RuleOf(kind); r.Needs() == "" && r.After == 0 && !r.Goes {
+			t.Errorf("a %s is proven by words alone", kind)
+		}
 	}
-	if len(Types) != 12 || RuleOf("") != RuleOf("story") {
+	if len(Types) != 13 || RuleOf("") != RuleOf("story") {
 		t.Errorf("%d types, and without a type it is no story", len(Types))
 	}
 }

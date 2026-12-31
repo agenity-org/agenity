@@ -40,9 +40,24 @@ works. The log follows who has a ticket: when it is in work and is given to anot
 **3. The proof is written before the work.** "Proven when: ..." is a line in the text of the ticket (`proven_when` of `agenity.write_ticket`). Once the work has begun, the one who builds it does
 not change that line any more.
 
-**4. Each type of ticket has its own rule** (`internal/ledger/proof.go`): what has to be true, and what whoever proves it has to show. A story needs something that others can look at: a
-picture, an address or what the program printed. A bug names the check that holds it from now on. A chore is proven one day after it is in, when everything still works. "It works"
-alone is refused.
+**4. Each type of ticket has its own rule** (`internal/ledger/proof.go`): what has to be true, and what whoever proves it has to show. "It works" alone is refused. What a program can look up is
+looked up, and not believed:
+
+| Type | What an agent has to give | What Agenity looks at itself |
+|---|---|---|
+| Story, task, document, deployment | a picture, an address, or what the program printed | |
+| Bug, incident | the same, and the name of the check that holds it from now on | whether something in the code of the main branch is called so, as it is there now. A watch elsewhere has an address instead |
+| Security | a picture, an address, or what the program printed | Agenity's own ones say "gone" at the ticket when the main branch does not have it any more ([0046](0046-each-change-is-looked-through.md)) |
+| Test | what it printed with a fault planted, and what it prints without | that the two are not the same |
+| Debt | the number that was named at the start, and the one of now, as they were counted | that there are numbers, and that they have moved |
+| Spike | the answer: where it stands, or its words. A picture is no answer | |
+| Review | the list of the findings, with what became of each | whether the tickets exist that it names |
+| Pipeline | what was seen | whether another change is in since then, or a push of one had a green round |
+| Chore | what was seen | that it is in for one day |
+
+The rule of the type that a ticket had when the work began counts too, unless the person or an agent that does not build it has given it another one. Otherwise whoever builds a bug could
+call it a spike and prove less. The tool refuses that to them, and a label that was changed at the Git server helps nobody. Where the code cannot be read the proof counts, and the answer says
+that nobody looked. Whether something else broke because of a chore nobody knows: no ticket says today which one has caused it.
 
 **5. What was seen is kept where all words about a ticket are: as a comment at the ticket.** The log has who, when, how, and the number of that comment. So the sheet of a ticket shows the words
 of the comment that the log names, and none that only looks like it. A picture stays in Agenity, because not every server takes one.

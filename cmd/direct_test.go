@@ -31,7 +31,7 @@ func TestTheAddressForOthersHasOnlyTheRooms(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(known.Close)
-	if err := comeStraight(t.Context(), at, front); err != nil {
+	if err := comeStraight(t.Context(), at, front, func(*http.ServeMux) {}); err != nil {
 		t.Fatal(err)
 	}
 	link, _, _, err := known.Invite(t.Context())
@@ -51,7 +51,7 @@ func TestTheAddressForOthersHasOnlyTheRooms(t *testing.T) {
 			t.Errorf("%s: %d %s", path, resp.StatusCode, b)
 		}
 	}
-	if err := comeStraight(t.Context(), at, front); err == nil || !strings.Contains(err.Error(), "--direct-listen") {
+	if err := comeStraight(t.Context(), at, front, func(*http.ServeMux) {}); err == nil || !strings.Contains(err.Error(), "--direct-listen") {
 		t.Errorf("somebody else listens there: %v", err)
 	}
 	for _, one := range []struct{ listen, address, want string }{
@@ -61,7 +61,7 @@ func TestTheAddressForOthersHasOnlyTheRooms(t *testing.T) {
 			t.Errorf("%q and %q: %v", one.listen, one.address, err)
 		}
 	}
-	if none, err := frontAt("", ""); none != nil || err != nil || comeStraight(t.Context(), "", none) != nil {
+	if none, err := frontAt("", ""); none != nil || err != nil || comeStraight(t.Context(), "", none, nil) != nil {
 		t.Errorf("without both: %v %v", none, err)
 	}
 }

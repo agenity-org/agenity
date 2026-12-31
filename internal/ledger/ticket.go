@@ -32,7 +32,7 @@ func Colour(kind string) string {
 		return New
 	case "task", "chore", "test", "document", "pipeline", "deployment":
 		return Keep
-	case "bug", "incident", "debt":
+	case "bug", "incident", "security", "debt":
 		return Repair
 	case "spike", "review":
 		return Learn
@@ -53,6 +53,7 @@ type Ticket struct {
 	Come                   bool   // the log knows that it was made; before that it counts nothing
 	Shut                   bool   // it is closed at its Git server
 	Named                  bool   // its text says when it is proven
+	Needs                  bool   // and what it needs before the work can begin, also when that is nothing
 	Started, Built, Proven bool   // Built: it is in. As long as it is not Proven, nobody has seen it work
 	Handed                 bool   // its work was handed in, and nobody gave it back
 	Parked, Gone           bool   // Gone: it was dropped or cut into others
@@ -61,6 +62,8 @@ type Ticket struct {
 	Proof                  string // How it was proven
 	Asked                  string // who was asked to look whether it works: an agent, or Person
 	Back                   int    // how often it came back: from a review, a proof, or opened again
+	Once, Undid            bool   // it was proven, also when it is not now, and came back after that
+	Walked, Failed         int    // how often somebody who did not build it looked whether it works, and how often it did not
 	Lies                   string // whose label it has at the Git server: InWork, Uat, Completed or ""
 	Who, Model             string // the agent that has it, or had it last
 	Estimated              bool
@@ -230,6 +233,8 @@ func (t *Ticket) hears(e *Event) {
 		}
 	case TicketReady:
 		t.Named = !d.Back
+	case TicketNeeds:
+		t.Needs = !d.Back
 	case TicketOwn:
 		t.Own = true
 	case TicketParked:
@@ -239,6 +244,7 @@ func (t *Ticket) hears(e *Event) {
 	case TicketReopened:
 		if t.Proven {
 			t.Back++
+			t.Undid = true
 		}
 		t.Gone, t.Proven, t.Shut, t.Proof, t.Again = false, false, false, "", true
 		t.taken = t.Lies == InWork
@@ -287,10 +293,14 @@ func (t *Ticket) hears(e *Event) {
 		}
 		t.Started, t.Proven, t.Gone, t.Again, t.Proof = true, true, false, true, d.How
 		t.Shut, t.Parked, t.Asked = true, false, "" // whoever proves it closes it first
+		if t.Once = true; d.How == Seen || d.How == Person {
+			t.Walked++
+		}
 	case ProofFailed: // with Back it was proven until then, and to open it again counts the same once
 		if t.Proven || !d.Back {
 			t.Back++
 		}
+		t.Walked, t.Failed, t.Undid = t.Walked+1, t.Failed+1, t.Undid || t.Proven
 		t.Again, t.Asked, t.Proven, t.Proof, t.Shut, t.Lies, t.taken = true, "", false, "", false, InWork, true
 		t.again()
 	case TokensUsed:

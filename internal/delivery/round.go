@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // did is what came out of a round.
@@ -34,6 +35,7 @@ type did struct {
 	within                    map[string]int // that a green one had, see Where.within
 	noBox                     string         // why its box did not start
 	refused                   []string       // hosts that it wanted and does not reach
+	found                     []safety.Finding
 }
 
 // workplace is where a round works. Only cache and tools stay for the next one of the same project,
@@ -125,20 +127,40 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return did{state: Red, step: stepCheck, words: words, first: words}
 	}
 
+	var look *safety.Job
+	if r.Safety != nil {
+		job.files, _ = r.git(ctx, w.tree, "rev-parse", "HEAD^{tree}")
+		job.files = strings.TrimSpace(job.files)
+		job.notes = r.counts(ctx, r.repoIn(w.tree), r.asksWhat(ctx, job, w, where).Base, "HEAD")
+		defer func() { <-job.notes.counted }() // it reads the files of the round
+		at(stepSafe)
+		if look, err = r.prepares(ctx, job, w, where, own); err != nil {
+			return broke(stepSafe, "The files of the commit could not be read.", helpLog, err)
+		}
+		if look.Idle() { // all of it was looked at before
+			if d := r.safe(ctx, job, p, w, nil, look, log); d != nil {
+				return *d
+			}
+			look = nil
+		}
+	}
+
 	at(stepTools)
 	opens, end := ctx, context.CancelFunc(func() {})
-	if r.Site.Door == "" { // a cluster may let a box wait, and says what for
+	if where.site.Door == "" { // a cluster may let a box wait, and says what for
 		opens, end = context.WithTimeoutCause(ctx, where.limit, errLimit)
 	}
 	defer end()
-	b, err := r.open(opens, job, w, where, main, r.stockOf(job.Repo), log)
+	b, err := r.open(opens, job, w, where, main, true, log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
 		return did{state: Waits, words: wait.words, help: wait.help}
 	} else if errors.Is(err, errTooMuch) {
 		return where.hits(stepMerge, limitDisk, where.DiskMiB, "the commits of this branch take more than the "+places.GB(where.DiskMiB)+" that a box may write")
 	} else if errors.Is(err, errNoStart) {
-		d := broke(stepTools, capital(err.Error())+".", ofKind[where.Kind].help, err)
-		d.noBox = seen(strings.TrimPrefix(err.Error(), errNoStart.Error()+": "))
+		d := broke(stepTools, capital(err.Error())+".", where.site.reads().start, err)
+		if where.site.ID == "" { // in a chosen one it is tried again and again
+			d.noBox = seen(strings.TrimPrefix(err.Error(), errNoStart.Error()+": "))
+		}
 		return d
 	} else if err != nil {
 		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", helpLog, err)
@@ -147,6 +169,17 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	fetched := func() int64 { return 0 } // beside Agenity nobody counts it, and what was fetched stays there
 	if its, is := b.(*container); is {
 		where, fetched = its.where, its.gate.came.Load // it can have less disk than the settings say
+		job.processor = its.processor
+	}
+	if look != nil {
+		at(stepSafe)
+		if d := r.safe(ctx, job, p, w, b, look, log); d != nil {
+			return *d
+		}
+		at(stepTools)
+	}
+	if job.notes != nil { // from here on code of the change runs, and git reads nothing there any more
+		<-job.notes.counted
 	}
 	tools, end := lasts(ctx, where.limit, fetched) // what the box needed to begin is not its fault
 	defer end()
@@ -171,6 +204,10 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		}
 		at(step)
 		e, said, err := run(whole, step, step, "run", step)
+		job.notes.hears(step, said, e, err)
+		if step == stepCheck {
+			job.notes.covers(whole, b)
+		}
 		if err == nil && e.Code == None && e.Limit == "" { // it says so itself, and that is no pass
 			if step == stepCheck {
 				return did{state: Red, step: step, words: "This project has no check yet.", first: "check says that there is none yet"}
@@ -223,8 +260,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 // atWork is how the folder of a round that runs begins.
 const atWork = "at-"
 
-// open makes the box of a round, with the files of its commit in it, and what lies in the file stock.
-func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main, stock string, log io.Writer) (box, error) {
+// open makes the box of a round, with the files of its commit in it, and stocked what its main branch has
+// fetched before.
+func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main string, stocked bool, log io.Writer) (box, error) {
 	locked := r.has(ctx, w.tree, lockFile)
 	if where.Place != InBox {
 		ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
@@ -242,16 +280,19 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	r.mu.Lock()
 	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[job.Repo])
 	r.mu.Unlock()
-	c, err := r.boxes.open(ctx, r.Site, job.ID, where, hosts, log, func(what waitsFor) { r.says(job.ID, what) })
+	var c *container
+	if err = r.sweeps(ctx, where.site); err == nil {
+		c, err = r.boxes.open(ctx, where.site, job.ID, where, hosts, log, func(what waitsFor) { r.says(job.ID, what) })
+	}
 	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later {
 		if no.Code == places.NotReached { // it does not answer now
-			return nil, waitsFor{words: no.Message, help: ofKind[r.Site.Kind].help}
+			return nil, waitsFor{words: no.Message, help: where.site.reads().help}
 		}
 		return nil, waitsFor{words: no.Message, help: helpGoesOn} // it is full, and its words say what helps
 	} else if err != nil {
 		return nil, err
 	}
-	r.boxed()
+	r.boxed(where.site)
 	ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit) // it can have waited for its box for longer than a round lasts
 	defer end()
 	c.locked = locked
@@ -259,7 +300,10 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 		c.close()
 		return nil, err
 	}
-	if err := c.stocks(ctx, stock); err != nil {
+	if c.processor, err = c.asks(ctx, nil, boxKind); err == nil && stocked {
+		err = c.stocks(ctx, r.stockOf(job.Repo, c.processor))
+	}
+	if err != nil {
 		c.close()
 		return nil, err
 	}
@@ -307,28 +351,30 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	case err != nil && step == stepTools && !errors.Is(err, errBoxGone): // nothing of the change has run yet
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
 		return unknown(step+" could not be run", helpLog)
+	case errors.Is(err, errNoLine):
+		return unknown("the line to the cluster "+where.site.Name+" broke in the middle of "+step, where.site.reads().help)
 	case errors.Is(err, errNoEnd):
 		return unknown("what "+step+" had started could not be ended, so nobody knows what the next step would find", helpNoEnd)
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
-		return unknown("the box broke in the middle of "+step, cmp.Or(ofKind[where.Kind].box, helpBox))
+		return unknown("the box broke in the middle of "+step, cmp.Or(where.site.reads().box, helpBox))
 	case e.Limit == limitMemory:
 		return hits(limitMemory, fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB)))
 	case e.Limit == limitComputer:
-		if where.Kind == InCluster {
-			return unknown(ofKind[where.Kind].computer+" had no memory left in the middle of "+step, helpNode)
+		if where.Kind != OnComputer && where.Place == InBox {
+			return unknown(where.site.reads().computer+" had no memory left in the middle of "+step, helpNode)
 		}
 		return unknown("the computer on which Agenity runs had no memory left in the middle of "+step, helpMemory)
 	case e.Limit == limitUnclear:
 		return unknown(fmt.Sprintf("there was no memory left in the middle of %s: the box had used its %s, or the computer had none, and nobody can tell which", step, places.GB(where.MemoryMiB)), helpUnclear)
 	case e.Limit == limitDisk && where.wanted > 0: // by the settings it would have had more
-		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on %s", step, places.GB(where.DiskMiB), ofKind[where.Kind].computer), "")
-		d.small, d.help = true, ofKind[where.Kind].disk
+		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on %s", step, places.GB(where.DiskMiB), where.site.reads().computer), "")
+		d.small, d.help = true, where.site.reads().disk
 		return d
 	case e.Limit == limitDisk:
 		return hits(limitDisk, fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB)))
 	case e.Limit == limitFull:
-		return unknown("the disk of "+cmp.Or(ofKind[where.Kind].computer, "this computer")+" ran full", cmp.Or(ofKind[where.Kind].disk, helpDisk))
+		return unknown("the disk of "+cmp.Or(where.site.reads().computer, "this computer")+" ran full", cmp.Or(where.site.reads().disk, helpDisk))
 	case e.Code < 0:
 		words := step + " ended the program that runs it, so nobody knows how it went"
 		return over(Red, words, words)
@@ -664,6 +710,10 @@ func (r *Rounds) git(ctx context.Context, dir string, args ...string) (string, e
 }
 
 func (r *Rounds) gitTo(ctx context.Context, dir string, out io.Writer, args ...string) error {
+	return r.gitFrom(ctx, dir, nil, out, args...)
+}
+
+func (r *Rounds) gitFrom(ctx context.Context, dir string, in io.Reader, out io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"-c", "advice.detachedHead=false", "-c", "core.fsmonitor=false", "-c", "safe.directory=*", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.Dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
@@ -671,7 +721,7 @@ func (r *Rounds) gitTo(ctx context.Context, dir string, out io.Writer, args ...s
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel, cmd.WaitDelay = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }, 5*time.Second
 	var said bytes.Buffer
-	cmd.Stdout, cmd.Stderr = out, &said
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &said
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
 	}

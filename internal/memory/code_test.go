@@ -54,6 +54,19 @@ func whereTheCodeIs(t *testing.T, store persistence.Store) {
 		t.Errorf("the words are %q", got)
 	}
 
+	for name, want := range map[string]bool{"openDoor": true, "opendoor": false, "hinge.go": true, "internal/door/hinge.go": true, "inge.go": false, "The door</p>": true, "hinge.md": false, "hinge.js": false, "-e": false, "Zeppelin": false} {
+		if is, err := k.Named(t.Context(), project, []string{"Nowhere", name}); err != nil || is != want {
+			t.Errorf("%q is there: %v, %v", name, is, err)
+		}
+	}
+	r.commit("test: it came a moment ago", map[string]string{"internal/door/door_test.go": "package door\n\nfunc TestZeppelin() {}\n"})
+	if is, err := k.Named(t.Context(), project, []string{"TestZeppelin"}); err != nil || !is {
+		t.Errorf("what came a moment ago is not there: %v, %v", is, err)
+	}
+	if _, err := k.Named(t.Context(), "https://git.example.org/ada/other", []string{"openDoor"}); err == nil {
+		t.Error("a repository that cannot be read says that something is not there")
+	}
+
 	changed, added, removed, err := k.Changed(t.Context(), project, 7)
 	if err != nil || changed != len(files) || removed != 1 || added < len(files) {
 		t.Errorf("#7 has changed %d files, +%d -%d, %v", changed, added, removed, err)

@@ -1,3 +1,4 @@
+{{- if not .Values.home.line }}
 {{- $state := "/home/chepherd/.local/state/chepherd-v05" }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -29,7 +30,7 @@ spec:
       {{- end }}
       containers:
         - name: chepherd
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (include "chepherd.tag" .) }}"
+          image: "{{ include "chepherd.image" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -64,6 +65,11 @@ spec:
             {{- end }}
             {{- end }}
           env:
+            # What a cluster somewhere else fetches when somebody connects it to this Agenity (docs/adr/0045).
+            - name: AGENITY_IMAGE
+              value: "{{ include "chepherd.image" . }}"
+            - name: AGENITY_AGENT_IMAGE
+              value: "{{ include "chepherd.agentImage" . }}"
             - name: CHEPHERD_NAMESPACE
               valueFrom:
                 fieldRef:
@@ -236,3 +242,4 @@ spec:
           requests:
             storage: {{ .Values.persistence.size }}
   {{- end }}
+{{- end }}

@@ -175,7 +175,7 @@ func TestRelationsSayWhatStandsThere(t *testing.T) {
 		}
 		_, pieces := markdown(c.text)
 		var got []rel
-		for _, r := range relations(p, of, pieces) {
+		for _, r := range relations(p, of, "", pieces) {
 			got = append(got, rel{r.Kind, r.Target, r.TargetPlace})
 			if r.Quote == "" || !strings.Contains(plain(strings.ReplaceAll(c.text, "\n", " ")), strings.Trim(r.Quote, "…")) {
 				t.Errorf("%q has another sentence than the text: %q", c.text, r.Quote)
@@ -193,7 +193,7 @@ func TestNumbersOfAGitLab(t *testing.T) {
 	p.apart = true
 	_, pieces := markdown("Closes #7, see !7. Not!8")
 	var got []string
-	for _, r := range relations(p, Address{Kind: Commit, Name: "a7b7d26b9c01"}, pieces) {
+	for _, r := range relations(p, Address{Kind: Commit, Name: "a7b7d26b9c01"}, "", pieces) {
 		got = append(got, r.Target)
 	}
 	if want := []string{"ticket:7", "change:7"}; !slices.Equal(got, want) {
@@ -212,13 +212,13 @@ func TestTextsThatWantToBreakIt(t *testing.T) {
 	long := strings.Repeat("(", 20000) + strings.Repeat("a/", 20000) + strings.Repeat("#1 ", 20000)
 	for _, text := range []string{"\x00", "\xff\xfe", long, strings.Repeat("x", 200000), strings.Repeat("`", 5000), strings.Repeat("- [a](b.md)\n", 5000), "\u202eabc", strings.Repeat("ۖ", 5000)} {
 		begin := time.Now()
-		s, _ := file(p, "docs/x.md", "v", time.Now(), text)
+		s, _ := file(p, "docs/x.md", "v", time.Now(), []byte(text))
 		for _, passage := range s.Passages {
 			if len([]rune(passage.Body)) > longestLine+2*passageSize+10 {
 				t.Errorf("a passage of %d letters", len([]rune(passage.Body)))
 			}
 		}
-		if took := time.Since(begin); took > 3*time.Second {
+		if took := time.Since(begin); took > tookTooLong {
 			t.Errorf("%.20q takes %v", text, took)
 		}
 		wordsOf(text)

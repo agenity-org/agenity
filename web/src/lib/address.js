@@ -9,6 +9,7 @@
 export const PLACES = {
   home: { bar: 'home' },
   state: { bar: 'state' },
+  score: { bar: 'state', what: 'must', over: 'state' }, // one of the six scores: what it is made of
   talk: { bar: 'talk', what: true }, // the conversations, or the one with this agent
   room: { bar: 'talk', what: true }, // what the agents of a project write each other, or only what names this ticket
   board: { bar: 'board' },

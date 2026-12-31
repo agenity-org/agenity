@@ -3,21 +3,23 @@
 //
 //   name   the chat
 //   all    what was noted of this message
+//   not    something of it was not noted, because it looks like a password or a key
 //   body   the message: a sentence that is all of it is not said again
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import t from '../../../../web/src/words/mine.js';
 import { alter, forget, wordsOf } from '../mine';
 import { inOneLine } from '../said';
 import { loadChat, type Noted as One } from '../store';
-import { SIZE, SPACE, styles } from '../theme';
+import { SPACE, styles } from '../theme';
+import { Tap } from './Tap';
 import { Text } from './Text';
 
 const useStyles = styles((c) => ({
   one: { alignItems: 'flex-end' }, does: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: SPACE[4] }, end: { textAlign: 'right' },
-  tap: { minHeight: SIZE.tap, justifyContent: 'center' }, words: { textDecorationLine: 'underline' }, pressed: { opacity: 0.6 }, wrong: { color: c.red },
+  not: { maxWidth: '86%' }, wrong: { color: c.red },
 }));
-export function Noted({ name, all = [], body }: { name: string; all?: One[]; body: string }) {
+export function Noted({ name, all = [], not, body }: { name: string; all?: One[]; not?: boolean; body: string }) {
   const s = useStyles(), [busy, setBusy] = useState(''), [wrong, setWrong] = useState(''), [took, setTook] = useState(false);
   async function does(n: One, what: () => unknown, takes = false) {
     if (busy) return;
@@ -25,15 +27,15 @@ export function Noted({ name, all = [], body }: { name: string; all?: One[]; bod
     try { await what(); await loadChat(name); setTook(takes); } catch (e) { setWrong(wordsOf(e)); }
     setBusy('');
   }
-  const tap = (n: One, words: string, onPress: () => void) => <Pressable role="button" aria-busy={busy === n.id || undefined} onPress={onPress} style={({ pressed }) => [s.tap, (pressed || busy === n.id) && s.pressed]}><Text of="small" style={s.words}>{words}</Text></Pressable>;
   return (
     <>
       {all.map((n) => (
         <View key={n.id} style={s.one} testID="noted">
           <Text of="small" soft style={s.end}>{`${t.noted(n.project ? n.team ?? '' : '')}${n.text === body.trim() ? '' : `: “${inOneLine(n.text, 120)}”`}`}</Text>
-          <View style={s.does}>{tap(n, t.takeBack, () => does(n, () => forget(n.id), true))}{n.project ? tap(n, t.widen, () => does(n, () => alter(n.id, { team: '' }))) : null}</View>
+          <View style={s.does}><Tap busy={busy === n.id} onPress={() => does(n, () => forget(n.id), true)}>{t.takeBack}</Tap>{n.project ? <Tap busy={busy === n.id} onPress={() => does(n, () => alter(n.id, { team: '' }))}>{t.widen}</Tap> : null}</View>
         </View>
       ))}
+      {not ? <Text of="small" soft style={[s.end, s.not]} testID="not-noted">{t.notNoted}</Text> : null}
       {took || wrong ? <Text of="small" soft={!wrong} role="status" style={[s.end, wrong ? s.wrong : null]}>{wrong || t.tookBack}</Text> : null}
     </>
   );

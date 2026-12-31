@@ -1,0 +1,165 @@
+# Rules of Agenity for insecure Go code, all of high severity: a new finding of one stops a change (docs/adr/0046).
+# So each is narrow: it speaks of a value that is not in the source, at a place where it does harm. The files in ../../testdata/insecure have
+# what each must find (a line with "finds: ID") and what it must leave alone.
+rules:
+  - id: go-sql-with-a-value-in-it
+    languages: [go]
+    severity: ERROR
+    message: A value is written into the text of an SQL statement, so whoever chooses the value writes the statement.
+    metadata:
+      repair: Put a placeholder there (? or $1) and hand the value over beside the text.
+      cwe: CWE-89
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$METHOD(..., fmt.Sprintf($SQL, ...), ...)
+          - patterns:
+              - pattern: $DB.$METHOD(..., $TEXT, ...)
+              - pattern-inside: |
+                  $TEXT := fmt.Sprintf($SQL, ...)
+                  ...
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(Query|QueryRow|Exec|Prepare|Raw|Get|Select|NamedExec|NamedQuery|MustExec|Queryx|QueryRowx)(Context)?$
+      - metavariable-regex:
+          metavariable: $SQL
+          regex: (?is)^["`]\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*'?%?%[svq]
+
+  - id: go-sql-joined-with-a-value
+    languages: [go]
+    severity: ERROR
+    message: A value is joined to the text of an SQL statement, so whoever chooses the value writes the statement.
+    metadata:
+      repair: Put a placeholder there (? or $1) and hand the value over beside the text.
+      cwe: CWE-89
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$METHOD(..., $SQL + $VALUE, ...)
+          - pattern: $DB.$METHOD(..., $SQL + $VALUE + $REST, ...)
+      - pattern-not: $DB.$METHOD(..., $SQL + "...", ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(Query|QueryRow|Exec|Prepare|Raw|Get|Select|NamedExec|NamedQuery|MustExec|Queryx|QueryRowx)(Context)?$
+      - metavariable-regex:
+          metavariable: $SQL
+          regex: (?is)^["`]\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['%]*["`]$
+
+  - id: go-shell-with-a-value-in-it
+    languages: [go]
+    severity: ERROR
+    message: A value is written into a line for the shell, so whoever chooses the value runs commands of their own.
+    metadata:
+      repair: Call the program itself with exec.Command and give it the value as an argument of its own, without a shell.
+      cwe: CWE-78
+    patterns:
+      - pattern-either:
+          - pattern: exec.Command($SHELL, $FLAG, "..." + $VALUE)
+          - pattern: exec.Command($SHELL, $FLAG, "..." + $VALUE + $REST)
+          - pattern: exec.Command($SHELL, $FLAG, fmt.Sprintf(...))
+          - pattern: exec.CommandContext($CTX, $SHELL, $FLAG, "..." + $VALUE)
+          - pattern: exec.CommandContext($CTX, $SHELL, $FLAG, "..." + $VALUE + $REST)
+          - pattern: exec.CommandContext($CTX, $SHELL, $FLAG, fmt.Sprintf(...))
+      - pattern-not: exec.Command($SHELL, $FLAG, "..." + "...")
+      - pattern-not: exec.CommandContext($CTX, $SHELL, $FLAG, "..." + "...")
+      - metavariable-regex:
+          metavariable: $SHELL
+          regex: ^"(/usr)?(/bin/)?(sh|bash|zsh|dash|cmd|cmd\.exe|powershell|pwsh)"$
+
+  - id: go-believes-any-certificate
+    languages: [go]
+    severity: ERROR
+    message: This connection believes any certificate, so anybody on the way can read and change what goes over it.
+    metadata:
+      repair: Take InsecureSkipVerify out. For a certificate of your own put its authority into RootCAs.
+      cwe: CWE-295
+    patterns:
+      - pattern-either:
+          - pattern: "&tls.Config{..., InsecureSkipVerify: true, ...}"
+          - pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+          - pattern: $C.InsecureSkipVerify = true
+      - pattern-not: "tls.Config{..., VerifyConnection: $F, ...}"
+      - pattern-not: "tls.Config{..., VerifyPeerCertificate: $F, ...}"
+      - pattern-not: "&tls.Config{..., VerifyConnection: $F, ...}"
+      - pattern-not: "&tls.Config{..., VerifyPeerCertificate: $F, ...}"
+
+  - id: go-file-chosen-by-a-request
+    languages: [go]
+    severity: ERROR
+    mode: taint
+    message: A request chooses which file is opened here, so it can ask for any file that this program may read.
+    metadata:
+      repair: Open it with os.OpenRoot in the folder that is meant, or take filepath.Base of the name.
+      cwe: CWE-22
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query().Get(...)
+              - pattern: $R.URL.Path
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: mux.Vars($R)
+              - pattern: chi.URLParam($R, ...)
+    pattern-sanitizers:
+      - patterns: # what another function makes of it is its own: it can look a name up, or refuse it
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!(.*\.)?(Get|Query|FormValue|PostFormValue|PathValue|Vars|URLParam|Join|Clean|FromSlash|Sprintf|Sprint|Trim\w*|Replace\w*|Split\w*|ToLower|PathUnescape|QueryUnescape|string|Open|OpenFile|ReadFile|Create|WriteFile|Remove|RemoveAll|ServeFile)$).*$
+      - patterns:
+          - pattern: $X
+          - pattern-inside: |
+              if !filepath.IsLocal($X) { ... }
+              ...
+      - patterns:
+          - pattern: $X
+          - pattern-inside: |
+              if <... strings.$CONTAINS($X, $SLASH) ...> { ... }
+              ...
+          - metavariable-regex:
+              metavariable: $CONTAINS
+              regex: ^Contains(Any)?$
+    pattern-sinks:
+      - patterns:
+          - focus-metavariable: $NAME
+          - pattern-either:
+              - pattern: os.Open($NAME)
+              - pattern: os.OpenFile($NAME, ...)
+              - pattern: os.ReadFile($NAME)
+              - pattern: os.Create($NAME)
+              - pattern: os.WriteFile($NAME, ...)
+              - pattern: os.Remove($NAME)
+              - pattern: os.RemoveAll($NAME)
+              - pattern: ioutil.ReadFile($NAME)
+              - pattern: http.ServeFile($W, $Q, $NAME)
+
+  - id: go-password-with-a-fast-hash
+    languages: [go]
+    severity: ERROR
+    message: A password is kept with a hash that is made to be fast, so a stolen list of them is guessed within hours.
+    metadata:
+      repair: Use bcrypt.GenerateFromPassword or argon2.IDKey of golang.org/x/crypto.
+      cwe: CWE-916
+    patterns:
+      - pattern-either:
+          - pattern: $HASH.$SUM([]byte($WORD))
+          - pattern: $HASH.$SUM([]byte($WORD + $SALT))
+          - pattern: $HASH.$SUM([]byte($SALT + $WORD))
+      - metavariable-regex:
+          metavariable: $HASH
+          regex: ^(md5|sha1|sha256|sha512)$
+      - metavariable-regex:
+          metavariable: $SUM
+          regex: ^Sum(224|256|384|512)?$
+      - metavariable-regex:
+          metavariable: $WORD
+          regex: (?i)^\(?([a-z_]+\.)*\w*(password|passwd|passphrase)\)?$
+
+  - id: go-token-without-a-signature
+    languages: [go]
+    severity: ERROR
+    message: A sign-in token without a signature is taken as good here, so anybody can write one.
+    metadata:
+      repair: Give the key of the one who signs, and name the algorithm that you expect with jwt.WithValidMethods.
+      cwe: CWE-347
+    pattern-either:
+      - pattern: jwt.UnsafeAllowNoneSignatureType

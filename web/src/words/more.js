@@ -13,7 +13,7 @@ export default {
   // The list
   groups: { browser: 'This browser', yours: 'What you have', agents: 'Your agents' },
   places: {
-    appearance: 'Appearance', voice: 'Voice', accounts: 'Accounts', phones: 'Phones', people: 'People', costs: 'Costs and limits',
+    appearance: 'Appearance', voice: 'Voice', accounts: 'Accounts', phones: 'Phones', people: 'People', clusters: 'Clusters', costs: 'Costs and limits',
     runtime: 'All agents', roles: 'Roles', skills: 'Skills', rules: 'Project rules', checks: 'Checks', about: 'About',
   },
 

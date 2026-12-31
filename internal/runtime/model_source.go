@@ -148,7 +148,7 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || inherits(s.env, nil, !r.sharedHome()) && os.Getenv(s.env) != "" {
 		return nil, nil // it comes with the start, or from the daemon's own variables
 	}
-	return nil, r.noKey(spec.order(), fmt.Errorf("%w for %s, whose model %s was chosen", ErrNoKey, s.provider.Name, s.model.ID))
+	return nil, r.noKey(spec.order(), fmt.Errorf("%w for %s, whose model %s was chosen", ErrNoKey, s.provider.Name, s.shownModel()))
 }
 
 // noKey says who has to add one.
@@ -226,7 +226,7 @@ func (s modelSource) kit() (kit, address string) {
 }
 
 // shownModel is the name that a person sees for the model.
-func (s modelSource) shownModel() string { return cmp.Or(s.model.Name, s.model.ID) }
+func (s modelSource) shownModel() string { return cmp.Or(s.model.Name, register.NameOf(s.model.ID)) }
 
 // openCodeProvider is the entry of a source in the settings of OpenCode. gate is the address
 // of the way through the daemon, "" for an agent that has the key itself.

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -174,6 +175,32 @@ func TestWhoBuiltItCannotProveIt(t *testing.T) {
 			if is := p.is(n); is.Proof != ledger.Seen || !h.See(n).Closed {
 				t.Errorf("after that: %+v", is)
 			}
+		})
+	}
+}
+
+// What an agent does to one ticket does not wait until the whole project was read, which takes long where there are many.
+func TestAToolWaitsForItsOwnTicketAlone(t *testing.T) {
+	for _, kind := range []string{"github", "gitlab", "gitea"} {
+		t.Run(kind, func(t *testing.T) {
+			p := proving(t, kind)
+			works, does := p.made(nil), p.made(nil)
+			goesOn := p.h.HoldLists(t)
+			defer goesOn()
+			for _, n := range []int{works, does} {
+				ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "in-progress"}, nil)
+				ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
+				ok(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "whether the red of the door is the red of your shop, on the first page"}, nil)
+			}
+			ok(t, p.eyes, "prove", map[string]any{"number": works, "passed": true, "seen": saw, "output": "open"}, nil)
+			fails(t, p.lead, "prove", map[string]any{"number": works, "by": "eyes"}, "is proven already")
+			ok(t, p.eyes, "prove", map[string]any{"number": does, "passed": false, "seen": saw}, nil)
+			if waits := p.rt.ForYou().Waiting(foryou.Question); !p.h.See(works).Closed || p.h.See(does).Closed || len(waits) != 0 {
+				t.Errorf("after that: %+v, %+v, and the person is asked %+v", p.h.See(works), p.h.See(does), waits)
+			}
+			goesOn()
+			p.stands("when all was read", works, ledger.Proven)
+			p.stands("when all was read", does, ledger.InWork)
 		})
 	}
 }
@@ -419,7 +446,11 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 	if c := p.h.See(n).Comments; len(c) != 1 || !strings.HasPrefix(c[0], "**The person is asked to look.** whether the red") {
 		t.Errorf("the ticket says %q", c)
 	}
-	ok(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open", "check": "TestTheDoor"}, nil)
+	var did struct{ Note string }
+	ok(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open", "check": "TestTheDoor"}, &did)
+	if !strings.Contains(did.Note, "Nobody looked whether there is a check “TestTheDoor”") {
+		t.Errorf("no code is read here, and the answer says %q", did.Note)
+	}
 	if c := p.h.See(n).Comments; !strings.Contains(c[len(c)-1], "The check that holds it: TestTheDoor") {
 		t.Errorf("the ticket says %q", c)
 	}
@@ -522,6 +553,19 @@ func TestAChoreWaitsForADay(t *testing.T) {
 	n := p.made(map[string]any{"type": "chore"})
 	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
 	fails(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw}, "is in since", "one day after it is in")
+}
+
+// A lead that builds a ticket itself does not choose an easier type for it once the work has begun.
+func TestWhoBuildsItDoesNotChangeItsType(t *testing.T) {
+	p := proving(t, "github")
+	for _, kind := range []string{"bug", ""} {
+		n := p.made(map[string]any{"type": kind, "agent": "", "column": "in-progress"})
+		p.stands("begun", n, ledger.InWork)
+		fails(t, p.lead, "write_ticket", map[string]any{"number": n, "type": "spike"}, "you do not change its type", "Nothing was changed")
+		ok(t, p.lead, "write_ticket", map[string]any{"number": n, "type": cmp.Or(kind, "story"), "comment": "The handle is new."}, nil)
+	}
+	n := p.made(map[string]any{"type": "bug", "column": "in-progress"}) // it is with somebody else
+	ok(t, p.lead, "write_ticket", map[string]any{"number": n, "type": "spike"}, nil)
 }
 
 // A lead that gives work away has not built it, in whatever order it does that. The log says who

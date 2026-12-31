@@ -191,7 +191,7 @@ test('a check whose box waits for a computer of the cluster', async ({ page }, i
 test('it says so when nothing is checked, and why', async ({ page }) => {
   team();
   await open(page);
-  await expect(project(page)).toContainText('Is it good?');
+  await expect(project(page)).toContainText('Is it right at the first try?');
   await expect(project(page)).not.toContainText('Checks after each push');
   api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
   await page.reload();

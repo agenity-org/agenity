@@ -1,44 +1,92 @@
 ---
+// The first hour of a person. tests/visitors.spec.ts holds each command here against the script, the chart and the README that it comes from.
 import Layout from '../layouts/Layout.astro';
+import Picture from '../layouts/Picture.astro';
+import Button from '../parts/Button.svelte';
+import { w as all } from '../words/index.js';
+const w = all.visitors.docs, REPOSITORY = 'https://github.com/agenity-org/agenity';
+
+const CLONE = `git clone ${REPOSITORY} && cd agenity`;
+const COMPUTER = [
+  [w.install, `curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
+agenity run`],
+  [w.open],
+  [w.missing, 'agenity doctor'],
+  [w.boxes, `${CLONE}
+make agent-image`],
+];
+const CLUSTER = [
+  [w.chart, `${CLONE}
+helm install agenity deploy/chart --namespace agenity --create-namespace \\
+  --set elsewhere.kubernetes.enabled=true`],
+  [w.forward, 'kubectl --namespace agenity port-forward svc/agenity-chepherd 8080:80'],
+  [w.token, `kubectl --namespace agenity exec agenity-chepherd-0 -c chepherd -- \\
+  cat /home/chepherd/.local/state/chepherd-v05/auth.printed`],
+];
+const steps = Object.values(all.setup.steps);
 ---
-<Layout title="Agenity documentation">
+<Layout title={`${w.title}, ${all.frame.agenity}`} description={w.about}>
   <Fragment slot="head">
-    <h1>Documentation</h1>
-    <p class="lede">
-      The documentation is the README and the docs folder on GitHub.
-    </p>
+    <h1>{w.title}</h1>
+    <p class="lede">{w.about}</p>
+    <div class="acts">
+      <Button href="#computer">{w.computer}</Button>
+      <Button href="#cluster">{w.cluster}</Button>
+    </div>
   </Fragment>
 
+  {[['computer', w.computer, w.computerWhy, COMPUTER, ''], ['cluster', w.cluster, w.clusterWhy, CLUSTER, w.clusterToday]].map(([id, title, why, all, last]) => (
+    <section class="section" id={id}>
+      <h2>{title}</h2>
+      <p>{why}</p>
+      <ol class="steps">
+        {all.map(([step, command]) => (
+          <li>
+            <h3>{step.title}</h3>
+            <p>{step.text}</p>
+            {command && <pre class="code-block"><code>{command}</code></pre>}
+          </li>
+        ))}
+      </ol>
+      {last && <p>{last}</p>}
+    </section>
+  ))}
+
   <section class="section">
-    <div class="grid">
-      <div>
-        <h2>Concepts</h2>
-        <ul>
-          <li>Adam — the worker agent</li>
-          <li>The Scrum Master — watches the team</li>
-          <li>Tribes — addressable groups</li>
-          <li>@target relay — agent messaging</li>
-          <li>4-eyes principle</li>
-        </ul>
-      </div>
-      <div>
-        <h2>Install</h2>
-        <ul>
-          <li>macOS / Linux</li>
-          <li>Docker / Podman</li>
-          <li>OpenOva (bp-agenity Blueprint)</li>
-        </ul>
-      </div>
-      <div>
-        <h2>Providers</h2>
-        <ul>
-          <li>Claude OAuth (subscription)</li>
-          <li>Anthropic API</li>
-          <li>OpenRouter</li>
-          <li>OpenOva NewAPI</li>
-          <li>Ollama (local)</li>
-        </ul>
-      </div>
+    <h2>{w.page}</h2>
+    <p>{w.pageWhy}</p>
+    <ol class="steps">
+      {steps.map((step) => <li><h3>{step.name}</h3><p>{step.why}</p></li>)}
+    </ol>
+  </section>
+
+  <section class="section beside">
+    <div>
+      <h2>{w.wants}</h2>
+      <p>{w.wantsWhy}</p>
     </div>
+    <Picture name="new-work" says={all.visitors.home.say.picture} width={390} height={844} />
+  </section>
+
+  <section class="section">
+    <h2>{w.where}</h2>
+    <dl class="facts">
+      {w.places.map(([place, text]) => <div><dt>{all.frame[place]}</dt><dd>{text}</dd></div>)}
+    </dl>
+  </section>
+
+  <section class="section">
+    <h2>{w.wrong}</h2>
+    <p>{w.wrongWhy}</p>
+    <Button href={`${REPOSITORY}/issues/new`}>{w.issue}</Button>
+  </section>
+
+  <section class="section">
+    <h2>{w.on}</h2>
+    <ul class="links">
+      <li><a href={`${REPOSITORY}#readme`}>{w.readme}</a></li>
+      <li><a href={`${REPOSITORY}/tree/main/docs/adr`}>{w.decisions}</a></li>
+      <li><a href={`${REPOSITORY}/blob/main/docs/ARCHITECTURE.md`}>{w.architecture}</a></li>
+    </ul>
   </section>
 </Layout>

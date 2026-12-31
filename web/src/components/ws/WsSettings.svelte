@@ -20,6 +20,7 @@
   import WsPhones from './WsPhones.svelte';
   import WsRoles from './WsRoles.svelte';
   import WsChecks from './WsChecks.svelte';
+  import WsClusters from './WsClusters.svelte';
   import WsTeamText from './WsTeamText.svelte';
   import Icon from '../Icon.svelte';
   import Head from '../../frame/Head.svelte';
@@ -44,6 +45,7 @@
     { title: more.groups.yours, items: [
       { id: 'accounts', label: more.places.accounts, icon: 'person' },
       { id: 'phones', label: more.places.phones, icon: 'phone' },
+      { id: 'clusters', label: more.places.clusters, icon: 'cluster' },
       { id: 'people', label: more.places.people, icon: 'agents' },
       { id: 'costs', label: more.places.costs, icon: 'costs' },
     ] },
@@ -232,6 +234,8 @@
       {/each}
     {:else if section === 'phones'}
       <WsPhones />
+    {:else if section === 'clusters'}
+      <WsClusters />
     {:else if section === 'people'}
       <WsPeople />
 

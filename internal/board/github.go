@@ -61,7 +61,7 @@ func (i hubIssue) issue() Issue {
 	labels := hubLabels(i.Labels)
 	to := Issue{Number: i.Number, Title: i.Title, Text: i.Body, Column: columnOf(labels), Closed: i.State == "closed", Labels: labels,
 		Author: i.User.Login, Assignees: []string{}, URL: link(i.HTMLURL), Comments: i.Comments, Created: i.CreatedAt, Updated: i.UpdatedAt,
-		Type: typeIn(labels), Proven: ProvenWhen(i.Body), Points: pointsOf(labels)}
+		Type: typeIn(labels), Proven: ProvenWhen(i.Body), Needs: SaysNeeds(i.Body), Points: pointsOf(labels)}
 	if to.Closed {
 		to.Ended, to.Dropped, to.Why = i.ClosedAt, dropped(i.Reason), i.Reason
 	}

@@ -30,6 +30,7 @@ export default {
   offers: { ticket: 'Make it a ticket', how: 'How is it going?', next: 'What comes next?', fresh: 'What is new since yesterday?' },
   newer: 'New message',
   works: 'Working on it',
+  kept: 'Your message is kept and waits.', // the agent rests; why stands under it
   writes: 'Agenity writes',
   helpers: (n) => (n > 1 ? `${n} helpers are working on it.` : 'A helper is working on it.'),
   seeWhat: 'See what it does',

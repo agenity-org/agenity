@@ -54,6 +54,7 @@ const (
 	TicketDropped  Kind = "ticket.dropped"  // Why
 	TicketReopened Kind = "ticket.reopened" //
 	TicketReady    Kind = "ticket.ready"    // its text says when it is proven. Back when it does not any more
+	TicketNeeds    Kind = "ticket.needs"    // its text says what has to be there before the work can begin, or that nothing has. Back when it does not any more
 	TicketOwn      Kind = "ticket.own"      // Agenity itself has put it there: nobody asked for it, and it counts apart
 
 	WorkStarted    Kind = "work.started"
@@ -85,15 +86,18 @@ const (
 	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out
 	LimitReached Kind = "limit.reached" // Until
 	LimitReset   Kind = "limit.reset"
+
+	Measured    Kind = "measured"     // Measure. A commit was measured after its round of checks, by a program
+	ScoresRuled Kind = "scores.ruled" // Version. From here on the scores are made by these rules, see scores.go
 )
 
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
-	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketOwn: true,
+	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false,
-	TokensUsed: false, LimitReached: false, LimitReset: false,
+	TokensUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
 }
 
 // Data is what belongs to a kind. Words are single ones out of small sets: see Check.
@@ -134,6 +138,9 @@ type Data struct {
 	Note      int64  `json:"note,omitempty"`      // the comment at the ticket that says it in words
 	Nr        int64  `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
 	Estimated bool   `json:"estimated,omitempty"` // the server has no history of it: this is what was found
+
+	Measure *Measure `json:"measure,omitempty"` // see measure.go
+	Version int      `json:"version,omitempty"` // of Rules
 }
 
 // How a proof passed.
@@ -213,6 +220,10 @@ func Check(e Event) error {
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)
 	case e.Kind == TicketVoted && checkCards(d) != nil:
 		return checkCards(d)
+	case e.Kind == Measured:
+		return checkMeasure(e)
+	case e.Kind == ScoresRuled && d.Version < 1:
+		return errors.New("the rules of the scores have a version")
 	case (e.Kind == SprintOpened || e.Kind == FlowChosen && !d.Back) && !slices.Contains(SprintHours, d.Hours):
 		return fmt.Errorf("a sprint lasts %d, %d or %d hours, and not %d", SprintHours[0], SprintHours[1], SprintHours[2], d.Hours)
 	case e.Kind == SprintOpened && !d.Until.After(e.At):

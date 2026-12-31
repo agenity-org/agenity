@@ -46,8 +46,9 @@ export const itself = () => (all || []).find((c) => c.itself && c.state !== "off
 export const itselfAlways = () => (all || []).find((c) => c.itself);
 /** On what it runs, for a person: its program, its model and the subscription. */
 export const runsOn = (c) => [c.program, c.model, c.account && `on ${c.account}`].filter(Boolean).join(" · ");
-/** The model of an agent out of the list of the agents, for a person. The daemon knows the names (model_name). */
-export const modelOf = (s) => s?.model_name || s?.model || s?.stat_sheet?.model_tier || "";
+/** The model of whatever the daemon says one of, as a person reads it: "Opus 5.6". The names are made there (internal/register, NameOf), and an ID is
+    never shown in the place of one. */
+export const modelOf = (s) => s?.model_name || "";
 /** By project: the one with the newest message first, and in it the lead does, then whoever wrote last. */
 export function byProject(list) {
   const teams = new Map();

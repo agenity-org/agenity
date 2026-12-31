@@ -57,6 +57,7 @@ func memory(t *testing.T, r persistence.MemoryRepository) {
 		return places
 	}
 
+	defer readings(t, r, source)
 	must(r.Put(ctx, "shop", []persistence.MemorySource{
 		source("file:a.md", "*", at, "blue green red", "blue"),
 		source("file:b.md", "ada", at.Add(time.Hour), "blue secret"),
@@ -209,4 +210,52 @@ func memory(t *testing.T, r persistence.MemoryRepository) {
 	if got := words(sets("many", "*"), "common", "word699"); !reflect.DeepEqual(got, map[string]int{"common": 700, "word699": 1}) {
 		t.Errorf("700 sources in one step: %v", got)
 	}
+}
+
+// readings are for who may see their source, are replaced with it, and go with it.
+func readings(t *testing.T, r persistence.MemoryRepository, source func(address, readers string, changed time.Time, texts ...string) persistence.MemorySource) {
+	ctx := context.Background()
+	const project = "readings"
+	put := func(readers string, reading []byte) (set, id int64) {
+		t.Helper()
+		s := source("file:rules.pdf", readers, time.Date(2027, 1, 11, 0, 0, 0, 0, time.UTC), "rules")
+		s.Reading = reading
+		if err := r.Put(ctx, project, []persistence.MemorySource{s}); err != nil {
+			t.Fatal(err)
+		}
+		all, err := r.Sets(ctx, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range all {
+			if s.Who == readers {
+				set = s.ID
+			}
+		}
+		found, err := r.Sources(ctx, []int64{set}, persistence.MemorySourceQuery{})
+		if err != nil || len(found) != 1 {
+			t.Fatalf("%+v, %v", found, err)
+		}
+		return set, found[0].ID
+	}
+	is := func(what string, want []byte, id int64, sets ...int64) {
+		t.Helper()
+		if got, err := r.Reading(ctx, sets, id); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, %v", what, got, err)
+		}
+	}
+	all, id := put("*", []byte{0, 1, 255})
+	is("a reading", []byte{0, 1, 255}, id, all)
+	is("nobody's", nil, id)
+	is("of a set that is not there", nil, id, all+1000)
+	ada, id := put("ada", []byte("two"))
+	is("a new one", []byte("two"), id, ada)
+	is("a new one that only ada may see", nil, id, all)
+	_, id = put("ada", nil)
+	is("one without", nil, id, all, ada)
+	_, id = put("ada", []byte("three"))
+	if err := r.Remove(ctx, project, []string{"file:rules.pdf"}); err != nil {
+		t.Fatal(err)
+	}
+	is("one that is gone", nil, id, all, ada)
 }

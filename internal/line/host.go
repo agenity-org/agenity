@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,15 +32,19 @@ type Host struct {
 	// OnRefused is told when somebody comes as this container and is not let in.
 	OnRefused func(id, why string)
 	// OnGuest is told who may come in, for a way on which a container has to be let in before it
-	// reaches Agenity: the token of one that is invited, later its key, and neither when it is
-	// dropped. It must not call the Host.
+	// reaches Agenity: the token of one that is invited, later its key, both for one that is
+	// renewed (Renew), and neither when it is dropped. It must not call the Host.
 	OnGuest func(id, token, key string)
 	// Later says of a container that is not let in now whether it will be: Agenity was started again
 	// and has not come to its agent yet. That one is sent away without a word and comes again. A
 	// word would count, and after some of them a container ends itself with all that it has (Guest).
 	Later func(id string) bool
+	// Carried makes this the Host of programs that start containers behind a wall (Post), and of
+	// nothing else: they have no way to Agenity's tools, and only pass on the lines of containers. It
+	// says who takes such a line at that door, nil for no door.
+	Carried func(by, door string) func(net.Conn)
 	// Most is how many ways to Agenity one of them may have open at once, 0 for any number.
-	// Set it, as the four above, before the first line.
+	// Set it, as the five above, before the first line.
 	Most int
 
 	mu      sync.Mutex
@@ -56,7 +61,7 @@ type Host struct {
 type guest struct {
 	token [sha256.Size]byte
 	until time.Time // the token works until then, once; zero when it does not
-	key   string    // "" until it came
+	key   string    // "" until it came; with it and until, either opens the line
 	conn  ssh.Conn  // nil while there is no line
 	since time.Time // when conn came or went
 }
@@ -87,6 +92,42 @@ func (h *Host) Invite(id string, lasts time.Duration) string {
 	token, sum := NewToken()
 	h.expect(id, token, sum, time.Now().Add(lasts))
 	return token
+}
+
+// Renew is Invite for one that is known: its key counts until somebody comes with the token. So what works
+// there goes on until then, also when nobody ever comes.
+func (h *Host) Renew(id string, lasts time.Duration) string {
+	h.mu.Lock()
+	g := h.guests[id]
+	if g == nil || g.key == "" {
+		h.mu.Unlock()
+		return h.Invite(id, lasts)
+	}
+	defer h.mu.Unlock()
+	token, sum := NewToken()
+	g.token, g.until = sum, time.Now().Add(lasts)
+	h.tellLocked(id, token, g.key)
+	return token
+}
+
+// Spent ends the token of one that has come with the key that it had already: SSH then asks for no token, so
+// it says by its sum (Sum) that it has it. False when that is not the token that is awaited.
+func (h *Host) Spent(id, sum string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	g := h.guests[id]
+	if g == nil || g.key == "" || g.until.IsZero() || subtle.ConstantTimeCompare([]byte(hex.EncodeToString(g.token[:])), []byte(sum)) != 1 {
+		return false
+	}
+	g.until = time.Time{}
+	h.tellLocked(id, "", g.key)
+	return true
+}
+
+// Sum names a token to whoever knows it, and nobody finds the token by that.
+func Sum(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 // Prolong lets a container that has not come yet come later: nobody could start it so far.
@@ -240,7 +281,7 @@ func (h *Host) letIn(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, e
 		return nil, h.refused(id, errStranger)
 	case g.key == print:
 		return &ssh.Permissions{Extensions: map[string]string{"id": id}}, nil
-	case g.key != "":
+	case g.key != "" && g.until.IsZero():
 		return nil, h.refused(id, errUsed)
 	}
 	return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{
@@ -267,7 +308,7 @@ func (h *Host) spend(id, key string, token []byte) error {
 		return errStranger
 	case subtle.ConstantTimeCompare(sum[:], g.token[:]) != 1:
 		return errToken
-	case g.key != "":
+	case g.key != "" && g.until.IsZero():
 		return errUsed
 	case time.Now().After(g.until):
 		return errLate
@@ -342,11 +383,17 @@ func (h *Host) Serve(nc net.Conn) error {
 
 // ServeHTTP is where a container comes in over a WebSocket.
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if c, err := accept(w, r); err == nil { // else it has answered
+		_ = h.Serve(c)
+	}
+}
+
+func accept(w http.ResponseWriter, r *http.Request) (net.Conn, error) {
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
-		return // it has answered
+		return nil, err
 	}
-	_ = h.Serve(netConn(c))
+	return netConn(c), nil
 }
 
 func netConn(c *websocket.Conn) net.Conn {
@@ -355,16 +402,26 @@ func netConn(c *websocket.Conn) net.Conn {
 	return nc
 }
 
-// answer takes what a container opens: the way to Agenity's tools, and nothing else.
+// answer takes what a container opens: the way to Agenity's tools, and nothing else. Of a program that
+// passes lines on it takes these, and nothing else.
 func (h *Host) answer(id string, chans <-chan ssh.NewChannel) {
+	only, there := home, "there is only the way to Agenity here"
+	if h.Carried != nil {
+		only, there = carried, "there is only the way for the lines of containers here"
+	}
 	var open atomic.Int64
 	for one := range chans {
-		if one.ChannelType() != home {
-			_ = one.Reject(ssh.UnknownChannelType, "there is only the way to Agenity here")
+		if one.ChannelType() != only {
+			_ = one.Reject(ssh.UnknownChannelType, there)
 			continue
 		}
 		if h.Most > 0 && open.Load() >= int64(h.Most) {
 			_ = one.Reject(ssh.ResourceShortage, "too many are open already")
+			continue
+		}
+		if h.Carried != nil {
+			open.Add(1)
+			go func() { defer open.Add(-1); h.carries(id, one) }()
 			continue
 		}
 		ch, reqs, err := one.Accept()

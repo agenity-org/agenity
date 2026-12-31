@@ -25,6 +25,8 @@ export default {
   notLoaded: 'This part of the page did not load',
   notLoadedWhy: 'The connection may be gone, or Agenity has a newer version. Load the page again.',
   loadAgain: 'Load again',
+  noAnswer: 'Agenity does not answer. Try again in a moment.',
+  signInThere: 'Sign in to Claude',
   welcome: 'Welcome back',
   pasteToken: ['Paste the sign-in token. It is in the file', '; Agenity says at each start where that is. Did somebody let you in? Then ask them for a new link.'],
   token: 'Sign-in token',
@@ -53,6 +55,8 @@ export default {
   sideBySide: 'Side by side',
   watch: 'Watch',
   continueWith: 'Continue with …',
+  otherModels: 'Choose other models', // for several agents, in Team
+  giveMore: 'Give more money',
   moreFor: (name) => `More for ${name}`,
   moreForTeam: (team) => (team && team !== 'default' ? `More for team ${team}` : 'More for the agents without a project'),
   works: 'Works now',

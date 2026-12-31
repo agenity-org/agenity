@@ -129,7 +129,13 @@ export async function program(mode: 'none' | 'local', settings: Record<string, s
     ended = new Promise((done) => runs.on('exit', done));
     await expect.poll(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.status, () => a.said), { message: 'the program answers', ...soon }).toBe(200);
   };
-  ends.push(async () => { runs.kill(); await ended; rmSync(home, { recursive: true, force: true }); });
+  ends.push(async () => {
+    runs.kill();
+    await ended;
+    // Agenity asks podman at its start whether it works. One that is ended in between leaves a folder that nobody may open.
+    execFileSync('chmod', ['-R', 'u+rwX', home]);
+    rmSync(home, { recursive: true, force: true });
+  });
   await answers();
   if (mode === 'local') a.token = readFileSync(join(state, 'auth.printed'), 'utf8').trim();
   return a;

@@ -36,7 +36,9 @@ type RaciAgent struct {
 	Program   string `json:"program,omitempty"`
 	Model     string `json:"model,omitempty"`
 	ModelName string `json:"model_name,omitempty"` // for a person
-	Leads     bool   `json:"leads,omitempty"`
+
+	ProgramName string `json:"program_name,omitempty"`
+	Leads       bool   `json:"leads,omitempty"`
 }
 
 // RaciRow is a role: the part of each one, by its name. Who has none is not there.
@@ -88,7 +90,7 @@ func (r *Runtime) Raci(team string) Raci {
 			m.Lead, m.Goal = d.spec.Name, d.plan.Goal
 		}
 		model := cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)
-		m.Who = append(m.Who, RaciAgent{Name: d.spec.Name, Program: d.spec.AgentSlug, Model: model, ModelName: modelName(d.spec.AgentSlug, model), Leads: leads})
+		m.Who = append(m.Who, RaciAgent{Name: d.spec.Name, Program: d.spec.AgentSlug, Model: model, ModelName: modelName(d.spec.AgentSlug, model), ProgramName: programName(d.spec.AgentSlug), Leads: leads})
 	}
 	r.mu.Unlock()
 	for _, role := range library {

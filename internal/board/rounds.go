@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/agenity-org/agenity/internal/discovery"
@@ -34,7 +35,7 @@ func (r Rounds) Untouched(ctx context.Context, repo string) (bool, error) {
 	return err == nil && len(found) == 0, err
 }
 
-func (r Rounds) Ticket(ctx context.Context, repo, title, text string, points int) (int, error) {
+func (r Rounds) Ticket(ctx context.Context, repo, title, text, kind string, points int) (int, error) {
 	b, err := Open(r.StateDir, repo)
 	if err != nil {
 		return 0, err
@@ -43,7 +44,10 @@ func (r Rounds) Ticket(ctx context.Context, repo, title, text string, points int
 	if err != nil {
 		return 0, err
 	}
-	return made.Number, b.Estimate(ctx, made.Number, points)
+	if kind != "" {
+		err = b.Type(ctx, made.Number, kind)
+	}
+	return made.Number, errors.Join(err, b.Estimate(ctx, made.Number, points))
 }
 
 func (r Rounds) Comment(ctx context.Context, repo string, ticket int, text string) error {

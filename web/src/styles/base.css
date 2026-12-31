@@ -2,6 +2,10 @@
    whoever writes a view. Sides are named after the way one reads (inline-start), so that nothing breaks from right to left. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; }
+:root {
+  --in-top: env(safe-area-inset-top, 0px); --in-bottom: env(safe-area-inset-bottom, 0px); /* what the phone itself takes of its screen */
+  --in-left: env(safe-area-inset-left, 0px); --in-right: env(safe-area-inset-right, 0px);
+}
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; accent-color: var(--ink); }
 body { background: var(--ground); color: var(--ink); font: var(--w-text) var(--text) / var(--l-text) var(--letters); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4 { font-weight: var(--w-head); line-height: var(--l-head); text-wrap: balance; }

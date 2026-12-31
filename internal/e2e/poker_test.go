@@ -22,7 +22,7 @@ import (
 // to their makers is looked through for the cards of anybody. Then the person says something else.
 func TestTwoMakersPlayPoker(t *testing.T) {
 	h, m, _ := heldPrograms(t)
-	s := &shop{h, boardtest.New(t, "gitea"), map[string]string{}}
+	s := &shop{house: h, git: boardtest.New(t, "gitea"), own: map[string]string{}}
 	s.git.Clock = time.Now
 	s.does(http.MethodPost, "/git-providers", fmt.Sprintf(`{"kind":"gitea","repo_url":%q,"token":%q}`, s.git.URL, s.git.Token), nil)
 	s.does(http.MethodPut, "/setup", `{"finished":true}`, nil)

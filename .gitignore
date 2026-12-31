@@ -32,6 +32,10 @@ web/test-results/
 !docs/ledger/evidence/
 !docs/ledger/evidence/*.png
 
+# The pictures that the pages for visitors show: the page itself, taken by
+# web/tests/pictures.spec.ts (another exception to the *.png ban above)
+!web/src/pictures/*.png
+
 # graphify local build output (#725)
 graphify-out/
 

@@ -60,7 +60,7 @@ test('Team shows who works on a project, and has a red dot only while an agent n
   await expect(place(page, 'Team')).not.toHaveAccessibleName(/needs/);
   await place(page, 'Team').click();
   await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
-  await expect(agent('Tech Lead')).toContainText('Claude Opus 5.6');
+  await expect(agent('ada')).toContainText('Claude Opus 5.6');
   await expect(agent('kim')).toContainText('Kimi K2.5 · Works now');
   await expect(agent('Agenity')).toContainText('Above all your projects');
   await expect(page.getByTestId('needs')).toHaveCount(0);
@@ -240,8 +240,8 @@ test('why nobody can say when it is done, and no old date after a cold start', a
   await expect(page.getByTestId('end')).toHaveCount(0);
   await page.waitForTimeout(1300);
   await page.addInitScript(([likely, safe]) => { // the app writes down what it knows when it goes away, so this comes after it
-    const last = JSON.parse(localStorage.getItem('last courses')!), is = JSON.parse(last.bookshop.text);
-    is.when = { likely, safe, held: 17, of: 20 }; last.bookshop.text = JSON.stringify(is); localStorage.setItem('last courses', JSON.stringify(last));
+    const last = JSON.parse(localStorage.getItem('last courses')!), part = last.bookshop.parts[0], is = JSON.parse(part.text);
+    is.when = { likely, safe, held: 17, of: 20 }; part.text = JSON.stringify(is); localStorage.setItem('last courses', JSON.stringify(last));
   }, [time(-1, 5).toISOString(), time(2, 5).toISOString()]);
   agenity.away(true);
   await page.reload();
@@ -504,7 +504,7 @@ test('an answer belongs to what was read: it is asked again when more was read, 
 });
 
 test('what an agent has shown opens in its parts, and leads to the message in which it did', async ({ app, agenity, page }) => {
-  const known = agenity.state.memory = memoryOf(), [id, is] = Object.entries(known.open).find(([at, o]) => o.passages && o.part && at.startsWith('file:'))!;
+  const known = agenity.state.memory = memoryOf(), [id, is] = Object.entries(known.open).find(([at, o]) => o.passages && o.part && o.shown && at.startsWith('file:'))!;
   const said = agenity.state.said.ada[0].id;
   agenity.state.said.ada.push(...Array.from({ length: 60 }, (_, i) => ({ id: `later${i}`, body: `Word ${i} after it.`, at: new Date(Date.now() - (60 - i) * 1000).toISOString() })));
   known.open[id] = { ...is, chat: 'ada', shown: { ...is.shown, message: `message:${said}` } };
@@ -629,4 +629,32 @@ test('where nothing has changed Home says so in one sentence, and has no heading
   await app('/home');
   await expect(page.getByText(/^Nothing has changed since /)).toHaveCount(1);
   await expect(page.getByRole('heading', { name: /^New since/ })).toHaveCount(0);
+});
+
+test('who rests stands on Home, with the reason and until when, instead of that the team goes on', async ({ app, agenity, page }) => {
+  const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
+  Object.assign(agenity.state.homes!.all, { questions: [], for_you: 0, at_work: 0, work: [], all_rest: true, rest: ['ada', 'noor'].map((who) => ({ who, team: 'bookshop', why: 'rests', halt: 'day', of: 'Open models', most: 5, until })) });
+  await app('/home');
+  await expect(page.getByText('Nothing waits for you. The team rests.')).toBeVisible();
+  await expect(page.getByTestId('rests')).toHaveText(/^The daily limit of Open models is used up, so .+ and .+ rest until (today|tomorrow), \d\d:\d\d\. They go on by themselves then\.$/);
+  await expect(page.getByText('The team goes on')).toHaveCount(0);
+});
+
+test('an agent has one name in the whole app: the one that a person gave it, else what it is', async ({ app, agenity, page }) => {
+  agenity.state.courses.bookshop = openOf('shop');
+  agenity.state.chats.push({ name: 'lead-2', team: 'garden-sensors', lead: true, unread: 0, last: { text: 'I have read the plan.', at: new Date().toISOString() } });
+  agenity.state.rooms.bookshop = [{ id: 'r9', author: 'lead-2', recipients: ['ada'], body: 'The sensors are ready.', created_at: new Date().toISOString() }];
+  await app('/chats');
+  await expect(page.getByTestId('chat-row').filter({ hasText: 'I have read the plan.' })).toContainText('Tech Lead');
+  await expect(page.getByTestId('chat-row').filter({ hasText: 'Shall the shipping cost' })).toContainText('ada');
+  await page.getByTestId('chat-row').filter({ hasText: 'I have read the plan.' }).click();
+  await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
+  await expect(page.getByTestId('chat-box').last()).toHaveAttribute('placeholder', 'Message your Tech Lead');
+  await app('/chat/ada');
+  await expect(page.getByRole('heading', { name: 'ada' })).toBeVisible();
+  await expect(page.getByTestId('chat-box').last()).toHaveAttribute('placeholder', 'Message ada');
+  await app('/room/bookshop');
+  await expect(page.getByText('The sensors are ready.')).toBeVisible();
+  await expect(page.getByText('Tech Lead', { exact: true })).toBeVisible();
+  await expect(page.getByText('lead-2')).toHaveCount(0);
 });

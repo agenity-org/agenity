@@ -4,7 +4,7 @@
 // the agent of the open chat.
 import { useSyncExternalStore } from 'react';
 import { liked } from '../liked';
-import { ask, chatOf, itself, look, onConnect, onSaid, saying, send, state as app, stay, subscribe, toBack, unsaid, type Message } from '../store';
+import { ask, chatOf, itself, look, onConnect, onSaid, saying, send, state as app, stay, subscribe, toBack, unsaid, wholeTitle, type Message } from '../store';
 import { net } from '../net';
 import { w } from '../words';
 import { passes, type Lack } from './lack';
@@ -317,4 +317,4 @@ function goOn() {
   talkWith(next, true, true);
 }
 /** What the person calls the one they speak with. */
-export const partner = (t: Talk) => { const c = chatOf(app().chats, t.agent); return c?.lead ? `${w.head.lead} · ${c.team}` : t.agent; };
+export const partner = (t: Talk) => { const c = chatOf(app().chats, t.agent); return c ? wholeTitle(c) : t.agent; };

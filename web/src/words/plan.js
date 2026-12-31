@@ -20,7 +20,7 @@ export default {
 
   title: (lead) => `The plan of ${lead}`,
   helps: 'Who helps',
-  runs: (a) => [a.program, a.model, a.skills?.length && `with the skills ${a.skills.join(', ')}`].filter(Boolean).join(', '),
+  runs: (a) => [a.runs, a.skills?.length && `with the skills ${a.skills.join(', ')}`].filter(Boolean).join(', '),
   alone: (lead) => `${lead} does it alone.`,
   most: (p) => (p.agents?.length ? `At most ${p.together} ${p.together === 1 ? 'helper' : 'helpers'} at the same time${p.usd ? `, and ${money(p.usd)} in all` : ''}.` : p.usd ? `At most ${money(p.usd)}.` : ''),
   untilYes: (before) => `Until you say yes it works on ${limits(before)}.`,

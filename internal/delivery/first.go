@@ -11,8 +11,8 @@ type Server interface {
 	Name(repo string) (string, error)
 	// Untouched says that the repository has no ticket yet, open or closed.
 	Untouched(ctx context.Context, repo string) (bool, error)
-	// Ticket makes one and returns its number.
-	Ticket(ctx context.Context, repo, title, text string, points int) (int, error)
+	// Ticket makes one and returns its number, also when it has no size or no type then. kind is one of ledger.Types, "" for none.
+	Ticket(ctx context.Context, repo, title, text, kind string, points int) (int, error)
 	// Comment writes under a ticket.
 	Comment(ctx context.Context, repo string, ticket int, text string) error
 	// Say puts a status at a commit: "pending", "success", "failure" or "error", and one sentence.
@@ -35,7 +35,7 @@ func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
 	if fresh, err := at.Untouched(ctx, repo); err != nil || !fresh {
 		return 0, err
 	}
-	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), linePoints)
+	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), "", linePoints)
 }
 
 func isGitLab(server string) bool { return len(server) >= 6 && server[:6] == "GitLab" }
@@ -61,6 +61,8 @@ agenity mise run check
 `+"```"+`
 
 It writes the files, and in an empty project the smallest beginning with one test. A project that has just, make or npm scripts keeps them. For another language write %[1]s yourself, with the same names. Then commit all of it and push.
+
+If the test program of the project can write down which lines its tests have run, let the check do it: as coverage/lcov.info, coverage/coverage-final.json, out/coverage.out or coverage.xml, and never in a commit. Agenity reads it after each check and shows it.
 
 **Not yet:** walk, deploy and undo say in one sentence that there is none yet. That is right until there is something to use and a place to put it.
 

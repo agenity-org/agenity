@@ -47,7 +47,7 @@
   <h3>{t.title}</h3>
   {#if checks.off}<p class="hint">{checks.off}</p>{:else if checks.where?.words}<p class="hint">{checks.where.words}</p>{/if}
   {#if mute}<p class="hint">{t.mute(mute)}</p>{/if}
-  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open, checks.where.kind === 'cluster') : t.open(checks.open)}</p>{/if}
+  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open, t.clusters.includes(checks.where.kind)) : t.open(checks.open)}</p>{/if}
   <ul data-testid="checks">
     {#each rows as r (r.id)}
       <li>

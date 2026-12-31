@@ -26,13 +26,15 @@ func webpage(text string) (title string, pieces []piece) {
 	w := &pageReader{}
 	w.walk(root)
 	w.flush()
-	return w.title(), w.pieces()
+	return w.title(), assemble(withNumbers(w.blocks, 0))
 }
 
 // block is a paragraph, a point of a list, a table or a heading.
 type block struct {
 	text  string
 	depth int // of a heading, else 0
+	table bool
+	note  bool // a footnote: its number is not one of the document
 }
 
 type pageReader struct {
@@ -160,7 +162,7 @@ func (w *pageReader) walk(n *html.Node) {
 		w.now.Reset()
 		w.before = ""
 		if text != "" {
-			w.add(block{text, int(n.Data[1] - '0')})
+			w.add(block{text: text, depth: int(n.Data[1] - '0')})
 		}
 	case atom.Pre:
 		w.flush()
@@ -172,7 +174,7 @@ func (w *pageReader) walk(n *html.Node) {
 		w.table(n)
 	case atom.Li:
 		w.flush()
-		w.before = "- "
+		w.before = w.point(n)
 		inside()
 		w.flush()
 		w.before = ""
@@ -265,7 +267,7 @@ func (w *pageReader) table(n *html.Node) {
 		}
 	}
 	find(n)
-	if arranges {
+	if arranges || isList(rows) {
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			w.cells(c)
 		}
@@ -278,7 +280,77 @@ func (w *pageReader) table(n *html.Node) {
 			b.WriteString("|" + strings.Repeat("---|", len(row)) + "\n")
 		}
 	}
-	w.add(block{text: strings.TrimSpace(b.String())})
+	w.add(block{text: strings.TrimSpace(b.String()), table: true})
+}
+
+// isList says whether a table only sets numbers beside their paragraphs, as laws and contracts do.
+func isList(rows [][]string) bool {
+	numbers := 0
+	for _, row := range rows {
+		row = slices.DeleteFunc(slices.Clone(row), func(cell string) bool { return cell == "" })
+		if len(row) > 2 || len(row) == 2 && !onlyNumber.MatchString(row[0]) {
+			return false
+		}
+		if len(row) == 2 {
+			numbers++
+		}
+	}
+	return numbers > 0
+}
+
+// onlyNumber is the number of a paragraph, or the sign of a point, without its text.
+var onlyNumber = regexp.MustCompile(`^(?:[•·▪◦‣■□–—\-*]|(?:\d{1,3}\.)+\d{0,3}\.?|\d{1,3}[.)]|\(?[\p{L}\d]{1,5}\)|[A-Za-z]\.|§+ ?\d+[a-z]?)$`)
+
+// withNumbers puts the numbers that stand alone since then before the paragraphs that follow them.
+func withNumbers(blocks []block, from int) []block {
+	out := blocks[:from:from]
+	for i := from; i < len(blocks); i++ {
+		b := blocks[i]
+		if i+1 < len(blocks) && b.depth == 0 && !b.table && onlyNumber.MatchString(b.text) && !blocks[i+1].table {
+			i++
+			sign := b.text
+			if strings.ContainsAny(sign, "•·▪◦‣■□–—-*") {
+				sign = "-"
+			}
+			b = blocks[i]
+			b.text = sign + " " + b.text
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// point is the sign before a point of a list: "- ", or the number that a browser puts there.
+func (w *pageReader) point(n *html.Node) string {
+	list := n.Parent
+	if list == nil || list.DataAtom != atom.Ol {
+		return "- "
+	}
+	at := 1
+	if v, is := attribute(list, "start"); is {
+		if v, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			at = v
+		}
+	}
+	if _, is := attribute(list, "reversed"); is {
+		return "- " // nobody cites these
+	}
+	for c := list.FirstChild; c != nil; c = c.NextSibling {
+		if c.DataAtom != atom.Li {
+			continue
+		}
+		if v, is := attribute(c, "value"); is {
+			if v, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				at = v
+			}
+		}
+		if c == n {
+			break
+		}
+		at++
+	}
+	kind, _ := attribute(list, "type")
+	return numbered(at, map[string]string{"a": "lowerLetter", "A": "upperLetter", "i": "lowerRoman", "I": "upperRoman"}[kind]) + ". "
 }
 
 func (w *pageReader) cells(n *html.Node) {
@@ -304,8 +376,8 @@ func holds(n *html.Node, what ...atom.Atom) bool {
 	return false
 }
 
-// pieces puts the paragraphs together that stand under one heading, up to the size of a passage.
-func (w *pageReader) pieces() (all []piece) {
+// byLength puts the paragraphs together that stand under one heading, up to the size of a passage.
+func byLength(blocks []block) (all []piece) {
 	var heads, block []string
 	begin, size := 1, 0
 	flush := func(next int) {
@@ -315,7 +387,7 @@ func (w *pageReader) pieces() (all []piece) {
 		}
 		block, begin, size = nil, next, 0
 	}
-	for i, b := range w.blocks {
+	for i, b := range blocks {
 		nr, letters := i+1, utf8.RuneCountInString(b.text)
 		if b.depth > 0 {
 			flush(nr)
@@ -330,7 +402,7 @@ func (w *pageReader) pieces() (all []piece) {
 		block = append(block, b.text)
 		size += letters
 	}
-	flush(len(w.blocks) + 1)
+	flush(len(blocks) + 1)
 	return all
 }
 

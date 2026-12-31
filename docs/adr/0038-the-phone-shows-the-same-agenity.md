@@ -127,6 +127,7 @@ things are the phone's own:
 
 - It writes none of it into its folder. It is locked at Agenity, and a copy on the phone would be a second place from which it can be read. Without a line
   the app therefore says that it cannot be shown now. The chats stay on the phone as before, so a message is still there to be read; what was noted of it is not.
+  Neither is that something of it was not noted because it looks like a password: that would say in which message to look for one.
 - One forgets one thing at a time. "Forget all about me" and "Take it along" are not there, and Agenity refuses them to a phone: whoever finds it open can
   neither destroy all of it nor carry it away.
 - A sentence is written on a page of its own, because the keyboard covers half of a sheet.
@@ -141,6 +142,13 @@ from. Three things are the phone's own:
 - A message can wait for the line. It keeps the place where they began to say it, not the one at which the line came back.
 
 Who opens the app in a conversation came from nowhere, and then nothing is sent. An Agenity from before that does not read the field.
+
+**19. After the first time the app asks only for what is new in a course** ([0037](0037-every-moment-of-a-project.md), point 14). It uses the function of the
+page (`web/src/lib/course.js`). The page forgets a course when it is closed, but the app writes it down, so that it stands at the next start without a network. It
+writes down what came: all of it once, and each part after that, and puts them together at the start with the same function. So nothing on the phone has a form of its own.
+A part in which nothing had happened is replaced by the next one. Once there are 24 parts, the app asks for what is new since the first,
+which is one part again, and asks for all only when that would be as much. Agenity decides whether a mark still holds: after another time zone, a new counting or something learned
+late it gives all of it. One without marks gives all of it each time, as before.
 
 ## What we decided against
 

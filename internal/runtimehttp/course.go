@@ -1,8 +1,8 @@
 package runtimehttp
 
 import (
-	"context"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -26,28 +26,33 @@ type card struct {
 }
 
 // courseMark is how much of a course a page has: a ledger.Bookmark, the titles of so many tickets with their hash, and that
-// of the sprints. The log has no titles, so nothing else says that somebody has written another one.
+// of the sprints. The log has no titles, so nothing else says that somebody has written another one. Of the scores it is
+// their hash, the last day that is over and the version of the rules.
 type courseMark struct {
 	ledger.Bookmark
 	cards   int
 	sum     string
 	sprints string
+	scores  string
+	day     string
+	rules   int
 }
 
 func (m courseMark) String() string {
-	return fmt.Sprintf("%s_%d_%s_%s", m.Bookmark, m.cards, m.sum, m.sprints)
+	return fmt.Sprintf("%s_%d_%s_%s_%s_%s_%d", m.Bookmark, m.cards, m.sum, m.sprints, m.scores, m.day, m.rules)
 }
 
 func readCourseMark(s string) courseMark {
 	parts := strings.Split(s, "_")
-	if len(parts) != 4 {
+	if len(parts) != 7 {
 		return courseMark{}
 	}
 	cards, err := strconv.Atoi(parts[1])
-	if err != nil || cards < 0 {
+	rules, wrong := strconv.Atoi(parts[6])
+	if err != nil || cards < 0 || wrong != nil {
 		return courseMark{}
 	}
-	return courseMark{ledger.ReadBookmark(parts[0]), cards, parts[2], parts[3]}
+	return courseMark{ledger.ReadBookmark(parts[0]), cards, parts[2], parts[3], parts[4], parts[5], rules}
 }
 
 func sumOf(cards []card) string {
@@ -90,7 +95,8 @@ func (s *Server) repoOf(team string) (repo string, names []string) {
 // Each answer has a mark. Whoever asks with ?since= and that mark gets what is new behind it, with "after", and what can
 // be another one at any time: what is known of the end, and of the tickets on which nobody works. When what they have is
 // no part of the course any more, because something was learned late, a ticket has another title or Agenity began again,
-// they get all of it. The sprints are in it when they are others than those that they have.
+// they get all of it. The sprints are in it when they are others than those that they have, and so are the scores, with the
+// days that they do not have.
 func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
 	repo, names := s.repoOf(team)
 	answer := struct {
@@ -103,8 +109,9 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		Cards  []card            `json:"cards"`
 		When   *ledger.When      `json:"when,omitempty"` // when it is done, as far as that can be said
 		Alone  []alone           `json:"alone"`          // in work, and nobody works on them
-		Models map[string]string `json:"models"`         // what a person reads for each model in State.Cost
+		Models map[string]string `json:"models"`         // what a person reads for each model in State
 		Sprint *board.Sprints    `json:"sprints,omitempty"`
+		Scores *ledger.Scores    `json:"scores,omitempty"`
 		*ledger.State
 	}{Repo: repo, Cards: []card{}, Alone: []alone{}, Models: map[string]string{}}
 	if repo == "" {
@@ -129,7 +136,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		answer.Server = b.Server
 	}
 	end := s.Scribe.End(repo, is, now)
-	answer.When, answer.Alone = &end, s.leftAlone(r.Context(), runtime.RepoAddress(repo), names, is.State, now)
+	answer.When, answer.Alone = &end, s.leftAlone(r.Context(), runtime.RepoAddress(repo), names, is.State, s.doing(now))
 	if answer.Error = is.Said; is.Said != "" && !is.AsOf.IsZero() {
 		answer.AsOf = &is.AsOf
 	}
@@ -137,7 +144,13 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 	for _, i := range slices.Backward(is.Issues) { // the new ones stand at the end
 		cards = append(cards, card{i.Number, i.Title, i.URL})
 	}
-	answer.Mark = courseMark{is.Bookmark(), len(cards), sumOf(cards), sum}.String()
+	scores := s.Scribe.Scores(repo, is, now)
+	mark := courseMark{Bookmark: is.Bookmark(), cards: len(cards), sum: sumOf(cards), sprints: sum}
+	if text, err := json.Marshal(scores); err == nil {
+		mark.scores = fmt.Sprintf("%x", sha256.Sum256(text))[:16]
+	}
+	mark.day, mark.rules = scores.Last()
+	answer.Mark = mark.String()
 	// The mark stands for all the rest, so whoever has the same hears that before the rest is written.
 	if text, err := json.Marshal(answer); err == nil && hasIt(w, r, text) {
 		return
@@ -146,18 +159,24 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 	had := readCourseMark(asked)
 	news, goesOn := is.Since(had.Bookmark)
 	if goesOn && had.cards <= len(cards) && had.sum == sumOf(cards[:had.cards]) {
-		answer.After, cards = asked, cards[had.cards:]
+		answer.After, cards, scores = asked, cards[had.cards:], scores.After(had.day, had.rules)
 	} else {
 		news = is.State
 	}
 	if answer.After == "" || had.sprints != sum {
 		answer.Sprint = sprints
 	}
+	if (answer.After == "" || had.scores != mark.scores) && scores.Now != nil {
+		answer.Scores = &scores
+	}
 	answer.State, answer.Cards = &news, append(answer.Cards, cards...)
 	for _, name := range news.Cost.Names() {
 		if model, by := strings.CutPrefix(name, ledger.ByModel); by && model != "" {
 			answer.Models[model] = runtime.ShownModel(model)
 		}
+	}
+	for _, model := range news.Course.Models() {
+		answer.Models[model] = runtime.ShownModel(model)
 	}
 	text, err := json.Marshal(answer)
 	if err != nil {

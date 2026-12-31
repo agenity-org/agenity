@@ -107,6 +107,7 @@
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
   const counts = (s) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => s.count[k]).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
+  const unread = (s) => Object.keys(s.count).filter((k) => k.startsWith('unread:') && s.count[k]).sort((a, b) => s.count[b] - s.count[a]);
   const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said].filter(Boolean).join('. ') || t.notRead;
 </script>
 
@@ -124,7 +125,8 @@
           {#if h.state === 'replaced'}<p class="state">{#if h.by?.there}{t.replacedBy} <button class="to" onclick={() => (opened = h.by.id)}>{called(h.by)}</button>{:else}{t.replaced}{/if}</p>
           {:else if h.state === 'source-changed'}<p class="state">{t.moved}</p>{/if}
           {#each group as one (one.id)}
-            <button class="text" onclick={() => (opened = one.id)}>{#if one.head}<small>{one.head}</small>{/if}<span>{#each pieces(one) as p}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span></button>
+            {#if one.state === 'amended'}<p class="state">{t.clauseChangedBy} <button class="to" onclick={() => (opened = one.by.id)}>{called(one.by)}</button></p>{/if}
+            <button class="text" onclick={() => (opened = one.id)}>{#if one.head && !one.text.startsWith(one.head)}<small>{one.head}</small>{/if}<span>{#each pieces(one) as p}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span></button>
           {/each}
           {#if h.why}<p class="why"><small>{t.why}</small> <q>{h.why}</q></p>{/if}
         </div>
@@ -186,7 +188,7 @@
       {/if}
       <section>
         <h2>{t.sources}</h2>
-        <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')} />{/each}</Rows>
+        <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')}>{#if unread(s).length}<p class="silent">{t.unread(unread(s).map((k) => [k, s.count[k], say(s.count[k])]))}</p>{/if}</Row>{/each}</Rows>
         {#if fails && !question.trim()}{@render again()}{/if}
       </section>
     {/if}

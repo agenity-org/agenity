@@ -14,6 +14,7 @@ const TYPES: Record<string, string> = {
 };
 
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
+const MODELS = new Map<string, string>(REGISTER.providers.flatMap((p: any) => (p.models ?? []).flatMap((m: any) => [[m.id, m.name], [`${p.id}/${m.id}`, m.name]])));
 const VOICES = JSON.parse(readFileSync(new URL('./voices.json', import.meta.url), 'utf8')); // before anybody has chosen
 const SKILLS = ['Planning', 'Coding', 'Review'].map((name, i) => ({ id: name.toLowerCase(), name, description: name, read_only: true, sort_order: i, stat_sheet: {} }));
 const ROLES = [['backend-developer', 'Backend developer'], ['frontend-developer', 'Frontend developer'], ['qa-engineer', 'QA engineer']]
@@ -23,7 +24,20 @@ export function agent(name: string, extra: object = {}) {
   return { id: name + '-1', name, agent: 'claude-code', agent_slug: 'claude-code', team: 'default', role: 'worker', live: true, exited: false, created_at: '2026-01-01T00:00:0' + name.length + 'Z', cwd: '/work', ...extra };
 }
 
+/** Why an agent cannot go on, as the daemon says it with each one (runtimehttp/alone.go). */
+export function restOf(a: any) {
+  if (!a.halt || a.exited || a.paused || a.continues || a.coming_back || a.live === false) return undefined;
+  const { kind, until, of, most } = a.halt;
+  return kind === 'limit' ? { why: 'rests', until } : { why: kind === 'day' ? 'rests' : 'halted', halt: kind, of, most, until };
+}
+
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
+
+/** Where the checks run, as the daemon says it (delivery.Where): on the computer of Agenity, or in a cluster that a person has chosen. */
+const onComputer = () => ({ place: 'box', kind: 'computer', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 });
+export const inCluster = ({ name, away }: { name: string; away?: string }) => (away
+  ? { place: 'box', kind: 'building', words: `The checks wait. ${away}`, help: 'Look whether the cluster runs and gets out to Agenity. It calls again by itself, and then the checks go on. Or choose another place for them.', at_once: 1, minutes: 10 }
+  : { place: 'box', kind: 'building', words: `Each check runs in a box of its own in the cluster ${name}, because you chose it.`, cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 });
 
 export async function standIn() {
   const s = {
@@ -87,6 +101,9 @@ export async function standIn() {
     moved: [] as any[], // bodies of the calls that move a ticket
     sized: [] as any[], // what the person has said how big it is
     phones: [] as any[],
+    clusters: { clusters: [] as any[], to: 'agenity.example.org:443', from: ['ghcr.io'], images: ['ghcr.io/agenity-org/agenity:v0.36.0', 'ghcr.io/agenity-org/agenity-agent:v0.36.0'], version: '0.36.0' } as
+      { clusters: any[]; to?: string; from?: string[]; images?: string[]; version?: string; why?: string },
+    newCluster: {} as { file?: string; unseen?: string }, // what stands beside the command of a new one
     people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
     owners: {} as Record<string, string>, // who else has connected a subscription
     lent: {} as Record<string, string[]>, // the projects that may use one too
@@ -130,7 +147,7 @@ export async function standIn() {
     mineFinds: {} as Record<string, any>, // what a search in it answers, by the question
     mineTakes: 0, // milliseconds until it answers
     roundLogs: {} as Record<string, string>, // of the checks after each push
-    rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
+    rounds: { rounds: [], where: onComputer(), own: 'computer', settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
     flows: [] as any[], // what somebody has said of the sprints
@@ -230,6 +247,16 @@ export async function standIn() {
   }
 
   async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
+    // What a person reads for a program and a model the daemon makes once and hands on (internal/register, NameOf).
+    const called = (v: any): any => {
+      if (Array.isArray(v)) return v.map(called);
+      if (!v || typeof v !== 'object') return v;
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, called(x)])) as any, program = o.program ?? o.agent, model = o.model || o.stat_sheet?.model_tier;
+      if (typeof program !== 'string') return o;
+      const nameOf = MODELS.get(model) ?? model, programOf = REGISTER.programs.find((p: any) => p.id === program)?.name ?? program;
+      if ('does' in o) return { ...o, runs: [programOf, nameOf].filter(Boolean).join(', ') };
+      return { ...o, program_name: programOf, ...(model && !o.model_name && { model_name: nameOf }) };
+    };
     const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
     if (s.closed && path !== '/healthz') return json({ ...s.closed, closed: true }, 403);
@@ -341,7 +368,7 @@ export async function standIn() {
     }
     const [, goesOn] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/continue$/) ?? [];
     if (goesOn) {
-      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'ann@example.org', now: true };
+      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'Sonnet 5.6', runs: 'Claude Code', from: 'ann@example.org', now: true };
       if (method !== 'POST') return json(s.onto[goesOn] ?? { now: runs, options: [runs] });
       s.continued.push([goesOn, body]);
       return s.continueNo ? json({ error: s.continueNo }, 422) : json({ ok: true, name: goesOn });
@@ -396,6 +423,19 @@ export async function standIn() {
       if (body.browsers) s.people.browsers = s.people.browsers.map(({ new: _, ...b }: any) => b);
       return json({ ok: true });
     }
+    const release = (id: string) => `agenity-${id}`;
+    if (path === '/api/v1/clusters' && method === 'GET') return json({ ...s.clusters, clusters: s.clusters.clusters.map((c) => ({ ...c, remove: `helm uninstall ${release(c.id)} --namespace agenity` })) });
+    const [, cluster = '', anew] = path.match(/^\/api\/v1\/clusters(?:\/([^/]+?)(\/again)?)?$/) ?? [];
+    if (path === '/api/v1/clusters' || anew) { // as internal/runtimehttp/clusters.go answers
+      const until = new Date(Date.now() + 3_600_000).toISOString();
+      if (!anew && !/^[a-z0-9][a-z0-9 .-]{0,39}$/i.test(body.name)) return json({ error: 'A name has up to 40 letters, digits, spaces, dots and dashes, and begins with a letter or a digit.' }, 400);
+      const one = s.clusters.clusters.find((c) => c.id === cluster) ?? { id: `c-${s.clusters.clusters.length + 9}`, name: body.name, state: 'expected', since: until };
+      if (!anew) s.clusters.clusters.push(one);
+      one.awaited = true;
+      return json({ id: one.id, name: one.name, until, look: `kubectl --namespace agenity logs deployment/${release(one.id)}-pods`, ...s.newCluster,
+        command: `helm upgrade --install ${release(one.id)} ${s.newCluster.file ? './agenity-0.36.0.tgz' : 'https://agenity.example.org/building/agenity-0.36.0.tgz'} --namespace agenity --create-namespace --reset-then-reuse-values --set-string home.line=${'bWFkZS11cA'.repeat(24)}` });
+    }
+    if (cluster && method === 'DELETE') { s.clusters.clusters = s.clusters.clusters.filter((c) => c.id !== cluster); return json({ ok: true }); }
     if (path === '/api/v1/phones' && method === 'POST') {
       const door = Buffer.from(JSON.stringify({ to: 'hub+' + s.hub, as: 'p' + s.calls.length, token: 'k'.repeat(43), key: 'SHA256:' + 'f'.repeat(43) })).toString('base64url');
       s.phoneCode = { id: 'p' + s.calls.length, link: s.hub + '/phone#' + door, until: new Date(Date.now() + 600_000).toISOString() };
@@ -490,9 +530,10 @@ export async function standIn() {
       const then = query.has('at') ? { past: true, now: query.get('at'), for_you: 0, questions: [], look: [], kept: 0, decided: [], ...s.homeThen?.(Date.parse(query.get('at')!)) } : {};
       const line = (name: string) => ({ name, says: 'Nobody is at work now.', proven: 0, of: 0, ...s.home[name], for_you: s.openOnes('question', name).length, at_work: s.home[name]?.work?.length ?? 0, to_look_at: s.openOnes('look', name).length });
       const work = all ? names.flatMap((t) => s.home[t]?.work ?? []) : s.home[of]?.work ?? [];
+      const here = s.sessions.filter((a) => all || a.team === of), rest = here.flatMap((a) => (restOf(a) ? [{ team: a.team, who: a.name, lead: a.name === leadOf(a.team) || undefined, ...restOf(a) }] : [])).sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
       return json({
         all: all || undefined, names, waited: [], kept: s.kept.length, news: [], more_news: 0, since: new Date(Date.now() - 864e5).toISOString(), first: false, tickets: '', now: new Date().toISOString(), ...line(all ? '' : of),
-        work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}), ...then,
+        work, at_work: work.length, rest, all_rest: rest.length > 0 && rest.length === here.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}), ...then,
       });
     }
     const [, shown, which] = path.match(/^\/api\/v1\/(?:for-you|kept)\/([^/]+)\/files\/(\d+)$/) ?? [];
@@ -567,7 +608,7 @@ export async function standIn() {
       if (method === 'PUT' && body.checks !== undefined) s.skillFit.checks = body.checks;
       else if (method === 'PUT') s.skillFit.models.find((m: any) => m.model === body.model).fits[body.skill] = body.level ? { level: body.level, by: 'person', on: '2026-03-10', models: [body.model] } : { level: 'full', by: '' };
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
-      return json(s.skillFit);
+      return json(called(s.skillFit));
     }
     const [, flows] = path.match(/^\/api\/v1\/teams\/([^/]+)\/flow$/) ?? [];
     if (flows && method === 'POST') {
@@ -586,15 +627,18 @@ export async function standIn() {
       return json(answer);
     }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
-    if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (of) return json((what === 'raci' ? called(s.raci[of]) : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
     if (path === '/api/v1/rounds') return json(s.rounds);
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
       if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
-      const { hosts, ...sizes } = body;
+      const { hosts, at = '', ...sizes } = body;
+      const its = (s.rounds.clusters ?? []).find((c: { id: string }) => c.id === at);
+      if (at && !its) return json({ error: 'There is no such cluster (any more).' }, 400);
+      if (at !== (s.rounds.settings.at ?? '')) s.rounds.where = its ? inCluster(its) : onComputer();
       s.rounds.settings = { ...body, ...(body.hosts_of && { hosts_of: Object.fromEntries(Object.entries(body.hosts_of as Record<string, string[]>).filter(([, its]) => its.length)) }) };
-      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
+      if (s.rounds.where.cores) Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
       return json({ ...s.rounds, rounds: [] });
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
@@ -617,9 +661,9 @@ export async function standIn() {
       return json(s.messages.find((m) => m.id === body.id), 201);
     }
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: called(s.sessions.map((a) => ({ rest: restOf(a), ...a }))), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
-      '/api/v1/economy': s.economy,
+      '/api/v1/economy': called(s.economy),
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },

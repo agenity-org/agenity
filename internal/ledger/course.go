@@ -2,6 +2,8 @@ package ledger
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 )
@@ -33,6 +35,7 @@ type Way struct {
 	Begun  int    // the moment at which the work at it began, by its place, -1 while nobody saw that
 	Steps  []Step
 
+	apart   int // the moment from which on it counts apart, see Ticket.Own, -1 while it does not
 	touched int // so many moments there were before the last event of it, which can be none itself
 }
 
@@ -71,11 +74,14 @@ func (f *fold) step(e *Event, k *known, was Ticket, on time.Time) {
 	f.tell(e, on)
 	w := f.ways[k.Number]
 	if w == nil {
-		w = &Way{Number: k.Number, Begun: -1}
+		w = &Way{Number: k.Number, Begun: -1, apart: -1}
 		f.ways[k.Number] = w
 	}
 	if w.Begun < 0 && !k.begun.IsZero() {
 		w.Begun = len(moments)
+	}
+	if w.apart < 0 && k.Own {
+		w.apart = len(moments)
 	}
 	if moves {
 		is.From = len(moments)
@@ -106,6 +112,23 @@ func (c Course) LeftUntil(t time.Time, times int) []int {
 	}
 	left[times-1] = c.Moments[c.At(t)].Left
 	return left
+}
+
+// Models are the IDs of the models of those who had a ticket or did something, each once.
+func (c Course) Models() []string {
+	all := map[string]bool{}
+	for _, m := range c.Moments {
+		if m.Event != nil {
+			all[m.Event.By.Model] = true
+		}
+	}
+	for _, w := range c.Ways {
+		for _, s := range w.Steps {
+			all[s.Model] = true
+		}
+	}
+	delete(all, "")
+	return slices.Sorted(maps.Keys(all))
 }
 
 // At is how the ticket stood at a moment, by its place in Course.Moments.

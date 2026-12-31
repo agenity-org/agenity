@@ -12,7 +12,7 @@ import frame from '../../../../web/src/words/frame.js';
 import home from '../../../../web/src/words/home.js';
 import { useHome, type Works } from '../home';
 import { runsOn } from '../names';
-import { itself, loadProgress, loadRaci, titleOf, useApp, type Chat, type Raci } from '../store';
+import { itself, loadProgress, loadRaci, titleOf, useApp, useCalled, type Chat, type Raci } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { does, w } from '../words';
 import { Face } from './Face';
@@ -27,7 +27,7 @@ export const useNeeding = () => { const chats = useApp((a) => a.chats); return u
 
 export function Team({ team, titled }: { team: string; titled?: boolean }) {
   const s = useStyles(), router = useRouter();
-  const chats = useApp((a) => a.chats), data = useApp((a) => a.progress[team]), raci = useApp((a) => a.raci[team]), up = useApp((a) => a.line.state === 'up'), { home: is } = useHome();
+  const chats = useApp((a) => a.chats), data = useApp((a) => a.progress[team]), raci = useApp((a) => a.raci[team]), up = useApp((a) => a.line.state === 'up'), called = useCalled(), { home: is } = useHome();
   useFocusEffect(useCallback(() => { loadRaci(team); loadProgress(team); }, [team, up])); // also when the line comes later than the screen
   const agents = (chats ?? []).filter((c) => !c.itself && c.team === team).sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
   const spent = useMemo(() => (data?.agents ? costs(data.agents, 0) : null), [data]), on = (name: string) => is?.work.find((one) => one.name === name);
@@ -40,7 +40,7 @@ export function Team({ team, titled }: { team: string; titled?: boolean }) {
           <Row title={frame.room} more={frame.roomWhy} onPress={() => router.push({ pathname: '/room/[name]', params: { name: team } })} />
         </Rows>
       </Group>
-      {raci?.rows.length ? <Group title={w.project.parts}><Rows>{raci.rows.map((r) => <Row key={r.role} title={r.name} more={does(r.parts, raci.lead)} />)}</Rows></Group> : null}
+      {raci?.rows.length ? <Group title={w.project.parts}><Rows>{raci.rows.map((r) => <Row key={r.role} title={r.name} more={does(r.parts, called)} />)}</Rows></Group> : null}
       {spent && (spent.all || spent.tokens) ? (
         <Group title={w.project.cost} foot={spent.worth ? w.project.worthWhy : undefined}>
           <Rows><Row title={w.project.paid} tail={`$${spent.paid.toFixed(2)}`} />{spent.worth ? <Row title={w.project.worth} tail={`$${spent.worth.toFixed(2)}`} /> : null}</Rows>

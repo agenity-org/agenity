@@ -65,6 +65,37 @@ func (h *Host) has(owner, branch, commit string) {
 	}
 }
 
+// Offered is a pull request of ada for a ticket. Merged is how she left it.
+func (h *Host) Offered(ticket int, merged bool) (number int) {
+	branch := fmt.Sprintf("ticket-%d-work", ticket)
+	commit := h.Push("ada", branch)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := h.opened("ada", branch, "main", "The work", "It turns.", commit)
+	if merged {
+		h.merges(p)
+	}
+	return p.Number
+}
+
+// Merges merges it, as a person does on the page of the server.
+func (h *Host) Merges(number int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.pulls {
+		if p.Number == number {
+			h.merges(p)
+		}
+	}
+}
+
+func (h *Host) merges(p *Pull) {
+	p.Merged = p.Commit
+	if h.Clock != nil {
+		p.Ended = h.Clock()
+	}
+}
+
 // SetInto points a pull request at another branch, as the one who opened it can at any time.
 func (h *Host) SetInto(number int, into string) {
 	h.mu.Lock()
@@ -211,8 +242,12 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 			}
 			all := []any{}
 			for _, p := range slices.Backward(h.pulls) {
+				is := h.pullJSON(p)
+				if h.Kind == "gitlab" && !since(r, "updated_after", is["updated_at"].(string)) { // the others do not know it
+					continue
+				}
 				if p.Merged == "" && !p.Closed || r.URL.Query().Get("state") == "all" {
-					all = append(all, h.pullJSON(p))
+					all = append(all, is)
 				}
 			}
 			a.say(200, page(r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
@@ -260,10 +295,7 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 			a.w.WriteHeader(http.StatusConflict)
 			_, _ = a.w.Write([]byte(`{"message":"Head branch was modified. Review and try the merge again."}`))
 		default:
-			p.Merged = commit
-			if h.Clock != nil {
-				p.Ended = h.Clock()
-			}
+			h.merges(p)
 			a.say(200, h.pullJSON(p))
 		}
 	default:
@@ -291,6 +323,10 @@ func (h *Host) open(a answer, owner, branch, into, title, body string) {
 			return
 		}
 	}
+	a.say(201, h.pullJSON(h.opened(owner, branch, into, title, body, commit)))
+}
+
+func (h *Host) opened(owner, branch, into, title, body, commit string) *Pull {
 	p := &Pull{Owner: owner, Branch: branch, Into: into, Title: title, Text: body, Commit: commit}
 	if h.Clock != nil {
 		p.Opened = h.Clock()
@@ -302,5 +338,5 @@ func (h *Host) open(a answer, owner, branch, into, title, body string) {
 		h.issues = append(h.issues, &Issue{Number: p.Number, Title: title, Text: body, Pull: true})
 	}
 	h.pulls = append(h.pulls, p)
-	a.say(201, h.pullJSON(p))
+	return p
 }

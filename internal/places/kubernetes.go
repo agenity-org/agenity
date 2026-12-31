@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,6 +25,20 @@ type Kubernetes struct {
 	// cluster changes it from time to time.
 	TokenFile string
 	Client    *http.Client
+
+	called string // the name of a cluster that calls Agenity, see Called
+}
+
+// Called is a cluster somewhere else, whose program has called Agenity: dial opens a way to it over
+// that line. The line has proven both sides, so no token goes there.
+func Called(name string, dial func(context.Context) (net.Conn, error)) *Kubernetes {
+	return &Kubernetes{Address: "http://pods", called: name, Client: &http.Client{
+		CheckRedirect: noRedirects.CheckRedirect,
+		Transport: &http.Transport{
+			DialContext:     func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+			IdleConnTimeout: 90 * time.Second,
+		},
+	}}
 }
 
 // Cost is nothing: the cluster is there and paid for, whatever runs on it.
@@ -45,7 +60,9 @@ func (k *Kubernetes) Facts(ctx context.Context) (is Facts, err error) {
 		return is, &Refusal{Code: NotPossible, Message: "Agenity cannot start Pods here. Whoever runs it can switch that on in the Helm chart (elsewhere.kubernetes.enabled)."}
 	}
 	err = k.askAt(ctx, http.MethodGet, "/v1/most", nil, &is)
-	if CodeOf(err) == NotThere {
+	if CodeOf(err) == NotThere && k.called != "" {
+		err = &Refusal{Code: NotPossible, Message: "What Agenity has installed in the cluster " + k.called + " is of an older version. A new command under More, Clusters brings it up to date."}
+	} else if CodeOf(err) == NotThere {
 		err = &Refusal{Code: NotPossible, Message: "The program that starts Pods here is from before Agenity had boxes. It needs the version of Agenity itself."}
 	}
 	return is, err
@@ -160,14 +177,19 @@ func (k *Kubernetes) askAt(ctx context.Context, method, path string, body, into 
 	if err != nil {
 		return err
 	}
-	token, err := os.ReadFile(k.TokenFile)
-	if err != nil {
-		return fmt.Errorf("the token for the program that starts Pods: %w", err)
+	who := "The program that starts Pods"
+	if k.called != "" {
+		who = "The cluster " + k.called
+	} else {
+		token, err := os.ReadFile(k.TokenFile)
+		if err != nil {
+			return fmt.Errorf("the token for the program that starts Pods: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	client := k.Client
 	if client == nil {
 		client = noRedirects
 	}
-	return answer(client, req, "The program that starts Pods", into, nil)
+	return answer(client, req, who, into, nil)
 }
