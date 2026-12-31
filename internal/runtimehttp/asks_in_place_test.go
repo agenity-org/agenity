@@ -504,6 +504,7 @@ func TestWhoHasSaidSomethingElseIsNotAskedAgain(t *testing.T) {
 	h.does("eve", "prove", map[string]any{"number": n, "passed": false, "seen": "I pressed the handle on the first page and the door did not turn."}, nil)
 	h.heard.all = nil
 	h.does("ann", "stop_session", map[string]any{"name": "eve"}, nil)
+	h.git.Clock = func() time.Time { return time.Now().Add(4 * time.Second) } // that took a while: in the same second the log could not tell the two apart
 	h.does("ann", "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
 	h.reads()
 	h.round(11 * time.Minute)
