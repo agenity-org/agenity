@@ -593,6 +593,7 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 // goOnWithShift does the next step for one agent that is in a shift.
 func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) {
 	r.saysWhy(d)
+	several := r.several()
 	r.mu.Lock()
 	info := r.info[r.byName[d.spec.Name]]
 	runs := d.state == stateRuns && info != nil && !info.Exited
@@ -647,7 +648,7 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			if d.shift.To != nil {
 				with = d.shift.To.shown()
 			}
-			text = askText(lead, r.shifts.rules.planned(r.shifts.Took), with)
+			text = askText(lead, r.shifts.rules.planned(r.shifts.Took), with, several)
 		}
 		r.mu.Unlock()
 		if text != "" {

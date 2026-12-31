@@ -93,6 +93,10 @@ const (
 	// overDisk is how much more a job can write than it may, in MB. Its own first process ends the step
 	// that does it, and says so. The cluster, which ends all of the Pod, is the second one.
 	overDisk = 1 << 10
+
+	// silent is for how many seconds the cluster lets a Pod wait for a computer that does not answer.
+	// By itself it lets it wait for 300, and a person waits for the agent as long.
+	silent = 60
 )
 
 func kindOf(o places.Order) string {
@@ -219,6 +223,12 @@ func (s *Settings) form(o places.Order) (object, error) {
 		spec["affinity"] = object{"podAffinity": object{"requiredDuringSchedulingIgnoredDuringExecution": []object{
 			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": with}},
 		}}}
+	}
+	if o.SignIn == "" { // else no other computer can take it, and it goes on when that one is back
+		away := func(taint string) object {
+			return object{"key": "node.kubernetes.io/" + taint, "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": silent}
+		}
+		spec["tolerations"] = []object{away("unreachable"), away("not-ready")}
 	}
 	if o.SignIn != "" {
 		// Else the cluster opens every file of the volume for the group again at each start, also the
