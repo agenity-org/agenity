@@ -272,8 +272,9 @@ func (l *List) One(id string) (Item, bool) {
 	return Item{}, false
 }
 
-// All are those for which is says so, the oldest first.
-func (l *List) All(is func(Item) bool) (all []Item) {
+// All are those for which is says so, the oldest first. None is an empty list, for the answers that carry it.
+func (l *List) All(is func(Item) bool) []Item {
+	all := []Item{}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()

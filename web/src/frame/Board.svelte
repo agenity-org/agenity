@@ -3,6 +3,7 @@
   import Button from '../parts/Button.svelte';
   import Empty from '../parts/Empty.svelte';
   import Tickets from '../components/board/Board.svelte';
+  import OneMoment from '../components/state/OneMoment.svelte';
   import { nameOf } from '../lib/board.svelte.js';
   import { to } from '../lib/here.svelte.js';
   import { live } from '../lib/live.svelte.js';
@@ -16,6 +17,7 @@
   const of = $derived(project.now && project.now !== 'default' ? { project: project.now } : { project: 'default', agent: at?.name });
 </script>
 
+<OneMoment>
 <Head title={f.board} about />
 {#if repo}
   <div class="board">{#key repo}<Tickets {repo} {...of} title={project.now ? '' : nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} />{/key}</div>
@@ -24,6 +26,7 @@
 {:else if live.known}
   <div class="none"><Empty title={f.noWork}>{f.noWorkWhy}{#snippet action()}<Button full onclick={newWork}>{f.newWork}</Button>{/snippet}</Empty></div>
 {/if}
+</OneMoment>
 
 <style>
   .board { flex: 1; min-height: 0; }

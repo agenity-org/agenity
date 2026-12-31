@@ -2196,6 +2196,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 		s.teamCourse(w, r, name)
 		return
 	}
+	if sub == "waited" && r.Method == http.MethodGet {
+		s.teamWaited(w, r, name)
+		return
+	}
 	if sub == "progress" && r.Method == http.MethodGet {
 		s.teamProgress(w, r, name)
 		return

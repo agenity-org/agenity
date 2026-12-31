@@ -5,6 +5,7 @@
 -->
 <script>
   import Board from '../board/Board.svelte';
+  import OneMoment from '../state/OneMoment.svelte';
   import { nameOf } from '../../lib/board.svelte.js';
   import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
@@ -311,7 +312,7 @@
       {#if hasRepo(kanbanAgent)}
         {@const repo = kanbanAgent.repo_url || kanbanAgent.github_url}
         {@const of = { project: kanbanAgent.team || 'default', agent: (kanbanAgent.team || 'default') === 'default' ? kanbanAgent.name : '' }}
-        <div class="widget-host"><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></div>
+        <div class="widget-host"><OneMoment><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></OneMoment></div>
       {:else}
         <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
       {/if}

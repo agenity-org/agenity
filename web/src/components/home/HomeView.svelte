@@ -27,21 +27,32 @@
     try { if (name === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, name); } catch {}
   }
 
-  let home = $state.raw(null), trouble = $state('');
+  // What the daemon said last, and of which moment. Whatever is of another one than the page shows goes away: from now to the
+  // past and back at once, and while somebody drags as soon as the next answer takes longer than a blink.
+  let is = $state.raw({ home: null, at: 0 }), trouble = $state(''), late = $state(false);
+  const other = $derived(!!is.home && is.at !== seen());
+  const waits = $derived(other && (late || !!trouble || !is.at !== !seen()));
+  $effect(() => {
+    is;
+    late = false;
+    if (!other) return;
+    const soon = setTimeout(() => { late = true; }, 300);
+    return () => clearTimeout(soon);
+  });
   let watch = null;
   $effect(() => {
-    home = null;
-    watch = watchHome(chosen, (got, why, gone) => {
+    is = { home: null, at: 0 };
+    watch = watchHome(chosen, (got, why, gone, at) => {
       if (gone) { show(null); return; }
-      if (got) home = got;
+      if (got) is = { home: got, at };
       trouble = why;
     }, untrack(seen));
     return () => watch.end();
   });
   $effect(() => watch?.goTo(seen()));
 
-  const one = $derived(hero && home && !home.all ? home.name : ''), known = $derived(courseOf(one));
+  const one = $derived(hero && is.home && !is.home.all ? is.home.name : ''), known = $derived(courseOf(one));
   $effect(() => follow(one));
 </script>
 
-<Home {home} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
+<Home home={is.home} {waits} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
