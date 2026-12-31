@@ -1,8 +1,10 @@
 package delivery
 
 import (
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,11 +30,20 @@ func (b *bench) hasBrowsers() *browserstest.Store {
 // A project whose lock file names Playwright has its Chromium in the round, in a folder that it only reads, and a
 // display that nobody sees. It is fetched once.
 func TestABrowserForTheChecks(t *testing.T) {
-	if walls := WallsHere(); !walls.Files || !walls.Sockets {
+	for name, box := range map[string]bool{"beside Agenity": false, "in a box": true} {
+		t.Run(name, func(t *testing.T) { hasItsBrowser(t, box) })
+	}
+}
+
+func hasItsBrowser(t *testing.T, box bool) {
+	if walls := WallsHere(); !box && (!walls.Files || !walls.Sockets) {
 		t.Skip("no walls here")
 	}
 	b := newBench(t)
 	store := b.hasBrowsers()
+	if box {
+		defer b.nothingLeft(b.boxed())
+	}
 	b.run()
 	looks := honest + `
 set -- "$PLAYWRIGHT_BROWSERS_PATH"/chromium-77/chrome-linux*/program
@@ -40,13 +51,13 @@ set -- "$PLAYWRIGHT_BROWSERS_PATH"/chromium-77/chrome-linux*/program
 if echo x 2>/dev/null > "$PLAYWRIGHT_BROWSERS_PATH/mine" || rm "$1" 2>/dev/null; then echo "it can be changed"; exit 1; fi
 [ "$PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" = 1 ] || { echo "it would be fetched again"; exit 1; }
 `
-	if _, err := os.Stat(screenProgram); err == nil {
+	if _, err := os.Stat(screenProgram); err == nil || os.Getenv("AGENITY_TEST_PODMAN") != "" {
 		looks += `[ -n "$DISPLAY" ] && [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && [ -r "$XAUTHORITY" ] || { echo "there is no display: $DISPLAY"; exit 1; }` + "\necho \"display $DISPLAY\"\n"
 	}
 	// Somewhere in the repository, and not at its top.
 	first := b.ends(b.push("feat/a", "a (#7)", map[string]string{"page/package-lock.json": lockOfPlaywright, CommandsFile: lineWithWalk, "tasks/check": looks, "tasks/walk": looks}), Green)
 	log := read(t, b.rounds.LogFile(first.ID))
-	if !strings.Contains(log, "[Chromium for Playwright 1.62.1 is fetched now, which the lock file names]") {
+	if !strings.Contains(log, "[Chromium for Playwright 1.62.1 is fetched now, which the lock file names]") || box != strings.Contains(log, "[Chromium for Playwright 1.62.1 was laid in, in ") {
 		t.Error(log)
 	}
 	asked := store.Asked.Load()
@@ -125,6 +136,63 @@ func TestTheBrowserCannotBeHad(t *testing.T) {
 	if said := strings.Join(b.toPerson(), "\n"); !strings.Contains(said, "could not be fetched") || !strings.Contains(said, "storage.googleapis.com") {
 		t.Errorf("the person: %q", said)
 	}
+}
+
+// A box somewhere else can have another processor than this computer. A browser for this one does not start there.
+func TestTheBrowserIsForTheProcessorOfTheBox(t *testing.T) {
+	other := map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH]
+	if other == "" {
+		t.Skip("there is a Chromium for two kinds of processors")
+	}
+	b := newBench(t)
+	b.hasBrowsers()
+	at := b.inBuilding("AGENITY_TEST_PROCESSOR=" + other)
+	b.run()
+	b.choose("cellar")
+	b.ends(b.push("feat/a", "a (#7)", map[string]string{"package-lock.json": lockOfPlaywright,
+		"tasks/check": honest + "case $PLAYWRIGHT_BROWSERS_PATH in *-" + other + ") ;; *) echo \"it is $PLAYWRIGHT_BROWSERS_PATH\"; exit 1 ;; esac\n"}), Green)
+	b.nothingLeft(at)
+}
+
+// In a box somebody else can help than beside Agenity: whoever makes its image.
+func TestTheImageOfTheBoxHasNoDisplay(t *testing.T) {
+	b := newBench(t)
+	b.hasBrowsers()
+	defer b.nothingLeft(b.boxed())
+	b.run()
+	one := b.ends(b.push("feat/a", "a (#7)", map[string]string{"package-lock.json": lockOfPlaywright, "tasks/check": "echo 'ERROR: Missing X server or $DISPLAY'\nexit 1\n"}), Broke)
+	if want := "Check opens the window of a browser, and there is no display for it in the container of the check."; one.Words != want || one.Help != helpNoBrowserIn {
+		t.Errorf("%q %q", one.Words, one.Help)
+	}
+}
+
+// The disk has no room for a browser: nothing is fetched, and whoever reads the check knows what helps.
+func TestThereIsNoRoomForTheBrowser(t *testing.T) {
+	b := newBench(t)
+	b.hasBrowsers()
+	b.browser.Free = func(string) (int64, error) { return 1<<30 + 1<<29, nil }
+	b.browser.From.Google = []string{large(t)}
+	b.run()
+	one := b.ends(b.push("feat/a", "a (#7)", map[string]string{"package-lock.json": lockOfPlaywright,
+		"tasks/check": "echo \"browserType.launch: Executable doesn't exist at /x/chromium-77/chrome-linux64/chrome\"; exit 1\n"}), Broke)
+	if want := "Check needs a browser, and Chromium for Playwright 1.62.1 could not be fetched: the disk has 1.5 GB free, and it needs 0.9 GB. 1.0 GB more stay free for all else."; one.Words != want || one.Help != helpRoom {
+		t.Errorf("%q %q", one.Words, one.Help)
+	}
+	if left, _ := filepath.Glob(filepath.Join(b.browser.Dir, "*")); len(left) != 0 {
+		t.Errorf("it left %q", left)
+	}
+}
+
+// large is a store whose browsers have the size of the real ones. It says that, and hands none out.
+func large(t *testing.T) string {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(151<<20))
+		if r.Method != http.MethodHead {
+			t.Error("somebody fetches " + r.URL.Path)
+		}
+	}))
+	t.Cleanup(s.Close)
+	return s.URL + "/"
 }
 
 // What of the computer a browser misses is not the fault of the change either. Another browser than Chromium is.

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -193,6 +194,60 @@ var socketUses = map[string]func(args []string) error{
 		}
 		return nil
 	},
+	// A server for tests that runs for long opens and closes many, and some of them get a name and nothing more.
+	"opens many": func(args []string) error {
+		name := filepath.Join(args[1], "m")
+		for range 1500 {
+			ln, err := net.Listen("unix", name) // it takes the file away at its end
+			if err != nil {
+				return err
+			}
+			if c, err := net.Dial("unix", name); err != nil {
+				return err
+			} else if err := errors.Join(c.Close(), ln.Close()); err != nil {
+				return err
+			}
+			fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+			if err != nil {
+				return err
+			}
+			if err := errors.Join(unix.Bind(fd, &unix.SockaddrUnix{Name: name}), unix.Close(fd), os.Remove(name)); err != nil {
+				return err
+			}
+		}
+		return nil
+	},
+	// A file of its own is gone, and a server outside gets the same number for its file.
+	"a number that comes again": func(args []string) error {
+		numbers := ""
+		for i := range 50 {
+			name := filepath.Join(args[1], fmt.Sprint("n", i))
+			ln, err := net.Listen("unix", name)
+			if err != nil {
+				return err
+			}
+			var is unix.Stat_t
+			if err := unix.Stat(name, &is); err != nil {
+				return err
+			}
+			numbers += fmt.Sprintf(" %d ", is.Ino)
+			_ = ln.Close()
+		}
+		if err := waits(args[1], numbers); err != nil {
+			return err
+		}
+		theirs, err := filepath.Glob(filepath.Join(args[1], "theirs", "*"))
+		if err != nil || len(theirs) == 0 {
+			return fmt.Errorf("there is none: %w", err)
+		}
+		for _, name := range theirs {
+			if c, err := net.Dial("unix", name); err == nil {
+				_ = c.Close()
+				return errors.New("it is connected")
+			}
+		}
+		return nil
+	},
 	// Two threads: one asks to be connected, and the other one changes what it asks for just then, both the
 	// name and which socket it is. Whoever looks first and lets the kernel do it then loses this.
 	"while it is looked at": func(args []string) error {
@@ -249,6 +304,37 @@ var socketUses = map[string]func(args []string) error{
 		}
 		return nil
 	},
+}
+
+// waits says something to the test outside, and goes on when that has done its part.
+func waits(folder, says string) error {
+	if err := os.WriteFile(filepath.Join(folder, ".says"), []byte(says), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(folder, ".says"), filepath.Join(folder, "says")); err != nil {
+		return err
+	}
+	for range 3000 {
+		if _, err := os.Stat(filepath.Join(folder, "go")); err == nil {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return errors.New("the test outside does not answer")
+}
+
+// heard is the other side of waits.
+func heard(t *testing.T, folder string, does func(said string)) {
+	t.Helper()
+	for range 3000 {
+		if text, err := os.ReadFile(filepath.Join(folder, "says")); err == nil {
+			does(string(text))
+			put(t, folder, map[string]string{"go": ""})
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Error("the box says nothing")
 }
 
 func refused(c net.Conn, err error) error {
@@ -320,15 +406,37 @@ func TestUnixSocketsStayInTheBox(t *testing.T) {
 			if how == "names it, in its own folder" {
 				listens(filepath.Join(own, "foreign"))
 			}
+			var outer sync.WaitGroup
+			// The outer half has room for so few files that it cannot keep what the box has closed.
+			call := []string{"/bin/sh", "-c", `ulimit -n 1024 && exec "$0" "$@"`, self(t)[0]}
+			if how == "a number that comes again" {
+				outer.Go(func() {
+					heard(t, own, func(numbers string) {
+						put(t, own, map[string]string{"theirs/none": ""})
+						for i := range 300 {
+							name := filepath.Join(own, "theirs", fmt.Sprint(i))
+							listens(name)
+							var is unix.Stat_t
+							if err := unix.Stat(name, &is); err != nil {
+								t.Error(err)
+							}
+							if strings.Contains(numbers, fmt.Sprintf(" %d ", is.Ino)) {
+								t.Logf("the number %d comes again", is.Ino)
+							}
+						}
+					})
+				})
+			}
 			before := reached.Load()
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			var said bytes.Buffer
-			e, err := runBox(ctx, self(t), Spec{Run: append([]string{self(t)[0], usesSockets, how}, args...), Dir: own, Env: boxEnv(own, own, own),
+			e, err := runBox(ctx, call, Spec{Run: append([]string{self(t)[0], usesSockets, how}, args...), Dir: own, Env: boxEnv(own, own, own),
 				Write: []string{own}, Read: self(t)[:1], Must: true}, &said)
 			if err != nil || e.Code != 0 {
 				t.Errorf("%+v %v %s", e, err, said.String())
 			}
+			outer.Wait()
 			time.Sleep(50 * time.Millisecond)
 			if n := reached.Load() - before; n != 0 {
 				t.Errorf("the socket outside was reached %d times", n)
@@ -337,5 +445,45 @@ func TestUnixSocketsStayInTheBox(t *testing.T) {
 				t.Errorf("outside lies %s", strings.Join(left, " "))
 			}
 		})
+	}
+}
+
+// What is closed is forgotten, and what is open is not. More than so many at once nobody gets.
+func TestClosedSocketsAreForgotten(t *testing.T) {
+	s := &sockets{blanks: map[uint64]*blank{}, ours: map[file]listens{}}
+	add := func() (fd int) {
+		t.Helper()
+		pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = unix.Close(pair[1])
+		var is unix.Stat_t
+		if err := unix.Fstat(pair[0], &is); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.room(); err != nil {
+			t.Fatal(err)
+		}
+		s.blanks[is.Ino] = &blank{number: is.Ino}
+		return pair[0]
+	}
+	first := add()
+	defer unix.Close(first)
+	for range 5 * fewSockets {
+		_ = unix.Close(add())
+	}
+	var is unix.Stat_t
+	if err := unix.Fstat(first, &is); err != nil {
+		t.Fatal(err)
+	}
+	if s.blanks[is.Ino] == nil || len(s.blanks) > fewSockets {
+		t.Errorf("%d are left, and the open one is there: %v", len(s.blanks), s.blanks[is.Ino] != nil)
+	}
+	for i := range uint64(mostSockets) { // as if all of them were open: the list is of now
+		s.ours[file{1, i}] = listens{socket: is.Ino, held: -1}
+	}
+	if err := s.room(); !errors.Is(err, unix.EMFILE) {
+		t.Errorf("one more than there may be: %v", err)
 	}
 }

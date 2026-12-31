@@ -43,6 +43,7 @@ type Judged struct {
 	Builders []ledger.By
 	Note     int64  // the comment that says it
 	Unseen   string // what could not be looked up, "" when all was
+	Outside  string // the branch that has its change, when it counts by the word of the person and the main branch does not have it
 }
 
 // Builder is the refusal for the one who built it.
@@ -141,6 +142,11 @@ func (s *Scribe) proves(ctx context.Context, repo string, at seen, l Looked) (Ju
 	}
 
 	did := Judged{Issue: issue, Builders: who}
+	if l.Passed && is.Built {
+		if did.Outside = s.outside(ctx, repo, log, l.Number); did.Outside != "" && !l.By.Person {
+			return Judged{}, notIn(l.Number, did.Outside)
+		}
+	}
 	var err error
 	if l.Passed && !l.By.Person {
 		if did.Unseen, err = s.looksUp(ctx, b, repo, rulesOf(is, log), log, l); err != nil {
@@ -171,6 +177,34 @@ func (s *Scribe) proves(ctx context.Context, repo string, at seen, l Looked) (Ju
 		}
 	}
 	return did, s.Says(ctx, repo, e)
+}
+
+// outside is the branch that has the change of a ticket while the main branch does not have it.
+func (s *Scribe) outside(ctx context.Context, repo string, log []ledger.Event, number int) string {
+	if s.Outside == nil {
+		return ""
+	}
+	merged := time.Time{}
+	for _, e := range log {
+		if e.Ticket == number && e.Kind == ledger.WorkBuilt {
+			merged = later(merged, e.At)
+		}
+	}
+	return s.Outside(ctx, runtime.RepoAddress(repo), number, merged)
+}
+
+// NotIn is the same as it is known at this moment.
+func (s *Scribe) NotIn(ctx context.Context, repo string, number int) string {
+	return s.outside(ctx, repo, s.standing(repo).events, number)
+}
+
+func notIn(number int, branch string) error {
+	return conflict("The change of ticket #%d lies on the branch %s, and the main branch does not have it, so what people use does not have it either. Whoever leads merges it, or deletes that branch at the Git server when nobody needs it. Look at it after that.", number, branch)
+}
+
+// CountsOutside is what the person reads before they say that such a ticket works.
+func CountsOutside(branch string) string {
+	return fmt.Sprintf("Its change is not in the main branch yet: it lies on “%s”. If you say that it works, the ticket counts as proven, and the lead is told to take the change in.", branch)
 }
 
 // What the person can choose from when they are asked whether a ticket works.
@@ -480,6 +514,11 @@ func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, 
 		return issue, Builder{Refusal{http.StatusForbidden, fmt.Sprintf("%s has built ticket #%d, or a part of it, and cannot prove it.", to.Agent, number)}, who}
 	case to.Person && by.Agent != runtime.Itself && saysNothing(why): // Agenity says what is known, also when that is little
 		return issue, missing("Say in why what only the person can see there, and where they look: they read that and nothing else.")
+	}
+	if !to.Person || by.Agent != runtime.Itself { // Agenity says it to them, see CountsOutside
+		if branch := s.outside(ctx, repo, at.log, number); branch != "" {
+			return issue, notIn(number, branch)
+		}
 	}
 	e := ledger.Event{Ticket: number, By: by, Kind: ledger.ProofAsked, Data: ledger.Data{To: to.Agent, ToID: to.ID}}
 	if to.Person {

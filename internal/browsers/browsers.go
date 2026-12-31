@@ -24,11 +24,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Kept are those in a folder of Agenity.
@@ -37,7 +38,18 @@ type Kept struct {
 	Client *http.Client // nil for the usual one, which takes the proxy of the environment
 	// Where they come from. Tests change it.
 	From Sources
+	// Free is how many bytes the disk of a folder has free. Nil for what the system says; tests change it.
+	Free func(folder string) (int64, error)
 }
+
+// NoRoom is why one was not fetched: too little would be left for all else.
+type NoRoom struct{ Needs, Free int64 } // in bytes
+
+func (n *NoRoom) Error() string {
+	return fmt.Sprintf("the disk has %s free, and it needs %s. %s more stay free for all else", gb(n.Free), gb(n.Needs), gb(staysFree))
+}
+
+func gb(bytes int64) string { return fmt.Sprintf("%.1f GB", float64(bytes)/(1<<30)) }
 
 // Sources are the only addresses that anything is fetched from, also when one of them sends on to another.
 type Sources struct {
@@ -62,6 +74,10 @@ const (
 	mostFiles   = 4 << 30
 	again       = time.Minute         // after which one that failed is tried once more
 	unused      = 30 * 24 * time.Hour // after which one that no round has wanted goes
+	idle        = 24 * time.Hour      // the same, where the disk has no room for another one
+	left        = time.Hour           // after which nobody works any more on one that is half there
+	staysFree   = 1 << 30             // on the disk, which holds all that Agenity keeps
+	unpacked    = 3                   // times as much as what is fetched: it unpacks to 2.2 times that, and what is fetched lies beside it
 	complete    = "INSTALLATION_COMPLETE"
 )
 
@@ -101,8 +117,12 @@ func Wanted(name string, text []byte) string {
 
 var getting = struct {
 	sync.Mutex
-	all map[string]*get
-}{all: map[string]*get{}}
+	all      map[string]*get
+	promised map[string]int64 // by the folder: what those that are being fetched may still take
+}{all: map[string]*get{}, promised: map[string]int64{}}
+
+// half is how a folder begins in which one is being fetched.
+const half = ".fetching-"
 
 type get struct {
 	over  chan struct{}
@@ -119,21 +139,24 @@ func (g *get) stale() bool {
 	}
 }
 
-// Folder is where Playwright of this version finds its browsers (PLAYWRIGHT_BROWSERS_PATH), here is false when they have
-// to be fetched first.
-func (k *Kept) Folder(version string) (folder string, here bool) {
-	folder = filepath.Join(k.Dir, "playwright-"+version)
+// Folder is where Playwright of this version finds its browsers (PLAYWRIGHT_BROWSERS_PATH) on such a processor (amd64 or
+// arm64), here is false when they have to be fetched first.
+func (k *Kept) Folder(version, processor string) (folder string, here bool) {
+	folder = filepath.Join(k.Dir, "playwright-"+version+"-"+processor)
 	_, err := os.Stat(filepath.Join(folder, complete))
 	return folder, err == nil
 }
 
 // Playwright is that folder, with all in it. The first time it is fetched, once for all who ask, and it goes on when
 // whoever asked has gone.
-func (k *Kept) Playwright(ctx context.Context, version string) (string, error) {
+func (k *Kept) Playwright(ctx context.Context, version, processor string) (string, error) {
 	if !aVersion.MatchString(version) {
 		return "", fmt.Errorf("%q is no version of Playwright", version)
 	}
-	folder, here := k.Folder(version)
+	if placeOf[processor] == "" {
+		return "", fmt.Errorf("there is no Chromium for the processor %q", processor)
+	}
+	folder, here := k.Folder(version, processor)
 	if here {
 		now := time.Now()
 		_ = os.Chtimes(filepath.Join(folder, complete), now, now)
@@ -148,7 +171,7 @@ func (k *Kept) Playwright(ctx context.Context, version string) (string, error) {
 			defer close(g.over)
 			ctx, end := context.WithTimeout(context.Background(), takes)
 			defer end()
-			if g.err = k.fetches(ctx, version, folder); g.err != nil {
+			if g.err = k.fetches(ctx, version, processor, folder); g.err != nil {
 				fmt.Fprintf(os.Stderr, "browsers: Chromium for Playwright %s: %v\n", version, g.err)
 			}
 			g.ended = time.Now()
@@ -163,26 +186,85 @@ func (k *Kept) Playwright(ctx context.Context, version string) (string, error) {
 	}
 }
 
-// sweep takes away what no round has wanted for long.
-func (k *Kept) sweep() {
+// sweep takes away what no round has wanted for so long, and what somebody left who was ended in the middle.
+func (k *Kept) sweep(unused time.Duration) {
 	all, _ := filepath.Glob(filepath.Join(k.Dir, "playwright-*"))
 	for _, one := range all {
 		if is, err := os.Stat(filepath.Join(one, complete)); err == nil && time.Since(is.ModTime()) > unused {
 			_ = os.RemoveAll(one)
 		}
 	}
+	all, _ = filepath.Glob(filepath.Join(k.Dir, half+"*"))
+	for _, one := range all {
+		if is, err := os.Stat(one); err == nil && time.Since(is.ModTime()) > left {
+			_ = os.RemoveAll(one)
+		}
+	}
 }
 
-func (k *Kept) fetches(ctx context.Context, version, folder string) error {
-	k.sweep()
+// free is what the disk has for a browser, false where nobody knows.
+func (k *Kept) free() (int64, bool) {
+	look := k.Free
+	if look == nil {
+		look = func(folder string) (int64, error) {
+			var is unix.Statfs_t
+			err := unix.Statfs(folder, &is)
+			return int64(is.Bavail) * int64(is.Bsize), err //nolint:unconvert // each system has other kinds of numbers there
+		}
+	}
+	has, err := look(k.Dir)
+	return has, err == nil
+}
+
+// room looks before anything is written whether the disk has room for what is to be fetched, and keeps it until over is called.
+func (k *Kept) room(ctx context.Context, parts []part) (over func(), err error) {
+	needs := int64(0)
+	for _, one := range parts {
+		// What its server does not say is looked at once it is here.
+		if answer, err := k.opens(ctx, http.MethodHead, k.addresses(one.from[0])[0], k.allowed()); err == nil {
+			_ = answer.Body.Close()
+			needs += unpacked * max(answer.ContentLength, 0)
+		}
+	}
+	getting.Lock()
+	defer getting.Unlock()
+	fits := func() bool {
+		has, known := k.free()
+		if known && has-getting.promised[k.Dir]-staysFree < needs {
+			err = &NoRoom{Needs: needs, Free: has}
+			return false
+		}
+		err = nil
+		return true
+	}
+	if !fits() {
+		if k.sweep(idle); !fits() {
+			return nil, err
+		}
+	}
+	getting.promised[k.Dir] += needs
+	return func() {
+		getting.Lock()
+		defer getting.Unlock()
+		getting.promised[k.Dir] -= needs
+	}, nil
+}
+
+func (k *Kept) fetches(ctx context.Context, version, processor, folder string) error {
+	k.sweep(unused)
 	if err := os.MkdirAll(k.Dir, 0o755); err != nil {
 		return err
 	}
-	parts, err := k.parts(ctx, version, runtime.GOARCH)
+	parts, err := k.parts(ctx, version, processor)
 	if err != nil {
 		return err
 	}
-	work, err := os.MkdirTemp(k.Dir, ".fetching-")
+	over, err := k.room(ctx, parts)
+	if err != nil {
+		return err
+	}
+	defer over()
+	work, err := os.MkdirTemp(k.Dir, half)
 	if err != nil {
 		return err
 	}
@@ -218,13 +300,12 @@ var kinds = []struct {
 	{"ffmpeg", "ffmpeg-", regexp.MustCompile(`^builds/ffmpeg/%s/ffmpeg-linux(?:-arm64)?\.zip$`)},
 }
 
+// placeOf is the name that Playwright has for a Linux with such a processor. The files are the same for every Linux.
+var placeOf = map[string]string{"amd64": "ubuntu22.04-x64", "arm64": "ubuntu22.04-arm64"}
+
 // parts reads out of the package of Playwright what it would fetch itself: the numbers stand in a file of their own,
 // the addresses in its program, which is read and not run. The package has a sum in the registry.
 func (k *Kept) parts(ctx context.Context, version, processor string) ([]part, error) {
-	place := map[string]string{"amd64": "ubuntu22.04-x64", "arm64": "ubuntu22.04-arm64"}[processor] // the same files for every Linux
-	if place == "" {
-		return nil, fmt.Errorf("there is no Chromium for %s", processor)
-	}
 	registry := cmp.Or(k.From.Packages, usual.Packages)
 	about, err := k.reads(ctx, registry+"playwright-core/"+version, []string{registry})
 	if err != nil {
@@ -245,7 +326,7 @@ func (k *Kept) parts(ctx context.Context, version, processor string) ([]part, er
 	if got := sha512.Sum512(packed); base64.StdEncoding.EncodeToString(got[:]) != sum {
 		return nil, errors.New("playwright-core " + version + " is not what the registry says: its sum is another one")
 	}
-	return partsOf(packed, place)
+	return partsOf(packed, placeOf[processor])
 }
 
 func partsOf(packed []byte, place string) (all []part, err error) {
@@ -352,7 +433,7 @@ func (k *Kept) allowed() []string {
 // ─── fetching ────────────────────────────────────────────────────
 
 // opens asks for an address. It follows no way that leads out of the allowed ones.
-func (k *Kept) opens(ctx context.Context, address string, allowed []string) (*http.Response, error) {
+func (k *Kept) opens(ctx context.Context, method, address string, allowed []string) (*http.Response, error) {
 	client := http.Client{}
 	if k.Client != nil {
 		client = *k.Client
@@ -364,7 +445,7 @@ func (k *Kept) opens(ctx context.Context, address string, allowed []string) (*ht
 		}
 		return nil
 	}
-	ask, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	ask, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +461,7 @@ func (k *Kept) opens(ctx context.Context, address string, allowed []string) (*ht
 }
 
 func (k *Kept) reads(ctx context.Context, address string, allowed []string) ([]byte, error) {
-	answer, err := k.opens(ctx, address, allowed)
+	answer, err := k.opens(ctx, http.MethodGet, address, allowed)
 	if err != nil {
 		return nil, err
 	}
@@ -400,15 +481,18 @@ func (k *Kept) part(ctx context.Context, one part, to string) (err error) {
 			if fault = k.zipped(ctx, address, to); fault == nil {
 				return nil
 			}
-			err = errors.Join(err, fault)
 			_ = os.RemoveAll(to)
+			if no := (*NoRoom)(nil); errors.As(fault, &no) {
+				return no // it is as large from anywhere else
+			}
+			err = errors.Join(err, fault)
 		}
 	}
 	return err
 }
 
 func (k *Kept) zipped(ctx context.Context, address, to string) error {
-	answer, err := k.opens(ctx, address, k.allowed())
+	answer, err := k.opens(ctx, http.MethodGet, address, k.allowed())
 	if err != nil {
 		return err
 	}
@@ -439,6 +523,13 @@ func (k *Kept) zipped(ctx context.Context, address, to string) error {
 	pack, err := zip.NewReader(file, size)
 	if err != nil {
 		return err
+	}
+	needs := int64(0)
+	for _, one := range pack.File {
+		needs += int64(min(one.UncompressedSize64, mostFiles))
+	}
+	if has, known := k.free(); known && has-staysFree < needs { // now it is known, and others write there too
+		return &NoRoom{Needs: needs, Free: has}
 	}
 	return unzips(pack, to)
 }

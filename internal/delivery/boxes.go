@@ -505,6 +505,7 @@ type container struct {
 	over   chan struct{} // the line that the place has handed over has ended
 	// processor is the kind for which its programs are, as Go calls it.
 	processor string
+	browser   browser
 }
 
 // asksPlace is how often somebody looks whether the place still answers, while a box does not come.
@@ -910,6 +911,7 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 	} else {
 		spec.Read = append(spec.Read, "{box}/tools")
 	}
+	c.browser.goesInto(&spec, step)
 	e, err := c.does(ctx, spec, out)
 	if errors.Is(err, errBoxGone) && !errors.Is(err, errNoLine) {
 		// Some places end the whole container over a limit, and with it our program, which else says it.

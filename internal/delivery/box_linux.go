@@ -113,7 +113,7 @@ func outside(in io.Reader, out io.Writer) (e ending, err error) {
 	if link := shortTmp(&spec); link != "" {
 		defer os.Remove(link)
 	}
-	hands := &sockets{roots: realPaths(spec.Write), blanks: map[uint64]*blank{}, ours: map[file]bool{}, names: make(chan naming)}
+	hands := &sockets{roots: realPaths(spec.Write), blanks: map[uint64]*blank{}, ours: map[file]listens{}, names: make(chan naming)}
 	if spec.Screen {
 		if s, err := opensScreen(self, spec); err != nil {
 			_, _ = fmt.Fprintf(out, "[there is no display here for a program that opens a window: %v]\n", err)

@@ -13,6 +13,7 @@ cd "$(dirname "$0")/.."
 
 image=localhost/agenity-box-test:now
 tools=localhost/agenity-box-test:tools
+browser=localhost/agenity-box-test:browser
 [ "$(id -u)" != 0 ] || { echo "run this without root, as a person does" >&2; exit 1; }
 if [ -n "$(podman volume ls --quiet)" ]; then
   echo "there are volumes of podman already, and the tests count what is left" >&2
@@ -22,7 +23,7 @@ podman info --format 'podman {{.Version.Version}}, {{.Host.OCIRuntime.Name}}, gr
 
 work=$(mktemp -d)
 service=
-trap '[ -z "$service" ] || kill "$service" || true; podman image rm --force "$tools" "$image" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+trap '[ -z "$service" ] || kill "$service" || true; podman image rm --force "$browser" "$tools" "$image" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 CGO_ENABLED=0 go build -o "$work/agenity" .
 cat >"$work/mise" <<'EOF'
 #!/bin/sh
@@ -47,6 +48,11 @@ RUN HOME=/tmp/mise agenity mise --version && install -m 755 /tmp/mise/.cache/age
 USER agent
 EOF
 podman build --quiet -t "$tools" "$work" >/dev/null
+# The same with what the recipe of the agents' image installs for a browser, word for word.
+step=$(awk '/^# For a project whose tests drive a browser/ {on = 1} on && /^$/ {exit} on' Dockerfile.agent)
+grep -q xvfb <<<"$step" || { echo "the step for a browser is not in Dockerfile.agent any more" >&2; exit 1; }
+printf 'FROM %s\nUSER root\nENV DEBIAN_FRONTEND=noninteractive\n%s\nUSER agent\n' "$tools" "$step" >"$work/Dockerfile"
+podman build --quiet -t "$browser" "$work" >/dev/null
 
 go test -c -o "$work/delivery.test" ./internal/delivery
 export AGENITY_TEST_PODMAN=$image
@@ -75,6 +81,9 @@ over() {
 each="TestTwoRoundsSideBySide TestNobodyBelievesTheChange TestABoxIsShut TestABoxHasLimits TestABoxEndsWithAgenity TestAnImageThatIsNotThere"
 all "podman without root" "$each TestTheChangeReadsNothingOfOurPrograms TestABoxReachesOnlyTheHostsOfItsList TestTheStockIsOfTheMainBranch TestABoxThatStartsSlowly TestTheToolsOfEachStackComeIntoABox" \
   env AGENITY_TEST_PODMAN_TOOLS="$tools"
+
+all "a real browser with a window" "TestABrowserForTheChecks TestARealBrowserInABox" \
+  env AGENITY_TEST_PODMAN="$browser" AGENITY_TEST_PODMAN_BROWSER="$browser"
 
 podman system service --time=0 "unix://$work/podman.sock" &
 service=$!

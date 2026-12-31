@@ -42,16 +42,76 @@ type sockets struct {
 
 	mu     sync.Mutex
 	blanks map[uint64]*blank // by the number of the socket, which comes once
-	ours   map[file]bool     // where somebody of this box listens, or has
+	ours   map[file]listens  // where somebody of this box listens, or has
+	next   int               // with so many of both somebody looks which of them are closed
 }
 
 // file is one of this computer, whatever its name.
 type file struct{ disk, number uint64 }
 
+// listens is one of our own files. It is held open: so its number belongs to no other file for as long as it stands here.
+type listens struct {
+	held   int
+	socket uint64 // the number of the socket that has its name
+}
+
 // blank is a Unix socket that has no part in anything yet. Its real one is there from bind on.
 type blank struct {
-	kind int
-	real int // 0 for none
+	number uint64
+	kind   int
+	real   int // 0 for none
+}
+
+const (
+	fewSockets  = 256     // below that nobody looks which are closed
+	mostSockets = 1 << 16 // that the programs of a box have open at once
+)
+
+// room forgets the sockets that the programs of the box have closed, each time there are twice as many as were left.
+// The kernel says nobody when that happens, but it has a list of all that are open. s.mu is held.
+func (s *sockets) room() error {
+	if len(s.blanks)+len(s.ours) < max(s.next, fewSockets) {
+		return nil
+	}
+	if open, err := openSockets(); err == nil {
+		for number, one := range s.blanks {
+			if !open[number] {
+				if one.real != 0 {
+					_ = unix.Close(one.real)
+				}
+				delete(s.blanks, number)
+			}
+		}
+		for at, one := range s.ours {
+			if !open[one.socket] {
+				_ = unix.Close(one.held)
+				delete(s.ours, at)
+			}
+		}
+	}
+	if s.next = 2 * (len(s.blanks) + len(s.ours)); s.next >= 2*mostSockets {
+		return unix.EMFILE
+	}
+	return nil
+}
+
+// openSockets are the numbers of all Unix sockets of this computer, or of this container.
+func openSockets() (map[uint64]bool, error) {
+	open := map[uint64]bool{}
+	for range 2 { // when others close just then, one can be missing in the list
+		text, err := os.ReadFile("/proc/self/net/unix")
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(text)) {
+			if of := strings.Fields(line); len(of) > 6 {
+				if number, err := strconv.ParseUint(of[6], 10, 64); err == nil {
+					open[number] = true
+				}
+			}
+		}
+	}
+	return open, nil
 }
 
 type notice struct {
@@ -147,8 +207,13 @@ func (s *sockets) opens(n notice) error {
 		return err
 	}
 	s.mu.Lock()
-	s.blanks[is.Ino] = &blank{kind: kind}
+	if err = s.room(); err == nil {
+		s.blanks[is.Ino] = &blank{number: is.Ino, kind: kind}
+	}
 	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	give := gives{id: n.id, flags: unix.SECCOMP_ADDFD_FLAG_SEND, from: uint32(pair[0]), toFlags: uint32(n.args[1]) & unix.SOCK_CLOEXEC}
 	if _, no := ioctl(s.listener, unix.SECCOMP_IOCTL_NOTIF_ADDFD, unsafe.Pointer(&give)); no != 0 && no != unix.ENOENT {
 		return no
@@ -263,23 +328,26 @@ func (s *sockets) binds(n notice) error {
 	if err != nil {
 		return err
 	}
-	err = s.named(n, real, name)
-	var is unix.Stat_t
-	if err == nil { // in the folder that was found: the name can lead somewhere else by now
-		err = unix.Fstatat(folder, filepath.Base(name), &is, unix.AT_SYMLINK_NOFOLLOW)
+	if err = s.named(n, real, name); err != nil {
+		_ = unix.Close(real)
+		return err
 	}
+	// In the folder that was found: the name can lead somewhere else by now.
+	held, err := unix.Openat(folder, filepath.Base(name), unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		_ = unix.Close(real)
 		return err
 	}
+	var is, its unix.Stat_t
+	err = errors.Join(unix.Fstat(held, &is), unix.Fstat(real, &its))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.ours[file{is.Dev, is.Ino}] = true
-	if one.real != 0 {
-		_ = unix.Close(real)
+	own := file{is.Dev, is.Ino}
+	if _, has := s.ours[own]; err != nil || has || one.real != 0 || s.blanks[one.number] != one { // it has a name already, or was closed meanwhile
+		_, _ = unix.Close(real), unix.Close(held)
 		return unix.EINVAL
 	}
-	one.real = real
+	s.ours[own], one.real = listens{held: held, socket: its.Ino}, real
 	return nil
 }
 
@@ -367,7 +435,7 @@ func (s *sockets) connects(n notice) error {
 		return err
 	}
 	s.mu.Lock()
-	ours := s.ours[file{is.Dev, is.Ino}]
+	_, ours := s.ours[file{is.Dev, is.Ino}]
 	s.mu.Unlock()
 	if !ours && (s.also == "" || at != s.also) {
 		return unix.EACCES

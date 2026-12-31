@@ -80,7 +80,7 @@ func (s *Server) asksInPlace(ctx context.Context, now time.Time) {
 				continue
 			}
 			asks, cancel := context.WithTimeout(ctx, time.Minute)
-			q, err := s.asksSomebody(asks, repo, t, next)
+			q, err := s.asksSomebody(asks, repo, t, next, now)
 			cancel()
 			if err != nil {
 				s.inVain.was(ticket, now)
@@ -163,8 +163,15 @@ func (s *Server) whoLooks(ctx context.Context, repo string, now time.Time) (all 
 	return all
 }
 
+// mergeTakes is how long the lead has to take in the change of a ticket, once Agenity has said that it is not in the main branch.
+const mergeTakes = 10 * time.Minute
+
 // asksSomebody asks an agent, and returns the question when it is one for the person. nil and no error: nobody can be asked.
-func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve, next asksNext) (*foryou.Item, error) {
+func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve, next asksNext, now time.Time) (*foryou.Item, error) {
+	ticket := fmt.Sprint(repo, "#", t.Number)
+	if said, is := s.toMerge.Load(ticket); is && now.Sub(said.(time.Time)) < mergeTakes {
+		return nil, nil // the lead can still take it in
+	}
 	b, err := board.Open(s.rt.StateDir(), repo)
 	if err != nil {
 		return nil, err
@@ -176,7 +183,14 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 	holder := s.rt.Holding(repo)[t.Number]
 	by, sign := ledger.By{Agent: runtime.Itself}, func(text string) string { return board.SignedBy(text, runtime.Itself) }
 	opens := s.toOpen(ctx, repo, next.lead, issue, t.In)
-	if next.agent && issue.Proven != "" {
+	outside := s.Scribe.NotIn(ctx, repo, t.Number)
+	if _, said := s.toMerge.Load(ticket); outside != "" && !said {
+		s.toMerge.Store(ticket, now)
+		return nil, s.fromItself(ctx, next.lead, fmt.Sprintf("Ticket #%d “%s” is handed in, and its change lies on the branch %s: the main branch does not have it. Merge it when its checks are green, or delete that branch at the Git server when nobody needs it. Until then no agent can prove the ticket.", t.Number, issue.Title, outside))
+	} else if outside == "" {
+		s.toMerge.Delete(ticket)
+	}
+	if next.agent && issue.Proven != "" && outside == "" {
 		for _, name := range s.rt.WhoCanLook(next.lead, repo, s.Scribe.Builders(repo, t.Number, holder)) {
 			is, err := s.Scribe.AsksForProof(ctx, repo, t.Number, by, s.rt.By(name), holder, "", sign)
 			if errors.As(err, &board.Builder{}) {
@@ -195,6 +209,9 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 		return nil, nil
 	}
 	why := whatToSee(issue, opens)
+	if outside != "" {
+		why += " " + board.CountsOutside(outside)
+	}
 	is, err := s.Scribe.AsksForProof(ctx, repo, t.Number, by, ledger.By{Person: true}, holder, why, sign)
 	if err != nil {
 		return nil, err

@@ -102,6 +102,9 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 	}
 	if *a.Passed {
 		answer["did"] = "it is proven and closed"
+		if did.Outside != "" {
+			answer["note"] = "Its change lies on the branch " + did.Outside + ", and the main branch does not have it yet: somebody has to merge it."
+		}
 		if holder.Agent != "" {
 			s.rt.HandedIn(holder.Agent, a.Number, true)
 		}

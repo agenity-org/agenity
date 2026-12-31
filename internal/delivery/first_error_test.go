@@ -30,8 +30,18 @@ tests/test_main.py:5: AssertionError
 FAILED tests/test_main.py::test_greets_by_name - AssertionError: assert 'Good bye, Ada' == 'Hello, Ada'
 1 failed in 0.01s
 `, "FAILED tests/test_main.py::test_greets_by_name - AssertionError: assert 'Good bye, Ada' == 'Hello, Ada'"},
-		"a shell":                     {"working\nsh: 1: vitest: not found\n[check] ERROR task failed\n", "sh: 1: vitest: not found"},
-		"nothing that looks like one": {"one\ntwo\nthe last words\n", "the last words"},
+		"node, a module does not load": {"✔ zip reader opens the fixture (27.6ms)\nfile:///srv/state/rounds/shop-1a2b/at-r4/tree/lib/format.js:9\nimport { tokenCost, adjustCost } from './timing.js';\n                    ^^^^^^^^^^\n" +
+			"SyntaxError: The requested module './timing.js' does not provide an export named 'adjustCost'\n    at #asyncInstantiate (node:internal/modules/esm/module_job:455:21)\n\nNode.js v24.24.0\n✖ test/core.test.mjs (38.8ms)\n" +
+			"✔ a failed extraction is an error (0.1ms)\n", "lib/format.js:9: SyntaxError: The requested module './timing.js' does not provide an export named 'adjustCost'"},
+		"node --test": {"✔ a failed payment is an error (0.1ms)\n✖ greets by name (1.2ms)\nℹ tests 2\nℹ fail 1\n\n✖ failing tests:\n\ntest at test/a.test.mjs:3:1\n✖ greets by name (1.2ms)\n" +
+			"  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n  'Bye' !== 'Hello'\n", "greets by name: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"},
+		"TAP":             {"TAP version 13\nok 1 - a failed payment is an error\n# Subtest: greets\nnot ok 2 - greets\n  ---\n  duration_ms: 1.2\n  type: 'test'\n  error: 'Bye is not Hello'\n  code: 'ERR_ASSERTION'\n", "greets: Bye is not Hello"},
+		"TAP, a long one": {"not ok 2 - greets\n  ---\n  error: |-\n    Expected values to be strictly equal:\n", "greets"},
+		"Playwright without its tests": {"browserType.launch: Executable doesn't exist at /x/chrome\n    at launch (/x/lib.mjs:46:34) {\n  log: [],\n  name: 'Error'\n}\n",
+			"browserType.launch: Executable doesn't exist at /x/chrome"},
+		"only good words about errors": {"✓ says that nothing failed\nok 3 - an error is shown\nTypeError: x is not a function\n", "TypeError: x is not a function"},
+		"a shell":                      {"working\nsh: 1: vitest: not found\n[check] ERROR task failed\n", "sh: 1: vitest: not found"},
+		"nothing that looks like one":  {"one\ntwo\nthe last words\n", "the last words"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			first, around := firstError(c.said)

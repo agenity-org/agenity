@@ -117,6 +117,8 @@ type Server struct {
 
 	// Rounds are the checks after each push, nil when they are off.
 	Rounds Rounds
+	// toMerge is when Agenity told a lead that the main branch does not have the change of a ticket, by the repository and its number.
+	toMerge sync.Map
 	// Clusters are those somewhere else that call this Agenity, nil when it takes none.
 	Clusters *Clusters
 	// NewProject is told the address of each repository that Agenity has made, before an agent

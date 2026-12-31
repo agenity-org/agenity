@@ -135,6 +135,8 @@
       <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(calledOf(sheet.asked.by.agent))}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
     {:else if sheet.asked}<p class="gap-top">{w.asksOther(calledOf(card.waits_for || sheet.asked.to), calledOf(sheet.asked.by.agent))}</p>{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}{/if}
 
+    {#if sheet.counts && (card.column === 'built' || mine)}<p class="gap-top" data-testid="ticket-counts">{sheet.counts}</p>{/if}
+
     <h3>{w.way}</h3>
     <div class="way" style:--many={way.length} aria-hidden="true">
       {#each way as s (s.step)}<i class:seen={s.seen} class:now={s.now} title={w.step(s.step)}></i>{/each}

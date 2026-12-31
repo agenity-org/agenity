@@ -40,6 +40,17 @@ var signs = []sign{
 	// Playwright: 1) [chromium] › walks/a.spec.ts:3:5 › opens, and below it Error: ...
 	{is: regexp.MustCompile(`^\s+\d+\) (.*\.\w+:\d+:\d+ › .*?)[ ─]*$`), next: regexp.MustCompile(`^\s+(\w*Error: .+)$`), within: 8,
 		put: func(is, next []string) string { return is[1] + ": " + next[1] }},
+	// Playwright without its own tests: browserType.launch: ...
+	{is: regexp.MustCompile(`^((?:browserType|browser|browserContext|page|frame|locator|elementHandle|worker)\.\w+: .+)$`), put: first1},
+	// node, a program that ends before it has begun: the place, the line of the code, and below it SyntaxError: ...
+	{is: regexp.MustCompile(`^(?:file://)?(?:/\S*/at-\w+/tree/)?(\S+\.[cm]?[jt]sx?:\d+)$`), next: regexp.MustCompile(`^(\w*Error\b.*: .+)$`), within: 5,
+		put: func(is, next []string) string { return is[1] + ": " + next[1] }},
+	// node --test: ✖ greets (1.2ms), and below it AssertionError [ERR_ASSERTION]: ...
+	{is: regexp.MustCompile(`^\s*✖ (.+) \(\d[\d.]*ms\)$`), next: regexp.MustCompile(`^\s+(\w*Error\b.*: .+|\w*Error\b.*:)$`), within: 1,
+		put: func(is, next []string) string { return is[1] + ": " + next[1] }},
+	// TAP: not ok 3 - greets, and below it error: '...'
+	{is: regexp.MustCompile(`^\s*not ok \d+ (?:- )?(.+)$`), next: regexp.MustCompile(`^\s+(?:error|message): (?:["']?([^|>"'].*?)["']?|[|>]-?)$`), within: 8,
+		put: func(is, next []string) string { return strings.TrimSuffix(is[1]+": "+next[1], ": ") }},
 	// gofmt, as the command of Agenity writes it
 	{is: regexp.MustCompile(`^(\S+\.go: not in the form of gofmt)$`), put: first1},
 	// go test: --- FAIL: TestA (0.00s), and below it a_test.go:3: ...
@@ -64,7 +75,10 @@ var signs = []sign{
 		put: func(is, next []string) string { return "npm: " + is[1] + ": " + next[1] }},
 }
 
-var speaks = regexp.MustCompile(`(?i)\b(error|fatal|panic|exception|not found|cannot|failed)\b`)
+var speaks = regexp.MustCompile(`(?i)\b(\w*error|fatal|panic|\w*exception|not found|cannot|failed)\b`)
+
+// passes is a line about what went well, whatever the name of the test speaks of, and one that says an error's name once more.
+var passes = regexp.MustCompile(`^\s*(✔|✓|√|ok \d+\b|ok\s|PASS\b|--- PASS|\[?name'?: ')`)
 
 const (
 	mostOfAnError = 300 // characters
@@ -89,7 +103,7 @@ func firstError(text string) (first string, around []string) {
 		}
 	}
 	for i := 0; at < 0 && i < len(lines); i++ {
-		if speaks.MatchString(lines[i]) {
+		if speaks.MatchString(lines[i]) && !passes.MatchString(lines[i]) {
 			first, at = strings.TrimSpace(lines[i]), i
 		}
 	}
