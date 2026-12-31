@@ -88,6 +88,18 @@ func listed(list, level int, text string) string {
 	return fmt.Sprintf(`<w:p><w:pPr><w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr></w:pPr>%s</w:p>`, level, list, run(text))
 }
 
+func wordTable(rows ...[]string) string {
+	text := ""
+	for _, row := range rows {
+		text += "<w:tr>"
+		for _, cell := range row {
+			text += "<w:tc><w:p>" + run(cell) + "</w:p></w:tc>"
+		}
+		text += "</w:tr>"
+	}
+	return "<w:tbl>" + text + "</w:tbl>"
+}
+
 // wordFile is a Word file with this body.
 func wordFile(t testing.TB, body ...string) []byte {
 	t.Helper()
@@ -455,6 +467,34 @@ func TestASheetIsReadAsSomebodySeesIt(t *testing.T) {
 	if want := (left{"hidden": 2, "sheets": 1}); fmt.Sprint(r.left) != fmt.Sprint(want) {
 		t.Errorf("what is left out: %v, want %v", r.left, want)
 	}
+}
+
+// textRows are rows of cells with these texts, "" for an empty one.
+func textRows(rows ...[]string) string {
+	var b strings.Builder
+	b.WriteString("<sheetData>")
+	for i, row := range rows {
+		fmt.Fprintf(&b, `<row r="%d">`, i+1)
+		for c, text := range row {
+			if text != "" {
+				fmt.Fprintf(&b, `<c r="%s%d" t="inlineStr"><is><t>%s</t></is></c>`, columnName(c+1), i+1, text)
+			}
+		}
+		b.WriteString("</row>")
+	}
+	return b.String() + "</sheetData>"
+}
+
+func TestATitleAboveATable(t *testing.T) {
+	r, err := sheets(excelFile(t, []string{"Shop"}, textRows([]string{"", "Prices of 2027"}, []string{"Bread", "Price"}, []string{"Rye", "four"}, []string{"Simit", "one"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var is []string
+	for _, p := range r.pieces {
+		is = append(is, p.place+" ["+p.head+"]\n"+p.body)
+	}
+	same(t, is, []string{"Shop!B1:B1 [Shop]\nPrices of 2027", "Shop!A2:B4 [Shop › Prices of 2027]\n| Bread | Price |\n|---|---|\n| Rye | four |\n| Simit | one |"})
 }
 
 // Some programs count the days from another one, and nobody waits for a sheet without an end.

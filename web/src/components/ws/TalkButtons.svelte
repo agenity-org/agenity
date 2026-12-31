@@ -12,16 +12,18 @@
 <script>
   import { aloud } from "../../lib/aloud.svelte.js";
   import { chatOf, fullTitle, itself, page } from "../../lib/chats.svelte.js";
+  import { w } from "../../words/index.js";
   import MicButton from "./MicButton.svelte";
 
+  const t = w.aloud;
   let { chat = undefined, rows = null } = $props();
   const who = $derived(chat ?? chatOf(aloud.agent) ?? { name: aloud.agent });
   const speaks = $derived(!!aloud.agent && !aloud.live && aloud.agent === who.name);
   const holds = $derived(aloud.hold && (aloud.live || speaks));
-  const called = $derived(who.lead ? "your lead" : who.name);
-  const label = $derived(holds ? (speaks ? "Hold to talk, tap to stop" : "Hold to talk")
-    : (aloud.live || speaks) && aloud.off ? "Turn your microphone on"
-    : aloud.live ? "Turn your microphone off" : `${speaks ? "Stop speaking" : "Speak"} with ${called}`);
+  const called = $derived(who.lead ? t.aLead : who.name);
+  const label = $derived(holds ? (speaks ? t.holdOrStop : t.hold)
+    : (aloud.live || speaks) && aloud.off ? t.turnOn
+    : aloud.live ? t.turnOff : (speaks ? t.stop : t.begin)(called));
 
   let button = $state();
   // Then the space bar is that of the microphone.
@@ -62,5 +64,5 @@
     data-testid={aloud.live ? "chat-mute" : "talk-aloud"} />
 {/if}
 {#if itself()}
-  <MicButton wave label={aloud.live ? "End the live conversation" : "Talk with Agenity live"} pressed={aloud.live} onclick={live} data-testid="talk-live" />
+  <MicButton wave label={aloud.live ? t.endLive : t.live} word={aloud.live && chat ? t.end : ''} pressed={aloud.live} onclick={live} data-testid="talk-live" />
 {/if}

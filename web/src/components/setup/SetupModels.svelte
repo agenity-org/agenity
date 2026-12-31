@@ -13,6 +13,7 @@
   import { tick } from 'svelte';
   import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
   import Entry from './Entry.svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
   import { calledBy, several } from '../../lib/people.svelte.js';
   import { ask } from '../../lib/setup.js';
@@ -67,7 +68,7 @@
   ].filter(Boolean);
   const linesOfMine = (a) => [
     [full(a.five_hours, 'the five hours'), full(a.week, 'the week')].filter(Boolean).join(' ') || (a.agents && 'Nobody knows yet how full it is.'),
-    a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.join(', ')}.`,
+    a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.map((name) => calledOf(name, true)).join(', ')}.`,
     a.next && mine.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
     a.use === 'itself' && mine.length > 1 && 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
     a.alone && a.use !== 'itself' && mine.filter((x) => x.maker === a.maker).length > 1 && 'No work comes here by itself from the other subscription of the same maker, which does not allow that.',

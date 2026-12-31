@@ -18,6 +18,7 @@
   import Rules from './Rules.svelte';
   import { inOneLine } from '../../lib/home.svelte.js';
   import { sentence } from '../../lib/lifecycle.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { roleName } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
@@ -60,7 +61,7 @@
   }
 </script>
 
-<Sheet title={team.name} kicker={t.team.kicker(members.length)} fixed onclose={() => onclose()} data-testid="team-settings">
+<Sheet title={projectName(team.name)} kicker={t.team.kicker(members.length)} fixed onclose={() => onclose()} data-testid="team-settings">
   <Fold title={t.team.members} says={members.map((m) => m.agent_name).join(', ') || t.team.nobody} {...fold('members')}>
     <Rows>
       {#each members as m (m.agent_name)}<Row title={m.agent_name} more={t.team.since(m.role && roleName(m.role), m.joined_at && new Date(m.joined_at).toLocaleString())} />{/each}

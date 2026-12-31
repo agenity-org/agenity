@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -380,13 +381,13 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 				o.Text = "There is nothing to read on this page."
 			} else {
 				o.Left = r.left
-				o.paragraphs(r.pieces)
+				o.paragraphs(withoutSecrets(r.pieces))
 				o.by(changed)
 			}
 		case !utf8.Valid(text) || strings.Contains(string(text), "\x00"):
 			o.Text = "This file is no text."
 		default:
-			o.part(clean(string(text)))
+			o.part(credential.Without(clean(string(text))))
 		}
 		if o.Unread != "" {
 			o.Text = "Agenity cannot read this file, so it knows only its name (" + o.Unread + ")."

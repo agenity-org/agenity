@@ -12,6 +12,7 @@
   import Sheet from '../../parts/Sheet.svelte';
   import Keys from './Keys.svelte';
   import Rules from './Rules.svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { inOneLine } from '../../lib/home.svelte.js';
   import { sentence } from '../../lib/lifecycle.js';
   import { EMPTY, loadRegister, models, roleName } from '../../lib/register.js';
@@ -68,7 +69,7 @@
   const renames = (e) => { e.preventDefault(); if (name && name !== agent.name) does('name', async () => { await ask(`${at}/rename`, 'POST', { new_name: name }); onclose(); }); };
 </script>
 
-<Sheet title={agent.name} kicker={t.of(agent.role && roleName(agent.role), agent.team)} fixed onclose={() => onclose()} data-testid="agent-settings">
+<Sheet title={calledOf(agent.name, true)} kicker={t.of(agent.role && roleName(agent.role), agent.team)} fixed onclose={() => onclose()} data-testid="agent-settings">
   <Fold title={t.model.title} says={modelNow} {...fold('model')}>
     <Field label={t.model.label} why={t.model.why} trouble={trouble.restart}>
       <select bind:value={set.model_tier}>

@@ -16,6 +16,7 @@
   import Questions from '../state/Questions.svelte';
   import Button from '../../parts/Button.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { atWork } from '../../lib/lifecycle.js';
   import { calledBy, several } from '../../lib/people.svelte.js';
@@ -60,7 +61,7 @@
     {#if isPast()}<!-- what the agents do has no past -->
     {:else if who}
       <section data-testid="who">
-        <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>Show {who.lead}</Button>{/if}</div>
+        <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div>
         {#if who.goal}<p class="goal">{who.goal}</p>{/if}
         {#if several() && plan?.state === 'approved' && plan.yes}<p class="hint yes" data-testid="whose-yes">{words.people.saidYes(calledBy(plan.by), plan.at)}</p>{/if}
         {#if several()}<Lent {team} />{/if}
@@ -82,5 +83,5 @@
   h3 span { font-weight: var(--w-text); font-size: var(--small); color: var(--soft); }
   .undone { font-weight: var(--w-strong); }
   .hint { color: var(--soft); }
-  .bad { color: var(--calm-danger-text); }
+  .bad { color: var(--red); }
 </style>

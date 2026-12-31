@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	guard "github.com/agenity-org/agenity/internal/credential"
 )
 
 // What the agents of a shift read. Each word of it is read by a model again and again, so it
@@ -98,9 +100,9 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 	}
 }
 
-// inQuotes is text of somebody else in a briefing.
+// inQuotes is text of somebody else in a briefing. No password goes on with it.
 func inQuotes(text string) string {
-	return "> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ") + "\n\n"
+	return "> " + strings.ReplaceAll(strings.TrimSpace(guard.Without(text)), "\n", "\n> ") + "\n\n"
 }
 
 func ticketsText(all []Ticket) string {
@@ -171,7 +173,7 @@ const leadHead = "## You take over the lead\n\n"
 func (r *Runtime) leadStands(old *desired) string {
 	var b strings.Builder
 	if p := old.plan.holds(); p != nil {
-		fmt.Fprintf(&b, "This plan holds, for you too: %s\n", strings.TrimSpace(p.How))
+		fmt.Fprintf(&b, "This plan holds, for you too: %s\n", strings.TrimSpace(guard.Without(p.How)))
 		for _, a := range p.Agents {
 			fmt.Fprintf(&b, "- %s: `%s` %s", a.Does, a.Program, a.Model)
 			if len(a.Skills) > 0 {
@@ -192,7 +194,7 @@ func (r *Runtime) leadStands(old *desired) string {
 	case old.plan.partly():
 		fmt.Fprintf(&b, "`%s` has asked the person for more: %s. Work on without it. When they answer, note it with `agenity.plan_answered`.\n\n", old.spec.Name, old.plan.limits())
 	case old.plan.State == PlanWaits:
-		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(old.plan.How))
+		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(guard.Without(old.plan.How)))
 	}
 	var helpers []string
 	for _, d := range r.desired {
@@ -269,7 +271,7 @@ func (r *Runtime) LookBack(by Caller, words string) ([]string, error) {
 		lines := strings.Split(string(text), "\n")
 		for i := len(lines) - 1; i >= 0; i-- {
 			who, said := spoken(lines[i])
-			if part := excerpt(said, look); part != "" {
+			if part := excerpt(guard.Without(said), look); part != "" {
 				if found = append(found, who+": "+part); len(found) == mostExcerpts {
 					return found, nil
 				}

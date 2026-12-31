@@ -349,6 +349,13 @@ func (s *sheetReader) table(name string, rows []rowAt) {
 	if len(rows) == 0 {
 		return
 	}
+	in := name
+	if first := rows[0]; len(rows) > 2 && len(first.cells) == 1 && len(rows[1].cells) > 1 { // a title above the table: "Prices of 2027"
+		at := columnName(first.cells[0].col) + strconv.Itoa(first.nr)
+		s.pieces = append(s.pieces, piece{place: name + "!" + at + ":" + at, head: name, body: first.cells[0].text})
+		in += " › " + first.cells[0].text
+		rows = rows[1:]
+	}
 	var cols []int
 	for _, r := range rows {
 		for _, c := range r.cells {
@@ -381,7 +388,7 @@ func (s *sheetReader) table(name string, rows []rowAt) {
 	body, from, size := slices.Clone(head), rows[0].nr, 0
 	flush := func(to int) {
 		if len(body) > len(head) {
-			s.pieces = append(s.pieces, piece{place: place(from, to), head: name, body: strings.Join(body, "\n")})
+			s.pieces = append(s.pieces, piece{place: place(from, to), head: in, body: strings.Join(body, "\n")})
 		}
 		body, size = slices.Clone(head), 0
 	}

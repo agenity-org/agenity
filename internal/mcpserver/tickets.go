@@ -367,8 +367,11 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if no := do(step.what, step.do()); no != nil {
 			return nil, no
 		}
+		if a.Column != "" && a.Column != board.Done.ID && strings.HasPrefix(step.what, "moved to ") {
+			s.noAnswer(w, s.rt.NoProof(repo, ticket.Number), fmt.Sprintf("I have taken ticket #%d “%s” back. So nobody says now whether it works.", ticket.Number, issue.Title))
+		}
 		if step.what == "closed" {
-			s.rt.TicketClosed(repo, ticket.Number)
+			s.noAnswer(w, s.rt.TicketClosed(repo, ticket.Number), fmt.Sprintf("I have closed ticket #%d “%s”. Nobody answers any more what you asked about it.", ticket.Number, issue.Title))
 		}
 	}
 	if len(did) == 0 {

@@ -93,7 +93,7 @@ for (const theme of ['light', 'dark']) {
     expect(works.length).toBeGreaterThan(0);
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
-    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
+    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /Tech Lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
     await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
     await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
     expect(await paleTexts(page, '.project')).toEqual([]);
@@ -142,20 +142,24 @@ for (const theme of ['light', 'dark']) {
     team();
     const round = (id: string, branch: string, state: string, extra: object = {}) => ({ id, repo: api.progress.shop.repo, branch, commit: id.repeat(40).slice(0, 40), agent: 'builder', tickets: [6], state, asked: NOW, ...extra });
     const checks = { rounds: [
+      round('6', 'feat/late', 'broke', { step: 'merge', words: 'The commit could not be fetched from the Git server.', help: 'Look whether the Git server of this project answers.', next: new Date(new Date(NOW).getTime() + 5 * 60e3).toISOString() }),
       round('5', 'feat/pay', 'waits', { waiting: { before: 1, why: '2 checks run, and no more run at once.', soon: 130 } }),
       round('4', 'feat/basket', 'runs', { step: 'check' }),
-      round('3', 'feat/search', 'red', { step: 'setup', words: 'Setup wanted something from registry.example.org, and a box does not reach that.', refused: ['registry.example.org'], where: 'It ran in a box of its own on this computer, because podman is here.' }),
-      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', where: 'It ran beside Agenity, because there was no image for a box.' }),
+      round('3', 'feat/search', 'red', { step: 'setup', words: 'Setup wanted something from registry.example.org, and a box does not reach that.', refused: ['registry.example.org'], onto: 'abcdef0123456789abcdef0123456789abcdef01', where: 'It ran in a box of its own on this computer, because podman is here.' }),
+      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', help: 'If the project really needs more, the person can raise it under More, Checks.', where: 'It ran beside Agenity, because there was no image for a box.' }),
     ], where: { ...api.rounds.where, ran: 'It ran in a box of its own on this computer, because podman is here.' }, settings: { memory_mib: 4096, hosts: ['npm.example.org'] } };
     api.progress.shop.checks = checks;
     await open(page, theme);
     const rows = page.getByTestId('checks').getByRole('listitem');
     await expect(project(page)).toContainText('Each check runs in a box of its own on this computer, because podman is here.');
-    await expect(rows.nth(0)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
-    await expect(rows.nth(3)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
-    await expect(rows.nth(3)).toContainText('It ran beside Agenity'); // elsewhere than now
-    await expect(rows.nth(2)).not.toContainText('It ran');
-    await expect(rows.nth(3).getByRole('button')).toHaveCount(0);
+    await expect(rows.nth(0)).toContainText('Look whether the Git server of this project answers. It is tried again by itself in about 5 minutes.');
+    await expect(rows.nth(1)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
+    await expect(rows.nth(4)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
+    await expect(rows.nth(4)).toContainText('the person can raise it under More, Checks.');
+    await expect(rows.nth(4)).toContainText('It ran beside Agenity'); // elsewhere than now
+    await expect(rows.nth(3)).toContainText('Joined with the main branch at abcdef01.');
+    await expect(rows.nth(3)).not.toContainText('It ran');
+    await expect(rows.nth(4).getByRole('button')).toHaveCount(0);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.getByTestId('checks').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`project-boxes-${theme}.png`) });
@@ -164,11 +168,25 @@ for (const theme of ['light', 'dark']) {
     await expect(() => page.getByTestId('checks').scrollIntoViewIfNeeded({ timeout: 1000 })).toPass();
     expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath(`project-boxes-phone-${theme}.png`) });
-    await rows.nth(2).getByRole('button', { name: 'Let checks reach registry.example.org, and check again' }).click();
+    await rows.nth(3).getByRole('button', { name: 'Let the checks of this project reach registry.example.org, and check again' }).click();
     await expect.poll(() => api.again).toEqual(['3']);
-    expect(api.rounds.settings).toEqual({ memory_mib: 4096, hosts: ['npm.example.org', 'registry.example.org'] });
+    expect(api.rounds.settings).toEqual({ memory_mib: 4096, hosts: ['npm.example.org'], hosts_of: { [api.progress.shop.repo]: ['registry.example.org'] } });
   });
 }
+
+// In a cluster a round has its turn, and its box can still wait for a computer. The page says that and no step.
+test('a check whose box waits for a computer of the cluster', async ({ page }, info) => {
+  team();
+  const why = 'No computer of the cluster has room for it now. It waits.';
+  api.progress.shop.checks = { rounds: [{ id: '4', repo: api.progress.shop.repo, branch: 'feat/basket', commit: '4'.repeat(40), agent: 'builder', tickets: [6], state: 'runs', step: 'tools', asked: new Date(Date.parse(NOW) - 4 * 60_000).toISOString(), waiting: { before: 0, why } }],
+    where: { place: 'box', kind: 'cluster', words: 'Each check runs in a box of its own in the cluster, because Agenity itself runs there.' } };
+  await open(page, 'light');
+  const row = page.getByTestId('checks').getByRole('listitem');
+  await expect(row).toHaveText(/^waits feat\/basket .*, #6 No computer of the cluster has room for it now\. It waits\. It has waited 4 minutes\.\s*$/);
+  await expect(row).not.toContainText('tools');
+  await page.getByTestId('checks').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('project-cluster.png') });
+});
 
 test('it says so when nothing is checked, and why', async ({ page }) => {
   team();
@@ -236,7 +254,7 @@ test('the state, the costs and the board of a project, on two of them', async ({
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
   await page.getByLabel('Project', { exact: true }).selectOption('shop');
-  await expect(project(page).getByRole('row', { name: /^lead/ })).toContainText('$9.60');
+  await expect(project(page).getByRole('row', { name: /^Tech Lead/ }).filter({ hasText: '$' })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
   await show(page, 'Board');
   await expect(page.getByTestId('board')).toContainText('The first issue');

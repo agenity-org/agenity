@@ -48,6 +48,9 @@ An agent asks for the project that it works in. The daemon takes that from who t
 team that is here; the daemon looks up its repository, and nobody can name one. A phone only reads, and what is a person's own (later) goes to that person's
 phone alone.
 
+A line that gives a password or a key away comes into no table, whoever has written it into a file or a ticket: in its place stands that it was left out, also when the file is opened from here
+([0042](0042-what-agenity-knows-about-you.md), 4a). In the repository it still stands, and it is the repository that has to be cleaned.
+
 **5. Asked in words, answered with passages.** Nothing is summed up here. The search takes the words of the question without those that every question has, in
 the forms of their language (English, Turkish and Arabic have their own rules, all others only capital letters and accents), and also the pieces
 of names in code. A number of a ticket, a path or the number of a decision goes straight there. Then come the relations: what several hits point to moves

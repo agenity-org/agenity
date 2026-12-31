@@ -16,6 +16,9 @@ import (
 // are its own all the same.
 func WallsHere() Walls { return Walls{} }
 
+// freeOn is known on Linux alone.
+func freeOn(string) (int64, error) { return 0, errors.New("nobody says it here") }
+
 // ServeBox is BoxCommand: it runs the program, and ends all of its group with it.
 func ServeBox(args []string, in io.Reader, _, says io.Writer) int {
 	code, err := 0, errors.New("this is for a container, and those have Linux")

@@ -1,7 +1,7 @@
 <!--
   WsPlan: the plans of the leads, and what waits for the person. A lead works by its plan from the
-  moment it has one: a line under the top bar says so and shows the whole plan, until the person has
-  read it or written to the lead. Another line says when a lead wants more than they have set, or, for
+  moment it has one: one line on Home says so and leads to the whole plan, until the person has read
+  it or written to the lead. The other places say who works on what themselves. Another line says when a lead wants more than they have set, or, for
   those who want to be asked first, that it waits for their word. That is said in the conversation, and
   nothing is approved here. An agent that has used its money stops, and a line lets the person give it more.
 
@@ -16,8 +16,10 @@
   import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import { w } from '../../words/index.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
-  import { to } from '../../lib/here.svelte.js';
+  import { here, to } from '../../lib/here.svelte.js';
+  import { isPast } from '../../lib/moment.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
 
   const p = w.plan;
@@ -28,7 +30,8 @@
   const holds = (s) => s.plan?.state === 'approved' && !!s.plan.how;
   const partly = (p) => p.state === 'waits' && !!p.before && p.before.at === p.at; // see Plan in plan.go
   let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits'));
-  let begun = $derived(sessions.filter((s) => holds(s) && !s.plan.heard && read[s.name] !== s.plan.at));
+  let begun = $derived(here.under.place !== 'home' || isPast() ? [] : sessions.filter((s) => holds(s) && !s.plan.heard && read[s.name] !== s.plan.at && (!here.project || here.project === s.team)));
+  let chooses = $state(false); // which of several plans they want to read
   let lead = $state('');   // whose plan is open
   let shown = $state(null); // the plan as it was opened; the list is read again every few seconds
 
@@ -97,21 +100,26 @@
 
 {#each waiting as s (s.name)}
   <Notice needs data-testid="plan-line">
-    <b>{s.name}</b>{partly(s.plan) ? p.wantsMore(s.plan) : p.has}
+    <b>{calledOf(s.name, true)}</b>{partly(s.plan) ? p.wantsMore(s.plan) : p.has}
     {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
   </Notice>
 {/each}
 
-{#each begun as s (s.name)}
-  <Notice data-testid="plan-begun">
-    <b>{s.name}</b>{p.begun(s.plan)}
-    {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
+{#if begun.length}
+  <Notice line data-testid="plan-begun">
+    {#if begun.length === 1}<b>{calledOf(begun[0].name, true)}</b>{p.begun}{:else}{p.several(begun.length)}{/if}
+    {#snippet actions()}<Button quiet onclick={() => { if (begun.length === 1) open(begun[0]); else chooses = true; }}>{begun.length === 1 ? p.readIt : p.readThem}</Button>{/snippet}
   </Notice>
-{/each}
+{/if}
+{#if chooses && begun.length}
+  <Sheet title={p.plans} onclose={() => (chooses = false)}>
+    <Rows label={p.plans}>{#each begun as s (s.name)}<Row title={calledOf(s.name, true)} more={p.limits(s.plan)} onclick={() => { chooses = false; open(s); }} />{/each}</Rows>
+  </Sheet>
+{/if}
 
 {#each empty as s (s.name)}
   <Notice needs trouble={refused[s.name]} data-testid="money-line">
-    <b>{s.name}</b>{p.spent(most(s))}
+    <b>{calledOf(s.name, true)}</b>{p.spent(most(s))}
     {#snippet actions()}
       <label>{p.upTo} <input type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
       <Button onclick={() => give(s)}>{p.goOn}</Button>
@@ -120,7 +128,7 @@
 {/each}
 
 {#if shown}
-  <Sheet title={p.title(lead)} onclose={close}>
+  <Sheet title={p.title(calledOf(lead, true))} onclose={close}>
     <blockquote>{shown.goal}</blockquote>
     <p>{shown.how}</p>
     {#if shown.agents?.length}
@@ -130,6 +138,7 @@
     {#if p.most(shown)}<p>{p.most(shown)}</p>{/if}
     {#if partly(shown)}<p data-testid="until-yes">{p.untilYes(shown.before)}</p>{/if}
     {#if shown.usd}<p class="soft">{p.used(used(sessions.find((s) => s.name === lead)))}</p>{/if}
+    {#if shown.state === 'approved'}<p>{p.different}</p>{/if}
     {#if shown.uncounted?.length}<p class="soft" data-testid="uncounted">{p.uncounted(shown.uncounted)}</p>{/if}
   </Sheet>
 {/if}

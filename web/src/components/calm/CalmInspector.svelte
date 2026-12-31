@@ -11,17 +11,19 @@
   import Empty from '../../parts/Empty.svelte';
   import Field from '../../parts/Field.svelte';
   import Face from '../chat/Face.svelte';
-  import { chatOf, modelOf } from '../../lib/chats.svelte.js';
+  import { calledOf, chatOf, modelOf } from '../../lib/chats.svelte.js';
   import { comingBack } from '../../lib/comingBack.js';
-  import { agentHalt, haltAdvice, needsYou } from '../../lib/agentHalt.js';
+  import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
+  import { needsYou } from '../../lib/chats.svelte.js';
   import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import { ticketLink } from '../../frame/does.svelte.js';
   import { forWhat } from '../../lib/agent.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { crewOf, followCrew } from '../../lib/crew.svelte.js';
   import { hostOf, pathOf } from '../../lib/git.js';
-  import { isHere } from '../../lib/work.svelte.js';
+  import { canOpen } from '../../lib/work.svelte.js';
   import { w } from '../../words/index.js';
 
   let { boundSession = null, sessions = [], named = true } = $props();
@@ -37,9 +39,8 @@
 
   // Its repository has a name, and a link only where a person can open it: that of the built-in Git server has an address which only
   // Agenity and its agents reach. The daemon reads it from the clone; from the name of the folder nobody could tell it for certain.
-  const HTTP = /^https?:\/\//;
   const repo = $derived((s?.repo_url || s?.github_url || '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\/$|\.git\/?$/, ''));
-  const opens = $derived(HTTP.test(repo) && !isHere(repo) && !/^https?:\/\/(localhost|127\.|\[::1\])/.test(repo));
+  const opens = $derived(canOpen(repo));
   const ticket = $derived(s && crewOf(s.name)?.ticket);
   $effect(followCrew);
 
@@ -55,11 +56,11 @@
   async function act(name, kind, anyway = false) {
     busy = kind; actionError = '';
     if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
-    actionError = await callAgent(name, kind, { anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, true); } }; } });
+    actionError = await callAgent(name, kind, { anyway, called: calledOf(name, true), ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, true); } }; } });
     busy = '';
   }
   function pick(kind) {
-    const name = s.name, q = question(kind, s);
+    const name = s.name, q = question(kind, s, calledOf(name, true));
     if (q) asking = { ...q, onyes: () => { asking = null; act(name, kind); } };
     else act(name, kind);
   }
@@ -88,8 +89,8 @@
     <div class="who">
       {#if named}<Face chat={chatOf(s.name) || s} size={44} />{/if}
       <div>
-        {#if named}<h3>{s.name}</h3>{/if}
-        <p class="soft">{[forWhat(s), s.team].filter(Boolean).join(' · ') || w.frame.helper}</p>
+        {#if named}<h3>{calledOf(s.name, true)}</h3>{/if}
+        <p class="soft">{[forWhat(s), projectName(s.team)].filter(Boolean).join(' · ') || w.frame.helper}</p>
       </div>
       <span class="state {is}" class:needs={needsYou(s)}>{is === 'halted' ? agentHalt(s).split(',')[0] : a.is[is]}</span>
     </div>
@@ -97,6 +98,7 @@
 
     <dl>
       {#if ticket}<div class="fact"><dt>{w.frame.itsTicket}</dt><dd><a {...ticketLink(ticket, s.team, s.name)}>{w.home.ticket(ticket.number)} {ticket.title}</a></dd></div>{/if}
+      {#if calledOf(s.name) !== s.name}<div class="fact"><dt>{w.frame.handle}</dt><dd>@{s.name}</dd></div>{/if}
       {#if modelOf(s)}<div class="fact"><dt>{a.model}</dt><dd>{modelOf(s)}</dd></div>{/if}
       {#if s.agent}<div class="fact"><dt>{a.program}</dt><dd>{s.agent}</dd></div>{/if}
       <div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : a.thisOne}</dd></div>
@@ -125,10 +127,10 @@
         <Field label={a.handTo}>
           <select bind:value={handoffTarget}>
             <option value="">{a.chooseOne}</option>
-            {#each handoffOptions as o (o.name)}<option value={o.name}>{o.name}</option>{/each}
+            {#each handoffOptions as o (o.name)}<option value={o.name}>{calledOf(o.name, true)}</option>{/each}
           </select>
         </Field>
-        <Button full type="submit" busy={busy === 'handoff'} disabled={!handoffTarget}>{a.handYes(handoffTarget)}</Button>
+        <Button full type="submit" busy={busy === 'handoff'} disabled={!handoffTarget}>{a.handYes(calledOf(handoffTarget, true))}</Button>
       </form>
     {/if}
     {#if actionError}<p class="note needs" role="alert">{actionError}</p>{/if}

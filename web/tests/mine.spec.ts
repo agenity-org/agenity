@@ -63,7 +63,7 @@ test('the library has two sides, and what is theirs is about no project', async 
   await expect(place(page, 'Library')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
   await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['What you have said', 'In all your projects', 'Only in shop', 'Kept for you', 'Where this lies']);
-  await expect(said(page)).toHaveText([/Call me Leyla.*Said to the lead of shop, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to the lead of shop/s, /The new order page for small phones\..*Shown by the lead of shop, 50 minutes ago · 2 files/s]);
+  await expect(said(page)).toHaveText([/Call me Leyla.*Said to ann, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to ann/s, /The new order page for small phones\..*Shown by ann, 50 minutes ago · 2 files/s]);
   await page.goBack();
   await expect(sides.getByRole('radio', { name: 'This project' })).toBeChecked();
 });
@@ -74,7 +74,7 @@ test('a sentence is changed, holds everywhere or in one project, and leads to it
   await begins(page);
   await mine(page).getByRole('button', { name: /No cents, please\./ }).click();
   await expect(page).toHaveURL(/#\/own\/c1$/);
-  await expect(own(page)).toContainText('Said to the lead of shop, 12 minutes ago');
+  await expect(own(page)).toContainText('Said to ann, 12 minutes ago');
   await expect(holds(page)).toHaveValue('shop');
   await holds(page).selectOption({ label: 'In all your projects' });
   await expect(own(page).getByRole('status')).toHaveText('Saved. Agents get it with their next step.');
@@ -231,6 +231,39 @@ test('under their message stands what was noted, and one tap takes it back', asy
   await expect(second.getByRole('status')).toContainText('its key cannot be opened now');
 });
 
+test('a password is not noted, and under that message stands where it belongs', async ({ page }) => {
+  api.messages.push({ id: 'm-1', author: 'operator', body: 'The password of the shop is Tulip-Garden-4711xy.', created_at: ago(12), delivered: ['ann'] });
+  api.messages.push({ id: 'm-2', author: 'operator', body: 'Write short sentences.', created_at: ago(11), delivered: ['ann'] });
+  await begins(page, WIDTHS[2], 'light', '#/talk/ann');
+  await expect(page.locator('[id="m-m-2"]')).toBeVisible();
+  await expect(page.getByTestId('not-noted')).toHaveCount(0);
+  api.refused = ['m-1'];
+  api.news();
+  await expect(page.locator('[id="m-m-1"]').getByTestId('not-noted')).toHaveText('Not noted: this looks like a password or a key. Those belong in the settings of an agent, under “Keys of this installation”.');
+  await expect(page.getByTestId('not-noted')).toHaveCount(1);
+});
+
+test('while they speak off the record their conversations say so where they write, and one tap ends it', async ({ page }) => {
+  api.messages.push({ id: 'm-1', author: 'operator', body: 'Write short sentences.', created_at: ago(11), delivered: ['ann'] });
+  await begins(page, WIDTHS[2], 'light', '#/talk/ann');
+  await expect(page.locator('[id="m-m-1"]')).toBeVisible();
+  const line = page.getByTestId('conversation').getByTestId('off-the-record');
+  await expect(line).toHaveCount(0);
+  api.mineOff = true; // on another device
+  api.news();
+  await expect(line).toContainText('You speak off the record: no agent notes what you say.');
+  api.mineNo = [503, 'What you have here is all still there, but its key cannot be opened now. The log says why.'];
+  await line.getByRole('button', { name: 'Let agents note again' }).click();
+  await expect(page.getByTestId('conversation')).toContainText('its key cannot be opened now');
+  await expect(line).toBeVisible();
+  api.mineNo = null;
+  await line.getByRole('button', { name: 'Let agents note again' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(line).toHaveCount(0);
+  expect(api.sent.at(-1)).toEqual(['PUT', '/off-the-record', { off: false }]);
+  expect(api.mineOff).toBe(false);
+});
+
 test('when it does not open the page says that nothing is lost, and a slow one that it is on its way', async ({ page }) => {
   fills();
   api.mineNo = [503, 'What you have here is all still there, but its key cannot be opened now. The log says why.'];
@@ -338,6 +371,14 @@ for (const look of ['light', 'dark'] as const) {
       api.news();
       await expect(page.getByTestId('noted')).toHaveCount(2);
       await shot('7-chat', '[data-testid="conversation"] .paper');
+      api.messages.push({ id: 'm-9', author: 'operator', body: 'The password of the shop is Tulip-Garden-4711xy.', created_at: ago(2), delivered: ['ann'] });
+      Object.assign(api, { refused: ['m-9'], mineOff: true });
+      api.news();
+      await expect(page.getByTestId('not-noted')).toBeVisible();
+      await expect(page.getByTestId('off-the-record')).toBeVisible();
+      await shot('9-secret', '[data-testid="conversation"] .paper');
+      await shot('9-off', '[data-testid="conversation"] footer');
+      api.mineOff = false;
       fills();
       api.mineSeveral = true;
       api.mineShared = ['shop'];
@@ -351,7 +392,7 @@ for (const look of ['light', 'dark'] as const) {
 test('what the page makes of the answers', () => {
   expect(byPlace([])).toEqual([]);
   expect(byPlace([CENTS, LEYLA, { ...HAND, project: 'x' }, CAKE]).map((g) => [g.team, g.of.map((t) => t.id)])).toEqual([['', ['l1']], ['shop', ['c1']], ['x', ['h1']]]);
-  expect([whoOf(CENTS, { name: 'ann', team: 'shop', lead: true }), whoOf(CENTS, { name: 'tester', team: 'shop' }), whoOf(CENTS, undefined), whoOf(HAND, undefined)]).toEqual(['the lead of shop', 'tester', 'ann', '']);
+  expect([whoOf(CENTS, { name: 'shop-lead', team: 'shop', lead: true }), whoOf(CENTS, { name: 'ann', team: 'shop', lead: true }), whoOf(CENTS, { name: 'tester', team: 'shop' }), whoOf(CENTS, undefined), whoOf(HAND, undefined)]).toEqual(['Tech Lead of shop', 'ann', 'tester', 'ann', '']);
   expect(foundOf([{ id: 'own:c1#text' }, { id: 'own:c1@2#x' }, { id: 'own:gone#text' }, { id: 'own:l1' }], [CENTS, LEYLA]).map((f) => f.thing.id)).toEqual(['c1', 'l1']);
 });
 
@@ -381,6 +422,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   if (line.includes('agenity.hand_over')) await call('hand_over', { note: 'The cart is there. Next is the payment page.' });
   else if (line.includes('You take over the lead')) { await call('take_over', {}); await tells('I go on.'); }
   else if (line.includes('cents')) await tells('Noted: ' + (await call('remember', { quote: 'no cents in prices, please' })));
+  else if (line.includes('sunflower')) await tells('Noted: ' + (await call('remember', { quote: 'The password for the test account is sunflower.' })));
   else if (line.includes('What do you know')) { await call('list', {}); await tells(model + ' has read: ' + read); }
 });
 console.log('I am ' + model);
@@ -421,6 +463,12 @@ test.describe('with the real program', () => {
     await expect(noted).toContainText('Noted for all your projects', soon);
     expect(lies('cents'), 'it lies in the clear').toBe(0);
 
+    // A password is not noted. The agent hears why, and they read it under their message.
+    await write('The password for the test account is sunflower.');
+    await expect(talk).toContainText('nothing was noted: this looks like a password', soon);
+    await expect(talk.getByTestId('not-noted')).toHaveCount(1, soon);
+    expect((await (await fetch(`${api}/mine`)).json()).things).toHaveLength(1);
+
     // Another model takes its place. It has read nothing of the conversation, and knows it.
     const options = await (await fetch(`${api}/sessions/tara/continue`)).json();
     const to = options.options.find((o: any) => o.model === 'claude-opus-5-6');
@@ -430,6 +478,7 @@ test.describe('with the real program', () => {
     await write('What do you know about me?');
     await expect(talk).toContainText('claude-opus-5-6 has read: What the person for whom you work has said', soon);
     await expect(talk).toContainText('no cents in prices, please');
+    await expect(talk.getByText('has read: What the person')).not.toContainText('sunflower');
 
     // They take it back on the page. The same agent hears that too, and no file has it.
     await page.goto(`http://localhost:${a.port}/app/#/mine`);

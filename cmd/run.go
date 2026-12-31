@@ -441,7 +441,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, runFlagListen, mcpListen, runFlagDirectListen)
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
 	}
@@ -865,8 +865,16 @@ func settles(mine *own.Own, known *people.People) {
 		ids = append(ids, known.IDsOf(one.ID)...)
 	}
 	slices.Sort(ids)
-	if err := mine.Settles(slices.Compact(ids), known.WhoIs); err != nil {
+	ids = slices.Compact(ids)
+	if err := mine.Settles(ids, known.WhoIs); err != nil {
 		fmt.Fprintf(os.Stderr, "[own] what somebody has here lies still under the ID that they had before, and nobody else reads it: %v\n", err)
+	}
+	gone, err := mine.Cleans(ids)
+	if gone > 0 {
+		fmt.Fprintf(os.Stderr, "[own] %d of the sentences that were noted looked like a password or a key, and are gone\n", gone)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[own] whether a password is noted could not be looked at everywhere: %v\n", err)
 	}
 }
 

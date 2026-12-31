@@ -256,6 +256,7 @@ type Server struct {
 	transcripts *transcriptBroadcaster
 	courses     *transcriptBroadcaster // by the address of the repository, see course.go
 	moved       chan struct{}          // something is new in a project, see KeepsForYou
+	hand        inHand                 // the tickets that a person puts somewhere now
 	talks       talksAloud             // see speechBegins
 	read        readMarks              // of the first person, see chats.go
 	readMu      sync.Mutex             // for readOf
@@ -348,6 +349,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
 	s.forYouRoutes(mux)
+	s.allOfMineRoutes(mux)
 	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)

@@ -1,24 +1,29 @@
 // What the screens say.
+import frame from '../../../../web/src/words/frame.js';
+
 const agents = (n: number) => `${n} ${n === 1 ? 'agent' : 'agents'}`;
 
 /** The way to Agenity. */
 export const line = { looks: 'Looking for your Agenity …' };
 
-export const tabs = { home: 'Home', state: 'State', talk: 'Talk', board: 'Board', library: 'Library' };
+export const tabs = { home: frame.home, board: frame.board, talk: frame.talk, team: frame.team, library: frame.library };
 
 /** The five places, where the page does not say it already (web/src/words). */
 export const places = {
   menu: 'More', which: 'Project', all: 'All projects',
   old: 'Your Agenity is older than this app. It shows what it has. The rest comes when it is updated.',
+  oldMine: 'This Agenity cannot show a phone what you have said and kept. That comes when it is updated.',
+  mineOnPage: 'To take all of it along in a file, or to forget all of it at once, open Agenity on your computer.',
   oldLibrary: 'This Agenity cannot show a phone what the project knows. That comes with one of its next versions.',
   comes: 'What is new comes in a moment.',
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
   opens: 'Open it at the Git server', noTicket: 'This ticket is not on the board any more.',
-  libraryNow: 'The library shows what is known now.',
+  libraryNow: 'The library shows what is known now.', teamNow: 'Team shows who is there now.',
+  needsYou: 'an agent needs you', atComputer: 'You do that in Agenity on your computer.',
 };
 export const library = { notYet: 'Not here yet' }; // the rest is the page's (web/src/words/library.js)
-export const menu = { title: 'More', chats: 'Chats', chatsWhy: 'With each agent, one by one', team: 'Team', teamWhy: 'Who does what, on which model, and what it has cost', settings: 'Settings', settingsWhy: 'Your Agenity, voice, lock' };
+export const menu = { title: 'More', chats: 'Chats', chatsWhy: 'With each agent, one by one', settings: 'Settings', settingsWhy: 'Your Agenity, voice, lock' };
 
 export const head = { back: 'Back', lead: 'Tech Lead', talk: 'Talk with Agenity live' };
 
@@ -80,7 +85,6 @@ export const project = {
   noTickets: 'There are no tickets yet. The Tech Lead writes them once the goal is clear.',
   left: (left: number, unit: string, all: number) => `${left} ${unit} are left of ${all}`, today: 'today',
   tickets: 'Tickets', more: (n: number) => `All ${n}`,
-  team: 'Team', room: 'Team room', roomWhy: 'What they write each other', atWork: 'at work', stopped: 'stopped', waits: 'waits',
   parts: 'Who does what',
   cost: 'Cost', paid: 'Paid so far', worth: 'Worth on subscriptions', worthWhy: 'Your subscriptions cover this work. The worth is what it would have cost by use.',
 };

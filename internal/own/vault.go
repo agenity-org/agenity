@@ -23,6 +23,7 @@ import (
 //	<number>.<n> a file of it, encrypted
 //	forgotten    sums of what the person took back, encrypted
 //	off          when they spoke off the record, encrypted
+//	refused      which messages had a secret in them, encrypted
 //
 // A name says nothing about what is in it, and is bound to it: under another name, or in the folder of
 // another person, nothing opens.
@@ -35,6 +36,7 @@ type vault struct {
 	things map[string]Thing
 	gone   map[string]bool // the sums
 	off    []span
+	not    []refusal
 }
 
 // lock is key.json. Nothing in it is secret.
@@ -192,6 +194,14 @@ func (v *vault) load() error {
 			b, err := v.read(name)
 			if err == nil {
 				err = json.Unmarshal(b, &v.off)
+			}
+			if err != nil {
+				return err
+			}
+		case name == notFile:
+			b, err := v.read(name)
+			if err == nil {
+				err = json.Unmarshal(b, &v.not)
 			}
 			if err != nil {
 				return err

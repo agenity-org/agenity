@@ -7,14 +7,14 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { feel } from '../feel';
 import c from '../../../../web/src/words/chat.js';
-import t from '../../../../web/src/words/home.js';
 import { Button } from './Button';
 import { Dots } from './Dots';
 import { Face } from './Face';
 import { Head } from './Head';
 import { Icon } from './Icon';
 import { LineNote } from './LineNote';
-import { Look } from './Look';
+import { keptAs, Look } from './Look';
+import { Noted } from './Noted';
 import { Question } from './Question';
 import { SayBox, type Field } from './SayBox';
 import { TakeBack } from './TakeBack';
@@ -105,7 +105,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
                 {asks ? <View style={s.quick}><Button full onPress={() => go(w.chat.saysYes)}>{w.chat.yes}</Button><Button onPress={() => go(w.chat.saysNo)}>{w.chat.no}</Button></View> : null}
                 {chat?.state === 'works' ? <Dots label={chat.itself ? w.chat.writes : w.chat.works} /> : null}
               </View>}
-              renderItem={({ item, index }) => <One m={item} title={title} sought={index === sought} onagain={() => go(item.body, item)} />} />
+              renderItem={({ item, index }) => <One m={item} chat={name} title={title} sought={index === sought} onagain={() => go(item.body, item)} />} />
           ) : !said ? <View style={s.empty}>{up ? <Waiting what={w.chat.what} /> : null}</View> : (
             <View style={s.empty}>
               {chat?.itself ? (
@@ -131,7 +131,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
   );
 }
 
-const One = memo(function One({ m, title, sought, onagain }: { m: Shown; title: string; sought?: boolean; onagain(): void }) {
+const One = memo(function One({ m, chat, title, sought, onagain }: { m: Shown; chat: string; title: string; sought?: boolean; onagain(): void }) {
   const s = useStyles();
   const copy = () => { setStringAsync(m.body).then(feel.good, () => {}); };
   if (m.kind === 'shift') return <View><Day day={m.day} /><Text of="tiny" soft style={s.shift}>{m.body}</Text></View>;
@@ -149,6 +149,7 @@ const One = memo(function One({ m, title, sought, onagain }: { m: Shown; title: 
           : m.unsent ? <View style={[s.under, { flexWrap: 'wrap' }]}><Text of="small" style={s.red}>{w.chat.unsent(m.unsent)}</Text><Button onPress={onagain}>{w.chat.again}</Button></View>
           : m.missed ? <Text of="small" style={m.later ? undefined : s.red}>{m.later ? w.chat.later : w.chat.missed}</Text>
           : m.last && !m.says ? <View style={s.under}><Text of="tiny" soft>{clock(m.at)}</Text></View> : null}
+        {m.by_person && !m.says && !m.waits ? <Noted name={chat} all={m.noted} body={m.body} /> : null}
         {m.item ? <View style={s.item}><About m={m} /></View> : null}
         {m.at_once ? <View style={s.item} testID="at-once"><Text of="small"><B>{c.atOnce}</B></Text><Text>{m.at_once.text}</Text>{m.waited ? <Text of="small" soft>{c.later(title)}</Text> : null}</View> : null}
       </View>
@@ -159,7 +160,7 @@ const One = memo(function One({ m, title, sought, onagain }: { m: Shown; title: 
 function About({ m }: { m: Shown }) {
   const item = m.item!;
   if (item.kind === 'question') return !item.ended ? <Question q={item} /> : ['answered', 'in the chat'].includes(item.how ?? '') ? null : <Text of="small" soft>{item.said || c.over}</Text>;
-  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{item.how === 'kept' ? `${t.keptProject} ${item.where || t.inRepo}` : item.how === 'kept for me' ? t.keptMe : t.notKept}</Text> : <Look l={item} />;
+  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{keptAs(item)}</Text> : <Look l={item} />;
   if (item.kind === 'decision') return item.ended ? <Text of="small" soft>{c.tookBack}</Text> : <TakeBack id={item.id} />;
   return null;
 }

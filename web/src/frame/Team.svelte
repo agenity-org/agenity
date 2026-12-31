@@ -15,11 +15,13 @@
   import Rows from '../parts/Rows.svelte';
   import { doesNow, faceOf, forWhat, isWhat, placeOf } from '../lib/agent.js';
   import { agentHalt, clock } from '../lib/agentHalt.js';
+  import { calledOf } from '../lib/chats.svelte.js';
   import { crewOf, followCrew } from '../lib/crew.svelte.js';
   import { askOnto, canContinue } from '../lib/continue.svelte.js';
   import { stays, to } from '../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
   import { live } from '../lib/live.svelte.js';
+  import { projectName } from '../lib/project.svelte.js';
   import { ask } from '../lib/setup.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
@@ -34,14 +36,14 @@
   let find = $state('');
   const itself = $derived(seenItself());
   const asked = $derived(find.trim().toLowerCase());
-  const fits = (s) => !asked || [s.name, forWhat(s), s.team, crewOf(s.name)?.ticket?.title].some((t) => (t || '').toLowerCase().includes(asked));
+  const fits = (s) => !asked || [s.name, calledOf(s.name), forWhat(s), s.team, crewOf(s.name)?.ticket?.title].some((t) => (t || '').toLowerCase().includes(asked));
   const groups = $derived.by(() => {
     const by = new Map(live.teams.map((t) => [t.name || t, []]));
     for (const s of live.sessions) { const team = s.team || ''; if (!by.has(team)) by.set(team, []); if (fits(s)) by.get(team).push(s); }
     const last = (s) => (s.exited ? 1 : 0);
     return [...by].filter(([team, of]) => of.length || (!asked && team !== 'default'))
       .map(([team, of]) => ({ team, of: of.sort((a, b) => last(a) - last(b) || (a.name || '').localeCompare(b.name || '')) }))
-      .sort((a, b) => a.team.localeCompare(b.team));
+      .sort((a, b) => (a.team === 'default' ? 1 : 0) - (b.team === 'default' ? 1 : 0) || a.team.localeCompare(b.team));
   });
 
   // How full the subscriptions are, where agents may run, and which programs from elsewhere have announced themselves.
@@ -60,7 +62,7 @@
   });
   const mine = $derived((accounts || []).filter((a) => !owners[a.id])), theirs = $derived((accounts || []).filter((a) => owners[a.id]));
   const fuller = (a) => ((a.week?.used ?? -1) > (a.five_hours?.used ?? -1) ? { ...a.week, of: f.week } : a.five_hours ? { ...a.five_hours, of: f.full } : null);
-  const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.join(', ')) : ''].filter(Boolean).join(' · ');
+  const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.map((name) => calledOf(name, true)).join(', ')) : ''].filter(Boolean).join(' · ');
 </script>
 
 {#snippet card(name, face, what, does, needs, menu, onto, ticket, team)}
@@ -68,10 +70,10 @@
     <div class="who">
       <Face chat={face} size={44} />
       <div class="words">
-        <p><a class="whole" href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}>{name}</a> <span class="what">{what}</span></p>
+        <p><a class="whole" href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}>{calledOf(name)}</a> <span class="what">{what}</span></p>
         <p class="now"><span class:needs>{does}</span>{#if ticket}{' '}<a class="ticket" {...ticketLink(ticket, team, name)} title={ticket.title}>{w.home.ticket(ticket.number)} {ticket.title}</a>{/if}</p>
       </div>
-      <button type="button" class="menu" aria-label={f.moreFor(name)} title={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
+      <button type="button" class="menu" aria-label={f.moreFor(calledOf(name, true))} title={f.moreFor(calledOf(name, true))} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
     </div>
     {#if onto}<div class="acts"><Button onclick={onto}>{f.continueWith}</Button></div>{/if}
   </li>
@@ -93,9 +95,9 @@
       {:else}
         {#if live.sessions.length > SOME || find}<input type="search" placeholder={f.filter} aria-label={f.filter} bind:value={find} />{/if}
         {#each groups as g (g.team)}
-          <section aria-label={g.team || f.noProject}>
+          <section aria-label={projectName(g.team)}>
             <div class="name">
-              <h2>{g.team || f.noProject}</h2>
+              <h2>{projectName(g.team)}</h2>
               <Button sign="plus" label={f.addAgentTo(g.team)} onclick={() => addAgent(g.team)} />
               <button type="button" class="menu" aria-label={f.moreForTeam(g.team)} title={f.moreForTeam(g.team)} aria-haspopup="menu" onclick={(e) => menuAt(e, teamMenu, g.team)}><Icon name="more" size={20} /></button>
             </div>

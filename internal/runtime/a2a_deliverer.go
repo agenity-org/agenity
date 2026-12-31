@@ -422,7 +422,7 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		return
 	}
 	ctx = context.WithoutCancel(ctx) // who has sent it may be gone by now, and the agent gets it all the same
-	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person}
+	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Place: msg.Place}
 	if d.onMessage != nil && msg.Talk == "" {
 		saved.Channels = d.onMessage(ctx, msg.From, msg.ContextID)
 	}

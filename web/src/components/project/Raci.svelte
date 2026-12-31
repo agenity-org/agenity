@@ -7,12 +7,13 @@
     matrix   the answer of the daemon
 -->
 <script>
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { w } from '../../words/index.js';
   let { matrix } = $props();
 
   const t = w.roles;
   const words = (part) => [...part].map((p) => t.parts[p]).join(t.and);
-  const called = (who) => (who.name === 'person' ? t.you : who.name);
+  const called = (who) => (who.name === 'person' ? t.you : calledOf(who.name));
 </script>
 
 <div class="wide">

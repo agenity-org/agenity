@@ -130,7 +130,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "3"
+const rulesNow = "6"
 
 // Where sources come from.
 const (
@@ -486,10 +486,17 @@ func (k *Keeper) Talks(ctx context.Context, project string) (map[string]string, 
 	all, err := k.o.Store.Sources(ctx, ids, persistence.MemorySourceQuery{Kinds: []string{Ticket, Change}})
 	versions := map[string]string{}
 	for _, s := range all {
-		versions[s.Address] = s.Version
+		version, by, _ := strings.Cut(s.Version, readBy)
+		if by != rulesNow { // it was read in another way, so it is read again
+			version = ""
+		}
+		versions[s.Address] = version
 	}
 	return versions, err
 }
+
+// readBy stands between the version of a ticket at its server and the rules by which it was read.
+const readBy = " by "
 
 // Said is a comment. Its time is its name: a Git server gives the newest ones without a number.
 type Said struct {
@@ -548,5 +555,5 @@ func talkSource(p Project, t Talk) persistence.MemorySource {
 	if len(pieces) == 0 {
 		pieces = []piece{{place: "text", body: t.Title}}
 	}
-	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number), Version: t.Version}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
+	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number), Version: t.Version + readBy + rulesNow}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
 }

@@ -1,10 +1,13 @@
 // The conversations of the person with their agents (GET /api/v1/chats), kept up to date for the
 // whole page: the Chat shows them, its tab says how much is new, and the conversation aloud
 // reads from them.
+import { w } from "../words/index.js";
+import { inFront } from "./here.svelte.js";
+
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
-/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, and the IDs of the questions that it answers. */
-export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset() });
+/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, the IDs of the questions that it answers, and what the person has in front of them. */
+export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset(), place: inFront() });
 
 let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */
@@ -15,6 +18,10 @@ export const forYou = () => asks4;
 export const toLookAt = () => looks;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
+/** The agent stands still until whoever looks at the page signs in again or pays. Of several people it is the one who has connected the subscription, so only
+ * the daemon can say it (`needs`, internal/runtimehttp/needs.go). */
+export const needsYou = (s) => !!chatOf(s?.name)?.needs;
+export const oneNeedsYou = () => (all || []).some((c) => c.needs);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
 export const gitHere = () => git;
 
@@ -24,8 +31,14 @@ export const talksSince = () => talks;
 /** A line of the program itself in a chat: who works on, what Agenity has passed on, and what was for somebody else. */
 export const ofTheProgram = (m) => ["shift", "passed", "theirs"].includes(m.kind);
 
-/** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
-export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
+/** What the agent of a chat is called: by its name, or by what it is where nobody gave it one. */
+export const titleOf = (c) => w.home.agent(c?.name || "", c?.lead);
+const unnamed = (c) => titleOf(c) !== (c?.name || "");
+/** The same where several projects have a lead, and nothing beside it says of which one this is. */
+export const wholeTitle = (c) => (unnamed(c) && w.home.called(c.team) === c.team && all?.some((o) => unnamed(o) && o.team !== c.team) ? w.frame.leadOf(c.team) : titleOf(c));
+/** What an agent is called wherever a person reads of it, so that it has one name on all pages (home.js of the words). `whole`: nothing beside it says of which project
+ *  it is. What the others write to it, @lead-2, stands under "About". */
+export const calledOf = (name, whole = false) => (whole ? wholeTitle : titleOf)(chatOf(name) ?? { name });
 /** Agenity itself: the agent above all projects (docs/adr/0019), where it runs or is about to. */
 export const itself = () => (all || []).find((c) => c.itself && c.state !== "off");
 /** The same also when it cannot answer now. */
@@ -100,9 +113,33 @@ export function choose(name = "") {
   shows = !!name;
   try { if (name) localStorage.setItem(OPEN, name); sessionStorage.setItem(OPEN, name ? "1" : ""); } catch {}
 }
+// The project with which the conversation went last. A reload is no way to another one.
+const WITH = "ws-chat-with";
+let empty = ""; // the project in which nobody is, once the conversation has left the one of another project for it
+const NOBODY = " ";
+let withIt = (() => { try { return localStorage.getItem(WITH) || ""; } catch { return ""; } })();
+/** The page is about this project now, "" for none or all of them. A conversation that stands beside it and is with somebody of another
+ *  project becomes the one with the lead of this one: who writes "stop that" there means what they see. Where nobody is in it, that is Agenity itself, or nobody. One with Agenity itself stays, and so does
+ *  one that the person opens while the page is about this project. What they began to write waits where they wrote it. */
+export function goesWith(project) {
+  if (!all || project === withIt) return;
+  const now = nowTalking(), its = project && byProject(all).find((p) => p.team === project)?.of[0];
+  if (project && !its) {
+    if (empty !== project && now && !now.itself) open = itself()?.name || NOBODY;
+    empty = project;
+    return;
+  }
+  empty = "";
+  withIt = project;
+  try { localStorage.setItem(WITH, project); } catch {}
+  if (!its || now?.itself || now?.team === project) return;
+  open = its.name;
+  try { localStorage.setItem(OPEN, open); } catch {}
+}
 /** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
 export function nowTalking() {
   const list = all || [], above = list.find((c) => c.itself);
+  if (open === NOBODY) return null;
   return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;
 }
 

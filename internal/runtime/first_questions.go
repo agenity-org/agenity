@@ -83,6 +83,7 @@ var answering sync.Map
 
 type underWay struct {
 	sync.Mutex        // two that answer at a time would press keys for each other
+	over       bool   // somebody has answered
 	gateway    bool   // the agent may use its ANTHROPIC_API_KEY
 	words      string // of another program: what it shows when it takes messages
 	asks       string // what it shows before when it waits for Enter, see register.Program.Asks
@@ -98,11 +99,27 @@ type underWay struct {
 // is left to a person.
 func AnswerFirstQuestions(sess *session.Session) bool {
 	v, _ := answering.LoadOrStore(sess, new(underWay))
-	one := v.(*underWay)
+	return v.(*underWay).answers(sess)
+}
+
+// answers is the same for a start that was under way when somebody looked. It can be over since: a message
+// waits for those before it.
+func (one *underWay) answers(sess *session.Session) bool {
 	one.Lock()
 	defer one.Unlock()
-	defer answering.Delete(sess)
-	defer sess.Starting(false)
+	if one.over {
+		select {
+		case <-sess.Done():
+			return false
+		default:
+			return true
+		}
+	}
+	defer func() {
+		one.over = true
+		sess.Starting(false)
+		answering.Delete(sess)
+	}()
 	if one.begins != nil {
 		select {
 		case <-one.begins:
@@ -189,7 +206,7 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 		defer r.starts.Done()
 		<-before
 		var since time.Time
-		sent := (!starting || sayWhenSlow(func() bool { return AnswerFirstQuestions(sess) }, func() {
+		sent := (!starting || sayWhenSlow(func() bool { return v.(*underWay).answers(sess) }, func() {
 			r.messageWaits(sess, "it has not finished its start; when its terminal shows a question, answer that")
 		})) && r.typeWhenFree(sess, text, func() error { since = time.Now(); return send() }) == nil
 		done()

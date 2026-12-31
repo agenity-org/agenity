@@ -79,6 +79,13 @@ spec:
               value: /var/run/agenity/pods/token
             - name: AGENITY_LINE_URL
               value: ws://{{ include "chepherd.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.mcpPort }}/line
+            {{- /* Where the boxes of the checks call: this Pod, by its address. */}}
+            - name: AGENITY_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: AGENITY_BOX_LISTEN
+              value: ":9092"
             {{- if include "chepherd.accountClaims" . }}
             - name: AGENITY_PODS_SIGN_INS
               value: account
@@ -102,6 +109,11 @@ spec:
             - name: mcp
               containerPort: {{ .Values.chepherd.mcpListenPort }}
               protocol: TCP
+            {{- if .Values.elsewhere.kubernetes.enabled }}
+            - name: boxes
+              containerPort: 9092
+              protocol: TCP
+            {{- end }}
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}
           readinessProbe:

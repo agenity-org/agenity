@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -196,8 +197,19 @@ func passages(title, language string, pieces []piece) (all []persistence.MemoryP
 // between stands between the words of the headings and those of the text. No word is like it.
 const between = "|"
 
+// withoutSecrets leaves out the lines that give a password or a key away.
+func withoutSecrets(pieces []piece) []piece {
+	pieces = slices.Clone(pieces)
+	for i := range pieces {
+		pieces[i].head, pieces[i].body = credential.Without(pieces[i].head), credential.Without(pieces[i].body)
+	}
+	return pieces
+}
+
 // source is one with its passages and what it points to.
 func source(project Project, a Address, kind, title, address, text string, pieces []piece, changed, now time.Time, readers string) persistence.MemorySource {
+	// Nothing of a secret comes into the index, whoever wrote it down where.
+	title, pieces = credential.Without(title), withoutSecrets(pieces)
 	language := languageOf(text)
 	return persistence.MemorySource{
 		Address: a.Now(), Version: a.Version, Readers: readers, Kind: kind, Title: short(plain(title), 200), Link: address, Sum: sumOf(text), Language: language,

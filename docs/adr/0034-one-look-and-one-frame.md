@@ -1,8 +1,7 @@
 # 0034: One look, one set of parts, and a frame with five places
 
 - Status: accepted, 31 December 2026. It replaces the look of `docs/DESIGN-SYSTEM.md` for the page; that document holds for the command line only
-- Patterns: design tokens named after their job, with one source for page and phone; a small set of own parts instead of a library; a bridge from the
-  old names, in one place, until the last view is taken in hand; progressive disclosure; the address as the only state of navigation; list and detail;
+- Patterns: design tokens named after their job, with one source for page and phone; a small set of own parts instead of a library; progressive disclosure; the address as the only state of navigation; list and detail;
   views that are loaded when they are needed, and before that while the page rests
 
 ## The problem
@@ -35,14 +34,13 @@ to left, less motion, the keyboard alone.
 
 **5. Every text is in `web/src/words/`,** a file for each view. A view does not hold a sentence itself. So a second language is a second folder.
 
-**6. The old names of colours stay for now** as a bridge at the end of `web/src/styles/base.css`: each points to one of the new ones. Several people work on
-views at the same time, and renaming some 700 lines at once would stand in the way of all of them. A view that is taken in hand uses the new names, and with
-the last one the bridge goes.
+**6. The old names of colours are gone.** For a day a bridge in `web/src/styles/base.css` led each to one of the new ones, because several people worked on views at the
+same time. With the last view in the new look it went, and a test refuses a name that the look does not have.
 
 **7. There are five places, and each says what it is for:** Home (what waits for you), State (how far it is), Board (which ticket is where), Team (who works),
 Library (what is known). Talk belongs to all of them: from 1,240 pixels on the conversation stands at the right of every place, below that it is a place of its
 own, on a phone in the middle of the bar. On a phone the chart of State is the head of Home and the rest of it one tap below, because five places are what a thumb can tell apart. A project without a ticket has no chart; there Home says in a sentence how it stands (record 0031). Projects and
-More come after a line. No place has a second row of tabs. What stands on a place is not repeated beside it: while Home shows the card of a question or of something
+More come after a line. Two places say from afar that something waits: Home has the number of the questions, and Team a red dot while an agent goes on only when this person does something, such as signing in again (`needs` in the list of the conversations, `internal/runtimehttp/needs.go`, for the page and the phone app; of several people only the one hears it who has connected the subscription). What is only new, a black dot on Talk says. No place has a second row of tabs. What stands on a place is not repeated beside it: while Home shows the card of a question or of something
 to look at, the conversation has its words and a line that leads there (`onHome` in `web/src/lib/home.svelte.js`). Home says itself what it shows, so no width of the screen is asked.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the
@@ -67,9 +65,28 @@ of the last agent, one more the list. That is how the bars of phones work, and i
 **10. Side by side is one thing of Team, not the frame of everything.** The panes that can be split, moved and saved stay as they were, at `#/watch`. Until now the whole page was made of them, and
 that is why each view had to carry a head, a menu and a drag. The usual views Chat, Project, Team room and Board are places now and leave the list of arrangements, unless a person has changed them. The panes Mesh and Tasks
 go: who has asked an agent for what, and what it has not answered yet, stands at the agent, in words.
+An arrangement is made on one screen and looked at on others. So as many of its panes are in sight as one can read, which for a terminal is 60 columns and ten lines (`fitTo` in `web/src/components/ws/layoutWs.js`): those without room beside each other
+stand one above the other, and those without room there share a place, one at a time, with their names above it. What was made stays as it is. Only the room counts, never what a terminal measures of itself, so nothing changes back and forth.
 
 **11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
 view it fetches them, so a change of place waits for nothing.
+
+**12. What stands beside a place is about the same project.** The conversation at the right is the one with the lead of the project on the page, and changes with it (`goesWith` in `web/src/lib/chats.svelte.js`).
+Two conversations stay: the one with Agenity itself, which is about all projects, and one that the person opened while the page was about this project. Beside a project in which nobody is stands Agenity itself, or nobody, never the lead of another one. What was begun to write is kept for each agent.
+
+**13. An agent and a project have one name.** `agent` and `called` in `web/src/words/home.js` say it, for the page and the phone app, and `calledOf` in `web/src/lib/chats.svelte.js` is how a view asks. "lead", "lead-2" and "shop-lead" are
+handles that nobody chose, so such a lead is called what it is, "Tech Lead", and "Tech Lead of shop" where nothing beside it says of which project. A name that a person gave wins everywhere. The handle stands where one needs it: under About and in the Team room.
+The agents without a project are in one that the daemon calls "default"; no person reads that word.
+
+**14. A late answer moves up under its question** when the person has written something in between, and one line stays where it came in. When nothing of the person stands between, it stays where it is and names the question.
+Moving always would let the newest line jump away from whoever reads at the end.
+
+**15. The live conversation is the same conversation, in the night.** While somebody speaks with Agenity the conversation has the surface `night` of `web/src/lib/look.js`, dark in both looks as in the phone app. The newest words are large, if they
+are not more than 280 letters, and what was said before stands back. A wave (`web/src/components/chat/Wave.svelte`) moves with the microphone and with the voice that reads. The prototype lays this over the whole screen. Here it stays where the
+conversation stands: so one speaks about the board that one sees, reads back, writes a word that nobody shall hear, and on a phone goes to another place while the conversation goes on.
+
+**16. A terminal takes every key but one.** Tab, Escape and F6 belong to the program in it, and whoever has no mouse still has to get out (WCAG 2.1.2). Ctrl+M leads out, to a button of the same pane from where Tab goes on and Enter leads back in. To a terminal
+Ctrl+M and Enter are the same byte, so no program can miss it. VS Code has the same key, but there it changes what Tab does until it is pressed again: here nobody has to remember in which state the page is. A line below the terminal names the key while the keyboard is in it.
 
 ## What we decided against
 
@@ -85,6 +102,8 @@ view it fetches them, so a change of place waits for nothing.
 | Real paths, `/app/board` | The page is one file inside the program, and visitors' pages lie beside it. The server would have to answer each path, and a sign-in gate in front would have to know them |
 | The place in "?" too | A link with another "?" loads the whole page again |
 | Talk as a window over the page, as the bubbles of shops | It covers what one speaks about |
+| The conversation that one had last beside every project | Two leads are called the same, and whoever writes "stop that" tells the wrong one |
+| The handle of a lead as its name on all pages | "lead-2" says nothing to a person, and nobody chose it |
 | Home, State and Library in panes as well, so that all can be combined | Every view would need a head and a way to be too small. The one who wants terminals beside the board has `#/watch` |
 
 ## What follows

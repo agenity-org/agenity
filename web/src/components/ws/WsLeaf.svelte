@@ -11,11 +11,14 @@
   import Board from '../board/Board.svelte';
   import OneMoment from '../state/OneMoment.svelte';
   import { nameOf } from '../../lib/board.svelte.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import Chat from '../chat/Chat.svelte';
-  import { agentHalt, needsYou } from '../../lib/agentHalt.js';
+  import { agentHalt } from '../../lib/agentHalt.js';
+  import { needsYou } from '../../lib/chats.svelte.js';
   import WsChanges from './WsChanges.svelte';
   import Home from '../../frame/Home.svelte';
   import State from '../../frame/State.svelte';
@@ -122,7 +125,7 @@
   // Build team → [session] groups (same shape as the former roster).
   let sessionGroups = $derived.by(() => {
     const q = sQuery.trim().toLowerCase();
-    const match = (s) => !q || (s.name || '').toLowerCase().includes(q) || isWhat(s).toLowerCase().includes(q);
+    const match = (s) => !q || [s.name, calledOf(s.name)].some((n) => (n || '').toLowerCase().includes(q)) || isWhat(s).toLowerCase().includes(q);
     const byTeam = new Map();
     for (const tn of teams.map((t) => t.name || t)) byTeam.set(tn, []);
     for (const s of sessions) {
@@ -149,14 +152,14 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="leaf {focused ? 'is-focused' : ''}" class:alone={!canClose} data-leaf-id={node.id} onmousedown={onfocus} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
+<div class="leaf {focused ? 'is-focused' : ''}" class:alone={!canClose} data-leaf-id={node.id} onmousedown={onfocus} onfocusin={(e) => { if (!focused && e.target.matches('.xterm-helper-textarea')) onfocus(); }} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
   {#if canClose || node.widget === 'terminal' || node.widget === 'changes'}<!-- alone in its view it needs none, but for the agent that it shows -->
   <header class="leaf-head">
     <button class="wbtn" type="button" title={a.pane} aria-haspopup="menu" onclick={(e) => opens(e, 'widget')}><span>{cur.label}</span><Icon name="down" size={16} /></button>
     {#if node.widget === 'terminal' || node.widget === 'changes'}
       <button class="agent-pill" type="button" title={a.whichAgent(node.widget === 'changes')} aria-haspopup="menu" onclick={(e) => opens(e, 'agent')}>
         {#if boundName}<Face chat={faceOf(boundSession || { name: boundName })} size={24} />{/if}
-        <b class="aname">{boundName || a.chooseOne}</b>
+        <b class="aname">{boundName ? calledOf(boundName, true) : a.chooseOne}</b>
         {#if boundSession}{@const st = statusLabel(boundSession)}<span class="status {st}" class:needs={needsYou(boundSession)} title={agentHalt(boundSession) || st}>{st === 'live' ? '' : statusText(boundSession)}</span>{/if}
         {#if costOf(boundSession)}<span class="cost" title={a.cost}>{costOf(boundSession)}</span>{/if}
         <Icon name="down" size={16} />
@@ -177,25 +180,25 @@
         <div class="list">
           {#if sessionGroups.length === 0 || !sessions.length}<p class="none">{sessions.length ? a.noMatch : a.none}</p>{/if}
           {#each sessionGroups as g (g.team)}
-            <section aria-label={g.team}>
+            <section aria-label={projectName(g.team)}>
               <div class="team-row">
-                <button class="team-label" type="button" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onteamctxmenu(g.team, e.clientX, e.clientY); }} onclick={(e) => menuAt(e, onteamctxmenu, g.team)}>{g.team}</button>
-                <Button sign="more" label={a.moreForTeam(g.team)} aria-haspopup="menu" onclick={(e) => menuAt(e, onteamctxmenu, g.team)} />
+                <button class="team-label" type="button" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onteamctxmenu(g.team, e.clientX, e.clientY); }} onclick={(e) => menuAt(e, onteamctxmenu, g.team)}>{projectName(g.team)}</button>
+                <Button sign="more" label={w.frame.moreForTeam(g.team)} aria-haspopup="menu" onclick={(e) => menuAt(e, onteamctxmenu, g.team)} />
               </div>
               {#if !g.agents.length}<p class="none">{a.noneIn}</p>{/if}
               {#each g.agents as s (s.name)}
                 {@const st = statusLabel(s)}
                 <div class="srow" class:is-sel={selectedAgent === s.name} class:off={st === 'stopped'} oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}>
                   <button class="body" type="button" aria-current={selectedAgent === s.name ? 'true' : undefined} onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
-                    title={`${s.name}: ${isWhat(s)}${placeOf(s) ? ` on ${placeOf(s)}` : ''}, ${stepOf(s) || s.far?.says || agentHalt(s) || st}`}>
+                    title={`${calledOf(s.name)}: ${isWhat(s)}${placeOf(s) ? ` on ${placeOf(s)}` : ''}, ${stepOf(s) || s.far?.says || agentHalt(s) || st}`}>
                     <span class="face"><Face chat={faceOf(s)} size={36} /><span class="srow-dot {st}" class:needs={needsYou(s)} title={agentHalt(s) || st}></span></span>
                     <span class="words">
-                      <b class="srow-name">{s.name}</b>
+                      <b class="srow-name">{calledOf(s.name)}</b>
                       {#if st === 'halted'}<span class="srow-halt" class:needs={needsYou(s)}>{agentHalt(s)}</span>{:else if s.far?.state === 'sign_in' && !s.exited}<span class="srow-halt needs">{a.signIn}</span>{:else}<span class="srow-role">{stepOf(s) || (st === 'stopped' ? a.isStopped : isWhat(s))}{#if placeOf(s)}<span class="srow-place"> · {placeOf(s)}</span>{/if}</span>{/if}
                     </span>
                   </button>
-                  <span class="new-pane"><Button sign="plus" label={a.openNew(s.name)} onclick={(e) => { e.stopPropagation(); onopenagentnew(s.name); }} /></span>
-                  <Button sign="more" label={a.moreFor(s.name)} aria-haspopup="menu" onclick={(e) => menuAt(e, onagentctxmenu, s.name)} />
+                  <span class="new-pane"><Button sign="plus" label={a.openNew(calledOf(s.name, true))} onclick={(e) => { e.stopPropagation(); onopenagentnew(s.name); }} /></span>
+                  <Button sign="more" label={a.moreFor(calledOf(s.name, true))} aria-haspopup="menu" onclick={(e) => menuAt(e, onagentctxmenu, s.name)} />
                 </div>
               {/each}
             </section>

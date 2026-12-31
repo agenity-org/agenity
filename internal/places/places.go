@@ -80,6 +80,19 @@ type Order struct {
 	DiskMiB int `json:"disk_mib,omitempty"`
 }
 
+// Facts are what a place has for jobs, and what it can limit.
+type Facts struct {
+	Cores     int `json:"cores"`
+	MemoryMiB int `json:"memory_mib"`
+	DiskMiB   int `json:"disk_mib,omitempty"` // 0: nobody says it
+	// Each: these are the most for one job, and the place itself finds the room for it. Else they are
+	// all that the computer has.
+	Each bool `json:"each,omitempty"`
+	// NotLimited are the limits that it cannot set: cpu, memory, pids.
+	NotLimited []string `json:"not_limited,omitempty"`
+	image      string   // by its content
+}
+
 // SignInAt is where a program finds the folder of Order.SignIn.
 const SignInAt = "/run/claude-login"
 
@@ -109,6 +122,8 @@ type Status struct {
 	Reason   string `json:"reason,omitempty"` // for people
 	ExitCode *int   `json:"exit_code,omitempty"`
 	Memory   bool   `json:"memory,omitempty"` // it ended because it had used up its memory
+	Disk     bool   `json:"disk,omitempty"`   // it ended because it had written more than it may
+	Job      bool   `json:"job,omitempty"`    // see Order.Job
 	// Runs is how often it was begun. Where a computer goes away, the program begins anew on
 	// another one, and what was on the first one is gone.
 	Runs int `json:"runs,omitempty"`

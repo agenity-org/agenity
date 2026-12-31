@@ -95,6 +95,7 @@ export default {
   failedAll: 'The library could not be shown',
 
   open: (server) => `Open at ${server}`,
+  toTicket: 'Open the ticket',
   opened: 'the text',
   openFailed: 'This could not be opened',
   belongs: 'How it belongs together',
