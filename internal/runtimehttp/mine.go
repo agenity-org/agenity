@@ -67,6 +67,8 @@ func (s *Server) noMine(w http.ResponseWriter, err error) bool {
 		return false
 	case errors.Is(err, own.ErrNotThere), errors.Is(err, memory.ErrNotHere):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is nothing at this place that you can read."})
+	case errors.Is(err, own.ErrSecret):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "This looks like a password, a key or the number of a card. Agenity never notes or keeps one. Passwords and keys belong in the settings of an agent, under “Keys of this installation”.", "secret": true})
 	case errors.As(err, &closed):
 		fmt.Fprintf(os.Stderr, "[own] %v\n", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "What you have here is all still there, but its key cannot be opened now. The log says why.", "closed": closed.Place})
@@ -280,14 +282,18 @@ func (s *Server) saidTo(agent string) []runtime.SaidByPerson {
 			return nil
 		}
 		rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, s.readSent(ctx))
+		asked := ""
 		for _, m := range chatWith(rows, agent, is.Team != "" && s.resolveTeamLead(is.Team) == agent) {
+			if !m.ByPerson {
+				asked = m.Body
+			}
 			if !m.ByPerson || m.By != "" || m.Kind == theirs {
 				continue
 			}
 			if at := strings.LastIndex(m.Body, passedOn); m.passed && at >= 0 {
 				m.Body = m.Body[:at]
 			}
-			all = append(all, runtime.SaidByPerson{ID: m.ID, Person: person, Text: m.Body, At: m.At})
+			all = append(all, runtime.SaidByPerson{ID: m.ID, Person: person, Text: m.Body, Asked: asked, At: m.At})
 		}
 	}
 	slices.SortStableFunc(all, func(a, b runtime.SaidByPerson) int { return b.At.Compare(a.At) })
@@ -317,6 +323,10 @@ func (s *Server) noted(ctx context.Context, all []chatRow) []chatRow {
 	if err != nil {
 		return all // the page Library says it
 	}
+	not, err := s.rt.Own().Refused(s.who(ctx))
+	if err != nil {
+		return all
+	}
 	of := map[string][]own.Thing{}
 	for _, t := range things {
 		if t.Kind == own.Said && t.Message != "" {
@@ -325,10 +335,19 @@ func (s *Server) noted(ctx context.Context, all []chatRow) []chatRow {
 	}
 	for i := range all {
 		if all[i].ByPerson {
-			all[i].Noted = of[all[i].ID]
+			all[i].Noted, all[i].NotNoted = of[all[i].ID], not[all[i].ID]
 		}
 	}
 	return all
+}
+
+// offTheRecord says whether whoever asks speaks off the record now: the conversation says it where they write.
+func (s *Server) offTheRecord(ctx context.Context) bool {
+	if s.rt == nil || s.rt.Own() == nil {
+		return false
+	}
+	off, _ := s.rt.Own().Off(s.who(ctx), time.Now()) // the page Library says what is wrong
+	return off
 }
 
 func (s *Server) newsOfMine() {
