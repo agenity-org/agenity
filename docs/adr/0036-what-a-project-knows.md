@@ -150,6 +150,8 @@ On the build host (Xeon Platinum 8488C, 16 processors), 31 December 2026, by tes
 | 16 written last, nothing was changed after them | 12 | 16 |
 | 16 without an answer | "nothing" for all 16 | |
 
+Since [0044](0044-documents-and-their-clauses.md) the order of the words counts too, and over the 37 decisions of then 14, 12 and 13 are first.
+
 **How long does it take?** 5,000 documents with 50,000 passages, 6.6 million words and 1,000,000 relations (`AGENITY_MEMORY_SIZE=5000`, `size_test.go`). Time in the middle
 and at the 95th of 100, in milliseconds:
 

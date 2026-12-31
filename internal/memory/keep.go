@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"iter"
 	"os"
 	"regexp"
 	"slices"
@@ -129,7 +130,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "2"
+const rulesNow = "3"
 
 // Where sources come from.
 const (
@@ -294,7 +295,7 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	if err != nil {
 		return err
 	}
-	there, err := k.o.Store.Sources(ctx, all, persistence.MemorySourceQuery{Kinds: []string{Text, Decision, Lesson, Rule}})
+	there, err := k.o.Store.Sources(ctx, all, persistence.MemorySourceQuery{Kinds: fileKinds})
 	if err != nil {
 		return err
 	}
@@ -302,31 +303,45 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	for _, s := range there {
 		has[s.Address] = s
 	}
-	var read []entry
+	var news []entry
 	for _, f := range files {
 		kind, is := isText(f.name)
-		if !is || f.size > mostOf(f.name) {
+		if !is || f.size > mostOf(f.name) && !isDocument(f.name) && !strings.HasPrefix(kind, Unread) {
 			continue
 		}
 		address := Address{Kind: File, Name: f.name}.Now()
-		if s, known := has[address]; !known || version != rulesNow || s.Sum != f.sum || s.Kind != kind {
-			read = append(read, f)
+		if s, known := has[address]; !known || version != rulesNow || s.Sum != f.sum || s.Kind != kind && !(isDocument(f.name) && strings.HasPrefix(s.Kind, Unread)) {
+			news = append(news, f)
 		}
 		delete(has, address)
 	}
-	for some := range slices.Chunk(read, atOnce) {
-		sums := make([]string, len(some))
-		for i, f := range some {
-			sums[i] = f.sum
-		}
+	for some := range inSteps(news) {
+		var sums []string
+		var of []entry
 		var sources []persistence.MemorySource
-		err := from.read(ctx, sums, func(i int, text []byte) {
-			f := some[i]
-			at, is := last[f.name]
-			if !is {
-				at = rest
+		stampOf := func(f entry) stamp {
+			if at, is := last[f.name]; is {
+				return at
 			}
-			if s, is := file(p, f.name, at.hash, at.at, string(text)); is {
+			return rest
+		}
+		for _, f := range some {
+			why, at := unreadable(f.name), stampOf(f)
+			if why == "" && f.size > mostOf(f.name) {
+				why = "large"
+			}
+			if why != "" {
+				s := notRead(p, f.name, at.hash, at.at, why)
+				s.Sum = f.sum
+				sources = append(sources, s)
+				continue
+			}
+			sums, of = append(sums, f.sum), append(of, f)
+		}
+		err := from.read(ctx, sums, func(i int, content []byte) {
+			f := of[i]
+			at := stampOf(f)
+			if s, is := file(p, f.name, at.hash, at.at, content); is {
 				s.Sum = f.sum
 				sources = append(sources, s)
 			}
@@ -367,20 +382,43 @@ type stamp struct {
 	at   time.Time
 }
 
-// file is the source of a text file, false when there is no text in it.
-func file(p Project, name, version string, changed time.Time, text string) (s persistence.MemorySource, is bool) {
+// inSteps are the files that are read together: not many, and never more of them than fit into the memory.
+func inSteps(files []entry) iter.Seq[[]entry] {
+	return func(yield func([]entry) bool) {
+		from, size := 0, 0
+		for i, f := range files {
+			if size += min(f.size, mostOf(f.name)); i > from && (i-from == atOnce || size > longestBook) {
+				if !yield(files[from:i]) {
+					return
+				}
+				from, size = i, min(f.size, mostOf(f.name))
+			}
+		}
+		if from < len(files) {
+			yield(files[from:])
+		}
+	}
+}
+
+// file is the source of a file, false when there is nothing to read in it.
+func file(p Project, name, version string, changed time.Time, content []byte) (s persistence.MemorySource, is bool) {
 	kind, is := isText(name)
-	if text = clean(text); !is || strings.TrimSpace(text) == "" {
+	if !is {
 		return s, false
 	}
-	title, pieces := apart(name, text)
-	if len(pieces) == 0 { // a page with nothing to read on it
+	r, text, err := read(name, content)
+	if err != nil {
+		return notRead(p, name, version, changed, err.Error()), true
+	}
+	if len(r.pieces) == 0 { // a page with nothing to read on it
 		return s, false
 	}
-	if isWebpage(name) {
-		text = wholeOf(pieces)
-	}
-	return source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(title, name), "", text, pieces, changed, time.Now(), persistence.Everybody), true
+	return source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(r.title, name), "", text, r.pieces, changed, time.Now(), persistence.Everybody), true
+}
+
+// notRead is the source of a file that nobody can read here. It is found by its name.
+func notRead(p Project, name, version string, changed time.Time, why string) persistence.MemorySource {
+	return source(p, Address{Kind: File, Name: name, Version: version}, Unread+why, name, "", name, []piece{{body: name}}, changed, time.Now(), persistence.Everybody)
 }
 
 func wholeOf(pieces []piece) string {

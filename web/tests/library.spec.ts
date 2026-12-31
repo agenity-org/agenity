@@ -230,6 +230,63 @@ test('the lines of the map go through no other box', () => {
   }
 });
 
+// Contracts in Word, prices in Excel, and a PDF that nobody reads yet (docs/adr/0044).
+const FLOUR = 'file:docs/contracts/flour.docx';
+const byName = (page: Page, name: RegExp) => answer(page).locator('ol > li', { has: page.locator('.name', { hasText: name }) });
+
+test('a clause of a contract is found by a question, and says that another document has changed it', async ({ page }) => {
+  await open(page);
+  await find(page, ASK.late);
+  const contract = byName(page, /Flour Agreement/);
+  await expect(contract).toContainText('For each hour of delay the Mill pays 2% of the price.');
+  await expect(contract).toContainText('This clause was changed by Amendment No. 1');
+  // The clause opens at its place, with who has changed it, and leads there and back to the whole.
+  await contract.locator('.text', { hasText: '2.1' }).click();
+  const marked = sheet(page).locator('.place');
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toBeInViewport();
+  await expect(marked).toContainText('2.1 For each hour of delay the Mill pays 2% of the price.');
+  await expect(sheet(page)).toContainText('2 changes in it are not accepted yet. What was added stands here, what was deleted does not.');
+  await sheet(page).getByRole('button', { name: 'Show all of it' }).click();
+  await expect(sheet(page)).toContainText('The Mill calls the Bakery at once when flour comes late.');
+  await expect(sheet(page)).not.toContainText('on the next day');
+  await sheet(page).locator('.text').getByRole('button', { name: 'Amendment No. 1' }).click();
+  await expect(sheet(page).locator('.place').last()).toContainText('the Mill pays 5% of the price');
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toContainText('Amendment No. 1');
+});
+
+test('documents lead to each other by the sentences that name them, and a company to all that name it', async ({ page }) => {
+  await open(page);
+  await find(page, ASK.late);
+  await byName(page, /Flour Agreement/).locator('.name').click();
+  await sheet(page).getByRole('button', { name: 'How it belongs together' }).click();
+  const middle = map(page).locator('[data-middle]');
+  await expect(middle).toContainText('Flour Agreement');
+  await expect(map(page)).toContainText('is amended by');
+  await expect(map(page)).toContainText('Clause 2.1 is replaced by the following:');
+  // What speaks of the same has the words that both have.
+  const same = library(page).getByRole('list', { name: 'Speaks of the same' }).getByRole('button', { name: /A morning at the mill/ });
+  await expect(same).toContainText('ground');
+  // A company is no text: it stands in the middle, and there is nothing to open.
+  await library(page).getByRole('button', { name: /^Show all/ }).click();
+  await library(page).getByRole('list', { name: 'How things belong together' }).getByRole('button', { name: /^Riverside Mill Ltd/ }).click();
+  await expect(middle).toContainText('Riverside Mill Ltd.');
+  await expect(middle).toHaveJSProperty('tagName', 'DIV');
+  await expect(map(page).locator('[data-box]')).toHaveCount(2);
+  await library(page).getByRole('button', { name: 'Back to Flour Agreement' }).click();
+  await same.click();
+  await expect(sheet(page).locator('.place')).toContainText('nut flour comes on another day');
+});
+
+test('what Agenity cannot read is known by its name, and says why', async ({ page }) => {
+  await open(page);
+  await expect(library(page).locator('section').last()).toContainText('Not read: 1 locked file, 1 PDF');
+  await find(page, ASK.lease);
+  await answer(page).locator('.name', { hasText: 'lease of the oven room.pdf' }).click();
+  await expect(sheet(page)).toContainText('Agenity cannot read PDFs yet. It knows only the name of this one.');
+  await expect(sheet(page).getByRole('link', { name: 'Open at GitHub' })).toHaveAttribute('href', /lease%20of%20the%20oven%20room\.pdf$/);
+});
+
 test('from where it comes, and what could not be read', async ({ page }) => {
   await open(page);
   const from = library(page).locator('section').last();
@@ -646,6 +703,46 @@ for (const look of ['light', 'dark'] as const) {
       await find(page, ASK.nothing);
       await expect(answer(page).getByRole('heading', { name: 'I find nothing about this' })).toBeVisible();
       await shot('6-nothing');
+    });
+  }
+}
+
+for (const look of ['light', 'dark'] as const) {
+  for (const size of WIDTHS) {
+    test(`contracts and prices, ${size[0]} wide, ${look}`, async ({ page }, info) => {
+      await open(page, size, look);
+      const shot = async (name: string) => { await page.mouse.move(1, 1); await page.waitForTimeout(250); await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-${name}.png`) }); };
+      const wide = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      await find(page, ASK.late);
+      await expect(byName(page, /Flour Agreement/)).toBeVisible();
+      await box(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await shot('1-late');
+      await byName(page, /Flour Agreement/).locator('.text', { hasText: '2.1' }).click();
+      await expect(sheet(page).locator('.place')).toBeInViewport();
+      await shot('2-clause');
+      expect(await paleTexts(page, '[data-testid=library-source]')).toEqual([]);
+      await sheet(page).getByRole('button', { name: 'How it belongs together' }).click();
+      await expect(map(page).locator('[data-middle]')).toContainText('Flour Agreement');
+      await library(page).getByRole('heading', { name: 'How things belong together' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await shot('3-together');
+      await library(page).getByRole('heading', { name: 'Speaks of the same' }).evaluate((e) => e.scrollIntoView({ block: 'end' }));
+      await page.mouse.wheel(0, 300);
+      await shot('4-same');
+      expect(await paleTexts(page, '[data-testid=library]')).toEqual([]);
+      expect(await wide()).toBeLessThanOrEqual(0);
+      await find(page, ASK.sack);
+      await answer(page).locator('.text', { hasText: 'Price of a sack' }).click();
+      await expect(sheet(page).locator('table')).toBeVisible();
+      await shot('5-prices');
+      await page.keyboard.press('Escape');
+      await find(page, ASK.lease);
+      await answer(page).locator('.name', { hasText: 'lease of the oven room.pdf' }).click();
+      await expect(sheet(page)).toContainText('cannot read PDFs yet');
+      await shot('6-unread');
+      await page.keyboard.press('Escape');
+      await library(page).getByRole('heading', { name: 'Sources' }).evaluate((e) => e.scrollIntoView({ block: 'end' }));
+      await page.mouse.wheel(0, 400);
+      await shot('7-sources');
     });
   }
 }

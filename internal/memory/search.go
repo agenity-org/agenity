@@ -67,7 +67,7 @@ type Hit struct {
 	Text  string    `json:"text"`
 	Parts []Part    `json:"parts,omitempty"` // the same text, with the words that were asked for marked
 	When  time.Time `json:"when"`            // its source was last changed
-	State string    `json:"state"`           // Current, Old or Moved
+	State string    `json:"state"`           // Current, Old, Amended or Moved
 	By    *Thing    `json:"by,omitempty"`    // what holds now instead of it
 	Moved []string  `json:"moved,omitempty"` // lines that it speaks of and that are not there any more
 	Why   string    `json:"why,omitempty"`   // it is here though its words are not: the sentence that points to it
@@ -85,6 +85,7 @@ type Part struct {
 const (
 	Current = "current"
 	Old     = "replaced"
+	Amended = "amended" // another document has changed this clause
 	Moved   = "source-changed"
 )
 
@@ -94,6 +95,8 @@ const (
 	headCounts = 2.5  // a word in a heading, against one in the text
 	enough     = 0.5  // of the weight of the question a source has to have to be an answer
 	budget     = 1500 // passages that are weighed
+	closely    = 100  // of the best, whose words are looked at in their order
+	pair       = 0.5  // what two words that stand together count, against one that stands alone
 	deep       = 30   // sources whose relations are looked at
 	cited      = 0.15 // what it counts to be named by the best hits, against 1 for the words of the best
 	brought    = 0.3  // the same for a source that does not have the words itself
@@ -109,6 +112,7 @@ type asked struct {
 	extra bool // a second way to write the words after it: it helps and is not missed
 	in    int  // how many passages have it
 	idf   float64
+	pairs [2]string // it with the word before it and after it in the question, also when that one is a small word
 }
 
 // wordsOf takes a question apart.
@@ -121,7 +125,14 @@ func wordsOf(text string) (all []asked) {
 			if !extra && (stopsAnywhere(plain) || !anyStops && slices.Contains(asking, plain)) {
 				continue
 			}
-			a := asked{shown: text[t.from:t.to], forms: forms(strings.ReplaceAll(text[t.from:t.to], "_", "")), extra: extra}
+			var pairs [2]string
+			if i > 0 && raw[i-1].to <= t.from {
+				pairs[0] = fold(text[raw[i-1].from:raw[i-1].to]) + " " + plain
+			}
+			if i+1 < len(raw) && !extra {
+				pairs[1] = plain + " " + fold(text[raw[i+1].from:raw[i+1].to])
+			}
+			a := asked{pairs: pairs, shown: text[t.from:t.to], forms: forms(strings.ReplaceAll(text[t.from:t.to], "_", "")), extra: extra}
 			if len(a.forms) > 0 && !slices.ContainsFunc(all, func(o asked) bool { return slices.Equal(o.forms, a.forms) }) {
 				all = append(all, a)
 			}
@@ -140,12 +151,14 @@ type found struct {
 	score    float64
 	cover    float64
 	why      string
+	place    string // the clause that was asked for by its number
 }
 
 type scored struct {
 	persistence.MemoryPassage
 	score float64
-	has   uint32 // the words of the question, a bit for each
+	words float64 // of it, what the words count each for itself
+	has   uint32  // the words of the question, a bit for each
 }
 
 // Search finds the passages that answer a question.
@@ -167,9 +180,15 @@ func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, e
 
 	// What the question names goes there directly.
 	rest, named := q.Words, []Address{}
-	for _, f := range slices.Backward(p.pointers(Address{}, q.Words)) {
-		named = append([]Address{f.at}, named...)
-		rest = rest[:f.from] + " " + rest[f.to:]
+	for _, f := range slices.Backward(p.cites(Address{}, nil, q.Words, "", p.pointers(Address{}, q.Words))) {
+		if f.at.Kind != Name && f.rule != "clause" { // the words of a name are looked for too
+			rest = rest[:f.from] + " " + rest[f.to:]
+		} else if f.at, err = k.unnamed(ctx, ids, f.at); err != nil {
+			return nil, err
+		}
+		if f.at.Kind != Name {
+			named = append([]Address{f.at}, named...)
+		}
 	}
 	var about []string
 	for _, a := range q.About {
@@ -241,6 +260,9 @@ func (p Project) names(said string) (Address, bool) {
 	if a := p.file(strings.TrimSpace(said)); a.Name != "" {
 		return a, true
 	}
+	if found := p.cites(Address{}, nil, said, "", nil); len(found) == 1 { // "clause 7.3 of the Supply Agreement"
+		return found[0].at, true
+	}
 	return Address{}, false
 }
 
@@ -302,11 +324,15 @@ func (k *Keeper) weigh(ctx context.Context, sets []persistence.MemorySet, ids []
 			s.score += w.idf * tf * (k1 + 1) / (tf + k1)
 			s.has |= 1 << i
 		}
+		s.words = s.score
 		if by[c.Source] == nil {
 			by[c.Source] = &found{source: c.Source}
 			ranked = append(ranked, by[c.Source])
 		}
 		by[c.Source].passages = append(by[c.Source].passages, s)
+	}
+	if err := k.inOrder(ctx, ids, ranked, words); err != nil {
+		return nil, err
 	}
 	for _, f := range ranked {
 		slices.SortStableFunc(f.passages, func(a, b scored) int {
@@ -332,6 +358,57 @@ func (k *Keeper) weigh(ctx context.Context, sets []persistence.MemorySet, ids []
 		return k.only(ctx, ids, ranked, kinds)
 	}
 	return ranked, nil
+}
+
+// inOrder looks at the best passages once more: two words that stand together in the question and in a passage say more
+// than two that stand somewhere, also when one of them is a small word ("days off", "part of the shop"). What nearly all
+// of these passages have says nothing.
+func (k *Keeper) inOrder(ctx context.Context, ids []int64, ranked []*found, words []asked) error {
+	var best []*scored
+	for _, f := range ranked {
+		for i := range f.passages {
+			best = append(best, &f.passages[i])
+		}
+	}
+	slices.SortStableFunc(best, func(a, b *scored) int { return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.ID, b.ID)) })
+	best = best[:min(len(best), closely)]
+	in, has := map[string]int{}, make([][]string, len(best))
+	for _, w := range words {
+		for _, p := range w.pairs {
+			if p != "" {
+				in[p] = 0
+			}
+		}
+	}
+	if len(best) == 0 || len(in) == 0 {
+		return nil
+	}
+	of := make([]int64, len(best))
+	for i, s := range best {
+		of[i] = s.ID
+	}
+	texts, err := k.o.Store.Passages(ctx, ids, of, 0)
+	if err != nil {
+		return err
+	}
+	for _, p := range texts {
+		i, before := slices.Index(of, p.ID), ""
+		for _, t := range tokens(p.Body, "") {
+			word := fold(p.Body[t.from:t.to])
+			both := before + " " + word
+			before = word
+			if _, asked := in[both]; asked && !slices.Contains(has[i], both) {
+				has[i] = append(has[i], both)
+				in[both]++
+			}
+		}
+	}
+	for i, s := range best {
+		for _, p := range has[i] {
+			s.score += pair * math.Log(float64(len(best)+1)/float64(in[p]))
+		}
+	}
+	return nil
 }
 
 // only keeps the sources of these kinds.
@@ -448,6 +525,7 @@ func (k *Keeper) relate(ctx context.Context, ids []int64, p Project, ranked []*f
 		}
 		if at != nil {
 			bring(at.ID, 2+float64(len(named)-i), "")
+			by[at.ID].place = cmp.Or(by[at.ID].place, a.Place)
 		}
 	}
 	// Then what speaks of the things that it is about, decisions before commits.
@@ -482,7 +560,17 @@ func (k *Keeper) relate(ctx context.Context, ids []int64, p Project, ranked []*f
 		}
 		votes, most := map[string]*vote{}, 0.0
 		var order []string
+		names, err := k.byName(ctx, ids, targets(says))
+		if err != nil {
+			return nil, err
+		}
 		for _, r := range says {
+			if is := names[r.Target]; len(is) == 1 && r.Kind != Called {
+				r.Target = is[0]
+			}
+			if a, _ := ParseAddress(r.Target); a.Kind == Name || a.Kind == Term {
+				continue
+			}
 			v := votes[r.Target]
 			if v == nil {
 				v = &vote{quote: r.Quote}
@@ -605,12 +693,25 @@ func (k *Keeper) show(ctx context.Context, ids []int64, p Project, ranked []*fou
 		var some []persistence.MemoryPassage
 		best := func(of []persistence.MemoryPassage) {
 			for _, w := range f.passages[:min(len(f.passages), perSource)] {
-				if i := slices.IndexFunc(of, func(t persistence.MemoryPassage) bool { return t.ID == w.ID }); i >= 0 && (len(some) == 0 || w.score >= f.passages[0].score*2/3) {
+				if i := slices.IndexFunc(of, func(t persistence.MemoryPassage) bool { return t.ID == w.ID }); i >= 0 && (len(some) == 0 || w.words >= f.passages[0].words*2/3) {
 					some = append(some, of[i])
 				}
 			}
 		}
-		if best(texts); len(some) == 0 { // it came by a relation, with the words of the question or without them
+		if f.place == "" {
+			best(texts)
+		}
+		if len(some) == 0 { // it came by a relation, with the words of the question or without them
+			whole, err := k.o.Store.Passages(ctx, ids, nil, s.ID)
+			if err != nil {
+				return err
+			}
+			some = at(whole, f.place)
+		}
+		if len(some) == 0 && f.place != "" {
+			best(texts)
+		}
+		if len(some) == 0 {
 			whole, err := k.o.Store.Passages(ctx, ids, nil, s.ID)
 			if err != nil {
 				return err
@@ -625,6 +726,15 @@ func (k *Keeper) show(ctx context.Context, ids []int64, p Project, ranked []*fou
 			if state.by != nil {
 				h.By = &state.by.Thing
 			}
+			// What changed this clause stands before it, with the sentence that says so.
+			for _, c := range state.changed {
+				if state.by == nil && c.of(t.Place) {
+					h.State, h.By = Amended, c.at()
+					if err := add(c.source, &found{source: c.source.ID, why: c.quote, place: c.place}); err != nil {
+						return err
+					}
+				}
+			}
 			hits = append(hits, h)
 		}
 		return nil
@@ -637,6 +747,28 @@ func (k *Keeper) show(ctx context.Context, ids []int64, p Project, ranked []*fou
 		}
 	}
 	return hits, nil
+}
+
+// at are the passages of a clause.
+func at(whole []persistence.MemoryPassage, place string) (some []persistence.MemoryPassage) {
+	if place == "" {
+		return nil
+	}
+	pieces := make([]piece, len(whole))
+	for i, t := range whole {
+		pieces[i].place = t.Place
+	}
+	for _, asked := range []string{place, nearest(pieces, place)} {
+		for _, t := range whole {
+			if asked != "" && len(some) < perSource && covers(t.Place, asked) {
+				some = append(some, t)
+			}
+		}
+		if len(some) > 0 {
+			break
+		}
+	}
+	return some
 }
 
 func (k *Keeper) hit(p Project, s persistence.MemorySource, t persistence.MemoryPassage, want map[string]bool) Hit {

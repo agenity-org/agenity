@@ -27,8 +27,6 @@ const (
 
 const (
 	passageSize = 900  // letters, about; a longer paragraph is cut at the end of a sentence or a line
-	longestText = 1e6  // bytes of a file
-	longestPage = 4e6  // of a web page, which has its pictures in it
 	mostHead    = 300  // letters of the headings
 	longestLine = 4000 // a line that is longer is no text
 )
@@ -45,9 +43,15 @@ var (
 	legal       = regexp.MustCompile(`(?i)(^|/)(licen[cs]es?|copying|notice|third.?party.?notices)(\.[a-z]+)?$`)
 )
 
-// isText says whether a file of a repository is read, and as what.
+// isText says whether a file of a repository is a source here, and as what.
 func isText(name string) (kind string, is bool) {
-	if notOurs.MatchString(name) || legal.MatchString(name) || !isWebpage(name) && !slices.Contains(textEndings, strings.ToLower(path.Ext(name))) {
+	if notOurs.MatchString(name) || legal.MatchString(name) {
+		return "", false
+	}
+	if why := unreadable(name); why != "" {
+		return Unread + why, true
+	}
+	if !isWebpage(name) && !(isDocument(name) && !ofTests.MatchString(name)) && !slices.Contains(textEndings, strings.ToLower(path.Ext(name))) {
 		return "", false
 	}
 	switch {
@@ -63,22 +67,6 @@ func isText(name string) (kind string, is bool) {
 
 func isWebpage(name string) bool {
 	return slices.Contains(pageEndings, strings.ToLower(path.Ext(name))) && documents.MatchString(name)
-}
-
-// mostOf is how many bytes of a file are read.
-func mostOf(name string) int {
-	if isWebpage(name) {
-		return longestPage
-	}
-	return longestText
-}
-
-// apart takes the text of a file apart, by what it is.
-func apart(name, text string) (title string, pieces []piece) {
-	if isWebpage(name) {
-		return webpage(text)
-	}
-	return markdown(text)
 }
 
 // sumOf says whether two texts are the same.
@@ -97,7 +85,8 @@ var heading = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*\s*$`)
 // piece is a passage before its words are taken.
 type piece struct {
 	place, head, body string
-	line              int // the first, 0 when it has none
+	line              int       // the first, 0 when it has none
+	parts             []Passage // of a document with clauses: each paragraph with its own place
 }
 
 // markdown takes a text apart at its headings and paragraphs. Text without headings is only paragraphs.
@@ -116,7 +105,7 @@ func markdown(text string) (title string, pieces []piece) {
 		}
 		if to > from {
 			head := strings.Join(slices.DeleteFunc(slices.Clone(heads), func(h string) bool { return h == "" }), " › ")
-			pieces = append(pieces, piece{lines(begin+from, begin+to-1), short(head, mostHead), strings.Join(block[from:to], "\n"), begin + from})
+			pieces = append(pieces, piece{place: lines(begin+from, begin+to-1), head: short(head, mostHead), body: strings.Join(block[from:to], "\n"), line: begin + from})
 		}
 		block, begin, size = block[:0], next, 0
 	}
@@ -212,6 +201,6 @@ func source(project Project, a Address, kind, title, address, text string, piece
 	language := languageOf(text)
 	return persistence.MemorySource{
 		Address: a.Now(), Version: a.Version, Readers: readers, Kind: kind, Title: short(plain(title), 200), Link: address, Sum: sumOf(text), Language: language,
-		Changed: changed, Learned: now, Passages: passages(title, language, pieces), Relations: relations(project, a, pieces),
+		Changed: changed, Learned: now, Passages: passages(title, language, pieces), Relations: relations(project, a, title, pieces),
 	}
 }

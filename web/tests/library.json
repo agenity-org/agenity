@@ -5,12 +5,14 @@
    {
     "source": "repository",
     "count": {
-     "commit": 6,
+     "commit": 7,
      "decision": 4,
-     "text": 4
+     "text": 8,
+     "unread:password": 1,
+     "unread:pdf": 1
     },
     "read": "2027-01-06T09:00:00Z",
-    "version": "29cd11ae00081755c59d58affe40d6e33329682e"
+    "version": "e267d9d132619c9db6aecbc5db301d5b84f04525"
    },
    {
     "source": "tickets",
@@ -155,9 +157,9 @@
      "state": "current"
     },
     {
-     "id": "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12",
+     "id": "file:docs/kept/order/order.html@e267d9d13261#p_11-p_12",
      "title": "The order page",
-     "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+     "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
      "kind": "text",
      "head": "Order bread › What it contains",
      "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.",
@@ -187,7 +189,239 @@
        "text": ".md) says."
       }
      ],
-     "when": "2027-01-07T09:00:00Z",
+     "when": "2027-01-08T09:00:00Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "What does a sack of rye flour cost?": {
+   "results": [
+    {
+     "id": "file:docs/kept/order/order.html@e267d9d13261#p_9-p_10",
+     "title": "The order page",
+     "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+     "kind": "text",
+     "head": "Order bread › What it costs",
+     "text": "## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |",
+     "parts": [
+      {
+       "text": "## What it "
+      },
+      {
+       "text": "costs",
+       "hit": true
+      },
+      {
+       "text": "\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| "
+      },
+      {
+       "text": "Rye",
+       "hit": true
+      },
+      {
+       "text": " | 3.80 |"
+      }
+     ],
+     "when": "2027-01-08T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/contracts/prices.xlsx@997e2be5a28e#Prices!A1:C3",
+     "title": "Prices",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/prices.xlsx",
+     "kind": "text",
+     "text": "| Flour | Price of a sack | Since |\n|---|---|---|\n| Wheat | 18.50 | 2027-01-01 |\n| Rye | 21.00 | 2027-01-01 |",
+     "parts": [
+      {
+       "text": "| "
+      },
+      {
+       "text": "Flour",
+       "hit": true
+      },
+      {
+       "text": " | Price of a "
+      },
+      {
+       "text": "sack",
+       "hit": true
+      },
+      {
+       "text": " | Since |\n|---|---|---|\n| Wheat | 18.50 | 2027-01-01 |\n| "
+      },
+      {
+       "text": "Rye",
+       "hit": true
+      },
+      {
+       "text": " | 21.00 | 2027-01-01 |"
+      }
+     ],
+     "when": "2027-01-06T09:00:00Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "What does the mill pay when flour comes late?": {
+   "results": [
+    {
+     "id": "file:docs/contracts/flour.docx@997e2be5a28e#art_2__para_3",
+     "title": "Flour Agreement",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+     "kind": "text",
+     "head": "2. Late delivery",
+     "text": "2.3 The Mill calls the Bakery at once when flour comes late.",
+     "parts": [
+      {
+       "text": "2.3 The "
+      },
+      {
+       "text": "Mill",
+       "hit": true
+      },
+      {
+       "text": " calls the Bakery at once when "
+      },
+      {
+       "text": "flour",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "comes",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "late",
+       "hit": true
+      },
+      {
+       "text": "."
+      }
+     ],
+     "when": "2027-01-06T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1",
+     "title": "Amendment No. 1",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+     "kind": "text",
+     "head": "Article 1",
+     "text": "Article 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”",
+     "parts": [
+      {
+       "text": "Article 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the "
+      },
+      {
+       "text": "Mill",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "pays",
+       "hit": true
+      },
+      {
+       "text": " 5% of the price, and brings the "
+      },
+      {
+       "text": "flour",
+       "hit": true
+      },
+      {
+       "text": " to the oven.”"
+      }
+     ],
+     "when": "2027-01-06T09:00:00Z",
+     "state": "current",
+     "why": "Clause 2.1 is replaced by the following:"
+    },
+    {
+     "id": "file:docs/contracts/flour.docx@997e2be5a28e#art_2__para_1",
+     "title": "Flour Agreement",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+     "kind": "text",
+     "head": "2. Late delivery",
+     "text": "# 2. Late delivery\n\n2.1 For each hour of delay the Mill pays 2% of the price.",
+     "parts": [
+      {
+       "text": "# 2. "
+      },
+      {
+       "text": "Late",
+       "hit": true
+      },
+      {
+       "text": " delivery\n\n2.1 For each hour of delay the "
+      },
+      {
+       "text": "Mill",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "pays",
+       "hit": true
+      },
+      {
+       "text": " 2% of the price."
+      }
+     ],
+     "when": "2027-01-06T09:00:00Z",
+     "state": "amended",
+     "by": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     }
+    },
+    {
+     "id": "file:docs/notes/mill.md@997e2be5a28e#L1-L3",
+     "title": "A morning at the mill",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md#L1-L3",
+     "kind": "text",
+     "text": "# A morning at the mill\n\nWheat and sesame are ground on the same stone. The miller says that nut flour comes on another day, and that sesame traces stay for a week.",
+     "parts": [
+      {
+       "text": "# A morning at the "
+      },
+      {
+       "text": "mill",
+       "hit": true
+      },
+      {
+       "text": "\n\nWheat and sesame are ground on the same stone. The miller says that nut "
+      },
+      {
+       "text": "flour",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "comes",
+       "hit": true
+      },
+      {
+       "text": " on another day, and that sesame traces stay for a week."
+      }
+     ],
+     "when": "2027-01-06T09:00:00Z",
      "state": "current"
     }
    ],
@@ -196,9 +430,9 @@
   "When does the last basket leave?": {
    "results": [
     {
-     "id": "file:docs/kept/order/order.html@29cd11ae0008#p_7-p_8",
+     "id": "file:docs/kept/order/order.html@e267d9d13261#p_7-p_8",
      "title": "The order page",
-     "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+     "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
      "kind": "text",
      "head": "Order bread › When do you fetch it?",
      "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.",
@@ -228,7 +462,7 @@
        "text": " at noon."
       }
      ],
-     "when": "2027-01-07T09:00:00Z",
+     "when": "2027-01-08T09:00:00Z",
      "state": "current"
     },
     {
@@ -344,9 +578,38 @@
      "state": "current"
     },
     {
-     "id": "file:docs/kept/order/order.html@29cd11ae0008#p_13-p_14",
+     "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L5-L7",
+     "title": "0004: An order can be paid at the counter",
+     "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md#L5-L7",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. **Everybody else pays online**, because an order that nobody fetches costs the baker the bread.",
+     "parts": [
+      {
+       "text": "## Decision\n\nWho has fetched and paid three orders may "
+      },
+      {
+       "text": "pay",
+       "hit": true
+      },
+      {
+       "text": " the next ones at the counter. **Everybody else "
+      },
+      {
+       "text": "pays",
+       "hit": true
+      },
+      {
+       "text": " online**, because an order that nobody fetches costs the baker the bread."
+      }
+     ],
+     "when": "2027-01-05T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/kept/order/order.html@e267d9d13261#p_13-p_14",
      "title": "The order page",
-     "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+     "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
      "kind": "text",
      "head": "Order bread › Pay",
      "text": "## Pay\n\nWith a card, or at the counter.",
@@ -362,28 +625,7 @@
        "text": "\n\nWith a card, or at the counter."
       }
      ],
-     "when": "2027-01-07T09:00:00Z",
-     "state": "current"
-    },
-    {
-     "id": "ticket:17#text",
-     "title": "Pay at the counter",
-     "url": "https://github.com/example/bakery/issues/17",
-     "kind": "ticket",
-     "text": "Regular customers do not want to pay online.",
-     "parts": [
-      {
-       "text": "Regular customers do not want to "
-      },
-      {
-       "text": "pay",
-       "hit": true
-      },
-      {
-       "text": " online."
-      }
-     ],
-     "when": "2027-01-05T14:32:02Z",
+     "when": "2027-01-08T09:00:00Z",
      "state": "current"
     }
    ],
@@ -722,6 +964,46 @@
    ],
    "read": "2027-01-06T09:00:00Z"
   },
+  "lease of the oven room": {
+   "results": [
+    {
+     "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@997e2be5a28e",
+     "title": "docs/contracts/lease of the oven room.pdf",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/lease%20of%20the%20oven%20room.pdf",
+     "kind": "unread:pdf",
+     "text": "docs/contracts/lease of the oven room.pdf",
+     "parts": [
+      {
+       "text": "docs/contracts/"
+      },
+      {
+       "text": "lease",
+       "hit": true
+      },
+      {
+       "text": " of the "
+      },
+      {
+       "text": "oven",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "room",
+       "hit": true
+      },
+      {
+       "text": ".pdf"
+      }
+     ],
+     "when": "2027-01-06T09:00:00Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
   "sesame in bold letters": {
    "results": [
     {
@@ -764,12 +1046,12 @@
   }
  },
  "open": {
-  "commit:036d241f4fe3": {
-   "id": "commit:036d241f4fe3",
+  "commit:7cb9c87000fd": {
+   "id": "commit:7cb9c87000fd",
    "title": "fix: no time in the past",
    "kind": "commit",
-   "url": "https://github.com/example/bakery/commit/036d241f4fe3",
-   "when": "2027-01-06T09:00:00Z",
+   "url": "https://github.com/example/bakery/commit/7cb9c87000fd",
+   "when": "2027-01-07T09:00:00Z",
    "there": true,
    "text": "fix: no time in the past",
    "state": "current",
@@ -780,36 +1062,19 @@
     }
    ]
   },
-  "commit:29cd11ae0008": {
-   "id": "commit:29cd11ae0008",
-   "title": "docs: keep order/order.html",
+  "commit:997e2be5a28e": {
+   "id": "commit:997e2be5a28e",
+   "title": "docs: what we agreed with the mill",
    "kind": "commit",
-   "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-   "when": "2027-01-07T09:00:00Z",
+   "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+   "when": "2027-01-06T09:00:00Z",
    "there": true,
-   "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7",
+   "text": "docs: what we agreed with the mill",
    "state": "current",
    "passages": [
     {
-     "place": "L1-L5",
-     "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7"
-    }
-   ]
-  },
-  "commit:29cd11ae0008#L5": {
-   "id": "commit:29cd11ae0008",
-   "title": "docs: keep order/order.html",
-   "kind": "commit",
-   "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-   "when": "2027-01-07T09:00:00Z",
-   "there": true,
-   "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7",
-   "place": "L5",
-   "state": "current",
-   "passages": [
-    {
-     "place": "L1-L5",
-     "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7"
+     "place": "L1",
+     "text": "docs: what we agreed with the mill"
     }
    ]
   },
@@ -876,6 +1141,39 @@
     {
      "place": "L1-L3",
      "text": "feat: pay at the counter too\n\nCloses #17"
+    }
+   ]
+  },
+  "commit:e267d9d13261": {
+   "id": "commit:e267d9d13261",
+   "title": "docs: keep order/order.html",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/e267d9d13261",
+   "when": "2027-01-08T09:00:00Z",
+   "there": true,
+   "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1-L5",
+     "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7"
+    }
+   ]
+  },
+  "commit:e267d9d13261#L5": {
+   "id": "commit:e267d9d13261",
+   "title": "docs: keep order/order.html",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/e267d9d13261",
+   "when": "2027-01-08T09:00:00Z",
+   "there": true,
+   "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7",
+   "place": "L5",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1-L5",
+     "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7"
     }
    ]
   },
@@ -1159,12 +1457,539 @@
    "from": 1,
    "state": "current"
   },
-  "file:docs/kept/order/order.html@29cd11ae0008": {
-   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+  "file:docs/contracts/amendment-1.docx@997e2be5a28e": {
+   "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+   "title": "Amendment No. 1",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Amendment No. 1\n\nAmendment No. 1 to Contract No. M-2027-03\n\nMorning Bread GmbH and Riverside Mill Ltd. agree:\n\nArticle 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”\n\nArticle 2\n\nThe rest of the Flour Agreement stays as it is.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Amendment No. 1"
+    },
+    {
+     "place": "p_2",
+     "text": "Amendment No. 1 to Contract No. M-2027-03"
+    },
+    {
+     "place": "p_3",
+     "text": "Morning Bread GmbH and Riverside Mill Ltd. agree:"
+    },
+    {
+     "place": "art_1",
+     "text": "Article 1"
+    },
+    {
+     "place": "art_1",
+     "text": "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”"
+    },
+    {
+     "place": "art_2",
+     "text": "Article 2"
+    },
+    {
+     "place": "art_2",
+     "text": "The rest of the Flour Agreement stays as it is."
+    }
+   ],
+   "left": {
+    "comments": 1
+   }
+  },
+  "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1": {
+   "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+   "title": "Amendment No. 1",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Amendment No. 1\n\nAmendment No. 1 to Contract No. M-2027-03\n\nMorning Bread GmbH and Riverside Mill Ltd. agree:\n\nArticle 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”\n\nArticle 2\n\nThe rest of the Flour Agreement stays as it is.",
+   "place": "art_1",
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Amendment No. 1"
+    },
+    {
+     "place": "p_2",
+     "text": "Amendment No. 1 to Contract No. M-2027-03"
+    },
+    {
+     "place": "p_3",
+     "text": "Morning Bread GmbH and Riverside Mill Ltd. agree:"
+    },
+    {
+     "place": "art_1",
+     "text": "Article 1",
+     "asked": true
+    },
+    {
+     "place": "art_1",
+     "text": "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”",
+     "asked": true
+    },
+    {
+     "place": "art_2",
+     "text": "Article 2"
+    },
+    {
+     "place": "art_2",
+     "text": "The rest of the Flour Agreement stays as it is."
+    }
+   ],
+   "left": {
+    "comments": 1
+   }
+  },
+  "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_2": {
+   "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+   "title": "Amendment No. 1",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "Morning Bread GmbH and Riverside Mill Ltd. agree:\n\nArticle 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”\n\nArticle 2\n\nThe rest of the Flour Agreement stays as it is.",
+   "place": "art_2",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_3",
+     "text": "Morning Bread GmbH and Riverside Mill Ltd. agree:"
+    },
+    {
+     "place": "art_1",
+     "text": "Article 1"
+    },
+    {
+     "place": "art_1",
+     "text": "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”"
+    },
+    {
+     "place": "art_2",
+     "text": "Article 2",
+     "asked": true
+    },
+    {
+     "place": "art_2",
+     "text": "The rest of the Flour Agreement stays as it is.",
+     "asked": true
+    }
+   ],
+   "left": {
+    "comments": 1
+   }
+  },
+  "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_2": {
+   "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+   "title": "Amendment No. 1",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Amendment No. 1\n\nAmendment No. 1 to Contract No. M-2027-03\n\nMorning Bread GmbH and Riverside Mill Ltd. agree:\n\nArticle 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”",
+   "place": "p_2",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Amendment No. 1"
+    },
+    {
+     "place": "p_2",
+     "text": "Amendment No. 1 to Contract No. M-2027-03",
+     "asked": true
+    },
+    {
+     "place": "p_3",
+     "text": "Morning Bread GmbH and Riverside Mill Ltd. agree:"
+    },
+    {
+     "place": "art_1",
+     "text": "Article 1"
+    },
+    {
+     "place": "art_1",
+     "text": "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”"
+    }
+   ],
+   "left": {
+    "comments": 1
+   }
+  },
+  "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_3": {
+   "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+   "title": "Amendment No. 1",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Amendment No. 1\n\nAmendment No. 1 to Contract No. M-2027-03\n\nMorning Bread GmbH and Riverside Mill Ltd. agree:\n\nArticle 1\n\nClause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”\n\nArticle 2",
+   "place": "p_3",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Amendment No. 1"
+    },
+    {
+     "place": "p_2",
+     "text": "Amendment No. 1 to Contract No. M-2027-03"
+    },
+    {
+     "place": "p_3",
+     "text": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+     "asked": true
+    },
+    {
+     "place": "art_1",
+     "text": "Article 1"
+    },
+    {
+     "place": "art_1",
+     "text": "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”"
+    },
+    {
+     "place": "art_2",
+     "text": "Article 2"
+    }
+   ],
+   "left": {
+    "comments": 1
+   }
+  },
+  "file:docs/contracts/flour.docx@997e2be5a28e": {
+   "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+   "title": "Flour Agreement",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Flour Agreement\n\nContract No. M-2027-03\n\nbetween Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)\n\n# 1. Goods\n\n1.1 The Mill delivers wheat and rye flour on each Baking Day.\n\n1.2 “Baking Day” means a day on which the oven is lit.\n\n# 2. Late delivery\n\n2.1 For each hour of delay the Mill pays 2% of the price.\n\n2.2 Clause 2.1 does not hold when the Bakery has\n\n(a) changed the order after noon, or\n\n(b) closed the ramp.\n\n2.3 The Mill calls the Bakery at once when flour comes late.\n\n# 3. Allergens\n\n3.1 The Mill says what each flour contains, as the Allergen list asks.\n\n3.2 Nut flour and sesame are ground on another day than wheat.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Flour Agreement"
+    },
+    {
+     "place": "p_2",
+     "text": "Contract No. M-2027-03"
+    },
+    {
+     "place": "p_3",
+     "text": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)"
+    },
+    {
+     "place": "art_1",
+     "text": "# 1. Goods"
+    },
+    {
+     "place": "art_1__para_1",
+     "text": "1.1 The Mill delivers wheat and rye flour on each Baking Day."
+    },
+    {
+     "place": "art_1__para_2",
+     "text": "1.2 “Baking Day” means a day on which the oven is lit."
+    },
+    {
+     "place": "art_2",
+     "text": "# 2. Late delivery"
+    },
+    {
+     "place": "art_2__para_1",
+     "text": "2.1 For each hour of delay the Mill pays 2% of the price.",
+     "by": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     }
+    },
+    {
+     "place": "art_2__para_2",
+     "text": "2.2 Clause 2.1 does not hold when the Bakery has"
+    },
+    {
+     "place": "art_2__para_2__point_a",
+     "text": "(a) changed the order after noon, or"
+    },
+    {
+     "place": "art_2__para_2__point_b",
+     "text": "(b) closed the ramp."
+    },
+    {
+     "place": "art_2__para_3",
+     "text": "2.3 The Mill calls the Bakery at once when flour comes late."
+    },
+    {
+     "place": "art_3",
+     "text": "# 3. Allergens"
+    },
+    {
+     "place": "art_3__para_1",
+     "text": "3.1 The Mill says what each flour contains, as the Allergen list asks."
+    },
+    {
+     "place": "art_3__para_2",
+     "text": "3.2 Nut flour and sesame are ground on another day than wheat."
+    }
+   ],
+   "left": {
+    "changes": 2,
+    "comments": 1
+   },
+   "changed": [
+    {
+     "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+     "title": "Amendment No. 1",
+     "kind": "text",
+     "when": "2027-01-06T09:00:00Z",
+     "there": true
+    }
+   ]
+  },
+  "file:docs/contracts/flour.docx@997e2be5a28e#art_2__para_1": {
+   "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+   "title": "Flour Agreement",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "1.1 The Mill delivers wheat and rye flour on each Baking Day.\n\n1.2 “Baking Day” means a day on which the oven is lit.\n\n# 2. Late delivery\n\n2.1 For each hour of delay the Mill pays 2% of the price.\n\n2.2 Clause 2.1 does not hold when the Bakery has\n\n(a) changed the order after noon, or\n\n(b) closed the ramp.",
+   "place": "art_2__para_1",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "art_1__para_1",
+     "text": "1.1 The Mill delivers wheat and rye flour on each Baking Day."
+    },
+    {
+     "place": "art_1__para_2",
+     "text": "1.2 “Baking Day” means a day on which the oven is lit."
+    },
+    {
+     "place": "art_2",
+     "text": "# 2. Late delivery"
+    },
+    {
+     "place": "art_2__para_1",
+     "text": "2.1 For each hour of delay the Mill pays 2% of the price.",
+     "asked": true,
+     "by": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     }
+    },
+    {
+     "place": "art_2__para_2",
+     "text": "2.2 Clause 2.1 does not hold when the Bakery has"
+    },
+    {
+     "place": "art_2__para_2__point_a",
+     "text": "(a) changed the order after noon, or"
+    },
+    {
+     "place": "art_2__para_2__point_b",
+     "text": "(b) closed the ramp."
+    }
+   ],
+   "left": {
+    "changes": 2,
+    "comments": 1
+   },
+   "changed": [
+    {
+     "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+     "title": "Amendment No. 1",
+     "kind": "text",
+     "when": "2027-01-06T09:00:00Z",
+     "there": true
+    }
+   ]
+  },
+  "file:docs/contracts/flour.docx@997e2be5a28e#art_2__para_3": {
+   "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+   "title": "Flour Agreement",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "2.2 Clause 2.1 does not hold when the Bakery has\n\n(a) changed the order after noon, or\n\n(b) closed the ramp.\n\n2.3 The Mill calls the Bakery at once when flour comes late.\n\n# 3. Allergens\n\n3.1 The Mill says what each flour contains, as the Allergen list asks.\n\n3.2 Nut flour and sesame are ground on another day than wheat.",
+   "place": "art_2__para_3",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "art_2__para_2",
+     "text": "2.2 Clause 2.1 does not hold when the Bakery has"
+    },
+    {
+     "place": "art_2__para_2__point_a",
+     "text": "(a) changed the order after noon, or"
+    },
+    {
+     "place": "art_2__para_2__point_b",
+     "text": "(b) closed the ramp."
+    },
+    {
+     "place": "art_2__para_3",
+     "text": "2.3 The Mill calls the Bakery at once when flour comes late.",
+     "asked": true
+    },
+    {
+     "place": "art_3",
+     "text": "# 3. Allergens"
+    },
+    {
+     "place": "art_3__para_1",
+     "text": "3.1 The Mill says what each flour contains, as the Allergen list asks."
+    },
+    {
+     "place": "art_3__para_2",
+     "text": "3.2 Nut flour and sesame are ground on another day than wheat."
+    }
+   ],
+   "left": {
+    "changes": 2,
+    "comments": 1
+   },
+   "changed": [
+    {
+     "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+     "title": "Amendment No. 1",
+     "kind": "text",
+     "when": "2027-01-06T09:00:00Z",
+     "there": true
+    }
+   ]
+  },
+  "file:docs/contracts/flour.docx@997e2be5a28e#p_3": {
+   "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+   "title": "Flour Agreement",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Flour Agreement\n\nContract No. M-2027-03\n\nbetween Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)\n\n# 1. Goods\n\n1.1 The Mill delivers wheat and rye flour on each Baking Day.\n\n1.2 “Baking Day” means a day on which the oven is lit.",
+   "place": "p_3",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Flour Agreement"
+    },
+    {
+     "place": "p_2",
+     "text": "Contract No. M-2027-03"
+    },
+    {
+     "place": "p_3",
+     "text": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+     "asked": true
+    },
+    {
+     "place": "art_1",
+     "text": "# 1. Goods"
+    },
+    {
+     "place": "art_1__para_1",
+     "text": "1.1 The Mill delivers wheat and rye flour on each Baking Day."
+    },
+    {
+     "place": "art_1__para_2",
+     "text": "1.2 “Baking Day” means a day on which the oven is lit."
+    }
+   ],
+   "left": {
+    "changes": 2,
+    "comments": 1
+   },
+   "changed": [
+    {
+     "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+     "title": "Amendment No. 1",
+     "kind": "text",
+     "when": "2027-01-06T09:00:00Z",
+     "there": true
+    }
+   ]
+  },
+  "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@997e2be5a28e": {
+   "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@997e2be5a28e",
+   "title": "docs/contracts/lease of the oven room.pdf",
+   "kind": "unread:pdf",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/lease%20of%20the%20oven%20room.pdf",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "Agenity cannot read this file, so it knows only its name (pdf).",
+   "state": "current",
+   "unread": "pdf"
+  },
+  "file:docs/contracts/prices.xlsx@997e2be5a28e": {
+   "id": "file:docs/contracts/prices.xlsx@997e2be5a28e",
+   "title": "Prices",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/prices.xlsx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "| Flour | Price of a sack | Since |\n|---|---|---|\n| Wheat | 18.50 | 2027-01-01 |\n| Rye | 21.00 | 2027-01-01 |",
+   "state": "current",
+   "passages": [
+    {
+     "place": "Prices!A1:C3",
+     "text": "| Flour | Price of a sack | Since |\n|---|---|---|\n| Wheat | 18.50 | 2027-01-01 |\n| Rye | 21.00 | 2027-01-01 |"
+    }
+   ]
+  },
+  "file:docs/contracts/prices.xlsx@997e2be5a28e#Prices!A1:C3": {
+   "id": "file:docs/contracts/prices.xlsx@997e2be5a28e",
+   "title": "Prices",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/prices.xlsx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "| Flour | Price of a sack | Since |\n|---|---|---|\n| Wheat | 18.50 | 2027-01-01 |\n| Rye | 21.00 | 2027-01-01 |",
+   "place": "Prices!A1:C3",
+   "state": "current",
+   "passages": [
+    {
+     "place": "Prices!A1:C3",
+     "text": "| Flour | Price of a sack | Since |\n|---|---|---|\n| Wheat | 18.50 | 2027-01-01 |\n| Rye | 21.00 | 2027-01-01 |",
+     "asked": true
+    }
+   ]
+  },
+  "file:docs/contracts/the%20old%20mill.docx@997e2be5a28e": {
+   "id": "file:docs/contracts/the%20old%20mill.docx@997e2be5a28e",
+   "title": "docs/contracts/the old mill.docx",
+   "kind": "unread:password",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/the%20old%20mill.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "Agenity cannot read this file, so it knows only its name (password).",
+   "state": "current",
+   "unread": "password"
+  },
+  "file:docs/kept/order/order.html@e267d9d13261": {
+   "id": "file:docs/kept/order/order.html@e267d9d13261",
    "title": "The order page",
    "kind": "text",
-   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-   "when": "2027-01-07T09:00:00Z",
+   "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+   "when": "2027-01-08T09:00:00Z",
    "there": true,
    "text": "# Order bread\n\nChoose what you would like, and when you fetch it.\n\n## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.\n\n## Questions\n\nAsk at the counter.",
    "state": "current",
@@ -1207,12 +2032,12 @@
     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
    }
   },
-  "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12": {
-   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+  "file:docs/kept/order/order.html@e267d9d13261#p_11-p_12": {
+   "id": "file:docs/kept/order/order.html@e267d9d13261",
    "title": "The order page",
    "kind": "text",
-   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-   "when": "2027-01-07T09:00:00Z",
+   "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+   "when": "2027-01-08T09:00:00Z",
    "there": true,
    "text": "## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.\n\n## Questions\n\nAsk at the counter.",
    "place": "p_11-p_12",
@@ -1233,7 +2058,8 @@
     },
     {
      "place": "p_11-p_12",
-     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says."
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.",
+     "asked": true
     },
     {
      "place": "p_13-p_14",
@@ -1253,12 +2079,12 @@
     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
    }
   },
-  "file:docs/kept/order/order.html@29cd11ae0008#p_13-p_14": {
-   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+  "file:docs/kept/order/order.html@e267d9d13261#p_13-p_14": {
+   "id": "file:docs/kept/order/order.html@e267d9d13261",
    "title": "The order page",
    "kind": "text",
-   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-   "when": "2027-01-07T09:00:00Z",
+   "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+   "when": "2027-01-08T09:00:00Z",
    "there": true,
    "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.\n\n## Questions\n\nAsk at the counter.",
    "place": "p_13-p_14",
@@ -1279,7 +2105,8 @@
     },
     {
      "place": "p_13-p_14",
-     "text": "## Pay\n\nWith a card, or at the counter."
+     "text": "## Pay\n\nWith a card, or at the counter.",
+     "asked": true
     },
     {
      "place": "p_15-p_16",
@@ -1295,12 +2122,12 @@
     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
    }
   },
-  "file:docs/kept/order/order.html@29cd11ae0008#p_7-p_8": {
-   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+  "file:docs/kept/order/order.html@e267d9d13261#p_7-p_8": {
+   "id": "file:docs/kept/order/order.html@e267d9d13261",
    "title": "The order page",
    "kind": "text",
-   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-   "when": "2027-01-07T09:00:00Z",
+   "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+   "when": "2027-01-08T09:00:00Z",
    "there": true,
    "text": "# Order bread\n\nChoose what you would like, and when you fetch it.\n\n## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.",
    "place": "p_7-p_8",
@@ -1317,7 +2144,8 @@
     },
     {
      "place": "p_7-p_8",
-     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon."
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.",
+     "asked": true
     },
     {
      "place": "p_9-p_10",
@@ -1336,6 +2164,76 @@
     "message": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
    }
+  },
+  "file:docs/kept/order/order.html@e267d9d13261#p_9-p_10": {
+   "id": "file:docs/kept/order/order.html@e267d9d13261",
+   "title": "The order page",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+   "when": "2027-01-08T09:00:00Z",
+   "there": true,
+   "text": "# Order bread\n\nChoose what you would like, and when you fetch it.\n\n## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.",
+   "place": "p_9-p_10",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1-p_2",
+     "text": "# Order bread\n\nChoose what you would like, and when you fetch it."
+    },
+    {
+     "place": "p_3-p_6",
+     "text": "## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame"
+    },
+    {
+     "place": "p_7-p_8",
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon."
+    },
+    {
+     "place": "p_9-p_10",
+     "text": "## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |",
+     "asked": true
+    },
+    {
+     "place": "p_11-p_12",
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says."
+    },
+    {
+     "place": "p_13-p_14",
+     "text": "## Pay\n\nWith a card, or at the counter."
+    },
+    {
+     "place": "p_15-p_16",
+     "text": "## Change it\n\nUntil six in the evening."
+    }
+   ],
+   "shown": {
+    "message": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+    "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
+   }
+  },
+  "file:docs/notes/mill.md@997e2be5a28e": {
+   "id": "file:docs/notes/mill.md@997e2be5a28e",
+   "title": "A morning at the mill",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# A morning at the mill\n\nWheat and sesame are ground on the same stone. The miller says that nut flour comes on another day, and that sesame traces stay for a week.",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/notes/mill.md@997e2be5a28e#L1-L3": {
+   "id": "file:docs/notes/mill.md@997e2be5a28e",
+   "title": "A morning at the mill",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# A morning at the mill\n\nWheat and sesame are ground on the same stone. The miller says that nut flour comes on another day, and that sesame traces stay for a week.",
+   "place": "L1-L3",
+   "from": 1,
+   "state": "current"
   },
   "file:docs/plan.md@eb82fd9a31b3": {
    "id": "file:docs/plan.md@eb82fd9a31b3",
@@ -1470,23 +2368,6 @@
     }
    ]
   },
-  "ticket:17#text": {
-   "id": "ticket:17",
-   "title": "Pay at the counter",
-   "kind": "ticket",
-   "url": "https://github.com/example/bakery/issues/17",
-   "when": "2027-01-05T14:32:02Z",
-   "there": true,
-   "text": "Regular customers do not want to pay online.",
-   "place": "text",
-   "state": "current",
-   "passages": [
-    {
-     "place": "text",
-     "text": "Regular customers do not want to pay online."
-    }
-   ]
-  },
   "ticket:7": {
    "id": "ticket:7",
    "title": "A customer chooses a time",
@@ -1505,24 +2386,24 @@
   }
  },
  "related": {
-  "commit:036d241f4fe3": {
+  "commit:7cb9c87000fd": {
    "thing": {
-    "id": "commit:036d241f4fe3",
+    "id": "commit:7cb9c87000fd",
     "title": "fix: no time in the past",
     "kind": "commit",
-    "url": "https://github.com/example/bakery/commit/036d241f4fe3",
-    "when": "2027-01-06T09:00:00Z",
+    "url": "https://github.com/example/bakery/commit/7cb9c87000fd",
+    "when": "2027-01-07T09:00:00Z",
     "there": true
    },
    "up": [
     {
      "kind": "changes",
      "from": {
-      "id": "commit:036d241f4fe3",
+      "id": "commit:7cb9c87000fd",
       "title": "fix: no time in the past",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/036d241f4fe3",
-      "when": "2027-01-06T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/7cb9c87000fd",
+      "when": "2027-01-07T09:00:00Z",
       "there": true
      },
      "to": {
@@ -1533,84 +2414,152 @@
       "there": true
      },
      "quote": "fix: no time in the past",
-     "place": "commit:036d241f4fe3",
+     "place": "commit:7cb9c87000fd",
      "state": "checked"
     }
    ],
    "down": []
   },
-  "commit:29cd11ae0008": {
+  "commit:997e2be5a28e": {
    "thing": {
-    "id": "commit:29cd11ae0008",
-    "title": "docs: keep order/order.html",
+    "id": "commit:997e2be5a28e",
+    "title": "docs: what we agreed with the mill",
     "kind": "commit",
-    "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-    "when": "2027-01-07T09:00:00Z",
+    "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+    "when": "2027-01-06T09:00:00Z",
     "there": true
    },
    "up": [
     {
-     "kind": "refers",
+     "kind": "changes",
      "from": {
-      "id": "commit:29cd11ae0008",
-      "title": "docs: keep order/order.html",
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
       "there": true
      },
      "to": {
-      "id": "ticket:7",
-      "title": "A customer chooses a time",
-      "kind": "ticket",
-      "url": "https://github.com/example/bakery/issues/7",
-      "when": "2027-01-05T14:22:02Z",
+      "id": "file:docs/notes/mill.md@997e2be5a28e",
+      "title": "A morning at the mill",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md",
+      "when": "2027-01-06T09:00:00Z",
       "there": true
      },
-     "quote": "7",
-     "place": "commit:29cd11ae0008#L5",
-     "state": "checked"
-    },
-    {
-     "kind": "shown-in",
-     "from": {
-      "id": "commit:29cd11ae0008",
-      "title": "docs: keep order/order.html",
-      "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-      "when": "2027-01-07T09:00:00Z",
-      "there": true
-     },
-     "to": {
-      "id": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
-      "title": "Message",
-      "kind": "message",
-      "there": true
-     },
-     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”",
-     "place": "commit:29cd11ae0008",
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
      "state": "checked"
     },
     {
      "kind": "changes",
      "from": {
-      "id": "commit:29cd11ae0008",
-      "title": "docs: keep order/order.html",
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
       "there": true
      },
      "to": {
-      "id": "file:docs/kept/order/order.html@29cd11ae0008",
-      "title": "The order page",
-      "kind": "text",
-      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-      "when": "2027-01-07T09:00:00Z",
+      "id": "file:docs/contracts/the%20old%20mill.docx@997e2be5a28e",
+      "title": "docs/contracts/the old mill.docx",
+      "kind": "unread:password",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/the%20old%20mill.docx",
+      "when": "2027-01-06T09:00:00Z",
       "there": true
      },
-     "quote": "docs: keep order/order.html",
-     "place": "commit:29cd11ae0008",
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/prices.xlsx@997e2be5a28e",
+      "title": "Prices",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/prices.xlsx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@997e2be5a28e",
+      "title": "docs/contracts/lease of the oven room.pdf",
+      "kind": "unread:pdf",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/lease%20of%20the%20oven%20room.pdf",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
      "state": "checked"
     }
    ],
@@ -1767,6 +2716,83 @@
      },
      "quote": "feat: pay at the counter too",
      "place": "commit:d44e3a98a1b1",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "commit:e267d9d13261": {
+   "thing": {
+    "id": "commit:e267d9d13261",
+    "title": "docs: keep order/order.html",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/e267d9d13261",
+    "when": "2027-01-08T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "commit:e267d9d13261",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e267d9d13261",
+      "when": "2027-01-08T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:7",
+      "title": "A customer chooses a time",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/7",
+      "when": "2027-01-05T14:22:02Z",
+      "there": true
+     },
+     "quote": "7",
+     "place": "commit:e267d9d13261#L5",
+     "state": "checked"
+    },
+    {
+     "kind": "shown-in",
+     "from": {
+      "id": "commit:e267d9d13261",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e267d9d13261",
+      "when": "2027-01-08T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+      "title": "Message",
+      "kind": "message",
+      "there": true
+     },
+     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”",
+     "place": "commit:e267d9d13261",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:e267d9d13261",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e267d9d13261",
+      "when": "2027-01-08T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/kept/order/order.html@e267d9d13261",
+      "title": "The order page",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+      "when": "2027-01-08T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: keep order/order.html",
+     "place": "commit:e267d9d13261",
      "state": "checked"
     }
    ],
@@ -2182,11 +3208,11 @@
     {
      "kind": "refers",
      "from": {
-      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "id": "file:docs/kept/order/order.html@e267d9d13261",
       "title": "The order page",
       "kind": "text",
-      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+      "when": "2027-01-08T09:00:00Z",
       "there": true
      },
      "to": {
@@ -2198,7 +3224,7 @@
       "there": true
      },
      "quote": "It stands here before you pay, as the decision about allergens says.",
-     "place": "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12",
+     "place": "file:docs/kept/order/order.html@e267d9d13261#p_11-p_12",
      "state": "checked"
     },
     {
@@ -2362,24 +3388,432 @@
     }
    ]
   },
+  "file:docs/contracts/amendment-1.docx": {
+   "thing": {
+    "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+    "title": "Amendment No. 1",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "amends",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "Clause 2.1 is replaced by the following:",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1",
+     "state": "checked",
+     "at": "file:docs/contracts/flour.docx@997e2be5a28e#art_2__para_1"
+    },
+    {
+     "kind": "amends",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "Amendment No. 1 to Contract No. M-2027-03",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_2",
+     "state": "checked"
+    },
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "The rest of the Flour Agreement stays as it is.",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_2",
+     "state": "checked"
+    },
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:riverside%20mill%20ltd",
+      "title": "Riverside Mill Ltd.",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    },
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:morning%20bread%20gmbh",
+      "title": "Morning Bread GmbH",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/contracts/flour.docx": {
+   "thing": {
+    "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+    "title": "Flour Agreement",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:riverside%20mill%20ltd",
+      "title": "Riverside Mill Ltd.",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+     "place": "file:docs/contracts/flour.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    },
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:morning%20bread%20gmbh",
+      "title": "Morning Bread GmbH",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+     "place": "file:docs/contracts/flour.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "amends",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "Clause 2.1 is replaced by the following:",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_1",
+     "state": "checked",
+     "at": "file:docs/contracts/flour.docx@997e2be5a28e#art_2__para_1"
+    },
+    {
+     "kind": "amends",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "Amendment No. 1 to Contract No. M-2027-03",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_2",
+     "state": "checked"
+    },
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "The rest of the Flour Agreement stays as it is.",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#art_2",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    }
+   ],
+   "alike": [
+    {
+     "id": "file:docs/notes/mill.md@997e2be5a28e#L1-L3",
+     "title": "A morning at the mill",
+     "kind": "text",
+     "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md#L1-L3",
+     "when": "2027-01-06T09:00:00Z",
+     "there": true,
+     "here": "file:docs/contracts/flour.docx@997e2be5a28e#art_3__para_2",
+     "words": [
+      "ground",
+      "sesame",
+      "wheat",
+      "flour"
+     ]
+    }
+   ]
+  },
+  "file:docs/contracts/lease%20of%20the%20oven%20room.pdf": {
+   "thing": {
+    "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@997e2be5a28e",
+    "title": "docs/contracts/lease of the oven room.pdf",
+    "kind": "unread:pdf",
+    "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/lease%20of%20the%20oven%20room.pdf",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@997e2be5a28e",
+      "title": "docs/contracts/lease of the oven room.pdf",
+      "kind": "unread:pdf",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/lease%20of%20the%20oven%20room.pdf",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/contracts/prices.xlsx": {
+   "thing": {
+    "id": "file:docs/contracts/prices.xlsx@997e2be5a28e",
+    "title": "Prices",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/prices.xlsx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/prices.xlsx@997e2be5a28e",
+      "title": "Prices",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/prices.xlsx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/contracts/the%20old%20mill.docx": {
+   "thing": {
+    "id": "file:docs/contracts/the%20old%20mill.docx@997e2be5a28e",
+    "title": "docs/contracts/the old mill.docx",
+    "kind": "unread:password",
+    "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/the%20old%20mill.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/contracts/the%20old%20mill.docx@997e2be5a28e",
+      "title": "docs/contracts/the old mill.docx",
+      "kind": "unread:password",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/the%20old%20mill.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
+     "state": "checked"
+    }
+   ]
+  },
   "file:docs/kept/order/order.html": {
    "thing": {
-    "id": "file:docs/kept/order/order.html@29cd11ae0008",
+    "id": "file:docs/kept/order/order.html@e267d9d13261",
     "title": "The order page",
     "kind": "text",
-    "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-    "when": "2027-01-07T09:00:00Z",
+    "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+    "when": "2027-01-08T09:00:00Z",
     "there": true
    },
    "up": [
     {
      "kind": "refers",
      "from": {
-      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "id": "file:docs/kept/order/order.html@e267d9d13261",
       "title": "The order page",
       "kind": "text",
-      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+      "when": "2027-01-08T09:00:00Z",
       "there": true
      },
      "to": {
@@ -2391,7 +3825,7 @@
       "there": true
      },
      "quote": "It stands here before you pay, as the decision about allergens says.",
-     "place": "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12",
+     "place": "file:docs/kept/order/order.html@e267d9d13261#p_11-p_12",
      "state": "checked"
     }
    ],
@@ -2399,23 +3833,58 @@
     {
      "kind": "changes",
      "from": {
-      "id": "commit:29cd11ae0008",
+      "id": "commit:e267d9d13261",
       "title": "docs: keep order/order.html",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/e267d9d13261",
+      "when": "2027-01-08T09:00:00Z",
       "there": true
      },
      "to": {
-      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "id": "file:docs/kept/order/order.html@e267d9d13261",
       "title": "The order page",
       "kind": "text",
-      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/blob/e267d9d13261/docs/kept/order/order.html",
+      "when": "2027-01-08T09:00:00Z",
       "there": true
      },
      "quote": "docs: keep order/order.html",
-     "place": "commit:29cd11ae0008",
+     "place": "commit:e267d9d13261",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/notes/mill.md": {
+   "thing": {
+    "id": "file:docs/notes/mill.md@997e2be5a28e",
+    "title": "A morning at the mill",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:997e2be5a28e",
+      "title": "docs: what we agreed with the mill",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/997e2be5a28e",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/notes/mill.md@997e2be5a28e",
+      "title": "A morning at the mill",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/notes/mill.md",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what we agreed with the mill",
+     "place": "commit:997e2be5a28e",
      "state": "checked"
     }
    ]
@@ -2588,11 +4057,11 @@
     {
      "kind": "changes",
      "from": {
-      "id": "commit:036d241f4fe3",
+      "id": "commit:7cb9c87000fd",
       "title": "fix: no time in the past",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/036d241f4fe3",
-      "when": "2027-01-06T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/7cb9c87000fd",
+      "when": "2027-01-07T09:00:00Z",
       "there": true
      },
      "to": {
@@ -2603,7 +4072,7 @@
       "there": true
      },
      "quote": "fix: no time in the past",
-     "place": "commit:036d241f4fe3",
+     "place": "commit:7cb9c87000fd",
      "state": "checked"
     },
     {
@@ -2641,11 +4110,11 @@
     {
      "kind": "shown-in",
      "from": {
-      "id": "commit:29cd11ae0008",
+      "id": "commit:e267d9d13261",
       "title": "docs: keep order/order.html",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/e267d9d13261",
+      "when": "2027-01-08T09:00:00Z",
       "there": true
      },
      "to": {
@@ -2655,7 +4124,109 @@
       "there": true
      },
      "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”",
-     "place": "commit:29cd11ae0008",
+     "place": "commit:e267d9d13261",
+     "state": "checked"
+    }
+   ]
+  },
+  "name:morning%20bread%20gmbh": {
+   "thing": {
+    "id": "name:morning%20bread%20gmbh",
+    "title": "Morning Bread GmbH",
+    "kind": "name",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:morning%20bread%20gmbh",
+      "title": "Morning Bread GmbH",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+     "place": "file:docs/contracts/flour.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    },
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:morning%20bread%20gmbh",
+      "title": "Morning Bread GmbH",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    }
+   ]
+  },
+  "name:riverside%20mill%20ltd": {
+   "thing": {
+    "id": "name:riverside%20mill%20ltd",
+    "title": "Riverside Mill Ltd.",
+    "kind": "name",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/flour.docx@997e2be5a28e",
+      "title": "Flour Agreement",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/flour.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:riverside%20mill%20ltd",
+      "title": "Riverside Mill Ltd.",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+     "place": "file:docs/contracts/flour.docx@997e2be5a28e#p_3",
+     "state": "checked"
+    },
+    {
+     "kind": "names",
+     "from": {
+      "id": "file:docs/contracts/amendment-1.docx@997e2be5a28e",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/997e2be5a28e/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "name:riverside%20mill%20ltd",
+      "title": "Riverside Mill Ltd.",
+      "kind": "name",
+      "there": true
+     },
+     "quote": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+     "place": "file:docs/contracts/amendment-1.docx@997e2be5a28e#p_3",
      "state": "checked"
     }
    ]
@@ -2767,11 +4338,11 @@
     {
      "kind": "refers",
      "from": {
-      "id": "commit:29cd11ae0008",
+      "id": "commit:e267d9d13261",
       "title": "docs: keep order/order.html",
       "kind": "commit",
-      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
-      "when": "2027-01-07T09:00:00Z",
+      "url": "https://github.com/example/bakery/commit/e267d9d13261",
+      "when": "2027-01-08T09:00:00Z",
       "there": true
      },
      "to": {
@@ -2783,7 +4354,7 @@
       "there": true
      },
      "quote": "7",
-     "place": "commit:29cd11ae0008#L5",
+     "place": "commit:e267d9d13261#L5",
      "state": "checked"
     },
     {
@@ -2814,9 +4385,12 @@
  "places": {
   "allergens": "Must allergens be shown before payment?",
   "kept": "When does the last basket leave?",
+  "late": "What does the mill pay when flour comes late?",
+  "lease": "lease of the oven room",
   "near": "Who may pay by cheque in instalments?",
   "nothing": "Which airline flies to Lisbon?",
   "paid": "Why is every order paid online?",
+  "sack": "What does a sack of rye flour cost?",
   "sesame": "sesame in bold letters",
   "times": "Why are times half hours?"
  }

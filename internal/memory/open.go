@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,6 +43,8 @@ func (k *Keeper) missing(p Project, address string) Thing {
 		t.Title = "#" + a.Name
 	case a.Kind == Message: // it is there, and only the person can open it
 		t.Title, t.There = "Message", true
+	case a.Kind == Term:
+		t.There = true
 	}
 	return t
 }
@@ -70,7 +74,7 @@ func (k *Keeper) link(p Project, s persistence.MemorySource, place string) strin
 		if place != "" {
 			place = "#" + place
 		}
-		if isWebpage(a.Name) { // its paragraphs have no name there
+		if isWebpage(a.Name) || isDocument(a.Name) { // its paragraphs have no name there
 			place = ""
 		}
 		if server == "gitea" {
@@ -86,9 +90,33 @@ func (k *Keeper) link(p Project, s persistence.MemorySource, place string) strin
 
 // state is what became of a source since its text was written.
 type state struct {
-	name  string
-	by    *replacing
-	moved []string
+	name    string
+	by      *replacing
+	moved   []string
+	changed []changing
+}
+
+// changing is a document that amends another one, the whole or a clause of it.
+type changing struct {
+	Thing
+	clause string // of the one that it amends, "" for the whole
+	place  string // where it says so
+	quote  string
+	source persistence.MemorySource
+}
+
+// at is the place where it says so.
+func (c changing) at() *Thing {
+	a, t := addressOf(c.source), c.Thing
+	a.Place = c.place
+	t.ID = a.String()
+	return &t
+}
+
+// of says whether it amends what stands at this place.
+func (c changing) of(place string) bool {
+	place, _, _ = strings.Cut(place, "-")
+	return c.clause != "" && place != "" && (placeIn([]string{place}, c.clause) != "" || placeIn([]string{c.clause}, place) != "")
 }
 
 type replacing struct {
@@ -105,7 +133,7 @@ func (k *Keeper) states(ctx context.Context, ids []int64, sources []persistence.
 	}
 	for _, s := range sources {
 		if moved := k.moved(ctx, s, own); len(moved) > 0 && states[s.Address].name == "" {
-			states[s.Address] = state{name: Moved, moved: moved}
+			states[s.Address] = state{name: Moved, moved: moved, changed: states[s.Address].changed}
 		}
 	}
 	return states, nil
@@ -120,25 +148,54 @@ func (k *Keeper) replaced(ctx context.Context, ids []int64, sources []persistenc
 	for _, s := range sources {
 		of, addresses = append(of, s.ID), append(addresses, s.Address)
 	}
-	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: addresses, Kinds: []string{Replaces}})
+	if own, err = k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: of}); err != nil {
+		return nil, nil, err
+	}
+	var names []string // theirs, and those of what came in their place
+	for _, r := range own {
+		if a, _ := ParseAddress(r.Target); a.Kind == Name && (r.Kind == Called || r.Kind == ReplacedBy) {
+			names = append(names, r.Target)
+		}
+	}
+	by, err := k.byName(ctx, ids, names)
 	if err != nil {
 		return nil, nil, err
 	}
-	if own, err = k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: of}); err != nil {
+	for name, is := range by {
+		if len(is) == 1 && slices.Contains(addresses, is[0]) {
+			addresses = append(addresses, name)
+		}
+	}
+	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: addresses, Kinds: []string{Replaces, Amends}})
+	if err != nil {
 		return nil, nil, err
+	}
+	is := func(address string) string {
+		if has := by[address]; len(has) == 1 {
+			return has[0]
+		}
+		return address
 	}
 	next := map[string]persistence.MemoryRelation{} // the old address, and what came
 	for _, r := range own {
 		if r.Kind == ReplacedBy {
-			next[r.From] = persistence.MemoryRelation{From: r.Target, Quote: r.Quote}
+			next[r.From] = persistence.MemoryRelation{From: is(r.Target), Quote: r.Quote}
 		}
 	}
+	var amends []persistence.MemoryRelation
 	for _, r := range says {
-		next[r.Target] = persistence.MemoryRelation{From: r.From, Quote: r.Quote}
+		if r.Kind == Amends {
+			amends = append(amends, r)
+			continue
+		}
+		next[is(r.Target)] = persistence.MemoryRelation{From: r.From, Quote: r.Quote}
 	}
-	if len(next) > 0 {
+	if len(next)+len(amends) > 0 {
 		var by []string
 		for _, r := range next {
+			by = append(by, r.From)
+		}
+		for _, r := range amends {
 			by = append(by, r.From)
 		}
 		slices.Sort(by)
@@ -153,6 +210,13 @@ func (k *Keeper) replaced(ctx context.Context, ids []int64, sources []persistenc
 				at.Thing = k.thing(Project{}, newer[i])
 			}
 			states[old] = state{name: Old, by: &at}
+		}
+		for _, r := range amends {
+			if i := slices.IndexFunc(newer, func(s persistence.MemorySource) bool { return s.Address == r.From }); i >= 0 {
+				old := states[is(r.Target)]
+				old.changed = append(old.changed, changing{k.thing(Project{}, newer[i]), r.TargetPlace, r.Place, r.Quote, newer[i]})
+				states[is(r.Target)] = old
+			}
 		}
 	}
 	return states, own, nil
@@ -211,6 +275,11 @@ type Opened struct {
 	Newer *Thing    `json:"newer,omitempty"` // this is an old version of it
 	Parts []Passage `json:"passages,omitempty"`
 	Shown *Shows    `json:"shown,omitempty"` // of what was kept from a message
+	Left  left      `json:"left,omitempty"`  // what the document has and this text does not
+	// Unread says why Agenity cannot read this file, "" when it can: password, broken, large, or what it is.
+	Unread string `json:"unread,omitempty"`
+	// Changed are the documents that have changed this one, with the place where they say so.
+	Changed []Thing `json:"changed,omitempty"`
 }
 
 // Shows says which message something comes from, and what was said there.
@@ -223,6 +292,8 @@ type Shows struct {
 type Passage struct {
 	Place string `json:"place"`
 	Text  string `json:"text"`
+	Asked bool   `json:"asked,omitempty"` // it lies in the place that was asked for
+	By    *Thing `json:"by,omitempty"`    // another document has changed this clause
 }
 
 const longestOpen = 60000 // letters
@@ -238,6 +309,9 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 	if !ok || len(ids) == 0 {
 		return nil, ErrNotHere
 	}
+	if a, err = k.unnamed(ctx, ids, a); err != nil {
+		return nil, err
+	}
 	s, err := k.one(ctx, ids, p.alias(a.Now()))
 	if err != nil {
 		return nil, err
@@ -246,6 +320,7 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 		return nil, ErrNotHere
 	}
 	o := &Opened{Place: a.Place, State: Current}
+	var changed []changing
 	if s == nil { // code: agents ask for it by the way, and a person by a line of the map
 		o.Thing = k.missing(p, a.Now())
 	} else {
@@ -258,6 +333,12 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 			o.State, o.Moved = state.name, state.moved
 			if state.by != nil {
 				o.By = &state.by.Thing
+			}
+		}
+		changed = states[s.Address].changed
+		for _, c := range changed {
+			if !slices.ContainsFunc(o.Changed, func(t Thing) bool { return t.ID == c.ID }) {
+				o.Changed = append(o.Changed, c.Thing)
 			}
 		}
 	}
@@ -287,17 +368,28 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 				return nil, err
 			}
 		}
-		switch {
+		switch format := formatOf(a.Name); {
+		case s != nil && strings.HasPrefix(s.Kind, Unread) && format == nil:
+			o.Unread = strings.TrimPrefix(s.Kind, Unread)
+		case format != nil && (isWebpage(a.Name) || isDocument(a.Name)):
+			if len(text) > mostOf(a.Name) {
+				o.Unread = errLarge.Error()
+			} else if r, err := format(text); err != nil {
+				o.Unread = err.Error()
+			} else if len(r.pieces) == 0 {
+				o.Text = "There is nothing to read on this page."
+			} else {
+				o.Left = r.left
+				o.paragraphs(r.pieces)
+				o.by(changed)
+			}
 		case !utf8.Valid(text) || strings.Contains(string(text), "\x00"):
 			o.Text = "This file is no text."
-		case isWebpage(a.Name):
-			if _, pieces := webpage(clean(string(text))); len(pieces) > 0 {
-				o.paragraphs(pieces)
-			} else {
-				o.Text = "There is nothing to read on this page."
-			}
 		default:
 			o.part(clean(string(text)))
+		}
+		if o.Unread != "" {
+			o.Text = "Agenity cannot read this file, so it knows only its name (" + o.Unread + ")."
 		}
 		return o, nil
 	}
@@ -317,7 +409,7 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 		if n := len(o.Parts); n > 0 && o.Parts[n-1].Place == t.Place {
 			o.Parts[n-1].Text += "\n\n" + t.Body
 		} else {
-			o.Parts = append(o.Parts, Passage{t.Place, t.Body})
+			o.Parts = append(o.Parts, Passage{Place: t.Place, Text: t.Body})
 		}
 		if i > 0 {
 			whole.WriteString("\n\n")
@@ -356,35 +448,163 @@ func (k *Keeper) differs(ctx context.Context, dir, name, one, two string) (bool,
 	return string(texts[0]) != string(texts[1]), err
 }
 
-// paragraphs takes the pieces of a page: those around the place, or all.
+// paragraphs takes the pieces of a document: those around the place, or all.
 func (o *Opened) paragraphs(pieces []piece) {
 	const around = 3
-	begin, end := 0, len(pieces)
-	if from, to := countedOf(o.Place); from > 0 {
-		at := slices.IndexFunc(pieces, func(p piece) bool { _, last := countedOf(p.place); return last >= from })
-		if at >= 0 {
-			last := at
-			for last+1 < len(pieces) && firstOf(pieces[last+1].place) <= to {
-				last++
+	pieces = byPart(pieces)
+	begin, end, first, last := 0, len(pieces), -1, -1
+	for i, p := range pieces {
+		if o.Place != "" && covers(p.place, o.Place) {
+			if last = i; first < 0 {
+				first = i
 			}
-			begin, end = max(0, at-around), min(len(pieces), last+around+1)
-			o.Place = pieces[at].place
+		}
+	}
+	if first < 0 && o.Place != "" { // cited as "Section 7.3", and written as a clause; or the paragraph is not there any more
+		if other := nearest(pieces, o.Place); other != "" {
+			o.Place = other
+			o.paragraphs(pieces)
+			return
+		}
+	}
+	if first >= 0 {
+		begin, end = max(0, first-around), min(len(pieces), last+around+1)
+		if countedPlace(o.Place) {
+			o.Place = pieces[first].place
 		}
 	}
 	o.Part = begin > 0 || end < len(pieces)
-	size := 0
+	size, shown := 0, []piece{}
 	for i, p := range pieces[begin:end] {
 		if size += len(p.body); size > longestOpen && i > 0 {
 			o.Cut = true
-			end = begin + i
 			break
 		}
-		o.Parts = append(o.Parts, Passage{p.place, p.body})
+		asked := first >= 0 && begin+i >= first && begin+i <= last
+		if n := len(shown); n > 0 && o.Parts[n-1].Asked == asked {
+			if one, is := oneTable(shown[n-1], p); is {
+				shown[n-1], o.Parts[n-1].Place, o.Parts[n-1].Text = one, one.place, one.body
+				continue
+			}
+		}
+		shown = append(shown, p)
+		o.Parts = append(o.Parts, Passage{Place: p.place, Text: p.body, Asked: asked})
 	}
-	o.Text = wholeOf(pieces[begin:end])
+	o.Text = wholeOf(shown)
 }
 
-func firstOf(place string) int { from, _ := countedOf(place); return from }
+// oneTable puts two parts of a sheet together that follow each other. Each has the head rows for the search, and who
+// reads the sheet needs them once.
+func oneTable(a, b piece) (one piece, is bool) {
+	sheet, from, isA := rangeOf(a.place)
+	other, to, isB := rangeOf(b.place)
+	if !isA || !isB || sheet != other || from[0] != to[0] || from[2] != to[2] || from[3]+1 != to[1] {
+		return a, false
+	}
+	head := func(p piece) string {
+		lines := strings.SplitAfterN(p.body, "\n", 3)
+		if len(lines) < 3 || !strings.HasPrefix(lines[1], "|---") {
+			return ""
+		}
+		return lines[0] + lines[1]
+	}
+	if head(a) == "" || head(a) != head(b) {
+		return a, false
+	}
+	last := b.place[strings.LastIndex(b.place, ":")+1:]
+	return piece{place: a.place[:strings.LastIndex(a.place, ":")+1] + last, head: a.head, body: a.body + "\n" + strings.TrimPrefix(b.body, head(b))}, true
+}
+
+// by marks the clauses that another document has changed, each once.
+func (o *Opened) by(changed []changing) {
+	for _, c := range changed {
+		for i, p := range o.Parts {
+			if c.clause != "" && placeIn([]string{p.Place}, c.clause) != "" {
+				o.Parts[i].By = c.at()
+				break
+			}
+		}
+	}
+}
+
+func countedPlace(place string) bool { from, _ := countedOf(place); return from > 0 }
+
+// covers says whether the place of a paragraph lies in one that was asked for. Both can be a range.
+func covers(place, asked string) bool {
+	if from, to := countedOf(asked); from > 0 {
+		first, last := countedOf(place)
+		return first > 0 && last >= from && first <= to
+	}
+	if sheet, of, is := rangeOf(asked); is {
+		other, at, too := rangeOf(place)
+		return too && other == sheet && at[1] <= of[3] && of[1] <= at[3] && at[0] <= of[2] && of[0] <= at[2]
+	}
+	if from, to, two := strings.Cut(asked, "-"); two {
+		return within(place, from) || within(place, to) || amid(from, place, to)
+	}
+	if from, to, two := strings.Cut(place, "-"); two {
+		return covers(asked, place) || within(from, asked) || within(to, asked)
+	}
+	return within(place, asked)
+}
+
+// amid says whether a clause stands between two others beside it: (c) between (b) and (d), and 10 between 9 and 11.
+func amid(from, place, to string) bool {
+	cut := func(s string) (above, id string) {
+		i := strings.LastIndex(s, "_")
+		return s[:i+1], s[i+1:]
+	}
+	above, first := cut(from)
+	last, is := "", ""
+	if other, id := cut(to); other == above {
+		last = id
+	}
+	if rest, in := strings.CutPrefix(place, above); in {
+		is, _, _ = strings.Cut(rest, "__")
+	}
+	less := func(a, b string) bool { return len(a) < len(b) || len(a) == len(b) && a < b }
+	return last != "" && is != "" && less(first, is) && less(is, last)
+}
+
+// nearest is the place in these pieces that comes nearest to one that is not there: the same number under another
+// name, else what lies above it. "" when there is none.
+func nearest(pieces []piece, asked string) string {
+	has := func(place string) bool {
+		return slices.ContainsFunc(pieces, func(p piece) bool { return within(p.place, place) })
+	}
+	if from, _, two := strings.Cut(asked, "-"); two && !strings.Contains(asked, "!") {
+		asked = from
+	}
+	places := make([]string, len(pieces))
+	for i, p := range pieces {
+		places[i], _, _ = strings.Cut(p.place, "-")
+	}
+	for place := asked; place != ""; place = place[:max(strings.LastIndex(place, "__"), 0)] {
+		if other := placeIn(places, place); other != "" && other != asked {
+			return other
+		}
+		if place != asked && has(place) {
+			return place
+		}
+	}
+	return ""
+}
+
+var cellRange = regexp.MustCompile(`^(.+)!([A-Z]{1,3})(\d+)(?::([A-Z]{1,3})(\d+))?$`)
+
+// rangeOf reads the place of cells: Prices!A4:D9 is the first column and row and the last ones.
+func rangeOf(place string) (sheet string, at [4]int, is bool) {
+	m := cellRange.FindStringSubmatch(place)
+	if m == nil {
+		return "", at, false
+	}
+	row := func(s string) int { n, _ := strconv.Atoi(s); return n }
+	at = [4]int{columnOf(m[2]), row(m[3]), columnOf(m[2]), row(m[3])}
+	if m[4] != "" {
+		at[2], at[3] = columnOf(m[4]), row(m[5])
+	}
+	return m[1], at, true
+}
 
 // part takes the lines of the place, with a few around them, or all.
 func (o *Opened) part(text string) {
@@ -409,6 +629,7 @@ type Line struct {
 	Quote string `json:"quote"`
 	Place string `json:"place,omitempty"` // where the sentence stands: an address
 	State string `json:"state"`
+	At    string `json:"at,omitempty"` // the clause that it means, in the document where it stands: an address
 }
 
 // Around is a thing with what it rests on and what hangs on it.
@@ -417,16 +638,19 @@ type Around struct {
 	Up    []Line `json:"up"`   // what it says itself
 	Down  []Line `json:"down"` // what others say about it
 	More  int    `json:"more,omitempty"`
+	// Alike are texts that speak of the same, though none of them says so.
+	Alike []Alike `json:"alike,omitempty"`
 }
 
 // The order in which a person reads them.
-var weight = map[string]int{Replaces: 0, ReplacedBy: 0, Repeals: 1, BasedOn: 2, Implements: 3, Refers: 4, Shown: 5, Changes: 6}
+var weight = map[string]int{Replaces: 0, ReplacedBy: 0, Amends: 0, Repeals: 1, BasedOn: 2, Implements: 3, Refers: 4, Shown: 5, Names: 6, Changes: 7, Defines: 8}
 
 const mostLines = 200 // that are looked at, for one thing
 
-// Related gives the relations of a thing, one step in both directions.
+// Related gives the relations of a thing, one step in both directions. When a clause of a document is asked for, what
+// concerns that clause comes first, also from the document itself.
 func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []string, limit int) (*Around, error) {
-	_, ids, err := k.sees(ctx, who)
+	sets, ids, err := k.sees(ctx, who)
 	if err != nil {
 		return nil, err
 	}
@@ -435,69 +659,134 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	if !ok || len(ids) == 0 {
 		return nil, ErrNotHere
 	}
+	if a, err = k.unnamed(ctx, ids, a); err != nil {
+		return nil, err
+	}
 	s, err := k.one(ctx, ids, p.alias(a.Now()))
 	if err != nil {
 		return nil, err
 	}
 	out := &Around{Thing: k.missing(p, a.Now()), Up: []Line{}, Down: []Line{}}
+	to := p.alias(a.Now())
 	var up []persistence.MemoryRelation
 	if s != nil {
 		out.Thing = k.thing(p, *s)
-		if up, err = k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: []int64{s.ID}, Kinds: kinds, Limit: mostLines}); err != nil {
+		if up, err = k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: []int64{s.ID}, Kinds: kinds, Limit: mostOwn}); err != nil {
 			return nil, err
 		}
+		calls, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: []int64{s.ID}, Kinds: []string{Called}})
+		if err != nil {
+			return nil, err
+		}
+		by, err := k.byName(ctx, ids, targets(calls))
+		if err != nil {
+			return nil, err
+		}
+		for name, is := range by { // one that others have too says nothing about this one
+			if len(is) == 1 {
+				to = append(to, name)
+			}
+		}
 	}
-	down, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: p.alias(a.Now()), Kinds: kinds, Limit: mostLines})
+	down, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: to, Kinds: kinds, Limit: mostLines})
 	if err != nil {
 		return nil, err
 	}
 	if s == nil && len(down) == 0 && (!out.Thing.There || a.Kind == Message) {
 		return nil, ErrNotHere
 	}
+	clause := formatOf(a.Name) != nil && a.Kind == File && a.Place != ""
+	concerns := func(r persistence.MemoryRelation) bool { // the clause that was asked for
+		return clause && (s != nil && r.Source == s.ID && covers(r.Place, a.Place) || slices.Contains(to, r.Target) && r.TargetPlace != "" && placeIn([]string{r.TargetPlace}, a.Place) != "")
+	}
+	own := func(r persistence.MemoryRelation) bool {
+		return s != nil && r.Source == s.ID && slices.Contains(to, r.Target)
+	}
+	up = slices.DeleteFunc(up, func(r persistence.MemoryRelation) bool {
+		return r.Kind == Called || own(r) && !(clause && covers(r.Place, a.Place))
+	})
+	down = slices.DeleteFunc(down, func(r persistence.MemoryRelation) bool {
+		return r.Kind == Called && s != nil || own(r) && !concerns(r) || own(r) && covers(r.Place, a.Place)
+	})
+	by, err := k.byName(ctx, ids, targets(up))
+	if err != nil {
+		return nil, err
+	}
+	if len(kinds) == 0 {
+		if up, err = k.shared(ctx, ids, up, by); err != nil {
+			return nil, err
+		}
+	}
 	// All that they name, in one question.
 	var addresses []string
 	for _, r := range slices.Concat(up, down) {
 		addresses = append(addresses, p.alias(r.Target)...)
 		addresses = append(addresses, r.From)
+		addresses = append(addresses, by[r.Target]...)
+	}
+	if s != nil {
+		addresses = append(addresses, s.Address)
 	}
 	slices.Sort(addresses)
 	some, err := k.named(ctx, ids, slices.Compact(addresses))
 	if err != nil {
 		return nil, err
 	}
-	by := map[string]persistence.MemorySource{}
+	here := map[string]persistence.MemorySource{}
 	for _, s := range some {
-		by[s.Address] = s
+		here[s.Address] = s
 	}
-	thing := func(address string) (Thing, time.Time) {
-		for _, name := range p.alias(address) {
-			if s, is := by[name]; is {
+	thing := func(address string, r persistence.MemoryRelation) (Thing, time.Time) {
+		names := p.alias(address)
+		if is := by[address]; len(is) == 1 {
+			names = is
+		} else if s != nil && address == r.Target && slices.Contains(to, address) {
+			names = []string{s.Address}
+		}
+		for _, name := range names {
+			if s, is := here[name]; is {
 				return k.thing(p, s), s.Changed
 			}
 		}
-		return k.missing(p, address), time.Time{}
+		t := k.missing(p, address)
+		if t.Kind == Name || t.Kind == Term {
+			t.Title = cmp.Or(labelOf(t.Title, r.Quote), t.Title)
+			t.There = t.There || r.Kind == Names || r.Kind == Called || len(by[address]) > 1
+		}
+		return t, time.Time{}
 	}
 	limit = cmp.Or(max(limit, 0), 8)
 	draw := func(all []persistence.MemoryRelation, other func(persistence.MemoryRelation) string) []Line {
 		type dated struct {
 			Line
-			when time.Time
+			when     time.Time
+			concerns bool
 		}
 		var lines []dated
 		for _, r := range all {
-			from, _ := thing(r.From)
-			to, _ := thing(r.Target)
-			_, when := thing(other(r))
-			if says, is := by[r.From]; is {
-				at := addressOf(says)
-				at.Place = r.Place
-				lines = append(lines, dated{Line{r.Kind, from, to, r.Quote, at.String(), r.State}, when})
+			from, _ := thing(r.From, r)
+			to, _ := thing(r.Target, r)
+			_, when := thing(other(r), r)
+			says, is := here[r.From]
+			if !is {
+				continue
 			}
+			at := addressOf(says)
+			at.Place = r.Place
+			line := Line{Kind: r.Kind, From: from, To: to, Quote: r.Quote, Place: at.String(), State: r.State}
+			if means, _ := ParseAddress(to.ID); means.Kind == File && r.TargetPlace != "" && to.There {
+				means.Place = r.TargetPlace
+				line.At = means.String()
+			}
+			lines = append(lines, dated{line, when, concerns(r)})
 		}
 		rank := func(d dated) int {
 			n := weight[d.Kind] * 2
 			if end := d.To; end.Kind == Code || !end.There {
 				n++ // a name of a file says less than a reason
+			}
+			if d.concerns {
+				n -= 100
 			}
 			return n
 		}
@@ -511,7 +800,81 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	}
 	out.Up = draw(up, func(r persistence.MemoryRelation) string { return r.Target })
 	out.Down = draw(down, func(r persistence.MemoryRelation) string { return r.From })
-	return out, nil
+	if s == nil && a.Kind == Name && len(down) > 0 {
+		out.Thing, _ = thing(a.Now(), down[0])
+		out.Thing.There = true // it is a name, and here are those who use it
+	}
+	if s != nil && a.Kind == File && len(kinds) == 0 && !strings.HasPrefix(s.Kind, Unread) {
+		linked := map[string]bool{}
+		for address := range here {
+			linked[address] = true
+		}
+		out.Alike, err = k.alike(ctx, sets, p, *s, linked)
+	}
+	return out, err
+}
+
+const mostOwn = 400 // relations of one source: all of them
+
+func targets(all []persistence.MemoryRelation) (names []string) {
+	for _, r := range all {
+		if a, _ := ParseAddress(r.Target); a.Kind == Name && !slices.Contains(names, r.Target) {
+			names = append(names, r.Target)
+		}
+	}
+	return names
+}
+
+// byName are the documents that have these names, of those that these sets see.
+func (k *Keeper) byName(ctx context.Context, ids []int64, names []string) (map[string][]string, error) {
+	by := map[string][]string{}
+	if len(names) == 0 {
+		return by, nil
+	}
+	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: names, Kinds: []string{Called}})
+	for _, r := range says {
+		if !slices.Contains(by[r.Target], r.From) {
+			by[r.Target] = append(by[r.Target], r.From)
+		}
+	}
+	return by, err
+}
+
+// unnamed is the document that has a name, and the name itself when none or more than one has it.
+func (k *Keeper) unnamed(ctx context.Context, ids []int64, a Address) (Address, error) {
+	if a.Kind != Name {
+		return a, nil
+	}
+	by, err := k.byName(ctx, ids, []string{a.Now()})
+	if is := by[a.Now()]; len(is) == 1 {
+		one, _ := ParseAddress(is[0])
+		one.Place = a.Place
+		return one, err
+	}
+	return a, err
+}
+
+// shared leaves out what leads nowhere: a company or a term that no other source has, and a title that no document has.
+func (k *Keeper) shared(ctx context.Context, ids []int64, up []persistence.MemoryRelation, by map[string][]string) ([]persistence.MemoryRelation, error) {
+	var names []string
+	for _, r := range up {
+		if r.Kind == Names || r.Kind == Defines {
+			names = append(names, r.Target)
+		}
+	}
+	others := map[string]bool{}
+	if len(names) > 0 {
+		says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: names, Kinds: []string{Names, Defines}, Limit: 4000})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range says {
+			others[r.Target] = others[r.Target] || r.Source != up[0].Source
+		}
+	}
+	return slices.DeleteFunc(up, func(r persistence.MemoryRelation) bool {
+		return (r.Kind == Names || r.Kind == Defines) && !others[r.Target] || r.MadeBy == "rule:title" && len(by[r.Target]) == 0
+	}), nil
 }
 
 // Library is what a project has: from where, how much, how new.

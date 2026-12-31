@@ -13,7 +13,7 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { untrack } from 'svelte';
-  import { about, boxes, called, lines, thing } from '../../lib/library.js';
+  import { about, boxes, called, lines, opens, thing } from '../../lib/library.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
@@ -77,7 +77,9 @@
   <div class="map" class:stacked bind:this={map} data-testid="library-map">
     <svg aria-hidden="true" viewBox="0 0 {size[0]} {size[1]}" width={size[0]} height={size[1]}>{#each paths as d}<path {d} />{/each}</svg>
     {#if up.length}<ul>{#each up.slice(0, SHOWN) as b (b.id)}{@render box(b, t.says[b.relation])}{/each}</ul>{/if}
-    <button class="box middle" data-middle data-on="sun" onclick={() => onopen(has.thing.id)}><small>{t.kind(has.thing.kind)}</small><b>{called(has.thing)}</b></button>
+    <svelte:element this={opens(has.thing) ? 'button' : 'div'} class="box middle" data-middle data-on="sun" onclick={opens(has.thing) ? () => onopen(has.thing.id) : undefined} role={opens(has.thing) ? 'button' : undefined}>
+      <small>{t.kind(has.thing.kind)}</small><b>{called(has.thing)}</b>
+    </svelte:element>
     {#if down.length}<ul>{#each down.slice(0, SHOWN) as b (b.id)}{@render box(b, t.isSaid[b.relation])}{/each}</ul>{/if}
   </div>
   {#if !every}<p class="alone">{t.alone}</p>{/if}
@@ -94,6 +96,13 @@
       {/each}
     </Rows>
     {#if has.more}<p class="alone">{t.over(has.more)}</p>{/if}
+  {/if}
+  {#if has.alike?.length}
+    <h3>{t.alike}</h3>
+    <p class="how">{t.alikeHow}</p>
+    <Rows label={t.alike}>
+      {#each has.alike as a (a.id)}<Row title={called(a)} more={a.same ? t.same(a.same, a.of) : t.both(a.words)} onclick={() => onopen(a.id)} />{/each}
+    </Rows>
   {/if}
 {/if}
 
@@ -119,5 +128,7 @@
   .stacked .middle { max-width: 100%; }
   .then { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
   .then:empty { display: none; }
+  h3 { margin-top: var(--s5); font-size: var(--name); }
+  .how { margin-bottom: var(--s2); color: var(--soft); font-size: var(--small); }
   .alone { margin-top: var(--s3); color: var(--soft); font-size: var(--small); }
 </style>
