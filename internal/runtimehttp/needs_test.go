@@ -23,6 +23,7 @@ func TestForWhatAnAgentNeedsItsPerson(t *testing.T) {
 		"its model is not there":           {is: runtime.SessionInfo{Halt: &runtime.Halt{Kind: runtime.HaltModel}}},
 		"it works elsewhere":               {is: runtime.SessionInfo{Far: &runtime.FarState{State: "runs"}}},
 		"it waits for a sign-in elsewhere": {is: runtime.SessionInfo{Far: &runtime.FarState{State: "sign_in"}}, want: "sign_in"},
+		"it goes on with another model":    {is: runtime.SessionInfo{Halt: &runtime.Halt{Kind: runtime.HaltSignIn}, Continues: &runtime.Continues{Step: "starts"}}},
 		"it has ended":                     {is: runtime.SessionInfo{Exited: true, Halt: &runtime.Halt{Kind: runtime.HaltSignIn}}},
 		"it has ended elsewhere":           {is: runtime.SessionInfo{Exited: true, Far: &runtime.FarState{State: "sign_in"}}},
 	} {
@@ -60,6 +61,18 @@ func TestTheChatsSayWhichAgentNeedsThePerson(t *testing.T) {
 	h.rt.UpsertSessionInfoForTest(&waits)
 	if got := needs(h.grace()); got != "ann sign_in " {
 		t.Errorf("Grace, whose subscription it is, hears %q", got)
+	}
+	// Home says the same as the red dot at Team, and why.
+	h.asked("cem", "blog", "tech-lead")
+	home := func(token string) (got home) {
+		answer(t, h.person, token, "GET", "/api/v1/home", "", 200, &got)
+		return got
+	}
+	if got := home(h.grace()); len(got.Rest) != 1 || got.Rest[0].Who != "ann" || got.Rest[0].Halt != runtime.HaltSignIn || got.Says != "Nobody is at work now in your 2 projects, and one agent needs you." {
+		t.Errorf("Home tells Grace %q, %+v", got.Says, got.Rest)
+	}
+	if got := home(h.ada()); len(got.Rest) != 1 || got.Says != "Nobody is at work now in your 2 projects, and nothing waits for you." {
+		t.Errorf("Home tells Ada %q, %+v", got.Says, got.Rest)
 	}
 	if got := needs(h.ada()); got != "" {
 		t.Errorf("Ada cannot sign in to it, and hears %q", got)

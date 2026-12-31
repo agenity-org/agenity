@@ -375,7 +375,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			real++
 		}
 	}
-	h.Says = howAllStand(real, finished, h.AtWork, h.ForYou, past, outside) + standStill(len(still))
+	h.Says = howAllStand(real, finished, h.AtWork, h.ForYou, s.needThem(ctx, h.Rest), past, outside) + standStill(len(still))
 	return h
 }
 
@@ -650,8 +650,9 @@ func howItStood(p aProject, forYou int) string {
 }
 
 // howAllStand is the sentence above several projects. The finished ones are named, and the rest of it is of the others.
-// outside: some of those at work have no project, so they do not work in one of these.
-func howAllStand(projects int, finished []string, busy, forYou int, past, outside bool) string {
+// needs are the agents that stand still until whoever reads this does something. outside: some of those at work have no
+// project, so they do not work in one of these.
+func howAllStand(projects int, finished []string, busy, forYou, needs int, past, outside bool) string {
 	if past {
 		in := ""
 		if projects > 0 && !outside {
@@ -661,7 +662,7 @@ func howAllStand(projects int, finished []string, busy, forYou int, past, outsid
 	}
 	says, others := "", projects-len(finished)
 	switch n := len(finished); {
-	case n > 0 && others == 0 && forYou == 0 && !outside:
+	case n > 0 && others == 0 && forYou+needs == 0 && !outside:
 		if n == 1 {
 			return fmt.Sprintf("“%s” is finished.", finished[0])
 		}
@@ -677,10 +678,24 @@ func howAllStand(projects int, finished []string, busy, forYou int, past, outsid
 		others = 0 // it is said of all of them, wherever they work
 	}
 	says += workIn(others, len(finished) > 0, busy)
-	if forYou == 0 {
+	if forYou+needs == 0 {
 		return says + ", and nothing waits for you."
 	}
-	return says + ", and " + someOf(forYou, "question waits", "questions wait") + " for you."
+	if forYou > 0 && needs > 0 {
+		says += ", "
+	} else {
+		says += ", and "
+	}
+	if forYou > 0 {
+		says += someOf(forYou, "question waits", "questions wait") + " for you"
+	}
+	if forYou > 0 && needs > 0 {
+		says += ", and "
+	}
+	if needs > 0 {
+		says += someOf(needs, "agent needs", "agents need") + " you"
+	}
+	return says + "."
 }
 
 // workIn is how many work in so many projects. rest: there are others beside these.
