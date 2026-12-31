@@ -339,6 +339,19 @@ func TestSomebodyHearsThatTheirMessageWasNotTaken(t *testing.T) {
 	}
 }
 
+// The last thing that the agent does is a call, and it says nothing behind it: what it said before is the answer.
+func TestWordsBeforeALastCallAreTheAnswer(t *testing.T) {
+	h := newSpokenHouse(t)
+	o := h.bob()
+	h.writes("", "say 5\ntool c1")
+	h.chatHas("the answer is there", "5 words")
+	h.isDone(o)
+	h.writes("", "say 6\ntool c2\nsay 7")
+	h.chatHas("and words with others behind the call are none", "5 words", "7 words")
+	h.isDone(o)
+	h.chatHas("each once", "5 words", "7 words")
+}
+
 // Of an answer that is too long for the chat its beginning is there, and where the rest is.
 func TestAVeryLongAnswerBeginsAtItsBeginning(t *testing.T) {
 	h := newSpokenHouse(t)
