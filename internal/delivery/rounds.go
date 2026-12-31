@@ -78,8 +78,6 @@ type Round struct {
 	Limit string `json:"limit,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.
 	Refused []string `json:"refused,omitempty"`
-	// Excused: it was tried again once, because it might not be to blame.
-	Excused bool `json:"excused,omitempty"`
 
 	// Waiting is there while it waits, and is not kept.
 	Waiting *Waiting `json:"waiting,omitempty"`
@@ -205,8 +203,7 @@ type Options struct {
 // Rounds are those of an installation: a queue, and some of them run.
 type Rounds struct {
 	Options
-	boxes   *boxes
-	reaches func(ctx context.Context) bool // tests change it
+	boxes *boxes
 
 	mu      sync.Mutex
 	kept    kept
@@ -244,7 +241,7 @@ var (
 // New opens the rounds of an installation. Run starts them.
 func New(o Options) (*Rounds, error) {
 	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
-	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, reaches: lookOutside, pause: 5 * time.Minute,
+	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, pause: 5 * time.Minute,
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]bool{}}
 	r.kept.Projects = map[string]*project{}
 	if r.Computer != nil {
@@ -701,8 +698,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 		wait(time.Minute)
 		r.why[one.ID] = did.words
 		return
-	case did.state == Broke && (one.Tries < 2 || did.excused): // once more, in a while
-		one.Excused = one.Excused || did.excused
+	case did.state == Broke && one.Tries < 2: // once more, in a while
 		wait(r.Look * 3)
 		r.why[one.ID] = did.words + " It is tried once more."
 		return

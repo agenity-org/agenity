@@ -17,6 +17,7 @@ const (
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: State, Checks after each push."
+	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under State, Checks after each push."
 	helpOff     = "Once the way for them is open again, they are checked by themselves."
 	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
 )

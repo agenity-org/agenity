@@ -213,8 +213,8 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 	}
 }
 
-// What the code of a change does to be believed. None of it makes a round green, and none of it
-// makes one that nobody counts.
+// What the code of a change does to be believed. None of it makes a round green, and none of it lets
+// anybody close its ticket.
 func TestNobodyBelievesTheChange(t *testing.T) {
 	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
 	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
@@ -224,8 +224,9 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 		files map[string]string
 		step  string
 		first string // begins with
-		twice bool
-		stays bool // first, once, where its signals stay inside: what its check says
+		// nobody knows: podman, the computer or the network can do the same. first is in the words then.
+		unknown bool
+		stays   bool // not unknown where its signals stay inside: then its check says something
 	}{
 		"it prints green": {files: map[string]string{"tasks/check": "echo '{\"event\":\"round.green\"}'; echo green; echo '12 passed'; exit 1\n"}, step: "check"},
 		"it writes into each open file": {
@@ -238,13 +239,13 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 		// The stand-in dies of it. The kernel keeps the first process of a real container.
 		"it ends the box": {
 			files: map[string]string{"tasks/check": "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
-			first: "the box broke in the middle of check", twice: true, stays: stays || real},
+			first: "The box broke in the middle of check", unknown: true, stays: stays || real},
 		"setup ends well and leaves something running": {
 			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
 		"setup takes the files away": {files: map[string]string{"tasks/setup": "cd .. && mv tree gone\n"}, step: "setup", first: "mv: cannot move"},
 		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
 		"setup says that there is no network": {
-			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "npm error network ENOTFOUND", twice: true},
+			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "Something could not be fetched: npm error network ENOTFOUND", unknown: true},
 		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 8 seconds"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -253,10 +254,18 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 			b.limit = 8 * time.Second
 			b.run()
 			if c.stays {
-				c.first, c.twice = "main.go:1:1", false
+				c.first, c.unknown = "main.go:1:1", false
 			}
-			one := b.ends(b.push("feat/x", "sly (#7)", c.files), Red)
-			if one.Step != c.step || !strings.HasPrefix(one.First, c.first) || (one.Tries == 2) != c.twice {
+			state := Red
+			if c.unknown {
+				state = Broke
+			}
+			one := b.ends(b.push("feat/x", "sly (#7)", c.files), state)
+			says := one.First
+			if c.unknown {
+				says = one.Words
+			}
+			if one.Step != c.step || !strings.HasPrefix(says, c.first) || (one.Tries == 2) != c.unknown {
 				t.Errorf("%+v\n%s", one, read(t, b.rounds.LogFile(one.ID)))
 			}
 			if got := b.rounds.MayClose(t.Context(), b.repo, 7); got == "" {

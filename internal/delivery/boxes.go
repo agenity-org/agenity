@@ -187,9 +187,8 @@ type box interface {
 	run(ctx context.Context, step string, args ...string) (ending, string, error)
 	// breaks writes nonsense into source files, see breakAll.
 	breaks(ctx context.Context, sources []string) (int, error)
-	// net is what the steps wanted of the network since the last time. known is false where nobody
-	// looks.
-	net() (refused, failed []string, known bool)
+	// net is what the steps wanted of the network since the last time, as far as somebody looks.
+	net() (refused, failed []string)
 	close()
 }
 
@@ -459,12 +458,12 @@ func (c *container) breaks(ctx context.Context, sources []string) (int, error) {
 	return strconv.Atoi(n)
 }
 
-func (c *container) net() (refused, failed []string, known bool) {
+func (c *container) net() (refused, failed []string) {
 	refused, failed, bytes := c.gate.seen()
 	if bytes > 1<<20 {
 		_, _ = fmt.Fprintf(c.log, "[%d MB came over the network]\n", bytes>>20)
 	}
-	return refused, failed, true
+	return refused, failed
 }
 
 // bundle writes the commit and the main branch into a file, each with its history and nothing else.

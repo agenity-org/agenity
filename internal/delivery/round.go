@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path"
@@ -31,8 +30,6 @@ type did struct {
 	noWalk                    bool
 	limit                     string   // that ended it
 	refused                   []string // hosts that it wanted and does not reach
-	// excused: nobody but the change itself says that it is not to blame. That counts once.
-	excused bool
 }
 
 // workplace is where a round works. Only cache and tools stay for the next one of the same project,
@@ -218,23 +215,17 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 
 // came says what came out of a round whose step ended like this, nil when it goes on.
 func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step string, e ending, said string, err error) *did {
-	refused, failed, known := b.net()
+	refused, failed := b.net()
 	first, last := firstError(said)
 	over := func(state, words, first string) *did {
 		return &did{state: state, step: step, words: capital(words) + ".", first: first, last: last, limit: e.Limit, refused: refused}
 	}
-	// unsure is for what may be the fault of nobody, and may be a trick of the change too.
-	unsure := func(words string) *did {
-		if job.Excused {
-			return over(Red, words+", and that twice", cmp.Or(first, words))
-		}
+	// unknown is for what the change need not have done: podman, the computer, the network or a server
+	// can. Some of it only the change says, and it may lie. It gains nothing by that: nobody knows then,
+	// and its ticket stays open.
+	unknown := func(words, help string) *did {
 		d := over(Broke, words, first)
-		d.excused, d.help = true, helpLog
-		return d
-	}
-	away := func(words, first string) *did {
-		d := over(Broke, words, first)
-		d.help = helpNetwork
+		d.help = help
 		return d
 	}
 	fetches := step == stepTools || step == stepSetup
@@ -243,19 +234,17 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		e.Limit = limitTime
 		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(r.Limit))
 		if step == stepTools { // it was only fetching
-			return unsure(words)
+			return unknown(words, helpNetwork)
 		}
 		return over(Red, words, words)
 	case err != nil && ctx.Err() != nil: // a newer push, or Agenity ends
 		return over(Broke, step+" was not run to its end", "")
 	case err != nil && step == stepTools && !errors.Is(err, errBoxGone): // nothing of the change has run yet
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
-		d := over(Broke, step+" could not be run", "")
-		d.help = helpLog
-		return d
+		return unknown(step+" could not be run", helpLog)
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
-		return unsure("the box broke in the middle of " + step)
+		return unknown("the box broke in the middle of "+step, helpBox)
 	case e.Limit == limitMemory:
 		words := fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB))
 		return over(Red, words, words)
@@ -263,7 +252,7 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		words := fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB))
 		return over(Red, words, words)
 	case e.Limit == limitFull:
-		return unsure("the disk of this computer ran full")
+		return unknown("the disk of this computer ran full", helpFolder)
 	case e.Code < 0:
 		words := step + " ended the program that runs it, so nobody knows how it went"
 		return over(Red, words, words)
@@ -272,13 +261,10 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	case fetches && blames(said, refused):
 		words := fmt.Sprintf("%s wanted something from %s, and a box does not reach that", step, inOneLine(refused))
 		return over(Red, words, words)
-	case fetches && (len(failed) > 0 || noNetwork.MatchString(said) && !known && !r.reaches(ctx)):
-		if len(failed) > 0 {
-			return away(inOneLine(failed)+" could not be reached", first)
-		}
-		return away("something could not be fetched: "+first, first)
+	case len(failed) > 0 && (fetches || noNetwork.MatchString(said) || slices.ContainsFunc(failed, func(host string) bool { return strings.Contains(said, host) })):
+		return unknown(inOneLine(failed)+" could not be reached", helpNetwork)
 	case fetches && noNetwork.MatchString(said):
-		return unsure("something could not be fetched: " + first)
+		return unknown("something could not be fetched: "+first, helpNetwork)
 	}
 	d := red(step, said)
 	d.refused = refused
@@ -301,29 +287,17 @@ func inOneLine(names []string) string {
 	return strings.Join(names, "")
 }
 
-// lookOutside says whether this computer gets to the hosts from which most is fetched.
-func lookOutside(ctx context.Context) bool {
-	ctx, cancel := context.WithTimeout(ctx, reachTime)
-	defer cancel()
-	for _, host := range []string{"github.com", "registry.npmjs.org"} {
-		c, err := (&gate{}).reach(ctx, net.JoinHostPort(host, "443"), false)
-		if err != nil {
-			return false
-		}
-		_ = c.Close()
-	}
-	return true
-}
-
 func red(step, said string) did {
 	first, last := firstError(said)
 	first = cmp.Or(first, "it ended with a fault and wrote nothing")
 	return did{state: Red, step: step, words: step + " is red: " + first, first: first, last: last}
 }
 
-// noNetwork is what programs write when they do not get to a server. Then the change is not to blame.
+// noNetwork is what programs write when they do not get to a server, or it is overloaded. Then the
+// change is not to blame.
 var noNetwork = regexp.MustCompile(`(?i)could ?n[o']t resolve|temporary failure in name resolution|no such host|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|` +
-	`network is unreachable|TLS handshake timeout|i/o timeout|dns error|error sending request|failed to connect|connection (?:refused|timed out|reset)|(?:502|503|504) (?:Bad Gateway|Service Unavailable|Gateway Time-?out)`)
+	`network is unreachable|TLS handshake timeout|i/o timeout|dns error|error sending request|failed to connect|connection (?:refused|timed out|reset)|` +
+	`\b(?:429|500|502|503|504)\b.{0,3}(?:Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)`)
 
 // ─── a step beside Agenity ───────────────────────────────────────
 
@@ -353,8 +327,8 @@ func (s beside) run(ctx context.Context, step string, args ...string) (ending, s
 func (s beside) breaks(_ context.Context, sources []string) (int, error) {
 	return breakAll(s.w.tree, sources)
 }
-func (s beside) net() (refused, failed []string, known bool) { return nil, nil, false }
-func (s beside) close()                                      {}
+func (s beside) net() (refused, failed []string) { return nil, nil } // nobody looks there
+func (s beside) close()                          {}
 
 // ends keeps the beginning and the end of what a program writes, and hands it on. A program that
 // does not stop writing fills no disk.

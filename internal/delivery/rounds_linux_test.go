@@ -31,10 +31,8 @@ type bench struct {
 	// computer gives each round a container, nil for the way beside Agenity.
 	computer Computer
 	mise     string
-	// alone says that this computer has no network, and away that the Git server gives no commits.
-	alone bool
-	away  atomic.Bool
-	stop  func()
+	away     atomic.Bool // the Git server gives no commits
+	stop     func()
 }
 
 type crew struct {
@@ -206,7 +204,6 @@ func (b *bench) open() *Rounds {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	r.reaches = func(context.Context) bool { return !b.alone } // and nobody asks the internet
 	b.rounds = r
 	return r
 }
@@ -546,26 +543,44 @@ func TestAWalk(t *testing.T) {
 	}
 }
 
-// The words of a program excuse it once. After that Agenity looks itself whether it has a network.
-func TestWhoeverSaysThatThereIsNoNetworkIsExcusedOnce(t *testing.T) {
-	b := newBench(t)
-	b.run()
-	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": "echo 'curl: (6) Could not resolve host: nodejs.org'; exit 6\n"}), Red)
-	if one.Tries != 2 || !strings.Contains(one.Words, "Could not resolve host") || !strings.HasSuffix(one.Words, "and that twice.") {
-		t.Errorf("%+v", one)
+// Whoever says so may lie, and gains nothing: it is not green, and its ticket stays open.
+func TestAServerThatIsAwayIsNobodysFault(t *testing.T) {
+	for name, says := range map[string]string{
+		"no network": "curl: (6) Could not resolve host: nodejs.org", "an overloaded one": "npm error 503 Service Unavailable - GET https://registry.npmjs.org/vite",
+		"too often": "ERROR: 429 Too Many Requests: https://pypi.org/simple/x",
+	} {
+		for _, step := range []string{stepTools, stepSetup} {
+			for _, place := range []string{Beside, InBox} {
+				t.Run(name+", "+step+", "+place, func(t *testing.T) {
+					b := newBench(t)
+					if place == InBox {
+						b.boxed()
+					}
+					b.run()
+					file := map[string]string{stepTools: "tasks/install", stepSetup: "tasks/setup"}[step]
+					one := b.ends(b.push("feat/x", "x (#7)", map[string]string{file: "echo '" + says + "'\nexit 1\n"}), Broke)
+					if one.Tries != 2 || one.Step != step || !strings.Contains(one.Words, says) || one.Help != helpNetwork {
+						t.Errorf("%+v", one)
+					}
+					if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], "no fault of yours") {
+						t.Errorf("%q", heard)
+					}
+					if got := b.rounds.MayClose(t.Context(), b.repo, 7); got == "" {
+						t.Error("its ticket may be closed")
+					}
+				})
+			}
+		}
 	}
 }
 
-func TestAServerThatIsAwayIsNobodysFault(t *testing.T) {
+// What a check says about its own server is about the change.
+func TestACheckThatReachesNoServerOfItsOwnIsRed(t *testing.T) {
 	b := newBench(t)
-	b.alone = true
 	b.run()
-	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": "echo 'curl: (6) Could not resolve host: nodejs.org'; exit 6\n"}), Broke)
-	if one.Tries != 2 || !strings.Contains(one.Words, "Could not resolve host") {
+	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/check": "echo 'Error: connect: connection refused 127.0.0.1:3000'\nexit 1\n"}), Red)
+	if one.Tries != 1 || one.Step != stepCheck {
 		t.Errorf("%+v", one)
-	}
-	if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], "no fault of yours") {
-		t.Errorf("%q", heard)
 	}
 }
 
