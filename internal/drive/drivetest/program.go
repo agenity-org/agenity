@@ -392,6 +392,9 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 			}
 		case "die":
 			os.Exit(3)
+		case "mute": // it dies when it has read what came meanwhile, and before it says a word
+			p.reads(on)
+			os.Exit(3)
 		case "deaf": // it reads nothing any more, also the next time when that is not taken away
 			_ = os.WriteFile(filepath.Join(p.dir, "deaf"), nil, 0o600)
 			time.Sleep(time.Hour)

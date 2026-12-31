@@ -1,8 +1,10 @@
 package drive
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -141,6 +143,30 @@ func TestItsOwnTurnGoesOnWhileTheLineIsAway(t *testing.T) {
 	if got := only(all, TurnEnded); len(got) != 2 {
 		t.Errorf("it has ended %d turns, and there were 2:\n%s", len(got), show(all))
 	}
+	if last := only(all, Said); len(last) == 0 || last[len(last)-1].N > only(all, TurnEnded)[1].N {
+		t.Errorf("it speaks after the end of its turn:\n%s", show(all))
+	}
+}
+
+// The line takes no more until it is back, and nobody gives up for that.
+func TestTheLineIsFullWhileItIsAway(t *testing.T) {
+	change(t, &callPatience, 800*time.Millisecond)
+	change(t, &writeAgain, 100*time.Millisecond)
+	r, l := farRig(t, 400*time.Millisecond)
+	r.tell("m1", "say 3")
+	r.ended("m1")
+	l.mu.Lock()
+	l.most, l.away = 10<<10, true
+	l.mu.Unlock()
+	r.tell("m2", "# "+strings.Repeat("x", 25<<10), "say 2")
+	time.Sleep(1500 * time.Millisecond)
+	if typed := l.comes(); typed > 10<<10 {
+		t.Errorf("%d bytes were typed, and the line takes 10 thousand", typed)
+	}
+	if got := r.ended("m2"); got != Done {
+		t.Errorf("it ended with %q", got)
+	}
+	r.same()
 }
 
 // The terminal of another computer begins from the start for an Agenity that comes back, with each old word of the carrier.
@@ -239,5 +265,15 @@ func TestAnAnswerBehindMuchElseIsWaitedFor(t *testing.T) {
 	one.looks(later.Add(time.Second))
 	if one.hung != "r" {
 		t.Error("its carrier answers, and it does not: nobody ends it")
+	}
+}
+
+// The word of the carrier that is no answer can be an old one, so somebody asks at once whether the program still runs.
+func TestSomebodyAsksWhetherItStillRuns(t *testing.T) {
+	now := time.Now()
+	one := &talk{me: "this-one", found: "r", askedWho: now, st: state{Store: "s", Kept: 5, Run: "r", Stage: stageOpen}, tolds: map[string]*sent{}}
+	one.helloed("s", "5", "r", false, now)
+	if !slices.ContainsFunc(one.sends, func(b []byte) bool { return bytes.Equal(b, frame("who", "this-one")) }) {
+		t.Errorf("it says %q", one.sends)
 	}
 }

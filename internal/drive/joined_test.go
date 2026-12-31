@@ -143,6 +143,7 @@ func TestATurnEndsWithAMessageInIt(t *testing.T) {
 		"no answer comes":                            {"say 2000/broke insufficient balance", Said, nil, true, Broke},
 		"no answer comes to the next one":            {"say 2000/say 3/broke insufficient balance", Said, nil, false, Broke},
 		"it dies in the text that ran":               {"say 2000/die", Said, nil, true, Cut},
+		"it dies when it has read it":                {"say 2000/mute", Said, nil, true, Cut},
 		"it dies after the next text":                {"say 2000/say 3/die", Said, nil, false, Cut},
 		"it dies after the next call":                {"say 2000/tool c1/die", Said, nil, false, Cut},
 	} {
@@ -175,6 +176,11 @@ func TestATurnEndsWithAMessageInIt(t *testing.T) {
 				t.Errorf("the answer to it is %q", own[0].Text)
 			case !c.again && len(own) > 0:
 				t.Errorf("it was given again:\n%s", show(all))
+			}
+			for _, k := range r.kept() {
+				if k.Over == "began" && nameOf(k.Text) == "m2" && !strings.HasPrefix(k.Text, maybeKnown) {
+					t.Errorf("nobody tells the model that it may know the message: %q", k.Text)
+				}
 			}
 			r.same()
 		})
@@ -250,5 +256,28 @@ func TestAMessageIsOfferedTwice(t *testing.T) {
 	r.same()
 	if noted := only(r.all(), Noted); len(noted) > 0 {
 		t.Errorf("the program was started again:\n%s", show(r.all()))
+	}
+}
+
+// An agent goes back into its terminal. What it never read goes with it, and what it works on does not.
+func TestWhatItHasNotReadIsTakenBack(t *testing.T) {
+	r := newRig(t, nil)
+	r.tell("m1", "say 4000")
+	r.until("the first words", is(Said, ""))
+	r.tell("m2", "say 4")
+	r.until("that it is in the turn", is(SteeredNow, "m2"))
+	r.goes(false)
+	for n, want := range [][]string{{"m2"}, nil} { // and only once
+		all, err := NewACP(r.log).TakeBack(t.Context(), r.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, m := range all {
+			ids = append(ids, m.ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Errorf("the %d. time it is %v, not %v", n+1, ids, want)
+		}
 	}
 }
