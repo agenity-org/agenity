@@ -331,6 +331,29 @@ func TestAGreenRound(t *testing.T) {
 	}
 }
 
+// An agent can push before Agenity has looked for the first time: it looks every 20 seconds. That has its round. What somebody
+// else has left on a branch has none, and neither has what lies in a repository with a long past.
+func TestWhatWasPushedBeforeTheFirstLook(t *testing.T) {
+	b := newBench(t)
+	old := b.pushes(false, "old/one", "of a person (#3)", map[string]string{"old": "x\n"})
+	gitIn(t, b.clone, "checkout", "-q", "--detach", "HEAD~1")
+	early := b.push("feat/early", "early (#7)", map[string]string{"early": "x\n"})
+	b.run()
+	b.ends(early, Green)
+	for _, one := range b.rounds.Show("").Rounds {
+		if one.Commit == old || one.Branch == "main" {
+			t.Errorf("a round for %s", one.Branch)
+		}
+	}
+	many := map[string]string{"main": "1"}
+	for i := range mostNew {
+		many[fmt.Sprint("b", i)] = "2"
+	}
+	if n := len(before(many, "main")); n != len(many) {
+		t.Errorf("%d of %d are new", len(many)-n, len(many))
+	}
+}
+
 func TestARedRoundIsToldOnce(t *testing.T) {
 	b := newBench(t)
 	b.run()

@@ -525,6 +525,22 @@ func (r *Rounds) lookAll(ctx context.Context) {
 	}
 }
 
+// mostNew is how many branches the first look asks about. Each costs a question to every agent of the project.
+const mostNew = 50
+
+// before are the branches that are nobody's round when somebody looks for the first time. The main branch is as it was found.
+// What lies on another one an agent can have pushed a moment ago, and that has its round. A repository with very many has a past.
+func before(heads map[string]string, main string) map[string]string {
+	if len(heads) > mostNew {
+		return heads
+	}
+	found := map[string]string{}
+	if heads[main] != "" {
+		found[main] = heads[main]
+	}
+	return found
+}
+
 func (r *Rounds) lookingAt(repo string) *looking {
 	at, _ := r.looks.LoadOrStore(repo, &looking{odd: map[string]int{}})
 	return at.(*looking)
@@ -556,8 +572,11 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		return
 	}
 	at.fails = 0
-	if !p.Seen && !p.New { // what was pushed before anybody looked is nobody's round
-		p.Heads = heads
+	if !p.Seen && !p.New {
+		p.Heads = before(heads, main)
+		if off { // an agent can have pushed the others: they stay new until the rounds run
+			heads = p.Heads
+		}
 	}
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]
