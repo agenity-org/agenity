@@ -94,6 +94,7 @@
   let asks = $state(false);
   const which = $derived(project && !project.create ? `${project.account} ${project.full_name}` : '');
   $effect(() => { which; untrack(() => { who = ''; second = asks = false; }); }); // it was about that project, not about the next one
+  const nameOf = (s) => (w.home.agent(s.name, true) === s.name ? s.name : ''); // "lead-2" is no name that a person gave
   const goesTo = $derived(second ? undefined : leads.find((s) => s.name === who) || leads[0]);
   const ready = $derived(!!says.trim() && (!!goesTo || (runs && named)));
 
@@ -137,7 +138,7 @@
     try {
       const { sessions: now, names, used } = await there(); // what the page knows can be seconds old
       const has = second ? [] : leadsOn(now), lead = goesTo ? has.find((s) => s.name === goesTo.name) : has[0];
-      if (goesTo && !lead) throw new Error(b.gone(goesTo.name));
+      if (goesTo && !lead) throw new Error(b.gone(nameOf(goesTo)));
       if (lead) {
         await tellLead(lead, says.trim(), { anyway: all.anyway });
         if (spoke) aloud.start(lead.name, [], `the lead of ${lead.team}`);
@@ -237,16 +238,16 @@
   {/if}
 
   {#if leads.length}
-    <p class="project" data-testid="goes-to">
-      <span role="status">{goesTo ? b.goesTo(goesTo.name, goesTo.team) : b.second(leads[0].team)}
-        {goesTo && (haltAdvice(goesTo) || { starts: b.startsAgain(goesTo.name), later: b.readsLater(goesTo.name) }[takes(goesTo)] || '')}</span>
+    <p class="goes" data-testid="goes-to">
+      <span role="status">{goesTo ? b.goesTo(nameOf(goesTo), goesTo.team) : b.second(leads[0].team)}
+        {goesTo && (haltAdvice(goesTo) || { starts: b.startsAgain(nameOf(goesTo)), later: b.readsLater(nameOf(goesTo)) }[takes(goesTo)] || '')}</span>
       <Button quiet aria-expanded={asks} label={asks ? b.doneWho : b.changeWho} onclick={() => (asks = !asks)} disabled={busy}>{asks ? w.begin.done : w.begin.change}</Button>
     </p>
     {#if asks}
       <fieldset class="setup who">
         <legend>{b.who}</legend>
         {#each leads as s (s.name)}
-          <label class="tick"><input type="radio" name="who" checked={s === goesTo} onchange={() => { who = s.name; second = false; }} disabled={busy} /> <b>{b.leadOf(s.name, s.team)}</b></label>
+          <label class="tick"><input type="radio" name="who" checked={s === goesTo} onchange={() => { who = s.name; second = false; }} disabled={busy} /> <b>{b.leadOf(nameOf(s), s.team)}</b></label>
         {/each}
         <label class="tick"><input type="radio" name="who" checked={second} onchange={() => { second = true; }} disabled={busy} /> <span><b>{b.asSecond}</b><small>{b.whatSecond(leads[0].team)}</small></span></label>
       </fieldset>
@@ -268,7 +269,7 @@
   {#if mine.length}
     <svelte:element this={inside ? 'h4' : 'h2'}>{b.orGoOn}</svelte:element>
     <Rows label={b.orGoOn}>
-      {#each mine as s (s.name)}<Row title={b.goOn(s.name, s.team)} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
+      {#each mine as s (s.name)}<Row title={b.goOn(nameOf(s), s.team)} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
     </Rows>
   {/if}
 </section>
@@ -287,9 +288,9 @@
   textarea::placeholder { color: var(--soft); opacity: 1; }
   textarea:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 0; }
   .heard { min-height: 1.45em; margin: var(--s1) 0 0; color: var(--soft); font-size: var(--small); }
-  .project { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 52px; margin-top: var(--s2); }
-  .project span { min-width: 0; overflow-wrap: anywhere; }
-  .project > :global(.button) { flex: 0 0 auto; margin: 0; }
+  .project, .goes { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 52px; margin-top: var(--s2); }
+  .project span, .goes span { min-width: 0; overflow-wrap: anywhere; }
+  .project > :global(.button), .goes > :global(.button) { flex: 0 0 auto; margin: 0; }
   .who { min-width: 0; margin: var(--s1) 0 var(--s4); padding: var(--s4); border: 0; background: var(--tint); }
   .who legend { float: inline-start; width: 100%; padding: 0; margin-bottom: var(--s2); font-weight: var(--w-strong); }
   .who legend + label { clear: both; }

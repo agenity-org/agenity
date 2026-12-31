@@ -39,7 +39,7 @@ test.describe('with answers that are made up', () => {
     await page.goto(`${api.url}/app/?project=${team}#/board`);
     if (page.viewportSize()!.width < 960) await more(page, 'New work'); else await bar(page).getByRole('button', { name: 'New work' }).click();
     const sheet = page.getByRole('dialog', { name: 'New work' });
-    await expect(sheet.locator('.project').first()).toContainText('Project ada/');
+    await expect(sheet.locator('.project')).toContainText('Project ada/');
     return { sheet, goes: sheet.getByTestId('goes-to'), field: sheet.getByRole('textbox', { name: 'What do you want to get done?' }), send: sheet.getByRole('button', { name: 'Send' }) };
   }
   const said = (page: Page, text: string) => page.getByTestId('message').filter({ hasText: text });
@@ -56,7 +56,7 @@ test.describe('with answers that are made up', () => {
       expect(await paleTexts(page, 'dialog')).toEqual([]);
       await page.keyboard.press('Enter');
       await expect(said(page, 'Print the allergens on the bag')).toBeVisible();
-      await expect(page.getByTestId('conversation')).toContainText('Tech Lead');
+      await expect(page.getByTestId('conversation')).toHaveAccessibleName('Your conversation with cem');
       await expect(page).toHaveURL(/project=bakery/);
       await page.screenshot({ path: info.outputPath('there.png') });
       expect(api.launched, 'nothing new begins').toEqual([]);
@@ -105,7 +105,7 @@ test.describe('with answers that are made up', () => {
   test('of several leads on the same code the one of this project gets it, or the one that the person takes', async ({ page }) => {
     api.sessions = [...api.sessions, lead('lead-2', 'bakery-2')];
     const { sheet, goes, field, send } = await newWork(page, 'bakery-2');
-    await expect(goes).toContainText('It goes to lead-2, the lead of bakery-2');
+    await expect(goes).toContainText('It goes to the Tech Lead of bakery-2, who works on this project already.'); // "lead-2" is no name that somebody gave
     await sheet.getByRole('button', { name: 'Change who does it' }).click();
     await sheet.getByRole('radio', { name: 'cem, the lead of bakery', exact: true }).check();
     await expect(goes).toContainText('It goes to cem, the lead of bakery,');
@@ -229,7 +229,7 @@ console.log('bypass permissions on');
     const wants = async (text: string, says: string) => {
       await bar(page).getByRole('button', { name: 'New work' }).click();
       const sheet = page.getByRole('dialog', { name: 'New work' });
-      await expect(sheet.locator('.project').first()).toContainText('Project ada/bakery', soon);
+      await expect(sheet.locator('.project')).toContainText('Project ada/bakery', soon);
       await expect(sheet.getByTestId('goes-to')).toContainText(says, soon);
       await sheet.getByRole('textbox', { name: 'What do you want to get done?' }).fill(text);
       await page.keyboard.press('Enter');
