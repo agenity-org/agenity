@@ -55,6 +55,7 @@ type kept struct {
 	tickets map[int]Issue               // as the server showed them last, without their text
 	looked  map[int]time.Time           // when one of them was read alone, see Look
 	asOf    time.Time                   // when that was
+	logged  bool                        // all that had happened was read once, and is in the log
 	said    string                      // what went wrong the last time
 	counted map[string]*ledger.Counting // by where a day ends; see Known
 	stood   *standing                   // see Table

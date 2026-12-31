@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +109,73 @@ func TestNobodyWaitsForTheGitServer(t *testing.T) {
 	}
 	if is, _ := s.Known(context.Background(), h.Repo(), true, time.Now()); is.Said != "" {
 		t.Errorf("it is there again, and %q", is.Said)
+	}
+}
+
+// The list of the tickets is there before what happened to them. Who asks in between waits for the rest of the
+// answer: an empty log is no empty project.
+func TestAnEmptyLogIsNoEmptyProject(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	h.Add(boardtest.Issue{Title: "Socks", Labels: []string{"points/3"}})
+	let := make(chan struct{})
+	h.Before = func(r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/timeline") {
+			<-let
+		}
+	}
+	s := scribe(t, h, nil)
+	news := make(chan string, 100)
+	s.OnNews(func(project string) { news <- project })
+	asks := func(tickets bool) chan Known {
+		got := make(chan Known, 1)
+		go func() {
+			is, err := s.Known(context.Background(), h.Repo(), tickets, time.Now())
+			if err != nil {
+				t.Error(err)
+			}
+			got <- is
+		}()
+		return got
+	}
+	first := asks(false)
+	<-news // the list is there
+	began := time.Now()
+	if is := <-asks(true); len(is.Issues) != 1 || time.Since(began) > time.Second { // it shows the tickets already
+		t.Errorf("after %s the Board has %+v", time.Since(began), is.Issues)
+	}
+	between := asks(false)
+	select {
+	case is := <-between:
+		t.Errorf("it says that nothing is there: %+v", is.Days)
+		between <- is
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(let)
+	for who, got := range map[string]chan Known{"the first": first, "who asked in between": between} {
+		if is := <-got; len(is.Days) != 1 || is.Days[0].Left != 3 {
+			t.Errorf("%s got %+v", who, is.Days)
+		}
+	}
+}
+
+// Once all of a project was read nobody waits for its server, also when nothing is in it.
+func TestAnEmptyProjectIsKnown(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	s := scribe(t, h, nil)
+	if _, err := s.Known(context.Background(), h.Repo(), false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	goesOn := h.HoldLists(t)
+	defer goesOn()
+	k := s.of(h.Repo())
+	s.mu.Lock()
+	k.asked = time.Time{} // the answer is old
+	s.mu.Unlock()
+	began := time.Now()
+	if is, err := s.Known(context.Background(), h.Repo(), false, time.Now()); err != nil || is.AsOf.IsZero() || time.Since(began) > time.Second {
+		t.Errorf("after %s: %+v, %v", time.Since(began), is, err)
 	}
 }
 
