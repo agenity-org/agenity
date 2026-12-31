@@ -93,7 +93,7 @@ func TestE2E_488_AuditEvent_ReachesDaemonOverWS(t *testing.T) {
 	t.Cleanup(daemon.Close)
 
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "e2e-au1-sid"
 	cmd := exec.Command(binPath,
 		"--mcp-socket", sock,

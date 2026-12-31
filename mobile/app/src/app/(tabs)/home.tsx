@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import frame from '../../../../../web/src/words/frame.js';
 import t from '../../../../../web/src/words/home.js';
 import { AsOf } from '../../parts/AsOf';
 import { Badge } from '../../parts/Badge';
@@ -54,7 +55,7 @@ export default function Home() {
       <PastBar over={s.c.sun} />
       <On surface="sun"><Above home={home} /></On>
       <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={[s.all, { paddingBottom: edge.bottom + SPACE[6] }]} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await loadHome(); pull(false); }} />}>
-        {home && !home.all ? <Project home={home} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
+        {home && !home.all ? <Project home={home} onopen={() => router.push('/state')} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
         <LineNote />
         {home && (trouble ? away : kept) ? <AsOf at={at} /> : null}
         <Under>{home && fits ? <>{trouble && !away ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
@@ -86,9 +87,9 @@ function Top({ title, back }: { title: string; back?: boolean }) {
   );
 }
 /** How far this project is: with its burn-down, or in one sentence where there is no course of it. */
-function Project({ home, onticket }: { home: Is; onticket(n: number): void }) {
+function Project({ home, onticket, onopen }: { home: Is; onticket(n: number): void; onopen(): void }) {
   const s = useStyles('sun'), known = useCourse(home.name);
-  if (known?.course?.many) return <Hero team={home.name} onticket={onticket} />;
+  if (known?.course?.many) return <Hero team={home.name} onticket={onticket} onopen={onopen} />;
   return (
     <On surface="sun">
       <View style={s.head}>
@@ -96,6 +97,7 @@ function Project({ home, onticket }: { home: Is; onticket(n: number): void }) {
         <Text of="title" testID="home-says">{home.says}</Text>
         {home.of > 0 ? <View style={s.far}><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(pointsOf(home.proven), pointsOf(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></View> : null}
         {home.tickets === 'old' ? <Text>{home.tickets_read ? t.oldTickets(whenWas(home.tickets_read)) : t.noServer}</Text> : null}
+        <View style={s.far}><Button onPress={onopen}>{frame.toState}</Button></View>
       </View>
     </On>
   );
@@ -126,6 +128,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
         {past ? null : <Offer />}
       </Part>
       {look.length ? <Part title={t.look} count={home.look.length}>{look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} onkept={(k) => setKept((was) => [...was, k])} />)}</Part> : null}
+      {home.kept && !past ? <Part><Button onPress={() => router.navigate({ pathname: '/library', params: { whose: 'mine' } })}>{t.mineCount(home.kept)}</Button></Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
           {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}

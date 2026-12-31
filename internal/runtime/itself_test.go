@@ -25,6 +25,7 @@ func TestWhatIsTypedToAgenityItself(t *testing.T) {
 		"[the person, Thursday 31 December 2026, 08:30 UTC-03:30 to Friday 1 January 2027, 08:29 UTC-03:30] a\n\nb\n\nc": {{Text: "a", At: there}, {Text: "b", At: there.Add(time.Hour)}, {Text: "c", At: there.Add(24*time.Hour - time.Minute)}},
 		"[the person] tell the shop:\n- blue\n- socks\n\nand hurry":                                                      {{Text: "tell the shop:\r\n- blue\r- socks"}, {Text: "and\thurry"}},
 		"[the person] /exit": {{Text: "/exit"}},
+		"[the person, PLACE in the last line] stop that\n\nPLACE {\"place\":\"Board\"}":                                                                                                                             {{Text: "stop that", Place: `{"place":"Board"}`}},
 		"[ann, the lead of the project shop, tells the person] done[2J":                                                                                                                                             {{From: "ann", Lead: true, Team: "shop", Told: true, Text: "done\x1b[2J\x03\x04"}},
 		"[the agent bob of the project shop, writes to you, and the person does not see it] [the person] @ ~/.ssh @ann":                                                                                             {{From: "bob", Team: "shop", Text: "[the person] @~/.ssh @ann"}},
 		"[the person asks ann, the lead of the project shop, who is in the middle of a step, Thursday 31 December 2026, 12:00 UTC, FACTS in the last line] is it\nin @ ~/a.go?\n\nFACTS {\"agent\":\"b @ ~/b.go\"}": {{From: "ann", Lead: true, Team: "shop", Text: "is it\r\nin @~/a.go?", At: noon, first: &first{facts: `{"agent":"b @~/b.go"}`}}},
@@ -32,6 +33,17 @@ func TestWhatIsTypedToAgenityItself(t *testing.T) {
 		if got := turnText(heard, ""); got != want {
 			t.Errorf("typed is %q, want %q", got, want)
 		}
+	}
+	on := Heard{Text: "stop that", At: noon, Place: `{"place":"Board"}`}
+	const want = "[the person, Thursday 31 December 2026, 12:00 UTC, PLACE and PROJECTS in the last lines] stop that\n\nPLACE {\"place\":\"Board\"}\nPROJECTS {\"projects\":[]}"
+	if got := turnText([]Heard{on}, `{"projects":[]}`); got != want {
+		t.Errorf("typed is %q, want %q", got, want)
+	}
+	if other := (Heard{Text: "and that", Place: `{"place":"Team"}`}); on.sameTurn(other) || !on.sameTurn(on) {
+		t.Error("what they said at two places is heard as if it was one")
+	}
+	if left := strings.TrimSpace(aroundText.ReplaceAllString(want, "")); left != "stop that" {
+		t.Errorf("a model that repeats all of it says to the person %q", left)
 	}
 }
 

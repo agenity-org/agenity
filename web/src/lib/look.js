@@ -28,10 +28,12 @@ export const NAMES = {
 export const ON_SUN = '#111111'; // what is written on the sun, in both looks
 export const BADGE = { ground: '#d0122a', ink: '#ffffff' }; // how many things wait for this person, in both looks
 
-/** The colours of a part that lies on ink (a question to the person) or on the sun (the head of a page). What stands on it uses the same names. */
+/** The colours of a part that lies on ink (a question to the person), on the sun (the head of a page) or in the night (the conversation aloud, dark in both looks). What
+ * stands on it uses the same names. */
 export function on(surface, look) {
   const here = LOOKS[look], other = LOOKS[look === 'light' ? 'dark' : 'light'];
   if (surface === 'ink') return { ...other, ground: here.ink, ink: here.ground };
+  if (surface === 'night') return LOOKS.dark;
   if (surface === 'sun') return { ground: here.sun, ink: ON_SUN, soft: '#333333', line: '#b99900', edge: ON_SUN, tint: here.sun, sun: '#ffffff', red: '#a30018', sea: '#174f70' };
   return here;
 }

@@ -5,7 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { addAgent } from './start';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
-import { bar, inPane, more, newArrangement, openSettings, settings } from './page';
+import { bar, go, inPane, more, newArrangement, openSettings, settings } from './page';
 import { defaultLayout } from '../src/components/ws/layoutWs.js';
 
 let api: StandIn;
@@ -588,21 +588,28 @@ test.describe('a lead decides', () => {
       api.sessions = [agent('lead', { plan: holds }), agent('second', { plan: { goal: 'x' } })];
       await open(page, theme);
       const line = page.getByTestId('plan-begun');
+      await expect(line, 'the other places say who works on what themselves').toHaveCount(0);
+      await go(page, 'Home');
       await expect(line).toHaveCount(1);
-      await expect(line).toContainText('Tech Lead works by a plan, at most 2 helpers at the same time, and at most $3.00 in all. If something should be different, say so in the conversation.');
+      await expect(line).toContainText('Tech Lead works by a plan.');
       await expect(page.getByTestId('plan-line')).toHaveCount(0);
       expect(await paleTexts(page, '[data-testid="plan-begun"]')).toEqual([]);
       await page.screenshot({ path: info.outputPath('begun.png') });
-      await line.getByRole('button', { name: 'Read the plan' }).click();
+      await line.getByRole('button', { name: 'Read it' }).click();
       const dialog = page.getByRole('dialog', { name: 'The plan of Tech Lead' });
-      await expect(dialog).toContainText('One writes, I look at it.');
+      for (const text of ['One writes, I look at it.', 'At most 2 helpers at the same time, and $3.00 in all.', 'If something should be different, say so in the conversation.']) await expect(dialog).toContainText(text);
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expect(line).toHaveCount(0);
       await page.reload();
       await expect(bar(page)).toBeVisible();
       await expect(line).toHaveCount(0);
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', agents: [], together: 0, usd: 0 } })]; // the next one
-      await expect(line).toContainText('Tech Lead works by a plan, alone. If');
+      await expect(line).toContainText('Tech Lead works by a plan.');
+      await line.getByRole('button', { name: 'Read it' }).click();
+      await expect(dialog).toContainText('does it alone.');
+      await page.keyboard.press('Escape');
+      api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:30Z' } })];
+      await expect(line).toHaveCount(1);
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', heard: '2026-01-02T00:01:00Z' } })]; // they have written to it
       await expect(line).toHaveCount(0);
     });

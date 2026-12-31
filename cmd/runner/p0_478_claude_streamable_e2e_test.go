@@ -81,8 +81,7 @@ func TestV094Walk_RealClaudeAgainstRunnerStreamableHTTP(t *testing.T) {
 	go func() { _ = (&http.Server{Handler: mockMux}).Serve(mockDaemonListener) }()
 	defer mockDaemonListener.Close()
 
-	socketDir := t.TempDir()
-	socketPath := filepath.Join(socketDir, "mcp.sock")
+	socketPath := shortSock(t)
 	stateDir := t.TempDir()
 
 	cmd := exec.Command(binPath,

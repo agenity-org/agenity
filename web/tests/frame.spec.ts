@@ -108,6 +108,71 @@ test('beside a project stands the conversation with its own lead, and the head s
   await expect(head).toHaveText('Agenity');
 });
 
+for (const [width, height] of [[390, 844], [1360, 860]]) test(`who hears "that" knows what the person has in front of them, ${width} wide`, async ({ page }) => {
+  const of = { team: 'shop', repo_url: 'https://github.com/example/shop' };
+  api.sessions = [agent('ann', { ...of, plan: { goal: 'shop' } }), agent('ben', of), agent('kim', { team: 'band', plan: { goal: 'band' } })];
+  api.itself = { state: 'idle' };
+  await page.setViewportSize({ width, height });
+  const box = page.getByTestId('chat-box'), wide = width > 1240;
+  const says = async (words: string) => {
+    if (!wide) { await go(page, 'Talk'); if (!(await box.count())) await page.getByTestId('chat-row').filter({ hasText: 'Agenity' }).first().click(); }
+    await box.fill(words);
+    await box.press('Enter');
+    await expect.poll(() => api.sent.at(-1)?.body).toBe(words);
+    return api.sent.at(-1).place;
+  };
+  const there = wide ? {} : { before: true }; // on a phone the conversation fills the page, and they came to it from there
+  await open(page, { to: '?project=band#/board' });
+  await expect(page.locator('[data-place="board"]')).toBeVisible();
+  if (wide && await page.getByTestId('conversation').getByRole('heading', { level: 2 }).innerText() !== 'Agenity') { await page.getByRole('button', { name: /^All conversations/ }).click(); await page.getByTestId('chat-row').filter({ hasText: 'Agenity' }).first().click(); }
+  expect(await says('Stop that, please')).toEqual({ place: 'board', project: 'band', ...there });
+  await page.goto(`${api.url}/app/?project=shop#/agent/ben`);
+  await expect(page.locator('[data-place="agent"]')).toBeVisible();
+  if (wide) expect((await says('And him')).agent, 'it is his page').toBe('ben');
+  await page.goto(`${api.url}/app/?project=shop&at=2026-01-01T09:00:00Z#/state`);
+  await expect(page.locator('[data-place="state"]')).toBeVisible();
+  expect(await says('What was this')).toEqual({ place: 'state', project: 'shop', at: '2026-01-01T09:00:00.000Z', ...there });
+  await page.goto(`${api.url}/app/?project=shop#/settings/voice`);
+  await expect(page.locator('[data-place="settings"]')).toBeVisible();
+  expect(await says('How does this work'), 'the settings are of no project').toEqual({ place: 'settings', ...there });
+});
+
+for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that only this person can help is seen from every place, ${width} wide`, async ({ page }) => {
+  const until = new Date(Date.now() + 36e5).toISOString(), of = { team: 'shop', repo_url: 'https://github.com/example/shop' };
+  api.sessions = [agent('ann', { ...of, plan: { goal: 'shop' } }), agent('ben', { ...of, halt: { kind: 'limit', until } }), agent('cem', { ...of, halt: { kind: 'model' } }), agent('max', { team: 'default' })];
+  api.itself = { state: 'idle' };
+  await page.setViewportSize({ width, height });
+  await open(page, { to: '#/library' });
+  const calls = place(page, 'Team').getByRole('img', { name: 'An agent needs you' }), red = page.locator('[data-testid="agent"] .needs');
+  await expect(place(page, 'Team')).toBeVisible();
+  await expect(calls, 'one waits for its limit and one has a lead that was told: the person can do nothing').toHaveCount(0);
+  await go(page, 'Team');
+  await expect(page.getByTestId('agent')).toHaveCount(4);
+  await expect(red, 'and Team says it the same way').toHaveCount(0);
+  await expect(page.locator('.team section h2').first()).toHaveText('shop'); // who has no project stands after the projects
+  await expect(page.locator('.agents section h2').last()).toHaveText('Without a project');
+  api.sessions[2].halt = { kind: 'sign_in' };
+  api.news();
+  await expect(red).toHaveText(/sign-in/i);
+  for (const at of ['#/', '#/board', '#/library', '#/more', '#/team']) {
+    await page.goto(`${api.url}/app/${at}`);
+    await expect(calls, at).toBeInViewport({ ratio: 1 });
+    expect(await calls.evaluate((e) => getComputedStyle(e).backgroundColor), 'it is red').toBe('rgb(208, 18, 42)');
+  }
+  await page.screenshot({ path: test.info().outputPath(`calls-${width}.png`) });
+  (api.sessions[2] as any).chat = { needs: undefined }; // it is the subscription of somebody else, who alone can sign in to it
+  api.news();
+  await expect(calls, 'this person cannot do it').toHaveCount(0);
+  await expect(page.locator('[data-testid="agent"]').filter({ hasText: /sign-in/i }), 'Team says it all the same').toHaveCount(1);
+  await expect(red).toHaveCount(0);
+  Object.assign(api.sessions[2], { chat: {}, halt: { kind: 'plan' } });
+  api.news();
+  await expect(calls, 'a refused subscription is theirs too').toBeVisible();
+  delete api.sessions[2].halt;
+  api.news();
+  await expect(calls, 'it is over').toHaveCount(0);
+});
+
 test('a project in which nobody is does not have the lead of another one beside it', async ({ page }) => {
   const of = (team: string, name = `${team}-lead`, more = {}) => agent(name, { team, repo_url: `https://github.com/example/${team}`, ...more });
   api.sessions = [of('blog', 'blog-lead', { plan: { goal: 'blog' } }), of('blog', 'ben'), of('shop', 'shop-lead', { plan: { goal: 'shop' } })];

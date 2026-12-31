@@ -99,21 +99,25 @@ jobs:
   real-cluster:
     # The tests above have a stand-in for the cluster, or an API server without a computer. This is
     # a Kubernetes with a real kubelet, real limits and a real network, made of containers (kind).
-    # Three parts beside each other: the images and the cluster take most of the time.
-    name: agents in a real cluster (${{ matrix.points }})
+    # Four parts beside each other: the images and the cluster take most of the time.
+    name: ${{ matrix.what }} in a real cluster (${{ matrix.points }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false # each half says all that is red in it
+      fail-fast: false # each part says all that is red in it
       matrix:
-        points: ['1 2 3 4', '1 5 6', '1 7 8']
+        include:
+          - {what: agents, points: 1 2 3 4}
+          - {what: agents, points: 1 5 6}
+          - {what: agents, points: 1 11 12}
+          - {what: checks, points: 7 8 9 10}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2 # a pull request with the commit that it is compared to
-      - name: Does this change how agents run in a cluster?
+      - name: Does this change what runs in a cluster?
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
@@ -123,8 +127,9 @@ jobs:
               internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
               internal/runtime/moves.go internal/runtime/keeps_work.go internal/runtime/luggage.go internal/runtime/changes.go \
               internal/runtime/changes.sh internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/e2e/testdata/claude \
+              internal/delivery internal/runtime/boxes.go internal/runtime/pushed.go cmd/rounds.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
-            echo "Not run: this pull request does not change how agents run in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Not run: this pull request does not change what runs in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi
@@ -149,11 +154,13 @@ jobs:
       - run: go test ./... -race -count=1 -timeout 25m
 
   boxes:
-    # The tests of the rounds have a stand-in for podman, which has no walls. This is the real one,
-    # without root, as a person has it: the same tests, and those of the walls and limits.
+    # The tests of the rounds have stand-ins for podman and for a cluster, which have no walls. This is
+    # the real podman, without root, as a person has it: the same tests, and those of the walls and
+    # limits. Then most of them through the service of podman, as from a container, and as root. The real
+    # cluster is above.
     name: checks in boxes, with podman
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
