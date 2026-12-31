@@ -209,7 +209,9 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		since = s.rt.ForYou().Since(s.who(ctx), where, now)
 		h.Questions, h.Look = s.waiting(ctx, foryou.Question, one), s.waiting(ctx, foryou.Look, one)
 		h.Waited = s.wasNeeded(ctx, one, now)
-		h.Kept = len(s.kept(ctx))
+		if kept, err := s.keptOnes(s.who(ctx)); err == nil { // else the page says why, when they open it
+			h.Kept = len(kept)
+		}
 	}
 	if h.First = since.IsZero(); h.First {
 		since = now.Add(-24 * time.Hour)

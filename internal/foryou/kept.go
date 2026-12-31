@@ -1,10 +1,6 @@
 package foryou
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -18,9 +14,8 @@ import (
 
 // The files that agents show the person, and what the person has kept for themselves (docs/adr/0031).
 // The files are copied when they are shown: the folder of an agent changes, and goes with it. They lie
-// in <state>/to-look-at/<id of the message>/<number>. What is kept for the person lies in
-// <state>/kept-for-me/<id>, with its own names under files/ and with about.json, so that whoever reads
-// that folder later needs nothing else.
+// in <state>/to-look-at/<id of the message>/<number>. What is kept for the person is theirs alone, see
+// internal/own.
 
 // File is one that came with something to look at.
 type File struct {
@@ -28,33 +23,12 @@ type File struct {
 	Size int64  `json:"size"`
 }
 
-const (
-	shownIn = "to-look-at"
-	mineIn  = "kept-for-me"
-	about   = "about.json"
-)
-
-// Mine is something that a person has kept for themselves.
-type Mine struct {
-	ID     string    `json:"id"`
-	Person string    `json:"person,omitempty"` // who has kept it, "" for the first person. Nobody else sees it
-	Text   string    `json:"text"`
-	From   string    `json:"from"` // the agent that showed it
-	Team   string    `json:"team,omitempty"`
-	Ticket int       `json:"ticket,omitempty"`
-	Repo   string    `json:"repo,omitempty"`
-	At     time.Time `json:"at"`
-	Kept   time.Time `json:"kept"`
-	Files  []File    `json:"files"` // as they are called under files/
-}
+const shownIn = "to-look-at"
 
 // Folder is where the files of something to look at lie.
 func (l *List) Folder(id string) string {
 	return filepath.Join(filepath.Dir(l.path), shownIn, local(id))
 }
-
-// MineAt is where all that lies which the person has kept for themselves.
-func (l *List) MineAt() string { return filepath.Join(filepath.Dir(l.path), mineIn) }
 
 // local lets no ID lead out of the folder.
 func local(id string) string {
@@ -72,6 +46,9 @@ func (l *List) Shown(i Item, n int) (*os.File, error) {
 	return os.Open(filepath.Join(l.Folder(i.ID), strconv.Itoa(n)))
 }
 
+// Drops takes the files away of something that was shown, before their time is over.
+func (l *List) Drops(id string) error { return os.RemoveAll(l.Folder(id)) }
+
 // Lies notes where something was kept, in words for the person, and an address when it has one.
 func (l *List) Lies(id, where, link string) {
 	l.mu.Lock()
@@ -82,88 +59,6 @@ func (l *List) Lies(id, where, link string) {
 		l.saveLocked()
 	}
 }
-
-// KeepForMe copies something to look at to what is the person's own. A second time it changes nothing.
-func (l *List) KeepForMe(i Item, now time.Time) error {
-	to := filepath.Join(l.MineAt(), local(i.ID))
-	if _, err := os.Stat(filepath.Join(to, about)); err == nil {
-		return nil
-	}
-	is := Mine{ID: i.ID, Person: i.Person, Text: i.Text, From: i.From, Team: i.Team, Ticket: i.Ticket, Repo: i.Repo, At: i.At, Kept: now.UTC(), Files: []File{}}
-	part := to + ".part" // so that a half one is never taken for a whole
-	if err := errors.Join(os.RemoveAll(part), os.MkdirAll(part, 0o700)); err != nil {
-		return err
-	}
-	defer os.RemoveAll(part)
-	for n, name := range Names(i.Files) {
-		if err := l.copies(i, n, filepath.Join(part, "files", filepath.FromSlash(name))); err != nil {
-			return err
-		}
-		is.Files = append(is.Files, File{name, i.Files[n].Size})
-	}
-	text, err := json.MarshalIndent(is, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(part, about), append(text, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(part, to)
-}
-
-func (l *List) copies(i Item, n int, to string) error {
-	from, err := l.Shown(i, n)
-	if err != nil {
-		return err
-	}
-	defer from.Close()
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-		return err
-	}
-	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, from)
-	return errors.Join(err, out.Close())
-}
-
-// Mine is all that the person has kept for themselves, the newest first.
-func (l *List) Mine() []Mine {
-	all := []Mine{}
-	entries, _ := os.ReadDir(l.MineAt())
-	for _, e := range entries {
-		b, err := os.ReadFile(filepath.Join(l.MineAt(), e.Name(), about))
-		var is Mine
-		if strings.HasSuffix(e.Name(), ".part") || errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err == nil {
-			err = json.Unmarshal(b, &is)
-		}
-		if err != nil || is.ID != e.Name() {
-			fmt.Fprintf(os.Stderr, "[for-you] what was kept as %s cannot be read: %v\n", e.Name(), err)
-			continue
-		}
-		all = append(all, is)
-	}
-	slices.SortFunc(all, func(a, b Mine) int { return b.Kept.Compare(a.Kept) })
-	return all
-}
-
-// MyFile opens a file of what the person has kept, and says how it is called.
-func (l *List) MyFile(id string, n int) (*os.File, string, error) {
-	for _, m := range l.Mine() {
-		if m.ID == id && n >= 0 && n < len(m.Files) && filepath.IsLocal(m.Files[n].Name) {
-			f, err := os.Open(filepath.Join(l.MineAt(), id, "files", filepath.FromSlash(m.Files[n].Name)))
-			return f, m.Files[n].Name, err
-		}
-	}
-	return nil, "", fs.ErrNotExist
-}
-
-// DropMine takes something away that the person had kept.
-func (l *List) DropMine(id string) error { return os.RemoveAll(filepath.Join(l.MineAt(), local(id))) }
 
 // Sweep removes the files of messages that the list does not have any more. One that is just being
 // copied has no message yet.
