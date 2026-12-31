@@ -78,6 +78,7 @@ if not BUILTIN:
     subprocess.Popen(run + 'web', shell=True, start_new_session=True, stdin=subprocess.DEVNULL, stdout=open(at + '/log', 'w'), stderr=subprocess.STDOUT)
     if not until(60, lambda: ask('GET', GIT + '/api/healthz')[0] == 200): sys.exit('Gitea does not answer')
 IN = '/var/chepherd/state' if not HERE else S  # the state as the workspace itself sees it
+NOTES = ROOT + '/notes' if HERE else '/tmp'  # where the stand-in writes, and where it hears that the walk has seen its helper
 work = lambda c: sh(c) if HERE else sh(f'docker exec work sh -c {json.dumps(c).replace("$", chr(92) + "$").replace("`", chr(92) + "`")}')
 
 
@@ -136,7 +137,13 @@ def again():
 def walk(page):
     n = [0]; soon = 90_000
     def shot(name): n[0] += 1; page.screenshot(path=f'{SHOTS}/{n[0]:02d}-{name}.png')
-    tap = (lambda l: l.tap()) if PHONE else (lambda l: l.click())  # nothing is typed but words, and nothing is reached by a key
+    def tap(l):  # nothing is typed but words, and nothing is reached by a key
+        if not PHONE: return l.click()
+        shuts = page.get_by_test_id('in-notice').get_by_role('button', name='Close', exact=True)  # it goes by itself after twelve seconds, and lies over the top of the page until then
+        if shuts.is_visible() and page.get_by_role('dialog').count() == 0:
+            try: shuts.tap(timeout=2000)
+            except Exception: pass
+        l.tap()
     has = lambda place, words, ms=soon: place.filter(has_text=re.compile(words) if isinstance(words, str) else words).first.wait_for(timeout=ms)
     page.goto(B + '/?token=sso')  # the bare address, as a person types it
     setup = page.get_by_role('region', name='Set up Agenity', exact=True); setup.wait_for(timeout=soon); shot('setup')
@@ -224,20 +231,24 @@ def walk(page):
     out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); tap(plan.get_by_role('button', name='Close')); plan.wait_for(state='detached', timeout=soon)
     talk('Tech Lead'); shot('conversation')
     out(until(120, lambda: 'helper-1' in agents()), 'a helper comes, and nobody had to say yes', sorted(agents()))
-    to('Team'); shot('team'); fits('Team'); out(until(20, lambda: main.get_by_test_id('agent-tile').filter(has_text='helper-1').count() == 1), 'the helper stands under Team', main.inner_text()[:400])
+    to('Team'); shot('team'); fits('Team'); out(until(20, lambda: sum(x.strip().startswith('helper-1') for x in main.get_by_test_id('agent-tile').all_inner_texts()) == 1), 'the helper stands under Team', main.inner_text()[:400])
     to('Board'); card = main.get_by_role('link', name=re.compile(TITLE)); card.first.wait_for(timeout=soon); page.wait_for_timeout(2500); shot('board'); fits('the Board'); out(card.count() == 1, 'the Board has the ticket', main.inner_text()[:300])
 
     # ─── the first question of the project waits in the Inbox ──────
     of_project(); page.wait_for_timeout(1500); shot('home'); fits('Home'); before = far()
-    leaves(); to('Inbox'); asks.filter(has_text=TITLE).first.wait_for(timeout=120_000); page.wait_for_timeout(1000); shot('inbox'); fits('the Inbox')
+    leaves(); to('Inbox'); work(f'touch {NOTES}/seen'); asks.filter(has_text=TITLE).first.wait_for(timeout=120_000); page.wait_for_timeout(1000); shot('inbox'); fits('the Inbox')
     one = asks.filter(has_text=TITLE).first; out(re.search(r'\d', name('Inbox').inner_text()), 'the Inbox asks whether the ticket works, and its name counts it', [one.inner_text(), name('Inbox').inner_text()])
     tap(one); item.wait_for(); page.wait_for_timeout(800); shot('inbox-item'); fits('one of the Inbox'); out('work' in item.inner_text().lower(), 'it says what is asked', item.inner_text()[:400])
-    tap(item.get_by_role('link', name=re.compile(TITLE)).or_(item.get_by_role('link', name=re.compile('icket'))).first); sheet = page.get_by_role('dialog', name=TITLE); sheet.wait_for(); page.wait_for_timeout(1500); shot('ticket'); fits('the ticket')
+    tap(item.get_by_role('link', name=re.compile(TITLE)).or_(item.get_by_role('link', name=re.compile('icket'))).first); sheet = page.get_by_role('dialog', name=TITLE, exact=True); sheet.wait_for(); page.wait_for_timeout(1500); shot('ticket'); fits('the ticket')
     out('made.txt is in the project and holds the word done' in sheet.inner_text() and 'made.txt is written.' in sheet.inner_text(), 'the ticket says when it is proven, and what the helper said', sheet.inner_text()[:500])
     tap(sheet.get_by_role('button', name='It works', exact=True)); has(sheet, 'is proven, by your word', 30_000); shot('it-works'); tap(sheet.get_by_role('button', name='Close')); sheet.wait_for(state='detached')
     of_project(); ok = until(30, lambda: far()[0] == before[0] + 2); shot('home-proven'); out(ok, 'the number on Home goes up by its two points', [before, far()])
     to('Inbox'); out(until(20, lambda: asks.filter(has_text=TITLE).count() == 0), 'and nothing waits any more', main.inner_text()[:400])
-    talk('Tech Lead'); hears('Finished. The word done stands in made.txt.', 'the lead says that it is finished', 300_000); shot('finished')
+    def under():
+        """what stands under the question in the Inbox, once it is done"""
+        to('Inbox'); tap(page.get_by_role('link', name='Done', exact=True).or_(page.get_by_role('tab', name='Done', exact=True)).first); one = asks.filter(has_text=TITLE).first; one.wait_for(timeout=soon); tap(one); item.wait_for()
+        ok = until(60, lambda: 'Finished. The word done stands in made.txt.' in item.inner_text()); page.wait_for_timeout(500); return ok, item.inner_text()
+    ok, words = under(); shot('finished'); out(ok, 'the lead says under the question that it is finished', words[-300:]); page.goto(page.url.split('#')[0] + '#/home')
     repos = hub('/user/repos'); out(len(repos) == 1, 'the project is a repository on the Git server', [r['full_name'] for r in repos]); at_ = '/repos/' + repos[0]['full_name']
     mine = lambda: [i for i in hub(at_ + '/issues?state=all&type=issues') if i['title'] == TITLE]
     i = mine()[0]; c = hub(f"{at_}/issues/{i['number']}/comments"); out(i['state'] == 'closed' and any('helper-1' in x['body'] for x in c), 'the ticket is closed, with the word of the helper', [i['title'], i['state']] + [x['body'] for x in c])
@@ -255,13 +266,13 @@ def walk(page):
         r = work('ps -eo rss,args | grep [g]itea').stdout; out(' web' in r, 'the Git server is a program in the workspace, with KB of memory', r)
         r = sh('docker exec work sh -c "cat /proc/net/tcp | cut -c7-20 | grep :5BB8; cat /proc/net/tcp6 | grep -c :5BB8"').stdout.split(); out(r[:1] == ['0100007F:5BB8'], 'only the workspace itself reaches it', r)  # 5BB8 is 23480
     # ─── a restart ─────────────────────────────────────────────────
-    talk('Tech Lead'); message.filter(has_text='Finished.').first.wait_for(timeout=soon); said = message.all_inner_texts()
-    out(len(said) >= 3 and sum('Finished. The word done' in x for x in said) == 1, 'the conversation has each message once', said)
+    talk('Tech Lead'); message.filter(has_text='I made a plan.').first.wait_for(timeout=soon); said = message.all_inner_texts()
+    out(len(said) >= 2 and sum('I made a plan.' in x for x in said) == 1 and not any('Finished. The word done' in x for x in said), 'the conversation has each message once, and nothing of the Inbox', said)
     t = time.time(); again(); page.goto(B + '/app/')
     ok = until(150, lambda: agents()['lead'].get('live') and not agents()['lead'].get('coming_back')); out(ok, f'after a restart the lead is back ({time.time() - t:.0f} s)', {k: v for k, v in (agents().get('lead') or {}).items() if k in ('live', 'coming_back', 'halt', 'plan')})
     page.wait_for_timeout(4000); shot('after-restart'); out(setup.count() == 0, 'the four steps are not asked again')
     of_project(); out(until(60, lambda: far() == [before[0] + 2, before[1]]), 'Home still says how far it is', far())
-    talk('Tech Lead'); message.filter(has_text='Finished.').first.wait_for(timeout=soon); out([x for x in message.all_inner_texts()][:len(said)] == said, 'the conversation is still there', [len(said), message.count()])
+    ok, words = under(); out(ok, 'after a restart the answer still stands under its question', words[-200:]); page.goto(page.url.split('#')[0] + '#/home'); talk('Tech Lead'); message.filter(has_text='I made a plan.').first.wait_for(timeout=soon); out([x for x in message.all_inner_texts()][:len(said)] == said, 'the conversation is still there', [len(said), message.count()])
     # who wants to be asked first is asked, and nobody starts before the yes
     first = page.request.put(B + '/api/v1/setup', data={'ask_first': True}); out(first.ok and first.json()['ask_first'], 'the person wants to be asked before bigger work', first.status)
     says('Once more: ' + GOAL)
@@ -289,6 +300,8 @@ with sync_playwright() as p:
     try: walk(page)
     except Exception as e:
         page.screenshot(path=SHOTS + '/99-failed.png'); out(False, 'the person cannot go on', f'{type(e).__name__} {e}'[:300]); print(page.locator('body').inner_text()[:3000])
+        for path in ('/api/v1/chats/lead/messages', '/api/v1/inbox'): print('THE SERVER', path, json.dumps(api(path))[-2500:])
+        page.reload(); page.wait_for_timeout(4000); page.screenshot(path=SHOTS + '/99-reloaded.png'); print('AFTER A RELOAD', page.locator('#content').inner_text()[-900:])
         notes = ROOT + '/notes' if HERE else '/tmp'
         print(work(f'tail -n 12 {notes}/said.txt').stdout[:6000]); print(work(f"cut -d' ' -f2- {notes}/asked.txt | sort | uniq -c | sort -rn | head -20").stdout)
 print('\n'.join([l[:240] for l in logs().split('\n') if re.search('error|fail|warn|cannot|refus', l, re.I) and 'eyJ' not in l][-25:]))

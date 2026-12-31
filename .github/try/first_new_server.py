@@ -41,7 +41,7 @@ WAYS = [
     (r"(?i)word done into a new file", lambda w, who, n: [("choices", {}), ("write_ticket", TICKET),
         ("propose_plan", PLAN), ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it."))] + HELP(n)),
     (r"I agree to the plan", lambda w, who, n: [("plan_answered", dict(yes=True, said="Yes, go. I agree to the plan."))] + HELP(n)),
-    (r"It is ticket #\d+", lambda w, who, n: (lambda k: [("ticket", dict(number=k)), ("Bash", dict(command="sleep 10; " + FILE % k, description="writes the file")), ("write_ticket", dict(number=k, comment="made.txt is written.", column="uat")),
+    (r"It is ticket #\d+", lambda w, who, n: (lambda k: [("ticket", dict(number=k)), ("Bash", dict(command=f"i=0; until [ -e {NOTES}/seen ] || [ $i -ge 90 ]; do sleep 1; i=$((i+1)); done; " + FILE % k, description="writes the file")), ("write_ticket", dict(number=k, comment="made.txt is written.", column="uat")),
         ("send_to_session", dict(name=who, body=f"made.txt is written, look at ticket #{k}"))])(int(re.search(r"It is ticket #(\d+)", w)[1]))),
     (r"is written, look at", lambda w, who, n: [("Bash", dict(command="git pull -q; cat made.txt", description="looks at it")), ("stop_session", dict(name="helper-1")),
         ("prove", ASKS(int(re.search(r"look at ticket #(\d+)", w)[1])))]),
