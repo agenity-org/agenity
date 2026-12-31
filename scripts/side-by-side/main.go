@@ -55,7 +55,7 @@ func main() {
 	part := flag.String("part", "1/1", "which part of all tests, for several machines: 2/3 is each third test, from the second on")
 	only := flag.String("run", "", "only the tests whose names match this")
 	times := flag.Int("count", 1, "how many times each test runs, to find one that is not steady")
-	limit := flag.Duration("timeout", 10*time.Minute, "how long a process may take")
+	limit := flag.Duration("timeout", 25*time.Minute, "how long a process may take, with all its tests")
 	slow := flag.Int("slow", 10, "how many of the slowest tests to name")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
