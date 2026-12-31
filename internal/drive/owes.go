@@ -1,10 +1,12 @@
 package drive
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // This file owns each message from the moment that somebody has written it until something proves that the program has read it.
@@ -55,10 +57,22 @@ type owed struct {
 	Again  int    `json:"again,omitempty"` // so often it was given before, and nobody knows whether it was read
 
 	// Of one that went into a turn.
-	At     string `json:"at,omitempty"`     // the words that went on after it had come, or the first ones since. "": none yet
-	Since  bool   `json:"since,omitempty"`  // something new has come, be it of that answer or of another
-	Ended  bool   `json:"ended,omitempty"`  // a call of a tool has ended since then
-	Called bool   `json:"called,omitempty"` // and none ran any more
+	At     string    `json:"at,omitempty"`     // the words that went on after it had come, or the first ones since. "": none yet
+	Sure   bool      `json:"sure,omitempty"`   // those were still being said after it had come, so the next answer is one to it too
+	Since  bool      `json:"since,omitempty"`  // something new has come, be it of that answer or of another
+	Ended  bool      `json:"ended,omitempty"`  // since then the model was asked once more, be it with this message or just before it
+	Called bool      `json:"called,omitempty"` // no call of a tool runs any more, and the last one has ended after the message came
+	Went   time.Time `json:"went,omitzero"`    // when it went in
+}
+
+// overtakes is how long the yes of a program to an offer can be ahead of what it had done before. What ended within that time can have
+// ended before the message came.
+var overtakes = time.Second
+
+// surely is whether what we hear now has happened after the message went in. What the carrier had already when Agenity came, or when its
+// line was back, can be older than its coming says.
+func (t *talk) surely(o *owed) bool {
+	return (t.expect == 0 || t.expect-1 > t.older) && t.time().Sub(o.Went) > overtakes
 }
 
 // maybeKnown stands before a message that the program is given once more. Its model has all in its conversation, so it can
@@ -104,7 +118,7 @@ func (t *talk) takes(m Message) {
 	}
 	e := Event{ID: "told:" + m.ID, At: t.time(), Kind: Told, About: m.ID, Text: m.Text}
 	d := m.data()
-	d.Says, m.Says, m.Told = m.Says, "", e.At
+	d.Says, m.Says, m.Told = m.Says, "", cmp.Or(m.Told, e.At) // one that an earlier conversation still owed keeps its time
 	e.Data, _ = json.Marshal(d)
 	t.events = append(t.events, e)
 	t.st.Owes = append(t.st.Owes, owed{Message: m})
@@ -134,7 +148,13 @@ func (t *talk) stands(i int, where string) {
 // settles takes a message out. why is the kind of the event that says it, "" for the one that began a turn: there it is the end of that.
 func (t *talk) settles(i int, why, says string) {
 	if m := t.st.Owes[i].Message; why != "" {
-		t.add(why, why+":"+m.ID, m.ID, says, nil)
+		d := m.data()
+		if why == NotTaken { // somebody has to be told which one that was
+			d.Says = t.a.wrote(t.id, m)
+		}
+		if t.add(why, why+":"+m.ID, m.ID, says, d); why == WasRead && t.st.Turn != nil {
+			t.st.Turn.For = t.asks(t.st.Turn.For, m.ID, m.data(), t.st.Owes[i].Went)
+		}
 	}
 	t.st.Owes, t.changed = slices.Delete(t.st.Owes, i, i+1), true
 }
@@ -160,7 +180,7 @@ func (t *talk) givesNext() {
 		t.stands(i, began)
 		t.beginTurn(&turn{ID: m.ID}, m.data())
 		t.prompts()
-	case t.st.Can.Steer && on.Says && (on.Own || on.Took) && !on.Busy && !on.Over && !on.Off:
+	case t.st.Can.Steer && on.Says && (on.Own || on.Took) && !on.Busy && !on.Over && !on.Off && on.Faults < mostFaults:
 		t.stands(i, isOffered)
 		t.offers(t.st.Owes[i])
 	}
@@ -195,17 +215,26 @@ func (t *talk) joined(offer string, says message) {
 	_ = fits(says.Result, &is)
 	t.st.Owes[i].Before++ // the next one is another offer
 	switch m := t.st.Owes[i].Message; {
-	case says.Error != nil:
+	case says.Error != nil && says.Error.Code == noSuchMethod:
 		t.stands(i, waits)
 		t.st.Can.Steer = false
+	case says.Error != nil: // nobody knows whether it has kept it. After some of them the message has a turn of its own
+		t.onceMore(i)
+		if t.st.Turn != nil {
+			t.st.Turn.Faults++
+		}
 	case is.Outcome == "injected":
 		if t.st.Turn == nil { // the program has begun one by itself, and has not said a word in it
 			t.begins()
 		}
 		t.stands(i, inTurn)
+		t.st.Owes[i].Went = t.time()
 		t.add(SteeredNow, "joined:"+offer, m.ID, "", m.data())
 	default:
-		t.stands(i, waits)
+		if t.stands(i, waits); t.st.Turn != nil && (t.st.Turn.Own || t.st.Turn.Busy) {
+			t.st.Turn.Over = true // its last words can still be on their way. When nothing comes any more, the program is asked, see looks
+			return
+		}
 		t.isFree()
 	}
 }
@@ -222,13 +251,15 @@ func (t *talk) writes(words bool, id string, begins bool) {
 			if words && o.At == "" && !o.Since { // that answer has not ended yet, so it cannot be one to the message
 				o.At = id
 			}
+			o.Sure = o.Sure || words && o.At == id && t.surely(o)
 			return false
-		case o.Called || words && o.At != "" && o.At != id:
+		case o.Called || words && o.Sure && o.At != id:
 			t.settles(i, WasRead, "")
 			return true
 		}
-		if o.Since = true; words {
-			o.At = id
+		if o.Since = true; words { // the call for these can have begun just before the message came, but not the one behind them
+			o.Ended = o.Ended || o.At != "" && o.At != id
+			o.At, o.Sure = id, o.Ended
 		}
 		return false
 	})
@@ -240,7 +271,7 @@ func (t *talk) hasCalled(more, ended bool) {
 	t.each(inTurn, func(i int) bool {
 		o := &t.st.Owes[i]
 		o.Since, o.Ended = o.Since || more, o.Ended || ended
-		o.Called = o.Called || ended && len(t.st.Open) == 0
+		o.Called = o.Called || ended && len(t.st.Open) == 0 && t.surely(o)
 		return false
 	})
 }
@@ -312,7 +343,7 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 		on.Tries++
 	}
 	if on.Tries >= mostTries { // it dies of it
-		t.settles(i, NotTaken, fmt.Sprintf("The program has ended %d times when it was given this.", on.Tries))
+		t.settles(i, NotTaken, fmt.Sprintf("My program has ended %d times when it was given this, so other words can help.", on.Tries))
 		return Broke
 	}
 	if on.Shown || was == nil && on.Took { // nobody can know what it has done
@@ -331,7 +362,10 @@ func (t *talk) isFree() {
 		t.endTurn(Done)
 	case on.Busy: // its own is over, and it has not taken the message that is to begin this one
 		t.passes(false)
-		on.Busy, on.Took, on.Off, on.Shown, on.Says = false, false, false, false, false
+		t.said.behind = false // nothing comes behind the last call, so these words are its answer
+		t.saidAll()
+		t.said = words{}
+		on.Busy, on.Took, on.Off, on.Over, on.Shown, on.Says = false, false, false, false, false, false
 		on.Before++
 		t.prompts()
 	default: // the end is on its way

@@ -94,6 +94,7 @@ const (
 	Told       = "told"        // somebody wrote something. Data: from
 	TurnBegan  = "turn.began"  // the program is given a message
 	Said       = "said"        // a piece of an answer
+	SaidAll    = "said.all"    // an answer is said to its end, and its turn goes on. Text is all of it, and the data say for whom it is
 	Thought    = "thought"     // a piece of what it thinks
 	Plan       = "plan"        // what it is going to do. Data: steps
 	ToolBegan  = "tool.began"  // Data: name, kind, title, input, paths
@@ -104,7 +105,7 @@ const (
 	Limit      = "limit"       // the maker of the model gives nothing now, or gives again. Data: until, status, over
 	Helper     = "helper"      // it has started a helper of its own, or that one has ended
 	Compacted  = "compacted"   // it has made its conversation shorter
-	TurnEnded  = "turn.ended"  // Data: reason
+	TurnEnded  = "turn.ended"  // Data: reason. Text is the last answer, and the data say for whom that is
 	Failed     = "failed"      // Data: class
 	Noted      = "noted"       // what Agenity saw that belongs to none of these: rubbish, a line that was too long
 	NotTaken   = "not.taken"   // a message that the program was never given
@@ -211,6 +212,18 @@ type (
 	EndedData struct {
 		Reason  string `json:"reason"`
 		Helpers int    `json:"helpers,omitempty"` // that it has started and that still work
+		AnswerData
+	}
+	// AnswerData is of the words that an event has.
+	AnswerData struct {
+		For  []Asker `json:"for,omitempty"`  // nobody, when the program speaks by itself
+		Size int     `json:"size,omitempty"` // of all of them, when Text is only their beginning
+	}
+	// Asker is a message that the model has and that somebody waits for an answer to.
+	Asker struct {
+		ID string `json:"id"`
+		ToldData
+		Read time.Time `json:"read,omitzero"` // since then it has it
 	}
 	HelperData struct {
 		Parent string `json:"parent,omitempty"`

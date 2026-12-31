@@ -49,6 +49,7 @@ type talk struct {
 
 	attached  bool // the carrier sends us its lines
 	expect    int64
+	older     int64 // the lines up to here can have waited for us, so the time at which they come says nothing
 	got       int64 // has arrived, and the carrier does not know it yet
 	rewound   time.Time
 	askedWho  time.Time // when we asked the carrier whether it is there
@@ -62,9 +63,9 @@ type talk struct {
 	asked     map[string]chan error
 	replay    *replay
 	count     int
-	said      struct{ about, text string } // the newest answer of the turn that runs
-	nameless  int                          // answers without an ID in this turn
-	open      string                       // the one that goes on
+	said      words  // the newest answer of the turn that runs
+	nameless  int    // answers without an ID in this turn
+	open      string // the one that goes on
 	context   UsedData
 	limited   bool
 	faults    []byte // what the program wrote last where it writes its faults
@@ -102,7 +103,9 @@ type state struct {
 	Replies []sentReply       `json:"replies,omitempty"` // answers that the program may not have
 	Forgot  map[string][]int  `json:"forgot,omitempty"`  // calls that the program did not keep, see nth
 	Helpers []string          `json:"helpers,omitempty"` // that work
+	Helped  []Asker           `json:"helped,omitempty"`  // for whom the helpers work
 	Wakes   time.Time         `json:"wakes,omitzero"`    // the last helper has ended, and by then the agent has said something to that
+	Left    []Asker           `json:"left,omitempty"`    // who has no answer yet, because the turn was cut off: they have the next one
 }
 
 type turn struct {
@@ -116,6 +119,10 @@ type turn struct {
 	Busy   bool   `json:"busy,omitempty"`   // the program did not take the message, because it is in a turn that it began by itself
 	Before int    `json:"before,omitempty"` // so often it was refused for that
 	Tries  int    `json:"tries,omitempty"`  // the program died, and has not kept the message
+	Faults int    `json:"faults,omitempty"` // so many offers have ended with a fault
+
+	For []Asker `json:"for,omitempty"` // the model has their messages, and has not answered them, see answers.go
+	Had []Asker `json:"had,omitempty"` // who has had the answer before
 }
 
 // call names the call that gives the program its message.
@@ -144,7 +151,10 @@ const (
 	stageOpen    = "open"
 )
 
-const mostTries = 3 // to give a program a message
+const (
+	mostTries  = 3 // to give a program a message
+	mostFaults = 3 // of it when a message is put into a turn. Then that one has a turn of its own
+)
 
 // replay is a conversation that the program says once more.
 type replay struct {
@@ -153,6 +163,7 @@ type replay struct {
 	open  map[string]opencl
 	user  struct{ id, text string }
 
+	said     string   // the newest words in it
 	users    []string // the messages of ours that were in it
 	answered int      // so many of them had something behind them
 }
@@ -373,13 +384,18 @@ func (t *talk) rememberTurn(ctx context.Context) error {
 		}
 		for _, r := range rows {
 			after = r.N
-			switch {
-			case r.Kind == ToolBegan:
-				t.said.about, t.said.text = "", ""
-			case r.Kind == Said && r.About != t.said.about:
-				t.said.about, t.said.text = r.About, r.Text
-			case r.Kind == Said:
-				t.said.text += r.Text
+			switch r.Kind {
+			case ToolBegan:
+				t.said.behind = true
+			case Said:
+				if t.said.isNew(r.About) {
+					t.said = words{about: r.About}
+					_, from, _ := strings.Cut(r.ID, Said+":"+r.About+":")
+					t.said.from, _ = strconv.ParseInt(from, 10, 64)
+				}
+				t.said.grows(r.Text)
+			case SaidAll:
+				t.said.given = t.said.given || r.About == t.said.about
 			}
 		}
 	}
@@ -578,6 +594,7 @@ func (t *talk) helloed(store, last, run string, answer bool, now time.Time) {
 	}
 	if answer {
 		if t.isAway(now) {
+			t.older = max(t.older, n)
 			t.isBack(now)
 		}
 		t.helloSeen, t.awaits = now, time.Time{}
@@ -598,7 +615,7 @@ func (t *talk) helloed(store, last, run string, answer bool, now time.Time) {
 		t.st.Store, t.st.Kept, t.st.Run, t.st.Stage = store, 0, "", ""
 	}
 	t.st.Kept = min(t.st.Kept, n) // the computer went off, and the carrier lost what we have
-	t.expect, t.attached, t.changed, t.replay = t.st.Kept+1, true, true, nil
+	t.expect, t.attached, t.changed, t.replay, t.older = t.st.Kept+1, true, true, nil, n
 	t.rewound = now
 	t.sends = append(t.sends, frame("kept", t.st.Kept), frame("from", store, t.st.Kept))
 	if t.found != "" { // nobody has said yet whether that one runs
@@ -834,8 +851,9 @@ func (t *talk) afterCut(was *replay) {
 
 func (t *talk) beginTurn(on *turn, from ToldData) {
 	t.st.Turn, t.changed = on, true
-	t.said.about, t.said.text, t.nameless, t.open, t.st.Wakes = "", "", 0, "", time.Time{}
+	t.said, t.nameless, t.open, t.st.Wakes = words{}, 0, "", time.Time{}
 	t.context = UsedData{}
+	t.isAsked(on, from)
 	t.add(TurnBegan, "turn:"+on.ID+":began", on.ID, "", from)
 }
 
@@ -868,6 +886,7 @@ func (t *talk) turnOver(name string, m message) {
 // endTurn ends the turn that runs, and what is still open in it.
 func (t *talk) endTurn(reason string) {
 	on := t.st.Turn
+	of := t.maybeFor()
 	t.passes(reason == Done && !on.Own) // how one of its own ends nobody says: it can be that no answer came
 	if i := t.st.which(began); i >= 0 {
 		t.settles(i, "", "")
@@ -879,8 +898,8 @@ func (t *talk) endTurn(reason string) {
 		t.endCall(id, c, false, "", 0)
 	}
 	t.st.Asks = nil
-	words := t.said.text
-	t.add(TurnEnded, "turn:"+on.ID+":ended", on.ID, words, EndedData{Reason: reason, Helpers: len(t.st.Helpers)})
+	text, whose := t.lastWords(reason, of)
+	t.add(TurnEnded, "turn:"+on.ID+":ended", on.ID, text, EndedData{Reason: reason, Helpers: len(t.st.Helpers), AnswerData: whose})
 	t.st.Turn, t.changed = nil, true
 	if t.limited {
 		t.limited = false
@@ -970,8 +989,8 @@ func (t *talk) looks(now time.Time) {
 		// and a picture without a picture it does not take.
 		id := t.next("runs")
 		t.tell(id, call(id, steering, map[string]any{"sessionId": t.st.Session, "prompt": []any{map[string]any{"type": "image", "data": "", "mimeType": "image/png"}}}))
-	case (on.Own || on.Busy) && (on.Off || len(t.st.Open) == 0) && !t.st.Can.Steer && still > stillWithout && t.heardSince(t.heard.Add(stillWithout), now):
-		t.isFree()
+	case (on.Own || on.Busy) && (on.Off || len(t.st.Open) == 0 || still > quietTurn) && !t.st.Can.Steer && still > stillWithout && t.heardSince(t.heard.Add(stillWithout), now):
+		t.isFree() // when that is wrong, the program refuses the next message, and it waits as before
 	case still > quietTurn && t.waitsFor("alive") == 0:
 		id := t.next("alive")
 		t.tell(id, call(id, "_agenity/alive", map[string]any{}))

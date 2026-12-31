@@ -18,9 +18,6 @@ const (
 	compactOfOpenCode = "opencode/compaction"
 )
 
-// mostSaid is how much of an answer is kept beside the log, as the last words of a turn.
-const mostSaid = 128 << 10
-
 // place names a line of the program. It is the same when the line is read again.
 func (t *talk) place() string { return fmt.Sprintf("%s:%d", t.st.Store, t.expect-1) }
 
@@ -96,6 +93,9 @@ func (t *talk) updates(u update) {
 		if r := t.replay; r != nil {
 			if u.Message != r.user.id || u.Message == "" {
 				t.userSaid()
+				if r.said == t.said.about { // it is the one behind the newest words
+					t.saidAll() // the model was asked anew, so it had said that to its end
+				}
 			}
 			r.user.id = u.Message
 			r.user.text += blockText(u.Content)
@@ -135,6 +135,9 @@ func (t *talk) piece(kind string, u update) {
 	if t.replay != nil {
 		t.replay.answered = len(t.replay.users)
 	}
+	if t.replay != nil && kind == Said {
+		t.replay.said = id
+	}
 	named := id
 	if id == "" {
 		if t.replay != nil {
@@ -164,18 +167,22 @@ func (t *talk) piece(kind string, u update) {
 		if text == "" {
 			return
 		}
+		if t.st.Turn == nil && kind == Said { // the last program began a turn by itself, and died before we heard of it
+			t.beginTurn(&turn{ID: "own:" + t.place(), Own: true}, ToldData{})
+		}
 	} else {
 		t.begins()
+	}
+	if kind == Said && t.said.isNew(id) {
+		t.saidAll() // before who has asked next has a part in what comes now
+		t.said = words{about: id, from: at}
+	}
+	if t.replay == nil {
 		t.writes(kind == Said, named, at == 0)
 	}
 	t.have[key] = at + int64(len(text))
 	if kind == Said {
-		if t.said.about != id {
-			t.said.about, t.said.text = id, ""
-		}
-		if t.said.text += text; len(t.said.text) > mostSaid {
-			t.said.text = strings.ToValidUTF8(t.said.text[len(t.said.text)-mostSaid:], "")
-		}
+		t.said.grows(text)
 	}
 	for len(text) > 0 {
 		if n := len(t.events) - 1; n >= 0 && t.events[n].Kind == kind && t.events[n].About == id && len(t.events[n].Text)+len(text) <= longestPieces {
@@ -225,7 +232,8 @@ func (t *talk) calling(u update) {
 		c = opencl{About: aboutCall(id, k)}
 	}
 	t.begins()
-	t.open, t.said.about, t.said.text = "", "", ""
+	t.open = ""
+	t.callsBehind()
 	c.Tool = c.Tool.with(u.tool())
 	over := u.Status == "completed" || u.Status == "failed" || u.Status == "cancelled"
 	if !c.Began && (over || u.Status == "in_progress") {
@@ -325,6 +333,7 @@ func (t *talk) helps(raw json.RawMessage) {
 	was := slices.Contains(t.st.Helpers, h.ID)
 	switch {
 	case works && !was:
+		t.isHelped()
 		t.st.Helpers, t.st.Wakes = append(t.st.Helpers, clean(h.ID)), time.Time{}
 	case !works && was:
 		t.st.Helpers = slices.DeleteFunc(slices.Clone(t.st.Helpers), func(id string) bool { return id == h.ID })

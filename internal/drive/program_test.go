@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 		fmt.Println("Welcome! What shall we build today?")
 		time.Sleep(time.Hour)
 	}
-	tickEach, ownTurnStill, helloEach = 20*time.Millisecond, 150*time.Millisecond, 100*time.Millisecond
+	tickEach, ownTurnStill, helloEach, overtakes = 20*time.Millisecond, 150*time.Millisecond, 100*time.Millisecond, 5*time.Millisecond
 	os.Exit(m.Run())
 }
 

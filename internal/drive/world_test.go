@@ -46,7 +46,19 @@ type world struct {
 	prog *prog             // nil when none runs
 	file map[string][]kept // what the programs have kept, by the conversation
 	had  []*had            // each time that a program has got a message
+	full []*full           // each answer that a program has said to its end
 	ids  int
+
+	newest *full // of them, until something comes behind it
+
+	deaf bool // its program takes nothing into a turn that runs
+}
+
+// full is an answer behind which its model has called no tool. The program goes on after it only for another message.
+type full struct {
+	id, text string
+	to       []string // the messages that the model had by then, and had not answered
+	called   bool     // the next thing that it does is a call of a tool: nobody can tell whether that belongs to the same answer
 }
 
 type given1 struct{ id, text string }
@@ -70,6 +82,8 @@ type had struct {
 	ended string
 	own   bool // the program began that turn by itself
 	gone  bool // the program has lost that conversation
+	full  bool // the model has it, and has said an answer to its end since
+	fault bool // the program has it, and has said that it did not work
 	heard bool // the model has it, and has said something since, in whatever turn
 }
 
@@ -153,7 +167,7 @@ func (m *memory) Read(_ context.Context, _ string, after int64, limit int) ([]pe
 func newWorld(seed uint64) *world {
 	w := &world{by: rand.New(rand.NewPCG(seed, 2)), log: &memory{is: map[string]bool{}}, now: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC),
 		file: map[string][]kept{}, gave: map[string]bool{}}
-	w.far = w.by.IntN(2) == 0
+	w.far, w.deaf = w.by.IntN(2) == 0, w.by.IntN(5) == 0
 	w.comes()
 	return w
 }
@@ -401,7 +415,7 @@ func (w *world) reads() {
 	switch m.Method {
 	case "initialize":
 		answer(map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "made", "version": "1"},
-			"agentCapabilities": map[string]any{"loadSession": true}, "_meta": map[string]any{"steering": map[string]any{"supported": true}}})
+			"agentCapabilities": map[string]any{"loadSession": true}, "_meta": map[string]any{"steering": map[string]any{"supported": !w.deaf}}})
 	case "session/new":
 		p.session = w.name("ses")
 		w.file[p.session] = []kept{}
@@ -438,10 +452,14 @@ func (w *world) reads() {
 		p.on = &does{id: m.ID, calls: 1 + w.by.IntN(3), had: []*had{h}}
 	case steering:
 		switch {
+		case w.deaf:
+			fault(noSuchMethod, "Method not found")
 		case p.on == nil:
 			answer(map[string]any{"outcome": "promptRequired"})
 		case m.Params.Prompt[0].Type != "text":
 			fault(-32602, "Invalid params")
+		case !w.calm && w.by.IntN(20) == 0:
+			fault(-32603, "Internal error: database is locked")
 		default:
 			h := &had{name: m.ID, text: text, own: p.on.id == ""}
 			w.had = append(w.had, h)
@@ -449,6 +467,11 @@ func (w *world) reads() {
 			p.on.had, p.on.unread = append(p.on.had, h), append(p.on.unread, len(w.file[p.session])-1)
 			if !w.calm && w.by.IntN(20) == 0 {
 				w.dies("it has kept a message, and has not said so")
+				return
+			}
+			if !w.calm && w.by.IntN(20) == 0 {
+				h.fault = true
+				fault(-32603, "Internal error: database is locked")
 				return
 			}
 			answer(map[string]any{"outcome": "injected"})
@@ -494,7 +517,9 @@ func (on *does) said(words bool) {
 // piece is a piece of a text. It is kept and then said, and the program can die between the two.
 func (w *world) piece(kind, id, text string, first bool) func() {
 	return func() {
-		w.prog.on.said(kind == "said" && first)
+		if w.prog.on.said(kind == "said" && first); kind == "said" {
+			w.newest = nil
+		}
 		all := w.file[w.prog.session]
 		if i := slices.IndexFunc(all, func(k kept) bool { return k.kind == kind && k.id == id }); i >= 0 {
 			all[i].text += text
@@ -541,7 +566,6 @@ func (w *world) works() {
 	case len(on.unread) == 0 && on.calls <= 0:
 		on.leaves = true // it has looked for the last time
 	default:
-		p.isOut() // a model takes longer than the way out
 		on.calls--
 		w.thinks(on)
 	}
@@ -559,11 +583,20 @@ func (w *world) thinks(on *does) {
 		on.broke, on.leaves = true, true
 		return
 	}
+	// A model takes longer than the way out: before its first word comes, all that was before its call is out. But when it is called, not yet.
+	on.steps = append(on.steps, w.prog.isOut)
+	var is *full
 	for _, kind := range []string{"thought", "said"} {
 		if w.by.IntN(3) > 0 {
 			id := w.name(kind)
+			is = &full{id: id}
 			for n := range 1 + w.by.IntN(3) {
-				on.steps = append(on.steps, w.piece(kind, id, fmt.Sprint("w", n, " "), n == 0))
+				text := fmt.Sprintf("%s-w%d ", id, n)
+				is.text += text
+				on.steps = append(on.steps, w.piece(kind, id, text, n == 0))
+			}
+			if kind == "thought" {
+				is = nil
 			}
 		}
 	}
@@ -571,9 +604,26 @@ func (w *world) thinks(on *does) {
 	for range max(w.by.IntN(4)-1, 0) { // an answer says all its calls before the first one runs
 		calls = append(calls, w.name("call"))
 	}
+	if is != nil && len(calls) == 0 {
+		var to []*had
+		for _, h := range on.had {
+			if h.read && !h.full {
+				to, is.to = append(to, h), append(is.to, h.message())
+			}
+		}
+		on.steps = append(on.steps, func() {
+			w.notes("%s was said to its end, for %v", is.id, is.to)
+			w.full, w.newest = append(w.full, is), is
+			for _, h := range to {
+				h.full = true
+			}
+		})
+	}
 	for _, id := range calls {
 		on.steps = append(on.steps, func() {
-			on.said(false)
+			if on.said(false); w.newest != nil {
+				w.newest.called, w.newest = true, nil
+			}
 			w.keeps(kept{kind: "tool", id: id})
 			w.news(map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "status": "pending"})
 		})
@@ -584,6 +634,10 @@ func (w *world) thinks(on *does) {
 		}, func() {
 			all := w.file[w.prog.session]
 			all[slices.IndexFunc(all, func(k kept) bool { return k.id == id })].over = true
+			if w.by.IntN(12) == 0 {
+				w.notes("nobody says that %s has ended", id)
+				return
+			}
 			for _, h := range on.had {
 				h.calls++
 			}
@@ -642,12 +696,33 @@ func (w *world) next() bool {
 }
 
 func (w *world) ticks(d time.Duration) {
+	if w.prog != nil { // the slow way takes less time than the driver thinks, see overtakes and ownTurnStill
+		w.prog.isOut()
+	}
+	if w.t != nil && slices.ContainsFunc(w.t.st.Owes, func(o owed) bool { return o.Stands == inTurn || o.Stands == isOffered }) {
+		w.arrives()
+	}
 	w.now = w.now.Add(d)
 	if !w.asked {
 		w.hello("")
 	}
 	if w.t != nil {
 		w.does(func() { w.t.looks(w.now) })
+	}
+}
+
+// arrives lets all that the program has said come to Agenity.
+func (w *world) arrives() {
+	if w.prog != nil {
+		for w.prog.isOut(); len(w.prog.out) > 0; {
+			w.stores()
+		}
+	}
+	for w.asked && w.sent < len(w.lines) {
+		w.sends()
+	}
+	for len(w.up) > 0 {
+		w.hears()
 	}
 }
 
@@ -703,7 +778,8 @@ func live(seed uint64) (w *world, wrong error) {
 		}
 		w.next()
 		if w.unfit {
-			return w, errors.Join(w.lost(told, w.takesBack()), w.twice(), w.whose())
+			back := w.takesBack()
+			return w, errors.Join(w.lost(told, back), w.twice(), w.whose(), w.unanswered(back))
 		}
 	}
 	w.calm = true
@@ -719,7 +795,7 @@ func live(seed uint64) (w *world, wrong error) {
 	if w.unfit {
 		back = w.takesBack()
 	}
-	return w, errors.Join(w.lost(told, back), w.twice(), w.whose())
+	return w, errors.Join(w.lost(told, back), w.twice(), w.whose(), w.unanswered(back))
 }
 
 // takesBack is what the terminal gets, with what the driver has seen last.
@@ -764,21 +840,83 @@ func (w *world) twice() error {
 	var all []error
 	for i, h := range w.had {
 		for _, before := range w.had[:i] {
-			if before.message() != h.message() || before.gone {
+			if before.message() != h.message() || before.gone || before.fault {
 				continue
 			}
 			if !isAgain(h.text) {
 				all = append(all, fmt.Errorf("%s came twice, and nobody says so to the model", h.message()))
 			}
-			enough := before.said > 1 // the first one can have been on its way before the message
+			enough := before.said > 2 // the call for the first one can have begun before the message, and what is said before that can come to us later
 			switch {
 			case before.ended == "": // the next program says what this one had
 				enough = before.after > 0
 			case before.ended == "end_turn" && !before.own: // nobody says how one of its own ends
-				enough = enough || before.calls > 0 && before.after > 0
+				enough = before.said > 1 || before.calls > 0 && before.after > 0
 			}
 			if before.began || enough && !before.own { // of its own turns nobody sees where one ends
 				all = append(all, fmt.Errorf("%s came again as %s, and %+v was enough", h.message(), h.name, *before))
+			}
+		}
+	}
+	return errors.Join(all...)
+}
+
+// unanswered looks whether each answer that was said to its end, and of which the log shows that, stands there whole and once, before
+// the next one begins, and whether everybody whose message the model had has an answer.
+func (w *world) unanswered(back []string) error {
+	var all []error
+	has := map[string]bool{} // the messages that have an answer, or are brought another way
+	for _, id := range back {
+		has[id] = true
+	}
+	for _, h := range w.had { // its model says that it has answered already
+		has[h.message()] = has[h.message()] || h.read && isAgain(h.text)
+	}
+	for _, e := range w.log.all {
+		var is AnswerData
+		if e.Kind != SaidAll && e.Kind != TurnEnded || e.Text == "" {
+			continue
+		}
+		if err := json.Unmarshal(e.Data, &is); err != nil {
+			all = append(all, err)
+		}
+		for _, a := range is.For {
+			has[a.ID] = true
+			if a.Person != writerOf(a.ID) || a.Talk != "talk of "+a.ID || a.Read.IsZero() {
+				all = append(all, fmt.Errorf("%s is for %+v", e.ID, a))
+			}
+		}
+	}
+	for _, f := range w.full {
+		text, ends, stands := "", false, 0
+		for _, e := range w.log.all {
+			switch {
+			case e.Kind == Said && e.About == f.id:
+				text += e.Text
+			case text == f.text && !ends && (e.Kind == SaidAll && e.About == f.id || e.Kind == TurnEnded && e.Text == f.text):
+				stands++
+			case text == "" || ends:
+			case e.Kind == ToolBegan: // nobody can tell whether it belongs to the same answer
+				text, ends = "", true
+			case e.Kind == TurnEnded:
+				var is EndedData
+				_ = json.Unmarshal(e.Data, &is)
+				if ends = true; is.Reason != Done { // nobody knows that it had come to its end
+					text = ""
+				}
+			case e.Kind == Said:
+				ends = true
+			}
+		}
+		if text != f.text || stands == 0 && (!ends || f.called) {
+			continue
+		}
+		if stands != 1 {
+			all = append(all, fmt.Errorf("the answer %q for %v stands %d times in the log before the next one", f.text, f.to, stands))
+		}
+		for _, id := range f.to {
+			if !has[id] {
+				all = append(all, fmt.Errorf("%s was answered with %q, and nobody tells its writer", id, f.text))
 			}
 		}
 	}

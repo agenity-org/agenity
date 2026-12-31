@@ -111,6 +111,11 @@ func (a *ACP) Open(ctx context.Context, s Spec) (Conversation, error) {
 	a.talks[s.ID] = t
 	a.mu.Unlock()
 	t.out = newOutbox(s.Line)
+	if known == nil {
+		if err := t.takesOver(ctx); err != nil {
+			return "", err
+		}
+	}
 	go t.reads()
 	go t.run()
 	return s.ID, nil
@@ -253,6 +258,80 @@ func (a *ACP) Last(ctx context.Context, agent, program string) (c Conversation, 
 		}
 	}
 	return "", false, nil
+}
+
+// takesOver is for a conversation that begins although the agent had one before: somebody has started it anew, or its program does not go on
+// with that. What the program never got or read then comes into this one, and whoever waits for an answer to what it has read hears that there
+// will be none. It is stored here before it is taken away there, so nothing gets lost in between.
+func (t *talk) takesOver(ctx context.Context) error {
+	all, err := t.a.log.Of(ctx, t.spec.Agent)
+	if err != nil {
+		return err
+	}
+	i := len(all) - 1
+	for i >= 0 && (all[i].ID == string(t.id) || all[i].Program != t.spec.Program) {
+		i--
+	}
+	if i < 0 {
+		return nil
+	}
+	last := Conversation(all[i].ID)
+	if old := t.a.talk(last); old != nil {
+		select {
+		case <-old.done:
+		case <-time.After(callPatience): // where it stands is in the log after each step
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	one, err := t.a.log.Get(ctx, string(last))
+	if err != nil || one == nil {
+		return err
+	}
+	var st state
+	if err := json.Unmarshal(one.State, &st); err != nil {
+		return fmt.Errorf("the conversation before: %w", err)
+	}
+	waits := st.Left
+	if st.Turn != nil {
+		waits = append(slices.Clone(waits), st.Turn.For...)
+	}
+	works := st.Turn != nil && st.Turn.Took && !st.Turn.Busy
+	for _, o := range st.Owes {
+		if o.Stands == began && works {
+			continue // the program has it, so it is one of those that wait for an answer
+		}
+		waits = slices.DeleteFunc(slices.Clone(waits), func(a Asker) bool { return a.ID == o.ID })
+		m := o.Message
+		m.Says, m.Before = t.a.wrote(last, m), 0
+		t.takes(m)
+	}
+	for _, a := range waits {
+		a.Says = t.a.wrote(last, Message{ID: a.ID})
+		t.add(NotTaken, NotTaken+":"+a.ID, a.ID, "I was started anew while I worked on it, and I do not know it any more.", a.ToldData)
+	}
+	if len(t.events) == 0 {
+		return nil
+	}
+	t.store()
+	st.Owes, st.Left, st.Turn = nil, nil, nil
+	state, err := json.Marshal(st)
+	if err == nil {
+		_, err = t.a.log.Append(ctx, string(last), state, nil)
+	}
+	return err
+}
+
+// wrote is what somebody has written, as it stands in the chat, "" when nobody knows.
+func (a *ACP) wrote(c Conversation, m Message) string {
+	if a == nil || m.Says != "" {
+		return m.Says
+	}
+	var d ToldData
+	if row, err := a.log.Find(context.Background(), string(c), "told:"+m.ID); err == nil && row != nil {
+		_ = json.Unmarshal(row.Data, &d)
+	}
+	return d.Says
 }
 
 // TakeBack takes the messages out of a conversation that its program never got or read, for somebody who

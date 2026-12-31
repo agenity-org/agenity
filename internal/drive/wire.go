@@ -44,7 +44,7 @@ func reply(id json.RawMessage, result any) []byte {
 }
 
 func refuse(id json.RawMessage, method string) []byte {
-	return line(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32601, "message": "Method not found: " + method}})
+	return line(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": noSuchMethod, "message": "Method not found: " + method}})
 }
 
 func line(v any) []byte {
@@ -326,6 +326,8 @@ func (e *wireError) busy() bool {
 const (
 	codeSignIn = -32000 // auth_required, of the protocol
 	codeQuota  = -32003 // of OpenCode
+
+	noSuchMethod = -32601 // of JSON-RPC
 )
 
 // failure says what kind of fault it was.
