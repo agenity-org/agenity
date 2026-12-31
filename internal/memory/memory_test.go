@@ -377,7 +377,7 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 		r.commit("docs: the till", map[string]string{
 			"docs/till.md":        "# The till\n\nIt opens at nine.\n\nThe password of the till is sunflower.\n\nIt closes at six.\n",
 			"docs/wall.md":        "# PIN: 8405\n\n## Password: daffodil\n\nIt hangs on the wall.\n",
-			"docs/kept/safe.html": "<title>The safe</title><h1>Password: marigold</h1><p>The safe has a drawer.</p><p>Its password is <b>hyacinth</b>.</p>",
+			"docs/kept/safe.html": "<title>The safe</title><h1>Password: marigold</h1><p>The safe has a drawer.</p><p>Its password is <b>hyacinth</b>.</p><table><tr><th>Who</th><th>Password</th></tr><tr><td>ada</td><td>crocus</td></tr></table>",
 		})
 		k := keeper(store, map[string]*repo{shop: r})
 		k.mustRead(t, shop)
@@ -395,7 +395,7 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 			all += asJSON(t, v)
 			return asJSON(t, v)
 		}
-		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405"}
+		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405", "crocus"}
 		for _, words := range append([]string{"What is the password of the till?", "password", "token of the scanner", "What hangs on the wall?"}, secrets...) {
 			says(k.ask(t, who, words).Results, nil) // and not the question itself
 		}
