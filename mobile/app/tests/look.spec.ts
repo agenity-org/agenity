@@ -97,10 +97,10 @@ const spills = (page: Page) => page.evaluate(() => {
   }
   return bad;
 });
-/** As a phone does it for who has set larger letters: each size and its line grow, headings to 1.7 only, and what stands in the picture of the burn-down to 1.3 (MOST_LETTERS there). */
+/** As a phone does it for who has set larger letters: each size and its line grow, as far as the text says that it may (parts/Text.tsx). */
 const enlarge = (page: Page, by: number) => page.evaluate((by) => {
-  const all = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) || e.matches('textarea, input')).map((e) => { const s = getComputedStyle(e); return [e, parseFloat(s.fontSize), parseFloat(s.lineHeight), /ExtraBold/.test(s.fontFamily)] as const; });
-  for (const [e, size, line, head] of all) { const k = e.closest('[data-testid=burn]') ? Math.min(by, 1.3) : head ? Math.min(by, 1.7) : by; e.style.fontSize = `${size * k}px`; if (line) e.style.lineHeight = `${line * k}px`; }
+  const all = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) || e.matches('textarea, input')).map((e) => { const s = getComputedStyle(e); return [e, parseFloat(s.fontSize), parseFloat(s.lineHeight), Number(e.closest<HTMLElement>('[data-most]')?.dataset.most ?? by)] as const; });
+  for (const [e, size, line, most] of all) { const k = Math.min(by, most); e.style.fontSize = `${size * k}px`; if (line) e.style.lineHeight = `${line * k}px`; }
 }, by);
 
 for (const look of ['light', 'dark'] as const) for (const width of [390, 430]) test(`everything can be read and tapped: ${look}, ${width} wide`, async ({ app, agenity, page }) => {
