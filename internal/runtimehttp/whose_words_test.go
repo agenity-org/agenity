@@ -454,23 +454,23 @@ func (h *twoPeople) readsOne(name, words string) {
 	h.rt.AnswersTo(by, saved.Talk, h.rt.WhoIsPerson(saved.Person, tasks[at].CreatedAt))
 }
 
-// other is an Agenity that somebody else has on another machine, as far as a project needs it.
-type other struct {
+// farAgenity is an Agenity that somebody else has on another machine, as far as a project needs it.
+type farAgenity struct {
 	mu   sync.Mutex
 	told []string
 }
 
-func (o *other) Lead(string) (string, bool) { return "boss", true }
-func (o *other) Holder(string, int) string  { return "" }
-func (o *other) Record(_, _, _ string)      {}
-func (o *other) Tell(_ context.Context, _, _, _, text string) error {
+func (o *farAgenity) Lead(string) (string, bool) { return "boss", true }
+func (o *farAgenity) Holder(string, int) string  { return "" }
+func (o *farAgenity) Record(_, _, _ string)      {}
+func (o *farAgenity) Tell(_ context.Context, _, _, _, text string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.told = append(o.told, text)
 	return nil
 }
 
-func (o *other) hears(t *testing.T, text, who string) {
+func (o *farAgenity) hears(t *testing.T, text, who string) {
 	t.Helper()
 	eventually(t, "the other Agenity hears "+text, func() bool {
 		o.mu.Lock()
@@ -495,8 +495,8 @@ func TestAnotherAgenityReadsWhoWrote(t *testing.T) {
 	hub := httptest.NewServer(rooms.NewHub())
 	t.Cleanup(hub.CloseClientConnections)
 	git := boardtest.New(t, "gitea")
-	of := func(name string, hub string) (*project.Projects, *other) {
-		o := &other{}
+	of := func(name string, hub string) (*project.Projects, *farAgenity) {
+		o := &farAgenity{}
 		state := t.TempDir()
 		p, err := project.New(project.Options{Dir: filepath.Join(state, "projects"), Hub: hub, ICE: []webrtc.ICEServer{{}}, Here: o, Board: func(repo string) (*board.Board, error) { return board.Open(state, repo) }})
 		if err != nil {
