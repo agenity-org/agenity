@@ -111,6 +111,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **Agenity says the same number as Home.** Asked how far a project is, it counted the ticket that it had put there itself, and Home did not. Both read the same count now.
 - **What you are asked about is at the Git server.** An agent that asked you "does it work?" was not reminded to send its work before you had answered. So you were asked about something that the Library, the Board and the other agents could not find yet. Now it sends that first.
 - **A full disk is one sentence with what you can do.** You read "sqlite ledger Append: disk I/O error (778)" or "The log says why". Now it is "The disk of this Agenity takes nothing more, so this was not kept. Make room on it, then try again.", and where the reason is another one you read what did not work and when to try again.
 - **What you write right after a restart is done once.** The note that tells an agent to go on named your new message as its last order as well, so the agent could do it twice. It now names only what the restart had cut off.
