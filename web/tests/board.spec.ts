@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { place, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { WORK, middle, paceOf, speedOf } from './speed';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -649,40 +650,50 @@ test('of 500 tickets a phone lays out those that one sees, and one that somebody
 });
 
 test('500 tickets: how fast they stand, and how many pictures while a card is dragged', async ({ browser }, info) => {
+  test.setTimeout(120_000);
   bakery();
   api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'ready', 'work', 'built', 'proven', 'proven', 'proven', 'proven', 'proven'][i % 10], { points: [1, 2, 3, 5, 8][i % 5] }));
-  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
-  await open(page, { where: '#chat' });
-  await expect(place(page, 'Board')).toBeVisible();
-  const stood = await page.evaluate(async () => {
-    const tab = [...document.querySelectorAll('nav a')].find((t) => t.textContent!.trim() === 'Board') as HTMLElement, from = performance.now();
-    tab.click();
-    while (document.querySelectorAll('[data-testid=ticket-card]').length < 350) await new Promise((r) => requestAnimationFrame(r));
-    await new Promise((r) => requestAnimationFrame(r));
-    return performance.now() - from;
-  });
-  await expect(column(page, 'proven')).toContainText('150 older ones are not shown.');
-  await expect(head(page, 'proven')).toHaveText('950 points');
+  const stands: number[] = [], clocks: number[] = [], drags: number[] = [], longer: number[] = [];
+  let page!: Page;
+  for (let n = 0; n < 3; n++) {
+    await page?.close();
+    page = await browser.newPage({ viewport: { width: 1360, height: 860 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
+    const speed = await speedOf(page);
+    await open(page, { where: '#chat' });
+    await expect(place(page, 'Board')).toBeVisible();
+    const stood = await speed.weighs(() => speed.tap('Board', '[data-testid=ticket-card]', 350));
+    expect(stood.is.stands).toBe(true);
+    stands.push(stood.pieces);
+    clocks.push(+(stood.is.clock / stood.one).toFixed(1));
+    await expect(column(page, 'proven')).toContainText('150 older ones are not shown.');
+    await expect(head(page, 'proven')).toHaveText('950 points');
 
-  // A card in the hand, over one column after the other.
-  const from = (await card(page, 4).boundingBox())!;
-  await page.mouse.move(from.x + 20, from.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(from.x + 40, from.y + 30, { steps: 4 });
-  const counts = page.evaluate(() => new Promise<number[]>((done) => {
-    const gaps: number[] = []; let last = performance.now(); const end = last + 1500;
-    const next = (t: number) => { gaps.push(t - last); last = t; if (t < end) requestAnimationFrame(next); else done(gaps.slice(1)); };
-    requestAnimationFrame(next);
-  }));
-  for (let i = 0; i < 60; i++) await page.mouse.move(300 + ((i * 37) % 1000), 300 + ((i * 13) % 300));
-  const gaps = (await counts).sort((a, b) => a - b);
-  await page.mouse.up();
-  const rate = 1000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length), slow = gaps[Math.floor(gaps.length * 0.95)];
-  const says = `500 tickets stand after ${Math.round(stood)} ms; ${Math.round(rate)} pictures a second while dragging, 95 of 100 within ${slow.toFixed(1)} ms`;
-  info.annotations.push({ type: 'measured', description: says });
-  console.log(says);
-  expect(stood).toBeLessThan(300);
-  expect(rate).toBeGreaterThan(50);
+    // A card in the hand, over one column after the other.
+    const from = (await card(page, 4).boundingBox())!;
+    await page.mouse.move(from.x + 20, from.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 40, from.y + 30, { steps: 4 });
+    const drag = await speed.weighs(async () => {
+      const gaps = page.evaluate(() => new Promise<number[]>((done) => {
+        const all: number[] = []; let last = performance.now(); const end = last + 1500;
+        const next = (t: number) => { all.push(t - last); last = t; if (t < end) requestAnimationFrame(next); else done(all.slice(1)); };
+        requestAnimationFrame(next);
+      }));
+      for (let i = 0; i < 60; i++) await page.mouse.move(300 + ((i * 37) % 1000), 300 + ((i * 13) % 300));
+      return paceOf(await gaps);
+    }, 40);
+    await page.mouse.up();
+    drags.push(drag.pieces);
+    longer.push(+(drag.is.a_picture / drag.one).toFixed(2));
+  }
+  const measured = { stands, clocks, drags, longer };
+  console.log(`MEASURED ${JSON.stringify({ board: measured })}`);
+  await info.attach('measured', { body: JSON.stringify(measured) });
+  expect(Math.min(...stands), 'the work until 500 tickets stand').toBeLessThan(7.3); // 4 to 6, and up to 7.1 on a build host with 40 processes for 16 processors: GitHub has no such load, so no more room there. Twice the board takes 8 to 10
+  expect(middle(drags), 'the work while a card goes over the columns').toBeLessThan(1 * WORK); // 0.6; 1.5 when each step lays out the board
+  // By the clock, the best of three: a piece takes about 33 milliseconds, and a picture of it 16.
+  expect(Math.min(...clocks), 'the time until they stand').toBeLessThan(15 * WORK);
+  expect(Math.min(...longer), 'the time for a picture while a card is dragged').toBeLessThan(1.25 * WORK);
 
   await column(page, 'proven').getByRole('button', { name: 'Show all' }).click();
   await expect(column(page, 'proven').getByTestId('ticket-card')).toHaveCount(250);

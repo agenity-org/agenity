@@ -3,6 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { countedOf, courseOf, datedOf, lastOf, long, nowOf, partsOfShop, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
+import { WORK, speedOf } from './speed';
 import { bar, place, show } from './page';
 import { ticksOfTime } from '../src/lib/time.js';
 import { daysAt, drawing, last, linesAt, momentAt, tallyAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
@@ -696,73 +697,43 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
   }
 }
 
-// What is counted is the time that the processor gave to the page, not what a clock on the wall says: that
-// one also counts the other tests of the same machine. The clock is written down beside it.
 test('50,000 events on a phone four times slower: what a change of the view costs, and each picture while the point moves', async ({ browser }, info) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   const one = { ...long(50_000, 500, NOW), mark: 'm.1' }, two = { ...long(50_001, 500, NOW + 300_000), mark: 'm.2' };
   let news: any = one;
   project(() => news);
   const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
-  const page = await context.newPage(), cdp = await context.newCDPSession(page);
-  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const page = await context.newPage(), speed = await speedOf(page);
+  await speed.cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await open(page);
   await expect(title(page)).toContainText('points proven', { timeout: 20_000 });
-  const PARTS = { all: 'TaskDuration', script: 'ScriptDuration', style: 'RecalcStyleDuration', layout: 'LayoutDuration' };
-  const work = async (what: () => Promise<unknown>) => {
-    const read = async () => new Map((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value * 1000]));
-    const before = await read();
-    await what();
-    const after = await read();
-    return Object.fromEntries(Object.entries(PARTS).map(([name, of]) => [name, Math.round(after.get(of)! - before.get(of)!)]));
-  };
 
   // News: one ticket is a step further. It comes as what is new, and then once more in all of a course.
   const hears = async (answer: any) => {
     const before = await title(page).textContent();
     news = answer;
-    return work(async () => { api.courseNews(); await expect(title(page)).not.toHaveText(before!, { timeout: 20_000 }); await page.waitForTimeout(300); });
+    const { pieces } = await speed.weighs(async () => { api.courseNews(); await expect(title(page)).not.toHaveText(before!, { timeout: 20_000 }); await page.waitForTimeout(300); });
+    return pieces;
   };
   const heard = { new: await hears(lastOf(two, 'm.1')), all: await hears({ ...one, mark: 'm.3' }) };
 
   // A finger goes to and fro on the picture.
-  const box = (await hero(page).getByRole('img').boundingBox())!, PICTURES = 240;
-  const touch = (type: string, x: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: box.y + box.height / 2 }] } as any);
-  let gaps: number[] = [], moves = 0;
-  const dragging = await work(async () => {
-    const pictures = page.evaluate((many) => new Promise<number[]>((done) => { const all: number[] = []; let before = performance.now(); const tick = (t: number) => { all.push(t - before); before = t; if (all.length < many) requestAnimationFrame(tick); else done(all.slice(5)); }; requestAnimationFrame(tick); }), PICTURES);
-    await touch('touchStart', box.x + 260);
-    let on = true;
-    const going = (async () => { while (on) { moves++; await touch('touchMove', box.x + 150 + 110 * Math.cos(moves / 25)); } await touch('touchEnd', 0); })();
-    gaps = (await pictures).sort((a, b) => a - b);
-    on = false;
-    await going;
-  });
-  const drag = { a_second: Math.round((1000 * gaps.length) / gaps.reduce((a, b) => a + b, 0)), slowest_of_20: Math.round(gaps[Math.floor(gaps.length * 0.95)]), moves, work: +(dragging.all / PICTURES).toFixed(1) };
+  const drag = await speed.finger(hero(page).getByRole('img'));
 
-  // From a tap until the other view stands: the first time, and the middle one of five after it.
-  const goes: Record<string, any[]> = { Board: [], Home: [] };
+  // From a tap until the other view stands, at the moment where the finger was lifted, six times each.
+  const goes: Record<string, number[]> = { Board: [], Home: [] };
   for (let n = 0; n < 12; n++) {
-    const name = n % 2 ? 'Home' : 'Board';
-    let clock = 0;
-    const is = await work(async () => {
-      clock = await page.evaluate(async (name) => {
-        const from = performance.now();
-        [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim() === name)!.click();
-        await new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
-        return Math.round(performance.now() - from);
-      }, name);
-    });
-    goes[name].push({ ...is, clock });
+    const name = n % 2 ? 'Home' : 'Board', { is, pieces } = await speed.weighs(() => speed.tap(name, name === 'Board' ? '[data-testid=past-board] .card' : '[data-testid=home] header'));
+    expect(is.stands, `${name} stands`).toBe(true);
+    goes[name].push(pieces);
   }
-  const taps = Object.fromEntries(Object.entries(goes).map(([name, [first, ...then]]) => [name, { first, then: then.sort((a, b) => a.all - b.all)[2] }]));
-  console.log(`MEASURED ${JSON.stringify({ drag, taps, heard })}`);
-  await info.attach('measured', { body: JSON.stringify({ drag, taps, heard }) });
-  expect(drag.work, 'milliseconds for each picture while the point moves').toBeLessThan(20); // 50 pictures a second have room for that
-  for (const [name, { first, then }] of Object.entries(taps)) {
-    expect(first.all, `${name}, the first time`).toBeLessThan(140); // a board that lays out all of its cards takes 175 to 215,
-    expect(then.all, `${name}, later`).toBeLessThan(100); // and later 134 to 158
-  }
+  const measured = { drag, goes, heard }, all = (visits: number[]) => visits.reduce((a, b) => a + b, 0);
+  console.log(`MEASURED ${JSON.stringify({ course: measured })}`);
+  await info.attach('measured', { body: JSON.stringify(measured) });
+  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5.2 * WORK); // 3.3 to 4.8; 5.8 to 8 with a chart that is drawn a second time with each step
+  expect(drag.longer, 'the time for a picture then').toBeLessThan(2.5 * WORK);
+  // The six visits of each together: 1.9 to 3.1 and 1.2 to 2. When both places are there twice, 3.4 to 5 and 1.9 to 3.
+  expect.soft(all(goes.Board), 'Board').toBeLessThan(3.3 * WORK);
+  expect.soft(all(goes.Home), 'Home').toBeLessThan(2.3 * WORK);
   await context.close();
 });

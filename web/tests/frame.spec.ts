@@ -5,6 +5,7 @@ import { paleTexts, rgb } from './contrast';
 import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
+import { WORK, middle, speedOf } from './speed';
 import { ticket } from './tickets';
 import { on } from '../src/lib/look.js';
 
@@ -347,8 +348,6 @@ test('on a phone each of the five is one tap away from anywhere, and shows what 
   }
 });
 
-// A computer that does something else as well takes twice the milliseconds for the same page. So each place is compared with a fixed piece of work that
-// the same page does right before and right after it: 1 is what 200 cards by themselves take.
 test('500 tickets, 20 agents and their talk on a phone: each place stands with the tap', async ({ browser }, info) => {
   test.setTimeout(180_000);
   const now = Date.UTC(2026, 2, 10, 12), url = 'https://github.com/example/shop', names = Array.from({ length: 20 }, (_, i) => `helper-${i + 1}`);
@@ -357,71 +356,29 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
   api.course = { shop: long(50_000, 500, now) } as any;
   api.messages = Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, author: i % 2 ? names[i % 20] : 'operator', body: `Piece ${i} is **done**, see #${1 + (i % 500)}, and a longer line about what comes after it.`, created_at: new Date(now - (2000 - i) * 60_000).toISOString(), delivered: i % 2 ? undefined : [names[(i + 1) % 20]] })) as any;
   const SHOWS: Record<string, string> = { Board: '[data-testid=ticket-card]', Talk: '[data-testid=chat-row]', Team: '.term-pane', Library: '.library, [data-testid=library]', Home: '[data-testid=home] header' };
-  const first: Record<string, number[]> = {}, then: Record<string, number[]> = {}, cards: number[] = [], pieces: number[] = [];
+  const first: Record<string, number[]> = {}, then: Record<string, number[]> = {}, cards: number[] = [], ones: number[] = [];
   for (let phone = 0; phone < 3; phone++) { // each one comes to every place the first time once
-    const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 } }), page = await context.newPage(), cdp = await context.newCDPSession(page);
-    await page.addInitScript(() => {
-      localStorage.setItem('chepherd-token', 'x');
-      // With `still` the page begins no other picture until it is taken away: so what is counted ends at the same moment each time.
-      const w = window as any, next = w.requestAnimationFrame.bind(w), held: FrameRequestCallback[] = [];
-      w.still = false;
-      w.requestAnimationFrame = (draws: FrameRequestCallback) => next((t: number) => { if (w.still) held.push(draws); else draws(t); });
-      w.goesOn = () => { w.still = false; for (const draws of held.splice(0)) w.requestAnimationFrame(draws); };
-      w.picture = () => new Promise((goes) => next(() => setTimeout(goes))); // after the next one
-    });
-    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 } }), page = await context.newPage(), speed = await speedOf(page);
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
     await page.goto(`${api.url}/app/?project=shop`);
     await expect(page.getByTestId('home-says').or(page.getByRole('heading', { name: /points proven/ })).first()).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(3000); // the pieces of the other places are fetched while the page rests
-    const PARTS = ['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'];
-    const spent = async () => { const all = new Map((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value * 1000])); return PARTS.reduce((sum, n) => sum + all.get(n)!, 0); };
-    const takes = async (does: () => Promise<unknown>) => { const before = await spent(); await does(); return (await spent()) - before; };
-    const piece = () => takes(() => page.evaluate(async () => {
-      const all = document.body.appendChild(document.createElement('ul'));
-      all.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px; visibility: hidden';
-      for (let i = 0; i < 200; i++) {
-        const card = document.createElement('li'), name = document.createElement('b'), line = document.createElement('span');
-        card.style.cssText = 'display: block; padding: 11px 12px';
-        name.textContent = `Piece ${i + 1} of what the bakery wants to have`;
-        line.textContent = `Story #${i + 1}, ${i % 8} points`;
-        card.append(name, line);
-        all.append(card);
-        card.getBoundingClientRect();
-      }
-      await (window as any).picture();
-      all.remove();
-      await (window as any).picture();
-    }));
-    for (let i = 0; i < 5; i++) await piece(); // until it takes the same each time
-    let was = await piece();
     for (let round = 0; round < 3; round++) for (const name of ['Board', 'Talk', 'Team', 'Library', 'Home']) {
-      const ms = await takes(async () => {
-        const { stands, count } = await page.evaluate(async ([name, shows]) => {
-          const w = window as any, from = performance.now(), there = () => [...document.querySelectorAll(shows)].some((e) => e.checkVisibility());
-          [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim().startsWith(name))!.click();
-          do await w.picture(); while (!there() && performance.now() - from < 5000);
-          w.still = true;
-          return { stands: there(), count: document.querySelectorAll('[data-testid=ticket-card]').length };
-        }, [name, SHOWS[name]]);
-        expect(stands, `${name} stands`).toBe(true);
-        if (name === 'Board') cards.push(count);
-      });
-      await page.evaluate(() => (window as any).goesOn());
+      const { is, pieces, one } = await speed.weighs(() => speed.tap(name, SHOWS[name]));
+      expect(is.stands, `${name} stands`).toBe(true);
+      if (name === 'Board') cards.push(is.count);
       await expect(place(page, name)).toHaveAttribute('aria-current', 'page');
-      await page.waitForTimeout(400);
-      const is = await piece(), ratio = Math.round((ms / ((was + is) / 2)) * 100) / 100;
-      ((round ? then : first)[name] ??= []).push(ratio);
-      pieces.push(Math.round(was = is));
+      ((round ? then : first)[name] ??= []).push(pieces);
+      ones.push(one);
     }
     await context.close();
   }
-  const middle = (all: number[]) => all.sort((a, b) => a - b)[all.length >> 1];
   const took = Object.fromEntries(Object.keys(first).map((name) => [name, { first: middle(first[name]), then: middle(then[name]) }]));
-  console.log(`MEASURED places ${JSON.stringify(took)} all ${JSON.stringify({ first, then, cards, pieces })}`);
+  console.log(`MEASURED ${JSON.stringify({ places: took, all: { first, then, cards, ones } })}`);
   await info.attach('measured', { body: JSON.stringify(took) });
-  // By place: the first time, and later. A board that lays out all of its 500 cards at once takes 7 to 9.6, and 5.4 to 8.4.
-  const MOST: Record<string, [number, number]> = { Board: [3.2, 2], Talk: [3.6, 2.6], Team: [1.8, 1.6], Library: [1.4, 1.1], Home: [1.4, 1.3] };
-  for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then); }
+  // By place: the first time, and later. With each place there twice, three to six of these are too many: Talk takes 1 to 1.4 later, Home 0.7 to 0.9 the first time.
+  const MOST: Record<string, [number, number]> = { Board: [1.35, 0.8], Talk: [1.45, 0.93], Team: [0.9, 0.95], Library: [0.6, 0.38], Home: [0.66, 0.75] };
+  for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first * WORK); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then * WORK); }
   expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(40);
 });
 
