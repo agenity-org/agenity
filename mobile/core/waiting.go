@@ -46,8 +46,8 @@ type Note struct {
 	Choices  string // one on each line, the best first
 }
 
-// With is the text on a phone that has room for so many choices as buttons: it names the others.
-func (n *Note) With(buttons int) string {
+// Says is the text on a phone that has room for so many choices as buttons: it names the others.
+func (n *Note) Says(buttons int) string {
 	all := strings.Split(n.Choices, "\n")
 	if n.Choices == "" || len(all) <= buttons {
 		return n.Text
