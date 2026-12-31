@@ -562,6 +562,68 @@ func TestAgenityEndsAtAnyMoment(t *testing.T) {
 			t.Errorf("it is another one: %+v, sent %d", r, len(w.sent))
 		}
 	})
+	t.Run("killed while it works", func(t *testing.T) {
+		w := newWorld(t)
+		id := w.make(Automation{Limits: Limits{Tokens: 5000, DayTokens: 6000}})
+		w.goes(time.Hour)
+		w.once()
+		j, _ := w.agent(1)
+		j.uses(3000, 0.10)
+		w.until("it is noted", func() bool { return w.one(id).Last.Using.Tokens == 3000 })
+		w.e.mu.Lock()
+		w.e.o.Store = &failing{AutomationRepository: w.store.Automations(), fails: true} // after that it writes nothing more
+		w.e.mu.Unlock()
+		for range 2 {
+			w.ends()
+			w.opens()
+			if v := w.one(id); v.Day.Tokens != 3000 || v.Day.USD != 0.10 || v.Last.Tokens != 3000 || v.Last.USD != 0.10 || v.Last.Using != (Day{}) {
+				t.Fatalf("the next Agenity knows %+v and %+v", v.Day, v.Last)
+			}
+		}
+		w.once()
+		if j, _ = w.agent(2); j.Automation.Limits.Tokens != 3000 {
+			t.Errorf("the next one may use %d", j.Automation.Limits.Tokens)
+		}
+		j.uses(500, 0.05)
+		w.until("it is noted", func() bool { return w.one(id).Last.Using.Tokens == 500 })
+		w.done(j, Result{Kind: Nothing})
+		w.is(id, "done")
+		w.ends()
+		w.opens()
+		if v := w.one(id); v.Day.Tokens != 3500 || v.Last.Tokens != 3500 || v.Last.Using != (Day{}) {
+			t.Errorf("at the end it is %+v and %+v", v.Day, v.Last)
+		}
+	})
+	t.Run("between two causes that came together", func(t *testing.T) {
+		for _, takes := range []int{0, 1} {
+			w := newWorld(t)
+			id := w.make(Automation{When: When{Event: TicketMade, Zone: "UTC"}, May: []Kind{Ticket}})
+			happens := func(tickets ...int) {
+				w.goes(time.Second)
+				for _, n := range tickets {
+					w.happens = append(w.happens, Happened{Key: fmt.Sprint(n), Event: TicketMade, At: w.now, Learned: w.now, Ticket: n, Why: fmt.Sprintf("ticket #%d was made", n)})
+				}
+			}
+			happens(5)
+			w.once()
+			j, _ := w.agent(1)
+			w.done(j, Result{Kind: Ticket, Title: "Next", Text: "Go on."}) // it makes #101
+			w.is(id, "done")
+			w.ends()
+			happens(101, 6)
+			w.goes(5 * time.Minute)
+			w.opens()
+			w.e.o.Store = &failing{AutomationRepository: w.store.Automations(), fails: true, takes: takes}
+			w.once()
+			w.ends()
+			w.opens()
+			for range 4 {
+				w.goes(15 * time.Second)
+				w.once()
+			}
+			w.is(id, "done dropped runs")
+		}
+	})
 	t.Run("three times while it works", func(t *testing.T) {
 		w := newWorld(t)
 		id := w.make(Automation{})
@@ -652,12 +714,14 @@ func TestAgenityEndsAtAnyMoment(t *testing.T) {
 type failing struct {
 	persistence.AutomationRepository
 	fails bool
+	takes int // so many changes before that
 }
 
 func (f *failing) Change(ctx context.Context, c persistence.AutomationChange) error {
-	if f.fails {
+	if f.fails && f.takes == 0 {
 		return errors.New("the disk is full")
 	}
+	f.takes--
 	return f.AutomationRepository.Change(ctx, c)
 }
 
@@ -700,7 +764,6 @@ func TestEventsStartARunOnce(t *testing.T) {
 		w.happens = append(w.happens, Happened{Key: key, Event: TicketMerged, At: at, Learned: learned, Ticket: 12, Why: "ticket #12 was merged", What: "Ticket #12, “Search”, is merged."})
 	}
 	merged("before", when.Add(-time.Minute), when.Add(time.Minute)) // it happened before the automation was there
-	merged("old", when.Add(time.Minute), when.Add(30*time.Hour))
 	w.happens = append(w.happens, Happened{Key: "made", Event: TicketMade, At: when.Add(time.Minute), Learned: when.Add(time.Minute)})
 	w.goes(2 * time.Minute)
 	w.once()
@@ -719,11 +782,130 @@ func TestEventsStartARunOnce(t *testing.T) {
 	w.opens() // and reads the last minutes once more
 	w.once()
 	w.is(id, "done")
-	w.goes(32 * time.Hour)
-	w.once()
-	w.is(id, "done") // one that was learned a day late
 	if w.agents() != 1 {
 		t.Errorf("%d agents", w.agents())
+	}
+}
+
+// What happened more than a day before Agenity hears of it starts nothing, and one line says so.
+func TestWhatIsHeardTooLate(t *testing.T) {
+	w := newWorld(t)
+	id := w.make(Automation{When: When{Event: TicketMerged, Zone: "UTC"}})
+	w.once()
+	w.ends()
+	w.goes(2 * time.Hour)
+	first := w.now
+	w.goes(28 * time.Hour)
+	for n, h := range []Happened{{At: first.Add(time.Hour)}, {At: first}, {At: first.Add(2 * time.Hour), Made: true}, {At: w.now.Add(-time.Hour)}} {
+		h.Key, h.Event, h.Learned, h.Ticket, h.Why = fmt.Sprint(n), TicketMerged, w.now, 7+n, fmt.Sprintf("ticket #%d was merged", 7+n)
+		w.happens = append(w.happens, h)
+	}
+	w.opens()
+	for range 3 {
+		w.once()
+		w.goes(10 * time.Second)
+	}
+	w.is(id, "dropped runs")
+	runs := w.one(id).Runs
+	if r := runs[1]; r.Why != "ticket #7 was merged" || r.Says != "Dropped: Agenity heard of it more than a day later, and of 1 more before it." {
+		t.Errorf("its log has %q: %q", r.Why, r.Says)
+	}
+	if runs[0].Why != "ticket #10 was merged" {
+		t.Errorf("it runs for %q", runs[0].Why)
+	}
+}
+
+// A clock that was ahead for a while holds nothing up when it is right again, and starts nothing twice.
+func TestAClockThatWasAhead(t *testing.T) {
+	w := newWorld(t)
+	id := w.make(Automation{})
+	n := 0
+	ends := func(id string) { // the next agent
+		t.Helper()
+		n++
+		j, _ := w.agent(n)
+		w.done(j, Result{Kind: Nothing})
+		w.until("it is done", func() bool { return w.one(id).Last.State == Done })
+	}
+	const day = 24 * time.Hour
+	for _, d := range []time.Duration{90 * time.Minute, 30 * day} { // it is half past eight
+		w.goes(d)
+		w.once()
+		ends(id)
+	}
+	by := w.make(Automation{Name: "By a merge", When: When{Event: TicketMerged, Zone: "UTC"}})
+	called := w.make(Automation{Name: "Called", When: When{Call: true}})
+	w.refuse = ErrNoRoom{"no plan has room"}
+	if _, err := w.e.Called(w.ctx, called, Call{Key: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	w.once()
+	w.until("it waits", func() bool { r := w.one(called).Last; return r.State == Waits && r.Says != "" })
+	w.mu.Lock()
+	w.refuse = nil
+	w.mu.Unlock()
+	w.goes(-30 * day)
+	w.once()
+	ends(called)
+	w.is(id, "done done")
+	w.goes(time.Minute)
+	w.happens = []Happened{{Key: "1", Event: TicketMerged, At: w.now, Learned: w.now, Ticket: 7}}
+	w.once()
+	ends(by)
+
+	for _, d := range []time.Duration{day, 28 * day} {
+		w.goes(d)
+		w.once()
+		ends(id)
+	}
+	w.goes(day)
+	w.once() // the clock that was ahead has started this one
+	if v := w.one(id); w.states(id) != "done done done done" || !v.Planned.Equal(w.now.Truncate(time.Hour)) {
+		t.Errorf("it stands at %s, with %s", v.Planned, w.states(id))
+	}
+	w.goes(day)
+	w.once()
+	ends(id)
+	w.is(id, "done done done done done")
+}
+
+// With its project an automation rests. A project without an agent for a moment is not gone, and neither is one of which
+// nobody can say it.
+func TestItsProjectIsGone(t *testing.T) {
+	w := newWorld(t)
+	const bakery = "https://git.example.org/bakery"
+	here, known := map[string]bool{shop: true, bakery: true}, true
+	w.e.o.Projects = func() (map[string]bool, bool) { return here, known }
+	id, waits, other := w.make(Automation{Limits: Limits{Minutes: 60}}), w.make(Automation{Name: "Called", When: When{Call: true}}), w.make(Automation{Name: "Of the bakery", Project: bakery, When: When{Call: true}})
+	passes := func(minutes int) {
+		for range minutes {
+			w.goes(time.Minute)
+			w.once()
+		}
+	}
+	passes(60)
+	j, _ := w.agent(1)
+	delete(here, shop)
+	passes(14)
+	known = false
+	passes(1)
+	known = true
+	passes(15)
+	w.is(id, "runs")
+	passes(1)
+	w.until("its agent is gone", j.isGone)
+	w.is(id, "stopped")
+	if a, b, c := w.one(id), w.one(waits), w.one(other); a.Active || b.Active || !c.Active || a.Off != "Its project is not here any more. When it is back, switch this on again." {
+		t.Errorf("they are %+v, %+v, %+v", a.Automation, b.Automation, c.Automation)
+	}
+	if len(w.told) != 2 || !strings.Contains(w.told[0], "rests now. Its project is not here any more.") {
+		t.Errorf("the owner hears %q", w.told)
+	}
+	if v, err := w.e.Switch(w.ctx, id, true, Who{}); err != nil || !v.Active || v.Off != "" {
+		t.Fatalf("switched on again it is %+v, %v", v.Automation, err)
+	}
+	if passes(14); !w.one(id).Active {
+		t.Error("it rests again at once")
 	}
 }
 

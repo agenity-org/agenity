@@ -683,7 +683,7 @@ and nobody proves a ticket by them.
 - An automation starts an agent by the clock, for one task ([adr/0060](adr/0060-automations-come-do-one-thing-and-are-gone.md)). `internal/automations` decides alone what begins, waits, is dropped and is
   over, with one row for each cause (tables `automations` and `automation_runs`); it knows no program, no Git server and no page. `internal/runtime/one_task.go` is the agent of a run: a seat with tools that
   only read, and `agenity.report`. `cmd/automations.go` joins the two and brings the result to its place, once. People have it under `/api/v1/automations`, agents can only propose one.
-  `cmd/automation_events.go` tells it what has happened, from the log, the rounds and the reader of the Git server. `internal/colleague` speaks A2A 1.0 with agents of others, kagent first, and `internal/runtimehttp/automation_calls.go`
+  `internal/people` says whose each one is. `cmd/automation_events.go` tells it what has happened, from the log, the rounds and the reader of the Git server. `internal/colleague` speaks A2A 1.0 with agents of others, kagent first, and `internal/runtimehttp/automation_calls.go`
   is the way in from outside: a signed call, or A2A, each with the secret of that one automation.
 - A sprint is a stretch of the clock, and no ticket moves because of it (the same record, points 20 to 26). `internal/ledger/sprint.go` says from the log when one begins and ends, what it promises and what it brought.
   `internal/board/sprints.go` looks at the clock every 20 seconds and writes the beginning and the end into the log. Whoever leads says with `agenity.sprint` what one promises, and what is done in another way after it. The person

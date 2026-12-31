@@ -285,6 +285,10 @@ jobs:
         working-directory: .
       - run: go run ./scripts/third-party-notices -check chepherd
         working-directory: .
+      # What an automation writes, as the page draws it: this test needs the marked of the lock file.
+      - run: go test -run TestNoTextGetsThroughTheWall ./internal/automations
+        if: matrix.part == '1/4'
+        working-directory: .
       # The page and the wizard in a real browser, against a stand-in for the
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium

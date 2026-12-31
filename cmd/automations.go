@@ -22,10 +22,11 @@ import (
 )
 
 // openAutomations opens those of this Agenity (docs/adr/0060). It is nil when what is stored cannot be read;
-// all else works without them. tell and sent are what the agents are told, and what they were told since a time.
+// all else works without them. tell and sent are what the agents are told, and what they were told since a time. projects
+// are those with agents, see automations.Options.
 func openAutomations(store persistence.AutomationRepository, rt *runtime.Runtime, stateDir string,
-	tell func(agent, text string) error, sent func(agent string, since time.Time) []runtime.SentMessage, known *people.People, events automations.Source) *automations.Engine {
-	e, err := automations.New(context.Background(), automations.Options{Store: store, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Ticket: ticketWords(stateDir),
+	tell func(agent, text string) error, sent func(agent string, since time.Time) []runtime.SentMessage, known *people.People, events automations.Source, projects func() (map[string]bool, bool)) *automations.Engine {
+	e, err := automations.New(context.Background(), automations.Options{Store: store, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Projects: projects, Ticket: ticketWords(stateDir),
 		Others: agentsOfOthers{colleague.Client(), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second},
 		Tell:   func(a automations.Automation, line string) { rt.ItselfTells(a.Owner, line) }})
 	if err != nil {

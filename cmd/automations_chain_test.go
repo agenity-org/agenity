@@ -150,6 +150,23 @@ func TestTwoInstallationsDoNotStartEachOther(t *testing.T) {
 	}
 }
 
+// When a Git server has made a ticket and its answer is lost, nobody here has noted who made it. Its last line says it.
+func TestATicketWhoseAnswerIsLost(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	git := boardtest.New(t, "github")
+	git.Clock = time.Now
+	h := installs(t, git, automations.TicketMade)
+	afterThat()
+	git.Add(boardtest.Issue{Title: "Follow up", Text: board.SignedByAutomation("Check what came in.", "On ticket.made", ledger.NewID()), Created: time.Now(), Updated: time.Now()})
+	if made, dropped := h.round(); len(made)+dropped != 0 {
+		t.Fatalf("it has made %v, and %d did not begin", made, dropped)
+	}
+	git.Add(boardtest.Issue{Title: "Of a person", Created: time.Now(), Updated: time.Now()})
+	if made, _ := h.round(); len(made) != 1 {
+		t.Fatalf("what a person has written has made %v", made)
+	}
+}
+
 // An automation makes a ticket of each pull request, and somebody builds that ticket. The next pull request comes from the
 // automation itself, so it does not start again. What an agent here has offered is for nobody of the others at all.
 func TestAChainGoesOnThroughAPullRequest(t *testing.T) {

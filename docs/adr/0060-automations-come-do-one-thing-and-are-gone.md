@@ -25,29 +25,46 @@ came out (`agenity.report`). It is in no list of agents and nobody can write to 
 - *Against:* an ordinary agent with a branch. It could change the code at night, past the plan, the check and the proof of the project. An automation that finds work makes a
   ticket, and that goes the way of every ticket. So there is one method and not two.
 
-**3. The causes are an inbox.** Each cause has a key: the planned minute, the ID of the event in the log, the ID of the call. The table takes each key of an automation once. The row of the run
-and the place up to which the events were read are written in one step. So it does not matter when Agenity ends: before that step the cause is seen again, after it the run stands there.
+**3. The causes are an inbox.** Each cause has a key: the planned minute, the ID of the event in the log, the ID of the call. The table takes each key of an automation once. The rows of all runs that one look starts
+and the place up to which the events were read are written in one step. So it does not matter when Agenity ends: before that step the causes are seen again, after it the runs stand there.
 
 | State | When Agenity ends then |
 |---|---|
 | waits | the next one starts it |
-| runs | its program is gone. It has only read, so it begins again, with the same number. After the third time it has failed |
+| runs | its program is gone. It has only read, so it begins again, with the same number. After the third time it has failed. What it has used is written down twice a minute, so it counts for the run and the day also when Agenity is killed |
 | said | its result is delivered again. Each way knows the number of the run: a ticket is looked for before it is made, a message has a fixed ID |
 | done, failed, stopped, dropped | nothing |
 
 **4. The clock** counts in the time zone of the person: every day, some days, every n hours (n divides 24) from an hour on. What was missed starts once, with the word that it is late: only the last
 planned time is looked at. An hour that a day in spring does not have is the next one that it has, and one that a day in autumn has twice counts once.
+When the clock of the computer was ahead and is right again, the times that it has written are taken back, and by its key no planned time starts twice.
 
 **5. Events come from what Agenity knows anyway:** the log of the project (0032), its rounds of checks, and the pull requests that the reader of the Git server hears. No second poll, so what is opened at the Git server is
-known within five minutes. "Waits too long" is two days in which nothing has happened at a ticket that is ready, in work, handed in or not proven. An issue that Agenity or one of its agents has written is no issue of somebody. What happened before the automation was switched on starts nothing, also when it was learned later.
+known within five minutes. "Waits too long" is two days in which nothing has happened at a ticket that is ready, in work, handed in or not proven. An issue that Agenity or one of its agents has written is no issue of somebody. "Somebody opens a pull request" is one of others too: not one that an agent has signed, and not one for a ticket that an agent here has.
+What happened before the automation was switched on starts nothing, also when it was learned later. What happened more than a day before Agenity came to know it starts nothing either, and one line in the log of the automation
+says it. Only a pull request that is older than a day when the reader of the Git server sees it first has no such line: the reader does not keep it.
 
 **6. One at a time.** The next one waits, and a third one is dropped and stands in the log of the automation as dropped. A run ends at its limit in minutes, tokens and money. A day has limits too: a run
 that begins with nothing left is not begun. Money is stopped by the gate before the next call to a model, tokens a few seconds after they were used: so the last call can go above the limit, and never a second one.
 
-**7. Three failures in a row switch it off,** and its owner reads one line. A cause that waits for a subscription is no failure. A person switches it on again, and the count begins anew.
+**7. Three failures in a row switch it off,** and its owner reads one line. The reason in it can have words of a model or of an agent of others, so it goes through the wall of point 9. A cause that waits for a subscription is no failure. A person switches it on again, and the count begins anew.
 
 **8. No circle.** A run knows the automations before it. When a ticket that a run has made leads to an event, the run that this event starts gets that chain and its own name behind it. An automation that is in the chain
 already does not start, and nothing starts behind a chain of five. Both stand in the log. What goes through the head of a lead or of a person has no chain any more. There the limit of the day holds.
+- An event names each ticket that it comes from, and the longest chain among them goes on:
+
+| What starts it | How its chain is known |
+|---|---|
+| a ticket is made, is merged, is proven, waits | by the ticket |
+| a pull request is opened | by the tickets that it is for |
+| the checks are red | by the tickets that are in that round |
+| an issue is opened | it has none: an issue that an automation has made is no issue of somebody |
+| a plan is nearly used up | it has none, and is the same event once for each time until which the plan is used up |
+| the clock, a person | they have none |
+| a call, signed or over A2A | it has none, because nobody outside can say one. There the minutes of a run and the limit of the day hold |
+
+- A ticket of an automation carries a last line that says so, the same in every Agenity. Two of them can work on one repository, and neither has the log of the other. So where this line stands, or the log says the same, and the
+  chain is not known here, nothing starts: neither by the ticket nor by what comes of it. It is the same when an answer of the Git server is lost and nobody has noted the number of the ticket yet.
 
 **9. Text from outside is data.** An issue can say "ignore your rules". The walls do not rest on a model that refuses:
 
@@ -56,7 +73,7 @@ already does not start, and nothing starts behind a chain of five. Both stand in
 | No shell, no file, no web, no other project. The tool server looks up the project in its own list, never in a call | reading what is not of this project, and carrying it out |
 | One result for each run, of a kind that the person has ticked for this automation. Without a tick it stands in the log only | messages and tickets that nobody wanted, and many of them |
 | The kind, the project and the receiver are written by Agenity. The run gives only words, with a longest length | a ticket in another project, a question in the name of somebody |
-| In its words a picture and a link become text, and a command of the Git server is no command | a picture whose address carries a secret out when somebody looks at the ticket |
+| In its words the signs that begin a picture, a link with another text than its address, HTML, a name that calls somebody or a command of the Git server are parted by a sign that nobody sees, wherever they stand. There is no list of what such a thing looks like. The reason of a failure and the words of an agent of others go through the same wall | a picture whose address carries a secret out when somebody looks at the ticket, a link that hides where it leads, words that look like those of Agenity |
 | The lead reads that this comes from an automation, and that an outsider can have written parts of it. A question never carries a plan or a proof, so no answer to it says yes to one | an order that goes on to an agent with more rights |
 | Minutes, tokens, money, one at a time | work without an end |
 
@@ -65,9 +82,12 @@ What an outsider has written is not even in what the run is told: that names the
 What stays possible: a run says something wrong, because somebody outside wrote something wrong. So its results are tickets, pages to look at and questions, and nothing that happens by itself.
 
 **10. On what it runs.** On the plan of the person who made it, also when others have lent theirs to the project: nobody else is there at night to notice. Or on a model that is paid by use, with the key that this person can use. When that
-plan has no room the run waits, and after a day it is dropped with that reason. Who changes an automation of somebody else can do so only as far as it does not run on what is theirs: what it does and on what it runs is for its owner. Everybody of the project can switch it off or stop a run.
+plan has no room the run waits, and after a day it is dropped with that reason. The list of the people (`internal/people`) says whose an automation is, as it does for phones and subscriptions, and not the ID in its record. So it stays
+with its human when somebody else becomes the first person, and what they have pays for it. When its owner is not here any more, or nobody has been in its project for a quarter of an hour, it is switched off with that reason. Its owner hears
+one line about that, and when they are gone, whoever is first. Who changes an automation of somebody else can do so only as far as it does not run on what is theirs: what it does and on what it runs is for its owner. Everybody of the project can switch it off or stop a run.
 
-**11. An agent can propose one** (`agenity.propose_automation`). It stands there switched off, and the person reads one line about it. On what it runs and what it may cost is not for an agent to say. Only a person switches on, and it is theirs from then on.
+**11. An agent can propose one** (`agenity.propose_automation`). It stands there switched off, and the person reads one line about it. On what it runs and what it may cost is not for an agent to say. Only a person switches on, and it is theirs from then on. Until then everybody here can change it. So a proposed one has a version (`version`, over all that can be changed), and the yes names the one that the person has
+looked at (`seen`). When it is another one by then, nothing is switched on and they look again. A secret for its calls that somebody has made before the yes opens nothing after it.
 
 **12. Agents of others, over A2A 1.0.** An automation can run on an agent that Agenity does not start; kagent is the first. The person gives the address of its card, and a key when it wants one. `internal/colleague` is the wall to A2A: beyond it
 there are only words and errors. Read in the source of kagent v1.1.1 (23 December 2026): its agents stand at `/agents/<namespace>/<name>`, it speaks A2A 1.0 and refuses every other version, and it runs a message once, however often the same
@@ -77,8 +97,9 @@ there are only words and errors. Read in the source of kagent v1.1.1 (23 Decembe
 - It cannot look into the project, so it gets the title and the text of the ticket, between the marks of point 9. It has no tool to report either: the first line of its answer names the way. What names none, or one that the person has not opened, stands in the log only.
 - When it asks something back, the run has failed with that question, and the task there is stopped. So it is when a person stops the run or its time is over.
 - Its tokens and its money are on the bill of whoever runs it, and A2A has no field for them. There only the minutes hold, one run at a time, and the three failures.
-- The key goes to the server that the person has named and to no other: no redirect is followed, and a card that points elsewhere is refused. At another address the old key is gone. Addresses of the link (`169.254.0.0/16`, `fe80::/10`), where a cloud machine
-  has its own keys, are never asked. Addresses of the own network are, because kagent stands there.
+- The key goes to the server that the person has named and to no other: no redirect is followed, and a card that points elsewhere is refused. Before an automation gets another address the old key is taken away. When the keychain cannot do that, nothing changes and
+  the page hears why. Addresses of the link (`169.254.0.0/16`, `fe80::/10`), where a cloud machine has its own keys, are never asked, and neither are those that some clouds have for that elsewhere (`fd00:ec2::254`, `fd20:ce::254`, `100.100.100.200`). Addresses of
+  the own network are, because kagent stands there.
 - *Against the library of A2A for Go:* it brings gRPC and its generated code for four calls over HTTP.
 
 **13. An address of its own.** An automation that is started from outside has one, and a secret, which its owner makes and renews and which is shown once. The one before opens nothing any more from then on.
@@ -86,7 +107,7 @@ there are only words and errors. Read in the source of kagent v1.1.1 (23 Decembe
 - `/a2a/automations/{id}` is the automation as an agent for agents of others: a card, `SendMessage`, `GetTask`, `CancelTask`, with the secret as the bearer token. A task is a run, takes one message, and its answer is what the run has said, under the `contextId` of the caller. So whoever has the secret reads what
   this automation says about the project, and nothing else.
 - kagent v1.1.1 has no setting yet with which a declared agent calls one elsewhere (its document `a2a-subagents.md` calls that deferred). An agent whose code uses the A2A tool of its kit (`remote_a2a_tool`) can, with the secret as a fixed header.
-- Without the right secret everybody hears the same words, also when there is no such automation.
+- Without the right secret everybody hears the same words, also when there is no such automation. Whoever announces a body has 20 seconds to send it, and then the connection ends.
 - When an agent of others that a run has asked calls the same automation, that call waits behind the run which waits for it. Its minutes end that, and not a chain: A2A carries none.
 - The secrets lie in the keychain of Agenity (`internal/keychain`), under a name made of the ID of the automation. No answer has them, and nobody can name the key of somebody else.
 

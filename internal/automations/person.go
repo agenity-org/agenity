@@ -305,12 +305,12 @@ func (e *Engine) Now(ctx context.Context, id string, w Who) (Run, error) {
 			return Run{}, no("One run waits already. It begins as soon as it can.")
 		}
 	}
-	r, err := e.addLocked(ctx, a, Run{Cause: thePerson, Why: "a person started it", What: "A person wants it now, outside of its plan."})
+	all, err := e.addLocked(ctx, a, Run{Cause: thePerson, Why: "a person started it", What: "A person wants it now, outside of its plan."})
 	if err != nil {
 		return Run{}, err
 	}
 	e.soon()
-	return *r, nil
+	return *all[0], nil
 }
 
 // Remove takes one away, with its log. Its owner does that, and whose Agenity it is.

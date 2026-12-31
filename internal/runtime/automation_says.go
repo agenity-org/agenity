@@ -37,6 +37,29 @@ func (r *Runtime) LeadsRepo(repo string) string {
 	return ""
 }
 
+// ReposHere are the addresses of the repositories in which a project has agents, also when none of them runs. known is false
+// when nobody can say of one of them where it works.
+func (r *Runtime) ReposHere() (here map[string]bool, known bool) {
+	r.mu.Lock()
+	all := slices.Concat(slices.Collect(maps.Values(r.inProjectsLocked()))...)
+	r.mu.Unlock()
+	here = map[string]bool{}
+	for _, d := range all {
+		repo, err := r.whichRepo(d)
+		r.mu.Lock()
+		new := d.repo == nil // it has not begun yet
+		repo = cmp.Or(repo, map[bool]string{true: d.spec.RepoURL}[new])
+		r.mu.Unlock()
+		if err != nil || new && repo == "" {
+			return nil, false
+		}
+		if repo != "" {
+			here[RepoAddress(repo)] = true
+		}
+	}
+	return here, true
+}
+
 // AutomationAsks puts a question of an automation before its owner. The same one stands there once.
 func (r *Runtime) AutomationAsks(owner, lead, name string, q foryou.Item) {
 	q.Text = fmt.Sprintf("The automation “%s” asks: %s", name, q.Text)

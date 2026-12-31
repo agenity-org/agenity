@@ -91,7 +91,7 @@ func TestARunOnAnAgentOfKagent(t *testing.T) {
 	if len(all) != 1 || all[0].Sent != 2 || !strings.Contains(all[0].Text, "The search is broken") || strings.Contains(all[0].Text, "agenity.") {
 		t.Errorf("kagent has %+v", all)
 	}
-	if len(post.got) != 1 || r.Result.Kind != automations.Ticket || r.Result.Title != "Repair the search" || !strings.HasPrefix(r.Result.Text, "It finds nothing.") || strings.Contains(r.Result.Text, "![") || r.On != "reader over A2A" {
+	if len(post.got) != 1 || r.Result.Kind != automations.Ticket || r.Result.Title != "Repair the search" || !strings.HasPrefix(r.Result.Text, "It finds nothing.") || strings.Contains(r.Result.Text, "](") || r.On != "reader over A2A" {
 		t.Errorf("the run is %+v, %+v", r, r.Result)
 	}
 
