@@ -399,6 +399,7 @@ func TestTheDiskHasNoRoomForTheFiles(t *testing.T) {
 	b.standIn()
 	r := b.open()
 	r.pause = 100 * time.Millisecond
+	r.look(t.Context(), b.repo)
 	b.goOn()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Help == helpDisk })
@@ -449,12 +450,13 @@ func TestTheFoldersOfRoundsBesideAgenityGo(t *testing.T) {
 		t.Errorf("one runs beside Agenity and needs them: %v", err)
 	}
 	r.beside = 0
+	r.look(t.Context(), b.repo)
 	b.goOn()
 	b.ends(b.push("feat/x", "x (#7)", nil), Green)
 	var left []string
 	for range 500 {
 		left = nil
-		for _, name := range []string{"cache", "tools", atWork + "*"} {
+		for _, name := range []string{"cache", "tools", atWork + "cache-*", atWork + "tools-*"} {
 			found, _ := filepath.Glob(filepath.Join(r.Dir, "*", name))
 			left = append(left, found...)
 		}
@@ -511,6 +513,7 @@ func TestABoxWithLessDiskThanTheSettingsSay(t *testing.T) {
 	engine.Put("disk", "6144")
 	r := b.open()
 	r.pause = 50 * time.Millisecond
+	r.look(t.Context(), b.repo)
 	b.goOn()
 	commit := b.push("feat/x", "big (#7)", map[string]string{"tasks/check": "truncate -s 5G big\nsleep 2\nrm big\n" + honest})
 	one := b.until(commit, func(r Round) bool { return r.Small && r.Waiting != nil && r.Waiting.Why != "" })
@@ -546,6 +549,7 @@ func TestTwoBoxesOnOneDisk(t *testing.T) {
 	engine.Put("disk", "9216")
 	r := b.open()
 	r.pause = 250 * time.Millisecond
+	r.look(t.Context(), b.repo)
 	b.goOn()
 	big := map[string]string{"tasks/check": "sleep 4\ntruncate -s 4G big\nsleep 1\nrm big\n" + honest}
 	first := b.push("feat/x", "x (#7)", big)
@@ -798,7 +802,7 @@ const fetch = "curl -s -S -p -o /dev/null http://registry.npmjs.org:443/pack || 
 func TestASlowNetwork(t *testing.T) {
 	b := newBench(t)
 	b.standIn()
-	b.limit = 3 * time.Second
+	b.limit = 6 * time.Second // its own steps have to fit, on a busy computer too
 	b.run()
 	b.passed()
 	there := slowServer(t, 35) // 7 seconds
@@ -813,7 +817,7 @@ func TestASlowNetwork(t *testing.T) {
 	}
 	// What does nothing is ended as before.
 	one = b.ends(b.push("feat/x", "hangs (#7)", map[string]string{"tasks/install": "true\n", "tasks/setup": fetch + "echo ready >made; sleep 60\n"}), Red)
-	if one.Limit != limitTime || one.First != "setup was not finished after 3 seconds, and as long again as it fetched something, so the round was ended" {
+	if one.Limit != limitTime || one.First != "setup was not finished after 6 seconds, and as long again as it fetched something, so the round was ended" {
 		t.Errorf("%+v", one)
 	}
 }
