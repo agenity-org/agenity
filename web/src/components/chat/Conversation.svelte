@@ -91,18 +91,23 @@
   const answers = $derived(open.find((q) => q.id === meant) || (meant === null && open.length === 1 && text.trim() && !text.trim().endsWith('?') ? open[0] : null));
 
   let n = 0;
-  async function send(body, before, to = before?.answers ? [before.answers] : []) {
+  async function send(body, before, to = before.ids) {
     if (!body.trim()) return;
-    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), answers: to[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
+    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), ids: to, answers: to?.[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
     toEnd();
     const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body, to) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
     mine = mine.map((x) => (x.id !== m.id ? x : r?.ok ? { ...x, waits: false, id: answer?.id ?? x.id, missed: answer?.missed } : { ...x, waits: false, unsent: answer?.error || NO_ANSWER }));
     load();
-    if (to.length) loadChats();
+    if (to?.length) loadChats();
   }
-  function write() { const body = text, to = answers ? [answers.id] : []; if (!body.trim()) return; text = ''; meant = null; send(body, undefined, to); }
+  function write() {
+    const body = text, to = answers ? [answers.id] : open.length && meant === null ? null : []; // null: the box has asked, and they have not said it
+    if (!body.trim()) return;
+    text = ''; meant = null;
+    send(body, undefined, to);
+  }
   $effect(() => { if (text) drafts.set(name, text); else drafts.delete(name); });
 
   function onkeydown(e) {

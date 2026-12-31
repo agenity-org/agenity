@@ -255,6 +255,9 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(says).toHaveCount(0);
       await box.fill('Is there another one?'); // they ask back
       await expect(says).toHaveText(/Does it answer a question\?/);
+      await page.getByTestId('chat-send').click(); // they have not said it
+      await expect(talk).toContainText('Is there another one?');
+      await expect(number(page)).toHaveText('1');
       await box.fill('The blue one');
       await expect(says).toContainText('Answers: Which bank account gets the payments?');
       await fits(page);
@@ -267,7 +270,8 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await page.getByTestId('chat-send').click();
       await expect(number(page)).toHaveCount(0);
       await expect(talk.getByTestId('question')).toHaveCount(0);
-      expect(api.sent).toMatchObject([{ body: 'The blue one', answers: [] }, { body: 'That of the shop, please.', answers: [q.id] }]);
+      // null: nobody has said whether it is an answer, so Agenity does not show it to the others. []: it is none.
+      expect(api.sent).toMatchObject([{ body: 'Is there another one?', answers: null }, { body: 'The blue one', answers: [] }, { body: 'That of the shop, please.', answers: [q.id] }]);
       // It does not stand right under the question, so it says to which one it belongs.
       await expect(page.getByTestId('message').last().getByRole('button', { name: 'Which bank account gets the payments?' })).toBeVisible();
     });
