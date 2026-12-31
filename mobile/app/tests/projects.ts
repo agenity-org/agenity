@@ -1,6 +1,7 @@
 // What the daemon says of the projects of the tests. The courses are those with which the page is tested too
 // (web/tests/courses.json): internal/ledger has counted them, with 200 moments of each, so that a screen that counts by
 // itself, or stays behind, is found out.
+import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -113,6 +114,16 @@ export const sheetOf = () => ({
 });
 /** The library of a project, as GET .../memory and what lies below it answers. internal/memory has written it itself, for the page's tests too. */
 export type Memory = { library: any; search: Record<string, any>; open: Record<string, any>; related: Record<string, any>; places: Record<string, string> };
+/** State lies below the Home of a project: from any of the five places to it, and back to the bar. */
+export async function toState(page: Page, name = 'bookshop') {
+  await page.getByRole('tab', { name: 'Home' }).click();
+  const row = page.getByTestId('project-row').filter({ hasText: name });
+  await expect(row.or(page.getByRole('button', { name: 'How far it is' }))).toBeVisible();
+  if (await row.isVisible()) await row.click();
+  await page.getByRole('button', { name: 'How far it is' }).click();
+  await expect(page.getByRole('heading', { name: 'State', exact: true })).toBeVisible();
+}
+export const toBar = async (page: Page) => { await page.getByRole('button', { name: 'Back', exact: true }).click(); await expect(page.getByRole('heading', { name: 'State', exact: true })).toHaveCount(0); };
 export const memoryOf = () => JSON.parse(readFileSync(join(__dirname, '../../../web/tests/library.json'), 'utf8')) as Memory;
 /** Twenty minutes after Agenity has read that project. */
 export const THEN = new Date('2027-01-06T09:20:00Z');

@@ -2,7 +2,7 @@
 // meanwhile, and Home that stands before Agenity has answered. What a note says is tested in mobile/core/waiting_test.go.
 import type { Page } from '@playwright/test';
 import { expect, test } from './agenity';
-import { long } from './projects';
+import { long, toBar, toState } from './projects';
 
 const shows = (page: Page, is: 'hidden' | 'visible') => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, is);
 const phone = <T>(page: Page, what: string) => page.evaluate((what) => (globalThis as any).phoneTest[what], what) as Promise<T>;
@@ -159,9 +159,9 @@ test('after a cold start Home and State stand within a second with their time, a
   console.log(`cold start: Home of 500 tickets and 50,000 events stands after ${stood} ms`);
   expect(stood).toBeLessThan(1000);
   await expect(page.getByTestId('as-of')).toHaveText('This is how it was 3 minutes ago. What is new comes in a moment.');
-  await page.getByRole('tab', { name: 'State' }).click();
+  await toState(page);
   await expect(page.getByTestId('as-of').filter({ hasNotText: '3 minutes ago' }), 'State says it itself, with the time of its own').toHaveCount(1);
-  await page.getByRole('tab', { name: 'Home' }).click();
+  await toBar(page);
   await expect(page.getByTestId('question'), 'then it is the present').toHaveCount(0, { timeout: 12_000 });
   await expect(page.getByTestId('as-of')).toHaveCount(0);
 });
