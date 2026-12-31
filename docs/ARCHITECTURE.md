@@ -183,7 +183,7 @@ subscriptions and the tokens of each ticket come from `internal/runtime/ledger.g
 
 **One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
 project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
-waiting for the Git server; the event `course` says that there is news, and what is new is counted on from what was counted before (`Counting`). An event counts from when it was learned, so what is over does not change. `when.go` says when it is
+waiting for the Git server; the event `course` says that there is news, what is new is counted on from what was counted before (`Counting`), and a page gets only what is behind the mark of what it has (`since.go`). An event counts from when it was learned, so what is over does not change. `when.go` says when it is
 done, from what the project proved in its last days and from how good such dates were, or why nobody can say. The page only looks up
 (`web/src/lib/course.js`): how far it is, the board, what stands still, what it costs and who worked on what (`components/state/Questions.svelte`), for now or for the moment in its address (`web/src/lib/moment.svelte.js`). At an earlier one
 nothing on these pages can act (`components/state/OneMoment.svelte`). `alone.go` in `internal/runtimehttp` finds the tickets in work on which nobody works, and `tally.go` in `internal/ledger` counts what moves no line: checks, tokens, how long tickets took. The phone app does the
