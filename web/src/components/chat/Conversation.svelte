@@ -35,6 +35,7 @@
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
   import Look from '../home/Look.svelte';
+  import Proofs from '../home/Proofs.svelte';
   import Question from '../home/Question.svelte';
   import Rests from '../state/Rests.svelte';
   import Face from './Face.svelte';
@@ -175,6 +176,8 @@
     it?.scrollIntoView({ block: 'center' });
     it?.focus({ preventScroll: true });
   }
+  /** The open questions that stand on the card of this message and have none of their own (docs/adr/0052). */
+  const moreOf = (m) => (m.more || []).filter((q) => !q.ended);
   let undone = $state({}); // the decision that they take back → what came of it
   async function undo(id) {
     undone = { ...undone, [id]: { goes: true } };
@@ -278,6 +281,9 @@
                 {#if undone[m.item.id]?.no}<p class="over" role="alert">{undone[m.item.id].no}</p>{/if}
               {/if}
             {/if}
+            {#if moreOf(m).some((q) => onHome.has(q.id))}
+              {#if m.item.ended}<Button quiet onclick={() => onHome.leadsTo(moreOf(m)[0].id)}>{t.onHome}</Button>{/if}
+            {:else if moreOf(m).length && !onHome.reads}<Proofs first all={moreOf(m)} onsent={load} />{/if}
             {#if m.why}
               <p class="wrong">{t.notSent(m.why)} <Button quiet onclick={() => sendsAgain(m.id)}>{t.again}</Button> <Button quiet onclick={() => without(m.id)}>{t.drop}</Button></p>
             {:else if m.noLine}

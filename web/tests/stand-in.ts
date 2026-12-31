@@ -189,14 +189,14 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, not_noted: s.refused.includes(m.id) || undefined, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), more: s.items.some((i) => i.with === m.id) ? s.items.filter((i) => i.with === m.id) : undefined, missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, not_noted: s.refused.includes(m.id) || undefined, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {
       const id = `msg-${s.items.length + 1}`, at = new Date().toISOString(), team = s.sessions.find((x) => x.name === from)?.team ?? '';
       const item = { id, kind, team, by: from, from, text, at, asked: at, ...more };
       s.items.push(item);
-      s.messages.push({ id, author: from, body: text, created_at: item.at, kind: `alert:${kind}` });
+      if (!(more as any).with) s.messages.push({ id, author: from, body: text, created_at: item.at, kind: `alert:${kind}` }); // else it stands on the card of that one
       return item;
     },
     openOnes: (kind: string, team?: string) => s.items.filter((i) => i.kind === kind && !i.ended && (team === undefined || i.team === team)),
