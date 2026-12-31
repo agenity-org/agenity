@@ -13,8 +13,7 @@ import { byAge, newNames } from '../components/ws/layoutWs.js';
 import { w } from '../words/index.js';
 
 const API = '/api/v1';
-const SIGN_IN_AGAIN = 'You have to sign in again. Load this page again.';
-const NO_ACCESS = 'You have no access any more. Load this page again; if that does not help, ask whoever gave you access.';
+const { signInAgain: SIGN_IN_AGAIN, noAccess: NO_ACCESS } = w.works.page;
 
 let sessions = $state.raw([]), teams = $state.raw([]), memberships = $state.raw([]), events = $state.raw([]);
 let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
@@ -217,7 +216,7 @@ async function keepIfTaken(limit, t) {
     throw e;
   }
   keepToken(t);
-  return getToken() === t ? '' : 'This browser keeps no data for this page, so you cannot sign in.';
+  return getToken() === t ? '' : w.works.page.keepsNothing;
 }
 
 /** Signs in with the token that the person pasted. true when it worked. */
@@ -226,7 +225,7 @@ export async function signIn(t) {
   try {
     takesToken = takes(await askAuth(30_000)); // it can run in another mode by now
     loginError = takesToken ? await keepIfTaken(30_000, t) : '';
-  } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. Try again.'; return false; }
+  } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : w.works.page.silent; return false; }
   if (loginError || !takesToken) keepToken('');
   if (loginError) return false;
   needLogin = false;
@@ -245,7 +244,7 @@ export function signOut() {
 /** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */
 export function cameIn(token) {
   keepToken(token);
-  if (getToken() !== token) return 'This browser keeps no data for this page, so you cannot sign in.';
+  if (getToken() !== token) return w.works.page.keepsNothing;
   clearLink();
   location.reload();
   return '';
@@ -269,7 +268,7 @@ export function startLive(begins) {
       if (asks && t) wrong = await keepIfTaken(limit, t);
     } catch (e) {
       if (left) return;
-      waits = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. This page keeps asking. If you have to sign in first, load it again.';
+      waits = e?.status === 401 ? SIGN_IN_AGAIN : w.works.page.keepsAsking;
       limit = Math.min(20_000, limit * 2); // a busy one needs longer
       again = setTimeout(ask, 2500);
       return;

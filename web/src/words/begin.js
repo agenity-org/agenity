@@ -23,6 +23,11 @@ export default {
     listens: 'Listening.',
     gitUnknown: (why) => `Your Git accounts are not known: ${why}`,
     changeProject: 'Change the project',
+    /** The line under the box: which project it is for. `name` is bold. */
+    newProject: 'A new project',
+    onAccount: (account) => `on ${account}`,
+    project: 'Project',
+    leadOf: (team) => `the lead of ${team}`,
     doneProject: 'Done with the project',
     nameFault: 'The name of a project has 3 to 40 letters, digits or hyphens.',
     isTaken: (name) => `There is a project ${name} already. Choose it in the list, or take another name.`,

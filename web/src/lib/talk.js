@@ -1,4 +1,6 @@
 // How a person wants to talk in this browser. The devices stand in devices.js.
+import words from "../words/voice.js";
+
 const get = (key) => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
 const put = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
 
@@ -26,7 +28,7 @@ export function languageName(language, all = []) {
 export const holds = () => get("ws-voice-hold") === "1";
 export const takeHold = (on) => put("ws-voice-hold", on ? "1" : "");
 
-export const SPEEDS = [[0.8, "Slow"], [1, "Normal"], [1.25, "Fast"], [1.5, "Very fast"]];
+export const SPEEDS = [0.8, 1, 1.25, 1.5].map((n) => [n, words.rows.speeds[n]]);
 export const speed = () => SPEEDS.find(([n]) => String(n) === get("ws-voice-speed"))?.[0] ?? 1;
 export const takeSpeed = (n) => put("ws-voice-speed", n === 1 ? "" : String(n));
 

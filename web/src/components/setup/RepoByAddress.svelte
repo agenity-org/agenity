@@ -16,9 +16,11 @@
   import { NO_ANSWER } from '../../lib/answer.js';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
+  import words from '../../words/setup.js';
 
   let { selectedRepo = $bindable(null), onselect, needsAccount = false } = $props();
 
+  const w = words.address;
   let address = $state(untrack(() => selectedRepo?.clone_url || ''));
   let looking = $state(''); // the address that the daemon looks at now
   let error = $state('');
@@ -73,28 +75,21 @@
 </script>
 
 <form class="by-address" onsubmit={look}>
-  <Field label="Address of the project" why="Copy it from the address line of your browser. A public project needs no account." trouble={error}>
+  <Field label={w.label} why={w.why} trouble={error}>
     <input type="text" inputmode="url" bind:value={address} oninput={forget} placeholder="https://github.com/owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" />
   </Field>
   <div class="buttons">
     {#if meant}
-      <Button full onclick={take}>Take {meant}</Button>
+      <Button full onclick={take}>{w.take(meant)}</Button>
     {:else if !selectedRepo}
-      <Button type="submit" full disabled={!address.trim() || !!looking}>{looking ? 'Looking…' : 'Use this address'}</Button>
+      <Button type="submit" full disabled={!address.trim() || !!looking}>{looking ? w.looking : w.use}</Button>
     {/if}
   </div>
 </form>
 {#if selectedRepo}
-  <p class="picked" role="status">Selected: <strong>{selectedRepo.full_name}</strong></p>
+  <p class="picked" role="status">{w.selected} <strong>{selectedRepo.full_name}</strong></p>
   <p class="hint">
-    {#if selectedRepo.token_id}
-      Your connected account is used for it.
-    {:else if needsAccount}
-      No account on this server is connected, and your agents could not keep their work there. Connect one first, under “Git accounts”.
-    {:else}
-      It is used without an account. To push changes, choose the service above and connect your account.
-      Commits carry the name “Agenity” if you have not set one of your own. Tell the agent if you want another name.
-    {/if}
+    {selectedRepo.token_id ? w.withAccount : needsAccount ? w.needsAccount : w.without}
   </p>
 {/if}
 

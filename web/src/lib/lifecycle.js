@@ -2,6 +2,8 @@
 // The right-click menu and the Details panel both take it from here, so that they
 // offer the same, ask the same and say the same.
 
+import w from '../words/works.js';
+
 const API = '/api/v1/sessions/';
 
 export const isStopped = (s) => s?.coming_back?.state === 'stopped';
@@ -16,11 +18,11 @@ export function lifecycle(s) {
   // The program of an agent from elsewhere is not in our hands, and one that is starting has to come up first.
   const off = !s || s.external || s.agent === 'external-a2a' || state === 'starting';
   const list = [
-    runs ? { kind: 'restart', label: 'Restart' } : { kind: 'start', label: 'Start' },
-    { kind: 'fresh', label: 'Start fresh' },
+    runs ? { kind: 'restart', label: w.does.restart } : { kind: 'start', label: w.does.start },
+    { kind: 'fresh', label: w.does.fresh },
   ];
-  if (runs || state === 'queued' || state === 'waiting') list.push({ kind: 'stop', label: 'Stop' });
-  list.push({ kind: 'delete', label: 'Delete', danger: true });
+  if (runs || state === 'queued' || state === 'waiting') list.push({ kind: 'stop', label: w.does.stop });
+  list.push({ kind: 'delete', label: w.does.delete, danger: true });
   return off ? list.map((x) => ({ ...x, disabled: true })) : list;
 }
 
@@ -29,14 +31,9 @@ export function lifecycle(s) {
 export function question(kind, s, name = s?.name) {
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
   switch (kind) {
-    case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' };
-    case 'delete': return {
-      title: `Delete ${name}?`,
-      text: `${name} goes out of the list and its conversation ends for good. ` + (s?.own_folder ? `The files it made stay in ${s.cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.` : 'The files it worked on stay.') + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
-      yes: 'Delete', danger: true,
-    };
-    case 'restart': return goesOn ? null : { title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. Its files stay.`, yes: 'Restart' };
-    case 'stop': return goesOn ? null : { title: `Stop ${name}?`, text: `${name} cannot go on with its conversation. When you start it again, it begins a new one. Its files stay.`, yes: 'Stop' };
+    case 'fresh': return w.asks.fresh(name);
+    case 'delete': return { ...w.asks.delete(name, s?.own_folder ? s.cwd : '', isStopped(s) || s?.exited), danger: true };
+    case 'restart': case 'stop': return goesOn ? null : w.asks[kind](name);
     default: return null;
   }
 }
@@ -56,17 +53,17 @@ export async function callAgent(name, kind, { anyway = false, ask, called = name
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
-      ask({ title: `Start ${called} anyway?`, text: sentence(e.error), yes: 'Start it anyway' });
-      return `${called} has not started.`;
+      ask({ ...w.asks.anyway(called), text: sentence(e.error) });
+      return w.notStarted(called);
     }
-    return sentence(e.error) || `This did not work (${r.status}). Try again.`;
+    return sentence(e.error) || w.didNot(r.status);
   } catch {
-    return 'No connection to Agenity. Try again.';
+    return w.noLine;
   }
 }
 
-export const doing = (kind, name) => ({ start: `Starting ${name} …`, restart: `Restarting ${name} …`, fresh: `Starting ${name} fresh …`, stop: `Stopping ${name} …`, delete: `Deleting ${name} …` })[kind];
-export const done = (kind, name) => ({ start: `${name} is started.`, restart: `${name} is restarted.`, fresh: `${name} begins anew.`, stop: `${name} is stopped.`, delete: `${name} is deleted.` })[kind];
+export const doing = (kind, name) => w.doing[kind]?.(name);
+export const done = (kind, name) => w.done[kind]?.(name);
 
 // keyboardTo gives the keyboard to the terminal of an agent that is about to start, when
 // a pane shows it. The pane keeps it over the new run, so a person can write on.

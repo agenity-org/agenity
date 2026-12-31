@@ -32,7 +32,7 @@ are built on what the browser has (`<dialog>`, radio buttons, `role=meter`), so 
 `/parts/` shows all of them in all states. `tests/look.spec.ts` measures them there: contrast, 44 pixels for a finger, three widths, light and dark, right
 to left, less motion, the keyboard alone.
 
-**5. Every text is in `web/src/words/`,** a file for each view. A view does not hold a sentence itself. So a second language is a second folder.
+**5. Every text is in `web/src/words/`,** a file for each view. A view does not hold a sentence itself, and a test reads every component for one. So a second language is a second folder.
 
 **6. The old names of colours are gone.** For a day a bridge in `web/src/styles/base.css` led each to one of the new ones, because several people worked on views at the
 same time. With the last view in the new look it went, and a test refuses a name that the look does not have.

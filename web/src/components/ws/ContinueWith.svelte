@@ -12,10 +12,12 @@
   import { continueWith, readOnto } from '../../lib/continue.svelte.js';
   import { UNTRIED } from '../../lib/itself.svelte.js';
   import { isStopped } from '../../lib/lifecycle.js';
+  import words from '../../words/works.js';
 
   let { session, onclose } = $props();
   const s = untrack(() => session), name = s.name; // the choice is about the agent as it was when the person asked
   const stands = isStopped(s) || s.exited || s.live === false;
+  const w = words.continue;
   let view;
   let items = $state.raw(null);
   let picked = $state(-1);
@@ -26,10 +28,10 @@
   readOnto(name).then(({ got, trouble: why }) => {
     const role = got?.role;
     items = [
-      ...(role ? [{ ...role, asRole: true, name: 'As its role says', model: role.name, about: some(role.name, role.paid ? 'costs per use' : `on ${role.from}`), group: 'Without your choice' }] : []),
+      ...(role ? [{ ...role, asRole: true, name: w.asRole, model: role.name, about: some(role.name, role.paid ? w.perUse : w.on(role.from)), group: w.noChoice }] : []),
       ...(got?.options ?? []).map((o) => ({
-        ...o, model: o.name, id: o.model, about: some(o.paid && `${o.from}, with ${o.runs}`, o.now && (stands ? 'it ran on this' : 'it runs on this now'), o.untried && UNTRIED),
-        group: o.paid ? PAID : `On your subscription ${o.from}, with ${o.runs}`,
+        ...o, model: o.name, id: o.model, about: some(o.paid && w.from(o.from, o.runs), o.now && (stands ? w.ranOn : w.runsOn), o.untried && UNTRIED),
+        group: o.paid ? PAID : w.subscription(o.from, o.runs),
       })),
     ].map((o) => ({ ...o, why: o.why && timesHere(o.why) }));
     picked = items.findIndex((o) => o.now && !o.asRole);
@@ -40,26 +42,23 @@
   const called = $derived(calledOf(name, true));
   const what = $derived.by(() => {
     if (!o) return '';
-    if (o.now) return o.asRole ? `${called} stays on ${o.model}, and your choice no longer counts.` : s.continues ? `${called} stays on ${o.model} and goes on with its work.` : '';
-    const goesOn = stands ? `${called} starts on ${o.model}, and goes on from its tickets and its commits.`
-      : agentHalt(s) ? `${called} cannot write a note now. So it goes on as ${o.model} from its tickets and its commits.`
-      : chatOf(name)?.lead ? `${called} writes down where everything stands. ${o.model} reads that, and then leads in its place, with the same name, plan and helpers.`
-      : `${called} finishes what it is doing, writes down where it is, and goes on as ${o.model} on the same branch with the same tickets.`;
-    return `${goesOn}${s.where ? ' It gets a new computer there, with what it has pushed.' : ''} If ${o.model} does not start, ${called} stays as it is.`;
+    if (o.now) return o.asRole ? w.noLonger(called, o.model) : s.continues ? w.stays(called, o.model) : '';
+    const goesOn = (stands ? w.starts : agentHalt(s) ? w.noNote : chatOf(name)?.lead ? w.leads : w.helps)(called, o.model);
+    return [goesOn, s.where && w.elsewhere, w.ifNot(called, o.model)].filter(Boolean).join(' ');
   });
 
   async function choose() {
     waits = true;
     trouble = await continueWith(name, { ...o, model: o.id });
     waits = false;
-    if (!trouble) view.close(o.now ? `${called} stays on ${o.model}.` : stands ? `${called} starts on ${o.model}.` : `${called} goes on as ${o.model} soon.`);
+    if (!trouble) view.close((o.now ? w.saidStays : stands ? w.saidStarts : w.saidSoon)(called, o.model));
   }
 </script>
 
 <ChooseModel bind:this={view} bind:picked {items} {trouble} {what} {onclose}
-  title={`Continue ${called} with …`}
-  intro="Its name, its role, its files and your chat stay."
-  none="Nothing is connected that it could go on with."
-  notes={items?.some((x) => x.untried) ? ['“Not tried yet” means: we have not measured this model at such work. You can use it.'] : []}
-  yes={o ? (o.now ? `Stay on ${o.model}` : `Continue with ${o.model}`) : 'Continue'}
+  title={w.title(called)}
+  intro={w.why}
+  none={w.nothing}
+  notes={items?.some((x) => x.untried) ? [w.untried] : []}
+  yes={o?.now ? w.yesStay(o.model) : w.yes(o?.model)}
   ready={!!what && !waits} onyes={choose} />
