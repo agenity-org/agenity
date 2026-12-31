@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { BADGE, LOOKS, NAMES, ON_SUN, on } from '../src/lib/look.js';
+import { css as theLook } from '../src/styles/look.js';
 import { paleTexts } from './contrast';
 import { standIn, type StandIn } from './stand-in';
 
@@ -225,4 +226,13 @@ test('the parts name their sides after the way one reads, and take each value fr
     for (const found of css.match(/(?:margin|padding|border)-(?:left|right)|text-align: ?(?:left|right)|[; {](?:left|right):|float:|#[0-9a-f]{3,8}\b|var\(--calm-[a-z-]+/gi) ?? []) wrong.push(`${file}: ${found.trim()}`);
   }
   expect(wrong).toEqual([]);
+});
+
+test('no view uses a name that the look does not have', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(svelte|css|astro)$/.test(f)).map((f) => [f, readFileSync(src + f, 'utf8')]);
+  expect(files.length, 'it reads the views').toBeGreaterThan(80);
+  const known = new Set([theLook({ latin: 'a', more: 'b' }), ...files.map(([, text]) => text)].flatMap((text) => text.match(/--[\w-]+(?=[:=}'"])/g) ?? []));
+  const unknown = files.flatMap(([f, text]) => [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((name) => !known.has(name)).map((name) => `${f}: ${name}`));
+  expect(unknown).toEqual([]);
 });

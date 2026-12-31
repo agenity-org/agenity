@@ -25,7 +25,6 @@ export default {
   nothingWhy: 'Nothing that is yours here speaks of it.',
   near: 'Show what comes near',
 
-  leadOf: (project) => `the lead of ${project}`,
   saidTo: (who, when) => (who ? `Said to ${who}, ${when}` : `Written here, ${when}`),
   changed: 'Changed by you',
   shownBy: (who, when) => `Shown by ${who || 'an agent'}, ${when}`,

@@ -63,7 +63,7 @@ test('the library has two sides, and what is theirs is about no project', async 
   await expect(place(page, 'Library')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
   await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['What you have said', 'In all your projects', 'Only in shop', 'Kept for you', 'Where this lies']);
-  await expect(said(page)).toHaveText([/Call me Leyla.*Said to the lead of shop, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to the lead of shop/s, /The new order page for small phones\..*Shown by the lead of shop, 50 minutes ago · 2 files/s]);
+  await expect(said(page)).toHaveText([/Call me Leyla.*Said to ann, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to ann/s, /The new order page for small phones\..*Shown by ann, 50 minutes ago · 2 files/s]);
   await page.goBack();
   await expect(sides.getByRole('radio', { name: 'This project' })).toBeChecked();
 });
@@ -74,7 +74,7 @@ test('a sentence is changed, holds everywhere or in one project, and leads to it
   await begins(page);
   await mine(page).getByRole('button', { name: /No cents, please\./ }).click();
   await expect(page).toHaveURL(/#\/own\/c1$/);
-  await expect(own(page)).toContainText('Said to the lead of shop, 12 minutes ago');
+  await expect(own(page)).toContainText('Said to ann, 12 minutes ago');
   await expect(holds(page)).toHaveValue('shop');
   await holds(page).selectOption({ label: 'In all your projects' });
   await expect(own(page).getByRole('status')).toHaveText('Saved. Agents get it with their next step.');
@@ -351,7 +351,7 @@ for (const look of ['light', 'dark'] as const) {
 test('what the page makes of the answers', () => {
   expect(byPlace([])).toEqual([]);
   expect(byPlace([CENTS, LEYLA, { ...HAND, project: 'x' }, CAKE]).map((g) => [g.team, g.of.map((t) => t.id)])).toEqual([['', ['l1']], ['shop', ['c1']], ['x', ['h1']]]);
-  expect([whoOf(CENTS, { name: 'ann', team: 'shop', lead: true }), whoOf(CENTS, { name: 'tester', team: 'shop' }), whoOf(CENTS, undefined), whoOf(HAND, undefined)]).toEqual(['the lead of shop', 'tester', 'ann', '']);
+  expect([whoOf(CENTS, { name: 'shop-lead', team: 'shop', lead: true }), whoOf(CENTS, { name: 'ann', team: 'shop', lead: true }), whoOf(CENTS, { name: 'tester', team: 'shop' }), whoOf(CENTS, undefined), whoOf(HAND, undefined)]).toEqual(['Tech Lead of shop', 'ann', 'tester', 'ann', '']);
   expect(foundOf([{ id: 'own:c1#text' }, { id: 'own:c1@2#x' }, { id: 'own:gone#text' }, { id: 'own:l1' }], [CENTS, LEYLA]).map((f) => f.thing.id)).toEqual(['c1', 'l1']);
 });
 
