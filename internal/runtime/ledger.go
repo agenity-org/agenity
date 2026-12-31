@@ -186,13 +186,44 @@ func (r *Runtime) handsOver(was, now *desired, why string) {
 	_ = r.logs(events...)
 }
 
-// givenLocked is what the log gets when a ticket changes hands. The caller holds mu.
-func (r *Runtime) givenLocked(t Ticket, was []*desired, now *desired) (events []ledger.Event) {
+// worksWithout are the agents that work at a ticket which they do not have, as a lead does that has
+// begun with it and now gives it away.
+func (r *Runtime) worksWithout(t Ticket) (all []*desired) {
+	r.mu.Lock()
+	b := &r.books
+	b.mu.Lock()
+	for id, at := range b.at {
+		if d := r.desired[id]; d != nil && at.ticket == t.Number && !slices.Contains(d.tickets, t) {
+			all = append(all, d)
+		}
+	}
+	b.mu.Unlock()
+	r.mu.Unlock()
+	return slices.DeleteFunc(all, func(d *desired) bool { return r.repoOf(d) != t.Repo })
+}
+
+// givenLocked is what the log gets when a ticket changes hands: was had it, and beside worked at it
+// without that. The caller holds mu.
+func (r *Runtime) givenLocked(t Ticket, was []*desired, now *desired, beside []*desired) (events []ledger.Event) {
 	b := &r.books
 	b.mu.Lock()
 	for _, d := range append(slices.Clone(was), now) {
-		if at := b.at[d.id]; at.ticket == t.Number || d == now && at.again { // it begins with this one
+		if at := b.at[d.id]; at.ticket == t.Number || d == now && (at.again || at.ticket == 0) { // it begins with this one
 			delete(b.at, d.id)
+		}
+	}
+	for _, d := range beside {
+		if d == now {
+			continue
+		}
+		delete(b.at, d.id)
+		for u, used := range b.open { // to give work away is planning
+			if u.agent == d && u.ticket == t.Number {
+				delete(b.open, u)
+				u.ticket, u.activity = 0, ledger.Planning
+				sum := b.open[u]
+				b.open[u] = ledger.Tokens{Calls: sum.Calls + used.Calls, In: sum.In + used.In, Cached: sum.Cached + used.Cached, Out: sum.Out + used.Out}
+			}
 		}
 	}
 	b.mu.Unlock()

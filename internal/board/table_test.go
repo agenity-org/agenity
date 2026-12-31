@@ -102,9 +102,12 @@ func TestTheTable(t *testing.T) {
 					t.Errorf("%s: the sums are %+v, and not %v", when, table.Columns, points)
 				}
 			}
+			if aside := table.Columns[5]; aside.Unsized != 1 || aside.Guessed != 2 { // a guess stands beside the points
+				t.Errorf("%s: the ticket without a size counts as %+v", when, aside)
+			}
 			return table
 		}
-		first := shows("at first", "1 proven, 2 wishes, 3 ready, 4 work, 5 parked", 2, 3, 8, 0, 5, 2)
+		first := shows("at first", "1 proven, 2 wishes, 3 ready, 4 work, 5 parked", 2, 3, 8, 0, 5, 0)
 		if c := first.Cards[3]; c.Number != 2 || c.Type != "bug" || !c.Free || c.Guessed || len(c.Labels) != 1 || c.Labels[0].Name != "wall" {
 			t.Errorf("a card: %+v", c)
 		}
@@ -121,13 +124,13 @@ func TestTheTable(t *testing.T) {
 		h.Fail(500)
 		asked := h.Requests()
 		for range 5 {
-			shows("again", "1 proven, 2 wishes, 3 ready, 4 work, 5 parked", 2, 3, 8, 0, 5, 2)
+			shows("again", "1 proven, 2 wishes, 3 ready, 4 work, 5 parked", 2, 3, 8, 0, 5, 0)
 		}
 		if h.Requests() != asked {
 			t.Error("the server was asked again")
 		}
 		s.of(h.Repo()).asked = time.Time{}
-		shows("while it does not answer", "1 proven, 2 wishes, 3 ready, 4 work, 5 parked", 2, 3, 8, 0, 5, 2)
+		shows("while it does not answer", "1 proven, 2 wishes, 3 ready, 4 work, 5 parked", 2, 3, 8, 0, 5, 0)
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if table, _ := s.Table(ctx, h.Repo(), false); strings.Contains(table.Said, "has a problem at the moment") && table.AsOf.Equal(first.AsOf) {
 				break
@@ -147,16 +150,16 @@ func TestTheTable(t *testing.T) {
 			}
 			s.Look(ctx, h.Repo(), number)
 		}
-		shows("after two were closed", "1 proven, 2 wishes, 3 built, 4 built, 5 parked", 2, 0, 0, 11, 5, 2)
+		shows("after two were closed", "1 proven, 2 wishes, 3 built, 4 built, 5 parked", 2, 0, 0, 11, 5, 0)
 		if news.Load() != before+2 {
 			t.Errorf("%d news instead of 2", news.Load()-before)
 		}
 		s.read()
-		shows("after the log has it", "1 proven, 2 wishes, 3 built, 4 built, 5 parked", 2, 0, 0, 11, 5, 2)
+		shows("after the log has it", "1 proven, 2 wishes, 3 built, 4 built, 5 parked", 2, 0, 0, 11, 5, 0)
 		if err := s.Says(ctx, h.Repo(), ledger.Event{Ticket: 3, Kind: ledger.ProofPassed, By: ledger.By{Agent: "eli"}, Data: ledger.Data{How: ledger.Seen, Note: 1}}); err != nil {
 			t.Fatal(err)
 		}
-		shows("after somebody has seen it", "1 proven, 2 wishes, 3 proven, 4 built, 5 parked", 2, 0, 0, 8, 8, 2)
+		shows("after somebody has seen it", "1 proven, 2 wishes, 3 proven, 4 built, 5 parked", 2, 0, 0, 8, 8, 0)
 		state, err := s.Known(ctx, h.Repo(), false, time.Now())
 		if day := state.Days[len(state.Days)-1]; err != nil || day.Proven != 8 || day.Built != 8 || day.Left != 10 {
 			t.Errorf("the chart says something else: %+v, %v", day, err)
@@ -245,7 +248,7 @@ func TestTheTableIsFast(t *testing.T) {
 	if err := log.Append(context.Background(), events...); err != nil {
 		t.Fatal(err)
 	}
-	s := NewScribe(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: h.URL, Token: h.Token}), log, func(string) map[int]string { return nil })
+	s := NewScribe(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: h.URL, Token: h.Token}), log, func(string) map[int]ledger.By { return nil })
 	if err := s.Read(context.Background(), h.Repo()); err != nil {
 		t.Fatal(err)
 	}

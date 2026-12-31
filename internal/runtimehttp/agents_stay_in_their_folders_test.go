@@ -31,7 +31,8 @@ const secret = "the-sign-in-token"
 type household struct {
 	t                  *testing.T
 	home, state, repos string
-	started            string // where the stand-in for podman leaves its arguments
+	started            string            // where the stand-in for podman leaves its arguments
+	own                map[string]string // the credentials of the agents that call as themselves, see itsOwn
 	rt                 *runtime.Runtime
 	person             *Server
 	tools              string
@@ -56,7 +57,7 @@ func newHousehold(t *testing.T) *household {
 		h.mkdir(filepath.Join(home, dir))
 	}
 	// Each agent only waits.
-	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
+	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf %s \"$CHEPHERD_TOKEN\" > '"+h.started+".own'; printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
 		"inspect) printf 'running\\t\\n' ;;\nesac\n")
 	if err := os.Chmod(filepath.Join(bin, "podman"), 0o700); err != nil {
 		t.Fatal(err)
@@ -121,6 +122,16 @@ func (h *household) read(path string) string {
 	return string(b)
 }
 
+// itsOwn lets the agent that was started last call the tools with its own credential, as in the program. All
+// others call with the token of the person, who may do more.
+func (h *household) itsOwn(name string) {
+	h.t.Helper()
+	if h.own == nil {
+		h.own = map[string]string{}
+	}
+	h.own[name] = h.read(h.started + ".own")
+}
+
 // call uses a tool as an agent.
 func (h *household) call(agent, tool string, args map[string]any) (answer string, refused bool) {
 	h.t.Helper()
@@ -130,6 +141,9 @@ func (h *household) call(agent, tool string, args map[string]any) (answer string
 		h.t.Fatal(err)
 	}
 	req.Header.Set("X-Chepherd-Agent", agent)
+	if own := h.own[agent]; own != "" {
+		req.Header.Set("Authorization", "Bearer "+own)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		h.t.Fatal(err)

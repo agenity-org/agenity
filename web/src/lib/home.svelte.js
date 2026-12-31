@@ -19,7 +19,8 @@ const watches = new Set();
 export function ticketNews() { for (const soon of watches) soon(); }
 
 /** One project, or all of them (null), read again whenever something may be new. `tells` gets it, or
- *  null with the reason why there is none; third whether that project is gone. `at` is the moment to
+ *  null with the reason why there is none; third whether that project is gone, and fourth of which moment
+ *  the answer is. `at` is the moment to
  *  show, 0 for now: goTo shows another one. While somebody drags through the past one answer comes after
  *  the other, and the last one is that of the moment at which they stop. Returns { again, goTo, end }. */
 export function watchHome(project, tells, at = 0) {
@@ -33,7 +34,7 @@ export function watchHome(project, tells, at = 0) {
     const got = await r?.json().catch(() => null);
     asks = false;
     if (ended) return;
-    if (r?.ok && got) tells(got, ""); else tells(null, got?.error || NO_ANSWER, r?.status === 404);
+    if (r?.ok && got) tells(got, "", false, then); else tells(null, got?.error || NO_ANSWER, r?.status === 404, then);
     // What was new stays so while the person is here. It is a visit only when they see the page.
     if (!ended && r?.ok && !then && document.visibilityState === "visible" && Date.now() - visited > 60_000) {
       visited = Date.now();

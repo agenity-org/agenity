@@ -8,6 +8,7 @@
 
   Props:
     home              what GET /api/v1/home has said, null while there is nothing yet
+    waits             what it said last is of another moment than the page shows: only the name of the project counts
     trouble           why there is nothing new, "" when there is
     hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
                       its burn-down
@@ -36,7 +37,7 @@
   import Look from './Look.svelte';
   import Question from './Question.svelte';
 
-  let { home = null, trouble = '', hero = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
+  let { home = null, waits = false, trouble = '', hero = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
 
   const t = w.home;
   const ALL = '/'; // no project has this name
@@ -76,6 +77,7 @@
     const days = home?.waited || [], asked = days.reduce((n, d) => n + d.asked, 0), hours = days.reduce((n, d) => n + d.hours, 0);
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
+  const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
 
@@ -90,16 +92,18 @@
       {@render corner?.()}
       {#if home?.names?.length > 1}
         <h1 class="heard">{home.all ? t.all : home.name || t.noProject}</h1>
-        <select aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
+        <select data-leads aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
           <option value={ALL}>{t.all}</option>
           {#each home.names as name (name)}<option value={name}>{name || t.noProject}</option>{/each}
         </select>
       {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject}</h1>{/if}
       {#if home && !headed}
-        {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
-        {#if !home.all || home.projects.length}<p class="says" data-testid="home-says">{home.says}</p>{/if}
-        {#if home.of > 0 && !home.all}<div class="far"><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
-        {#if home.tickets === 'old'}<p data-testid="home-old">{home.tickets_read ? t.oldTickets(when(home.tickets_read)) : t.noServer}</p>{/if}
+        <div class:waits inert={waits}>
+          {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
+          {#if !home.all || home.projects.length}<p class="says" data-testid="home-says">{home.says}</p>{/if}
+          {#if home.of > 0 && !home.all}<div class="far"><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
+          {#if home.tickets === 'old'}<p data-testid="home-old">{home.tickets_read ? t.oldTickets(when(home.tickets_read)) : t.noServer}</p>{/if}
+        </div>
       {/if}
     </div>
   </header>
@@ -107,15 +111,18 @@
 
   <div class="in">
     {#if home}
-      {#if trouble}<Trouble title={t.notNew(read)} why={trouble} onagain={onsent} />{/if}
-      {#if home.all && !home.projects.length}
-        <Empty title={t.none}>{t.noneWhy}{#snippet action()}<Button full onclick={() => onchat('')}>{t.begin}</Button>{/snippet}</Empty>
+      {#if trouble}<div data-leads><Trouble title={waits ? t.notShown : t.notNew(read)} why={trouble} onagain={onsent} /></div>
+      {:else if waits}<div class="comes"><Waiting what={t.the} rows={0} /></div>{/if}
+      {#if home.all && !home.projects.length && !waits}
+        <Empty title={t.none}>{t.noneWhy}{#snippet action()}<Button full onclick={() => onchat('')} data-leads>{t.begin}</Button>{/snippet}</Empty>
       {/if}
 
-      <div class="columns">
+      <!-- It keeps its place, so that the picture above stays where the hand is. -->
+      <div class="columns" class:waits inert={waits}>
+        {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</p>{/if}
         <div class="left">
           <section class="you" aria-labelledby="home-you">
-            <h2 id="home-you">{past ? t.forYouThen : t.forYou} <Badge count={home.for_you} /></h2>
+            <h2 id="home-you">{past ? t.forYouThen : t.forYou} {#if !past}<Badge count={home.for_you} />{:else if home.for_you}<span class="n">{home.for_you}</span>{/if}</h2>
             {#if home.questions.length}
               <p class="soft">{t.only}</p>
               {#each home.questions as q (q.id)}<Question {q} who={whoIs(q.from, q.team)} when={when(q.at)} {past} {onsent} />{/each}
@@ -140,13 +147,16 @@
                 {#each home.projects as p (p.name)}
                   <Row title={p.name || t.noProject} more={p.says} onclick={() => { onproject(p.name); top?.scrollTo(0, 0); }} data-testid="home-project">
                     {#snippet lead()}<Face chat={{ name: p.name || '?', team: p.name, lead: !!p.name }} size={44} />{/snippet}
-                    {#snippet tail()}<Badge count={p.for_you} />{/snippet}
+                    {#snippet tail()}<Badge count={past ? 0 : p.for_you} />{/snippet}
                   </Row>
                 {/each}
               </Rows>
             </section>
           {/if}
+        </div>
 
+        <div class="right">
+          {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
           <section class="work" aria-labelledby="home-work">
             <h2 id="home-work">{past ? t.workThen : t.work} {#if home.work.length}<span class="n">{home.work.length}</span>{/if}</h2>
             <Rows>
@@ -162,20 +172,18 @@
               {:else}<li class="soft">{past ? t.nothingThen : t.nobody}</li>{/each}
             </Rows>
           </section>
-        </div>
-
-        <div class="right">
-          {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
-          <section class="news" aria-labelledby="home-news">
-            <h2 id="home-news">{past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}</h2>
+          {#if home.news.length || older.length}<section class="news" data-testid="home-is-new" aria-label={home.news.length ? isNew : t.decided(older.length)}>
+            {#if home.news.length}
+            <h2>{isNew}</h2>
             <Rows>
               {#each home.news as n (n.id)}
                 <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), numberOf(n.ticket))} data-testid="home-news"
                   {...(n.by ? { onclick: () => onchat(n.by) } : linkOf(n.ticket, n.team))}>
                   {#if n.kind === 'decision' && !past}{@render undoes(n.id)}{/if}
                 </Row>
-              {:else}<li class="soft">{t.unchanged}</li>{/each}
+              {/each}
             </Rows>
+            {/if}
             {#if home.more_news}<p class="soft">{t.more(home.more_news)}</p>{/if}
             {#if older.length}
               <details>
@@ -187,10 +195,10 @@
                 </Rows>
               </details>
             {/if}
-          </section>
+          </section>{/if}
         </div>
       </div>
-    {:else if trouble}<Trouble title={t.notShown} why={trouble} onagain={onsent} />
+    {:else if trouble}<div data-leads><Trouble title={t.notShown} why={trouble} onagain={onsent} /></div>
     {:else}<Waiting what={t.the} rows={5} />{/if}
   </div>
 </div>
@@ -215,9 +223,11 @@
   .you > :global([data-testid='question']) { margin-top: var(--s3); }
   .you > :global([data-testid='question'] + .soft) { margin-top: var(--s3); }
   .columns { display: flex; flex-direction: column; gap: var(--s6); }
+  .waits { visibility: hidden; }
+  .comes { position: absolute; }
   .left, .right { display: contents; }
   /* On a phone the state stands above who is at work. */
-  .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news { order: 5; }
+  .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
   .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
   .does a { display: inline-block; padding-block: 11px; margin-block: -11px; color: inherit; text-underline-offset: 3px; }
@@ -226,6 +236,7 @@
   @container (min-width: 700px) {
     .in { padding-inline: var(--size-sideWide); }
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
+    .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
   }
 </style>

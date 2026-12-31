@@ -161,7 +161,7 @@
   {#if overLines}<p class="tip" style={over > wide / 2 ? `right:${wide - over + 10}px` : `left:${over + 10}px`}><b>{w.isLeft(overLines.left)}</b>{w.when(overAt)}</p>{/if}
 </div>
 <div class="scrub">
-  <input type="range" min={begin} max={end} step="any" value={at || end} style={`width:${width + 30}px`} aria-label={w.slider} aria-valuetext={w.atMoment(at, lines, unit)}
+  <input type="range" data-leads min={begin} max={end} step="any" value={at || end} style={`width:${width + 30}px`} aria-label={w.slider} aria-valuetext={w.atMoment(at, lines, unit)}
     oninput={(e) => goes(x(e.currentTarget.valueAsNumber))} onchange={onrest} onkeydown={key} />
   {@render side?.()}
 </div>

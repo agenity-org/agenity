@@ -150,3 +150,26 @@ func TestAProjectWithoutSizes(t *testing.T) {
 		t.Errorf("one of them has a size: %+v, %v", is.Days, err)
 	}
 }
+
+// Two people see two days while it is one date for both: the zone that a browser tells has no name, and the days of one
+// are not those of the other.
+func TestWhereADayEnds(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	now := time.Now().UTC()
+	h.Clock = func() time.Time { return now.Add(-12*time.Hour - 30*time.Minute) }
+	h.Add(boardtest.Issue{})
+	h.Clock = time.Now
+	s := scribe(t, h, nil)
+	// Here it is one in the afternoon and there it is noon, so the ticket was made today here and yesterday there.
+	ahead := 13*3600 - now.Hour()*3600 - now.Minute()*60 - now.Second()
+	here, there := time.FixedZone("", ahead), time.FixedZone("", ahead-3600)
+	for _, one := range []struct {
+		in   *time.Location
+		days int
+	}{{here, 1}, {there, 2}, {here, 1}} {
+		is, err := s.Known(t.Context(), h.Repo(), false, now.In(one.in))
+		if err != nil || len(is.Days) != one.days {
+			t.Errorf("at %s it has %d days, and not %d: %v", now.In(one.in).Format(time.TimeOnly), len(is.Days), one.days, err)
+		}
+	}
+}

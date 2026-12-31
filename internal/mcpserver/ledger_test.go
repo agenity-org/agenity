@@ -89,7 +89,7 @@ func oneTicketDone(t *testing.T, kind, program string) []string {
 	connect(t, rt, h, h.Token)
 	log := someLog(t)
 	rt.KeepLog(log)
-	m.door.Scribe = board.NewScribe(rt.StateDir(), log, rt.TicketHolders)
+	m.door.Scribe = board.NewScribe(rt.StateDir(), log, rt.Holding)
 	dir := inRepo(t, h.Repo()+".git")
 	lead := at(t, rt, base, "lead", "tech-lead", dir)
 

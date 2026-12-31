@@ -240,14 +240,20 @@ export default {
   past: 'Earlier moment',
   pastBar: (at) => DATE.format(at),
   pastReadOnly: 'You look at the past. Nothing changes in it.',
-  onlyNow: 'What the agents do, say and cost is shown as it is now.',
+  onlyNow: 'Team, Library and the conversations show now.',
   backToNow: 'Back to now',
+  nothingActs: 'Nothing can be changed at an earlier moment. “Back to now” leads back.',
+  notDrawnThen: 'This moment could not be shown',
+  notDrawn: 'This page could not be shown',
+  notDrawnWhy: (error) => `Agenity made a mistake while it drew it: ${error}`,
 
   // In work, and the board as it was
   inWorkNow: 'In work now',
   inWorkThen: 'In work then',
   nobody: 'Nothing was in work.',
   since: (who, ms) => [who, `for ${long(ms)}`].filter(Boolean).join(', '),
+  /** What stands in a column of the board: the points that somebody has said, and how many tickets have none. */
+  sum: (points, unsized) => [points || !unsized ? many(points, 'point') : '', unsized ? `${say(unsized)} without a size` : ''].filter(Boolean).join(', '),
   size: (s) => (s.guessed ? 'no size yet' : many(s.points, 'point')),
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,

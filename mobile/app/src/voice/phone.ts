@@ -4,8 +4,8 @@ import { lackOf, type Lack } from './lack';
 import type { Ear, Voice } from './talk';
 
 type Words = (words: string, final: boolean) => void;
-type Test = { heard?: Words; words?: Words; over?: () => void; voice: [number, number][]; room: number; said: string[]; played: { text: string; whole: boolean; loud: boolean; seconds: number; rate: number }[]; speaks: boolean; mute: number; records: boolean; ends?: () => void; allowed: boolean | Promise<boolean>; lacks?: [error: string, message: string]; lackOf: typeof lackOf; tries: number[] };
-export const test: Test = { voice: [], room: 0.1, said: [], played: [], speaks: false, mute: 0, records: true, allowed: true, lackOf, tries: [] }; // lacks: what its recognizer says instead of listening; tries: when it was asked to listen. mute: so many sounds do not begin. heard: somebody has said this; words: only the phone tells it. voice: from when to when somebody speaks. room: how loud it is there
+type Test = { heard?: Words; words?: Words; over?: () => void; voice: [number, number][]; room: number; said: string[]; played: { text: string; whole: boolean; loud: boolean; seconds: number; rate: number }[]; speaks: boolean; mute: number; records: boolean; unseen: boolean; ends?: () => void; allowed: boolean | Promise<boolean>; lacks?: [error: string, message: string]; lackOf: typeof lackOf; tries: number[] };
+export const test: Test = { voice: [], room: 0.1, said: [], played: [], speaks: false, mute: 0, records: true, unseen: true, allowed: true, lackOf, tries: [] }; // lacks: what its recognizer says instead of listening; tries: when it was asked to listen. mute: so many sounds do not begin. heard: somebody has said this; words: only the phone tells it. voice: from when to when somebody speaks. room: how loud it is there
 (globalThis as any).phoneTest = test;
 
 const LATE = 600; // so long after its beginning a word is known
@@ -15,6 +15,7 @@ const recording = (since: number) => new Uint8Array(wav(Float32Array.from({ leng
 export const phoneEar: Ear = {
   whileSpeaking: true,
   records: true,
+  get unseen() { return test.unseen; },
   allowed: async () => test.allowed,
   languages: async () => ['de-DE', 'en-GB', 'en-US', 'tr-TR'],
   listen({ records, onBegin, onWords, onLevel, onEnd, onLack }) {

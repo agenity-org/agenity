@@ -40,12 +40,22 @@ says "there is news" when there is. The stream of events then says `course`, and
 each time its stream opens, for news can come between its first answer and that, and once more when news comes while an answer is on its way, for that
 answer can be from before it. Only when nothing at all is
 known yet it waits, five seconds at most. When the server is down everything stays, and the page says since when it is not up to date.
+The history is counted once. News are counted on from there (`ledger.Counting`), and only when something in between was learned earlier than the last event all of it is counted
+again. `Fold` begins one and ends it, so there is no second way to count; a test compares both after each step of 25 histories. In a project with 50,000 events the first page asks for
+0.4 MB after news and stands in 1 ms, where counting everything takes 56 MB. Until then each news cost each open page and phone 100 ms and more.
 Titles are not in the log, by its own rule. They come from the last answer of the server, so after a restart while it is down a ticket reads "Ticket 12".
 
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
 nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
-picture stays where the hand is. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
+picture stays where the hand is. On Home and State each part is of that moment, or it is not there: no limits of today, no button that changes something.
+No part has to remember that. Home, State and Board stand in `components/state/OneMoment.svelte`, and at an earlier moment every button and field in it is held, except a link and what
+says of itself that it only leads somewhere (`data-leads`): a new button that nobody thought of does nothing there, and the page says why. When a place cannot be drawn, all of it goes and it
+says so, for what stood there before is of another moment. A test goes over all parts of these pages by their names, and presses all that can be pressed. The sheet of a ticket says what is now,
+so its address has no earlier moment.
+An answer says of which moment it is, and what was said of another one goes as soon as the page is elsewhere (`HomeView.svelte`): from now to the past and back at once, and while
+somebody drags when the next answer takes longer than 300 ms. It keeps its place, so that nothing moves under the hand. `web/tests/past.spec.ts` goes over every part of both pages and
+has the words of each at an earlier moment: a new part that is not in its list is red. Team, Library and the conversations are of now, and the red bar says so.
 
 **6. "What happened here" names the last thing that happened before the point,** not the nearest one. The nearest one may lie just after it, and then the
 sentence would name something that the numbers beside it do not have yet.

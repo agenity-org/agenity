@@ -94,6 +94,14 @@
     board?.querySelector(`[data-ticket="${number}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
     setTimeout(() => { if (meant === number) meant = 0; }, 2000);
   }
+  // Where not all columns have room, as on a phone, the board opens at the one with something for the person.
+  let opens = true;
+  $effect(() => {
+    if (!board || !opens) return;
+    opens = false;
+    const first = untrack(() => columns.find((c) => c.cards.some((card) => card.asked === 'person')));
+    if (first && board.scrollWidth > board.clientWidth) board.querySelector(`[data-column="${first.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+  });
   // A number in the team room shows its card, when both stand side by side.
   $effect(() => {
     const focus = (e) => { if (e.detail?.num) untrack(() => shows(e.detail.num)); };
@@ -125,12 +133,12 @@
         {#if c.id !== 'parked' || c.cards.length}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <section
-            class="col" class:over={over === c.id} aria-label="{w.column(c.id)}, {w.sums(c.points, c.tickets)}" data-column={c.id}
+            class="col" class:over={over === c.id} aria-label="{w.column(c.id)}, {w.sums(c.points, c.tickets, c.unsized)}" data-column={c.id}
             ondragover={(e) => { if (!held) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c.id) over = c.id; }}
             ondragleave={(e) => { if (over === c.id && !e.currentTarget.contains(e.relatedTarget)) over = ''; }}
             ondrop={(e) => drops(e, c.id)}
           >
-            <h3><span>{w.column(c.id)}</span>{' '}<span class="points" title={w.sums(c.points, c.tickets)}>{w.say(c.points)}</span></h3>
+            <div class="head"><h3>{w.column(c.id)}</h3><p>{w.sum(c.points, c.unsized)}</p></div>
             {#if c.cards.length}
               <ul role="list">
                 {#each c.cards as card (card.number)}
@@ -162,7 +170,7 @@
 
 <style>
   .aside { position: absolute; inset: auto var(--side) var(--s4); display: grid; place-items: center; min-height: 72px; border: var(--size-stroke) dashed var(--ink); background: var(--ground); font-weight: var(--w-strong); }
-  .whole { position: relative; --side: var(--size-side); display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
+  .whole { container: board / inline-size; position: relative; --side: var(--size-side); display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
   header { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--side) var(--s2); }
   header > div { min-width: 0; min-height: var(--size-tap); display: grid; align-content: center; gap: 2px; }
   h2 { overflow-wrap: anywhere; }
@@ -172,14 +180,26 @@
   .board { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(188px, 1fr); gap: 10px; padding: 0 var(--side) var(--s4); overflow-x: auto; overscroll-behavior-x: contain; }
   .col { display: flex; flex-direction: column; min-height: 0; padding: 10px 1px 0; background: var(--tint); }
   .over { box-shadow: inset 0 0 0 var(--size-stroke) var(--ink); }
-  h3 { flex: 0 0 auto; display: flex; justify-content: space-between; gap: var(--s2); padding: 0 11px 1px; }
-  h3 span { min-width: 0; overflow-wrap: anywhere; }
-  .points { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .head { flex: 0 0 auto; padding: 0 11px 3px; }
+  .head h3 { overflow-wrap: anywhere; }
+  .head p { color: var(--soft); font-size: var(--small); font-variant-numeric: tabular-nums; }
   ul { min-height: 0; margin: 0; padding: 0 5px 6px; list-style: none; overflow-y: auto; }
   /* A long column is drawn only where one looks. What is drawn stays inside of its box, so there is room for the ring of the keyboard. */
   li { padding: 5px; content-visibility: auto; contain-intrinsic-size: auto 80px; }
   .empty { padding: 7px 11px 11px; color: var(--soft); font-size: var(--small); }
   .col > :global(.button) { flex: 0 0 auto; margin: 0 10px 10px; }
   @media (min-width: 760px) { .whole { --side: var(--size-sideWide); } }
-  @media (max-width: 719px) { .board { grid-auto-columns: min(82%, 300px); scroll-snap-type: x proximity; } .col { scroll-snap-align: center; } }
+  /* From a tablet on all five stand side by side, also with the conversation beside them: what waits for the person is never out of sight. */
+  @container board (max-width: 1019px) {
+    .board { grid-auto-columns: minmax(110px, 1fr); gap: 4px; padding-inline: 16px; }
+    .head { padding-inline: 8px; }
+    .head h3 { font-size: var(--text); }
+    ul { padding-inline: 1px; }
+    li { padding: 4px 3px; }
+    .empty { padding-inline: 8px; }
+  }
+  @container board (max-width: 639px) {
+    .board { grid-auto-columns: min(82%, 300px); gap: 10px; padding-inline: var(--side); scroll-snap-type: x proximity; }
+    .col { scroll-snap-align: center; }
+  }
 </style>

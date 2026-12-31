@@ -42,7 +42,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <h2 id="{id}-title" tabindex="-1" autofocus>{title}</h2>
       </div>
-      <Button sign="close" label={w.parts.close} onclick={onclose} />
+      <Button sign="close" label={w.parts.close} onclick={onclose} data-leads />
     </header>
     <div class="in">{@render children?.()}</div>
     {#if actions}<footer>{@render actions()}</footer>{/if}
@@ -63,7 +63,7 @@
   .in { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--size-side) var(--s5); overflow-wrap: anywhere; }
   footer { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--size-side) max(var(--s4), env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
   .small { width: min(28rem, 100%); }
-  @media (min-width: 760px) { dialog { margin: auto; animation-name: come; } header, .in, footer { padding-inline: var(--s5); } }
+  @media (min-width: 760px) { dialog { margin: auto; } dialog[open] { animation-name: come; } header, .in, footer { padding-inline: var(--s5); } }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
   @keyframes come { from { opacity: 0; } }
 </style>

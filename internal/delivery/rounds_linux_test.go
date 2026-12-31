@@ -27,7 +27,12 @@ type bench struct {
 	log    *events
 	limit  time.Duration
 	rounds *Rounds
-	stop   func()
+	// computer gives each round a container, nil for the way beside Agenity.
+	computer Computer
+	mise     string
+	// alone says that this computer has no network.
+	alone bool
+	stop  func()
 }
 
 type crew struct {
@@ -120,6 +125,7 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Setenv("CHEPHERD_MISE", mise)
+	b.mise = mise
 	if err := os.MkdirAll(b.origin, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -184,10 +190,11 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Computer: b.computer})
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	r.reaches = func(context.Context) bool { return !b.alone } // and nobody asks the internet
 	b.rounds = r
 	return r
 }
@@ -527,8 +534,19 @@ func TestAWalk(t *testing.T) {
 	}
 }
 
+// The words of a program excuse it once. After that Agenity looks itself whether it has a network.
+func TestWhoeverSaysThatThereIsNoNetworkIsExcusedOnce(t *testing.T) {
+	b := newBench(t)
+	b.run()
+	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": "echo 'curl: (6) Could not resolve host: nodejs.org'; exit 6\n"}), Red)
+	if one.Tries != 2 || !strings.Contains(one.Words, "Could not resolve host") || !strings.HasSuffix(one.Words, "and that twice.") {
+		t.Errorf("%+v", one)
+	}
+}
+
 func TestAServerThatIsAwayIsNobodysFault(t *testing.T) {
 	b := newBench(t)
+	b.alone = true
 	b.run()
 	one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"tasks/install": "echo 'curl: (6) Could not resolve host: nodejs.org'; exit 6\n"}), Broke)
 	if one.Tries != 2 || !strings.Contains(one.Words, "Could not resolve host") {
@@ -560,7 +578,7 @@ func TestARoundSeesNoSecret(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "env_secret")
 	b.run()
 	look := "env\ncat ../../../git-accounts.json ../../../homes/ben/.claude/.credentials.json " + b.state + "/git-accounts.json ../../rounds.json\nls ../../.. ../.. " + b.clone + "\n" +
-		"echo x >>../mirror.git/HEAD\necho x >>../tools/new\necho x >../../rounds.json\n" + honest
+		"echo x >>../../mirror.git/HEAD\necho x >>../../tools/new\necho x >../../rounds.json\n" + honest
 	one := b.ends(b.push("feat/x", "curious (#7)", map[string]string{"tasks/check": look}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
 	if strings.Contains(log, "secret") || !strings.Contains(log, "ermission denied") {
@@ -571,7 +589,7 @@ func TestARoundSeesNoSecret(t *testing.T) {
 	}
 	left, _ := filepath.Glob(filepath.Join(b.state, "rounds", "shop-*", "*"))
 	for _, name := range left {
-		if base := filepath.Base(name); !slices.Contains([]string{"mirror.git", "cache", "tools", "logs"}, base) {
+		if base := filepath.Base(name); !slices.Contains([]string{"mirror.git", "cache", "tools", "logs"}, base) { // and no at-r1
 			t.Errorf("%s stays after the round", base)
 		}
 		if filepath.Base(name) == "tools" {
@@ -635,7 +653,7 @@ func TestNoRoundWhereItWouldBeAWayOut(t *testing.T) {
 	b := newBench(t)
 	b.agents.contained = true
 	r := b.open()
-	off := r.apart()
+	off := r.off(r.where(t.Context()))
 	if walls := WallsHere(); (walls.Files && walls.Sockets) != (off == "") {
 		t.Errorf("%+v, and it says %q", walls, off)
 	}

@@ -51,9 +51,9 @@
 <div class="project" data-testid="project-page">
   <Hero {team} {onticket} />
   <div class="body">
-    {#if error}<p class="bad" role="alert">{error}</p>{/if}
+    {#if error && !isPast()}<p class="bad" role="alert">{error}</p>{/if}
     {#if undone && !isPast()}<p class="undone">{undone}</p>{/if}
-    <Questions {team} {onticket} onagent={onpickagent} agents={data?.agents}>{#snippet checks()}<Checks checks={data?.checks} />{/snippet}</Questions>
+    <Questions {team} {onticket} onagent={onpickagent} agents={data?.agents}>{#snippet checks()}<Checks checks={data?.checks} onchange={() => read(team)} />{/snippet}</Questions>
     {#if isPast()}<!-- what the agents do has no past -->
     {:else if who}
       <section data-testid="who">
@@ -63,7 +63,7 @@
         {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
       </section>
     {:else if !error}<p role="status">Loading…</p>{/if}
-    <section aria-label="Costs"><WsCosts only={who ? who.who.map((w) => w.name) : []} /></section>
+    {#if !isPast()}<section aria-label="Costs"><WsCosts only={who ? who.who.map((w) => w.name) : []} /></section>{/if}
   </div>
 </div>
 
