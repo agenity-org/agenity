@@ -9,6 +9,9 @@ export function about(team, part = '', asked = {}) {
 /** An address without the version and the place in it: the thing itself. */
 export const thing = (id) => id.replace(/[@#].*$/, '');
 
+/** Whether there is something to open: a name of a company and a term stand in texts, and are none. */
+export const opens = ({ id }) => !/^(?:name|term):/.test(id);
+
 /** What it is called: a ticket has its number before its title. */
 export function called({ id, kind, title }) {
   const number = /^(?:ticket|change):(\d+)/.exec(id)?.[1];

@@ -374,9 +374,13 @@ func TestTicketsAndPullRequests(t *testing.T) {
 func TestNoSecretComesIntoIt(t *testing.T) {
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
+		logins := excelFile(t, []string{"Shop"}, textRows([]string{"Logins of the shop"}, []string{"Who", "Password"}, []string{"ada", "crocus"}, []string{"ben", "lavender"}))
+		letter := wordFile(t, para("Heading1", "The shop"), para("", "The bell rings twice."), para("", "The password of the shop is edelweiss."), wordTable([]string{"Who", "PIN"}, []string{"ada", "7301"}))
 		r.commit("docs: the till", map[string]string{
 			"docs/till.md":        "# The till\n\nIt opens at nine.\n\nThe password of the till is sunflower.\n\nIt closes at six.\n",
 			"docs/wall.md":        "# PIN: 8405\n\n## Password: daffodil\n\nIt hangs on the wall.\n",
+			"docs/logins.xlsx":    string(logins),
+			"docs/shop.docx":      string(letter),
 			"docs/kept/safe.html": "<title>The safe</title><h1>Password: marigold</h1><p>The safe has a drawer.</p><p>Its password is <b>hyacinth</b>.</p><table><tr><th>Who</th><th>Password</th></tr><tr><td>ada</td><td>crocus</td></tr></table>",
 		})
 		k := keeper(store, map[string]*repo{shop: r})
@@ -395,11 +399,11 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 			all += asJSON(t, v)
 			return asJSON(t, v)
 		}
-		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405", "crocus"}
+		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405", "crocus", "lavender", "edelweiss", "7301"}
 		for _, words := range append([]string{"What is the password of the till?", "password", "token of the scanner", "What hangs on the wall?"}, secrets...) {
 			says(k.ask(t, who, words).Results, nil) // and not the question itself
 		}
-		for _, near := range []string{"When does the till close?", "Which safe has a drawer?", "beeps twice", "What hangs on the wall?"} {
+		for _, near := range []string{"When does the till close?", "Which safe has a drawer?", "beeps twice", "What hangs on the wall?", "Logins of the shop", "Does the bell ring?"} {
 			if a := k.ask(t, who, near); len(a.Results) == 0 {
 				t.Errorf("%q finds nothing any more", near)
 			}
@@ -409,6 +413,17 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 		}
 		if o := says(k.Open(t.Context(), who, "file:docs/kept/safe.html")); !strings.Contains(o, "The safe has a drawer.") {
 			t.Errorf("the page: %s", o)
+		}
+		for _, file := range []struct {
+			name, near string
+			content    []byte
+		}{{"docs/logins.xlsx", "| Who | Password |", logins}, {"docs/shop.docx", "The bell rings twice.", letter}} {
+			if o := says(k.Open(t.Context(), who, "file:"+file.name)); !strings.Contains(o, file.near) || !strings.Contains(o, credential.LeftOut) {
+				t.Errorf("%s: %s", file.name, o)
+			}
+			if !HasSecret(file.name, file.content) || HasSecret(file.name, file.content[:len(file.content)/2]) {
+				t.Errorf("%s may be kept, or a broken one may not", file.name)
+			}
 		}
 		if o := says(k.Open(t.Context(), who, "#7")); !strings.Contains(o, "It beeps twice.") {
 			t.Errorf("the ticket: %s", o)

@@ -26,13 +26,14 @@ func webpage(text string) (title string, pieces []piece) {
 	w := &pageReader{}
 	w.walk(root)
 	w.flush()
-	return w.title(), w.pieces()
+	return w.title(), assemble(w.blocks)
 }
 
 // block is a paragraph, a point of a list, a table or a heading.
 type block struct {
 	text  string
 	depth int // of a heading, else 0
+	table bool
 }
 
 type pageReader struct {
@@ -160,7 +161,7 @@ func (w *pageReader) walk(n *html.Node) {
 		w.now.Reset()
 		w.before = ""
 		if text != "" {
-			w.add(block{text, int(n.Data[1] - '0')})
+			w.add(block{text: text, depth: int(n.Data[1] - '0')})
 		}
 	case atom.Pre:
 		w.flush()
@@ -172,7 +173,7 @@ func (w *pageReader) walk(n *html.Node) {
 		w.table(n)
 	case atom.Li:
 		w.flush()
-		w.before = "- "
+		w.before = w.point(n)
 		inside()
 		w.flush()
 		w.before = ""
@@ -278,7 +279,40 @@ func (w *pageReader) table(n *html.Node) {
 			b.WriteString("|" + strings.Repeat("---|", len(row)) + "\n")
 		}
 	}
-	w.add(block{text: strings.TrimSpace(b.String())})
+	w.add(block{text: strings.TrimSpace(b.String()), table: true})
+}
+
+// point is the sign before a point of a list: "- ", or the number that a browser puts there.
+func (w *pageReader) point(n *html.Node) string {
+	list := n.Parent
+	if list == nil || list.DataAtom != atom.Ol {
+		return "- "
+	}
+	at := 1
+	if v, is := attribute(list, "start"); is {
+		if v, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			at = v
+		}
+	}
+	if _, is := attribute(list, "reversed"); is {
+		return "- " // nobody cites these
+	}
+	for c := list.FirstChild; c != nil; c = c.NextSibling {
+		if c.DataAtom != atom.Li {
+			continue
+		}
+		if v, is := attribute(c, "value"); is {
+			if v, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				at = v
+			}
+		}
+		if c == n {
+			break
+		}
+		at++
+	}
+	kind, _ := attribute(list, "type")
+	return numbered(at, map[string]string{"a": "lowerLetter", "A": "upperLetter", "i": "lowerRoman", "I": "upperRoman"}[kind]) + ". "
 }
 
 func (w *pageReader) cells(n *html.Node) {
@@ -304,8 +338,8 @@ func holds(n *html.Node, what ...atom.Atom) bool {
 	return false
 }
 
-// pieces puts the paragraphs together that stand under one heading, up to the size of a passage.
-func (w *pageReader) pieces() (all []piece) {
+// byLength puts the paragraphs together that stand under one heading, up to the size of a passage.
+func byLength(blocks []block) (all []piece) {
 	var heads, block []string
 	begin, size := 1, 0
 	flush := func(next int) {
@@ -315,7 +349,7 @@ func (w *pageReader) pieces() (all []piece) {
 		}
 		block, begin, size = nil, next, 0
 	}
-	for i, b := range w.blocks {
+	for i, b := range blocks {
 		nr, letters := i+1, utf8.RuneCountInString(b.text)
 		if b.depth > 0 {
 			flush(nr)
@@ -330,7 +364,7 @@ func (w *pageReader) pieces() (all []piece) {
 		block = append(block, b.text)
 		size += letters
 	}
-	flush(len(w.blocks) + 1)
+	flush(len(blocks) + 1)
 	return all
 }
 

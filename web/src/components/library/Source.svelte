@@ -39,6 +39,8 @@
   const some = $derived(!!has?.part && (!!place || !!has.passages));
   const message = $derived(has?.kind === 'message' ? has.id : has?.shown?.message);
   const date = (at) => when(at, Date.now(), lang);
+  const left = $derived(t.left(has?.left || {}));
+  const first = $derived((has?.passages || []).findIndex((p) => p.asked || p.place === has.place));
   const seen = (e) => { const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; requestAnimationFrame(() => e.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })); };
 </script>
 
@@ -49,22 +51,29 @@
     {#if has.newer}<p class="state">{t.older} <button onclick={() => ongo(thing(has.newer.id))}>{t.now}</button></p>{/if}
     {#if has.state === 'replaced'}<p class="state">{#if has.by?.there}{t.replacedBy} <button onclick={() => ongo(has.by.id)}>{called(has.by)}</button>{:else}{t.replaced}{/if}</p>
     {:else if has.state === 'source-changed'}<p class="state">{has.moved?.length ? t.movedLines(has.moved) : t.moved}</p>{/if}
+    {#if has.changed?.length}<p class="state">{t.changedBy} {#each has.changed as c, i (c.id)}{i ? ', ' : ''}<button onclick={() => ongo(c.id)}>{called(c)}</button>{/each}</p>{/if}
+    {#if has.left?.changes}<p class="state">{t.notAccepted(has.left.changes)}</p>{/if}
     {#if has.shown}<p class="shown">{has.shown.quote}</p>{/if}
     {#if some}<p class="part">{t.partOf} <button onclick={() => ongo(id.replace(/#.*$/, ''))}>{t.whole}</button></p>{/if}
     <div class="text">
-      {#if written}
+      {#if has.unread}
+        <p>{t.cannot(has.unread)}</p>
+      {:else if written}
         <pre tabindex="-1">{#each parts as p, i}{#if p}{#if i === 1}<span class="place" use:seen>{p}</span>{:else}{p}{/if}{'\n'}{/if}{/each}</pre>
       {:else if file && !has.passages}
         {#each parts as p, i}{#if p.trim()}{#if i === 1}<div class="place" use:seen><Words text={p} {repo} /></div>{:else}<Words text={p} {repo} />{/if}{/if}{/each}
       {:else}
-        {#each has.passages || [] as p (p.place)}
+        {#each has.passages || [] as p, i (i)}
           {@const at = said(p.place)}
-          {#snippet one()}{#if at}<p class="by">{t.comment(date(at))}</p>{/if}<Words text={p.text} {repo} />{/snippet}
-          {#if p.place === has.place}<div class="place" use:seen>{@render one()}</div>{:else}<div class="piece">{@render one()}</div>{/if}
+          {#snippet one()}{#if at}<p class="by">{t.comment(date(at))}</p>{/if}{#if p.by}<p class="by">{t.clauseChangedBy} <button onclick={() => ongo(p.by.id)}>{called(p.by)}</button></p>{/if}<Words text={p.text} {repo} />{/snippet}
+          {#if i === first}<div class="place" use:seen>{@render one()}</div>
+          {:else if p.asked}<div class="place">{@render one()}</div>
+          {:else}<div class:piece={!file}>{@render one()}</div>{/if}
         {:else}<Words text={has.text} {repo} />{/each}
       {/if}
     </div>
     {#if has.cut}<p class="part">{t.cut}</p>{/if}
+    {#if left.length}<p class="part left">{t.leftOut(left)}</p>{/if}
   {/if}
   {#snippet actions()}
     {#if has}
@@ -82,9 +91,11 @@
   .part, .by { color: var(--soft); font-size: var(--small); }
   .part { margin-bottom: var(--s3); }
   .by { margin-bottom: var(--s1); }
+  .left { margin-top: var(--s4); }
   p button { min-height: 28px; border: 0; background: none; color: var(--ink); font-weight: var(--w-strong); text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .text > :global(* + *) { margin-top: var(--s3); }
   .place { padding: var(--s2) var(--s3); margin-inline: calc(-1 * var(--s3)); background: var(--sun-wash); box-shadow: inset 4px 0 0 var(--sun); }
+  .text > .place + :global(.place) { margin-top: 0; }
   :global([dir='rtl']) .place { box-shadow: inset -4px 0 0 var(--sun); }
   .piece + .piece { padding-top: var(--s3); border-top: 1px solid var(--line); }
   pre { font-size: var(--small); line-height: 1.5; white-space: pre; overflow-x: auto; }

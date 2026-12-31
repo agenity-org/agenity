@@ -236,11 +236,11 @@ func arabic(word string) string {
 var stop = func() map[string][]string {
 	of := map[string][]string{}
 	for language, words := range map[string]string{
-		English: `a about above after again all also am an and any anybody anyone anything are as at be because been before being below between both but by
-			can cannot could did do does doing done down during each else ever every everybody everything few for from further get gets give given goes got had has have having he
-			her here hers him his how i if in into is it its itself just let like many may me might more most much must my need needs never no nobody nor not nothing now of off often on once
+		English: `a about above after again all also am among an and another any anybody anyone anything are as at be because been before being below between both but by
+			can cannot could did do does doing done down during each either else ever every everybody everything few for from further get gets give given goes got had has have having he
+			her here hers him his how i if in into is it its itself just let like many may me might more most much must my need needs neither never no nobody nor not nothing now of off often on once
 			one only or other our out over own please really same shall she should since so some somebody somebody something still such than that the their them then there these they this those
-			through to too under until up us very was we were what when where whether which while who whom whose why will with without would yes yet you your`,
+			through to too under until up us very was we were what when where whether which while who whom whose why will with within without would yes yet you your`,
 		Turkish: `acaba ama ancak artık aslında az bana bazı belki ben benim beri bile bir biraz birçok biri birkaç biz bizim bu buna bunda bundan bunlar bunu bunun burada çok çünkü da daha de değil
 			diye dolayı eğer en gibi göre hangi hangisi hatta hem henüz hep hepsi her hiç için ile ise işte kadar kaç kendi kez ki kim kime kimin lakin mı mi mu mü nasıl ne neden nerede nereye niçin
 			niye o olan olarak oldu olduğu olduğunu olması olmaz olsa olur ona ondan onlar onu onun orada oysa öyle pek rağmen sadece sanki sen senin siz sizin son sonra şey şu şöyle tüm üzere var ve veya ya yani yapılan

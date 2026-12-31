@@ -52,10 +52,7 @@ func isPage(name string) bool { return slices.Contains(pageEndings, strings.ToLo
 
 // Readable says whether this can read a file of an item.
 func Readable(name string, size int64) bool {
-	if isPage(name) {
-		return size <= longestPage
-	}
-	return size <= longestText && slices.Contains(textEndings, strings.ToLower(path.Ext(name)))
+	return size <= int64(mostOf(name)) && (formatOf(name) != nil || slices.Contains(textEndings, strings.ToLower(path.Ext(name))))
 }
 
 // HasSecret says whether a file that somebody wants to keep gives a secret away, as far as it can be read.
@@ -63,12 +60,11 @@ func HasSecret(name string, content []byte) bool {
 	if !Readable(name, int64(len(content))) {
 		return false
 	}
-	text := clean(string(content))
-	if !isPage(name) {
+	r, text, err := read(name, content)
+	if formatOf(name) == nil {
 		return credential.Written(text)
 	}
-	title, pieces := webpage(text)
-	return credential.Written(title) || slices.ContainsFunc(pieces, func(p piece) bool { return credential.Written(p.head) || credential.Written(p.body) })
+	return err == nil && (credential.Written(r.title) || slices.ContainsFunc(r.pieces, func(p piece) bool { return credential.Written(p.head) || credential.Written(p.body) }))
 }
 
 func itemSource(i Item) persistence.MemorySource {
@@ -79,15 +75,10 @@ func itemSource(i Item) persistence.MemorySource {
 		pieces[n].place, pieces[n].line = "text", 0
 	}
 	for n, f := range i.Files {
-		name, in := clean(f.Name), clean(f.Text)
-		title, parts := "", []piece(nil)
-		if isPage(name) {
-			title, parts = webpage(in)
-			in = wholeOf(parts)
-		} else {
-			title, parts = markdown(in)
-		}
-		called, named = cmp.Or(called, title), cmp.Or(named, name)
+		name := clean(f.Name)
+		r, in, _ := read(name, []byte(f.Text)) // one that is broken is found by its name
+		parts := r.pieces
+		called, named = cmp.Or(called, r.title), cmp.Or(named, name)
 		whole = append(whole, name, in)
 		if len(parts) == 0 { // nobody can read it, but it has a name
 			parts = []piece{{body: name}}

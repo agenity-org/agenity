@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"net/url"
 	"path"
 	"regexp"
@@ -25,10 +26,11 @@ const (
 	Repeals    = "repeals"     // a commit that takes another one back
 	Changes    = "changes"     // a commit and a file
 	Shown      = "shown-in"    // what a commit keeps, and the message in which an agent has shown it
+	// Those of documents are in cite.go.
 )
 
 // Kinds are all of them.
-var Kinds = []string{Replaces, ReplacedBy, BasedOn, Implements, Repeals, Refers, Shown, Changes}
+var Kinds = []string{Replaces, ReplacedBy, Amends, BasedOn, Implements, Repeals, Refers, Names, Defines, Called, Shown, Changes}
 
 // States of a relation. More come with models and with persons who say yes or no.
 const Checked = "checked"
@@ -75,11 +77,13 @@ var (
 	reverts  = regexp.MustCompile(`(?i)\breverts commit ([0-9a-f]{7,40})\b`)
 
 	wholeNew  = regexp.MustCompile(`(?i)^[\s\W]*(?:supersedes|replaces)\W*$`)
+	thisNew   = regexp.MustCompile(`(?i)^[\s\W]*(?:\S+\s+)?(?:(?:this|these|the present)\s+\w+(?:\s+\w+){0,2}\s+(?:supersedes?|replaces?)(?:\s+(?:and\s+\w+\s+)?the)?|diese[rs]?\s+\p{L}+\s+ersetz(?:t|en)(?:\s+(?:den|die|das))?)\W*$`)
 	wholeOld  = regexp.MustCompile(`(?i)^[\s\W]*(?:status\W+)?(?:superseded|replaced)(?:\s+by)?\W*$`)
 	builds    = regexp.MustCompile(`(?i)\b(?:builds? (?:up)?on|based on|extends|follows from)\W*$`)
 	ends      = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|implement(?:s|ed)?)\W*$`)
 	together  = regexp.MustCompile(`^(?:\W|\band\b|\bor\b)*$`)
 	lineOf    = regexp.MustCompile(`(?::|#L)(\d+)(?:-L?(\d+))?$`)
+	shortened = regexp.MustCompile(`(?i)(?:^|[\s(])(?:nos?|nr|arts?|abs|secs?|paras?|lit|ziff|dr|mrs?|ms|st|co|vs|cf|vgl|bzw|\d{1,3}(?:\.\d{1,3})*)$`)
 	listPoint = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s`)
 )
 
@@ -98,6 +102,19 @@ func (p paragraph) line(at int) int {
 		nr = l[1]
 	}
 	return nr
+}
+
+// byPart gives each clause of a document for itself, so that what is found in it has its place and not that of the passage.
+func byPart(pieces []piece) (all []piece) {
+	for _, p := range pieces {
+		if len(p.parts) == 0 {
+			all = append(all, p)
+		}
+		for _, one := range p.parts {
+			all = append(all, piece{place: one.Place, head: p.head, body: one.Text})
+		}
+	}
+	return all
 }
 
 func paragraphs(p piece) (all []paragraph) {
@@ -144,6 +161,9 @@ func (p paragraph) sentence(from, to int) string {
 			continue
 		}
 		after := i + utf8.RuneLen(r)
+		if r == '.' && shortened.MatchString(p.text[:i]) { // "No. 1", "Miller & Sons Ltd. agree"
+			continue
+		}
 		rest := strings.TrimLeft(p.text[after:], ")*_\"”")
 		if rest != "" && (rest[0] != ' ' || !begins(rest[1:])) {
 			continue
@@ -179,23 +199,43 @@ type pointer struct {
 	from, to int
 	at       Address
 	rule     string
+	kind     string // "" when the words before it say it, see kindOf
 }
 
-func relations(project Project, of Address, pieces []piece) (all []persistence.MemoryRelation) {
+func relations(project Project, of Address, title string, pieces []piece) (all []persistence.MemoryRelation) {
 	known := map[string]int{} // by the target, where it is in all
-	for _, p := range pieces {
+	var d *document
+	if of.Kind == File {
+		if title == of.Name { // it has none
+			title = ""
+		}
+		d = documentOf(formatOf(of.Name) != nil, title, pieces)
+		all = d.ownNames()
+	}
+	for _, p := range byPart(pieces) {
 		for _, para := range paragraphs(p) {
-			found := project.pointers(of, para.text)
+			if d != nil && d.formal && (defined.MatchString(p.head) || defined.MatchString(para.text)) {
+				d.defining = articleIn(p.place)
+			}
+			found := project.cites(of, d, para.text, p.place, project.pointers(of, para.text))
 			for i, f := range found {
-				if f.at.Now() == of.Now() {
+				own := f.at.Now() == of.Now()
+				if own && f.rule != "clause" {
 					continue
 				}
-				r := persistence.MemoryRelation{Kind: kindOf(of, para.text, found[:i+1]), Place: p.place, Quote: para.sentence(f.from, f.to),
+				r := persistence.MemoryRelation{Kind: f.kind, Place: p.place, Quote: para.sentence(f.from, f.to),
 					Target: f.at.Now(), TargetPlace: f.at.Place, MadeBy: "rule:" + f.rule, State: Checked}
+				if r.Kind == "" && f.rule == "clause" {
+					r.Kind = Refers // a clause that is replaced is no document that is
+				}
+				r.Kind = cmp.Or(r.Kind, kindOf(of, para.text, found[:i+1]))
 				if p.line > 0 {
 					r.Place = lines(para.line(f.from), para.line(f.from))
 				}
 				key := r.Target + "#" + r.TargetPlace
+				if own { // each clause that cites it
+					key += "@" + r.Place
+				}
 				if at, is := known[key]; is { // the first sentence stays, unless a later one says more
 					if all[at].Kind == Refers && r.Kind != Refers {
 						all[at] = r
@@ -229,7 +269,7 @@ func kindOf(of Address, text string, found []pointer) string {
 		before = before[:i]
 	}
 	switch {
-	case wholeNew.MatchString(before):
+	case wholeNew.MatchString(before), last.at.Kind == Name && thisNew.MatchString(before):
 		return Replaces
 	case wholeOld.MatchString(before):
 		return ReplacedBy
@@ -253,7 +293,7 @@ func (p Project) pointers(of Address, text string) (found []pointer) {
 	}
 	add := func(from, to int, at Address, rule string) {
 		if at.Name != "" && !taken(from, to) {
-			found = append(found, pointer{from, to, at, rule})
+			found = append(found, pointer{from: from, to: to, at: at, rule: rule})
 		}
 	}
 	for _, m := range mdLink.FindAllStringSubmatchIndex(text, -1) {
@@ -264,7 +304,7 @@ func (p Project) pointers(of Address, text string) (found []pointer) {
 	}
 	for _, m := range webLink.FindAllStringIndex(text, -1) {
 		if !taken(m[0], m[1]) {
-			found = append(found, pointer{m[0], m[1], p.linked(of, strings.TrimRight(text[m[0]:m[1]], ".,;:")), "link"})
+			found = append(found, pointer{from: m[0], to: m[1], at: p.linked(of, strings.TrimRight(text[m[0]:m[1]], ".,;:")), rule: "link"})
 		}
 	}
 	for _, m := range reverts.FindAllStringSubmatchIndex(text, -1) {

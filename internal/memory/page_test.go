@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,37 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		"docs/adr/0004-pay-at-the-counter.md": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).\n\n## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. " +
 			"**Everybody else pays online**, because an order that nobody fetches costs the baker the bread.\n",
 		"shop/pay.js": "// docs/adr/0004-pay-at-the-counter.md says who may pay later.\nexport const paid = (order) => order.money >= order.price;\nexport const mayPayLater = (customer) => customer.fetched >= 3;\n",
+	})
+	r.commit("docs: what we agreed with the mill", map[string]string{
+		"docs/contracts/flour.docx": string(wordFile(t,
+			para("Title", "Flour Agreement"),
+			para("", "Contract No. M-2027-03"),
+			para("", "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)"),
+			para("Heading1", "Goods"),
+			para("Clause2", "The Mill delivers wheat and rye flour on each Baking Day."),
+			para("Clause2", "“Baking Day” means a day on which the oven is lit."),
+			para("Heading1", "Late delivery"),
+			para("Clause2", "For each hour of delay the Mill pays 2% of the price."),
+			para("Clause2", "Clause 2.1 does not hold when the Bakery has"),
+			para("Clause3", "changed the order after noon, or"),
+			para("Clause3", "closed the ramp."),
+			`<w:p><w:pPr><w:pStyle w:val="Clause2"/></w:pPr><w:r><w:t xml:space="preserve">The Mill calls the Bakery </w:t></w:r><w:ins w:id="1" w:author="Ann"><w:r><w:t>at once </w:t></w:r></w:ins><w:del w:id="2" w:author="Ann"><w:r><w:delText>on the next day </w:delText></w:r></w:del><w:r><w:t>when flour comes late.</w:t></w:r></w:p>`,
+			para("Heading1", "Allergens"),
+			para("Clause2", "The Mill says what each flour contains, as the Allergen list asks."),
+			para("Clause2", "Nut flour and sesame are ground on another day than wheat."),
+		)),
+		"docs/contracts/amendment-1.docx": string(wordFile(t,
+			para("Title", "Amendment No. 1"),
+			para("", "Amendment No. 1 to Contract No. M-2027-03"),
+			para("", "Morning Bread GmbH and Riverside Mill Ltd. agree:"),
+			para("", "Article 1"), para("", "Clause 2.1 is replaced by the following: “2.1 For each hour of delay the Mill pays 5% of the price, and brings the flour to the oven.”"),
+			para("", "Article 2"), para("", "The rest of the Flour Agreement stays as it is."),
+		)),
+		"docs/contracts/prices.xlsx": string(excelFile(t, []string{"Prices"}, `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Flour</t></is></c><c r="B1" t="inlineStr"><is><t>Price of a sack</t></is></c><c r="C1" t="inlineStr"><is><t>Since</t></is></c></row>`+
+			`<row r="2"><c r="A2" t="inlineStr"><is><t>Wheat</t></is></c><c r="B2" s="1"><v>18.5</v></c><c r="C2" s="2"><v>46388</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>Rye</t></is></c><c r="B3" s="1"><v>21</v></c><c r="C3" s="2"><v>46388</v></c></row></sheetData>`)),
+		"docs/contracts/lease of the oven room.pdf": "%PDF-1.7",
+		"docs/contracts/the old mill.docx":          "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1",
+		"docs/notes/mill.md":                        "# A morning at the mill\n\nWheat and sesame are ground on the same stone. The miller says that nut flour comes on another day, and that sesame traces stay for a week.\n",
 	})
 	r.commit("fix: no time in the past", map[string]string{"shop/times.js": "// Full and half hours, from eight to twelve, and none that is over.\nexport const times = (now) => [8, 9, 10, 11].flatMap((h) => [`${h}:00`, `${h}:30`]).filter((t) => t > now);\n"})
 	r.commit("docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nMade-by: lead\nTicket: #7\nShown-in: 0190a5c2-7d11-7cc0-8000-aabbccddeeff", map[string]string{
@@ -116,7 +148,7 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		}
 	}
 	for name, question := range map[string]string{
-		"allergens": "Must allergens be shown before payment?", "paid": "Why is every order paid online?", "times": "Why are times half hours?", "kept": "When does the last basket leave?", "sesame": "sesame in bold letters", "nothing": "Which airline flies to Lisbon?", "near": "Who may pay by cheque in instalments?",
+		"allergens": "Must allergens be shown before payment?", "paid": "Why is every order paid online?", "times": "Why are times half hours?", "kept": "When does the last basket leave?", "sesame": "sesame in bold letters", "late": "What does the mill pay when flour comes late?", "sack": "What does a sack of rye flour cost?", "lease": "lease of the oven room", "nothing": "Which airline flies to Lisbon?", "near": "Who may pay by cheque in instalments?",
 	} {
 		is.Places[name] = question
 		found, err := k.Search(t.Context(), who, Question{Words: question, Limit: 6})
@@ -134,6 +166,14 @@ func TestTheLibraryOfThePage(t *testing.T) {
 	// The one that holds now comes with the words that answer, not with the line that names the old one.
 	if paid := is.Search[is.Places["paid"]].(*Answer).Results; !strings.HasPrefix(paid[0].Title, "0004") || paid[0].Why == "" || !strings.Contains(paid[0].Text+paid[1].Text, "Everybody else pays online") {
 		t.Errorf("the decision that holds: %+v, %+v", paid[0], paid[1])
+	}
+	// Two clauses of one contract answer, and the second one was changed: what holds now stands there too.
+	var late []string
+	for _, h := range is.Search[is.Places["late"]].(*Answer).Results {
+		late = append(late, regexp.MustCompile(`^file:docs/contracts/|@[0-9a-f]+`).ReplaceAllString(h.ID, "")+" "+h.State)
+	}
+	if want := []string{"flour.docx#art_2__para_3 current", "amendment-1.docx#art_1 current", "flour.docx#art_2__para_1 amended"}; len(late) < 3 || !slices.Equal(late[:3], want) {
+		t.Errorf("what the mill pays: %v, want %v", late, want)
 	}
 	lead(library.Center)
 	if a, _ := ParseAddress(library.Center); a.Name == "docs/adr/0001-paid-online.md" || len(library.Newest) != 3 {
@@ -156,7 +196,14 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		}
 		return
 	}
-	if want, err := os.ReadFile(path); err != nil || string(want) != says {
-		t.Errorf("%s is not what the daemon says any more (%v); run this test with -update", path, err)
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, now := strings.Split(string(want), "\n"), strings.Split(says, "\n")
+	for i := range max(len(was), len(now)) {
+		if a, b := strings.Join(was[min(i, len(was)):min(i+4, len(was))], "\n"), strings.Join(now[min(i, len(now)):min(i+4, len(now))], "\n"); a != b {
+			t.Fatalf("%s is not what the daemon says any more; run this test with -update. From line %d on it has\n%s\nand now\n%s", path, i+1, a, b)
+		}
 	}
 }
