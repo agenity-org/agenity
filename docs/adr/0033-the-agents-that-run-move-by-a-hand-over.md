@@ -67,6 +67,7 @@ the files and the conversation of an agent again after each of these, because th
 - `keeps` saves the commits, the archive and, of Claude Code, the record of its conversation, and the row of the agent names them (`moves.kept`). It does so twice: while the program still runs, because then nothing has ended yet when it does not
   work, and once more after the program has ended, because a program writes when it ends too. Only then the Pod goes (`endFar`).
 - The next start lays the archive into its folder, and Claude Code goes on with the record. "Start fresh" and a hand-over leave the record out. When a hand-over that a person chose does not start, the agent goes back to its own record, with the files as they are then.
+- The names of the folders that programs make again stand in the briefing of the next one, and stay there until its agent has worked: when it is stopped twice before that, nobody has read them.
 - An agent without a repository that Agenity knows has its files nowhere else at all. Its whole folder goes along (mode `folder`), but for what programs make again.
 - Of what git leaves out, build output (`target`, `dist`, `build` and so on) stays behind when it is 20 MB or more. A smaller one goes along: nobody can tell from its name whether somebody has written it.
 - Where it cannot be saved nothing ends. The answer is `NotKept`, 409 with `anyway`: the page asks, and only after a yes the container ends with what is in it. When the program has ended already, its container stays and Agenity goes on trying, also
