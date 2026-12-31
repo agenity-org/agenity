@@ -146,7 +146,7 @@ func (r *ChannelRepository) Messages(ctx context.Context, channelID string, limi
 		limit = 500
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, channel_id, author, body, mentions, task_id, created_at, author_id, person
+		`SELECT id, channel_id, author, body, mentions, task_id, created_at, author_id, person, private
 		 FROM channel_messages WHERE channel_id = $1 ORDER BY created_at DESC LIMIT $2`,
 		channelID, limit)
 	if err != nil {
@@ -157,7 +157,7 @@ func (r *ChannelRepository) Messages(ctx context.Context, channelID string, limi
 	for rows.Next() {
 		var m persistence.ChannelMessage
 		var mentionsJSON string
-		if err := rows.Scan(&m.ID, &m.ChannelID, &m.Author, &m.Body, &mentionsJSON, &m.TaskID, &m.CreatedAt, &m.AuthorID, &m.Person); err != nil {
+		if err := rows.Scan(&m.ID, &m.ChannelID, &m.Author, &m.Body, &mentionsJSON, &m.TaskID, &m.CreatedAt, &m.AuthorID, &m.Person, &m.Private); err != nil {
 			return nil, err
 		}
 		if mentionsJSON != "" && mentionsJSON != "[]" {
@@ -183,9 +183,9 @@ func (r *ChannelRepository) SaveMessage(ctx context.Context, msg *persistence.Ch
 		mentionsJSON = string(b)
 	}
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO channel_messages (id, channel_id, author, body, mentions, task_id, created_at, author_id, person)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		msg.ID, msg.ChannelID, msg.Author, msg.Body, mentionsJSON, msg.TaskID, msg.CreatedAt, msg.AuthorID, msg.Person)
+		`INSERT INTO channel_messages (id, channel_id, author, body, mentions, task_id, created_at, author_id, person, private)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		msg.ID, msg.ChannelID, msg.Author, msg.Body, mentionsJSON, msg.TaskID, msg.CreatedAt, msg.AuthorID, msg.Person, msg.Private)
 	if err != nil {
 		return fmt.Errorf("postgres channel_messages save: %w", err)
 	}
