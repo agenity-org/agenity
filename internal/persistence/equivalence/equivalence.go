@@ -562,7 +562,7 @@ func answers(t *testing.T, r persistence.ChannelRepository) {
 	if r.SaveMessage(ctx, &persistence.ChannelMessage{ID: "m4", ChannelID: "c1", Author: "operator", Body: "again", CreatedAt: at}) == nil {
 		t.Error("two messages have the same ID")
 	}
-	is("c1", "ann7 f;operatorp-1 e;bob8 d;operator a;")
+	is("c1", "ann7 f;operatorp-1answer e;bob8 d;operator a;")
 }
 
 func ledger(t *testing.T, r persistence.LedgerRepository) {
