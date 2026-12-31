@@ -12,7 +12,7 @@ export default {
 
   elsewhere: 'You speak on another device now, so this one is quiet.',
   rests: 'Nobody has spoken for a minute, so your microphone is off.',
-  silent: (microphone) => `Nothing comes from “${microphone}” so far. If you are speaking, choose another microphone in Settings, Voice, or look whether it is muted.`,
+  silent: (microphone) => `Nothing comes from “${microphone}” so far. If you are speaking, choose another microphone under More, Voice, or look whether it is muted.`,
   silentHere: (microphone) => `Nothing comes from ${microphone ? `“${microphone}”` : 'the microphone'} so far. If you are speaking, choose another microphone, or look whether it is muted.`,
   toVoice: 'Open the settings of the voice',
   notWritten: (who, why) => `What you said to ${who} was not written down. ${why}`,

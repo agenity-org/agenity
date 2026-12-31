@@ -24,7 +24,8 @@
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { free, startLead, there, trustFolder } from '../../lib/lead.js';
   import { EMBEDDED, choiceOf, pathOf, repositoriesOf } from '../../lib/git.js';
-  import { project as standing } from '../../lib/project.svelte.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
+  import { project as standing, projectName } from '../../lib/project.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
   import { spokenLanguage } from '../../lib/talk.js';
@@ -227,7 +228,7 @@
   {#if mine.length}
     <svelte:element this={inside ? 'h4' : 'h2'}>{b.orGoOn}</svelte:element>
     <Rows label={b.orGoOn}>
-      {#each mine as s (s.name)}<Row title={b.goOn(s.name, s.team)} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
+      {#each mine as s (s.name)}<Row title={b.goOn(calledOf(s.name))} more={projectName(s.team)} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
     </Rows>
   {/if}
 </section>

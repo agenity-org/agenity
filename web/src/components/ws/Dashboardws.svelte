@@ -10,6 +10,8 @@
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
   import WsAloud from './WsAloud.svelte';
+  import Door from '../../frame/Door.svelte';
+  import Button from '../../parts/Button.svelte';
   import WsClosed from './WsClosed.svelte';
   import WsComeIn from './WsComeIn.svelte';
   import WsPlan from './WsPlan.svelte';
@@ -129,16 +131,14 @@
 {:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
 {:else if live.closed}<WsClosed {...live.closed} />
 {:else if live.needLogin}
-  <main class="alone login">
+  <Door title={f.welcome} class="login">
     <form onsubmit={(e) => { e.preventDefault(); enter(); }}>
-      {@render brand()}
-      <h1>{f.welcome}</h1>
       <p>{f.pasteToken[0]} <code>auth.printed</code>{f.pasteToken[1]}</p>
       <textarea bind:value={token} rows="3" aria-label={f.token} placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
       {#if live.loginError}<p class="wrong" role="alert">{live.loginError}</p>{/if}
-      <button class="full">{f.enter}</button>
+      <Button full type="submit">{f.enter}</Button>
     </form>
-  </main>
+  </Door>
 {:else}
   <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
@@ -203,10 +203,8 @@
   .alone { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: var(--s4); background: var(--ground); color: var(--ink); overflow-y: auto; }
   .alone p { margin: 0; color: var(--soft); }
   .brand { font-size: 1.375rem; font-weight: var(--w-head); }
-  form { display: grid; gap: var(--s3); width: min(30rem, 100%); }
-  h1 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
+  form { display: grid; gap: var(--s3); width: 100%; }
   textarea { box-sizing: border-box; width: 100%; padding: var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: var(--small) var(--code); resize: vertical; }
-  .alone .wrong { color: var(--red); font-weight: var(--w-strong); }
+  form .wrong { color: var(--red); font-weight: var(--w-strong); }
   :is(.alone, .toast) button { min-height: var(--size-tap); padding: 0 var(--s4); border: 2px solid currentColor; background: none; color: inherit; font: inherit; font-weight: var(--w-strong); cursor: pointer; }
-  .alone .full { border-color: var(--ink); background: var(--ink); color: var(--ground); }
 </style>

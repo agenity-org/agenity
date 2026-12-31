@@ -140,7 +140,7 @@ func forOrder(all []room, by Order) []room {
 type needsTheirs struct{ who string }
 
 func (e needsTheirs) Error() string {
-	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one in the settings, under Accounts, or somebody lends theirs to this project", e.who, e.who)
+	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one under More, Accounts, or somebody lends theirs to this project", e.who, e.who)
 }
 
 func (needsTheirs) Is(target error) bool { return target == errNoClaudeAccount }

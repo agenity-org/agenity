@@ -157,7 +157,7 @@ elsewhere:
       # An agent's own repository needs none: that way goes through Agenity.
       alsoTo: []
 
-# Talking aloud. A person chooses under Settings, Voice, who listens and speaks.
+# Talking aloud. A person chooses under More, Voice, who listens and speaks.
 voice:
   # The small voice in a Pod of its own, so that what people say stays on the cluster. It fetches
   # its models from huggingface.co at each start, about 700 MB.

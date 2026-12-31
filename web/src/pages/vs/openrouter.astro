@@ -2,45 +2,50 @@
 import Layout from '../../layouts/Layout.astro';
 ---
 <Layout title="Agenity vs. OpenRouter">
-  <main class="container" style="padding: 4rem 0;">
-    <h1 style="font-size: 2.5rem;">OpenOva NewAPI via Agenity vs. OpenRouter directly</h1>
-    <p style="font-size: 1.1rem; color: #ccc; margin: 1rem 0 2rem;">
+  <Fragment slot="head">
+    <h1>OpenOva NewAPI via Agenity vs. OpenRouter directly</h1>
+    <p class="lede">
       Both give you many models behind one API. What's different?
     </p>
+  </Fragment>
 
-    <table style="width: 100%; border-collapse: collapse; margin: 2rem 0;">
+  <section class="section">
+    <table>
       <thead>
         <tr>
-          <th style="text-align: left; padding: 0.75rem; border-bottom: 1px solid #1e1e1e;">Feature</th>
-          <th style="text-align: left; padding: 0.75rem; border-bottom: 1px solid #1e1e1e;">OpenRouter</th>
-          <th style="text-align: left; padding: 0.75rem; border-bottom: 1px solid #1e1e1e; color: #ffa500;">OpenOva NewAPI</th>
+          <th scope="col">Feature</th>
+          <th scope="col">OpenRouter</th>
+          <th scope="col">OpenOva NewAPI</th>
         </tr>
       </thead>
-      <tbody style="color: #aaa;">
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Many models behind one API</td><td>✓</td><td>✓</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">OpenAI-compatible /v1/chat/completions</td><td>✓</td><td>✓</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Bearer-token auth</td><td>✓</td><td>✓</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Hosted, no self-hosting</td><td>✓</td><td>—</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Self-hostable</td><td>—</td><td style="color:#ffa500;">✓ (your OpenOva instance)</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Data stays in your control</td><td>—</td><td style="color:#ffa500;">✓</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Per-org billing + observability</td><td>limited</td><td style="color:#ffa500;">✓</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">mDNS auto-discovery on your network</td><td>—</td><td style="color:#ffa500;">✓</td></tr>
-        <tr style="border-bottom: 1px solid #1e1e1e;"><td style="padding: 0.75rem;">Free quota</td><td>per-model</td><td>operator-set</td></tr>
+      <tbody>
+        <tr><th scope="row">Many models behind one API</th><td>✓</td><td>✓</td></tr>
+        <tr><th scope="row">OpenAI-compatible /v1/chat/completions</th><td>✓</td><td>✓</td></tr>
+        <tr><th scope="row">Bearer-token auth</th><td>✓</td><td>✓</td></tr>
+        <tr><th scope="row">Hosted, no self-hosting</th><td>✓</td><td>—</td></tr>
+        <tr><th scope="row">Self-hostable</th><td>—</td><td>✓ (your OpenOva instance)</td></tr>
+        <tr><th scope="row">Data stays in your control</th><td>—</td><td>✓</td></tr>
+        <tr><th scope="row">Per-org billing + observability</th><td>limited</td><td>✓</td></tr>
+        <tr><th scope="row">mDNS auto-discovery on your network</th><td>—</td><td>✓</td></tr>
+        <tr><th scope="row">Free quota</th><td>per-model</td><td>operator-set</td></tr>
       </tbody>
     </table>
+  </section>
 
-    <h2 style="margin-top: 2rem;">When OpenRouter is right</h2>
-    <p style="color: #aaa;">
+  <section class="section">
+    <h2>When OpenRouter is right</h2>
+    <p>
       Hosted, no infrastructure to run, want to try many models without commitment. Agenity has OpenRouter as a first-class provider for exactly this case.
     </p>
-
-    <h2 style="margin-top: 2rem;">When NewAPI (via Agenity) is right</h2>
-    <p style="color: #aaa;">
+  </section>
+  <section class="section">
+    <h2>When NewAPI (via Agenity) is right</h2>
+    <p>
       You're running an OpenOva instance (or your team is) — NewAPI gives you the same many-models-behind-one-API experience with your data staying on infrastructure you control.
     </p>
 
-    <p style="margin-top: 2.5rem; padding: 1.5rem; background: #111; border-left: 3px solid #ffa500;">
+    <p class="last">
       <strong>Use both:</strong> nothing stops you. Configure OpenRouter as your default + NewAPI for sensitive workloads where data residency matters. Agenity supports multiple providers simultaneously.
     </p>
-  </main>
+  </section>
 </Layout>

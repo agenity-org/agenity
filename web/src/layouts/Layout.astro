@@ -1,26 +1,29 @@
 ---
-import '../styles/global.css';
+// The pages for visitors have the look of the app (Look.astro, docs/adr/0034) and no program of their own. `head`: what stands on the sun at the top.
+import Look from './Look.astro';
+import '../styles/visitors.css';
+import Icon from '../components/Icon.svelte';
 const { title = "Agenity — agent runtime for AI engineering", description = "Multi-agent dashboard + supervisor + runtime — one install, one team that grows" } = Astro.props;
 ---
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="visitors">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <Look title={title} />
     <meta name="description" content={description} />
-    <title>{title}</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
-    <nav class="topbar container">
-      <a href="/" class="brand-link">✻ Agenity</a>
-      <div>
-        <a href="/docs">Docs</a>
-        <a href="/download">Download</a>
-        <a href="https://github.com/agenity-org/agenity">GitHub</a>
-      </div>
-    </nav>
-    <slot />
+    <header data-on="sun">
+      <nav class="topbar container">
+        <a href="/" class="brand-link"><Icon name="wave" size={28} />Agenity</a>
+        <div>
+          <a href="/docs">Docs</a>
+          <a href="/download">Download</a>
+          <a href="https://github.com/agenity-org/agenity">GitHub</a>
+        </div>
+      </nav>
+      <div class="head container"><slot name="head" /></div>
+    </header>
+    <main><slot /></main>
     <footer class="footer">
       <div class="container">
         Agenity — agent runtime + supervisor + multi-agent dashboard ·

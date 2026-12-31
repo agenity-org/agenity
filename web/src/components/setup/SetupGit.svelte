@@ -107,7 +107,7 @@
       {/each}
     </ul>
   {/if}
-  <div bind:this={words} tabindex="-1">
+  <div class="told" bind:this={words} tabindex="-1">
     <p role="status" hidden={!news}>{news}</p>
     {#if trouble}<p class="bad" role="alert">{trouble}</p>{/if}
   </div>
@@ -131,3 +131,7 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .told:has(p:not([hidden])) { margin-block: var(--s2) var(--s4); } /* the ring of the keyboard lies around it, and not over the button below */
+</style>
