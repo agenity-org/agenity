@@ -5,6 +5,8 @@
     3. Settings — rename, change topology, delete team
 -->
 <script>
+  import { sentence } from '../../lib/lifecycle.js';
+
   // askDelete opens the window on the question whether to delete the team;
   // onAddAgent(name) opens the sheet for one more agent in it.
   let { team, members, askDelete = false, onAddAgent = null, onClose, onChanged } = $props();
@@ -16,20 +18,23 @@
   let confirmDelete = $state(askDelete);
   let ends = $state(null);     // the agents a delete ends, stopped ones too; null = not known yet
   let deleting = $state(false);
+  let apart = $state(false);   // one of them runs in a container of its own
+  let read = $state([]);       // of these the person has read what goes away with them
 
   let canonBody = $state('');
   let canonDraft = $state('');
   let canonEditing = $state(false);
   let refused = $state('');
 
-  // ask sends one, and gives the reason if it was not taken.
-  async function ask(path, method, body) {
+  // ask sends one, and gives the reason if it was not taken. mayStill hears that it can be done all the same.
+  async function ask(path, method, body, mayStill) {
     try {
       const r = await fetch(`${API}${path}`, {
         method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
       });
       if (r.ok) return '';
       const d = await r.json().catch(() => null);
+      if (d?.anyway) mayStill?.();
       return d?.error?.replace(/^runtime\.\w+: /, '') || `Agenity answered with ${r.status}.`;
     } catch {
       return 'Agenity does not answer.';
@@ -77,7 +82,9 @@
     try {
       const r = await fetch(`${API}/sessions`);
       const d = await r.json();
-      ends = (d.sessions || []).filter((s) => s.team === team.name).map((s) => s.name).sort();
+      const all = (d.sessions || []).filter((s) => s.team === team.name);
+      ends = all.map((s) => s.name).sort();
+      apart = all.some((s) => s.where);
     } catch {
       refused = 'Agenity does not answer.';
     }
@@ -89,9 +96,11 @@
   async function deleteTeam() {
     deleting = true;
     refused = '';
+    const had = read;
+    read = [];
     const whys = await Promise.all(ends.map(async (name) => {
-      const why = await ask(`/sessions/${encodeURIComponent(name)}`, 'DELETE');
-      return why && `${name}: ${why}`;
+      const why = await ask(`/sessions/${encodeURIComponent(name)}${had.includes(name) ? '?anyway=true' : ''}`, 'DELETE', undefined, () => (read = [...read, name]));
+      return why && `${name}: ${sentence(why)}`;
     }));
     refused = whys.filter(Boolean).join(' ');
     const gone = !refused && (await change('', 'DELETE'));
@@ -170,11 +179,11 @@
           <div class="row confirm-row">
             <span class="confirm-label" data-testid="team-delete-question">
               Delete the team "{team.name}"?
-              {#if ends?.length}This ends its {ends.length === 1 ? 'agent' : `${ends.length} agents`}: {ends.join(', ')}. {ends.length === 1 ? 'It does' : 'They do'} not come back. The files stay.
+              {#if ends?.length}This ends its {ends.length === 1 ? 'agent' : `${ends.length} agents`}: {ends.join(', ')}. {ends.length === 1 ? 'It does' : 'They do'} not come back. The files stay.{#if apart} Of an agent in a container of its own the commits stay, and you read first what else goes away.{/if}
               {:else if ends}No agent is in it.{/if}
               Its Team room is no longer shown.
             </span>
-            <button class="danger" disabled={!ends || deleting} on:click={deleteTeam}>{deleting ? 'Deleting…' : 'Delete team'}</button>
+            <button class="danger" disabled={!ends || deleting} on:click={deleteTeam}>{deleting ? 'Deleting…' : read.length ? 'Delete team anyway' : 'Delete team'}</button>
             <button class="ghost" disabled={deleting} on:click={() => (confirmDelete = false)}>Cancel</button>
           </div>
         {:else}

@@ -23,7 +23,8 @@
 # but here. In come, each in a line, "ends" when this place is gone after that, or "look" to hear only which
 # files are in no commit, "alone" when nobody else
 # works in this folder, how many KB may go, and the folder of the notes of Claude Code. $3 is the home
-# when it is the agent's alone. "save" sends the last commit of the agent, and nothing else, to a branch
+# when it is the agent's alone. "folder" is the same for an agent of a container that works in no repository
+# which Agenity knows: all that lies there goes along. "save" sends the last commit of the agent, and nothing else, to a branch
 # at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
 # the branches that others have, and then the names of the branches to try.
 
@@ -65,6 +66,83 @@ fail() {
 }
 say() { printf '%s\n' "$*" >>"$own/facts"; }
 count() { echo $(($(tr -cd '\000' <"$own/$1" | wc -c))); }
+# stays ends it with a reason that does not go away by itself.
+stays() {
+	printf '%s' "$1" >"$own/stays"
+	give stays 2000
+	exit 0
+}
+size() { xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh 2>/dev/null; }
+too_much() {
+	stays "what no server has comes to $(($1 / 1024)) MB there, and Agenity takes along $((most / 1024)) MB at most.$2 The agent has to commit and push it, or delete what nobody needs"
+}
+# A program that still runs can write into a file while it is packed. Then tar ends with 1, and has all that was there.
+packs() { COPYFILE_DISABLE=1 tar "$@" 2>"$own/error" || [ "$? $ends" = "1 ends" ]; }
+
+# What programs make again never goes along.
+again='again() {
+	case ${1##*/} in
+	node_modules | bower_components | .venv | venv | __pycache__ | .*_cache | .cache | .tox | .gradle | .next | .nuxt | .svelte-kit | .turbo | .parcel-cache | .terraform) return 0 ;;
+	esac
+	[ -f "$1/CACHEDIR.TAG" ]
+}
+'
+# What lies beside the work in the home of an agent that is alone there. What begins with a dot is of its
+# programs, but for the .env files.
+beside() {
+	: >"$own/home"
+	[ -n "$home" ] || return 0
+	home=$(cd "$home" 2>"$own/error" && pwd -P) || fail
+	(
+		cd "$home" && eval "$again" && for one in * .env .env.*; do
+			[ -e "$one" ] || [ -L "$one" ] || continue
+			case $home/$one in "$top" | "$home/go" | "$home/*") continue ;; esac
+			if again "$one"; then printf '%s\0' "~/$one/" >>"$own/made"; else printf './%s\0' "$one"; fi
+		done
+	) >"$own/home" 2>"$own/error" || fail
+	xargs -0 sh -c 'for f do printf "~/%s\0" "${f#./}"; done' sh <"$own/home" >>"$own/files" 2>"$own/error" || fail
+	[ -n "$notes" ] || notes=$home/.claude/projects/$(printf %s "$place" | sed 's/[^A-Za-z0-9]/-/g')/memory
+}
+packs_beside() {
+	[ ! -s "$own/home" ] || (cd "$home" && packs --null -cf "$own/pack/home.tar" -T "$own/home") || fail
+	[ -z "$notes" ] || [ ! -d "$notes" ] || (cd "$notes" && packs -cf "$own/pack/notes.tar" .) || fail
+}
+
+if [ "$1" = folder ]; then
+	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
+	place=$(pwd -P) home=${3:-}
+	top=$place
+	mkdir "$own/pack"
+	: >"$own/pack/what"
+	: >"$own/made"
+	find . -mindepth 1 -type d \( -name node_modules -o -name bower_components -o -name .venv -o -name venv -o -name __pycache__ -o -name '.*_cache' -o -name .cache -o -name .tox -o -name .gradle \
+		-o -name .next -o -name .nuxt -o -name .svelte-kit -o -name .turbo -o -name .parcel-cache -o -name .terraform \) -prune -print0 -o -type f -name CACHEDIR.TAG -print0 >"$own/marks" 2>"$own/error" || fail
+	xargs -0 sh -c 'own=$1 && shift
+		for f do
+			f=${f%/CACHEDIR.TAG}
+			[ "$f" = . ] || { printf "%s\n" "$f" >&3 && printf "%s/\0" "${f#./}"; }
+		done' sh "$own" <"$own/marks" >"$own/made" 3>"$own/not" 2>"$own/error" || fail
+	find . -mindepth 1 \( -name .agenity -o -name .git \) -prune -o ! -type d -print >"$own/all" 2>"$own/error" || fail
+	awk 'FILENAME == ARGV[1] { not[$0] = 1; next } { at = $0; while (sub(/\/[^\/]*$/, "", at)) if (at in not) next; print substr($0, 3) }' "$own/not" "$own/all" | head -n 200 | tr '\n' '\000' >"$own/files"
+	say "unfinished"
+	if [ "$ends" = look ]; then
+		give facts 9000
+		give files 20000
+		exit 0
+	fi
+	beside
+	kb=$(($(du -sk . 2>/dev/null | cut -f 1) - $(xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh <"$own/made" 2>/dev/null | awk '{ s += $1 } END { printf "%d", s }')))
+	[ -z "$home" ] || kb=$((kb + $(cd "$home" && size <"$own/home" | awk '{ s += $1 } END { printf "%d", s }')))
+	[ "$kb" -le "$most" ] || too_much "$kb" ""
+	packs --anchored --no-wildcards --exclude-from="$own/not" -cf "$own/pack/files.tar" . || fail
+	packs_beside
+	give facts 9000
+	give made 20000
+	give files 20000
+	echo "tar 0 0"
+	tar -cf - -C "$own/pack" .
+	exit
+fi
 
 theirs() {
 	git --no-pager --git-dir="$top/.git" --work-tree="$top" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
@@ -140,12 +218,6 @@ base=${head:-$(ours hash-object -t tree /dev/null)}
 if [ "$1" = pack ]; then
 	[ -z "$plain" ] || { say none && give facts 9 && exit 0; }
 	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
-	# stays ends it with a reason that does not go away by itself.
-	stays() {
-		printf '%s' "$1" >"$own/stays"
-		give stays 2000
-		exit 0
-	}
 	# A git that was ended in the middle leaves its lock, and nobody takes that away.
 	works() {
 		[ -d /proc/self ] && [ -n "$(find "$dir/index.lock" -mmin +1 2>/dev/null)" ] || return 0
@@ -173,15 +245,8 @@ if [ "$1" = pack ]; then
 	differs --name-only -z --diff-filter=a "$base" -- >"$own/changed" 2>"$own/error" || fail
 	differs --name-only -z --diff-filter=A "$base" -- >"$own/staged" 2>"$own/error" || fail
 	ours ls-files --others --exclude-standard -z >"$own/others" 2>"$own/error" || fail
+	home=
 	[ "$ends" != ends ] || home=${3:-}
-	home=${home:-}
-	again='again() {
-		case ${1##*/} in
-		node_modules | bower_components | .venv | venv | __pycache__ | .*_cache | .cache | .tox | .gradle | .next | .nuxt | .svelte-kit | .turbo | .parcel-cache | .terraform) return 0 ;;
-		esac
-		[ -f "$1/CACHEDIR.TAG" ]
-	}
-	'
 	sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
 		for f do
 			into=$to
@@ -215,7 +280,8 @@ if [ "$1" = pack ]; then
 	xargs -0 sh -c "$sort_out" sh "$own" "$ends" others loose <"$own/others" 2>"$own/error" || fail
 	[ ! -s "$own/closed" ] || stays "nobody may read this file in its folder: $(tr '\000' '\n' <"$own/closed" | head -n 1)"
 
-	# What git leaves out: the notes of Agenity always go along, and what programs make again never does.
+	# What git leaves out: the notes of Agenity always go along, and what programs make again never does. What a build
+	# has made can be small and part of the work. When it is large it is made again too.
 	ours ls-files --others --ignored --exclude-standard --directory -z >"$own/ignored" 2>"$own/error" || fail
 	xargs -0 sh -c "$again"'own=$1 ends=$2 && shift 2
 		for f do
@@ -226,17 +292,23 @@ if [ "$1" = pack ]; then
 			graphify-out | */graphify-out) continue ;;
 			.mcp.json | */.mcp.json) [ ! -L "$f" ] || continue ;;
 			esac
+			case ${f%/} in
+			target | dist | build | out | obj | bin | vendor | .build | .output | coverage | DerivedData | Pods | */target | */dist | */build | */out | */obj | */bin | */vendor | */.build | */.output | */coverage | */DerivedData | */Pods)
+				[ ! -d "$f" ] || [ "$(($(du -sk "$f" | cut -f 1)))" -lt 20480 ] || into=made ;;
+			esac
 			! again "${f%/}" || into=made
 			printf "%s\0" "$f" >>"$own/$into"
 		done' sh "$own" "$ends" <"$own/ignored" 2>"$own/error" || fail
 
+	cat "$own/tracked" "$own/loose" >"$own/files"
 	if [ "$ends" = look ]; then
-		cat "$own/tracked" "$own/loose" >"$own/files"
 		say "head $head"
 		give facts 9000
 		give files 20000
 		exit
 	fi
+	# Of a container that ends the person reads also what git leaves out, but for the notes of Agenity.
+	xargs -0 sh -c 'for f do case $f in .agenity/ | */.agenity/) ;; *) printf "%s\0" "$f" ;; esac; done' sh <"$own/extra" >>"$own/files" 2>"$own/error" || fail
 
 	# Of a repository in this one git knows here only at which commit it is.
 	ours ls-files --stage 2>"$own/error" >"$own/stage" || fail
@@ -255,20 +327,7 @@ if [ "$1" = pack ]; then
 		[ ! -s "$own/in-it" ] || stays "$one is a repository of its own there, with work that no server has. The agent has to commit and push it first"
 	done <"$own/modules"
 
-	# What lies beside the repository in the home of an agent that is alone there. What begins with a dot is
-	# of its programs, but for the .env files.
-	: >"$own/home"
-	if [ -n "$home" ]; then
-		home=$(cd "$home" 2>"$own/error" && pwd -P) || fail
-		(
-			cd "$home" && eval "$again" && for one in * .env .env.*; do
-				[ -e "$one" ] || [ -L "$one" ] || continue
-				case $home/$one in "$top" | "$home/go" | "$home/*") continue ;; esac
-				if again "$one"; then printf '%s\0' "~/$one/" >>"$own/made"; else printf './%s\0' "$one"; fi
-			done
-		) >"$own/home" 2>"$own/error" || fail
-		[ -n "$notes" ] || notes=$home/.claude/projects/$(printf %s "$place" | sed 's/[^A-Za-z0-9]/-/g')/memory
-	fi
+	beside
 
 	# The other branches, the tags and the stashes of a repository that is the agent's alone.
 	refs=
@@ -276,21 +335,19 @@ if [ "$1" = pack ]; then
 		theirs rev-list --branches --tags --not --remotes ${head:+"$head"} >"$own/only" 2>"$own/error" || fail
 		theirs for-each-ref --format='%(objectname) %(refname) %(*objectname)' refs/heads refs/tags >"$own/refs" 2>"$own/error" || fail
 		theirs stash list --format='%H %gs' >"$own/stashes" 2>"$own/error" || fail
-		[ ! -s "$own/only" ] || awk 'NR == FNR { only[$1] = 1; next } ($1 in only) || ($3 in only) { print "ref", $1, $2 }' "$own/only" "$own/refs" >>"$own/pack/what"
+		[ ! -s "$own/only" ] || awk 'FILENAME == ARGV[1] { only[$1] = 1; next } ($1 in only) || ($3 in only) { print "ref", $1, $2 }' "$own/only" "$own/refs" >>"$own/pack/what"
 		awk '{ all[NR] = $0 } END { for (n = NR; n; n--) print "stash " all[n] }' "$own/stashes" >>"$own/pack/what"
 		[ ! -s "$own/pack/what" ] || refs=yes
+		[ "$ends" != ends ] || awk '$1 == "stash" { put = put "a stash of git\n"; next } { sub(/^refs\/heads\//, "the branch ", $3); sub(/^refs\/tags\//, "the tag ", $3); print $3 } END { printf "%s", put }' \
+			"$own/pack/what" | tr '\n' '\000' >>"$own/files"
 	fi
 
 	# So much may go along. A folder that stays only gives what git knows, and its notes.
-	size() { xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh 2>/dev/null; }
 	{
 		size <"$own/extra"
 		size <"$own/loose"
 		[ -z "$home" ] || (cd "$home" && size <"$own/home")
 	} | sort -rn >"$own/sizes"
-	too_much() {
-		stays "what no server has comes to $(($1 / 1024)) MB there, and Agenity takes along $((most / 1024)) MB at most.$2 The agent has to commit and push it, or delete what nobody needs"
-	}
 	kb=$(awk '{ s += $1 } END { printf "%d", s }' "$own/sizes")
 	[ "$kb" -le "$most" ] || too_much "$kb" " The most is in $(head -n 1 "$own/sizes" | cut -f 2- | sed 's/^\.\///')."
 
@@ -328,11 +385,9 @@ if [ "$1" = pack ]; then
 	if [ -s "$own/extra" ]; then
 		: >"$own/there"
 		xargs -0 sh -c 'for f do if [ -e "$f" ] || [ -L "$f" ]; then printf "./%s\0" "$f"; fi; done' sh <"$own/extra" >"$own/there" 2>"$own/error" || fail
-		COPYFILE_DISABLE=1 tar --null -cf "$own/pack/files.tar" -T "$own/there" 2>"$own/error" || fail
+		packs --null -cf "$own/pack/files.tar" -T "$own/there" || fail
 	fi
-
-	[ ! -s "$own/home" ] || (cd "$home" && COPYFILE_DISABLE=1 tar --null -cf "$own/pack/home.tar" -T "$own/home") 2>"$own/error" || fail
-	[ -z "$notes" ] || [ ! -d "$notes" ] || (cd "$notes" && COPYFILE_DISABLE=1 tar -cf "$own/pack/notes.tar" .) 2>"$own/error" || fail
+	packs_beside
 
 	say "head $head"
 	[ -z "$unfinished" ] || say "unfinished"
@@ -340,6 +395,7 @@ if [ "$1" = pack ]; then
 	give facts 9000
 	give left 20000
 	give made 20000
+	give files 20000
 	if [ -s "$own/pack/what" ] || [ -s "$own/extra" ] || [ -f "$own/pack/home.tar" ] || [ -f "$own/pack/notes.tar" ]; then
 		echo "tar 0 0"
 		tar -cf - -C "$own/pack" .

@@ -1931,6 +1931,10 @@ func (r *Runtime) markExited(id string) {
 				said := lastLine(output)
 				if refused(output, d.conversation) {
 					d.conversation, d.start = "", "" // the next try begins a new one, whatever this one noted
+					d.forgetsTalkLocked()
+					if info.run != nil {
+						info.run.refused = true
+					}
 					said = "claude-code cannot go on with its conversation; the next start begins a new one"
 				}
 				how := fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code)
@@ -2714,14 +2718,27 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // not be stopped, and the person is told. It is ErrNotSaved when the agent is
 // stopped and the next daemon starts it again: it stays in the list, so that
 // somebody can stop it once more.
-func (r *Runtime) Stop(name string) error { return r.StopFor(itDoes, name) }
+func (r *Runtime) Stop(name string) error { return r.RemoveNow(itDoes, name, true) }
 
-// StopFor is Stop because somebody asks for it.
-func (r *Runtime) StopFor(by Doer, name string) error {
+// StopFor is Stop because somebody asks for it. The error is NotKept, and the agent goes on, when something of an
+// agent in a container of its own is in no commit.
+func (r *Runtime) StopFor(by Doer, name string) error { return r.RemoveNow(by, name, false) }
+
+// RemoveNow is StopFor. With anyway somebody has read what goes away with the agent.
+func (r *Runtime) RemoveNow(by Doer, name string, anyway bool) error {
 	r.hearsLast(name)
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	_, err := r.agentLocked(name)
+	if !errors.Is(err, ErrBusy) && d != nil && !anyway {
+		r.mu.Unlock()
+		if err := r.mayGo(d); err != nil {
+			return fmt.Errorf("runtime.Stop: %w", err)
+		}
+		r.mu.Lock()
+		d = r.wantedLocked(name)
+		_, err = r.agentLocked(name)
+	}
 	if errors.Is(err, ErrBusy) { // it may run a moment later, and would stay wanted
 		r.mu.Unlock()
 		return fmt.Errorf("runtime.Stop: %w", err)
@@ -2736,6 +2753,9 @@ func (r *Runtime) StopFor(by Doer, name string) error {
 		err = r.stop(name, "")
 	} else {
 		err = nil
+	}
+	if d != nil && notSaved == nil {
+		r.dropsLuggage(d.moves.Kept)
 	}
 	if d != nil && err == nil && notSaved == nil {
 		r.did(by, "agent_removed", fmt.Sprintf("agent %q was removed and does not come back", name), map[string]any{"name": name})
@@ -3253,8 +3273,15 @@ func (r *Runtime) Rename(by Doer, oldName, newName string) error {
 // enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
 // agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
+//
+// The error is NotKept, and the agent goes on, when what it has in a container of its own could not be saved.
 func (r *Runtime) Restart(by Doer, name string) (*SessionInfo, error) {
 	return r.restart(by, name, true, false)
+}
+
+// RestartNow is Restart. With anyway somebody has read that, and it may be lost.
+func (r *Runtime) RestartNow(by Doer, name string, anyway bool) (*SessionInfo, error) {
+	return r.restart(by, name, true, anyway)
 }
 
 func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
@@ -3284,13 +3311,20 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
 	}
-	if err := r.stop(name, info.ID); err != nil && !errors.Is(err, errStillRuns) {
+	if err := r.mayEnd(spec.desired, anyway); err != nil {
+		return nil, err
+	}
+	if err := r.stop(name, info.ID); errors.As(err, new(*NotKept)) { // the next start waits for that
+		r.notStarted(spec.desired, err)
+		return nil, err
+	} else if err != nil && !errors.Is(err, errStillRuns) {
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
 	r.mu.Lock()
 	r.goesOnForPersonLocked(spec.desired) // as when they write to it
 	if !goesOn {
+		spec.desired.forgetsTalkLocked()
 		spec.desired.conversation, spec.desired.start = "", "" // else a next try goes on with it
 		spec.desired.work.Cut, spec.desired.work.Turn = nil, time.Time{}
 	}

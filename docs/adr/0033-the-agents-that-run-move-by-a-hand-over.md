@@ -55,11 +55,27 @@ terminal and the conversation of the agent too ([0007](0007-agents-call-home.md)
   names in its briefing, and asks the person for a key that it needs. The person reads them too, with the folder, also after a move by itself: only they can bring a key there. This list guards nothing any more. It only says what is better left where it is.
 - Branches, tags and stashes that no server has go along too, from a repository that the agent has alone. No branch that is there already is changed: then the other one is `kept/<commit>`.
 
-**A container that ends takes nothing with it.** That is so on the way back, and when another subscription goes on with the work of an agent in the cluster. There nothing is left behind, so nothing is chosen: also what
+**A container that ends takes nothing with it.** That is so on the way back, when somebody else goes on with the work of an agent in the cluster, and at each stop (below). There nothing is left behind, so nothing is chosen: also what
 `.gitignore` names, keys, repositories in the repository, what Claude Code noted for itself, and what lies beside the repository in the home come along, here in `.agenity/from-its-container`, because this home belongs to all.
 Only three things end with it: programs, `/tmp` and what begins with a dot in the home (settings and caches of programs), and folders that programs make again (`node_modules`, `.venv` and so on), which the agent reads by name.
 When it is more than 256 MB, or a submodule has work that no server has, or the Git server does not answer, the container stays, however long that is. It is tried again each minute. The person reads why once: at once when only
 the agent can change it, else after ten minutes. What a person chose is off then, and they can choose again.
+
+**The same holds for whatever ends a container** (`keeps_work.go`): Stop, Restart, Start fresh, a subscription that is taken back, a computer whose money is used up, and a program that ends by itself. Beside Agenity a person finds
+the files and the conversation of an agent again after each of these, because they lie on the disk of the installation, and the page says "Its files stay". In a Pod they lie on a disk that ends with it. So:
+
+- `keeps` saves the commits, the archive and, of Claude Code, the record of its conversation, and the row of the agent names them (`moves.kept`). It does so twice: while the program still runs, because then nothing has ended yet when it does not
+  work, and once more after the program has ended, because a program writes when it ends too. Only then the Pod goes (`endFar`).
+- The next start lays the archive into its folder, and Claude Code goes on with the record. "Start fresh" and a hand-over leave the record out. When a hand-over that a person chose does not start, the agent goes back to its own record, with the files as they are then.
+- An agent without a repository that Agenity knows has its files nowhere else at all. Its whole folder goes along (mode `folder`), but for what programs make again.
+- Of what git leaves out, build output (`target`, `dist`, `build` and so on) stays behind when it is 20 MB or more. A smaller one goes along: nobody can tell from its name whether somebody has written it.
+- Where it cannot be saved nothing ends. The answer is `NotKept`, 409 with `anyway`: the page asks, and only after a yes the container ends with what is in it. When the program has ended already, its container stays and Agenity goes on trying, also
+  the next Agenity, and a start waits for it. The person reads that once.
+- A delete ends all of it. Before that the answer names what lies nowhere else: files in no commit, and branches, tags and stashes that no server has. The archive goes away at once.
+- A container that goes away by itself takes along what was done since its start. When nobody had said anything to its agent since then, the next one goes on with the saved record. Else it begins a new conversation and hears its orders and last words:
+  with the old record it would do all of that once more.
+- An archive goes away when the next one is there, when its agent is deleted, or when no row names it. As long as one row cannot be read none goes away: it can be the one that names it.
+- A lock that a git has left which was ended in the middle (`index.lock`) counts for a minute, and as long as a git runs in that folder. Nobody else would ever take it away.
 
 **5. Who moves by itself, and when.** Every agent that the cluster takes ([0027](0027-a-pod-gets-the-folder-of-its-account.md)), one after the other, helpers before their lead, when it is in no turn, has read
 all that came for it, its screen is quiet, and no program runs that it has started. One stays:
@@ -119,6 +135,8 @@ installation. Who was moved back by a person stays.
 - Stop the agent and start a new one there with the note only: a note costs a turn, and says less than the conversation it was made from.
 - Order the computer after the agent has ended: with a full cluster it would run nowhere.
 - Copy the whole folder over the line, without the Git server: the history of a large repository goes over it at each move, and the commits of the agent are only on a disk that ends with the Pod.
+- A disk of the cluster for the folder of each agent: it stays on one computer of the cluster or needs storage that many clusters do not have, it costs all the time, and what lies in it is no more readable for Agenity when that computer
+  is away. An archive in the state folder needs only the disk that the installation has anyway.
 - A commit of all that lies in the folder, pushed for the agent: see point 4.
 - Move all of them at the start of the new version: eight Pods at once, each in the middle of something.
 - Send the sign-in of this installation along: two containers would renew one sign-in, and the maker's program ends one of them (0005, 0027).

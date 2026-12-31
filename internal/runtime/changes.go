@@ -203,7 +203,7 @@ func readAnswer(out []byte) (map[string]frame, error) {
 // inItsPlace runs the script in the place of the agent. It waits until one of the places in
 // line is free, and lets the script work for as long as length says.
 func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file string, line chan struct{}, length time.Duration, out io.Writer) error {
-	far := r.farOf(info.ID)
+	far := cmp.Or(info.run, r.farOf(info.ID))
 	contained := !r.sharedHome() && far == nil
 	if info.Exited && (contained || info.Where != "") || info.Where != "" && far == nil {
 		return ErrNoPlace

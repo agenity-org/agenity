@@ -597,11 +597,12 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.stop_session", "description": "Delete a session that you spawned: its program ends and it leaves the list for good, while its files stay. An orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Only a person can stop an agent so that it stays in the list and can be started again. Args: name (string).", "inputSchema": map[string]any{
+		{"name": "agenity.stop_session", "description": "Delete a session that you spawned: its program ends and it leaves the list for good, while its files stay. An orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Only a person can stop an agent so that it stays in the list and can be started again. What one in a container of its own has nowhere else goes away with it: then this says what that is, and nothing ends without anyway. Args: name (string), anyway (boolean, optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
-				"name": map[string]any{"type": "string"},
+				"name":   map[string]any{"type": "string"},
+				"anyway": map[string]any{"type": "boolean"},
 			},
 		}},
 		{"name": "agenity.graph_explain", "description": "Query YOUR repo's code knowledge graph (#725): a plain-language explanation of a code node (function/class/symbol) and its neighbors — calls, dependencies, definitions. Prefer this over grepping/reading files to understand structure (far fewer tokens). Scoped to your own session's repo. Args: node (string, required — e.g. a function or symbol name).", "inputSchema": map[string]any{
@@ -1313,9 +1314,15 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{"ok": true, "name": a.Name, "team": callerTeam}
 	case "stop_session":
 		// Terminate a session.
-		var a struct{ Name string }
+		var a struct {
+			Name   string
+			Anyway bool
+		}
 		_ = json.Unmarshal(args, &a)
-		if err := s.rt.StopFor(runtime.Doer{Actor: caller}, a.Name); err != nil {
+		if err := s.rt.RemoveNow(runtime.Doer{Actor: caller}, a.Name, a.Anyway); errors.As(err, new(*runtime.NotKept)) {
+			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error() + ". Let it commit and push what is needed first. With anyway: true it goes all the same."}
+			return resp
+		} else if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error()}
 			return resp
 		}

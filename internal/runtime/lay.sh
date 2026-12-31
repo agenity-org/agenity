@@ -28,7 +28,7 @@ tar -xf "$1" -C "$own" || fail "it did not arrive as a whole"
 if [ -f "$own/bundle" ]; then
 	g fetch -q --no-tags --no-write-fetch-head "$own/bundle" '+refs/agenity/*:refs/agenity/*' || fail "git does not take it"
 fi
-head=$(g rev-parse -q --verify HEAD) || head=
+head=$(g rev-parse -q --verify HEAD 2>/dev/null) || head= # there can be no repository
 while read -r kind id rest; do
 	case $kind in
 	ref)
@@ -46,7 +46,9 @@ while read -r kind id rest; do
 		echo "What was in no commit is in the stash: git stash list" ;;
 	esac
 done <"$own/what"
-g for-each-ref --format='delete %(refname)' refs/agenity | g update-ref --stdin || fail "git does not end it"
+if [ -f "$own/bundle" ]; then
+	g for-each-ref --format='delete %(refname)' refs/agenity | g update-ref --stdin || fail "git does not end it"
+fi
 lay() { [ ! -f "$own/$1" ] || { mkdir -p "$2" && tar -xpf "$own/$1" -C "$2" --skip-old-files; } || fail "its files do not fit"; }
 lay files.tar .
 lay home.tar "$2"

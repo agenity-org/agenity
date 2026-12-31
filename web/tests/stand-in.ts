@@ -134,6 +134,7 @@ export async function standIn() {
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
     noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
+    notKept: '', // why the container of an agent does not end
     memoryLow: '', // what a person reads while the memory is nearly used up
     asksThere: [] as any[], // the Claude accounts that nobody has signed in to in the cluster yet
     moves: null as null | { place: string; on: boolean; share: number }, // who shares the one container
@@ -338,6 +339,7 @@ export async function standIn() {
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
     const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, exited: false, chat: undefined, ...state } : x)); };
     if (one && s.refuses) return json({ error: s.refuses.error }, s.refuses.code);
+    if (one && s.notKept && (call || method === 'DELETE') && query.get('anyway') !== 'true' && s.sessions.find((x) => x.name === one)?.where) return json({ error: s.notKept, anyway: true }, 409);
     if (one === 'Agenity' && s.itself) {
       if (call !== 'restart') return json({ error: 'Agenity itself is always here, so that you have somebody to speak with. You can start it again and choose its model.' }, 409);
       runs++;

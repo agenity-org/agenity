@@ -328,7 +328,11 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionI
 	}
 	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
 	r.goesOnForPersonLocked(d)
+	if anyway && d.far != nil { // somebody has read that its work could not be saved
+		d.far.gives = true
+	}
 	if !goesOn {
+		d.forgetsTalkLocked()
 		d.conversation, d.start = "", "" // else a next try goes on with it
 	}
 	r.mu.Unlock()
@@ -426,7 +430,7 @@ func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
 	switch {
 	case !r.comeBack:
 		d.state = stateOff
-	case d.attempts >= maxAttempts, errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne), errors.Is(err, errItsOwnIsGone), errors.Is(err, errGetsNoOther):
+	case d.attempts >= maxAttempts && !errors.As(err, new(*NotKept)), errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne), errors.Is(err, errItsOwnIsGone), errors.Is(err, errGetsNoOther):
 		d.state = stateFailed
 	default:
 		d.state = stateWaiting

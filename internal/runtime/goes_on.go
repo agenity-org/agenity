@@ -49,7 +49,8 @@ type cut struct {
 	Holds  bool      `json:"holds,omitempty"`  // its plan waited for a yes until then, see holdsNow
 	Why    string    `json:"why,omitempty"`    // its container ended with it, for this reason, see lost
 	Memory bool      `json:"memory,omitempty"` // that was its memory
-	Empty  bool      `json:"empty,omitempty"`  // it has moved, and its program began without its conversation, see beganEmpty
+	Empty  bool      `json:"empty,omitempty"`  // its program began in a new place without its conversation, see beganEmpty
+	Moved  bool      `json:"moved,omitempty"`  // because it has moved
 }
 
 // ofItsContainer is whether nothing but the container of that agent had ended.
@@ -163,6 +164,9 @@ func (r *Runtime) getsMessage(id, from, message string) {
 	if IsPerson(from) { // in its own name Agenity itself passes on only what other agents say
 		r.goesOnForPersonLocked(d)
 	}
+	if d.far != nil {
+		d.far.Worked = true
+	}
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
@@ -213,6 +217,9 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 	d.work.Turn = time.Time{}
 	if runs {
 		d.work.Turn = time.Now()
+		if d.far != nil {
+			d.far.Worked = true
+		}
 	} else if d.work.Stands { // somebody told it something, and it has done that
 		d.takesBack()
 	}
@@ -439,6 +446,7 @@ type open struct {
 	noChanges    error
 	folderIs     string // see own_folder.go
 	cwd          string
+	whole        bool // its new container has all that the last one had
 
 	agents []agentNow // of a lead
 	board  []TicketNow
@@ -463,14 +471,15 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	hooks, again := r.workHooks, d.work.Again
 	// In a new container it began anew and has not heard why, also when Agenity was started again
 	// before it could tell it that.
-	anew := d.work.Cut.Why != "" || d.work.Cut.Empty
-	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
+	brought := d.far != nil && d.far.talk != "" // its conversation, into a new container
+	anew := d.work.Cut.Empty || d.work.Cut.Why != "" && !brought
+	o := open{cut: *d.work.Cut, whole: d.far != nil && d.far.Whole, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
 	before := d.wasOn
 	r.mu.Unlock()
-	if info.Far != nil && info.Resumed && !anew {
+	if info.Far != nil && info.Resumed && !anew && !brought {
 		r.wentOn(d)
 		r.tellWhatIsOpen(info, before)
 		return
@@ -834,7 +843,7 @@ func (o open) text() string {
 	var b strings.Builder
 	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. ")
 	switch {
-	case o.cut.Own && o.cut.Empty:
+	case o.cut.Own && o.cut.Empty && o.cut.Moved:
 		b.WriteString("The person reads that you have moved: tell them nothing about it.")
 	case !o.cut.Own || o.cut.Why == "":
 		b.WriteString("The person has read that Agenity was started again: tell them nothing about it.")
@@ -843,8 +852,10 @@ func (o open) text() string {
 	switch {
 	case o.cut.Own && o.cut.Why != "":
 		fmt.Fprintf(&b, "Your container ended at %s. ", clock(o.cut.At))
-	case o.cut.Own && o.cut.Empty:
+	case o.cut.Own && o.cut.Empty && o.cut.Moved:
 		b.WriteString("You have moved to another place, as your briefing says. ")
+	case o.cut.Own && o.cut.Empty:
+		b.WriteString("You run in a new container, with your folder as it was. ")
 	case o.cut.Own:
 		fmt.Fprintf(&b, "Your program ended at %s and was started again. ", clock(o.cut.At))
 	case o.cut.At.IsZero():
@@ -856,7 +867,12 @@ func (o open) text() string {
 		if !o.cut.Own {
 			b.WriteString("Your container ended meanwhile. ")
 		}
-		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and what you had not pushed is gone. ", o.cut.Why)
+		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and ", o.cut.Why)
+		if o.whole {
+			b.WriteString("your folder is there as it was. ")
+		} else {
+			b.WriteString("what you had not pushed is gone. ")
+		}
 	}
 	switch {
 	case o.idle:

@@ -59,6 +59,7 @@ type ranOn struct {
 	Now      string    `json:"now,omitempty"` // the name of the model, as the person saw it
 	TokenID  string    `json:"token_id,omitempty"`
 	Talk     string    `json:"talk,omitempty"` // its conversation
+	Kept     *luggage  `json:"kept,omitempty"` // the same, out of its container
 	Args     []string  `json:"args,omitempty"`
 	ArgsLost bool      `json:"args_lost,omitempty"`
 	Stopped  bool      `json:"stopped,omitempty"`
@@ -509,7 +510,7 @@ func (n *desired) goesOnto(w wanted, d *desired, was room) {
 func (d *desired) ranOnto(now string) *ranOn {
 	return &ranOn{
 		Onto: d.runsOnto(), Now: now, TokenID: d.spec.ClaudeTokenID, Talk: d.conversation, Args: d.spec.AgentArgs, ArgsLost: d.argsLost,
-		Stopped: d.stopped || d.state == stateOff, Chosen: d.chosen, Before: d.before, Took: d.took,
+		Stopped: d.stopped || d.state == stateOff, Chosen: d.chosen, Before: d.before, Took: d.took, Kept: d.moves.Kept,
 	}
 }
 
@@ -703,6 +704,17 @@ func (r *Runtime) goesBack(d *desired, why string, now time.Time) {
 		d.state = stateStopped
 	}
 	left := r.movesBackLocked(d, was, b, why, now)
+	if k := b.Kept; !b.Moved && k != nil && k.Talk != "" { // its files are as the other one leaves them
+		now := luggage{At: k.At}
+		if d.moves.Kept != nil {
+			now = *d.moves.Kept
+		}
+		now.Talk, now.Record = k.Talk, k.Record
+		d.moves.Kept = &now
+	}
+	if d.far != nil { // the work of one that has moved, and did not start, is where it was
+		d.far.others, d.far.gives = !b.Moved, d.far.gives || b.Moved
+	}
 	err := r.saveLocked(d)
 	if err != nil {
 		*d, left = was, nil

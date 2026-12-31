@@ -52,6 +52,7 @@ type moves struct {
 	Later  time.Time `json:"later,omitzero"`   // it does not move by itself before that
 	Branch string    `json:"branch,omitempty"` // where its commits were sent. Elsewhere it goes on there
 	Kept   *luggage  `json:"kept,omitempty"`   // what it had beside them when it left its last place
+	Whole  bool      `json:"whole,omitempty"`  // that is all of it, and nobody has worked with it since
 	Said   string    `json:"said,omitempty"`   // why it does not leave its place, as the person has read it
 }
 
@@ -299,7 +300,7 @@ func (r *Runtime) MoveTo(name, place string) error {
 		}
 	}
 	if err == nil {
-		d.moves = moves{Stays: place == here, Branch: d.moves.Branch, Kept: d.moves.Kept}
+		d.moves = moves{Stays: place == here, Branch: d.moves.Branch, Kept: d.moves.Kept, Whole: d.moves.Whole}
 		if err = r.saveLocked(d); err != nil {
 			d.shift, d.moves, d.rests, told = wasShift, wasMoves, wasRests, false
 		}
@@ -1034,7 +1035,8 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		}
 		c.spec.folder, c.spec.Cwd = f, f.at
 		if far != nil && register.IsClaude(was.AgentSlug) {
-			if from.Talk, err = r.fetchesRecord(far, talks); err != nil {
+			from.Talk, err = r.fetchesRecord(far, func(id string) string { return filepath.Join(talks, id+".jsonl") })
+			if err != nil && !errors.Is(err, errLongTalk) {
 				return c, err
 			}
 			if from.Talk != "" {
@@ -1175,10 +1177,11 @@ func (r *Runtime) saves(info *SessionInfo, o saveOrder) (savedWork, error) {
 	return w, nil
 }
 
+var errLongTalk = staysError{error: fmt.Errorf("its conversation is longer than the %d MB that Agenity takes along", mostAlong>>20)}
+
 // fetchesRecord gets the newest conversation of Claude Code out of the container of an agent, into the
-// folder at. The record alone: of the sign-in nothing is in that place. id is "" when there is none that
-// can come along.
-func (r *Runtime) fetchesRecord(run *farRun, at string) (id string, err error) {
+// file that at names. The record alone: of the sign-in nothing is in that place. id is "" when there is none.
+func (r *Runtime) fetchesRecord(run *farRun, at func(id string) string) (id string, err error) {
 	const newest = `cd "$HOME/.claude/projects" 2>/dev/null || exit 0
 f=$(ls -t ./*/????????-????-????-????-????????????.jsonl 2>/dev/null | head -n 1)
 [ -z "$f" ] || echo "${f##*/} $(($(wc -c <"$f")))"`
@@ -1198,10 +1201,12 @@ f=$(ls -t ./*/????????-????-????-????-????????????.jsonl 2>/dev/null | head -n 1
 	name, long, _ := strings.Cut(strings.TrimSpace(string(said.kept)), " ")
 	size, err := strconv.ParseInt(long, 10, 64)
 	one, err2 := uuid.Parse(strings.TrimSuffix(name, ".jsonl"))
-	if err != nil || err2 != nil || size > mostAlong {
+	if err != nil || err2 != nil {
 		return "", nil
+	} else if size > mostAlong {
+		return "", errLongTalk
 	}
-	folder, path, err := r.within(filepath.Join(at, one.String()+".jsonl"))
+	folder, path, err := r.within(at(one.String()))
 	if err != nil {
 		return "", err
 	}
@@ -1503,16 +1508,6 @@ func (r *Runtime) talkAlong(d *desired) *earlier {
 	return &e
 }
 
-func (r *Runtime) bringsTalk(d *desired) string {
-	e := r.talkAlong(d)
-	if e == nil {
-		return ""
-	} else if path, size := r.recordAt(*e); path == "" || size > mostAlong {
-		return ""
-	}
-	return e.Talk
-}
-
 // saysHowItBegan are the settings with which Claude Code says there whether it goes on with the conversation
 // that came along. That it lies in the right folder with all its messages does not say so.
 func saysHowItBegan() string {
@@ -1536,51 +1531,56 @@ func (r *Runtime) beganWith(run *farRun, said []byte) {
 	}
 }
 
-// beganEmpty notes that the program of an agent that has moved did not take the conversation that came along
-// with it. The agent hears its orders and its last words, as after the loss of its container (goes_on.go),
-// and the person reads it when the move has worked (movedLine), or at once when it has already.
+// beganEmpty notes that the program of an agent did not take the conversation that came along with it. The agent
+// hears its orders and its last words, as after the loss of its container (goes_on.go), and the person reads it.
+// Of one that has moved they read it when the move has worked (movedLine), or at once when it has already.
 func (r *Runtime) beganEmpty(d *desired) {
 	orders := r.lastOrders(d)
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.desired[d.id] != d || !d.took.knows() {
+	moved, kept := d.took.knows(), d.moves.Kept != nil && d.moves.Kept.Talk != ""
+	if r.desired[d.id] != d || !moved && !kept {
+		r.mu.Unlock()
 		return // this is known
 	}
-	if d.took.Moved.Knows, d.took.Moved.Orders = false, orders; d.took.Worked {
-		d.took.Says = d.movedLine()
+	if moved {
+		if d.took.Moved.Knows, d.took.Moved.Orders = false, orders; d.took.Worked {
+			d.took.Says = d.movedLine()
+		}
 	}
+	d.forgetsTalkLocked()
 	c := cut{At: time.Now(), Own: true}
 	if d.work.Cut != nil {
 		c = *d.work.Cut
 	}
-	c.Empty, d.work.Cut = true, &c
+	c.Empty, c.Moved, d.work.Cut = true, c.Moved || moved, &c
 	if info := r.info[r.byName[d.spec.Name]]; info != nil {
 		info.Resumed = false
 	}
 	_ = r.saveLocked(d)
 	r.wakeShifts()
-	fmt.Fprintf(os.Stderr, "[agenity-moves] the program of %s began in its new place without the conversation that came along\n", d.spec.Name)
+	name := d.spec.Name
+	r.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "[agenity-moves] the program of %s began in its new container without the conversation that came along\n", name)
+	if !moved {
+		r.tellPerson(d, name+" could not go on with its conversation in its new container, so it began a new one. Its files are there, it has got its orders and its last words again, and it knows nothing else of before.")
+	}
 }
 
 // sendsTalk sends that record into the home of the agent there. It is not held in memory.
 func (r *Runtime) sendsTalk(w io.Writer, run *farRun) {
-	e := r.talkAlong(run.agent)
-	if e == nil {
+	a := r.goesAlong(run.agent)
+	if a == nil || a.path == "" {
 		return
 	}
-	path, size := r.recordAt(*e)
-	if path == "" || size > mostAlong {
-		return
-	}
-	f, err := r.Open(path)
+	f, err := r.Open(a.path)
 	if err != nil {
 		return // Claude Code says there that it does not find it, and the agent goes back
 	}
 	defer f.Close()
 	out := tar.NewWriter(w)
-	at := ".claude/projects/" + projectDir(farFolder) + "/" + e.Talk + ".jsonl"
-	if out.WriteHeader(&tar.Header{Name: at, Mode: 0o600, Size: size, ModTime: time.Now()}) == nil {
-		if _, err := io.CopyN(out, f, size); err == nil {
+	at := ".claude/projects/" + projectDir(farFolder) + "/" + a.talk + ".jsonl"
+	if out.WriteHeader(&tar.Header{Name: at, Mode: 0o600, Size: a.size, ModTime: time.Now()}) == nil {
+		if _, err := io.CopyN(out, f, a.size); err == nil {
 			_ = out.Close()
 		}
 	}
@@ -1588,9 +1588,10 @@ func (r *Runtime) sendsTalk(w io.Writer, run *farRun) {
 
 // savesThere packs what an agent in the cluster has in no commit, and sends its commits to its branch, the
 // only one that it can push to. When it has changed what it had sent already (git commit --amend), nothing
-// is forced: they go to the next free one, and that is its branch from then on.
+// is forced: they go to the next free one, and that is its branch from then on. Of one that works in no
+// repository of Agenity all goes along as it lies.
 func (r *Runtime) savesThere(d *desired, run *farRun, info *SessionInfo) (saved savedWork, p packed, err error) {
-	if p, err = r.packs(info, packOrder{ends: true, alone: true, most: mostLuggage}); err != nil {
+	if p, err = r.packs(info, packOrder{ends: true, alone: true, whole: run.Repo == "", most: mostLuggage}); err != nil || run.Repo == "" {
 		return saved, p, err
 	}
 	r.mu.Lock()
@@ -1632,37 +1633,34 @@ func (r *Runtime) savesFar(d *desired, now time.Time) (began time.Time, saved bo
 	began = time.Now()
 	r.mu.Lock()
 	run, info, sh := d.far, r.info[r.byName[d.spec.Name]], d.shift
-	if run == nil || !run.Begun || run.Repo == "" || info == nil || info.Exited || sh == nil {
+	runs := info != nil && !info.Exited
+	if run == nil || !run.Begun || sh == nil {
 		r.mu.Unlock()
 		return time.Time{}, true
-	} else if now.Before(sh.again) || r.quietLocked(d, now) < stillEnough { // it says its last words: the next look
+	} else if now.Before(sh.again) || runs && r.quietLocked(d, now) < stillEnough { // it says its last words: the next look
 		r.mu.Unlock()
 		return began, false
 	}
-	info = copyOf(info)
 	r.mu.Unlock()
-	_, p, err := r.savesThere(d, run, info)
+	err := r.keeps(run, true, 1)
+	if errors.Is(err, errLongTalk) { // the next one begins its own
+		err = r.keeps(run, false, 1)
+	}
 	r.mu.Lock()
-	if err == nil && r.quietLocked(d, time.Now()) < time.Since(began) {
+	if err == nil && runs && r.quietLocked(d, time.Now()) < time.Since(began) {
 		err = errHasGoneOn
 	}
-	if err == nil {
-		was, said := d.moves.Kept, d.moves.Said
-		d.moves.Kept, d.moves.Said = p.kept, ""
-		if err = r.saveLocked(d); err == nil {
-			r.mu.Unlock()
-			r.dropsLuggage(was)
-			return began, true
-		}
-		d.moves.Kept, d.moves.Said = was, said
-	}
-	if err != error(errHasGoneOn) {
+	if err != nil && err != error(errHasGoneOn) {
 		sh.again = now.Add(savesAgain)
 	}
 	r.mu.Unlock()
-	r.dropsLuggage(p.kept)
-	r.containerStays(d, sh, err, now)
-	return began, false
+	if err != nil {
+		r.containerStays(d, sh, err, now)
+		return began, false
+	} else if !runs { // nobody has done anything meanwhile
+		return time.Time{}, true
+	}
+	return began, true
 }
 
 const staysThereText = "Nobody can go on with your work in another container now, because it could not be saved: %s. When you can make that right, do it."

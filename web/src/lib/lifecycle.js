@@ -29,17 +29,25 @@ export function lifecycle(s) {
 export function question(kind, s) {
   const name = s?.name;
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
+  // One in a container of its own gets a new container, and its folder goes along (internal/runtime/keeps_work.go).
+  const files = s?.where ? 'Its files stay, also those in no commit. Only what programs make again, as node_modules, is not there any more.' : 'Its files stay.';
   switch (kind) {
-    case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' };
+    case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. ${files}`, yes: 'Start fresh' };
     case 'delete': return {
       title: `Delete ${name}?`,
-      text: `${name} goes out of the list and its conversation ends for good. ` + (s?.own_folder ? `The files it made stay in ${s.cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.` : 'The files it worked on stay.') + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
+      text: `${name} goes out of the list and its conversation ends for good. ` + kept(s) + (isStopped(s) || s?.exited ? '' : ' To go on later, use Stop instead.'),
       yes: 'Delete', danger: true,
     };
-    case 'restart': return goesOn ? null : { title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. Its files stay.`, yes: 'Restart' };
-    case 'stop': return goesOn ? null : { title: `Stop ${name}?`, text: `${name} cannot go on with its conversation. When you start it again, it begins a new one. Its files stay.`, yes: 'Stop' };
+    case 'restart': return goesOn ? null : { title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. ${files}`, yes: 'Restart' };
+    case 'stop': return goesOn ? null : { title: `Stop ${name}?`, text: `${name} cannot go on with its conversation. When you start it again, it begins a new one. ${files}`, yes: 'Stop' };
     default: return null;
   }
+}
+
+// kept is what stays of an agent that somebody deletes.
+function kept(s) {
+  if (s?.where) return 'Its commits stay at the Git server. Its container goes away with all else, and you read first when that is something that lies nowhere else.';
+  return s?.own_folder ? `The files it made stay in ${s.cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.` : 'The files it worked on stay.';
 }
 
 const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh: ['POST', '/start-fresh'], stop: ['POST', '/stop'], delete: ['DELETE', ''] };
@@ -47,9 +55,16 @@ const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh:
 // sentence makes a sentence of what the daemon says.
 export const sentence = (text) => text && text[0].toUpperCase() + text.slice(1) + (/[.!?…]$/.test(text) ? '' : '.');
 
+// What it is called when a person has read the reason against it.
+const words = {
+  start: ['Start', 'Start it anyway', 'has not started'], fresh: ['Start', 'Start it anyway', 'has not started'],
+  restart: ['Restart', 'Restart it anyway', 'was not restarted'], stop: ['Stop', 'Stop it anyway', 'was not stopped'],
+  delete: ['Delete', 'Delete it anyway', 'was not deleted'],
+};
+
 // callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
-// memory is missing and nobody would be ended for it, `ask` gets the question for AskFirst; after a
-// yes the caller comes again with `anyway`.
+// memory is missing and nobody would be ended for it, or something of the agent lies nowhere else, `ask`
+// gets the question for AskFirst; after a yes the caller comes again with `anyway`.
 export async function callAgent(name, kind, { anyway = false, ask } = {}) {
   const [method, path] = calls[kind];
   try {
@@ -57,8 +72,9 @@ export async function callAgent(name, kind, { anyway = false, ask } = {}) {
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
-      ask({ title: `Start ${name} anyway?`, text: sentence(e.error), yes: 'Start it anyway' });
-      return `${name} has not started.`;
+      const [does, yes, not] = words[kind];
+      ask({ title: `${does} ${name} anyway?`, text: sentence(e.error), yes, danger: kind === 'delete' });
+      return `${name} ${not}.`;
     }
     return sentence(e.error) || `This did not work (${r.status}). Try again.`;
   } catch {

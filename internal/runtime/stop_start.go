@@ -22,9 +22,13 @@ import (
 
 // StopAndKeep ends the program of the agent called name, which stays in the list until
 // somebody starts or removes it. The error is ErrNotSaved when it is stopped and the next
-// daemon starts it again, and errStillRuns when its container could not be stopped.
-func (r *Runtime) StopAndKeep(by Doer, name string) error {
-	notSaved, still, err := r.stopAndKeep(name)
+// daemon starts it again, and errStillRuns when its container could not be stopped. It is NotKept,
+// and the agent goes on, when what it has in a container of its own could not be saved.
+func (r *Runtime) StopAndKeep(by Doer, name string) error { return r.StopNow(by, name, false) }
+
+// StopNow is StopAndKeep. With anyway somebody has read that, and it may be lost.
+func (r *Runtime) StopNow(by Doer, name string, anyway bool) error {
+	notSaved, still, err := r.stopAndKeep(name, anyway)
 	if err != nil {
 		return fmt.Errorf("runtime.Stop: %w", err)
 	}
@@ -36,13 +40,15 @@ func (r *Runtime) StopAndKeep(by Doer, name string) error {
 	return errors.Join(notSaved, still)
 }
 
-func (r *Runtime) stopAndKeep(name string) (notSaved, still, err error) {
+func (r *Runtime) stopAndKeep(name string, anyway bool) (notSaved, still, err error) {
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	if _, err := r.agentLocked(name); err != nil && !errors.Is(err, ErrBusy) && d != nil && d.state != stateRuns {
-		defer r.mu.Unlock()
 		d.stopped, d.state, d.lastError, d.output, d.ended, d.missing = true, stateStopped, "", "", "", time.Time{}
-		return r.saveLocked(d), nil, nil
+		notSaved = r.saveLocked(d)
+		r.mu.Unlock()
+		r.endsLeft(d, anyway)
+		return notSaved, nil, nil
 	}
 	r.mu.Unlock()
 
@@ -56,10 +62,15 @@ func (r *Runtime) stopAndKeep(name string) (notSaved, still, err error) {
 		r.mu.Unlock()
 		return nil, nil, fmt.Errorf("somebody removed %q", name)
 	}
+	r.mu.Unlock()
+	if err := r.mayEnd(d, anyway); err != nil {
+		return nil, nil, err
+	}
+	r.mu.Lock()
 	d.stopped, d.ended, d.missing = true, "", time.Time{} // first: when the daemon ends now, the next one does not start it
 	notSaved = r.saveLocked(d)
 	r.mu.Unlock()
-	if err := r.stop(name, agents[0].ID); errors.Is(err, errStillRuns) {
+	if err := r.stop(name, agents[0].ID); errors.Is(err, errStillRuns) || errors.As(err, new(*NotKept)) {
 		still = err
 	} // with another error it ended by itself meanwhile, and does not run either
 	r.mu.Lock()

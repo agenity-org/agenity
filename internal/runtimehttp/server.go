@@ -1511,11 +1511,12 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // busyOr400 is the status for a stop, a restart or a handoff that was refused: 409
-// when one of the agents is only just being started, restarted or handed off, or when
-// a person has to sign in to Claude first, 500 when a stop could not be saved.
+// when one of the agents is only just being started, restarted or handed off, when
+// a person has to sign in to Claude first, or when something lies only in its container,
+// 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)):
 		return http.StatusConflict
 	case errors.Is(err, runtime.ErrNotSaved):
 		return http.StatusInternalServerError
@@ -1648,7 +1649,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if sub == "" && r.Method == http.MethodDelete {
-					if err := s.rt.StopFor(s.doer(r.Context()), name); err != nil {
+					if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); err != nil {
 						refuse(w, err)
 						return
 					}
@@ -1723,7 +1724,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		if err := s.rt.StopFor(s.doer(r.Context()), name); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) {
+		if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) || errors.As(err, new(*runtime.NotKept)) {
 			refuse(w, err)
 			return
 		}
@@ -1779,7 +1780,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
 	case sub == "restart" && r.Method == http.MethodPost:
-		info2, err := s.rt.Restart(s.doer(r.Context()), name)
+		info2, err := s.rt.RestartNow(s.doer(r.Context()), name, anyway(r))
 		if err != nil {
 			refuse(w, err)
 			return
@@ -2647,7 +2648,10 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 				results = append(results, spawned{Name: m.Name, Role: string(m.Role)})
 				continue
 			}
-			_ = s.rt.Stop(m.Name)
+			if err := s.rt.StopFor(s.doer(r.Context()), m.Name); errors.As(err, new(*runtime.NotKept)) {
+				results = append(results, spawned{Name: m.Name, Role: string(m.Role), Err: plain(err)})
+				continue
+			}
 		}
 		// #651 — carry the team's Stage 2 clone_url as the lossless repo
 		// URL, but only for members landing in the shared apply-time cwd (a

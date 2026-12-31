@@ -47,7 +47,7 @@ func main() {
 	cwd, _ := os.Getwd()
 	project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
 	file := func(id string) string { return filepath.Join(project, id+".jsonl") }
-	id, source := set["--session-id"], "startup"
+	id, source := cmp.Or(set["--session-id"], uuid.NewString()), "startup"
 	var said []string
 	if again := set["--resume"]; again != "" {
 		id, source = again, "resume"

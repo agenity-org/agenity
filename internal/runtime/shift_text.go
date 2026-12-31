@@ -21,8 +21,9 @@ const mostNote = 3000
 const stateIs = "what is done, what comes next, what was decided and why, what you tried that did not work, and how to check it"
 
 // askText tells an agent to hand over. takes is the time that is kept free for it, and with the
-// model that a person chose, "" when it is because of the subscription.
-func askText(lead bool, takes time.Duration, with string, several bool) string {
+// model that a person chose, "" when it is because of the subscription. far: it has a container of its own, and the
+// next one gets another.
+func askText(lead, far bool, takes time.Duration, with string, several bool) string {
 	alone := ""
 	if several {
 		alone = "Several people use this Agenity. What one of them has told you alone, as an answer to a question of yours, stands in the note with their name, and in no ticket, commit or file: everybody here reads those. "
@@ -38,7 +39,11 @@ func askText(lead bool, takes time.Duration, with string, several bool) string {
 			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) + alone +
 			"Then end your turn. Until the next one leads, you still answer the person, and it may ask you something."
 	}
-	return why + "goes on with your work, in the same folder and on the same branch, and it knows nothing of this conversation. " +
+	where := "in the same folder and on the same branch"
+	if far {
+		where = "in a new container: your branch and your folder go along as they are then, also what is in no commit, and a program that you have started ends"
+	}
+	return why + "goes on with your work, " + where + ", and it knows nothing of this conversation. " +
 		fmt.Sprintf("When you can finish your piece within %d minutes, finish it and hand it in as always. Else stop at the next good point: commit what you have, also when it is not finished, and write into your ticket with `agenity.write_ticket` %s. ", minutes, stateIs) +
 		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. " + alone + "Then end your turn, and start nothing new."
 }
@@ -127,12 +132,16 @@ func (r *Runtime) helperText(n *desired) string {
 	if len(n.tickets) > 0 {
 		first = "Read your ticket " + ticketsText(n.tickets) + " with `agenity.ticket`, then `git status` and `git log`."
 	}
-	why, says := fmt.Sprintf("worked in this folder, on the subscription %s. That one is nearly used up, so you go on. ", n.took.On), ""
+	at, are := "in this folder", "are as it left them"
+	if n.spec.Where != "" {
+		at, are = "in another container", "came along as it left them, also what is in no commit"
+	}
+	why, says := fmt.Sprintf("worked %s, on the subscription %s. That one is nearly used up, so you go on. ", at, n.took.On), ""
 	if n.took.Back != nil {
-		why, says = "worked in this folder. The person gave its work to you. ", tellFirst
+		why, says = "worked "+at+". The person gave its work to you. ", tellFirst
 	}
 	return "## You go on with the work of another agent\n\n" +
-		"Another agent had your name until now and " + why + "The folder, the branch and the ticket are as it left them. " +
+		"Another agent had your name until now and " + why + "The folder, the branch and the ticket " + are + ". " +
 		first + " Do not do again what is done." + says + " This is its note:\n\n" + inQuotes(n.took.Note) + lookBackText
 }
 

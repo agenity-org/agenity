@@ -168,6 +168,46 @@ test.describe('with a stand-in for the daemon', () => {
     expect(calls()).toEqual([]);
   });
 
+  test('an agent in a container of its own whose work cannot be saved goes on, until the person says it may be lost', async ({ page }) => {
+    api.sessions = [agent('one', { where: 'kubernetes', team: 'solo' }), agent('two', { team: 'solo' }), agent('three')];
+    api.notKept = 'one goes on, because its work could not be saved and would end with its container: the Git server does not answer';
+    await open(page);
+    for (const [entry, yes, not, call] of [['Stop', 'Stop it anyway', 'was not stopped', 'POST /api/v1/sessions/one/stop'], ['Restart', 'Restart it anyway', 'was not restarted', 'POST /api/v1/sessions/one/restart']]) {
+      const before = calls().length;
+      await pick(page, 'one', entry);
+      await expect(question(page)).toContainText(`${entry} one anyway?`);
+      await expect(question(page)).toContainText('One goes on, because its work could not be saved and would end with its container: the Git server does not answer.');
+      await expect(page.getByText(`one ${not}.`)).toBeVisible();
+      await question(page).getByRole('button', { name: 'Cancel' }).click();
+      expect(calls().slice(before)).toEqual([call]);
+      expect(yes).toBeTruthy();
+    }
+    await pick(page, 'one', 'Restart');
+    await question(page).getByRole('button', { name: 'Restart it anyway' }).click();
+    await expect(page.getByText('one is restarted.')).toBeVisible();
+
+    api.notKept = 'this of one is nowhere else, and it goes away with the agent: late.go, .env';
+    await pick(page, 'one', 'Delete');
+    await expect(question(page)).toContainText('Its commits stay at the Git server.');
+    await expect(question(page)).not.toContainText('The files it worked on stay.');
+    await question(page).getByRole('button', { name: 'Delete' }).click();
+    await expect(question(page)).toContainText('Delete one anyway?');
+    await expect(question(page)).toContainText('This of one is nowhere else, and it goes away with the agent: late.go, .env.');
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(row(page, 'one')).toHaveCount(1);
+
+    // The same with its team.
+    await page.locator('.team-row', { hasText: 'solo' }).locator('.team-label').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete team', exact: true }).click();
+    await expect(page.getByTestId('team-delete-question')).toContainText('Of an agent in a container of its own the commits stay, and you read first what else goes away.');
+    await page.locator('.modal').getByRole('button', { name: 'Delete team', exact: true }).click();
+    await expect(page.locator('.modal')).toContainText('one: This of one is nowhere else, and it goes away with the agent: late.go, .env.');
+    await expect(row(page, 'one')).toHaveCount(1);
+    await expect(row(page, 'two')).toHaveCount(0);
+    await page.locator('.modal').getByRole('button', { name: 'Delete team anyway' }).click();
+    await expect(row(page, 'one')).toHaveCount(0);
+  });
+
   test('Details offers the same', async ({ page }) => {
     api.sessions = [agent('one'), agent('three')];
     await open(page);

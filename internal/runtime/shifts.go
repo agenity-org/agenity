@@ -664,7 +664,7 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			if d.shift.To != nil {
 				with = d.shift.To.shown()
 			}
-			text = askText(lead && d.spec.Where == "", r.shifts.rules.planned(r.shifts.Took), with, several)
+			text = askText(lead && d.spec.Where == "", d.spec.Where != "", r.shifts.rules.planned(r.shifts.Took), with, several)
 			if d.shift.To.moves() {
 				text = fmt.Sprintf(moveAsks, toWhere(d.shift.To.Where))
 			}
@@ -901,9 +901,12 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 		n.took.Name, n.took.On, n.took.Note, n.took.Since, n.took.Begin = d.took.Name, d.took.On, d.took.Note, d.took.Since, d.took.Begin
 	}
 	n.before = n.before[:min(len(n.before), mostBefore)]
-	if w := d.shift.To; w.moves() {
+	w := d.shift.To
+	if w.moves() {
 		return n // the rest does movesLocked
-	} else if w != nil {
+	}
+	n.forgetsTalkLocked() // that one is somebody else
+	if w != nil {
 		n.goesOnto(*w, d, roomOf(all, d.spec.ClaudeAccount))
 		n.took.Begin, n.took.Wrote = true, !d.shift.Made
 		return n

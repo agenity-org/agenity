@@ -25,23 +25,31 @@ import (
 // tell a key from its name for sure, and what is on a server once has to count as read. The Git server
 // gets the commits of the agent, because it made those to be sent.
 //
-// The place of the agent packs it (changes.sh, "pack"). Agenity keeps it in a file, which the row of the
-// agent names before the old place goes away. The new place lays it into the fresh clone (lay.sh), and
-// gets it again when its container is lost and the branch is still where it was.
+// The place of the agent packs it (changes.sh, "pack", and "folder" for one that works in no repository). Agenity
+// keeps it in a file, which the row of the agent names before the old place goes away. The new place lays it
+// into the fresh clone (lay.sh), and gets it again when its container is lost and the branch is still where it was.
 
 //go:embed lay.sh
 var layScript string
 
 // luggage is that of one agent. Its file lies in the folder luggage of the state folder.
 type luggage struct {
-	File string    `json:"file"`
-	At   time.Time `json:"at"`
+	File   string    `json:"file,omitempty"` // "" when all of its work is at the Git server
+	At     time.Time `json:"at"`
+	Files  []string  `json:"files,omitempty"`  // what is in no commit, for a person who takes the agent away
+	Made   []string  `json:"made,omitempty"`   // what programs make again, and what did not come along
+	Talk   string    `json:"talk,omitempty"`   // the ID of the conversation with which it goes on, see keeps_work.go
+	Record string    `json:"record,omitempty"` // the file of that, beside File
 }
 
 func (r *Runtime) luggageDir() string { return filepath.Join(r.stateDir, "luggage") }
 
 func (r *Runtime) luggageAt(k *luggage) string {
 	return filepath.Join(r.luggageDir(), filepath.Base(k.File))
+}
+
+func (r *Runtime) recordIn(k *luggage) string {
+	return filepath.Join(r.luggageDir(), filepath.Base(k.Record))
 }
 
 // staysError is a reason why nothing can be packed that does not go away by itself: the agent has to do
@@ -56,6 +64,7 @@ func (e staysError) Unwrap() error { return e.error }
 // packOrder is what changes.sh gets to pack.
 type packOrder struct {
 	ends  bool   // the place is gone after that, so all has to come along
+	whole bool   // it works in no repository that Agenity knows
 	look  bool   // nothing is packed: files are those that are in no commit
 	alone bool   // nobody else works in this folder
 	most  int64  // KB
@@ -70,7 +79,7 @@ type packed struct {
 	head       string
 	unfinished bool     // something is in no commit
 	refs       bool     // branches, tags or stashes go along
-	files      []string // of a look
+	files      []string // in no commit
 	left       []string // files that stay
 	made       []string // that programs make again
 }
@@ -86,6 +95,10 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 	if strings.ContainsAny(o.notes, "\n\r") {
 		o.notes = ""
 	}
+	what := "pack"
+	if o.whole {
+		what = "folder"
+	}
 	how := word(o.ends, "ends")
 	if o.look {
 		how = "look"
@@ -96,7 +109,7 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
-		_ = to.CloseWithError(r.inItsPlace(ctx, info, "pack", order, takes, saveTime, to))
+		_ = to.CloseWithError(r.inItsPlace(ctx, info, what, order, takes, saveTime, to))
 	}()
 	defer func() {
 		cancel()
@@ -131,6 +144,7 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 		if p.kept, err = r.keepsLuggage(in); err != nil {
 			return p, fmt.Errorf("its work could not be packed: %w", err)
 		}
+		p.kept.Files, p.kept.Made = p.files, p.made
 	}
 	return p, nil
 }
@@ -193,8 +207,11 @@ func (r *Runtime) keepsLuggage(in io.Reader) (*luggage, error) {
 }
 
 func (r *Runtime) dropsLuggage(k *luggage) {
-	if k != nil {
+	if k != nil && k.File != "" {
 		_ = os.Remove(r.luggageAt(k))
+	}
+	if k != nil && k.Record != "" {
+		_ = os.Remove(r.recordIn(k))
 	}
 }
 
@@ -206,8 +223,11 @@ func (r *Runtime) keepsOnly(now time.Time) {
 	known := r.knowsAllLocked()
 	var named []string
 	for _, d := range r.desired {
-		if d.moves.Kept != nil {
-			named = append(named, d.moves.Kept.File)
+		if k := d.moves.Kept; k != nil {
+			named = append(named, k.File, k.Record)
+		}
+		if d.took != nil && d.took.Back != nil && d.took.Back.Kept != nil {
+			named = append(named, d.took.Back.Kept.Record)
 		}
 	}
 	r.mu.Unlock()
@@ -227,7 +247,7 @@ const besideHere = ".agenity/from-its-container"
 // laysHere lays it into a clone of this installation, in which nobody works yet. notes is the folder of
 // Claude Code for what it notes there.
 func (r *Runtime) laysHere(dir, notes string, k *luggage) error {
-	if k == nil {
+	if k == nil || k.File == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), saveTime)
@@ -251,7 +271,7 @@ func (r *Runtime) laysHere(dir, notes string, k *luggage) error {
 
 // sendsLuggage gives it to the container that begins. An answer without anything says that there is none.
 func (r *Runtime) sendsLuggage(w http.ResponseWriter, run *farRun) {
-	if run.brings == nil {
+	if run.brings == nil || run.brings.File == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

@@ -289,7 +289,7 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
   With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
   - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
     OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
-    names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
+    names no other folder, and one of a person only with the address of a repository: when the Pod fails, what is not pushed goes with it. Agenity itself and Codex stay beside the daemon.
   - **What a Pod keeps** (`internal/pods/room.go`): a request of 500m and 1024 MiB (`elsewhere.kubernetes.ask`), with a limit of 2 processors and
     4096 MiB. A quota counts both. A node whose Pods all use their limit at once can run out of memory, and the cluster then ends one of them.
     The lead reads both numbers in the answer of `agenity.spawn`.
@@ -418,7 +418,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
 | The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
-| What an agent that has moved had in no commit, for the case that its container is lost. Files that no agent needs any more are removed | `luggage/` | Yes |
+| What an agent in a container of its own had in no commit when its last container ended, and the record of its conversation. Only Agenity reads them. Files that no agent needs any more are removed | `luggage/` | Yes |
 | What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
@@ -707,7 +707,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
   `movesByItself` gives that target to one agent after the other when it has nothing in work, unless `PUT /api/v1/setup` with `{"moves": false}` turned it off. Its computer is ordered first and waits with `shift.run`; when it has called home, the
   agent's work goes to the Git server (`saves`), one change of its row says the new place, and the start there finds the computer ready. Claude Code goes on with its conversation (`sendsTalk`, and `fetchesRecord` on the way
   back). `moves` in the row of an agent says whether it is to stay, how often it could not move, and on which branch its work is. A lead in the cluster hands over in its place and not beside itself, because its work is on a disk that goes away with it.
-- **After a restart all containers of agents are let in before anything listens** (`letsIn`): one that Agenity refuses three times ends, and the last one of many agents comes back later than that.
+- **No container of an agent ends with something that lies only in it** (`keeps_work.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md), point 4). A stop, a restart, a hand-over and a program that ends by itself save the commits, the files and the conversation first,
+  and the next container begins with them. When that does not work nothing ends, and the answer is 409 with `anyway`: `POST .../stop`, `.../restart`, `.../start`, `.../start-fresh` and `DELETE` take `?anyway=true` after a person has read why. `DELETE` also says before what lies nowhere else.
 
 ## 7. Ports, outside connections, settings
 
