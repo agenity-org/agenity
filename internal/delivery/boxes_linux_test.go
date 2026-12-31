@@ -481,17 +481,20 @@ func TestTheFoldersOfRoundsBesideAgenityGo(t *testing.T) {
 // The system ends programs also when the whole computer has no memory left. A box takes the first
 // blow then, and has done nothing.
 func TestTheComputerHasNoMemory(t *testing.T) {
-	for name, c := range map[string]struct{ events, state, limit string }{
-		"the computer": {"oom 0\\noom_kill 1\\n", Broke, limitComputer}, "the box": {"oom 1\\noom_kill 1\\n", Red, limitMemory},
+	for name, c := range map[string]struct{ events, peak, state, limit, words, help string }{
+		"the computer": {"oom 0\\noom_kill 1\\n", "1000000000", Broke, limitComputer, "The computer on which Agenity runs had no memory left in the middle of check.", helpMemory},
+		"the box":      {"oom 1\\noom_kill 1\\n", "4294967296", Red, limitMemory, "", ""},
+		"one of both": {"oom 0\\noom_kill 1\\n", "4294901760", Broke, limitUnclear,
+			"There was no memory left in the middle of check: the box had used its 4 GB, or the computer had none, and nobody can tell which.", helpUnclear},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			b.standIn()
 			b.run()
 			b.passed()
-			one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"kernel/memory.max": "4294967296\n", "kernel/memory.events": "oom 0\noom_kill 0\n",
+			one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"kernel/memory.max": "4294967296\n", "kernel/memory.events": "oom 0\noom_kill 0\n", "kernel/memory.peak": c.peak + "\n",
 				"tasks/check": "printf '" + c.events + "' >kernel/memory.events\nkill -9 $$\n"}), c.state)
-			if one.Limit != c.limit || c.state == Broke && (one.Help != helpMemory || one.Words != "The computer on which Agenity runs had no memory left in the middle of check.") {
+			if one.Limit != c.limit || c.state == Broke && (one.Help != c.help || one.Words != c.words || one.Reds != 0) {
 				t.Errorf("%+v", one)
 			}
 		})

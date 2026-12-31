@@ -181,7 +181,8 @@ var ofContainer, ofComputer = "/sys/fs/cgroup", "/proc/vmstat"
 
 // noMemory is how often there was none left: own when this container was at its limit, killed when one
 // of its programs was ended for memory, by whichever limit, and computer when one was ended anywhere
-// on this computer. A computer that does not say it says 0.
+// on this computer. A computer that does not say it says 0. The kernel counts own at the group whose limit
+// it was and at those around it, and killed at the group of the program and at those around it.
 type noMemory struct{ own, killed, computer int64 }
 
 func memoryNow() noMemory {
@@ -203,14 +204,18 @@ func (now noMemory) since(before noMemory, spec Spec) string {
 	case now.killed == before.killed:
 		return ""
 	}
-	// One was ended, and this container was not at its limit: the computer had no memory, or a limit
-	// that lies around this container and that nobody sees from in here. That can be its own.
-	if _, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.max")), 10, 64); err != nil {
-		if most, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.peak")), 10, 64); err == nil && most > spec.Memory/10*9 {
-			return limitMemory
-		}
+	// One was ended, and this group did not come to its limit. The computer had no memory, or a group around
+	// this one came to its limit first: with the same limit it does so each time, because it holds a little
+	// more. It counts that for itself, and nobody sees it from in here. places.Podman starts a box
+	// without such a group; not every place can. A box that was never near its limit was not ended by it.
+	limit := spec.Memory
+	if own, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.max")), 10, 64); err == nil {
+		limit = own
 	}
-	return limitComputer
+	if most, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.peak")), 10, 64); err == nil && most < limit/10*9 {
+		return limitComputer
+	}
+	return limitUnclear
 }
 
 func oneLine(file string) string {

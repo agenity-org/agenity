@@ -100,6 +100,17 @@ func TestABoxHasLimits(t *testing.T) {
 	if bare := engine.(realPodman).ask("run", "--rm", "--network", "none", os.Getenv("AGENITY_TEST_PODMAN"), "cat", "/sys/fs/cgroup/memory.max"); strings.TrimSpace(bare) != "max" {
 		t.Errorf("a container without a limit has %q of memory, so the numbers above prove nothing", bare)
 	}
+	// Why podman.go starts a box in one group and not in two, seen here and not only read: the kernel counts a
+	// limit at the group whose limit it was.
+	const goesOver = "head -c 300000000 /dev/zero | tail | wc -c; cd /sys/fs/cgroup; echo; grep -H . memory.events memory.max memory.peak || true"
+	for _, more := range [][]string{nil, {"--annotation", "run.oci.systemd.subgroup="}} {
+		said := engine.(realPodman).ask(slices.Concat([]string{"run", "--rm", "--network", "none", "--memory", "128m", "--memory-swap", "128m"}, more,
+			[]string{os.Getenv("AGENITY_TEST_PODMAN"), "sh", "-c", goesOver})...)
+		t.Logf("a container that goes over its limit, with %q:\n%s", more, said)
+		if more != nil && (!strings.Contains(said, "memory.events:oom_kill 1") || strings.Contains(said, "memory.events:oom 0")) {
+			t.Error("it does not see that it was its own limit")
+		}
+	}
 	for name, c := range map[string]struct{ script, limit, first string }{
 		// tail keeps all of a line that does not end.
 		"memory": {"head -c 3000000000 /dev/zero | tail | wc -c; echo $? >/dev/null; exit 1\n", limitMemory, "check needed more than the 1 GB of memory that a box may use"},

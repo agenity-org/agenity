@@ -12,7 +12,8 @@ import { w } from './words';
 
 export type Chat = {
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
-  state?: 'starts' | 'works' | 'off' | 'stopped'; why?: string;
+  state?: 'starts' | 'works' | 'off' | 'stopped' | 'ended'; why?: string; program?: string; model?: string; // these two of Agenity itself
+  needs?: 'sign_in' | 'plan'; // it stands still until the person signs in again or pays, as Agenity says it
   last?: { by_person?: boolean; text: string; at: string };
   calls?: { at: string }; // the last time that it called the person
 };

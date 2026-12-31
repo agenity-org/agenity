@@ -351,6 +351,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
 	s.forYouRoutes(mux)
+	s.allOfMineRoutes(mux)
 	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)

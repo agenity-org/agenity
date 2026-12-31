@@ -42,6 +42,6 @@ export function css({ latin, more }) {
   const both = (sel, make) => `${sel('')}{${make('light')}}@media(prefers-color-scheme:dark){${sel(':not([data-theme=light])')}{${make('dark')}}}${sel('[data-theme=dark]')}{${make('dark')}}`;
   return font(latin, LATIN) + font(more, MORE) + standIns
     + `:root{${fixed}}` + both((is) => `:root${is}`, look)
-    + ['ink', 'sun'].map((s) => both((is) => `:root${is} [data-on=${s}]`, (name) => surface(s, name))).join('')
+    + ['ink', 'sun', 'night'].map((s) => both((is) => `:root${is} [data-on=${s}]`, (name) => surface(s, name))).join('')
     + '@media(prefers-reduced-motion:reduce){:root{--quick:0ms;--slow:0ms}}';
 }

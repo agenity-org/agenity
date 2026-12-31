@@ -2,51 +2,72 @@
 // (internal/ledger, docs/adr/0037) and gives all moments in one answer, GET /api/v1/teams/{name}/course.
 // Here they are only looked up: nothing in this file knows what a point or a proof is.
 
-/** The answer, unpacked: each line is there written as differences from one moment to the next. */
-export function unpack(answer) {
-  const c = answer?.course ?? {}, n = c.at?.length ?? 0;
-  const running = (list, first = 0) => { const all = new Float64Array(n); let is = first; for (let i = 0; i < n; i++) all[i] = is += list?.[i] ?? 0; return all; };
-  const at = running(c.at, c.from ?? 0).map((s) => s * 1000);
-  const lines = Object.fromEntries(Object.entries(c.lines ?? {}).map(([name, list]) => [name, running(list)]));
-  const late = new Map();
-  for (let i = 0; i < (c.late?.length ?? 0); i += 2) late.set(c.late[i], c.late[i + 1] * 1000);
-  const cards = new Map((answer?.cards ?? []).map((k) => [k.number, k]));
-  const who = (i) => ({ name: c.names[i]?.[0] ?? '', model: c.names[i]?.[1] ?? '' });
-  const tickets = (c.ways ?? []).map(([number, type, ...rest]) => {
-    const steps = [];
+/**
+ * The answer, unpacked: each line is there written as differences from one moment to the next. An answer with `after` is only what is
+ * new behind the mark of a course that the page has: then `had` is that course. It stays as it is, and this gives the whole one.
+ */
+export function unpack(answer, had = null) {
+  const c = answer?.course ?? {}, goesOn = !!answer?.after, old = goesOn ? had : null;
+  if (goesOn && had?.mark !== answer.after) throw new RangeError('This goes on from another course.');
+  const first = old?.many ?? 0, before = old?.parts;
+  let t = c.from ?? 0;
+  const at = longer(old?.at, c.at, (s) => (t += s) * 1000);
+  const lines = c.at?.length || !old ? Object.fromEntries(Object.entries(c.lines ?? {}).map(([name, list]) => { let is = old?.lines[name].at(-1) ?? 0; return [name, longer(old?.lines[name], list, (by) => (is += by))]; })) : old.lines;
+  const late = longer(before?.late, c.at, () => 0);
+  for (let i = 0; i < (c.late?.length ?? 0); i += 2) late[first + c.late[i]] = c.late[i + 1] * 1000;
+  const people = (c.names ?? []).map(([name, model], i) => ({ byPerson: i === 1, name, model }));
+  const by = (before?.by ?? []).concat((c.by ?? []).map((i) => people[i]));
+  const kinds = (before?.kinds ?? []).concat((c.kind ?? []).map((i) => c.kinds[i])), about = (before?.about ?? []).concat(c.ticket ?? []);
+  const cards = new Map(answer?.cards?.map((k) => [k.number, k])), byNumber = new Map(old?.byNumber);
+  (c.ways ?? []).forEach(([number, type, ...rest], n) => {
+    const steps = [], was = byNumber.get(number);
     let from = 0;
     for (let i = 0; i < rest.length; i += 6) {
       from += rest[i];
-      steps.push({ from, place: c.places[rest[i + 1]], points: rest[i + 2], guessed: !!rest[i + 3], back: rest[i + 4], ...who(rest[i + 5]) });
+      const { name, model } = people[rest[i + 5]];
+      steps.push({ from, place: c.places[rest[i + 1]], points: rest[i + 2], guessed: !!rest[i + 3], back: rest[i + 4], name, model });
     }
-    return { number, type: c.types[type] || 'story', title: cards.get(number)?.title ?? '', url: cards.get(number)?.url ?? '', steps };
+    byNumber.set(number, { number, type: c.types[type] || 'story', title: was?.title ?? '', url: was?.url ?? '', steps, begun: c.begun?.[n] ?? -1 });
   });
-  tickets.forEach((t, i) => { t.begun = c.begun?.[i] ?? -1; });
+  for (const [number, { title, url }] of cards) if (byNumber.has(number)) byNumber.set(number, { ...byNumber.get(number), title, url: url ?? '' });
+  const tickets = [...byNumber.values()].sort((a, b) => a.number - b.number);
   const w = answer?.when ?? {}, when = w.likely || w.no ? { ...w, ends: w.ends ?? [], held: w.held ?? 0, of: w.of ?? 0, hours: w.hours ?? 0, done: w.done ?? 0 } : null;
   if (when) for (const key of ['at', 'likely', 'safe', 'since']) when[key] = w[key] ? +new Date(w[key]) : 0;
   return {
     /** When it is done, or why nobody can say (internal/ledger/when.go). null when nothing is left. */
     when,
-    many: n, at, lines, tickets, days: answer?.days ?? [], error: answer?.error ?? '', asOf: answer?.as_of ? +new Date(answer.as_of) : 0,
+    many: at.length, at, lines, tickets, byNumber, days: [...(old?.days.slice(0, -1) ?? []), ...(answer?.days ?? [])], error: answer?.error ?? '', asOf: answer?.as_of ? +new Date(answer.as_of) : 0,
     server: answer?.server ?? '', repo: answer?.repo ?? '', estimated: !!answer?.estimated,
-    byNumber: new Map(tickets.map((t) => [t.number, t])),
     /** In work now, and nobody works on them (internal/runtimehttp/alone.go), each with one reason. */
     alone: (answer?.alone ?? []).map((a) => ({ ...a, since: a.since ? +new Date(a.since) : 0, until: a.until ? +new Date(a.until) : 0 })),
     /** What moves no line (internal/ledger/tally.go), for tallyAt; and what a person reads for a model. */
-    checks: tally(answer?.checks), cost: tally(answer?.cost), took: tally(answer?.took), models: answer?.models ?? {},
+    checks: tally(answer?.checks, old?.checks), cost: tally(answer?.cost, old?.cost), took: tally(answer?.took, old?.took), models: { ...old?.models, ...answer?.models },
     /** What happened at a moment. */
-    event: (i) => ({ i, at: at[i], happened: at[i] - (late.get(i) ?? 0), kind: c.kinds[c.kind[i]], ticket: c.ticket[i], byPerson: c.by[i] === 1, ...who(c.by[i]) }),
+    event: (i) => ({ i, at: at[i], happened: at[i] - late[i], kind: kinds[i], ticket: about[i], ...by[i] }),
+    /** For the next answer that goes on from this one. */
+    mark: answer?.mark ?? '', parts: { late, by, kinds, about },
   };
 }
 
-/** Sums with times of their own, unpacked: { at, sums: Map of a name to the rows that changed it and what it was from then on }. */
-function tally(t) {
-  const sums = new Map((t?.names ?? []).map((name) => [name, { rows: [], is: [] }])), names = [...sums.values()];
-  let at = 0;
-  return { sums, at: (t?.rows ?? []).map(([seconds, ...by], row) => {
-    for (let i = 0; i < by.length; i += 2) { const s = names[by[i]]; s.is.push((s.is.at(-1) ?? 0) + by[i + 1]); s.rows.push(row); }
+/** The numbers of a list with new ones behind them, in a list of its own; without new ones it is the same list. */
+function longer(old, news, of) {
+  if (old && !news?.length) return old;
+  const first = old?.length ?? 0, all = new Float64Array(first + (news?.length ?? 0));
+  if (old) all.set(old);
+  for (let i = first; i < all.length; i++) all[i] = of(news[i - first]);
+  return all;
+}
+
+/** Sums with times of their own, unpacked: { at, sums: Map of a name to the rows that changed it and what it was from then on }, behind those of `old`. */
+function tally(t, old) {
+  if (old && !t?.rows?.length) return old;
+  const sums = new Map(old?.sums), names = (t?.names ?? []).map((name) => { const { rows = [], is = [] } = sums.get(name) ?? {}, own = { rows: rows.slice(), is: is.slice() }; sums.set(name, own); return own; });
+  const first = old?.at.length ?? 0;
+  let at = (old?.at.at(-1) ?? 0) / 1000;
+  return { sums, at: (old?.at ?? []).concat((t?.rows ?? []).map(([seconds, ...by], row) => {
+    for (let i = 0; i < by.length; i += 2) { const s = names[by[i]]; s.is.push((s.is.at(-1) ?? 0) + by[i + 1]); s.rows.push(first + row); }
     return (at += seconds) * 1000;
-  }) };
+  })) };
 }
 
 /** Each sum as it stood at a time, 0 for now: { name: number }. */
@@ -139,7 +160,7 @@ export function thinned(px, list) {
 
 /**
  * What a picture of the course from its first moment until a time needs: { most, left, scope, unproven, marks }.
- * It goes through all moments, so it is made once and kept with the course: whoever comes back to the picture has
+ * It goes through all moments, so it is made once and kept with them: whoever comes back to the picture has
  * it already, and the time that goes on makes a new one only when that would move something by a quarter of a pixel.
  */
 export function drawing(course, end, wide) {
@@ -157,12 +178,12 @@ const drawn = new WeakMap(), banded = new WeakMap();
 
 function kept(of, course, end, wide, makes) {
   const begin = course.at[0], grain = Math.max(1, (end - begin) / wide / 4), step = 2 ** Math.floor(Math.log2(grain)), until = Math.ceil(end / step) * step;
-  const old = of.get(course);
+  const old = of.get(course.at);
   if (old?.until === until && old.wide === wide) return old.is;
   const px = new Uint16Array(course.many), scale = wide / Math.max(until - begin, 60_000);
   for (let i = 0; i < px.length; i++) px[i] = Math.max(0, Math.min(wide, Math.round((course.at[i] - begin) * scale)));
   const is = makes(px);
-  of.set(course, { until, wide, is });
+  of.set(course.at, { until, wide, is });
   return is;
 }
 

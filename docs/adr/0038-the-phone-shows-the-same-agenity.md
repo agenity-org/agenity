@@ -54,9 +54,20 @@ must not find more than its projects. The board on the phone is therefore looked
 **7. The phone changes nothing on the board.** No card is moved there and no size is changed. What a person does on the phone is to answer, to write and to
 speak. Where a route is not there, because Agenity is older, the screen says so in one sentence and shows no number.
 
-**8. Five places, and one bar at the foot:** Home, State, Talk, Board, Library, as in the prototype. All else stands under "More": the chats with each agent,
-the team of each project, the settings. Only Home has a number, and it is `for_you` as the daemon counts it. What one has not read has no red number, since
-nothing waits for the person there.
+**8. Five places, and one bar at the foot:** Home, Board, Talk, Team, Library, as in the prototype and on the page at the width of a phone. All else stands
+under "More": the chats with each agent and the settings.
+
+- **State is the head of Home.** The burn-down stands there, and one finger does two things with it: drawn sideways it goes back in time, a tap opens State,
+  with every question below the same picture. "How far it is" stands under it for whoever cannot tap a picture. State keeps its address, so a link to it still
+  opens it, and the way back leads to Home.
+- **Team shows who works on a project**, on which model, on which ticket, and what it has cost. The room, the roles and the cost stand below.
+- **Two signs are red, and each says something else.** Home has a number: the questions that wait, `for_you` as the daemon counts it. Team has a dot without a
+  number: an agent stands still until the person signs in again or pays. It is `needs` of `GET /api/v1/chats`, which the daemon decides (`needsOf`) and the page
+  reads as well, so both show it at the same time. A limit has none, since it ends by itself. With several people only the one who has connected the
+  subscription is told, because nobody else can sign in to it. With several projects the dot stands at the name of that project, too.
+- What one has not read has no red sign, since nothing waits for the person there.
+- The prototype shows at each agent its memory, "Watch" and "Continue with …". A phone has none of the three: the memory is not measured for one agent yet,
+  and a terminal or a change of the model is not open to phones (6, 7).
 
 **9. There is one moment for the whole app** (`src/moment.ts`), and it has two values: the one under the finger, and the one where the finger came to rest.
 Only the picture that one drags follows the first. The bar that says "you look at the past", Home, the board and the lists take the second, so nothing comes or

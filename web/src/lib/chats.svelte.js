@@ -2,11 +2,12 @@
 // whole page: the Chat shows them, its tab says how much is new, and the conversation aloud
 // reads from them.
 import { w } from "../words/index.js";
+import { inFront } from "./here.svelte.js";
 
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
-/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, and the IDs of the questions that it answers. */
-export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset() });
+/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, the IDs of the questions that it answers, and what the person has in front of them. */
+export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset(), place: inFront() });
 
 let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */
@@ -17,6 +18,10 @@ export const forYou = () => asks4;
 export const toLookAt = () => looks;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
+/** The agent stands still until whoever looks at the page signs in again or pays. Of several people it is the one who has connected the subscription, so only
+ * the daemon can say it (`needs`, internal/runtimehttp/needs.go). */
+export const needsYou = (s) => !!chatOf(s?.name)?.needs;
+export const oneNeedsYou = () => (all || []).some((c) => c.needs);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
 export const gitHere = () => git;
 

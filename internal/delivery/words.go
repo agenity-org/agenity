@@ -16,6 +16,7 @@ const (
 	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
 	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
 	helpMemory  = "Let fewer checks run at once, or let each take less memory, under More, Checks, or close a program that needs much of it."
+	helpUnclear = "If it ends there each time, let a check take more memory under More, Checks. If not, let fewer run at once."
 	helpRaise   = "If the project really needs more, the person can raise it under More, Checks. Then it is checked again by itself."
 	helpGoesOn  = "Then the checks go on by themselves."
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
