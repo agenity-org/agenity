@@ -277,6 +277,7 @@ export async function standIn() {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
         if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
         if (s.moves && body.moves !== undefined) s.moves.on = body.moves;
+        if (body.sign_in_later) s.asksThere = s.asksThere.map((a) => (a.account === body.sign_in_later ? { ...a, line: false } : a));
         Object.assign(s.chosen, body);
       }
       return json(setup());

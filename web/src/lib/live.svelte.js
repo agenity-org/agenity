@@ -21,7 +21,7 @@ const { signInAgain: SIGN_IN_AGAIN, noAccess: NO_ACCESS } = w.works.page;
 
 let sessions = $state.raw([]), teams = $state.raw([]), memberships = $state.raw([]), events = $state.raw([]);
 let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
-let asksThere = $state.raw([]); // the accounts of agents that nobody has signed in to in the cluster
+let asksThere = $state.raw([]); // the accounts that nobody has signed in to in the cluster, and of which the page speaks above everything
 let version = $state('');
 // Whether the daemon takes a token. It says so itself on /healthz, null until then.
 // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
@@ -106,7 +106,7 @@ export async function refresh() {
     registerRoster([...(s.sessions || [])].sort(byAge).map((x) => x.name));
     sessions = s.sessions || [];
     memoryLow = s.memory_is_low || '';
-    asksThere = (s.sign_ins_there || []).filter((a) => a.agents?.length);
+    asksThere = (s.sign_ins_there || []).filter((a) => a.line);
     if (sessions.length) noneSince = 0;
     else if (!noneSince) noneSince = first ? 1 : Date.now();
     none = noneSince > 0 && Date.now() - noneSince > 15000;

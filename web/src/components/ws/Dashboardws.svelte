@@ -17,8 +17,10 @@
   import WsClosed from './WsClosed.svelte';
   import WsComeIn from './WsComeIn.svelte';
   import WsPlan from './WsPlan.svelte';
+  import { isPast } from '../../lib/moment.svelte.js';
   import WsProjects from './WsProjects.svelte';
   import WsTopLine from './WsTopLine.svelte';
+  import SignInsThere from './SignInsThere.svelte';
   import Beside from '../../frame/Beside.svelte';
   import Board from '../../frame/Board.svelte';
   import Dialogs from '../../frame/Dialogs.svelte';
@@ -147,9 +149,10 @@
     {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
-      <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
+      <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
       <NotSent />
       <WsPlan sessions={live.sessions} about={about || (here.under.place === 'talk' && live.sessions.find((s) => s.name === here.under.what)?.team) || ''} onchanged={refresh} />
+      {#if !live.silent && !isPast()}<SignInsThere line asks={live.asksThere} onchanged={refresh} />{/if}
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>
         {#if here.under.place === 'home'}<Home {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
