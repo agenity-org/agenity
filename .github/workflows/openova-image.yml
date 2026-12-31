@@ -5,11 +5,11 @@ name: openova-image
 on: {push: {branches: [image/openova-workspace]}}
 permissions: {contents: read}
 env:
-  AGENITY: a49cfe63e19587df8049d34431686108a44937e7
-  OPENOVA: 661cc4804a038dde247c4b38d3929e13437159be
+  AGENITY: 3315c5d02bc07fdaaf863e06283ae40945425aa3
+  OPENOVA: cbff2a3cfe8bd5b53369aab1731534d78ae43dc4
   # The project's own package, beside `latest`; the registry lets no job make a new one.
   IMAGE: ghcr.io/agenity-org/agenity
-  TAG: openova-0.37.0-a49cfe63
+  TAG: openova-0.37.0-3315c5d0
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -66,22 +66,29 @@ jobs:
           docker image inspect "$IMAGE:$TAG" --format 'RESULT {{.Architecture}} {{.Size}} bytes'
 
   # The agents' own containers, from the same commit: the program in them speaks with the one above.
+  # Their tools are an image of their own, so a new version brings each computer the program alone.
   agents:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions: {contents: read, packages: write}
     steps:
       - uses: actions/checkout@v4
         with: {ref: "${{ env.AGENITY }}"}
-      - name: Build
-        run: docker build -q -f Dockerfile.agent -t "$IMAGE-agent:$TAG" .
+      - name: Sign in to the registry
+        env: {TOKEN: "${{ github.token }}"}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Find its tools, or make them
+        run: |
+          tools=$(MONTH=openova-2026-12 scripts/agent-image.sh tools "$IMAGE-agent")
+          echo "TOOLS=$tools" >> "$GITHUB_ENV"
+      - name: Build it on them
+        run: scripts/agent-image.sh build "$TOOLS" "$IMAGE-agent:$TAG"
       - name: The programs are in it
         run: >
-          docker run --rm --network none "$IMAGE-agent:$TAG" sh -c
+          podman run --rm --network none "$IMAGE-agent:$TAG" sh -c
           'agenity version && agenity elsewhere --help > /dev/null && mise --version && claude --version && opencode --version && git --version'
       - name: Publish
-        env: {TOKEN: "${{ github.token }}"}
         run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push -q "$IMAGE-agent:$TAG"
-          echo "RESULT AGENTS $(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE-agent:$TAG")"
+          podman push -q --digestfile digest "$IMAGE-agent:$TAG"
+          echo "RESULT AGENTS $IMAGE-agent@$(cat digest)"
+          scripts/agent-image.sh cost "$IMAGE-agent:$TAG" "$TOOLS"
