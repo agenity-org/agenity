@@ -128,6 +128,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
         {past ? null : <Offer />}
       </Part>
       {look.length ? <Part title={t.look} count={home.look.length}>{look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} onkept={(k) => setKept((was) => [...was, k])} />)}</Part> : null}
+      {home.kept && !past ? <Part><Button onPress={() => router.navigate({ pathname: '/library', params: { whose: 'mine' } })}>{t.mineCount(home.kept)}</Button></Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
           {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
