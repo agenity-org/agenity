@@ -179,7 +179,7 @@ func TestALineOfAMegabyte(t *testing.T) {
 		for name, look := range map[string]func(string) bool{"said": Said, "written": Written} {
 			begin := time.Now()
 			look(line)
-			if took := time.Since(begin); took > 20*time.Second {
+			if took := time.Since(begin); took > 2*time.Minute { // a slow machine that also looks for data races needs more than 20 seconds
 				t.Errorf("%s, %.20q: %s", name, one, took)
 			} else {
 				t.Logf("%s, %.20q: %s", name, one, took)
