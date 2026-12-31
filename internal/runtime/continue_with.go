@@ -253,7 +253,7 @@ func hasNoModel(program string) bool {
 	return known && len(p.Speaks) == 0
 }
 
-const connectAgain = "It has to be connected again, under Settings, Accounts."
+const connectAgain = "It has to be connected again, under More, Accounts."
 
 // whyNotOn is why an agent cannot go on with the subscription s now, "" when it can. Of the one that
 // it is on already it is known that it goes: whoever wants another model there gets it.

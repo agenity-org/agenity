@@ -228,6 +228,25 @@ test('the parts name their sides after the way one reads, and take each value fr
   expect(wrong).toEqual([]);
 });
 
+test('the pages that the daemon draws by itself have the colours of the look', () => {
+  const page = readFileSync(fileURLToPath(new URL('../../internal/rooms/page.go', import.meta.url)), 'utf8'), [light, dark] = [...page.matchAll(/:root \{([^}]*)\}/g)].map((m) => m[1]);
+  const colours = (text: string) => Object.fromEntries([...text.matchAll(/--(\w+): (#\w{6})/g)].map((m) => [m[1], m[2]]));
+  const of = (look: 'light' | 'dark') => Object.fromEntries((['ground', 'ink', 'soft', 'sun'] as const).map((n) => [n, LOOKS[look][n]]));
+  expect(colours(light)).toEqual(of('light'));
+  expect(colours(dark)).toEqual(of('dark'));
+});
+
+test('a sentence that sends somebody to a place calls it as the page does', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url)), wrong: string[] = [];
+  let read = 0;
+  for (const folder of ['web/src', 'internal', 'mobile/app/src', 'mobile/core']) for (const file of readdirSync(root + folder, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(js|ts|tsx|svelte|astro|go)$/.test(f) && !f.includes('node_modules'))) {
+    read++;
+    for (const found of readFileSync(`${root}${folder}/${file}`, 'utf8').match(/(?:in the settings,? under|\bSettings(?:,| ▸|, then)) [“"]?(?:Accounts|Voice|Phones|All agents|Roles|Skills)/g) ?? []) wrong.push(`${file}: ${found}`);
+  }
+  expect(read, 'it reads the files').toBeGreaterThan(500);
+  expect(wrong).toEqual([]); // the place is called "More" since docs/adr/0034
+});
+
 test('no view uses a name that the look does not have', () => {
   const src = fileURLToPath(new URL('../src/', import.meta.url));
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(svelte|css|astro)$/.test(f)).map((f) => [f, readFileSync(src + f, 'utf8')]);
