@@ -63,6 +63,7 @@ file state/sessions/a1/.mcp.json
 ##### in the person's home, no account, no model
 arg /usr/local/bin/tool-coder
 env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
 env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
@@ -98,6 +99,7 @@ arg --model
 arg source/model-1
 env CEREBRAS_API_KEY=value-of-cerebras-api
 env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
 env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
