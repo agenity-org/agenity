@@ -101,6 +101,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **"This message does not stand here any more" stays until you have read it.** When you went from the Library to a message that was gone, the conversation said so, and the next news took the sentence away, now and then before it was seen.
 - **With the keyboard alone you get out of a terminal again.** Every key went to the program in it, so whoever works without a mouse could not go on to the rest of the page. Now Ctrl+M leads out and Enter leads back in, and a line below the terminal says so as long as you are in it, also to a screen reader. It is the same wherever a terminal stands: alone, side by side, beside a conversation, and in the window in which you sign in to Claude. Tab, Escape and all other keys still belong to the program in the terminal, and no program misses Ctrl+M: to all of them it is the same as Enter.
 - **You can read every terminal under "Side by side", on every screen.** On a small laptop they stood there one letter wide. Now a terminal gets at least 60 letters, or the whole width of a phone. Those that have no room beside each other stand one above the other, and what has no room there either is one tap away: the names of all stand above the place that they share, also of the agents that have no pane. The arrangement that you made stays as it is, and on a larger screen you see it again. A line between two panes that you move stops before a terminal gets too narrow.
 - **With Ctrl+Alt and an arrow the keyboard goes along to the next pane.** Until now only the mark went there. In a terminal these keys belong to its program, so press Ctrl+M first.
@@ -130,10 +131,6 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **Agenity itself is there from the beginning when the installation brings a model for it.** Until now it came only when the setup was finished. When a Git account was missing, the chat stayed empty, though a model was ready to answer.
 - **Your message does not wait for a subscription that Claude has refused.** When Claude did not let Agenity use one of your subscriptions, Agenity tried it again after half an hour and after each update, with your next message. Now it stays on the one that answers until you sign in again, and Settings, Accounts tells you which one is refused.
 - **What an agent without a repository makes is still there after an update.** Where Agenity runs in a container, such an agent worked in a folder that ended with the container. So all its files were gone after each update, and the chat said "The work goes on where it was." Now its folder is kept with everything else that Agenity keeps, and it finds it again after a restart, an update and "Continue with ...". Files that were lost before do not come back. At the first start of this version you read in the chat which agents have a new folder, and each of them knows that its earlier files are not there any more, so it does not search for them.
-
-### Fixed
-
-- **"This message does not stand here any more" stays until you have read it.** When you went from the Library to a message that was gone, the conversation said so, and the next news took the sentence away, now and then before it was seen.
 
 ## [0.36.0] — 2026-12-30
 
