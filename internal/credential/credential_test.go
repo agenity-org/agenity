@@ -175,11 +175,11 @@ func TestTheRestOfAMessageCanBeNoted(t *testing.T) {
 // far away in it changes nothing about a sentence.
 func TestALineOfAMegabyte(t *testing.T) {
 	for _, one := range []string{`{"token":"the name of it","password":"read from the file"},`, "the token and the password and ", "रहस्य पासवर्ड की कुंजी "} {
-		line := strings.Repeat(one, 1<<20/len(one))
+		line := strings.Repeat(one, ofOneLine/len(one))
 		for name, look := range map[string]func(string) bool{"said": Said, "written": Written} {
 			begin := time.Now()
 			look(line)
-			if took := time.Since(begin); took > 2*time.Minute { // a slow machine that also looks for data races needs more than 20 seconds
+			if took := time.Since(begin); took > time.Minute {
 				t.Errorf("%s, %.20q: %s", name, one, took)
 			} else {
 				t.Logf("%s, %.20q: %s", name, one, took)

@@ -287,6 +287,8 @@ func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }
 	// claude-code keeps the exact bare marker (it follows the briefing already).
 	if agentSlug != "" && !register.IsClaude(agentSlug) && from == "daemon" { // nobody has that name
 		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read what Agenity tells you, then do what it says. Do this now as your first tool call; do not read files, list directories, or plan first. Nobody waits for an answer.", taskID)
+	} else if agentSlug != "" && !register.IsClaude(agentSlug) && from == Itself { // it says in the message when it waits for an answer
+		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read what Agenity tells you, then do what it says. Do this now as your first tool call; do not read files, list directories, or plan first. Answer it only when the message asks you to.", taskID)
 	} else if agentSlug != "" && !register.IsClaude(agentSlug) {
 		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read this message, then reply by calling agenity.send_to_session to \"%s\". Do this now as your first tool call; do not read files, list directories, or plan first.", taskID, from)
 	}

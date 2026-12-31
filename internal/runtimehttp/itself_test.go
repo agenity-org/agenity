@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -144,8 +145,16 @@ func TestAgenityItselfStandsBetweenThePersonAndTheLeads(t *testing.T) {
 		runtime.Itself: {"I: what is new?", "I: tell the shop to sell socks", "Agenity: Nothing new.", "Agenity: I have told the lead of shop."},
 		"ann":          {"I: tell the shop to sell socks\n\n(Agenity passed this on, in short: Sell socks.)"},
 	})
-	if room := h.talk("shop"); !slices.ContainsFunc(room, func(l string) bool { return strings.HasPrefix(l, "Agenity: There is no blog.") }) {
-		t.Errorf("the lead that asked Agenity has no answer:\n  %s", strings.Join(room, "\n  "))
+	room := strings.Join(h.talk("shop"), "\n")
+	if !strings.Contains(room, "Agenity: There is no blog.") || strings.Contains(room, "Nobody waits for another one") {
+		t.Errorf("the lead that asked Agenity has no answer, or the person reads what is for the lead alone:\n%s", room)
+	}
+	tasks, err := h.store.Tasks().List(t.Context(), persistence.TaskListOpts{})
+	h.works("the messages", err)
+	if !slices.ContainsFunc(tasks, func(one *persistence.Task) bool {
+		return strings.Contains(string(one.InputBlob), "There is no blog.") && strings.Contains(string(one.InputBlob), "Nobody waits for another one")
+	}) {
+		t.Error("the lead does not hear that nobody waits for another answer")
 	}
 
 	// What the lead answers comes back the same way, until the person writes to it directly.
