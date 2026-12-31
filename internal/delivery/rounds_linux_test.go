@@ -51,6 +51,7 @@ type crew struct {
 	tickets   []int    // that ben was given
 	silent    int      // so often nobody can say who pushed
 	person    []string // what the person was told
+	noted     bool     // that somebody had heard of a round stood on the disk before the person heard it
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
@@ -70,6 +71,8 @@ func (c *crew) Person(_, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.person = append(c.person, text)
+	kept, _ := os.ReadFile(c.b.rounds.file())
+	c.noted = c.noted || strings.Contains(string(kept), `"told":true`)
 }
 func (c *crew) Lead(string) string { return "lead" }
 func (c *crew) Contained() bool    { return c.contained }

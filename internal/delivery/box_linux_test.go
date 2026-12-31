@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 		if _, err := os.Stat("tree/kernel"); err == nil { // what the kernel counts, as the commit says it
 			ofContainer, _ = filepath.Abs("tree/kernel")
 		}
+		if _, err := os.Stat("tree/kernel/no-signals"); err == nil { // as AppArmor says no
+			kill = func(int, syscall.Signal) error { return syscall.EACCES }
+		}
 		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == holdsABox {

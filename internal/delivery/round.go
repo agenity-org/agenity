@@ -319,6 +319,8 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		return unknown(step+" could not be run", helpLog)
 	case errors.Is(err, errNoLine):
 		return unknown("the line to the cluster "+where.site.Name+" broke in the middle of "+step, where.site.reads().help)
+	case errors.Is(err, errNoEnd):
+		return unknown("what "+step+" had started could not be ended, so nobody knows what the next step would find", helpNoEnd)
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
 		return unknown("the box broke in the middle of "+step, cmp.Or(where.site.reads().box, helpBox))
