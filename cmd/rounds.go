@@ -14,15 +14,16 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // openRounds opens the rounds of the projects. It is nil when they are switched off or their state
-// cannot be read; the agents work without them then. tools and more are the addresses of Agenity here,
-// the first of them that of its tools.
-func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateDir, tools string, more ...string) *delivery.Rounds {
+// cannot be read; the agents work without them then. clusters are those somewhere else that a person can
+// choose for them. tools and more are the addresses of Agenity here, the first of them that of its tools.
+func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, clusters *buildings.Buildings, stateDir, tools string, more ...string) *delivery.Rounds {
 	if os.Getenv("CHEPHERD_ROUNDS") == "off" { // AGENITY_ROUNDS
 		return nil
 	}
@@ -33,7 +34,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 	dir := filepath.Join(stateDir, "rounds")
 	site, noBox := siteOfBoxes(rt, tools)
 	r, err := delivery.New(delivery.Options{
-		Site: site, NoSite: noBox,
+		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt},
 		Ports: func() []int {
@@ -53,6 +54,22 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		go func() { _ = (&http.Server{Handler: r.Door(), ReadHeaderTimeout: 10 * time.Second}).Serve(door) }()
 	}
 	return r
+}
+
+// boxWaits is how long a box waits for a computer of a cluster: one that adds computers takes minutes.
+const boxWaits = 15 * time.Minute
+
+// clustersForBoxes are those somewhere else that call this Agenity. Their boxes find it at the program that
+// started them, which passes their line on.
+func clustersForBoxes(all *buildings.Buildings) (known []delivery.Cluster) {
+	for _, one := range all.List() {
+		c := delivery.Cluster{Site: delivery.Site{ID: one.ID, Name: one.Name, Kind: delivery.InBuilding, Door: buildings.ForBoxes, Patience: boxWaits}, Here: one.State == buildings.Here}
+		if at, is := all.Place(one.ID); is {
+			c.Boxes, c.Since = at, one.Since
+		}
+		known = append(known, c)
+	}
+	return known
 }
 
 // boxListen is where the boxes of a cluster call, "" when no port is open for them. It is a port of
@@ -78,7 +95,7 @@ func siteOfBoxes(rt interface {
 	}
 	// By its address: a box asks nobody for a name, and does not outlive this Pod.
 	return delivery.Site{Kind: delivery.InCluster, Boxes: cluster, Door: "ws://" + net.JoinHostPort(own, port) + delivery.DoorPath,
-		Wall: net.JoinHostPort(own, wall), Patience: 15 * time.Minute}, ""
+		Wall: net.JoinHostPort(own, wall), Patience: boxWaits}, ""
 }
 
 // portsHere are the ports of those addresses that are on this computer: "127.0.0.1:9090", ":8080"

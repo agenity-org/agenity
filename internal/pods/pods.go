@@ -48,6 +48,7 @@ type Settings struct {
 	AccountClass string // the storage class, "" for that of the cluster
 	AccountSize  string
 	Keep         time.Duration // how long a Pod that ended is still there, for whoever asks why
+	KeepJob      time.Duration // the same of a job, see tidy
 	Late         time.Duration // how long after its time a Pod that has to go may still be there
 	Say          func(format string, args ...any)
 }
@@ -65,6 +66,7 @@ type Pods struct {
 	stopped  map[string]bool   // whom somebody stopped
 	owner    object            // of the Pods: the account of this program
 	synced   bool              // known has been read from the cluster
+	away     func() time.Duration
 }
 
 type entry struct {
@@ -81,7 +83,7 @@ type entry struct {
 
 // New makes one that knows nothing yet. Run fills it.
 func New(c *Cluster, s Settings) *Pods {
-	s.Keep, s.Late = cmp.Or(s.Keep, 10*time.Minute), cmp.Or(s.Late, 15*time.Second)
+	s.Keep, s.KeepJob, s.Late = cmp.Or(s.Keep, 10*time.Minute), cmp.Or(s.KeepJob, time.Minute), cmp.Or(s.Late, 15*time.Second)
 	if s.Say == nil {
 		s.Say = func(string, ...any) {}
 	}
@@ -280,18 +282,31 @@ func (p *Pods) changedLocked() {
 	p.changed = make(chan struct{})
 }
 
-// tidy removes Pods that ended a while ago, and forgets them.
+// Alone tells this program how to find out for how long nobody has been able to ask or order anything.
+func (p *Pods) Alone(away func() time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.away = away
+}
+
+// tidy removes Pods that ended a while ago, and forgets them. A job goes sooner: whoever ordered it takes it
+// away at once, and when it is still there nobody will. Neither does it wait or run on when nobody has been
+// there for that long: its own line went the same way, so nobody hears any more what comes out of it.
 func (p *Pods) tidy(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(p.Keep / 10):
+		case <-time.After(min(p.Keep, p.KeepJob) / 10):
 		}
 		var old []string
 		p.mu.Lock()
+		alone := p.away != nil && p.away() > p.KeepJob
 		for id, e := range p.known {
-			if e.over.IsZero() || time.Since(e.over) < p.Keep {
+			job, over := e.status.Job, !e.over.IsZero()
+			if keep := time.Since(e.over); over && keep < p.Keep && !(job && e.pod != "" && keep > p.KeepJob) {
+				continue
+			} else if !over && (!job || !alone || e.goes) {
 				continue
 			}
 			if e.pod != "" {
@@ -305,7 +320,7 @@ func (p *Pods) tidy(ctx context.Context) {
 		p.mu.Unlock()
 		for _, name := range old {
 			if err := p.remove(ctx, name); err != nil {
-				p.Say("The Pod %s has ended and cannot be removed: %v", name, err)
+				p.Say("The Pod %s is of no use any more and cannot be removed: %v", name, err)
 			}
 		}
 	}

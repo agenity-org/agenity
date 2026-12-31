@@ -16,7 +16,7 @@ import (
 type someRounds struct{ dir string }
 
 func (s someRounds) Show(repo string) checks.Shown {
-	return checks.Shown{Rounds: []checks.Round{{ID: "r1", Repo: repo, State: checks.Red}}}
+	return checks.Shown{Rounds: []checks.Round{{ID: "r1", Repo: repo, State: checks.Red}}, Own: checks.OnComputer, Clusters: []checks.Offered{{ID: "c-1", Name: "Cellar", Away: "It is away."}}}
 }
 
 func (s someRounds) LogFile(id string) string {
@@ -59,10 +59,10 @@ func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
 	}
 	dir := t.TempDir()
 	s.Rounds = someRounds{dir}
-	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"memory_mib":4096,"at_once":2,"minutes":20,"hosts":["registry.example.org"],"hosts_of":{"https://git.example.org/ada/shop":["npm.example.org"]}}`); code != 200 || !strings.Contains(text, `"where":`) {
+	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"at":"c-1","memory_mib":4096,"at_once":2,"minutes":20,"hosts":["registry.example.org"],"hosts_of":{"https://git.example.org/ada/shop":["npm.example.org"]}}`); code != 200 || !strings.Contains(text, `"where":`) || !strings.Contains(text, `"own":"computer","clusters":[{"id":"c-1","name":"Cellar","away":"It is away."}]`) {
 		t.Errorf("%d %s", code, text)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{{4096 0 2} 20 [registry.example.org] map[https://git.example.org/ada/shop:[npm.example.org]]}" {
+	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{c-1 {4096 0 2} 20 [registry.example.org] map[https://git.example.org/ada/shop:[npm.example.org]]}" {
 		t.Errorf("%s", got)
 	}
 	for body, want := range map[string]string{`{"hosts":["x/y"]}`: "no name of a host", `{"memory":1}`: "unknown field", `[]`: "cannot be read"} {
@@ -75,6 +75,16 @@ func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
 			t.Errorf("%s: %d %s", id, code, text)
 		}
 	}
+}
+
+// Where others are let in too, they set how much a check may use. Only the first person says where the code
+// of all projects goes.
+func TestWhoChoosesWhereTheChecksRun(t *testing.T) {
+	h := theTwo(t, "link")
+	h.person.Rounds = someRounds{t.TempDir()}
+	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"minutes":20}`, 200, nil)
+	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 403, nil)
+	answer(t, h.person, h.ada(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 200, nil)
 }
 
 func TestTheRoundsAndTheirLogs(t *testing.T) {

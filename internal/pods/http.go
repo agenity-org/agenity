@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -16,11 +17,19 @@ import (
 // same account that somebody took for the cluster itself opens nothing here.
 const Audience = "agenity-pods"
 
-// Handler takes orders from one service account.
+// Handler takes orders from one service account, or over the line that this program opened (OverLine).
 type Handler struct {
 	Pods *Pods
 	// From is the account of Agenity: system:serviceaccount:<namespace>:<name>.
 	From string
+	// Door is where the Pods of this cluster reach this program, for example ws://10.0.0.7:9092, when it
+	// passes their lines on (line.Post).
+	Door string
+	// Wall is an address of this program that answers every Pod but those of a round, see places.Facts.
+	Wall string
+	// Version of this program, and the sum of the token that it was installed with (line.Sum), for an Agenity
+	// that is somewhere else.
+	Version, Token string
 }
 
 const longest = 4 * time.Minute // that a question about a state waits for a change
@@ -52,8 +61,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	h.take(w, r)
+}
+
+// OverLine takes orders without a token of the cluster. It is for line.Post only: what comes in there
+// comes from the holder of Agenity's key, which this program was told when it was installed. An
+// Agenity elsewhere has no token of this cluster, and shall have none. Never serve it at a port.
+func (h *Handler) OverLine() http.Handler { return http.HandlerFunc(h.take) }
+
+func (h *Handler) take(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/most" && r.Method == http.MethodGet {
-		h.answer(w, h.Pods.most(), nil)
+		is := h.Pods.most()
+		is.Wall, is.Version, is.Door = h.Wall, h.Version, h.Token
+		h.answer(w, is, nil)
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/pods")
@@ -68,6 +88,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if in.Decode(&o) != nil { // not why: it can have a value of the order in it
 			refuse(w, &places.Refusal{Code: places.BadOrder, Message: "This is no order."})
 			return
+		}
+		if pass := o.Settings[line.Variable]; pass != "" && h.Door != "" {
+			o.Settings[line.Variable] = line.Through(pass, h.Door)
 		}
 		s, err := h.Pods.Start(r.Context(), o)
 		h.answer(w, s, err)

@@ -94,6 +94,7 @@ func freePort(t *testing.T) string {
 
 // kinds is where the API has what the chart makes.
 var kinds = map[string]string{
+	"Secret":         "/api/v1/namespaces/%s/secrets",
 	"ServiceAccount": "/api/v1/namespaces/%s/serviceaccounts", "Service": "/api/v1/namespaces/%s/services",
 	"Deployment": "/apis/apps/v1/namespaces/%s/deployments", "StatefulSet": "/apis/apps/v1/namespaces/%s/statefulsets",
 	"Role": "/apis/rbac.authorization.k8s.io/v1/namespaces/%s/roles", "RoleBinding": "/apis/rbac.authorization.k8s.io/v1/namespaces/%s/rolebindings",

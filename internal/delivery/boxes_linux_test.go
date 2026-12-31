@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -473,7 +474,7 @@ func TestTheFoldersOfRoundsBesideAgenityGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.beside = 1
-	r.boxed()
+	r.boxed(r.Site)
 	if _, err := os.Stat(filepath.Join(of, "tools", "node", "node")); err != nil {
 		t.Errorf("one runs beside Agenity and needs them: %v", err)
 	}
@@ -886,7 +887,7 @@ func TestTheStockComesWithoutAGreenRound(t *testing.T) {
 func (b *bench) hasStock() {
 	b.t.Helper()
 	for range 1000 {
-		if _, err := os.Stat(b.rounds.stockOf(b.repo)); err == nil {
+		if _, err := os.Stat(b.rounds.stockOf(b.repo, runtime.GOARCH)); err == nil {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

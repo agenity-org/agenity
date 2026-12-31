@@ -143,6 +143,12 @@ var whoMay = map[string]access{
 	"GET /api/v1/rounds/{id}/log":        aPerson,
 	"POST /api/v1/rounds/{id}/again":     aPerson,
 	"PUT /api/v1/rounds/settings":        aPerson,
+	"GET /api/v1/clusters":               aPerson,
+	"POST /api/v1/clusters":              theFirst, // the code of every project can go there
+	"POST /api/v1/clusters/{id}/again":   theFirst,
+	"DELETE /api/v1/clusters/{id}":       theFirst,
+	"GET " + BuildingPath:                anybody, // asks for a key that Agenity knows, see internal/buildings
+	"GET " + BuildingPath + "/{file}":    anybody, // the chart for such a cluster, with no secret in it
 	"/api/v1/canon":                      aPerson,
 	"/api/v1/canon/history":              aPerson,
 	"/api/v1/canon/rollback":             aPerson,

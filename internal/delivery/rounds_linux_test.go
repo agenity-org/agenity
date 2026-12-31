@@ -31,11 +31,13 @@ type bench struct {
 	rounds *Rounds
 	// site gives each round a container, none is the way beside Agenity.
 	site    Site
-	door    string // where the boxes of a cluster call, see inCluster
+	others  func() []Cluster // that the person can choose instead, see inBuilding
+	door    string           // where the boxes of a cluster call, see inCluster
 	shut    func()
 	mise    string
-	away    atomic.Bool // the Git server gives no commits
-	noWalls bool        // this computer closes nothing beside Agenity, as a Mac
+	away    atomic.Bool   // the Git server gives no commits
+	noWalls bool          // this computer closes nothing beside Agenity, as a Mac
+	keepJob time.Duration // how long a building keeps a box that nobody asks for
 	stop    func()
 }
 
@@ -212,7 +214,7 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others})
 	if err != nil {
 		b.t.Fatal(err)
 	}

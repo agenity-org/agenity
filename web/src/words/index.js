@@ -8,6 +8,7 @@ import board from './board.js';
 import changes from './changes.js';
 import chat from './chat.js';
 import checks from './checks.js';
+import clusters from './clusters.js';
 import frame from './frame.js';
 import home from './home.js';
 import { lang } from './lang.js';
@@ -28,7 +29,7 @@ import voice from './voice.js';
 import works from './works.js';
 
 export { dir, lang } from './lang.js';
-export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, more, others, parts, people, plan, roles, room, settings, setup, sprint, state, voice, works };
+export const w = { agent, aloud, begin, board, changes, chat, checks, clusters, frame, home, library, mine, more, others, parts, people, plan, roles, room, settings, setup, sprint, state, voice, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

@@ -17,10 +17,14 @@ import (
 
 // The stock of a project is what its main branch needs: tools and packages, fetched once, in one
 // file that Agenity holds and never opens. Each box gets a copy. It is made in a box of its own from
-// the main branch alone, so no other branch can leave something there for the next round. See
+// the main branch alone, so no other branch can leave something there for the next round. There is one for
+// each kind of processor: a program for another one does not start, and a cluster somewhere else, or one
+// computer of a cluster, can have another one than this computer. See
 // docs/adr/0039-each-round-has-a-box-of-its-own.md, point 7.
 
-func (r *Rounds) stockOf(repo string) string { return filepath.Join(r.folderOf(repo), "stock.tar.zst") }
+func (r *Rounds) stockOf(repo, processor string) string {
+	return filepath.Join(r.folderOf(repo), "stock-"+filepath.Base(processor)+".tar.zst") // the box has said it
+}
 
 // lockFiles name what is fetched. When none of them has changed on the main branch, the stock is
 // still the right one.
@@ -50,35 +54,36 @@ const mostStock = 4 << 30
 
 var errGivesWay = errors.New("a round waits for its room")
 
-// makesStock fetches what the main branch of a project needs and keeps it for the next rounds.
-func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where Where) error {
+// makesStock fetches what the main branch of a project needs and keeps it for the next rounds. It says for
+// which processor that is.
+func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where Where) (processor string, err error) {
 	job := &Round{ID: "stock-" + key, Repo: repo, Branch: main}
 	own := filepath.Join(r.folderOf(repo), atWork+job.ID)
 	w := workplace{mirror: r.mirrorOf(repo), tree: filepath.Join(own, "tree"), home: filepath.Join(own, "home"), tmp: filepath.Join(own, "tmp")}
 	sweep(own)
 	defer sweep(own)
 	if err := os.MkdirAll(w.tmp, 0o700); err != nil {
-		return err
+		return "", err
 	}
 	commit, err := r.git(ctx, w.mirror, "rev-parse", "refs/heads/"+main)
 	if err != nil {
-		return err
+		return "", err
 	}
 	job.Commit = strings.TrimSpace(commit)
 	if _, err := r.merge(ctx, w, job, main); err != nil { // onto itself: only its files
-		return err
+		return "", err
 	}
 	text, _ := r.lies(ctx, w.tree)
 	opens, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 	defer end()
-	b, err := r.open(opens, job, w, where, main, "", io.Discard) // from nothing: else it grows for ever
+	b, err := r.open(opens, job, w, where, main, false, io.Discard) // from nothing: else it grows for ever
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer b.close()
 	c, is := b.(*container)
 	if !is {
-		return errors.New("only a box has a stock")
+		return "", errors.New("only a box has a stock")
 	}
 	ctx, end = lasts(ctx, 2*where.limit, c.gate.came.Load)
 	defer end()
@@ -95,12 +100,12 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 			err = fmt.Errorf("%s of the main branch ended with %d: %s", step, e.Code, first)
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
-	part, err := os.CreateTemp(filepath.Dir(r.stockOf(repo)), ".stock-")
+	part, err := os.CreateTemp(r.folderOf(repo), ".stock-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.Remove(part.Name()) // it is not there any more when all went well
 	code, said, err := c.call(ctx, nil, &upTo{to: part, left: mostStock}, boxPack)
@@ -111,9 +116,10 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 		}
 	}
 	if err = errors.Join(err, part.Close()); err != nil {
-		return err
+		return "", err
 	}
-	return os.Rename(part.Name(), r.stockOf(repo))
+	_ = os.Remove(filepath.Join(r.folderOf(repo), "stock.tar.zst")) // of an Agenity that had one for all processors
+	return c.processor, os.Rename(part.Name(), r.stockOf(repo, c.processor))
 }
 
 // upTo refuses more than so many bytes.

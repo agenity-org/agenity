@@ -274,7 +274,7 @@ test('what a person had before 0.32 is left as they changed it, and what is a pl
   await expect(page.getByTestId('team-transcript')).toBeVisible();
 });
 
-test('on a phone the five places are below, and More holds the others', async ({ page }) => {
+test('on a phone the five places are below, and More holds the others', async ({ page }, info) => {
   await open(page, { phone: true });
   const places = bar(page).getByRole('link');
   await expect(places).toHaveText(['Home', 'Board', 'Talk', 'Team', 'Library']);
@@ -282,7 +282,15 @@ test('on a phone the five places are below, and More holds the others', async ({
   expect(Math.round(b.y + b.height)).toBe(780);
   for (const t of await places.all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await more(page);
-  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'Checks', 'About', 'Dark theme', 'Sign out']);
+  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Clusters', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'Checks', 'About', 'Dark theme', 'Sign out']);
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    const entry = settings(page).getByRole('link', { name: 'Clusters', exact: true });
+    await entry.scrollIntoViewIfNeeded();
+    expect((await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: info.outputPath(`more-${width}.png`) });
+  }
   await show(page, 'Agents');
   await expect(page.locator('.srow')).toHaveCount(2);
   await more(page, 'New work');
@@ -791,6 +799,7 @@ for (const [theme, phone] of [['light', true], ['dark', true], ['light', false],
   await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'lead', name: 'Tech Lead', category: 'leadership', description: 'Leads the team.', default_skills: [], sort_order: 1 }, { id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: ['tests', 'review'], sort_order: 2 }] }));
   api.claude = [{ id: 'a', label: 'Work', email: 'ada@example.org', plan: 'max', agents: ['ann'], five_hours: { used: 93, reset: '2030-01-01T10:00:00Z' }, week: { used: 41, reset: '2030-01-03T10:00:00Z' } }, { id: 'b', label: 'Home', next: true }];
   api.providers = [{ id: 'g', kind: 'github', repo_url: 'https://github.com', login: 'ada', display_name: 'ada at github.com' }];
+  api.clusters.clusters = [{ id: 'c-1', name: 'Our building', state: 'here', since: new Date().toISOString() }, { id: 'c-2', name: 'The branch in the north, with a name that is long', state: 'silent', since: '2029-12-01T10:00:00Z' }];
   api.phones = [{ id: 'p1', name: 'A phone with a name that goes on and on, as people like to give them', here: true, seen: new Date().toISOString() }, { id: 'p2', name: 'Old phone', here: false, seen: '2025-12-01T10:00:00Z' }];
   api.economy = { hands_over_by_itself: true, subscriptions: [{ id: 'a', name: 'Work', agents: ['ann'], five_hours: { used_per_cent: 93, fresh_again: '2030-01-01T10:00:00Z', lasts_minutes: 25 }, week: { used_per_cent: 41, fresh_again: '2030-01-03T10:00:00Z' } }, { id: 'b', name: 'Home', takes_over_next: true }], agents: [{ name: 'ann', roles: ['orchestrator'], program: 'Claude Code', model: 'claude-opus-5-6', worth_usd: 12.5 }] };
   api.skillFit = { checks: true, skills: [{ id: 'review', name: 'Review of a change', asks: 'Each finding names the file and the line.', light: 'Run the code in your head.', full: 'Read the ticket first.', everybody: false, measurable: true }, { id: 'thrift', name: 'Token economy', what: 'Reach the goal with little money.', full: 'Look before you spend.', everybody: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { review: { level: 'light', by: 'person', on: '2026-03-09' } } }] };
@@ -799,7 +808,7 @@ for (const [theme, phone] of [['light', true], ['dark', true], ['light', false],
     people: [ada, { id: 'p2', name: 'Grace', shown: 'Grace with quite a long name that she wants the others to see', seen: now }, { id: 'p3', name: 'Eve', shown: 'Eve', out: true }] };
   await open(page, { theme, phone, to: '#/more' });
   const parts = settings(page).locator('a.nav-item[href*="settings"]');
-  await expect(parts).toHaveCount(12);
+  await expect(parts).toHaveCount(13);
   const names = await parts.allInnerTexts();
   for (const name of names) {
     if (phone) await page.evaluate(() => { location.hash = '#/more'; });

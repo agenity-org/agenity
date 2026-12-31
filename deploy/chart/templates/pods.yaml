@@ -2,12 +2,13 @@
 Agents in Pods of their own: the small program that creates them, and what surrounds them.
 Agenity itself gets no right in the cluster, only a token that this program understands.
 */}}
-{{- if .Values.elsewhere.kubernetes.enabled }}
+{{- if or .Values.elsewhere.kubernetes.enabled .Values.home.line }}
+{{- $home := .Values.home.line }}
 {{- $k := .Values.elsewhere.kubernetes }}
 {{- $name := printf "%s-pods" (include "chepherd.fullname" .) }}
 {{- $where := default .Release.Namespace $k.namespace }}
 {{- $account := printf "system:serviceaccount:%s:%s" $where $name }}
-{{- $agents := include "chepherd.pinned" (printf "%s:%s" $k.image.repository ($k.image.tag | default .Values.image.tag | default (include "chepherd.tag" .))) }}
+{{- $agents := include "chepherd.pinned" (include "chepherd.agentImage" .) }}
 {{- $images := list $agents }}
 {{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
 {{- $secrets := list }}
@@ -62,7 +63,34 @@ rules:
     resources: ["persistentvolumeclaims"]
     verbs: ["create", "get"]
   {{- end }}
+  {{- if $home }}
+  # Its own key, by which Agenity knows it again. This one Secret, and no other.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ printf "%s-line" $name | toJson }}]
+    verbs: ["get", "update"]
+  {{- end }}
 ---
+{{- if $home }}
+# The program adds its key to it. Helm leaves alone what it has not written.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-line
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+type: Opaque
+data:
+  line: {{ $home | toString | b64enc }}
+  {{- with .Values.home.proxy }}
+  proxy: {{ . | toString | b64enc }}
+  {{- end }}
+  {{- with .Values.home.ca }}
+  ca.crt: {{ . | toString | b64enc }}
+  {{- end }}
+---
+{{- end }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -277,10 +305,19 @@ metadata:
     {{- include "chepherd.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
+  {{- if $home }}
+  # Its Pods call it here also while it has no line itself, and wait. The first port says how it is.
+  publishNotReadyAddresses: true
+  {{- end }}
   ports:
     - name: orders
       port: 9091
       targetPort: orders
+    {{- if $home }}
+    - name: lines
+      port: 9092
+      targetPort: lines
+    {{- end }}
   selector:
     app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
     app.kubernetes.io/instance: {{ .Release.Name }}
@@ -294,6 +331,10 @@ metadata:
     {{- include "chepherd.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  {{- if $home }}
+  strategy:
+    type: Recreate # it has one line, and two of them would take it from each other
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
@@ -303,6 +344,10 @@ spec:
       labels:
         app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
         app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- if $home }}
+      annotations:
+        agenity.org/line: {{ printf "%s %s %s" $home .Values.home.proxy .Values.home.ca | sha256sum }} # another command begins the program anew
+      {{- end }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:
@@ -316,13 +361,18 @@ spec:
       {{- end }}
       containers:
         - name: pods
-          image: {{ include "chepherd.pinned" (printf "%s:%s" .Values.image.repository (.Values.image.tag | default (include "chepherd.tag" .))) }}
+          image: {{ include "chepherd.pinned" (include "chepherd.image" .) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/usr/local/bin/agenity"]
           args:
             - pods
             - --listen=:9091
+            {{- if $home }}
+            - --key-secret={{ $name }}-line
+            - --here=ws://{{ $name }}.{{ $where }}.svc:9092
+            {{- else }}
             - --from=system:serviceaccount:{{ .Release.Namespace }}:{{ include "chepherd.serviceAccountName" . }}
+            {{- end }}
             - --owner={{ include "chepherd.fullname" . }}
             - --agent-image={{ $agents }}
             {{- range $k.images }}
@@ -348,6 +398,27 @@ spec:
             - --most-memory={{ int $k.most.memoryMiB }}
             - --most-disk={{ $k.most.disk }}
             - --most-pods={{ int $k.most.pods }}
+          {{- if $home }}
+          env:
+            - name: AGENITY_LINE
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-line, key: line}
+            {{- if .Values.home.proxy }}
+            - name: HTTPS_PROXY
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-line, key: proxy}
+            {{- end }}
+            {{- if .Values.home.ca }}
+            - name: SSL_CERT_DIR # beside those that the image has
+              value: /etc/agenity/ca
+            {{- end }}
+          {{- if .Values.home.ca }}
+          volumeMounts:
+            - name: ca
+              mountPath: /etc/agenity/ca
+              readOnly: true
+          {{- end }}
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -356,9 +427,13 @@ spec:
           ports:
             - name: orders
               containerPort: 9091
+            {{- if $home }}
+            - name: lines
+              containerPort: 9092
+            {{- end }}
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: {{ if $home }}/ready{{ else }}/healthz{{ end }}
               port: orders
             periodSeconds: 5
           livenessProbe:
@@ -372,6 +447,13 @@ spec:
             limits:
               cpu: 500m
               memory: 128Mi
+      {{- if and $home .Values.home.ca }}
+      volumes:
+        - name: ca
+          secret:
+            secretName: {{ $name }}-line
+            items: [{key: ca.crt, path: ca.crt}]
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -381,7 +463,12 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
 ---
+{{- if $home }}
+# Only the Pods that it has made call it. Its other port takes no order: it says how the program is, and
+# answers everybody, so that a box that does not get there shows that the network keeps it.
+{{- else }}
 # Orders come from Agenity and from nobody else.
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -396,6 +483,16 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes: ["Ingress"]
   ingress:
+    {{- if $home }}
+    - from:
+        - podSelector:
+            matchLabels:
+              agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+      ports:
+        - port: 9092
+    - ports:
+        - port: 9091
+    {{- else }}
     - from:
         - namespaceSelector:
             matchLabels:
@@ -405,6 +502,7 @@ spec:
               {{- include "chepherd.selectorLabels" . | nindent 14 }}
       ports:
         - port: 9091
+    {{- end }}
 ---
 # The Pods with agents and programs: nobody reaches an agent, and only Agenity reaches a
 # program. They reach the line to Agenity, the names of the cluster, and what is set.
@@ -431,9 +529,9 @@ spec:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
           podSelector:
             matchLabels:
-              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+              {{- include "chepherd.calledLabels" . | nindent 14 }}
       ports:
-        - port: {{ .Values.chepherd.mcpListenPort }}
+        - port: {{ if $home }}9092{{ else }}{{ .Values.chepherd.mcpListenPort }}{{ end }}
     - to:
         - namespaceSelector: {}
           podSelector:
@@ -480,7 +578,7 @@ spec:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
           podSelector:
             matchLabels:
-              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+              {{- include "chepherd.calledLabels" . | nindent 14 }}
       ports:
         - port: 9092
 ---
@@ -504,5 +602,5 @@ spec:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
           podSelector:
             matchLabels:
-              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+              {{- include "chepherd.calledLabels" . | nindent 14 }}
 {{- end }}

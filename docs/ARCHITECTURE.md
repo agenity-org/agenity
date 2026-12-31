@@ -72,6 +72,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)) |
 | The program that creates Pods for them | `internal/pods/`, `cmd/pods.go` | Built, off by default. Tried in a real cluster (kind) with a stand-in for the model |
+| The clusters somewhere else that call this Agenity, and its own chart for them | `internal/buildings/`, `deploy/` (the chart is in the program), `internal/line/post.go`, `cmd/buildings.go`, `cmd/pods_home.go` (in that cluster), `internal/runtimehttp/clusters.go` | Built for the checks, not yet for agents ([ADR 0045](adr/0045-a-cluster-of-your-own-calls-its-agenity.md)) |
 
 ## 3. How an agent starts
 
@@ -177,7 +178,8 @@ is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` on it (`round.go`). Where podman is on the computer, each round has a container of its own
 ([ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md), `boxes.go`, `internal/places/podman.go`), and as many run at once as have room; where Agenity runs in a cluster and can start Pods there, each has a Pod, which reaches
 port 9092 of Agenity and nothing else (`Rounds.Door`, `jobForm` in `internal/pods/pod.go`); else they run beside Agenity, one at a
-time. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, or in a cluster a WebSocket to that port, the commit comes in over it, and
+time. A person can choose a cluster somewhere else that calls this Agenity ([ADR 0045](adr/0045-a-cluster-of-your-own-calls-its-agenity.md), `internal/buildings`): then each round has a Pod there and nowhere else,
+and waits while that cluster does not answer. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, or in a cluster a WebSocket to that port, the commit comes in over it, and
 what its programs fetch goes out over it to a few hosts (`gate.go`). The main branch alone fills the store of tools and packages (`stock.go`). The result
 goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). It is green, red, or `broke`: nobody knows, because podman, the cluster, the computer, the network or a server
 stood in the way. That one is tried again by itself, and the lead and the person hear what helps. `agenity.write_ticket` asks `MayClose` before an agent closes a
@@ -736,10 +738,10 @@ When a subscription is nearly used up, other agents on the person's next one go 
 |---|---|---|
 | 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
 | 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`), their way to a model (`/model/`), the login of their project for git (`/git-login`), and the line of those on other computers (`/line`, which asks for a token of its own). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
-| `--direct-listen` | Where phones and the Agenities of others come straight in: `/v2/rooms/`, and the pages `/phone` and `/join`. Nothing else is there. Goes with `--direct-address`; the proxy in front has TLS, lets a WebSocket through and asks for no sign-in | Off |
+| `--direct-listen` | Where phones, the Agenities of others and the clusters that a person has connected come straight in: `/v2/rooms/`, the pages `/phone` and `/join`, and `/building` with the chart for such a cluster. Nothing else is there. Goes with `--direct-address`; the proxy in front has TLS, lets a WebSocket through and asks for no sign-in | Off |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
-| 9092 | Where the boxes of the checks call (`/box`, with a pass that works once). Nothing else is there | Off; the chart opens it when Agenity can start Pods, and only their label reaches it (`AGENITY_BOX_LISTEN`, `AGENITY_POD_IP`) |
-| 9091 | The program that creates Pods: orders of Agenity, `/healthz` | Only in that program, in the cluster |
+| 9092 | Where the boxes of the checks call (`/box`, with a pass that works once). Nothing else is there | Off; the chart opens it when Agenity can start Pods, and only their label reaches it (`AGENITY_BOX_LISTEN`, `AGENITY_POD_IP`). In a cluster that calls its Agenity it is a port of the program that creates Pods, which passes the bytes on |
+| 9091 | The program that creates Pods: orders of Agenity, `/healthz`. In a cluster that calls its Agenity it takes no order there and has only `/healthz` and `/ready` | Only in that program, in the cluster |
 | 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS. `--address-from` names the header in which that proxy says who asks; then the hub also limits each address. Without it the hub limits each key and room. It needs up to 700 MB of memory | Only in that program |
 | 9889 | The relay | Only in that program |
 
@@ -752,6 +754,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | `github.com` with its store of releases, `nodejs.org`, `dl.google.com`, and the registers of packages of npm, Go and Python | The checks after each push; for one in a box the daemon, which opens the connection for it, also to the hosts that the person has added | mise, the tools of the project in the versions of its `mise.lock`, and its packages |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
+| The address of its Agenity, or a hub | The program that creates Pods, in a cluster somewhere else | Once a person has connected that cluster. It is the only connection out of it, apart from the registry with the images |
 | The address of an Agenity that has invited this one | The daemon | Once a person has opened the invitation |
 | `build.iogrid.org` | The daemon | When a person chose a voice at ioGrid: what they say, what is read out, and the orders for programs on a rented card. Somebody who opens the choice of voices asks it whether it is there |
 | `huggingface.co` and the store that it sends on to | The daemon | When a person chose that this device listens: the model of their language, once. No sound and no word |
