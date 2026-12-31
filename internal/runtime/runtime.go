@@ -2113,10 +2113,17 @@ type told struct {
 	kind     foryou.Kind
 	body     string
 	heard    string // the same for Agenity itself, which tells them of it
+	answers  bool   // it is an answer that the agent has said, and not sent with a tool
+	of       string // then the message that it answers
 }
 
 func (r *Runtime) inbox(m told) {
 	from, kind, body := m.from, m.kind, m.body
+	r.mu.Lock()
+	was := m.answers && slices.ContainsFunc(r.humanInbox, func(e HumanInboxEntry) bool { return e.ID == m.id })
+	if r.mu.Unlock(); was { // what it said came again after a restart
+		return
+	}
 	if kind != "" {
 		body = "[" + string(kind) + "] " + body
 	}
@@ -2124,13 +2131,20 @@ func (r *Runtime) inbox(m told) {
 	now := time.Now()
 	is, _ := r.standingLocked(from)
 	owed, of := false, ""
-	if d := r.desired[is.id]; d != nil && kind != foryou.Progress { // that is not for the person
+	if d := r.desired[is.id]; d != nil && m.answers { // whose it is, and who still waits, is known already, see endsTurn
+		owed, of = true, m.of
+		w := d.wish
+		w.Told = now
+		if r.wishLocked(d, w); isQuestion(body) {
+			d.asked = now
+		}
+	} else if d != nil && kind != foryou.Progress { // that is not for the person
 		if owed = d.wish.Owes; owed || kind == foryou.Answer {
 			of = d.wish.Of
 		}
 		if !strings.HasPrefix(body, "[shift] ") && !strings.HasPrefix(body, "[passed] ") { // Agenity itself says that in its name
 			w := d.wish
-			w.Owes, w.Told = false, now
+			w.Owes, w.Told, w.Tool = false, now, now
 			r.wishLocked(d, w)
 		} else {
 			of = ""

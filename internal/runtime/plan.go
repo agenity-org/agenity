@@ -440,9 +440,6 @@ func (r *Runtime) modelFor(program, model string, by Order) (string, error) {
 // PersonSaid notes that a person has written to an agent, in the conversation or in its
 // terminal. It is named by its name or by the ID of its run.
 func (r *Runtime) PersonSaid(agent, person string) {
-	if o := r.overOf(agent); o != nil {
-		o.typist.Store(&person)
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(agent)

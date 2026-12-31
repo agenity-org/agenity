@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -46,6 +48,28 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 	h.speaks(true)
 	h.talks()
 	h.before = h.talks
+	h.freezes = func() func() { // the program dies with its Agenity
+		var all []int
+		files, _ := filepath.Glob(filepath.Join(h.program, "*", "pid"))
+		for _, f := range files {
+			is, err := os.ReadFile(f)
+			ok(t, err)
+			pid, err := strconv.Atoi(string(is))
+			ok(t, err)
+			if syscall.Kill(pid, syscall.SIGSTOP) == nil { // else it has ended already
+				all = append(all, pid)
+			}
+		}
+		program := t.TempDir()
+		ok(t, os.CopyFS(program, os.DirFS(h.program)))
+		h.program = program
+		h.speaks(true)
+		return func() {
+			for _, pid := range all {
+				_ = syscall.Kill(pid, syscall.SIGCONT)
+			}
+		}
+	}
 	return h
 }
 
@@ -340,7 +364,7 @@ func TestAProgramInItsTerminal(t *testing.T) {
 	stopped := 0
 	got := make(chan string, 10)
 	stops := make(chan struct{}, 10)
-	v := newView(nil, func(text string) { got <- text }, func() { stops <- struct{}{} })
+	v := newView(nil, func(_, text string, _ bool) { got <- text }, func() { stops <- struct{}{} })
 	read := func() string {
 		v.mu.Lock()
 		defer v.mu.Unlock()

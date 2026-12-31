@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -15,8 +17,10 @@ import (
 // that a person types there is a message to the agent.
 type view struct {
 	session.Program // of the carrier: its number, its signals, its end
-	said            func(text string)
+	said            func(person, text string, private bool)
 	stops           func()
+	private         func(person string) bool   // whether what they type now is for the agent alone, nil when it never is
+	name            func(person string) string // when there are several
 
 	mu    sync.Mutex
 	some  *sync.Cond
@@ -27,9 +31,19 @@ type view struct {
 	held  string // what came while somebody types, and is no whole line yet
 	first []byte // what came before the conversation
 
-	typed []rune
-	keys  []byte // the beginning of a sign or of a key
-	paste bool
+	person string       // who types now
+	lines  []*typedLine // one of each person who does
+	says   []typedLine  // messages that are on their way, the oldest first
+	takes  bool         // somebody brings them
+}
+
+// typedLine is what one person types. The terminal is open to all who are here, but a line is of who has begun it.
+type typedLine struct {
+	person  string
+	typed   []rune
+	keys    []byte // the beginning of a sign or of a key
+	paste   bool
+	private bool // the agent waited for an answer of them alone while they typed. It can take the question back meanwhile
 }
 
 const (
@@ -40,10 +54,14 @@ const (
 	normal  = "\x1b[0m"
 	loudly  = "\x1b[1m"
 	prompt  = "\r\x1b[2K› "
+
+	// saysPastes lets the terminal of whoever looks say where something pasted begins and ends. Without it each line of that comes as one
+	// that somebody has typed and sent off. It is said again now and then: who opens the terminal later sees only what it has shown last.
+	saysPastes = "\x1b[?2004h"
 )
 
-func newView(t session.Program, said func(string), stops func()) *view {
-	v := &view{Program: t, said: said, stops: stops}
+func newView(t session.Program, said func(person, text string, private bool), stops func()) *view {
+	v := &view{Program: t, said: said, stops: stops, out: []byte(saysPastes)}
 	v.some = sync.NewCond(&v.mu)
 	return v
 }
@@ -105,7 +123,7 @@ func (v *view) tells(e drive.Event) {
 		if who == "" || who == "daemon" {
 			who = "Agenity"
 		}
-		v.block(loudly + "› " + safe(who) + normal + "  " + indent(safe(text)))
+		v.block(saysPastes + loudly + "› " + safe(who) + normal + "  " + indent(safe(text)))
 	case drive.Said, drive.Thought:
 		if v.about != e.Kind+e.About {
 			v.fresh()
@@ -197,13 +215,14 @@ func (v *view) fresh() {
 
 // put prints a text above what somebody types. The caller holds mu.
 func (v *view) put(text string) {
-	if len(v.typed) == 0 && v.held == "" {
+	types := v.types()
+	if !types && v.held == "" {
 		v.write(text)
 		return
 	}
 	v.held += text
 	at := strings.LastIndexByte(v.held, '\n') + 1
-	if len(v.typed) == 0 {
+	if !types {
 		at = len(v.held)
 	}
 	whole := v.held[:at]
@@ -214,52 +233,124 @@ func (v *view) put(text string) {
 	v.input()
 }
 
+func (v *view) types() bool {
+	return slices.ContainsFunc(v.lines, func(l *typedLine) bool { return len(l.typed) > 0 })
+}
+
 func (v *view) write(text string) {
 	v.out = append(v.out, strings.ReplaceAll(text, "\n", "\r\n")...)
 	v.some.Broadcast()
 }
 
-// input shows the end of what somebody types.
+// input shows the end of what somebody types, or of what each of several does.
 func (v *view) input() {
-	if len(v.typed) == 0 {
-		return
+	var all []string
+	for _, l := range v.lines {
+		if len(l.typed) == 0 {
+			continue
+		}
+		text := strings.ReplaceAll(string(l.typed[max(len(l.typed)-60, 0):]), "\n", "⏎")
+		if len(v.lines) > 1 && v.name != nil {
+			text = safe(v.name(l.person)) + ": " + text
+		}
+		all = append(all, text)
 	}
-	text := v.typed[max(len(v.typed)-60, 0):]
-	v.write(prompt + strings.ReplaceAll(string(text), "\n", "⏎"))
+	if len(all) > 0 {
+		v.write(prompt + strings.Join(all, "  › "))
+	}
 }
 
-// Write takes the keys of a person.
+// Write takes the keys of a person, see TypesTo.
 func (v *view) Write(p []byte) (int, error) {
 	v.mu.Lock()
-	var says []string
-	stops := false
-	was := len(v.typed)
-	keys := append(v.keys, p...)
-	v.keys = nil
-	begin := func() {
-		if len(v.typed) == 0 && v.mid {
+	person := v.person
+	i := slices.IndexFunc(v.lines, func(l *typedLine) bool { return l.person == person })
+	if i < 0 {
+		i, v.lines = len(v.lines), append(v.lines, &typedLine{person: person})
+	}
+	l, was := v.lines[i], v.types()
+	stops := v.keysOf(l, append(l.keys, p...))
+	if len(l.typed) == 0 && len(l.keys) == 0 && !l.paste {
+		v.lines = slices.Delete(v.lines, i, i+1)
+	}
+	if v.types() {
+		v.input()
+	} else if was {
+		v.write("\r\x1b[2K")
+		held := v.held
+		v.held = ""
+		v.put(held)
+	}
+	brings := len(v.says) > 0 && !v.takes
+	v.takes = v.takes || brings
+	v.mu.Unlock()
+	if stops && v.stops != nil {
+		go v.stops()
+	}
+	if brings {
+		go v.brings()
+	}
+	return len(p), nil
+}
+
+// isTypedBy says whose the next keys are.
+func (v *view) isTypedBy(person string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.person = person
+}
+
+// brings says one message after the other, in the order in which they were sent off.
+func (v *view) brings() {
+	for {
+		v.mu.Lock()
+		if len(v.says) == 0 {
+			v.takes = false
+			v.mu.Unlock()
+			return
+		}
+		one := v.says[0]
+		v.says = v.says[1:]
+		v.mu.Unlock()
+		if v.said != nil {
+			v.said(one.person, string(one.typed), one.private)
+		}
+	}
+}
+
+// adds puts something into a line. The caller holds mu.
+func (v *view) adds(l *typedLine, text ...rune) {
+	if len(l.typed) == 0 {
+		l.private = false
+		if v.mid && !v.types() {
 			v.write("\n")
 			v.mid = false
 		}
 	}
+	if !l.private && v.private != nil && len(l.typed) == 0 {
+		l.private = v.private(l.person)
+	}
+	l.typed = append(l.typed, text...)
+}
+
+// keysOf does what the keys of a person say. The caller holds mu.
+func (v *view) keysOf(l *typedLine, keys []byte) (stops bool) {
+	l.keys = nil
 	for len(keys) > 0 {
 		c := keys[0]
 		switch {
-		case v.paste:
+		case l.paste:
 			end := strings.Index(string(keys), "\x1b[201~")
 			if end < 0 {
 				if len(keys) < 6 || !strings.Contains("\x1b[201~", string(keys[len(keys)-1:])) {
-					begin()
-					v.typed = append(v.typed, []rune(keysText(keys))...)
+					v.adds(l, []rune(keysText(keys))...)
 				} else {
-					v.keys = keys // the end can be cut in two
+					l.keys = keys // the end can be cut in two
 				}
-				keys = nil
-				continue
+				return stops
 			}
-			begin()
-			v.typed = append(v.typed, []rune(keysText(keys[:end]))...)
-			v.paste, keys = false, keys[end+6:]
+			v.adds(l, []rune(keysText(keys[:end]))...)
+			l.paste, keys = false, keys[end+6:]
 			continue
 		case c == 0x1b && len(keys) == 1: // the key itself; what belongs to another one comes with it
 			stops = true
@@ -269,59 +360,52 @@ func (v *view) Write(p []byte) (int, error) {
 				end++
 			}
 			if end == len(keys) {
-				v.keys, keys = keys, nil
-				continue
+				l.keys = keys
+				return stops
 			}
-			v.paste = string(keys[:end+1]) == "\x1b[200~"
+			l.paste = string(keys[:end+1]) == "\x1b[200~"
 			keys = keys[end+1:]
 			continue
 		case c == 0x1b:
 			keys = keys[min(3, len(keys)):]
 			continue
-		case c == '\r':
-			if text := strings.TrimSpace(string(v.typed)); text != "" {
-				says = append(says, text)
+		case c == '\r' && goesOn(keys[1:]): // somebody pastes, and the terminal does not say so: nobody types on in the same moment
+			l.typed = append(l.typed, '\n')
+			if keys[1] == '\n' {
+				keys = keys[1:]
 			}
-			v.typed = nil
+		case c == '\r':
+			if text := strings.TrimSpace(string(l.typed)); text != "" {
+				v.says = append(v.says, typedLine{person: l.person, typed: []rune(text), private: l.private || v.private != nil && v.private(l.person)})
+			}
+			l.typed = nil
 		case c == '\n':
-			v.typed = append(v.typed, '\n')
+			l.typed = append(l.typed, '\n')
 		case c == 0x7f || c == 0x08:
-			v.typed = v.typed[:max(len(v.typed)-1, 0)]
+			l.typed = l.typed[:max(len(l.typed)-1, 0)]
 		case c == 0x15:
-			v.typed = nil
+			l.typed = nil
 		case c == 0x03:
-			stops = stops || len(v.typed) == 0
-			v.typed = nil
+			stops = stops || len(l.typed) == 0
+			l.typed = nil
 		case c >= 0x20:
 			if !utf8.FullRune(keys) {
-				v.keys, keys = keys, nil
-				continue
+				l.keys = keys
+				return stops
 			}
 			r, n := utf8.DecodeRune(keys)
-			begin()
-			v.typed, keys = append(v.typed, r), keys[n:]
+			v.adds(l, r)
+			keys = keys[n:]
 			continue
 		}
 		keys = keys[1:]
 	}
-	if len(v.typed) > 0 {
-		v.input()
-	} else if was > 0 {
-		v.write("\r\x1b[2K")
-		held := v.held
-		v.held = ""
-		v.put(held)
-	}
-	v.mu.Unlock()
-	if stops && v.stops != nil {
-		go v.stops()
-	}
-	for _, text := range says {
-		if v.said != nil {
-			go v.said(text)
-		}
-	}
-	return len(p), nil
+	return stops
+}
+
+// goesOn is whether text comes behind the end of a line.
+func goesOn(keys []byte) bool {
+	return bytes.ContainsFunc(keys, func(r rune) bool { return r > ' ' && r != 0x7f })
 }
 
 func keysText(b []byte) string {

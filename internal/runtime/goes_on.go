@@ -803,7 +803,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	}
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
-		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told})
+		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
 		r.answersToLocked(d, o.order.Talk, o.order.Person)
 	}
 	r.mu.Unlock()

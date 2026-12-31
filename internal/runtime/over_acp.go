@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -78,9 +79,8 @@ type spoke struct {
 	ready   chan struct{} // closed when it takes messages
 	begun   sync.Once
 	halt    atomic.Pointer[Halt]
-	words   string                 // the last ones of a turn whose helpers still work
-	typist  atomic.Pointer[string] // the person who has pressed Enter in its terminal last
-	noted   atomic.Int64           // the newest event of which all that follows is done
+	typing  sync.Mutex   // one person after the other presses a key
+	noted   atomic.Int64 // the newest event of which all that follows is done
 }
 
 // overOf is the conversation of a session, nil when that is in its terminal.
@@ -152,7 +152,9 @@ func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program
 // begins is closed when the carrier begins there, nil when it has.
 func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program, begins <-chan struct{}) (*session.Session, error) {
 	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, session: id, ready: make(chan struct{})}
-	o.view = newView(t, func(text string) { o.typed(text) }, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
+	o.view = newView(t, o.typed, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
+	o.view.private = func(person string) bool { return r.whoReads(d.id, person) == a2a.AnAnswer }
+	o.view.name = r.NameOfPerson
 	ctx := context.Background()
 	from, err := r.spoken.acp.HeardTo(ctx, conv)
 	if err != nil {
@@ -331,8 +333,24 @@ func wholeMessage(id, from, person, text string) string {
 	return fmt.Sprintf("[agenity-message %s from=%s] %s\n\n%s", id, from, answer, text)
 }
 
-// typed is what a person has written in the terminal.
-func (o *spoke) typed(text string) {
+// TypesTo gives the keys of a person to the terminal of an agent. What two people type at the same time into one that is spoken with are two
+// messages. A program in its own terminal knows one line.
+func (r *Runtime) TypesTo(sess *session.Session, person string, keys []byte) error {
+	if bytes.ContainsRune(keys, '\r') {
+		r.PersonSaid(sess.ID, person)
+	}
+	if o := r.overOf(sess.ID); o != nil {
+		o.typing.Lock()
+		defer o.typing.Unlock()
+		o.view.isTypedBy(person)
+	}
+	_, err := sess.Write(keys)
+	return err
+}
+
+// typed is what a person has written in the terminal. private is when the agent waited for an answer of them alone meanwhile. That is one then,
+// as in the chat: the terminal is open to all who are here, but there it goes by, and a message stays (docs/adr/0029, 6d).
+func (o *spoke) typed(person, text string, private bool) {
 	o.r.mu.Lock()
 	name := o.by.Name
 	if d := o.r.desired[o.by.ID]; d != nil {
@@ -342,19 +360,18 @@ func (o *spoke) typed(text string) {
 	if o.r.spoken.Person == nil {
 		return
 	}
-	person := ""
-	if who := o.typist.Load(); who != nil {
-		person = *who
+	reads := a2a.ForEverybody
+	if private {
+		reads = a2a.AnAnswer
 	}
-	err := o.r.spoken.Person(a2a.Message{Role: "user", Kind: "message", From: "operator", Person: person, Private: o.r.whoReads(o.by.ID, person), ContextID: name,
+	err := o.r.spoken.Person(a2a.Message{Role: "user", Kind: "message", From: "operator", Person: person, Private: reads, ContextID: name,
 		Parts: []a2a.Part{{Kind: "text", Text: text}}})
 	if err != nil {
 		o.view.shows([]byte("\r\n" + err.Error() + "\r\n"))
 	}
 }
 
-// whoReads is the mark of what a person writes in the terminal of an agent. While that agent waits for an answer of theirs it is
-// one, as in the chat: the terminal is open to all who are here, but there it goes by, and a message stays (docs/adr/0029, 6d).
+// whoReads is the mark of what a person writes in the terminal of an agent now, see typed.
 func (r *Runtime) whoReads(agent, person string) string {
 	for _, q := range r.forYou.Waiting(foryou.Question) {
 		if q.By == agent && r.WhoIsPerson(q.Person, q.At) == person {
@@ -401,6 +418,10 @@ func (o *spoke) reacts(e drive.Event) bool {
 			return false
 		}
 		r.Worked(by, time.Since(e.At))
+	case drive.SaidAll: // somebody else has written meanwhile, and the next answer is theirs
+		var d drive.AnswerData
+		e.Read(&d)
+		r.endsTurn(by, o.lastWords(e, d, true))
 	case drive.TurnEnded:
 		var d drive.EndedData
 		e.Read(&d)
@@ -412,6 +433,7 @@ func (o *spoke) reacts(e drive.Event) bool {
 		log.Printf("[agenity-acp] %s: no answer (%s): %s", by.Name, d.Class, e.Text)
 		r.RecordEvent(Event{Kind: "agent_no_answer", Actor: by.Name, Body: fmt.Sprintf("agent %q got no answer: %s", by.Name, e.Text), Meta: map[string]any{"name": by.Name, "class": d.Class}})
 	case drive.NotTaken:
+		o.saysNotTaken(e)
 		r.RecordEvent(Event{Kind: "agent_not_told", Actor: by.Name, Body: fmt.Sprintf("agent %q did not take a message: %s", by.Name, e.Text), Meta: map[string]any{"name": by.Name, "message": e.About}})
 	case drive.Noted:
 		log.Printf("[agenity-acp] %s: %s", by.Name, e.Text)
@@ -425,25 +447,59 @@ func (o *spoke) reacts(e drive.Event) bool {
 // ended is the end of a turn. For the others a hook says it, or a screen on which nothing moves.
 func (o *spoke) ended(e drive.Event, d drive.EndedData) {
 	r, by := o.r, o.by
-	words := cmp.Or(strings.TrimSpace(e.Text), o.words)
-	o.words = ""
+	last := o.lastWords(e, d.AnswerData, d.Helpers > 0)
 	switch d.Reason {
 	case drive.Cut:
 		r.cutOffOwn(by)
 		return
-	case drive.Broke, drive.Cancelled: // a person has ended it, or no answer came: nothing to say about its work
+	case drive.Cancelled: // a person has ended it: there is nothing to say about its work, but what it has said stands there
+		if last.text != "" {
+			last.text, last.goesOn = strings.TrimSpace(last.text)+"\n\n[It was stopped here.]", true
+			r.endsTurn(by, last)
+		}
+		r.turnEnds(by)
+		return
+	case drive.Broke: // no answer came
 		r.turnEnds(by)
 		return
 	}
 	o.halt.Store(nil)
-	if d.Helpers > 0 { // it goes on when they are done, and speaks then
-		o.words = words
+	if r.endsTurn(by, last); last.goesOn { // when its helpers are done, it speaks once more
 		return
 	}
-	r.EndsTurn(by, words)
 	if missing := r.StepEnds(context.Background(), by); missing != "" {
 		r.saysOver(o.session, missing)
 	}
+}
+
+// lastWords are an answer of the agent, with those whom it is for.
+func (o *spoke) lastWords(e drive.Event, of drive.AnswerData, goesOn bool) saidLast {
+	last := saidLast{text: e.Text, size: of.Size, goesOn: goesOn, id: inTheChat(string(o.conv), e.ID)}
+	for _, a := range of.For {
+		if !IsPerson(a.From) {
+			continue
+		}
+		person := o.r.WhoIsPerson(a.Person, a.At)
+		last.isFor(asker{talk: a.Talk, person: person, read: a.Read}, o.r.NameOfPerson(person))
+	}
+	return last
+}
+
+// saysNotTaken tells whoever wrote a message that the agent never got it.
+func (o *spoke) saysNotTaken(e drive.Event) {
+	var d drive.ToldData
+	if e.Read(&d); !IsPerson(d.From) {
+		return
+	}
+	body := "I have not answered this message"
+	if name := o.r.NameOfPerson(o.r.WhoIsPerson(d.Person, d.At)); name != "" {
+		body = "For " + name + ": I have not answered your message"
+	}
+	if d.Says != "" {
+		body += fmt.Sprintf(" %q", shortLine(d.Says, 80))
+	}
+	body = "[passed] " + body + ". " + e.Text + " Send it again if you still want it."
+	o.r.inbox(told{id: inTheChat(string(o.conv), e.ID), from: o.by.Name, body: body, heard: body, answers: true, of: d.Talk})
 }
 
 // hasNow notes a message that the program of an agent has got. After a death or a restart the driver gives it again by itself what
@@ -461,9 +517,9 @@ func (r *Runtime) cutOffOwn(by Caller) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if d := r.desired[by.ID]; d != nil && !r.stopping {
-		if d.work.Cut == nil {
-			d.work.cutOff(time.Now()).Own = true
-		}
+		own := d.work.Cut == nil // else Agenity itself had ended just before, and it hears of both as of one
+		c := d.work.cutOff(time.Now())
+		c.Own = c.Own || own
 		d.typed = typed{} // that was cut off with it, and its next program runs in the same session
 		d.turnOver = time.Now()
 		_ = r.saveLocked(d)

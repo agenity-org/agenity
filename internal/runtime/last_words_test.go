@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/google/uuid"
 )
 
@@ -228,7 +229,7 @@ func TestThePluginOfOpenCodeHandsOverItsLastWords(t *testing.T) {
 		{"something is missing", map[string]any{"all": all, "answer": map[string]any{"decision": "block", "reason": "No ticket."}}, "It is\nthere.", 90, "No ticket."},
 		{"a server runs in the background", map[string]any{"all": all, "answer": fine, "background": []any{map[string]any{"kind": "shell", "sessionID": "s1"}}}, "It is\nthere.", 90, ""},
 		{"nobody is there", map[string]any{"all": all}, "It is\nthere.", 90, ""},
-		{"a part of it works in the background", map[string]any{"all": all, "answer": fine, "background": []any{map[string]any{"kind": "subagent", "sessionID": "s1"}}}, "", 0, ""},
+		{"its last words stand beside a call", map[string]any{"all": []any{asked, said(30*time.Second, text("I have told Bob."), tells), said(0, text(""))}, "answer": fine}, "I have told Bob.", 0, ""},
 		{"it is such a part", map[string]any{"all": all, "answer": fine, "session": map[string]any{"parentID": "s0"}}, "", 0, ""},
 	} {
 		in, err := json.Marshal(c.in)
@@ -260,5 +261,100 @@ func TestThePluginOfOpenCodeHandsOverItsLastWords(t *testing.T) {
 		if did.Input.Text != c.text || did.Input.Worked < c.worked || did.Input.Worked > c.worked+20 || did.Hears != c.hears {
 			t.Errorf("%s: %s", c.what, out)
 		}
+	}
+}
+
+// Several people write to an OpenCode in its terminal. Each answer that it has finished is handed over once, with the messages that it answers.
+func TestThePluginOfOpenCodeHandsOverEachAnswer(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("there is no node to run it with")
+	}
+	plugin := filepath.Join(t.TempDir(), "index.mjs")
+	write(t, plugin, openCodePlugin)
+	soon := time.Now().Add(time.Minute).UnixMilli() // after the plugin has begun
+	at := func(created int64, id string, parts ...any) any {
+		return map[string]any{"type": "assistant", "id": id, "content": parts, "time": map[string]any{"created": created}}
+	}
+	says := func(id, words string) any { return at(soon, id, map[string]any{"type": "text", "text": words}) }
+	call := map[string]any{"type": "tool", "name": "bash"}
+	writes := func(id string) any {
+		return map[string]any{"type": "user", "text": "\n[agenity-knock taskID=" + id + " from=operator]\n", "time": map[string]any{"created": soon}}
+	}
+	helper := []any{map[string]any{"kind": "subagent", "sessionID": "s1"}}
+	for _, c := range []struct {
+		what string
+		in   map[string]any
+		want string
+	}{
+		{"somebody writes while it answers another one", map[string]any{"all": []any{writes("m1"), says("a1", "One."), writes("m2"), says("a2", "Two.")}},
+			"One. for m1, goes on|Two. for m2"},
+		{"one answer for both", map[string]any{"all": []any{writes("m1"), at(soon, "a1", call), writes("m2"), says("a2", "Both.")}}, "Both. for m1 m2"},
+		{"it has begun with a word to the first one", map[string]any{"all": []any{writes("m1"), at(soon, "a1", map[string]any{"type": "text", "text": "I look."}, call), writes("m2"), says("a2", "Both.")}},
+			"I look. for m1, goes on|Both. for m1 m2"},
+		{"a helper works", map[string]any{"all": []any{writes("m1"), says("a1", "One.")}, "background": helper}, "One. for m1, goes on"},
+		{"and is done, and it says more", map[string]any{"all": []any{writes("m1"), says("a1", "One.")}, "background": helper,
+			"then": map[string]any{"all": []any{writes("m1"), says("a1", "One."), says("a2", "It has found it.")}}}, "One. for m1, goes on|It has found it. for m1"},
+		{"and is done, and it says nothing more", map[string]any{"all": []any{writes("m1"), says("a1", "One.")}, "background": helper, "then": map[string]any{}}, "One. for m1, goes on|"},
+		{"an answer from before it was started again", map[string]any{"all": []any{writes("m1"), at(1, "a0", map[string]any{"type": "text", "text": "Old."}), writes("m2"), says("a1", "New.")}}, "New. for m2"},
+	} {
+		c.in["answer"] = map[string]any{}
+		in, err := json.Marshal(c.in)
+		ok(t, err)
+		cmd := exec.CommandContext(t.Context(), node, "testdata/opencode_plugin.mjs", plugin)
+		cmd.Stdin, cmd.Env = bytes.NewReader(in), append(os.Environ(), "CHEPHERD_TOKEN=its-own")
+		out, err := cmd.Output()
+		var did struct{ Said []Said }
+		if err != nil || json.Unmarshal(out, &did) != nil {
+			t.Fatalf("%s: %v, %s", c.what, err, out)
+		}
+		var got []string
+		for _, s := range did.Said {
+			one := s.Text
+			if len(s.To) > 0 {
+				one += " for " + strings.Join(s.To, " ")
+			}
+			if s.GoesOn {
+				one += ", goes on"
+			}
+			got = append(got, one)
+		}
+		if is := strings.Join(got, "|"); is != c.want {
+			t.Errorf("%s: it hands over %q, want %q", c.what, is, c.want)
+		}
+	}
+}
+
+// A program that is not spoken with hands over each answer with the messages that it answers. Two people read theirs, each once, and a message
+// that another agent got is no reason to tell anybody anything.
+func TestAnAnswerIsForThoseWhomItsMessagesAreOf(t *testing.T) {
+	h := newWorkHouse(t)
+	h.r.KnowPeople(bothPeople)
+	h.helper("mine", SpawnSpec{})
+	h.helper("other", SpawnSpec{})
+	h.listens("mine")
+	me := h.as("mine")
+	writes := func(to, person string) string {
+		task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "operator", Person: person, Talk: "talk-" + person + to, ContextID: to,
+			Parts: []a2a.Part{{Kind: "text", Text: "What is it?"}}})
+		ok(t, err)
+		return task.ID
+	}
+	ada, grace, elsewhere := writes("mine", ""), writes("mine", "p-1"), writes("other", "p-1")
+	h.r.HeardPerson(me)
+	h.r.AnswersTo(me, "talk-p-1mine", "p-1")
+	for range 2 { // its answer is there once, also when the program hands it over again
+		h.r.Says(me, Said{Text: "One.", ID: "a1", To: []string{ada}, GoesOn: true})
+	}
+	h.r.Says(me, Said{Text: "Two.", ID: "a2", To: []string{grace, elsewhere}, GoesOn: true})
+	h.r.Says(me, Said{Text: "Both.", ID: "a3", To: []string{ada, grace}})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var got []string
+	for _, m := range h.kept {
+		got = append(got, m.Body+" in "+h.r.forYou.To(m.ID))
+	}
+	if want := []string{"One. in talk-mine", "Two. in talk-p-1mine", "For Ada and Grace:\n\nBoth. in talk-p-1mine"}; !slices.Equal(got, want) {
+		t.Errorf("the chat has %q, want %q", got, want)
 	}
 }

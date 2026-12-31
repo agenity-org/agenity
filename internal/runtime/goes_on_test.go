@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -32,12 +34,15 @@ type workHouse struct {
 	tickets   []TicketNow
 	noTickets error
 	said      map[string][]SentMessage // what an agent told the person, by its ID
+	kept      []HumanInboxEntry        // the same as it stands in the chat, over all restarts
 	tell      func(name, text string) error
 	told      []string // who was told to go on, and when
 	at        []time.Time
 	typed     map[string]int // how often a message went out for each
 	pace      func(*pace)
-	before    func() // brings something back or talks with it
+	before    func()            // brings something back or talks with it
+	freezes   func() func()     // halts what else is there and keeps it as it is, until what it gives back is called. See killed
+	gone      map[*Runtime]bool // those that were killed: nobody hears what they say
 }
 
 func newWorkHouse(t *testing.T) *workHouse {
@@ -93,7 +98,8 @@ func (h *workHouse) next() {
 	r.OnAnswer(func(e HumanInboxEntry) bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if !strings.HasPrefix(e.Body, "[shift] ") { // see runtimehttp.ToldPerson
+		if !h.gone[r] && !strings.HasPrefix(e.Body, "[shift] ") && !slices.ContainsFunc(h.kept, func(was HumanInboxEntry) bool { return was.ID == e.ID }) { // see runtimehttp.ToldPerson
+			h.kept = append(h.kept, e)
 			h.said[e.By] = append(h.said[e.By], SentMessage{From: e.From, To: "operator", Text: e.Body, At: e.At})
 		}
 		return true
@@ -132,10 +138,41 @@ func (h *workHouse) next() {
 	loop(h.t, r)
 }
 
+// killed ends this Agenity without a word. The next one has the database as it is at this moment. What the old one still writes reaches nobody:
+// it is ended only afterwards, and with a database that nobody reads any more. Without that it lived on beside the next one, on the same database.
+// The programs are halted first: what they do is in the database later than with them, and never the other way round.
+func (h *workHouse) killed() {
+	h.t.Helper()
+	goOn := func() {}
+	if h.freezes != nil {
+		goOn = h.freezes()
+	}
+	db := filepath.Join(h.t.TempDir(), "test.db")
+	from, err := sql.Open("sqlite", h.db)
+	ok(h.t, err)
+	h.mu.Lock() // so nobody is told anything in between
+	_, err = from.Exec("PRAGMA busy_timeout=5000; VACUUM INTO '" + db + "'")
+	if h.gone == nil {
+		h.gone = map[*Runtime]bool{}
+	}
+	h.gone[h.r] = true
+	h.mu.Unlock()
+	goOn()
+	ok(h.t, err)
+	ok(h.t, from.Close())
+	store, err := sqlite.NewStore(context.Background(), db)
+	ok(h.t, err)
+	h.t.Cleanup(func() { _ = store.Close() })
+	h.r.Shutdown(10 * time.Second)
+	h.db, h.store = db, store
+}
+
 // again ends this Agenity in one way, and the next one runs.
 func (h *workHouse) again(end string) {
 	h.t.Helper()
-	if end != "killed" {
+	if end == "killed" {
+		h.killed()
+	} else {
 		h.r.Shutdown(10 * time.Second)
 	}
 	h.next()

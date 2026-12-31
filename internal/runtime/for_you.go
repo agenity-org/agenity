@@ -40,7 +40,7 @@ func (r *Runtime) AsksPerson(from string, q foryou.Item) (foryou.Item, foryou.Wa
 	q = r.itemFrom(from, foryou.Question, q)
 	q, was := r.forYou.Ask(q) // before the message: whoever hears of that finds the question
 	if was == foryou.New {
-		r.inbox(told{q.ID, from, q.Person, foryou.Question, q.Text, inFull(q)})
+		r.inbox(told{id: q.ID, from: from, person: q.Person, kind: foryou.Question, body: q.Text, heard: inFull(q)})
 	}
 	return q, was
 }
@@ -55,7 +55,7 @@ func (r *Runtime) TellsPerson(from string, kind foryou.Kind, i foryou.Item) fory
 	default:
 		r.forYou.Add(i)
 	}
-	r.inbox(told{i.ID, from, i.Person, kind, i.Text, "[" + string(kind) + "] " + i.Text})
+	r.inbox(told{id: i.ID, from: from, person: i.Person, kind: kind, body: i.Text, heard: "[" + string(kind) + "] " + i.Text})
 	return i
 }
 

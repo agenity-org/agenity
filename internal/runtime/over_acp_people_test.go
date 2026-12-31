@@ -77,9 +77,7 @@ func TestASpokenAgentHearsWhoSpeaks(t *testing.T) {
 	for _, typed := range []struct{ person, private string }{{"p-1", a2a.AnAnswer}, {"", a2a.ForEverybody}, {"p-1", a2a.ForEverybody}} {
 		person := typed.person
 		before := len(h.got("bob"))
-		h.r.PersonSaid(o.sess.ID, person) // as the terminal does it before the key
-		_, err := o.sess.Write([]byte("say 1\r"))
-		ok(t, err)
+		ok(t, h.r.TypesTo(o.sess, person, []byte("say 1\r")))
 		until(t, "it has heard the terminal", func() bool { return len(h.got("bob")) == before+1 })
 		message := strings.Fields(h.got("bob")[before])[1]
 		if got, private := wrote(message); got != person || private != typed.private {

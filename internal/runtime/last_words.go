@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
+	"fmt"
 	"os/exec"
 	"path"
 	"regexp"
@@ -11,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // What an agent tells the person goes through a tool of Agenity. Now and then one writes its
@@ -26,6 +30,7 @@ type wish struct {
 	Serves bool      `json:"serves,omitempty"` // the step of now is for them
 	Open   bool      `json:"open,omitempty"`   // that step, or one that it started and that still works, is for them
 	Told   time.Time `json:"told,omitzero"`    // it has told them something then
+	Tool   time.Time `json:"tool,omitzero"`    // and that with a tool, and not with its last words
 	Of     string    `json:"of,omitempty"`     // the message of them that it has read last, see AnswersTo
 	With   string    `json:"with,omitempty"`   // who wrote that one, "" for the first person
 }
@@ -40,7 +45,7 @@ func (r *Runtime) HeardPerson(by Caller) {
 	if d := r.desired[by.ID]; d != nil {
 		r.newStepLocked(d)
 		d.asked = time.Time{}
-		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told})
+		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
 	}
 }
 
@@ -78,15 +83,79 @@ func (r *Runtime) Worked(by Caller, ago time.Duration) {
 
 // EndsTurn takes the last words of a turn and says whether they went to the person.
 func (r *Runtime) EndsTurn(by Caller, words string) bool {
-	r.turnEnds(by)
-	r.hearsTurn(by)
-	if len(words) > mostWords {
-		words = words[:mostWords] + " …"
+	return r.endsTurn(by, saidLast{text: words})
+}
+
+// Said is an answer as a program hands it over that knows which messages it answers.
+type Said struct {
+	Text   string
+	ID     string   // what the program calls it, so that it is in the chat once
+	To     []string // the messages that it answers
+	GoesOn bool     // the turn is not over, or helpers of the agent still work
+}
+
+// Says is EndsTurn for such an answer. Only a message that this agent got counts.
+func (r *Runtime) Says(by Caller, s Said) bool {
+	last := saidLast{text: s.Text, goesOn: s.GoesOn}
+	if s.ID != "" {
+		last.id = inTheChat(by.ID, s.ID)
 	}
-	words = strings.TrimSpace(strings.ToValidUTF8(words, ""))
+	r.mu.Lock()
+	d, talked := r.desired[by.ID], r.workHooks.Talked
+	owes, name := d != nil && d.wish.Owes, ""
+	if d != nil {
+		name = d.spec.Name
+	}
+	r.mu.Unlock()
+	if len(s.To) > 0 && talked != nil && (owes || s.GoesOn) { // else a tool has told them
+		for _, m := range talked() {
+			if m.To == name && IsPerson(m.From) && slices.Contains(s.To, m.ID) {
+				last.isFor(asker{talk: cmp.Or(m.Talk, m.ID), person: m.Person, read: time.Now()}, r.NameOfPerson(m.Person))
+			}
+		}
+	}
+	return r.endsTurn(by, last)
+}
+
+// inTheChat is the ID of an answer there: the same one each time that it is handed over.
+func inTheChat(from, id string) string {
+	return "msg-" + uuid.NewSHA1(uuid.NameSpaceOID, []byte(from+" "+id)).String()
+}
+
+// isFor adds somebody who waits for it. name is theirs when there are several people.
+func (l *saidLast) isFor(a asker, name string) {
+	if name != "" && !slices.ContainsFunc(l.askers, func(b asker) bool { return b.person == a.person }) {
+		l.names = append(l.names, name)
+	}
+	l.askers = append(l.askers, a)
+}
+
+// saidLast is an answer of an agent. Of a program that Agenity talks with it knows more than the text.
+type saidLast struct {
+	text   string
+	size   int      // of all of it, when text is only the beginning
+	id     string   // of the message that it becomes in the chat: the same answer stands there once
+	askers []asker  // whose messages it answers, as far as they are people
+	names  []string // of them, when several people wait for this one answer
+	goesOn bool     // the turn is not over, or helpers of the agent still work
+}
+
+// asker is a person who waits for an answer.
+type asker struct {
+	talk, person string
+	read         time.Time // since then the agent has their message
+}
+
+// EndsTurn and an answer in the middle of a turn, see saidLast.
+func (r *Runtime) endsTurn(by Caller, last saidLast) bool {
+	if !last.goesOn {
+		r.turnEnds(by)
+		r.hearsTurn(by)
+	}
+	words := last.beginning(by.Name)
 	r.mu.Lock()
 	d := r.desired[by.ID]
-	if d != nil {
+	if d != nil && !last.goesOn {
 		d.over = time.Now()
 	}
 	// For the person there is one lead: neither the one before it nor the next one speaks to them.
@@ -95,8 +164,9 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 		return false
 	}
 	if d.spec.seat != nil {
-		r.mu.Unlock()
-		d.spec.seat.says(saidThere{words: words})
+		if r.mu.Unlock(); !last.goesOn {
+			d.spec.seat.says(saidThere{words: words})
+		}
 		return false
 	}
 	if d.spec.itself {
@@ -108,13 +178,39 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 		return r.itselfSaid(words, false)
 	}
 	w, name := d.wish, d.spec.Name
-	tells := words != "" && (w.Owes || w.Serves && d.worked.After(w.Told) && d.asked.IsZero() && !r.toldLocked(d, words))
-	r.wishLocked(d, wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told, Of: w.Of, With: w.With})
+	m := told{id: cmp.Or(last.id, newMessage(time.Now())), from: name, answers: true, of: w.Of}
+	waits := w.Owes
+	if n := len(last.askers); n > 0 { // whoever was told something with a tool since has had the answer
+		waits = slices.ContainsFunc(last.askers, func(a asker) bool { return a.read.After(w.Tool) })
+		m.of = last.askers[n-1].talk
+	}
+	tells := words != "" && (waits || w.Serves && d.worked.After(w.Told) && d.asked.IsZero() && !r.toldLocked(d, words))
+	if !last.goesOn {
+		w = wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told, Tool: w.Tool, Of: w.Of, With: w.With}
+	}
+	r.wishLocked(d, w)
 	r.mu.Unlock()
 	if tells {
-		r.HumanInbox(name, words)
+		if len(last.names) > 1 {
+			words = "For " + strings.Join(last.names[:len(last.names)-1], ", ") + " and " + last.names[len(last.names)-1] + ":\n\n" + words
+		}
+		m.body, m.heard = words, words
+		r.inbox(m)
 	}
 	return tells
+}
+
+// beginning is what of an answer goes into the chat: all of it, or its beginning and where the rest stands.
+func (l saidLast) beginning(agent string) string {
+	words, size := l.text, max(l.size, len(l.text))
+	if len(words) > mostWords {
+		words = words[:mostWords]
+	}
+	short := len(words) < size
+	if words = strings.TrimSpace(strings.ToValidUTF8(words, "")); short && words != "" {
+		words += fmt.Sprintf(" …\n\n[This is the beginning of an answer of %d KB. The rest stands in the terminal of %s.]", size>>10, agent)
+	}
+	return words
 }
 
 // toldLocked is whether the last message of d to the person says that already. The caller holds mu.

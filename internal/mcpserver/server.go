@@ -1116,6 +1116,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Text, Talk, Refused, Turn string
 			Worked                    *float64 // so many seconds ago, only of OpenCode
+			ID                        string   // of these words, only of OpenCode, as the next two
+			To                        []string // the messages that they answer
+			GoesOn                    bool     // the turn is not over, or helpers still work
 		}
 		_ = json.Unmarshal(args, &a)
 		if a.Worked != nil {
@@ -1129,7 +1132,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		case a.Refused != "":
 			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
 		default:
-			s.rt.EndsTurn(w.Caller, a.Text)
+			s.rt.Says(w.Caller, runtime.Said{Text: a.Text, ID: a.ID, To: a.To, GoesOn: a.GoesOn})
+			if a.GoesOn {
+				break
+			}
 			if missing := s.rt.StepEnds(context.Background(), w.Caller); missing != "" { // then the turn goes on with that
 				answer["decision"], answer["reason"] = "block", missing
 			}
