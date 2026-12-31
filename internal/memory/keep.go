@@ -34,8 +34,8 @@ type Options struct {
 	// Starts says whether the Git server of a project starts at this moment. It is not asked then, and
 	// whoever knows that it stands calls Soon.
 	Starts func(project string) bool
-	// AskTickets has the tickets asked for at once, for a project of which none were ever read. It does not wait.
-	AskTickets func()
+	// AskTickets has the tickets of a project asked for soon, when none of them were ever read. It does not wait.
+	AskTickets func(project string)
 }
 
 // Keeper reads the sources of the projects, and answers.
@@ -114,7 +114,7 @@ func (k *Keeper) wanted(project string, origins []persistence.MemoryOrigin) {
 	}
 	k.Soon()
 	if k.o.AskTickets != nil {
-		k.o.AskTickets()
+		k.o.AskTickets(project)
 	}
 }
 

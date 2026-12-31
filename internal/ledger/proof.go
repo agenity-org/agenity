@@ -66,16 +66,14 @@ func Builders(events []Event, ticket int) (who []By) {
 		}
 		who[at].ID, who[at].Model = cmp.Or(who[at].ID, b.ID), cmp.Or(who[at].Model, b.Model)
 	}
+	all = placed(all, ticket)
 	for _, e := range all {
-		if e.Ticket != ticket {
-			continue
-		}
 		switch e.Kind {
 		case WorkStarted, WorkSubmitted:
 			add(e.By)
 		case WorkHandedOver:
 			add(e.By)
-			add(By{Agent: e.Data.To, Model: e.Data.ToModel})
+			add(By{Agent: e.Data.To, ID: e.Data.ToID, Model: e.Data.ToModel})
 		case TokensUsed:
 			if e.Data.Activity == Build || e.Data.Activity == Rework {
 				add(e.By)
@@ -83,6 +81,33 @@ func Builders(events []Event, ticket int) (who []By) {
 		}
 	}
 	return who
+}
+
+// toPlace is how long a ticket can be in work until it is with the one who builds it.
+const toPlace = 2 * time.Minute
+
+// placed are the events of a ticket, by their time, without the beginnings that were none: a lead puts
+// a ticket into work, and gives it to somebody a moment later. That is no building.
+func placed(all []*Event, ticket int) []*Event {
+	all = slices.DeleteFunc(all, func(e *Event) bool { return e.Ticket != ticket })
+	return slices.DeleteFunc(slices.Clone(all), func(e *Event) bool {
+		if e.Kind != WorkStarted || e.By.Agent == "" {
+			return false
+		}
+		for _, next := range all[slices.Index(all, e)+1:] {
+			switch {
+			case next.At.Sub(e.At) > toPlace:
+				return false
+			case next.Kind == WorkSubmitted: // in the same second as the server counts them, it can stand first
+				return next.By.Agent != "" && next.By.Agent != e.By.Agent
+			case next.Kind == WorkHandedOver && next.By.Agent == "": // nobody had it
+				return next.Data.To != e.By.Agent
+			case next.Kind == WorkStarted && next.By.Agent != "":
+				return next.By.Agent != e.By.Agent
+			}
+		}
+		return false
+	})
 }
 
 // Built says whether one of them is this agent, whatever its name is now.

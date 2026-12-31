@@ -173,7 +173,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await cards(page).getByRole('button', { name: 'It does not work' }).click();
       const field = cards(page).getByLabel('What did you see?');
       await expect(field).toBeFocused();
-      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="question"]');
+      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="home"] [data-testid="question"]'); // the conversation beside Home has it too
       api.forYouNo = 'The Git server does not answer now.';
       await field.fill('The hour is wrong.');
       await field.press('Enter');
@@ -187,6 +187,50 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await cards(page).getByRole('button', { name: 'It works', exact: true }).click();
       await expect(cards(page)).toHaveCount(0);
       expect(api.sent.map((s: any) => s.text)).toEqual(['It does not work: The hour is wrong.', 'It works']);
+    });
+
+    // It stands on Home, in the chat, on the Board and in the sheet of its ticket, and an answer in one of them is the answer in all.
+    test('question: whether a ticket works has one state in all places', async ({ page }, info) => {
+      const repo = 'https://git.example.org/ada/shop', works = (name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true });
+      const talk = page.getByTestId('conversation'), buttons = talk.getByTestId('question').getByRole('button'), states = talk.getByTestId('answered');
+      for (const s of api.sessions) s.repo_url = repo;
+      const waits = (number: number, title: string) => {
+        api.board.cards.push(ticket(number, title, 'built', { points: 3, asked: 'person' }));
+        api.sheets[number] = { asked: { to: 'person', by: { agent: 'ann' }, at: ago(20), words: 'Look at the bread.' } };
+        return api.tells('ann', 'question', `Ticket ${number}, ${title}: does it work?`, { proof: true, ticket: number, repo, why: 'Look at the bread.', choices: ['It works', 'It does not work'], at: ago(20) });
+      };
+      api.board = { server: 'Gitea', cards: [] };
+      waits(7, 'Order bread'); waits(8, 'Say thank you'); waits(9, 'A picture of each bread');
+      api.tells('ann', 'finished', 'The menu is online.', { at: ago(10) }); // so no answer stands right under its question
+      await keeps(page, { 'ws-chat': 'ann' });
+      await open(page, '/app/#/talk/ann');
+      await expect(buttons.filter({ hasText: 'You decide' })).toHaveCount(3);
+      await expect(number(page)).toHaveText('3');
+
+      const sheetOf = async (n: number) => { await talk.getByTestId('message').filter({ hasText: `Ticket ${n},` }).getByRole('link', { name: 'Open the ticket' }).click(); await expect(works('It works')).toBeVisible(); };
+      const closes = async () => { await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); };
+      await sheetOf(7);
+      await works('It works').click();
+      await closes();
+      await expect(states).toHaveText(['Your answer: It works']);
+      await sheetOf(8);
+      await works('It does not work').click();
+      await page.getByRole('dialog').getByLabel('What did you see?').fill('It says goodbye.');
+      await page.getByRole('dialog').getByRole('button', { name: 'Send it back' }).click();
+      await closes();
+      await expect(states).toHaveText(['Your answer: It works', 'Your answer: It does not work: It says goodbye.']);
+      await expect(buttons.filter({ hasText: 'You decide' })).toHaveCount(1);
+      await expect(number(page)).toHaveText('1');
+
+      await open(page, '/app/#/home');
+      await expect(cards(page)).toHaveCount(1);
+      await cards(page).getByRole('button', { name: 'It works', exact: true }).click();
+      await expect(cards(page)).toHaveCount(0);
+      await expect(number(page)).toHaveCount(0);
+      await open(page, '/app/#/talk/ann');
+      await expect(states).toHaveCount(3);
+      await expect(buttons).toHaveCount(0);
+      await looks(page, info.outputPath(`one-state-${screen}.png`), '[data-testid="conversation"]');
     });
 
     test('question: somebody else was faster', async ({ page }) => {
@@ -319,7 +363,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     test('decision: an older one can be taken back too', async ({ page }) => {
       const d = api.tells('ann', 'decision', 'The shop has no sign-in.', { at: ago(60 * 24 * 3) });
       await open(page);
-      await expect(home(page)).toContainText('Nothing has changed.');
+      await expect(home(page)).toContainText(/Nothing has changed since .+\./);
       await home(page).getByText('Decided for you before that: 1').click();
       await home(page).getByRole('button', { name: 'Take back' }).click();
       await expect.poll(() => d).toMatchObject({ how: 'taken back' });
@@ -533,6 +577,31 @@ test('a ticket on Home opens over it, also over that of all projects, and the wa
   await page.goBack();
   await expect(sheet('The list of cakes')).toHaveCount(0);
   await expect(says).toHaveValue('shop');
+});
+
+test('where nothing is new one line says so, and who is at work has the place', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await open(page);
+  const says = home(page).getByText(/^Nothing has changed since .+\.$/);
+  await expect(says).toBeVisible();
+  await expect(home(page).getByRole('heading', { name: /^New/ })).toHaveCount(0);
+  const line = (await says.boundingBox())!, you = (await part(page, /^For you/).boundingBox())!, work = (await part(page, /^At work/).boundingBox())!;
+  expect(line.height, 'one line').toBeLessThan(26);
+  expect(line.y + line.height, 'under the head').toBeLessThanOrEqual(you.y);
+  expect(work.x, 'beside what waits, not under it').toBeGreaterThan(you.x + you.width);
+  expect(Math.abs(work.y - you.y)).toBeLessThan(2);
+  // Something comes: it stands under who is at work, and that stays where it is.
+  api.home.shop.news = [{ id: 'ticket 9 shop', kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(1), ticket: { number: 9, title: 'The list of cakes' } }];
+  api.news();
+  await expect(home(page).getByRole('heading', { name: /^New since/ })).toBeVisible();
+  await expect(says).toHaveCount(0);
+  expect((await part(page, /^At work/).boundingBox())!.x).toBe(work.x);
+  // On a phone it does not push the question down.
+  await page.setViewportSize({ width: 390, height: 844 });
+  api.home.shop.news = [];
+  await page.reload();
+  await expect(says).toBeVisible();
+  expect((await says.boundingBox())!.y).toBeGreaterThan((await part(page, /^At work/).boundingBox())!.y);
 });
 
 test('a Git server that is silent and a project without a ticket are said', async ({ page }, info) => {

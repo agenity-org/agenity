@@ -454,7 +454,11 @@ func TestAServerThatStarts(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	forTickets := 0
-	k := New(Options{Store: store.Memory(), AskTickets: func() { forTickets++ }, Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
+	k := New(Options{Store: store.Memory(), AskTickets: func(project string) {
+		if forTickets++; project != shop {
+			t.Errorf("the tickets of %s are asked for", project)
+		}
+	}, Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
 		if asked++; !answers {
 			return "", "", fmt.Errorf("it does not answer")
 		}

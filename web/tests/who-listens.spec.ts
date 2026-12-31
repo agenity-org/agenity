@@ -116,6 +116,11 @@ for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [
     await expect(card(page, NATURAL)).toContainText(GOES);
     await page.screenshot({ path: info.outputPath("voice-listens.png") });
 
+    // Whether a switch is on is seen by its knob, on the light page and on the dark one.
+    const hold = rows(page).getByRole("switch");
+    const apart = () => hold.evaluate((e) => { const n = (v: string) => v.match(/[\d.]+/g)!.slice(0, 3).map(Number), a = n(getComputedStyle(e, "::after").backgroundColor), b = n(getComputedStyle(e).backgroundColor); return a.reduce((sum, x, i) => sum + Math.abs(x - b[i]), 0); });
+    for (const on of [true, false]) { await hold.setChecked(on); await expect.poll(apart).toBeGreaterThan(250); }
+
     await row(page).selectOption(MINE);
     await expect.poll(() => api.voices, "it counts at once").toEqual([{ listen: BROWSER, speak: IOGRID }]);
     await expect(rows(page)).toContainText(MAKER);

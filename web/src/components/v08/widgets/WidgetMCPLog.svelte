@@ -56,7 +56,7 @@
   .c-verdict { color: var(--accent-2); }
   .c-sc { color: var(--accent); }
   .c-alert { color: var(--danger); font-weight: 600; }
-  .c-poke { color: #ffaa55; }
+  .c-poke { color: var(--ink); }
   .a { color: var(--fg); }
   .b { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: var(--fg-faint); text-align: center; padding: 1rem; font-style: italic; }

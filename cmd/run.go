@@ -420,7 +420,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
 	}
-	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
+	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
@@ -710,7 +710,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.StartVoice()
 	rt.KeepSkillsMeasured()
 	// These two ask the Git servers. The built-in one tells when it stands, and until then nobody asks it.
-	runtime.OnBuiltInGit(func() { scribe.Soon(); knows.Soon() })
+	runtime.OnBuiltInGit(func() {
+		for _, repo := range rt.TicketRepos() {
+			if runtime.IsBuiltInGit(repo) {
+				scribe.Soon(repo)
+			}
+		}
+		knows.Soon()
+	})
 	rt.StartBuiltInGit(false)
 	go scribe.Follow(shepCtx, rt.TicketRepos)
 	go knows.Follow(shepCtx, rt.TicketRepos)

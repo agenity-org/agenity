@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Counted = { at: number; lines: Record<string, number>; where: Record<string, [number, number, number]> };
-const COURSES = JSON.parse(readFileSync(join(__dirname, '../../../web/tests/courses.json'), 'utf8')) as Record<string, { now: number; answer: any; moments: Counted[] }>;
+const COURSES = JSON.parse(readFileSync(join(__dirname, '../../../web/tests/courses.json'), 'utf8')) as Record<string, { now: number; answer: any; moments: Counted[]; dated: { at: string; likely: string; safe: string }[] }>;
 const REPO = 'https://git.example/ada/bookshop', HOUR = 3_600_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -16,6 +16,28 @@ export function courseOf(name: 'shop' | 'year') {
   return {
     answer: { ...answer, repo: REPO, server: 'Gitea', cards: c.ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })), days: [], course: { ...c, from: c.from + by } },
     moments: moments.map((m) => ({ ...m, at: m.at + by * 1000 })).sort((a, b) => a.at - b.at),
+  };
+}
+
+/** An hour of a day from today, where the browser of the tests is (playwright.config.ts). */
+export const time = (days: number, hour: number) => new Date((Math.floor((Date.now() + 4 * HOUR) / (24 * HOUR)) + days) * 24 * HOUR + (hour - 4) * HOUR);
+/** When it is done, as the daemon says it (internal/ledger/when.go). */
+export const endOf = (likely = time(1, 5), safe = time(3, 22)) => ({ at: time(0, 0).toISOString(), likely: likely.toISOString(), safe: safe.toISOString(), held: 17, of: 20 });
+/** The project at the moment at which the daemon said for the first time when it is done. That moment is now. */
+export function openOf(name: 'shop' | 'year') {
+  const { answer, dated: [first] } = COURSES[name], c = answer.course, until = +new Date(first.at), by = Date.now() - until;
+  let at = c.from, n = 0;
+  while (n < c.at.length && (at += c.at[n]) * 1000 <= until) n++;
+  const cut = (list: number[]) => list.slice(0, n), later = (t: string) => new Date(+new Date(t) + by).toISOString();
+  const ways = c.ways.map(([number, type, ...rest]: number[]) => { // each step has six numbers, the first says after how many moments
+    const steps: number[] = [];
+    for (let i = 0, from = 0; i < rest.length && (from += rest[i]) < n; i += 6) steps.push(...rest.slice(i, i + 6));
+    return [number, type, ...steps];
+  }).filter((w: number[]) => w.length > 2);
+  return {
+    ...answer, repo: REPO, server: 'Gitea', days: [], cards: ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })),
+    when: { ...first, at: later(first.at), likely: later(first.likely), safe: later(first.safe) },
+    course: { ...c, from: c.from + Math.floor(by / 1000), at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late: (c.late ?? []).filter((_: number, i: number, all: number[]) => all[i - (i % 2)] < n), lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways },
   };
 }
 
@@ -70,12 +92,14 @@ export function homes() {
 }
 /** One ticket, as GET .../tickets/{number} answers. */
 export const sheetOf = () => ({
-  repo: REPO, server: 'Gitea', text: 'The basket shows what the **shipping** costs.', proven_when: 'somebody sees the cost before they sign in', rule: '', way: [], hands: [], pulls: [],
-  proofs: [{ id: 'p2', at: ago(60 * 2), by: { person: true }, passed: true, words: 'I saw it in the basket.', shown: 'picture' }, { id: 'p1', at: ago(60 * 24 * 7), by: { agent: 'noor', model: 'Kimi K2.5' }, passed: false, words: 'The cost is missing.' }],
+  repo: REPO, server: 'Gitea', card: { number: 2, type: 'bug', url: `${REPO}/issues/2` }, text: 'The basket shows what the **shipping** costs.', proven_when: 'somebody sees the cost before they sign in',
+  rule: 'The case that failed works now where people use it, and a check holds it.', way: [], hands: [], models: { 'kimi-k2.5': 'Kimi K2.5' },
+  pulls: [{ number: 9, title: 'The cost stands in the basket', url: `${REPO}/pulls/9`, into: 'main', open: false, merged: true, files: '3', added: 41, removed: 7 }],
+  proofs: [{ id: 'p2', at: ago(60 * 2), by: { person: true }, passed: true, words: 'I saw it in the basket.', shown: 'picture' }, { id: 'p1', at: ago(60 * 24 * 7), by: { agent: 'noor', model: 'kimi-k2.5' }, passed: false, words: 'The cost is missing.' }],
   talk: [{ id: 1, at: ago(60 * 2), agent: 'ada', text: 'It counts for all countries.' }],
 });
-/** The library of a project, as GET .../memory answers. */
-export const memoryOf = () => ({
-  library: { repo: REPO, sources: [{ source: 'repository', count: { decision: 3, commit: 41 }, read: ago(4) }, { source: 'tickets', count: { ticket: 12 }, read: ago(1) }], newest: [{ id: 'file:docs/adr/0003.md', title: 'Prices always with tax', kind: 'decision', url: `${REPO}/src/docs/adr/0003.md`, when: ago(60 * 30), there: true }] },
-  found: { tax: { results: [{ id: 'file:docs/adr/0003.md@a1#L4', title: 'Prices always with tax', kind: 'decision', url: `${REPO}/src/docs/adr/0003.md`, head: 'The decision', text: 'Every price stands there with its tax.', parts: [{ text: 'Every price stands there with its ' }, { text: 'tax', hit: true }, { text: '.' }], when: ago(60 * 30), state: 'current' }] } } as Record<string, object>,
-});
+/** The library of a project, as GET .../memory and what lies below it answers. internal/memory has written it itself, for the page's tests too. */
+export type Memory = { library: any; search: Record<string, any>; open: Record<string, any>; related: Record<string, any>; places: Record<string, string> };
+export const memoryOf = () => JSON.parse(readFileSync(join(__dirname, '../../../web/tests/library.json'), 'utf8')) as Memory;
+/** Twenty minutes after Agenity has read that project. */
+export const THEN = new Date('2027-01-06T09:20:00Z');

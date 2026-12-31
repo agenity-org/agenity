@@ -2,11 +2,14 @@
 import type { Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from './agenity';
+import { expect, test, type Agenity } from './agenity';
+import { memoryOf, openOf, sheetOf } from './projects';
 
 const SRC = join(__dirname, '../src'), WEB = join(__dirname, '../../../web/src');
 const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(join(SRC, f), 'utf8')] as const);
-const SCREENS = ['/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/parts', '/chats', '/chat/ada', '/chat/Agenity', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
+const SCREENS = ['/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/parts', '/chats', '/chat/ada', '/chat/Agenity', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
+/** Everything that a screen can show is there. */
+const full = ({ state }: Agenity) => { state.memory = memoryOf(); state.sheets = { 2: sheetOf() }; state.courses.bookshop = openOf('shop'); };
 /** The screen stands there, in its letters: an empty page has no fault. */
 async function rests(page: Page) {
   await expect(page.getByRole('heading').first()).toBeVisible();
@@ -100,7 +103,8 @@ const enlarge = (page: Page, by: number) => page.evaluate((by) => {
   for (const [e, size, line, head] of all) { const k = head ? Math.min(by, 1.7) : by; e.style.fontSize = `${size * k}px`; if (line) e.style.lineHeight = `${line * k}px`; }
 }, by);
 
-for (const look of ['light', 'dark'] as const) for (const width of [390, 430]) test(`everything can be read and tapped: ${look}, ${width} wide`, async ({ app, page }) => {
+for (const look of ['light', 'dark'] as const) for (const width of [390, 430]) test(`everything can be read and tapped: ${look}, ${width} wide`, async ({ app, agenity, page }) => {
+  full(agenity);
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ colorScheme: look });
   for (const path of SCREENS) {
@@ -111,7 +115,8 @@ for (const look of ['light', 'dark'] as const) for (const width of [390, 430]) t
   }
 });
 
-for (const by of [1.35, 2]) test(`who has set larger letters gets them, and everything fits: ${by} times`, async ({ app, page }) => {
+for (const by of [1.35, 2]) test(`who has set larger letters gets them, and everything fits: ${by} times`, async ({ app, agenity, page }) => {
+  full(agenity);
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of SCREENS) {
     await app(path);
@@ -121,7 +126,8 @@ for (const by of [1.35, 2]) test(`who has set larger letters gets them, and ever
   }
 });
 
-test('from right to left nothing leaves the screen', async ({ app, page }) => {
+test('from right to left nothing leaves the screen', async ({ app, agenity, page }) => {
+  full(agenity);
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of SCREENS) {
     await app(path);
@@ -165,7 +171,7 @@ test('an answer that comes at once needs no word, a slow one is named, and a ver
 test('without a network and with nothing known it says so, and tries again by hand', async ({ app, agenity, page }) => {
   await app('/chats'); // the page itself has to come from somewhere
   await expect(page.getByTestId('chat-row')).toHaveCount(4);
-  await page.evaluate(() => localStorage.removeItem('last'));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('last ')).forEach((k) => localStorage.removeItem(k)));
   agenity.away(true);
   await page.reload();
   const trouble = page.getByRole('alert');

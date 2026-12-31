@@ -6,27 +6,29 @@ import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import t from '../../../../../web/src/words/home.js';
+import { AsOf } from '../../parts/AsOf';
 import { Badge } from '../../parts/Badge';
 import { Bar } from '../../parts/Bar';
 import { Button } from '../../parts/Button';
 import { Empty } from '../../parts/Empty';
 import { Face } from '../../parts/Face';
 import { Hero } from '../../parts/Hero';
-import { LineNote } from '../../parts/LineNote';
+import { LineNote, Under } from '../../parts/LineNote';
 import { Look } from '../../parts/Look';
 import { Offer } from '../../parts/Offer';
 import { PastBar } from '../../parts/PastBar';
 import { Projects } from '../../parts/Projects';
 import { Question } from '../../parts/Question';
 import { Row, Rows } from '../../parts/Row';
+import { TakeBack } from '../../parts/TakeBack';
 import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
 import { Waiting } from '../../parts/Waiting';
 import { useCourse } from '../../course';
-import { choose, loadHome, takeBack, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
+import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
 import { useMoment } from '../../moment';
 import { inOneLine, whenWas } from '../../said';
-import { itself, useApp, wake } from '../../store';
+import { itself, useApp } from '../../store';
 import { On, SIZE, SPACE, styles } from '../../theme';
 import { w } from '../../words';
 
@@ -40,7 +42,7 @@ const pointsOf = (n: number) => String(n);
 export default function Home() {
   const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
   useHomeWatched(true);
-  const { home, at, then, trouble, old } = useHome(), fits = then === useMoment(), // another moment is on its way
+  const { home, at, then, trouble, old, kept } = useHome(), fits = then === useMoment(), // another moment is on its way
     line = useApp((a) => a.line), above = useApp((a) => itself(a.chats));
   const [pulls, pull] = useState(false);
   const chat = (name: string) => router.push({ pathname: '/chat/[name]', params: { name } });
@@ -53,8 +55,9 @@ export default function Home() {
       <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={[s.all, { paddingBottom: edge.bottom + SPACE[6] }]} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await loadHome(); pull(false); }} />}>
         {home && !home.all ? <Project home={home} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
         <LineNote />
-        {home && fits ? <>{trouble ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
-          : <View style={s.part}>{trouble || away ? <Trouble title={t.notShown} why={trouble || line.why} onagain={away ? wake : loadHome} /> : <Waiting what={t.the} rows={5} />}</View>}
+        {home && (trouble ? away : kept) ? <AsOf at={at} /> : null}
+        <Under>{home && fits ? <>{trouble && !away ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
+          : <View style={s.part}>{trouble || away ? <Trouble title={t.notShown} why={trouble} onagain={loadHome} /> : <Waiting what={t.the} rows={5} />}</View>}</Under>
         {home?.all && !home.projects.length && above ? <View style={s.part}><Button full onPress={() => chat(above.name)}>{t.begin}</Button></View> : null}
       </ScrollView>
     </View>
@@ -97,9 +100,9 @@ function Project({ home, onticket }: { home: Is; onticket(n: number): void }) {
   );
 }
 
-function Part({ title, count, badge, children }: { title: string; count?: number; badge?: number; children: ReactNode }) {
+function Part({ title, count, badge, children }: { title?: string; count?: number; badge?: number; children: ReactNode }) {
   const s = useStyles();
-  return <View style={s.part}><View style={s.title}><Text of="title" role="heading">{title}</Text>{count ? <Text of="name" soft>{count}</Text> : null}<Badge count={badge} /></View>{children}</View>;
+  return <View style={s.part}>{title ? <View style={s.title}><Text of="title" role="heading">{title}</Text>{count ? <Text of="name" soft>{count}</Text> : null}<Badge count={badge} /></View> : null}{children}</View>;
 }
 
 function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
@@ -131,26 +134,19 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
           ))}
         </Rows> : <Text of="small" soft>{past ? t.nothingThen : t.nobody}</Text>}
       </Part>
-      <Part title={past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}>
+      <Part title={!home.news.length ? undefined : past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}>
         {home.news.length ? <Rows>
           {home.news.map((n) => (
             <Row key={n.id} testID="home-news" title={t.itWas((t.what as Record<string, string>)[n.kind] ?? n.kind, inOneLine(n.text))} more={line(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), n.ticket && t.ticket(n.ticket.number))}
               onPress={n.by ? () => onchat(n.by!) : n.ticket ? () => router.push({ pathname: '/ticket', params: { team: n.team, number: n.ticket!.number } }) : undefined}>
-              {n.kind === 'decision' && !past ? <Back id={n.id} /> : null}
+              {n.kind === 'decision' && !past ? <TakeBack id={n.id} /> : null}
             </Row>
           ))}
-        </Rows> : <Text of="small" soft>{t.unchanged}</Text>}
+        </Rows> : <Text soft>{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</Text>}
         {home.more_news ? <Text of="small" soft>{t.more(home.more_news)}</Text> : null}
         {older.length ? <Button aria-expanded={all} onPress={() => showAll(!all)}>{t.decided(older.length)}</Button> : null}
-        {all ? <Rows>{older.map((d: Item) => <Row key={d.id} title={inOneLine(d.text)} more={line(whoIs(d.from, d.team), when(d.at))} onPress={() => onchat(d.from)}><Back id={d.id} /></Row>)}</Rows> : null}
+        {all ? <Rows>{older.map((d: Item) => <Row key={d.id} title={inOneLine(d.text)} more={line(whoIs(d.from, d.team), when(d.at))} onPress={() => onchat(d.from)}><TakeBack id={d.id} /></Row>)}</Rows> : null}
       </Part>
     </>
   );
-}
-
-/** A decision that was made for the person, and that they take back. */
-function Back({ id }: { id: string }) {
-  const [is, set] = useState<'' | 'goes' | string>('');
-  if (is && is !== 'goes') return <Text of="small" role="status">{is}</Text>;
-  return <Button busy={is === 'goes'} onPress={async () => { set('goes'); set((await takeBack(id)) || t.tookBack); }}>{is ? t.takesBack : t.takeBack}</Button>;
 }
