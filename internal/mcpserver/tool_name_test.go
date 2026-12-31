@@ -57,7 +57,7 @@ func TestAgentTextsNameOnlyRealTools(t *testing.T) {
 	mention := regexp.MustCompile("(?:agenity|chepherd)\\.([a-z]+(?:_[a-z]+)*)\\b")
 	notATool := map[string]bool{ // files, hosts and keys that start with the name
 		"io": true, "org": true, "db": true, "log": true, "service": true, "svc": true, "yaml": true,
-		"local": true, "claude": true, "openova": true, "rc": true, "test": true, "chepherd": true, "box": true,
+		"local": true, "claude": true, "openova": true, "rc": true, "test": true, "chepherd": true, "box": true, "md": true,
 	}
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{"internal/prompts", "internal/skills", "internal/runtime", "internal/runtimehttp", "internal/mcpserver", "internal/federation", "catalog", "cmd", "scripts", "web/src"} {
