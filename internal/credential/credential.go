@@ -223,7 +223,7 @@ func look(text string, said bool) (places [][2]int) {
 			places = append(places, [2]int{from, s.to})
 		}
 	}
-	return places
+	return append(places, inTables(text)...)
 }
 
 // before is what stands before the name of a secret in a sentence.
