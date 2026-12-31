@@ -129,7 +129,11 @@ func (v *view) tells(e drive.Event) {
 		var d drive.ToolData
 		e.Read(&d)
 		if !d.OK {
-			v.block(quietly + "  did not work: " + shortLine(safe(e.Text), 200) + normal)
+			why := "  did not work"
+			if e.Text != "" {
+				why += ": " + shortLine(safe(e.Text), 200)
+			}
+			v.block(quietly + why + normal)
 		}
 	case drive.Plan:
 		var d drive.PlanData

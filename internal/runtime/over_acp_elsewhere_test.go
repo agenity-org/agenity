@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,7 +23,8 @@ import (
 // spokenAfar is a place somewhere else in which OpenCode speaks ACP.
 type spokenAfar struct {
 	*afar
-	r *Runtime
+	r      *Runtime
+	before bool // the Agenity is one that spoke with nobody
 }
 
 func newSpokenAfar(t *testing.T) *spokenAfar {
@@ -50,7 +52,9 @@ func (a *spokenAfar) starts() {
 [ "$1" = acp ] && { mkdir -p "$HOME/made"; pwd > "$HOME/made/place"; echo $$ >> "$HOME/made/pids"; exec env `+asMadeUp+`=1 `+drivetest.Dir+`="$HOME/made" `+exe+`; }
 `, 1))
 	a.r.SetVault(&fakeVault{creds: map[string]fakeCred{"k1": {meta: VaultCredMeta{ID: "k1", Provider: "deepseek-api", Label: "mine"}, value: "made-up"}}})
-	a.r.TalkOverACP(Spoken{Log: a.store.Conversations()})
+	if !a.before {
+		a.r.TalkOverACP(Spoken{Log: a.store.Conversations()})
+	}
 }
 
 func (a *spokenAfar) bob(repo string) *spoke {
@@ -208,4 +212,53 @@ func TestAnOlderImageElsewhere(t *testing.T) {
 		s, _ := a.r.Get("bob")
 		return s != nil && a.r.overOf(s.ID) == nil && strings.Contains(string(s.RingSnapshot()), "I am bob")
 	})
+}
+
+// An agent that works in its terminal there goes on in it when Agenity is updated to one that speaks with such a program.
+func TestWhoWorksInItsTerminalElsewhereStaysThere(t *testing.T) {
+	a := newSpokenAfar(t)
+	a.before = true
+	a.starts()
+	_, _, err := a.r.Spawn(SpawnSpec{Name: "bob", AgentSlug: "opencode", Where: "kubernetes", ClaudeTokenID: "k1", StatSheet: AgentStatSheet{ModelTier: "deepseek/deepseek-v4-pro"}})
+	ok(t, err)
+	says := func(what string) func() bool {
+		return func() bool {
+			s, _ := a.r.Get("bob")
+			return s != nil && strings.Contains(string(s.RingSnapshot()), what)
+		}
+	}
+	until(t, "it is there in its terminal", says("I am bob"))
+	a.r.Shutdown(5 * time.Second)
+	a.before = false
+	a.starts()
+	comeBack(t, a.r, 1)
+	until(t, "its terminal is there again", says("I am bob"))
+	s, _ := a.r.Get("bob")
+	if a.r.overOf(s.ID) != nil {
+		t.Fatal("it is spoken with, and its program hears nothing of that")
+	}
+	_, err = s.Inject([]byte("go on\r"))
+	ok(t, err)
+	until(t, "it hears what is typed", says("heard: go on"))
+	if len(a.there.orders) != 1 {
+		t.Errorf("there were %d containers", len(a.there.orders))
+	}
+}
+
+// What is typed before its program is there goes to the script that fetches the repository, and would stand on the screen.
+func TestNobodyIsAskedBeforeItBegins(t *testing.T) {
+	a := newSpokenAfar(t)
+	real, err := exec.LookPath("git")
+	ok(t, err)
+	write(t, filepath.Join(a.bin, "git"), "#!/bin/sh\n[ \"$1\" = clone ] && sleep 5\nexec "+real+" \"$@\"\n")
+	ok(t, os.Chmod(filepath.Join(a.bin, "git"), 0o755))
+	t.Setenv("PATH", a.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	o := a.bob(a.git)
+	first := a.says(o, "say 2")
+	a.ended(o, first)
+	seen := string(o.sess.RingSnapshot())
+	if has(t, "its terminal", seen, "Cloning into"); strings.Contains(seen, "who ") {
+		t.Errorf("a question for the carrier stands in it: %q", seen)
+	}
+	a.nothingTyped()
 }

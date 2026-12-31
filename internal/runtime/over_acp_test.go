@@ -371,4 +371,11 @@ func TestAProgramInItsTerminal(t *testing.T) {
 	if text := read(); strings.Contains(text, "\x1b") || strings.Contains(text, "\x07") || strings.Contains(text, "\u009b") || !strings.Contains(text, "clean") {
 		t.Errorf("a terminal gets %q", text)
 	}
+
+	// A call that was cut off did not work, and nobody has said why.
+	for why, line := range map[string]string{"": "did not work" + normal, "no such file": "did not work: no such file" + normal} {
+		if v.tells(event(drive.ToolEnded, "c1", why)); !strings.Contains(read(), line) {
+			t.Errorf("a call that ended with %q is not %q", why, line)
+		}
+	}
 }
