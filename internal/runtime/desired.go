@@ -111,6 +111,7 @@ type desired struct {
 	work     work
 	older    bool            // its row does not say what it did: an Agenity before wrote it
 	turnOver time.Time       // when its program said last that its turn is over
+	typed    typed           // what its program got since it runs. Not saved: that ends with it
 	lasted   []time.Duration // the last steps, see PaceOf
 	tellAt   time.Time       // it is not told to go on before that,
 	quiet    string          // for this reason,
