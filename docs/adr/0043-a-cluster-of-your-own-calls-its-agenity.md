@@ -1,0 +1,72 @@
+# 0043: A cluster in a building of your own calls its Agenity
+
+- Status: proposed, 31 December 2026
+- Patterns: reverse connection (the side behind the wall opens it); trust on first use with a one-time token, then a key of one's own; end-to-end encryption through a relay that need not be trusted; ports and adapters; one image and one chart
+- Builds on: [0007](0007-agents-call-home.md) (the line), [0008](0008-agents-run-in-places.md) (places), [0039](0039-each-round-has-a-box-of-its-own.md) (a box for each round)
+
+## The problem
+
+Agenity runs in one place, and somebody has computers in another: a cluster in the cellar, behind a wall that lets nothing in. Agents and
+checks shall run there. Today the small program that starts Pods (`agenity pods`, 0008) works only in the cluster of Agenity itself:
+
+- Agenity calls it. From outside nobody gets through the wall, and nobody shall open a port for that.
+- It lets Agenity in by a token of the cluster, checked with the public keys of the same cluster. Agenity elsewhere has no such token, and
+  cannot read those keys to know the other side either.
+- The Pods call Agenity's own address in the cluster.
+
+## The decision
+
+**1. The small program calls, and Agenity orders over that line.** `agenity pods` gets a setting `--line`. With it, it opens the line of 0007
+to its Agenity, one connection to the outside, over the same WebSocket or the same hub as an agent. Agenity opens channels of a new kind on
+it, `orders@agenity.org`, and speaks on them what it speaks today with the program beside it: the same questions, the same orders, the same
+answers. So `places.Kubernetes` stays one adapter; only how its client gets a connection is different. This side of the line offers nothing
+else: no terminal and no command, because whoever could run something there would have its rights in the cluster.
+
+**2. It proves itself with a key that it made, and never with one of the cluster.** Agenity makes a token that opens a line once and within an
+hour, as for a container. The program makes its key at its first start, shows the token with it, and from then on that key counts. The
+private half stays in one Secret in its namespace. It has the right to read and write that one Secret, by name, and no other. It knows
+Agenity by the fingerprint that came with the token, so nobody between the two can be either of them. Agenity gets no token, no address and
+no certificate of the cluster, and asks for none.
+*The person can take a cluster out at any time:* its key does not count from that moment, and what ran there is stopped or ends by itself.
+
+**3. The Pods call the small program, and it passes the bytes on.** An agent or a box there finds its Agenity at a port of the small program
+in the same cluster. For each call it opens a channel `carry@agenity.org` to Agenity and copies. What it copies is the SSH of 0007 between
+the Pod and Agenity: the Pod knows Agenity by its fingerprint, and the small program can neither read it nor take a side. So one connection
+leaves the building, to one address, and a box still reaches nothing but one port in its own cluster. What a box fetches comes over
+the same way, from the hosts of 0039, point 4.
+
+**4. One chart and one command.** It is the chart of Agenity with one value: `helm install agenity-here <chart> --set-string home.line=...`.
+With it the chart installs only the small program, its account, its rules for Pods and for the network, and that Secret. They are the same
+templates as in 0008 and 0039, so nothing holds in one cluster and not in the other. The page shows the command with everything in it, once.
+The token in it is worth nothing after the first line, and nothing after an hour.
+
+**5. The person chooses where, and gets a proposal.** A cluster that called is a place like the others, with the name that the person
+gave it, on the page and for the lead. For the checks there is one choice under More, Checks: *Where Agenity proposes it* (in the cluster in
+which Agenity runs, else with podman on its computer, else beside it), or one of the places by name. Nothing moves by itself to a
+place that the person did not choose, also when the chosen one is full or away: then the work waits, and the page says for what.
+
+**6. When the line breaks.** The small program calls again, with the pauses of 0007. Its Pods go on. Agents find back in through it. A check
+that ran is "nobody knows" and runs again. While there is no line Agenity gives no order there, and says "The cluster <name> has not called
+since 14:05" instead of a guess. An order that was sent and not answered is asked for again by its name, as today.
+
+**7. Versions.** The program says its version and that of its image at each line. An older one than Agenity still works as far as the orders
+have the same form, and the page shows the one command that brings it up to date. A field that it does not know is refused by name, as today.
+
+## What was rejected
+
+- **A kubeconfig or a token of the cluster in Agenity.** It is what the person does not want to give, it needs a way in, and it opens more
+  than one namespace needs.
+- **A tunnel for the API of the cluster** (Konnectivity, a VPN). Then Agenity speaks with the API itself and needs its rights.
+- **The runner of a Git server as the way in.** It runs checks and no agents, and belongs to one Git server. It is point 4 of the tickets, for
+  those who have runners already.
+- **Letting Pods call Agenity directly.** Each Pod would need a way out of the building, and a box more than one port.
+- **Signing Agenity's orders one by one.** The line does that already: only the holder of Agenity's key is at the other end.
+- **A chart of its own for the small program.** Two sets of rules for the same Pods drift apart.
+
+## What follows
+
+- Whoever has the key of Agenity can start Pods of one form in one namespace of that cluster, and nothing more: the policy of the chart holds
+  the small program to it, and the person who runs the cluster can read and change that policy.
+- The small program sees how many bytes go where, and when. It does not see what they are.
+- An installation of Agenity on a computer without an address of its own needs the hub for this, as for all that calls it from outside.
+- The sign-in of a Claude account stays in that cluster, as in [0027](0027-a-pod-gets-the-folder-of-its-account.md): somebody signs in there once for each account.

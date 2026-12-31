@@ -38,8 +38,12 @@ type Host struct {
 	// and has not come to its agent yet. That one is sent away without a word and comes again. A
 	// word would count, and after some of them a container ends itself with all that it has (Guest).
 	Later func(id string) bool
+	// Carried makes this the Host of programs that start containers behind a wall (Post), and of
+	// nothing else: they have no way to Agenity's tools, and only pass on the lines of containers. It
+	// says who takes such a line at that door, nil for no door.
+	Carried func(by, door string) func(net.Conn)
 	// Most is how many ways to Agenity one of them may have open at once, 0 for any number.
-	// Set it, as the four above, before the first line.
+	// Set it, as the five above, before the first line.
 	Most int
 
 	mu      sync.Mutex
@@ -342,11 +346,17 @@ func (h *Host) Serve(nc net.Conn) error {
 
 // ServeHTTP is where a container comes in over a WebSocket.
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if c, err := accept(w, r); err == nil { // else it has answered
+		_ = h.Serve(c)
+	}
+}
+
+func accept(w http.ResponseWriter, r *http.Request) (net.Conn, error) {
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
-		return // it has answered
+		return nil, err
 	}
-	_ = h.Serve(netConn(c))
+	return netConn(c), nil
 }
 
 func netConn(c *websocket.Conn) net.Conn {
@@ -355,16 +365,26 @@ func netConn(c *websocket.Conn) net.Conn {
 	return nc
 }
 
-// answer takes what a container opens: the way to Agenity's tools, and nothing else.
+// answer takes what a container opens: the way to Agenity's tools, and nothing else. Of a program that
+// passes lines on it takes these, and nothing else.
 func (h *Host) answer(id string, chans <-chan ssh.NewChannel) {
+	only, there := home, "there is only the way to Agenity here"
+	if h.Carried != nil {
+		only, there = carried, "there is only the way for the lines of containers here"
+	}
 	var open atomic.Int64
 	for one := range chans {
-		if one.ChannelType() != home {
-			_ = one.Reject(ssh.UnknownChannelType, "there is only the way to Agenity here")
+		if one.ChannelType() != only {
+			_ = one.Reject(ssh.UnknownChannelType, there)
 			continue
 		}
 		if h.Most > 0 && open.Load() >= int64(h.Most) {
 			_ = one.Reject(ssh.ResourceShortage, "too many are open already")
+			continue
+		}
+		if h.Carried != nil {
+			open.Add(1)
+			go func() { defer open.Add(-1); h.carries(id, one) }()
 			continue
 		}
 		ch, reqs, err := one.Accept()
