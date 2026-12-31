@@ -64,3 +64,6 @@ export async function paleTexts(page: Page, root: string, least = 4.5): Promise<
     return [...new Set(found)];
   }, [root, least] as const);
 }
+
+/** #rrggbb as the browser says it. */
+export const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;

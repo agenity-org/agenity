@@ -63,10 +63,10 @@
   svg { display: block; overflow: visible; }
   .band { stroke: var(--ground); stroke-width: 1.5; }
   .b0 { fill: var(--ink); background: var(--ink); }
-  .b1 { fill: var(--sun); background: repeating-linear-gradient(135deg, #111 0 2px, var(--sun) 2px 6px); }
+  .b1 { fill: var(--sun); background: repeating-linear-gradient(135deg, var(--on-sun) 0 2px, var(--sun) 2px 6px); }
   .b2 { fill: var(--sea); background: var(--sea); }
   .b3 { fill: var(--line); background: var(--line); }
-  .hatch { fill: #111; }
+  .hatch { fill: var(--on-sun); }
   .floor { stroke: var(--ink); stroke-width: 1.3; }
   .here { stroke: var(--ink); stroke-width: 2; }
   text { font-size: var(--tiny); fill: var(--ink); }
