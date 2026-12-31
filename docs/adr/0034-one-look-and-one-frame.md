@@ -1,8 +1,7 @@
 # 0034: One look, one set of parts, and a frame with five places
 
 - Status: accepted, 31 December 2026. It replaces the look of `docs/DESIGN-SYSTEM.md` for the page; that document holds for the command line only
-- Patterns: design tokens named after their job, with one source for page and phone; a small set of own parts instead of a library; a bridge from the
-  old names, in one place, until the last view is taken in hand; progressive disclosure; the address as the only state of navigation; list and detail;
+- Patterns: design tokens named after their job, with one source for page and phone; a small set of own parts instead of a library; progressive disclosure; the address as the only state of navigation; list and detail;
   views that are loaded when they are needed, and before that while the page rests
 
 ## The problem
@@ -35,14 +34,13 @@ to left, less motion, the keyboard alone.
 
 **5. Every text is in `web/src/words/`,** a file for each view. A view does not hold a sentence itself. So a second language is a second folder.
 
-**6. The old names of colours stay for now** as a bridge at the end of `web/src/styles/base.css`: each points to one of the new ones. Several people work on
-views at the same time, and renaming some 700 lines at once would stand in the way of all of them. A view that is taken in hand uses the new names, and with
-the last one the bridge goes.
+**6. The old names of colours are gone.** For a day a bridge in `web/src/styles/base.css` led each to one of the new ones, because several people worked on views at the
+same time. With the last view in the new look it went, and a test refuses a name that the look does not have.
 
 **7. There are five places, and each says what it is for:** Home (what waits for you), State (how far it is), Board (which ticket is where), Team (who works),
 Library (what is known). Talk belongs to all of them: from 1,240 pixels on the conversation stands at the right of every place, below that it is a place of its
 own, on a phone in the middle of the bar. On a phone the chart of State is the head of Home and the rest of it one tap below, because five places are what a thumb can tell apart. A project without a ticket has no chart; there Home says in a sentence how it stands (record 0031). Projects and
-More come after a line. No place has a second row of tabs. What stands on a place is not repeated beside it: while Home shows the card of a question or of something
+More come after a line. Two places say from afar that something waits: Home has the number of the questions, and Team a red dot while an agent goes on only when this person does something, such as signing in again (`needsYou` in `web/src/lib/agentHalt.js`). What is only new, a black dot on Talk says. No place has a second row of tabs. What stands on a place is not repeated beside it: while Home shows the card of a question or of something
 to look at, the conversation has its words and a line that leads there (`onHome` in `web/src/lib/home.svelte.js`). Home says itself what it shows, so no width of the screen is asked.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the

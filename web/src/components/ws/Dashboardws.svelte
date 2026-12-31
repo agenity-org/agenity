@@ -32,6 +32,8 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
+  import { needsYou } from '../../lib/agentHalt.js';
+  import { seenItself } from '../../lib/itself.svelte.js';
   import { calledOf, forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
@@ -51,6 +53,9 @@
   const nobody = $derived(live.none), begins = $derived(nobody && !itself());
   // What was said aloud and did not go out waits in the conversation too.
   const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
+
+  // What Team shows in red.
+  const calls = $derived(live.shown.some(needsYou) || seenItself()?.state === 'off');
 
   const ofProject = ['state', 'board', 'room', 'library'];
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
@@ -139,7 +144,7 @@
 {:else}
   <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
-    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
+    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
       <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
@@ -161,7 +166,7 @@
       <WsAloud />
     </div>
     {#if beside()}<Beside />{/if}
-    {#if !size.rail}<Names phone forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
+    {#if !size.rail}<Names phone forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
   </div>
   <p class="heard" aria-live="polite">{where}</p>
 
