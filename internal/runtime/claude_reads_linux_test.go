@@ -13,7 +13,11 @@ func TestAClaudeCodeInAContainerOfItsOwnAnswers(t *testing.T) {
 	m := newMovers(t)
 	m.lead()
 	m.apart("ada")
-	if args := m.container("ada", `tr '\0' ' ' < /proc/$(pgrep -f -- '--settings.*Stop' | head -n 1)/cmdline 2>/dev/null; true`); !strings.Contains(args, `"Stop"`) || !strings.Contains(args, `"UserPromptSubmit"`) {
+	// Only what runs in this container: other tests on the same computer have programs with these hooks too.
+	const itsProgram = `for p in $(pgrep -f -- '--settings'); do
+		[ $p != $$ ] && tr '\0' '\n' < /proc/$p/environ | grep -qxF "HOME=$HOME" && tr '\0' ' ' < /proc/$p/cmdline
+	done 2>/dev/null; true`
+	if args := m.container("ada", itsProgram); !strings.Contains(args, `"Stop"`) || !strings.Contains(args, `"UserPromptSubmit"`) {
 		t.Errorf("RED: its program has no hooks: %.300s", args)
 	}
 	m.r.mu.Lock()
