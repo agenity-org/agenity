@@ -123,7 +123,11 @@ func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 
 // What a change does to be believed, in a Pod.
 func TestNobodyBelievesTheChangeInACluster(t *testing.T) {
-	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() })
+	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() }, false)
+}
+
+func TestNobodyBelievesTheSetupInACluster(t *testing.T) {
+	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() }, true)
 }
 
 // The code of a change looks for a key of the cluster.

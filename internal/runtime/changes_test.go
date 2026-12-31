@@ -27,8 +27,21 @@ func git(t *testing.T, dir string, args ...string) string {
 }
 
 func asAgent(dir string, args ...string) (string, error) {
+	return asAgentUntil("", dir, args...)
+}
+
+// asAgentUntil ends git as soon as there is a file marker. "" stands for none.
+func asAgentUntil(marker, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if marker != "" {
+		go func() {
+			for ctx.Err() == nil && !exists(marker) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			cancel()
+		}()
+	}
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "user.name=a", "-c", "user.email=a@example.com"}, args...)...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	out, err := cmd.CombinedOutput()
@@ -402,7 +415,8 @@ func TestLookStartsNoProgramOfTheRepository(t *testing.T) {
 				return
 			}
 			_ = os.Remove(marker)
-			if out, err := asAgent(dir, trap.control...); !exists(marker) {
+			// Some of the programs wait for git, which waits for them.
+			if out, err := asAgentUntil(marker, dir, trap.control...); !exists(marker) {
 				t.Errorf("the trap does not work, so this test shows nothing: git %s: %v\n%s", trap.control, err, out)
 			}
 		})

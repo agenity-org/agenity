@@ -99,9 +99,16 @@ type fewWords struct{ name string }
 
 var knows = [][]string{{"flour", "mehl", "un"}, {"price", "costs", "cost", "kostet", "preis"}, {"roof", "dach", "çatı"}, {"repairs", "repariert"}, {"late", "delay", "verspätung"}, {"dog", "hund"}, {"key", "schlüssel"}}
 
-func (m fewWords) Name() string { return m.name }
+func (m fewWords) Name(context.Context) (string, error) { return m.name, nil }
 
-func (m fewWords) Of(text string) ([]float32, error) {
+func (m fewWords) Of(_ context.Context, texts []string) (all [][]float32, err error) {
+	for _, text := range texts {
+		all = append(all, m.like(text))
+	}
+	return all, nil
+}
+
+func (fewWords) like(text string) []float32 {
 	like, long := make([]float32, len(knows)), 0.0
 	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return strings.ContainsRune(" .,?!#\n", r) }) {
 		for i, same := range knows {
@@ -114,12 +121,12 @@ func (m fewWords) Of(text string) ([]float32, error) {
 		long += float64(n) * float64(n)
 	}
 	if long == 0 {
-		return nil, nil
+		return nil
 	}
 	for i := range like {
 		like[i] = float32(float64(like[i]) / math.Sqrt(long))
 	}
-	return like, nil
+	return like
 }
 
 // withMeaning is the same memory with a store for the meaning.
@@ -249,6 +256,80 @@ func TestInOtherWords(t *testing.T) {
 			t.Errorf("it is named again: %v, %q", ids, silent)
 		}
 	})
+}
+
+// elsewhereModel is a model that somebody else runs: it goes away, and is another one one day.
+type elsewhereModel struct {
+	fewWords
+	away bool
+	read int
+}
+
+func (m *elsewhereModel) Name(ctx context.Context) (string, error) {
+	if m.away {
+		return "", errAway
+	}
+	return m.fewWords.Name(ctx)
+}
+
+func (m *elsewhereModel) Of(ctx context.Context, texts []string) ([][]float32, error) {
+	if m.away {
+		return nil, errAway
+	}
+	m.read += len(texts)
+	return m.fewWords.Of(ctx, texts)
+}
+
+func TestTheModelIsElsewhere(t *testing.T) {
+	r := newRepo(t)
+	r.commit("docs: a lease", map[string]string{"docs/lease.md": "# Lease\n\nThe landlord repairs the roof at his own cost.\n"})
+	first := keeper(aStore(t), map[string]*repo{shop: r})
+	first.mustRead(t, shop)
+	home, model := newInMemory(), &elsewhereModel{fewWords: fewWords{"one"}, away: true}
+	k := first.withMeaning(home, model)
+	const dead = "The model that says what a text means does not answer. Only the words are compared."
+	is := func(when string, want int, why string) {
+		t.Helper()
+		a := k.ask(t, Reader{Project: shop}, "Wer repariert das Dach?")
+		silent := ""
+		for _, s := range a.Silent {
+			if s.Source == Meaning {
+				silent += s.Why
+			}
+		}
+		if len(a.Meant) != want || silent != why {
+			t.Errorf("%s: %d, %q", when, len(a.Meant), silent)
+		}
+	}
+	fails := func() {
+		t.Helper()
+		_, err := k.fill(t.Context(), k.meaning, "test", true)
+		if !errors.Is(err, errNoModel) || !errors.Is(err, errAway) {
+			t.Fatalf("it is filled without a model: %v", err)
+		}
+		k.meaning.blames(err) // as keepsFilled does
+	}
+	fails()
+	is("it was never there", 0, dead)
+	model.away = false
+	k.FillNow(t)
+	is("it is there", 1, "")
+	model.away = true
+	is("it goes away", 0, dead)
+	model.away = false
+	k.FillNow(t)
+	is("it is back", 1, "")
+	read := model.read
+	k.FillNow(t)
+	if model.read != read {
+		t.Errorf("%d texts are read again for nothing", model.read-read)
+	}
+	model.name = "two"
+	k.FillNow(t)
+	is("another one", 1, "")
+	if model.read <= read+1 || len(home.held) != 1 {
+		t.Errorf("another model has read %d texts, and there are %d indexes", model.read-read, len(home.held))
+	}
 }
 
 // Who may not have a document gets the same answer as when it is not here.

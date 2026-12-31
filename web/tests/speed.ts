@@ -6,6 +6,8 @@ import type { Locator, Page } from '@playwright/test';
 
 // The limits are for the build hosts. The machines of GitHub are of more kinds, and the same page was there up to 1.18 times as many pieces as here.
 export const WORK = process.env.CI ? 1.15 : 1;
+/** A piece that is four times as large, in one picture. On a full computer much at once is slowed more than a little: what lays out hundreds of cards is weighed with this one. */
+export const LARGE = 1 / 4;
 export const middle = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1];
 /** What a clock says of these pictures: how long one takes, how many come in a second, and how long the slowest of twenty takes. */
 export function paceOf(gaps: number[]) {
@@ -56,7 +58,7 @@ export async function speedOf(page: Page) {
   }
   const piece = async (pictures: number) => {
     const { is, ms } = await takes(() => page.evaluate(async (n) => { const from = performance.now(); await (window as any).piece(n); return performance.now() - from; }, pictures));
-    return { ms, clock: is / pictures };
+    return { ms, clock: is / Math.max(1, pictures) };
   };
   const between = (all: number[]) => { const four = all.sort((a, b) => a - b); return (four[1] + four[2]) / 2; };
   let before: { ms: number; clock: number }[] = [], like = 0;
@@ -74,9 +76,24 @@ export async function speedOf(page: Page) {
     before = after;
     return { is, pieces: +(ms / between(all.map((a) => a.ms))).toFixed(2), one: between(all.map((a) => a.clock)) };
   }
+  /** How long a picture takes while somebody does this, and what one of a piece takes. */
+  const pace = (does: () => Promise<unknown>) => weighs(async () => {
+    const gaps = page.evaluate(() => new Promise<number[]>((done) => {
+      const w = window as any, all: number[] = []; let before = performance.now();
+      const tick = (t: number) => { all.push(t - before); before = t; if (w.stops) done(all.slice(3)); else requestAnimationFrame(tick); };
+      w.stops = false;
+      requestAnimationFrame(tick);
+    }));
+    await does();
+    await page.evaluate(() => { (window as any).stops = true; });
+    return paceOf(await gaps);
+  }, 40);
   return {
     cdp,
     weighs,
+    pace,
+    /** To be called when the page has been opened again: it has forgotten how a piece goes fast. */
+    anew: () => { like = 0; },
     /** From the tap on the name of a place, or of a tab of the page, until so many of what it shows stand there. */
     tap: (name: string, shows: string, many = 1) => page.evaluate(async ([name, shows, many]) => {
       const w = window as any, from = performance.now(), all = () => document.querySelectorAll(shows), there = () => all().length >= many && [...all()].some((e) => e.checkVisibility());
@@ -94,17 +111,7 @@ export async function speedOf(page: Page) {
       await touch('touchStart', 260);
       for (let n = 0; n < 3; n++) {
         // How many steps a picture gets depends on the computer. So here the page only has to follow.
-        const { is, one } = await weighs(async () => {
-          const gaps = page.evaluate(() => new Promise<number[]>((done) => {
-            const w = window as any, all: number[] = []; let before = performance.now();
-            const tick = (t: number) => { all.push(t - before); before = t; if (w.stops) done(all.slice(3)); else requestAnimationFrame(tick); };
-            w.stops = false;
-            requestAnimationFrame(tick);
-          }));
-          for (let step = 1; step <= WAY; step += 2) await touch('touchMove', at(step));
-          await page.evaluate(() => { (window as any).stops = true; });
-          return paceOf(await gaps);
-        }, 40);
+        const { is, one } = await pace(async () => { for (let step = 1; step <= WAY; step += 2) await touch('touchMove', at(step)); });
         longer.push(+(is.a_picture / one).toFixed(2));
         a_second.push(is.a_second);
         // And here each of 40 pictures gets five.

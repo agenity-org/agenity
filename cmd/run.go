@@ -508,10 +508,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	keepsPlans(scribe, store.Plans(), rt)
+	keepsBrakes(rt, daemonDeliverer.TellToGoOn, scribe, rounds)
 	if err := rt.KeepHistory(history.Book{Store: store.History()}); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: what agents do is not kept: %v\n", err)
 	}
 	mcpSrv.Scribe = scribe
+	keys := stepKeys{rt: rt, stateDir: stateDir, mounted: os.Getenv("CHEPHERD_STEP_KEYS")} // AGENITY_STEP_KEYS
+	rt.KeepsFromAgents(keys.kept)
+	rt.KeepsFromAgents(keys.keptOfPeople(known))
+	withKeys := openSteps(rt, rounds, &keys, daemonDeliverer.TellToGoOn, known, clusters.Buildings, stateDir, authToken != "" || prof.AuthMode != "none")
+	if withKeys != nil {
+		mcpSrv.Steps, mcpSrv.StepFile = withKeys, rounds.FileOnMain
+	}
 	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })) // docs/adr/0042
 	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
 		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
@@ -639,6 +647,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
 		}
 		rs.People = known
+		if withKeys != nil {
+			rs.Steps, rs.StepWork, rs.MountedKeys = withKeys, rounds, keys.names
+		}
 		rs.Company, _ = authProvider.(*auth.OIDCProvider)
 		rs.PhoneLasts = phoneLasts
 		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
@@ -787,6 +798,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: vault: %v (credential vault disabled)\n", err)
 		} else {
 			rs.Vault = vlt
+			keys.vault.Store(vlt)
 			// The agents get their keys from it.
 			rt.SetVault(newRuntimeVaultAdapter(vlt))
 			if lie, err := documentsElsewhere(shepCtx, store, vlt, knows, known, rt); err != nil {
@@ -822,6 +834,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 	}
 	// They look into the vault, which is there only now.
+	if withKeys != nil {
+		go withKeys.Run(shepCtx)
+		go tellsLater(shepCtx, withKeys, stepWorld{rt: rt, tell: daemonDeliverer.TellToGoOn, steps: &withKeys, stateDir: stateDir})
+	}
 	go rt.FollowClaudeAccounts(shepCtx)
 	go rt.FollowShifts(shepCtx)
 
@@ -1127,6 +1143,9 @@ type runtimeVaultAdapter struct{ v *vault.Vault }
 func newRuntimeVaultAdapter(v *vault.Vault) *runtimeVaultAdapter { return &runtimeVaultAdapter{v: v} }
 
 func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCredMeta {
+	if provider == vault.StepKey { // no agent gets one, whoever asks for it here
+		return nil
+	}
 	src := a.v.ListByProvider(provider)
 	out := make([]runtime.VaultCredMeta, len(src))
 	for i, c := range src {
@@ -1138,7 +1157,12 @@ func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCre
 	return out
 }
 
-func (a *runtimeVaultAdapter) GetValue(id string) (string, error) { return a.v.GetValue(id) }
+func (a *runtimeVaultAdapter) GetValue(id string) (string, error) {
+	if a.v.IsStepKey(id) {
+		return "", errors.New("this is the key of a step, and no agent gets it")
+	}
+	return a.v.GetValue(id)
+}
 
 func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }
 

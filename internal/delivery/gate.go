@@ -65,6 +65,7 @@ func parsePort(text string) (n int, bad bool) {
 // gate is the way out of one box.
 type gate struct {
 	own   []string                              // the hosts that the person has added
+	only  bool                                  // it reaches no others: not the usual ones either
 	proxy func(*http.Request) (*url.URL, error) // that Agenity itself uses
 
 	dialer dialers // nil for the one of the system
@@ -105,7 +106,7 @@ func (g *gate) allows(hostport string) (own, ok bool) {
 		if slices.Contains(g.own, host) {
 			return true, true
 		}
-		return false, slices.Contains(usualHosts, host)
+		return false, !g.only && slices.Contains(usualHosts, host)
 	}
 	return true, slices.Contains(g.own, net.JoinHostPort(host, port))
 }
@@ -123,6 +124,10 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	own, ok := g.allows(r.Host)
 	if !ok {
 		g.note(&g.refused, r.Host)
+		if g.only {
+			http.Error(w, "This step does not name "+r.Host+" among its hosts.", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "A box does not reach "+r.Host+". The person who runs this Agenity can allow it under Places.", http.StatusForbidden)
 		return
 	}

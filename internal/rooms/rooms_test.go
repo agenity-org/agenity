@@ -281,6 +281,40 @@ func TestWhoMayNotComeInAnyMoreHearsItAtOnceAndFromTheOwner(t *testing.T) {
 	}
 }
 
+// A guest that has broken off comes again with its invitation while the owner takes its own key into the list, and
+// the one of the invitation out.
+func TestAnInvitationIsGoodWhileTheListChanges(t *testing.T) {
+	real := NewHub()
+	guest, itsName := key(t, 2)
+	own := base64.RawURLEncoding.EncodeToString(guest.Public().(ed25519.PublicKey))
+	var o *Owner
+	var changes sync.Once
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		real.ServeHTTP(w, r)
+		if r.Header.Get(headKey) == own {
+			changes.Do(func() {
+				if err := o.Let(context.Background(), List{Guests: []string{itsName}}); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}))
+	t.Cleanup(hub.CloseClientConnections)
+	owner, name := key(t, 1)
+	o = NewOwner(Room{Hub: hub.URL, Key: owner, ICE: nowhere}, echo)
+	if err := o.Let(t.Context(), List{Guests: []string{Name(KeyOf("the invitation").Public().(ed25519.PublicKey))}}); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, o)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	c, err := Room{Hub: hub.URL, Name: name, Key: guest, ICE: nowhere}.DialWith(ctx, "the invitation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+}
+
 func TestAFloodOfOneGuestKeepsNobodyOut(t *testing.T) {
 	hub := newHub(t)
 	owner, name := key(t, 1)
@@ -343,6 +377,44 @@ func TestAnotherServerInThePlaceOfAHub(t *testing.T) {
 		if CheckHub(bad) == nil {
 			t.Errorf("%q counts as a hub", bad)
 		}
+	}
+}
+
+// The line of one that is taken out is cut before the hub has the new list, and it comes back at once.
+func TestWhoComesBackBeforeTheHubKnowsHearsItAtOnceToo(t *testing.T) {
+	hub := newHub(t)
+	owner, name := key(t, 1)
+	guest, itsName := key(t, 2)
+	o := NewOwner(Room{Hub: hub.URL, Key: owner, ICE: nowhere}, echo)
+	if err := o.Let(t.Context(), List{Guests: []string{itsName}}); err != nil {
+		t.Fatal(err)
+	}
+	go o.Keep(t.Context(), func(error) {})
+	in := Room{Hub: hub.URL, Name: name, Key: guest, ICE: nowhere}
+	says(t, in, "hello")
+	o.Hold(itsName)
+	if err := o.Let(t.Context(), List{Guests: []string{itsName}}); err != nil {
+		t.Fatal(err)
+	}
+	says(t, in, "hello again") // it was not taken out after all
+	o.Hold(itsName)
+	heard := make(chan error, 1)
+	go func() { _, err := in.Dial(t.Context()); heard <- err }()
+	select {
+	case err := <-heard:
+		t.Fatalf("it has an answer, and hears %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := o.Let(t.Context(), List{Gone: map[string]string{itsName: Farewell(owner, itsName)}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-heard:
+		if !errors.Is(err, ErrFarewell) {
+			t.Errorf("it hears %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("it does not hear that it is out")
 	}
 }
 

@@ -197,8 +197,8 @@ for (const [name, { hash, others, leads }] of Object.entries(PAGES)) {
     url.searchParams.set('at', T);
     for (const [n, lead] of leads.entries()) {
       await page.evaluate(() => localStorage.clear()); // which project was chosen last
+      url.searchParams.set('n', `${n}`); // another address, or the browser goes there without loading the page
       await page.goto(url.href);
-      await page.reload();
       await expect.poll(() => reached(page)).toEqual(leads);
       const it = page.locator('#content').locator('button, a[href], input, select, textarea, summary, [tabindex="0"]').filter({ visible: true }).nth(n), out = changes(page);
       const is = await it.evaluate((e) => [e.tagName, (e as HTMLInputElement).type]);

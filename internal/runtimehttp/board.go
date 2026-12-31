@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -49,10 +51,13 @@ func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	others := s.askedOthers(r.Context(), address)
+	cards := make([]*board.Card, len(table.Cards))
 	for i := range table.Cards {
-		waitsFor(&table.Cards[i], others)
-		s.waitForOthers(address, &table.Cards[i])
+		cards[i] = &table.Cards[i]
+		waitsFor(cards[i], others)
+		s.waitForOthers(address, cards[i])
 	}
+	s.standsStill(address, cards...)
 	writePacked(w, r, table)
 }
 
@@ -105,6 +110,7 @@ func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 		boardSays(w, err)
 		return
 	}
+	s.letsGoOn(context.WithoutCancel(r.Context()), req.Repo, req.Number, put.Column, strings.TrimSpace(req.Said))
 	answer := map[string]any{"ok": true, "column": put.Column}
 	if name != "" {
 		answer["told"] = name
@@ -243,12 +249,13 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 				}
 				continue
 			}
-			sent, err := s.toAgent(ctx, "", to, about("Answers your question", q.Text, "")+"\n"+words)
-			if err != nil {
+			id := uuid.NewString()
+			s.rt.ForYou().GoesTo(id, q.ID)
+			if _, err := s.toAgent(ctx, id, to, about("Answers your question", q.Text, "")+"\n"+words); err != nil {
 				fmt.Fprintf(os.Stderr, "[board] the answer about ticket #%d to %s: %v\n", number, to, err)
 				continue
 			}
-			s.rt.ForYou().Belongs(sent["id"].(string), q.ID)
+			s.rt.ForYou().Belongs(id, q.ID)
 			heard = append(heard, to)
 		}
 	}
@@ -333,6 +340,7 @@ func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	waitsFor(&sheet.Card, s.askedOthers(r.Context(), repo))
 	s.waitForOthers(repo, &sheet.Card)
+	s.standsStill(repo, &sheet.Card)
 	answer := struct {
 		board.Sheet
 		Models map[string]string `json:"models"` // what a person reads for each

@@ -46,7 +46,7 @@ type Now = {
   progress: Record<string, Progress>;
   raci: Record<string, Raci>;
   rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
-  forYou: number; // questions that wait for the person, as Agenity counts them
+  forYou: number; // answers that the person owes, as Agenity counts them
   talks: number; // when the person began the last conversation aloud, on whatever device: a number of Agenity
   off: boolean; // the person speaks off the record, to every agent; each of their conversations says it
   trouble: string;
@@ -198,9 +198,9 @@ function paced(what: () => Promise<void>) {
 }
 export const loadChats = paced(async () => {
   try {
-    const text = await askText('GET', '/chats'), got = (parsed(text) ?? {}) as { chats?: Chat[]; for_you?: number; talks?: number };
-    change({ chats: got.chats ?? [], forYou: got.for_you ?? 0, talks: got.talks ?? 0, trouble: '' });
-    closed.count(got.for_you ?? 0);
+    const text = await askText('GET', '/chats'), got = (parsed(text) ?? {}) as { chats?: Chat[]; for_you?: number; approvals?: unknown[]; talks?: number }, forYou = (got.for_you ?? 0) + (got.approvals?.length ?? 0);
+    change({ chats: got.chats ?? [], forYou, talks: got.talks ?? 0, trouble: '' });
+    closed.count(forYou);
     if (partner) closed.hears(text, partner);
     keep();
   }

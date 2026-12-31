@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,6 +64,8 @@ var programs = map[string]program{
 	}},
 }
 
+func (p program) server() string { return strings.Split(p.from, "/")[2] }
+
 // VersionOf is the version of a program.
 func VersionOf(name string) string { return programs[name].version }
 
@@ -83,6 +86,23 @@ const (
 	mostProgram = 400 << 20
 )
 
+// The tools of a step that needs a key (docs/adr/0059). Nobody fetches them before a step asks for one.
+const (
+	Helm  = "helm"
+	Crane = "crane"
+)
+
+func init() {
+	programs[Helm] = program{version: "4.3.2", from: "https://get.helm.sh/", packed: "helm", files: map[string][2]string{
+		"linux/amd64": {"helm-v4.3.2-linux-amd64.tar.gz", "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"},
+		"linux/arm64": {"helm-v4.3.2-linux-arm64.tar.gz", "df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0"},
+	}}
+	programs[Crane] = program{version: "0.22.1", from: "https://github.com/google/go-containerregistry/releases/download/v0.22.1/", packed: "crane", files: map[string][2]string{
+		"linux/amd64": {"go-containerregistry_Linux_x86_64.tar.gz", "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"},
+		"linux/arm64": {"go-containerregistry_Linux_arm64.tar.gz", "898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110"},
+	}}
+}
+
 // Path is where a program for a kind of computer lies ("linux", "arm64"). The first time it is fetched.
 func (p *Programs) Path(ctx context.Context, name, system, processor string) (string, error) {
 	its := programs[name]
@@ -100,7 +120,7 @@ func (p *Programs) Path(ctx context.Context, name, system, processor string) (st
 			return err
 		}
 		if err := p.fetch(ctx, its, file, at); err != nil {
-			return fmt.Errorf("%s could not be fetched from github.com: %w", name, err)
+			return fmt.Errorf("%s could not be fetched from %s: %w", name, its.server(), err)
 		}
 		p.sweep(name, folder)
 		return nil
@@ -109,7 +129,7 @@ func (p *Programs) Path(ctx context.Context, name, system, processor string) (st
 	case <-g.over:
 		return at, g.err
 	case <-ctx.Done():
-		return "", fmt.Errorf("%s is still being fetched from github.com", name)
+		return "", fmt.Errorf("%s is still being fetched from %s", name, its.server())
 	}
 }
 

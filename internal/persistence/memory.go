@@ -33,9 +33,10 @@ type MemoryRepository interface {
 	Reading(ctx context.Context, sets []int64, source int64) ([]byte, error)
 	// Relations returns what these sources say, or what is said about these addresses.
 	Relations(ctx context.Context, sets []int64, q MemoryRelationQuery) ([]MemoryRelation, error)
-	// Steps are the relations of these kinds from and to these addresses of one project, without their text. It gives those of
-	// all these sets, and of these sources whatever their set is.
-	Steps(ctx context.Context, project string, sets, sources []int64, addresses, kinds []string) ([]MemoryStep, error)
+	// Steps are all relations of these sets without their text, in the order of their ID.
+	Steps(ctx context.Context, sets []int64) ([]MemoryStep, error)
+	// State is another number each time that a source of the project was put or removed. It says nothing of what changed.
+	State(ctx context.Context, project string) (int64, error)
 
 	// PutScans notes pages of files that are a picture. One without a reading waits, and takes the place of none that is there.
 	PutScans(ctx context.Context, project string, pages []MemoryScan) error
@@ -99,12 +100,9 @@ type MemoryChange struct {
 type MemoryStep struct {
 	ID     int64
 	Source int64
-	From   string
 	Kind   string
 	Target string
 	MadeBy string
-	Is     string // the kind of its source
-	Title  string // and what that is called
 }
 
 // MemoryLesson is something that an agent has learned (docs/adr/0036, 12). When somebody else has confirmed it, its text is in

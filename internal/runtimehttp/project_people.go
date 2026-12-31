@@ -29,7 +29,7 @@ func (s *Server) projectPeopleRoutes(mux router) {
 				err = do(w, r)
 			}
 			if err != nil {
-				refuse(w, err)
+				refuse(w, err, "")
 			}
 		})
 	}

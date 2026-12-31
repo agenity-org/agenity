@@ -37,6 +37,7 @@ type Scribe struct {
 	repos map[string]*kept
 	news  func(project string)
 	done  func(project string, epic Epic, tickets int) // see OnEpicDone
+	dear  func(project string, is ledger.Costly)       // see OnCostly
 	clock *time.Location                               // see Clock
 }
 
@@ -78,6 +79,8 @@ type kept struct {
 	scored map[string]*scored // by where a day ends, see Scores
 
 	plans planned // see KeepPlans
+
+	weighs map[int]bool // tickets that have used tokens and are looked at now, nil while nobody does. The Scribe's mu guards it
 }
 
 type scored struct {
@@ -146,6 +149,9 @@ type overheard struct {
 
 func (o overheard) Append(ctx context.Context, events ...ledger.Event) error {
 	err := o.Log.Append(ctx, events...)
+	if err == nil {
+		o.by.weigh(events)
+	}
 	told := map[string]bool{}
 	for _, e := range events {
 		if err == nil && !told[e.Project] {

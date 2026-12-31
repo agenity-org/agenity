@@ -73,6 +73,7 @@ type spoke struct {
 	r       *Runtime
 	by      Caller // its ID stays, and its name is that of the start
 	program string
+	reads   Lets // the word of a person for this start, which counts too when it goes on in its terminal
 	conv    drive.Conversation
 	dir     string // in which it works
 	session string
@@ -107,7 +108,9 @@ func (r *Runtime) goesOver(d *desired, spec SpawnSpec, program register.Program)
 func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, argv []string) (conv drive.Conversation, goes bool, order []string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if spec.goesOn {
+	if conv = r.talkGoesOn(d); spec.goesOn && conv != "" {
+		goes = true
+	} else if spec.goesOn {
 		if conv, goes, err = r.spoken.acp.Last(ctx, d.id, program.ID); err != nil {
 			return "", false, nil, fmt.Errorf("its conversation: %w", err)
 		}
@@ -119,13 +122,16 @@ func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, 
 	if r.sharedHome() { // the home is the person's own
 		dir = filepath.Join(r.stateDir, "sessions", spec.place, "spoken", string(conv))
 	}
-	return conv, goes, carrierOf(agenity, dir, program, argv), nil
+	if goes {
+		program = r.knowsTalk(program, conv)
+	}
+	return conv, goes, carrierOf(agenity, dir, program, argv, r.bringsTalk(d, cmp.Or(program.ACP.Binary, argv[0]), spec.Cwd, r.atTools(TalkPath))), nil
 }
 
-// carried puts agenity in front of a program that is spoken with.
-func carrierOf(agenity, dir string, program register.Program, argv []string) []string {
+// carrierOf puts agenity in front of a program that is spoken with.
+func carrierOf(agenity, dir string, program register.Program, argv []string, brings *drive.Brings) []string {
 	return []string{agenity, SpeakACPCommand, drive.Order{
-		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter,
+		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter, Brings: brings,
 		Program: append([]string{cmp.Or(program.ACP.Binary, argv[0])}, program.ACP.Args...),
 	}.String()}
 }
@@ -149,13 +155,18 @@ func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program
 	if run.Talk == "" {
 		return argv, nil
 	}
-	return append(slices.Clone(argv[:first]), carrierOf(farProgram, ".agenity/spoken/"+string(run.Talk), program, argv[first:])...), nil
+	var brings *drive.Brings
+	if begins {
+		program = r.knowsTalk(program, run.Talk)
+		brings = r.bringsTalk(d, cmp.Or(program.ACP.Binary, argv[first]), farFolder, farAddress+TalkPath)
+	}
+	return append(slices.Clone(argv[:first]), carrierOf(farProgram, ".agenity/spoken/"+string(run.Talk), program, argv[first:], brings)...), nil
 }
 
 // talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
 // begins is closed when the carrier begins there, nil when it has.
 func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program, begins <-chan struct{}) (*session.Session, error) {
-	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, dir: dir, session: id, ready: make(chan struct{}), followed: make(chan struct{})}
+	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, reads: spec.Lets, conv: conv, dir: dir, session: id, ready: make(chan struct{}), followed: make(chan struct{})}
 	o.view = newView(t, o.typed, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
 	o.view.private = func(person string) bool { return r.whoReads(d.id, person) == a2a.AnAnswer }
 	o.view.name = r.NameOfPerson
@@ -399,8 +410,11 @@ func (o *spoke) reacts(e drive.Event) bool {
 		e.Read(&d)
 		o.begun.Do(func() { close(o.ready) })
 		o.sess.Starting(false)
-		if !d.Resumed {
+		if d.Resumed {
+			r.goesOnThere(o)
+		} else {
 			r.beganAnew(o.session)
+			r.lostTalk(o, d.Session)
 		}
 		if !d.Again {
 			o.waitsNoMore("")
@@ -618,10 +632,10 @@ func (o *spoke) unfit(why error) {
 	if d == nil {
 		return
 	}
-	info, err := r.restart(itDoes, name, true, true)
+	info, err := r.restart(itDoes, name, true, true, o.reads)
 	for errors.Is(err, ErrBusy) && r.stillStarts(name, o.session) {
 		time.Sleep(200 * time.Millisecond)
-		info, err = r.restart(itDoes, name, true, true)
+		info, err = r.restart(itDoes, name, true, true, o.reads)
 	}
 	if err != nil && !errors.Is(err, ErrBusy) {
 		log.Printf("[agenity-acp] %s does not start in its terminal: %v", name, err)

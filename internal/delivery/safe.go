@@ -378,6 +378,10 @@ func (c *container) does(ctx context.Context, spec Spec, out io.Writer) (ending,
 
 // doesUntil also ends the step when enough is closed, and then waits until nothing of it runs any more.
 func (c *container) doesUntil(ctx context.Context, enough <-chan struct{}, spec Spec, out io.Writer) (ending, error) {
+	return c.doesBy(ctx, enough, boxStep, spec, out)
+}
+
+func (c *container) doesBy(ctx context.Context, enough <-chan struct{}, verb string, spec Spec, out io.Writer) (ending, error) {
 	text, err := json.Marshal(spec)
 	if err != nil {
 		return ending{Code: errNoBox}, err
@@ -395,7 +399,7 @@ func (c *container) doesUntil(ctx context.Context, enough <-chan struct{}, spec 
 		}
 	}()
 	defer in.Close()
-	code, said, err := c.call(ctx, in, out, boxStep)
+	code, said, err := c.call(ctx, in, out, verb)
 	if errors.Is(err, errBoxGone) && c.at.lost(ctx) { // nobody there says anything
 		err = fmt.Errorf("%w: %w", errBoxGone, errNoLine)
 	}

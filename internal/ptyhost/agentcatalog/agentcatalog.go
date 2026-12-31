@@ -64,9 +64,10 @@ func (a Agent) EffectiveSubmitSequence() []byte {
 }
 
 var (
-	tableMu      sync.Mutex
-	overrides    []Agent
-	overrideRead bool
+	tableMu       sync.Mutex
+	overrides     []Agent
+	overrideRead  bool
+	overridesFrom string // the file they are from
 	// overridePathOverride lets tests point at a temp file without
 	// touching the real /etc/openova path. Empty = use env var or
 	// default.
@@ -109,9 +110,9 @@ func load() map[string]Agent {
 	}
 	tableMu.Lock()
 	defer tableMu.Unlock()
-	if !overrideRead {
-		overrides, _ = loadOverride(overridePath())
-		overrideRead = true
+	if from := overridePath(); !overrideRead || from != overridesFrom {
+		overrides, _ = loadOverride(from)
+		overrideRead, overridesFrom = true, from
 	}
 	for _, a := range overrides {
 		if a.Slug != "" && a.Binary != "" {

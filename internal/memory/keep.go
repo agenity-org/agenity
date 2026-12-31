@@ -43,8 +43,8 @@ type Options struct {
 	AskTickets func(project string)
 	// Scans are what it takes to read pages that are a picture.
 	Scans ScanFiles
-	// Ways follows relations over several steps. Without it Agenity's own database does.
-	Ways WaysHome
+	// Ways gets a copy of the relations, for people who look into it with its own tools. Agenity follows them by itself.
+	Ways Home
 	// Meaning finds what means nearly the same, with the numbers that Model gives a text. Without both only the words are looked for.
 	Meaning MeaningHome
 	Model   Model
@@ -69,6 +69,7 @@ type all struct {
 
 	rights atomic.Pointer[Rights] // see Behind
 
+	meshes        meshes  // for who follows relations, see own
 	ways, meaning *filled // other stores, nil for each that there is none of
 }
 
@@ -155,7 +156,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "11"
+const rulesNow = "12"
 
 // Where sources come from.
 const (
@@ -166,10 +167,18 @@ const (
 func New(o Options) *Keeper {
 	k := &Keeper{o: o, all: &all{known: map[string]*known{}, soon: make(chan struct{}, 1), wake: make(chan struct{}, 1)}}
 	if o.Ways != nil {
-		k.ways = newFilled(Relations, "", o.Ways, readsWays)
+		k.ways = newFilled(Relations, o.Ways, readsWays)
 	}
 	if o.Meaning != nil && o.Model != nil {
-		k.meaning = newFilled(Meaning, " "+meansNow+" "+o.Model.Name(), o.Meaning, readsMeaning)
+		k.meaning = newFilled(Meaning, o.Meaning, readsMeaning)
+		k.meaning.takes, k.meaning.step = meaningTakes, meaningStep
+		k.meaning.made = func(ctx context.Context) (string, error) {
+			name, err := o.Model.Name(ctx)
+			if err != nil {
+				return "", fmt.Errorf("%w: %w", errNoModel, err)
+			}
+			return " " + meansNow + " " + name, nil
+		}
 	}
 	return k
 }

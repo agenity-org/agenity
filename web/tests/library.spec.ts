@@ -752,7 +752,7 @@ test.describe('with the real program', () => {
   });
 
   // With a real Neo4j, where NEO4J_URI is its address, and a real pgvector, where AGENITY_PGVECTOR_URL is one (docs/adr/0061).
-  test('from a contract to the rules that touch it through its suppliers, followed by a real Neo4j', async ({ page, browser }, info) => {
+  test('from a contract to the rules that touch it through its suppliers, with a real Neo4j beside it', async ({ page, browser }, info) => {
     const { NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD, AGENITY_PGVECTOR_URL, AGENITY_PGVECTOR_PASSWORD_FILE, AGENITY_MEANING_FILES } = process.env;
     test.skip(!NEO4J_URI, 'NEO4J_URI is the address of no Neo4j');
     test.setTimeout(240_000);
@@ -793,16 +793,12 @@ test.describe('with the real program', () => {
     }).toPass({ timeout: 60_000 });
     await tab(page, 'Sources').click();
     const stores = page.getByTestId('library-stores').getByRole('listitem');
-    for (const name of ['Neo4j', ...(AGENITY_PGVECTOR_URL ? ['PostgreSQL with pgvector'] : [])]) await expect(stores.filter({ hasText: name }), a.said).toContainText('Connected.', { timeout: 120_000 }); // Neo4j makes its plans first
+    for (const name of ['Neo4j', ...(AGENITY_PGVECTOR_URL ? ['PostgreSQL with pgvector'] : [])]) await expect(stores.filter({ hasText: name }), a.said).toContainText('Connected.', { timeout: 60_000 });
 
     await page.goBack();
     await library(page).getByRole('button', { name: 'Follow it over several steps' }).click();
     await further(page).getByRole('combobox', { name: 'Through what' }).selectOption('company');
-    // What has just been read is on its way to Neo4j for a moment. Until then the own database answers, with the same ways.
-    await expect(async () => {
-      for (const to of ['text', 'rule']) await further(page).getByRole('combobox', { name: 'What it leads to' }).selectOption(to);
-      await expect(further(page)).toContainText('Followed by Neo4j.', { timeout: 1500 });
-    }, a.said).toPass(soon);
+    await further(page).getByRole('combobox', { name: 'What it leads to' }).selectOption('rule');
     const food = further(page).getByRole('button', { name: /^Food Safety Policy/ });
     await expect(food).toContainText('through Miller Grains Ltd., 4 steps');
     await expect(further(page).getByRole('button', { name: /^Fire Protection Rules/ })).toContainText('through Polar Storage B.V., 3 steps');
@@ -967,13 +963,13 @@ test('a question, its source and the middle of the map have an address, and one 
   await expect(library(page)).toBeVisible();
 });
 
-// Over several steps (docs/adr/0061): the answer about the bakery, and one over four steps that a Neo4j has followed.
+// Over several steps (docs/adr/0061): the answer about the bakery, and one over four steps.
 const one = (id: string, title: string, kind = 'text', there = true) => ({ id, title, kind, there });
 const FOUR = (() => {
   const flour = one(FLOUR, 'Flour Agreement'), mill = one('name:riverside%20mill', 'Riverside Mill Ltd.', 'name'), look = one('file:docs/inspection.pdf', 'Inspection of the mill');
   const water = one('file:docs/water.pdf', 'Protocol about the water'), rule = one('file:docs/rules/clean-water.docx', 'Rule 4: clean water', 'rule');
   const step = (from: object, kind: string, to: object, quote: string, place: string, page = 0) => ({ from, kind, to, quote, place, state: 'current', ...(page && { page }) });
-  return { thing: flour, by: 'Neo4j', more: 12, ways: [{ to: rule, through: mill, steps: [
+  return { thing: flour, more: 12, ways: [{ to: rule, through: mill, steps: [
     step(flour, 'names', mill, 'between Morning Bread GmbH and Riverside Mill Ltd.', `${FLOUR}#para_3`),
     step(look, 'names', mill, 'We were at Riverside Mill Ltd. on 3 May.', 'file:docs/inspection.pdf#page_2__para_1', 2),
     step(look, 'refers', water, 'The water is in the protocol of the same day.', 'file:docs/inspection.pdf#page_3__para_4', 3),
@@ -994,13 +990,12 @@ test('what leads there over several steps: each step is a sentence with its sour
   // First to documents, through anything: the answer of the program itself.
   const near = BAKERY.ways[`${FLOUR}|text|`];
   await expect(further(page).getByRole('button', { name: /^Amendment No\. 1/ })).toHaveCount(near.ways.length);
-  await expect(further(page)).toContainText("Followed by Agenity's own database.");
   await further(page).getByRole('combobox', { name: 'What it leads to' }).selectOption('rule');
   await expect(further(page)).toContainText('Nothing of this kind is reached in four steps.');
   await further(page).getByRole('combobox', { name: 'Through what' }).selectOption('company');
   const end = further(page).getByRole('button', { name: /^Rule 4: clean water/ });
   await expect(end).toContainText('through Riverside Mill Ltd., 4 steps');
-  await expect(further(page)).toContainText('Followed by Neo4j.');
+  await expect(further(page)).toContainText('Open them before you rely on it.');
   await expect(further(page)).toContainText('At least 12 more were found.');
   expect(api.ways.at(-1)).toMatchObject({ id: FLOUR, to: 'rule', through: 'company' });
   await end.click();
@@ -1017,8 +1012,8 @@ test('what leads there over several steps: each step is a sentence with its sour
 });
 
 test('a database that does not answer: the own one goes on, and one sentence says so', async ({ page }) => {
-  const why = "Neo4j does not answer. Agenity's own database is used instead.", its = BAKERY.ways[`${FLOUR}|text|`];
-  api.library.shop.ways[`${FLOUR}|text|`] = { ...its, silent: [{ source: 'relations', why }] };
+  const why = 'OneDrive does not answer, so nothing of it is shown.', its = BAKERY.ways[`${FLOUR}|text|`];
+  api.library.shop.ways[`${FLOUR}|text|`] = { ...its, silent: [{ source: 'documents', why }] };
   const said = "PostgreSQL with pgvector does not answer. Agenity's own database is used instead.";
   api.library.shop.search[ASK.nothing].not_asked = [{ source: 'meaning', why: said }];
   await open(page);
@@ -1049,7 +1044,7 @@ test('what means the same in other words stands apart, and is not called the ans
 test('the two databases that help: connected, being filled, silent, wrong, or what one can do', async ({ page }) => {
   const stores = page.getByTestId('library-stores'), row = (name: string) => stores.getByRole('listitem').filter({ hasText: name });
   await open(page, WIDTHS[2], 'light', 'Sources');
-  await expect(row('Neo4j')).toContainText('Not connected.');
+  await expect(row('Neo4j')).toContainText('Not connected. Whoever runs this Agenity can connect one that you have.');
   await expect(row('PostgreSQL with pgvector')).toContainText('install it together with Agenity in Kubernetes, or connect one that you have.');
   const [ways, meaning] = [{ name: 'Neo4j', for: 'relations' }, { name: 'PostgreSQL with pgvector', for: 'meaning' }];
   const again = async (all: object[]) => { api.library.shop.stores = all; await page.reload(); await expect(library(page)).toBeVisible(); };
@@ -1057,9 +1052,10 @@ test('the two databases that help: connected, being filled, silent, wrong, or wh
   await expect(row('Neo4j')).toContainText('Connected.');
   await expect(row('PostgreSQL with pgvector')).toContainText('1,240 texts are still to come. Until then Agenity uses its own database.');
   await again([{ ...ways, state: 'filling' }]);
-  await expect(row('Neo4j')).toContainText('Is getting ready. Until then Agenity uses its own database.');
+  await expect(row('Neo4j')).toContainText('Is getting ready.');
+  await expect(row('Neo4j'), 'nothing waits for it').not.toContainText('its own database');
   await again([{ ...ways, state: 'silent', since: '2027-01-06T09:02:00Z' }, { ...meaning, state: 'silent', why: 'the address has a password in it' }]);
-  await expect(row('Neo4j')).toContainText('Does not answer since 10 minutes ago.');
+  await expect(row('Neo4j')).toContainText('Does not answer since 10 minutes ago. What it misses, it gets when it is back.');
   await expect(row('PostgreSQL with pgvector')).toContainText('Cannot be connected as it is named in the settings: the address has a password in it');
 });
 

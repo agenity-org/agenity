@@ -160,8 +160,8 @@ func TestTheAnswerToAPlanIsInNoEvent(t *testing.T) {
 	h.container()
 	h.itsOwn("ann")
 	h.both("shop")
-	h.employs(h.grace(), "dora", "shop", "qa-engineer")
-	h.employs(h.grace(), "cat", "bakery", "tech-lead")
+	h.employs(h.graceID, "dora", "shop", "qa-engineer")
+	h.employs(h.graceID, "cat", "bakery", "tech-lead")
 	answer(t, h.person, h.ada(), "PUT", "/api/v1/setup", `{"ask_first":true}`, 200, nil)
 	for _, yes := range []bool{false, true} {
 		if got, no := h.call("ann", "propose_plan", map[string]any{"how": "I do it alone."}); no {

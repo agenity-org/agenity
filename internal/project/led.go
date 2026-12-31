@@ -442,6 +442,9 @@ func (p *Projects) Remove(id, who string) error {
 // the rest cannot be written down.
 func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 	for _, m := range all {
+		if owner := l.way(m.Straight).owner; owner != nil {
+			owner.Hold(m.room())
+		}
 		l.now.host.Drop(m.ID)
 		l.Members = slices.DeleteFunc(l.Members, func(o *member) bool { return o.ID == m.ID })
 		l.goneLocked(m, m.room())
@@ -456,6 +459,7 @@ func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 		}
 	}
 	if err := p.keepLedLocked(l); err != nil {
+		p.letLocked(l) // they are on the list as before, and hear from the line that it is closed
 		return err
 	}
 	for _, m := range all {

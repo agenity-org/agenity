@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -163,7 +162,7 @@ func TestAMessageAndTheHalfLineOfAPerson(t *testing.T) {
 	} {
 		for _, draws := range []time.Duration{0, 80 * time.Millisecond, 700 * time.Millisecond, 1500 * time.Millisecond} {
 			t.Run(c.what+", draws after "+draws.String(), func(t *testing.T) {
-				synctest.Test(t, func(t *testing.T) {
+				inItsOwnTime(t, func(t *testing.T) {
 					p := (&claude{older: c.older, draws: draws, next: "x"}).runs()
 					if c.text != "" {
 						p.types(c.text)
@@ -183,7 +182,7 @@ func TestAMessageAndTheHalfLineOfAPerson(t *testing.T) {
 }
 
 func TestAMessageWaitsWhileAPersonTypes(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	inItsOwnTime(t, func(t *testing.T) {
 		p := (&claude{draws: 80 * time.Millisecond}).runs()
 		p.types("a")
 		go func() {
@@ -203,7 +202,7 @@ func TestAMessageWaitsWhileAPersonTypes(t *testing.T) {
 
 func TestAMessageIsNotTheAnswerToAQuestion(t *testing.T) {
 	for _, line := range []string{"↑/↓ to navigate · enter to select · esc to cancel", "↓ to navigate · ↑ to switch tabs · esc to go back", "Showing detailed transcript · ctrl+o to toggle"} {
-		synctest.Test(t, func(t *testing.T) {
+		inItsOwnTime(t, func(t *testing.T) {
 			p, said := (&claude{page: line}).runs(), 0
 			go func() {
 				time.Sleep(time.Hour)
@@ -222,7 +221,7 @@ func TestAMessageIsNotTheAnswerToAQuestion(t *testing.T) {
 
 // An Enter key held down holds a message back for as long, and no longer.
 func TestAMessageComesWhenTheEnterKeyIsLetGo(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	inItsOwnTime(t, func(t *testing.T) {
 		p := (&claude{draws: 80 * time.Millisecond}).runs()
 		p.types("\r")
 		go func() {
@@ -239,7 +238,7 @@ func TestAMessageComesWhenTheEnterKeyIsLetGo(t *testing.T) {
 
 // claude-code keeps one text only: a second one would take the place of the first.
 func TestATextThatAPersonHasPutAwayStays(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	inItsOwnTime(t, func(t *testing.T) {
 		p := (&claude{stash: "the first"}).runs()
 		p.types("the second")
 		go func() {
@@ -258,7 +257,7 @@ func TestATextThatAPersonHasPutAwayStays(t *testing.T) {
 
 func TestAHintInGreyIsNoTextOfAPerson(t *testing.T) {
 	for hint, limit := range map[string]time.Duration{"Press up to edit queued messages": 500 * time.Millisecond, "write the tests for it": 3 * time.Second} {
-		synctest.Test(t, func(t *testing.T) {
+		inItsOwnTime(t, func(t *testing.T) {
 			p := (&claude{hint: hint}).runs()
 			if took := p.give(t, nil); took > limit || !slices.Equal(p.sent, []string{words}) {
 				t.Errorf("%q: after %s the agent got %q", hint, took, p.sent)
@@ -279,7 +278,7 @@ func TestAnAgentOfAnotherKindGetsItAtOnce(t *testing.T) {
 			t.Errorf("%q: %v, want %v", slug, is, want)
 		}
 	}
-	synctest.Test(t, func(t *testing.T) {
+	inItsOwnTime(t, func(t *testing.T) {
 		p := (&claude{page: "Enter to steer · Ctrl+Q to queue"}).runs()
 		err := typeWhenFree(unread{p}, words, func() error { _, err := p.Inject([]byte(words)); return err }, nil)
 		if err != nil || p.intoPage != words {
@@ -289,7 +288,7 @@ func TestAnAgentOfAnotherKindGetsItAtOnce(t *testing.T) {
 }
 
 func TestAMessageForAnAgentThatEnds(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	inItsOwnTime(t, func(t *testing.T) {
 		p := (&claude{page: "esc to cancel", done: make(chan struct{})}).runs()
 		go func() {
 			time.Sleep(time.Minute)

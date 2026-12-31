@@ -188,6 +188,18 @@ func (r *Runtime) By(name string) ledger.By {
 	return ledger.By{Agent: name}
 }
 
+// StepWent writes into the log of the project what became of a run of a step with a key (docs/adr/0059). by is the
+// name of an agent, "" for a person.
+func (r *Runtime) StepWent(repo string, ticket int, by string, kind ledger.Kind, run, how string) {
+	e := ledger.Event{Project: repo, Ticket: ticket, By: ledger.By{Person: true}, Kind: kind, Data: ledger.Data{Run: run, How: how}}
+	if by != "" {
+		e.By = r.By(by)
+	}
+	if err := r.logs(e); err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: what became of the step %s does not stand in the log: %v\n", run, err)
+	}
+}
+
 func byOf(d *desired) ledger.By {
 	return ledger.By{Agent: d.spec.Name, ID: d.id, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)}
 }

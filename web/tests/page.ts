@@ -56,7 +56,9 @@ export async function newWork(page: Page) {
   const button = page.locator('#content').getByRole('button', { name: 'New work', exact: true }), begins = page.locator('#content').getByTestId('ws-start');
   if (!(await button.or(begins).count())) await go(page, 'Home');
   // Where nobody is at work yet the page itself asks what there is to do, as soon as the daemon has said so.
-  await expect(async () => { if (!(await begins.count())) await button.first().click({ timeout: 1000 }); }).toPass();
+  // On a full computer a click can open it and not say so within the second.
+  const opened = begins.or(page.getByRole('dialog', { name: 'New work' }));
+  await expect(async () => { if (!(await opened.count())) await button.first().click({ timeout: 1000 }); }).toPass();
 }
 /** What fills the page. */
 export const content = (page: Page) => page.locator('#content');
@@ -106,6 +108,16 @@ export async function withOthers(page: Page) {
   await page.getByTestId('more-projects').click();
   await page.getByTestId('projects-list').getByRole('link', { name: 'All projects' }).click();
   await page.getByRole('region', { name: 'Projects with others' }).getByRole('button', { name: 'Open' }).click();
+}
+
+/** Takes the line away, and waits until nothing gets through any more: on a full computer the browser still lets a call through for a moment. */
+export async function withoutLine(page: Page) {
+  await page.context().setOffline(true);
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((gets) => {
+    const call = new XMLHttpRequest(); // the page counts its own calls by fetch, and shall find out by itself
+    call.onload = () => gets(true); call.onerror = () => gets(false);
+    call.open('HEAD', `/app/?${Math.random()}`); call.send();
+  })), { message: 'something gets through', intervals: [20, 50, 100] }).toBe(false);
 }
 
 /** Where something stands once it has come to rest: a sheet slides in from below on a phone. */

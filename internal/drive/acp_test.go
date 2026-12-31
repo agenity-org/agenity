@@ -461,7 +461,6 @@ func TestAHundredDeaths(t *testing.T) {
 		r.tell("m"+strconv.Itoa(n), "think 4", "say 25", "tool c1", "say 10", "ask c2", "tool c1", "say 15")
 	}
 	how := map[string]int{}
-	cut := 0
 	for range deaths {
 		tells()
 		if by.IntN(3) == 0 {
@@ -494,27 +493,29 @@ func TestAHundredDeaths(t *testing.T) {
 		}
 	}
 	tells()
-	end, came := time.Now(), -1
-	for {
-		all := r.all()
-		if len(all) != came { // a full computer is slow, and what still says something is not stuck
-			came, end = len(all), time.Now().Add(60*time.Second)
+	// The rest is the work of more than a hundred messages. On a full computer it takes minutes, but something new comes all the time.
+	over, last := map[string]bool{}, time.Now()
+	for after := int64(0); len(over) < n; {
+		rows, err := r.log.Read(context.Background(), string(r.id), after, 1000)
+		if err != nil {
+			t.Fatal(err)
 		}
-		over := map[string]bool{}
-		for _, e := range all {
-			if e.Kind == TurnEnded || e.Kind == SteeredNow {
+		for _, row := range rows {
+			e := fromRow(row)
+			if after = e.N; e.Kind == TurnEnded || e.Kind == SteeredNow {
 				over[e.About] = true
 			}
 		}
-		if len(over) >= n {
-			cut = len(slices.DeleteFunc(only(all, TurnEnded), func(e Event) bool { return !strings.Contains(string(e.Data), Cut) }))
-			break
+		switch {
+		case len(rows) > 0:
+			last = time.Now()
+		case time.Since(last) > 60*time.Second:
+			t.Fatalf("%d of %d messages came to an end, and nothing new comes\n%s", len(over), n, show(r.all()))
+		default:
+			time.Sleep(50 * time.Millisecond)
 		}
-		if time.Now().After(end) {
-			t.Fatalf("%d of %d messages came to an end\n%s", len(over), n, show(all[max(0, len(all)-40):]))
-		}
-		time.Sleep(50 * time.Millisecond)
 	}
+	cut := len(slices.DeleteFunc(only(r.all(), TurnEnded), func(e Event) bool { return !strings.Contains(string(e.Data), Cut) }))
 	r.quiet()
 	r.same()
 	t.Logf("%v deaths, %d messages, %d turns were cut, %d events, far: %v", how, n, cut, len(r.all()), far)
@@ -581,7 +582,7 @@ func TestItForgetsACall(t *testing.T) {
 
 func TestADeathWithAMessageInTheTurn(t *testing.T) {
 	r := newRig(t, nil)
-	r.tell("m1", "say 3", "wait 300ms", "die")
+	r.tell("m1", "say 3", "gets 2", "die")
 	r.until("the first words", is(Said, ""))
 	r.tell("m2", "say 4")
 	r.tell("m3", "say 5")
@@ -592,7 +593,7 @@ func TestADeathWithAMessageInTheTurn(t *testing.T) {
 
 func TestAMessageGoesIntoTheTurn(t *testing.T) {
 	r := newRig(t, nil)
-	r.tell("m1", "say 3", "wait 400ms", "say 2")
+	r.tell("m1", "say 3", "gets 1", "say 2")
 	r.until("the first words", is(Said, ""))
 	r.tell("m2", "say 4")
 	r.tell("m2", "say 4") // the same one once more

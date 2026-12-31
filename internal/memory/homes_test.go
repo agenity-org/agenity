@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 
@@ -38,6 +37,47 @@ func aNeo4j(t testing.TB) *graph.Store {
 	return s
 }
 
+// lies is what a person finds there with the tools of Neo4j: each relation of an index in a line.
+func lies(t *testing.T, index string) (lines []string) {
+	t.Helper()
+	for _, r := range asksNeo4j(t, `MATCH (s:AgenityThing {ix: $index})-[r:SAYS|CALLED]->(t:AgenityThing {ix: $index})
+		RETURN s.address, s.kind, s.set, type(r), r.id, r.kind, r.sort, t.address`, index) {
+		lines = append(lines, fmt.Sprint(r.Values...))
+	}
+	slices.Sort(lines)
+	return lines
+}
+
+func asksNeo4j(t *testing.T, cypher, index string) []*neo4j.Record {
+	t.Helper()
+	d, err := neo4j.NewDriver(os.Getenv("NEO4J_URI"), neo4j.BasicAuth(cmp.Or(os.Getenv("NEO4J_USERNAME"), "neo4j"), os.Getenv("NEO4J_PASSWORD"), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close(context.Background()) }()
+	is, err := neo4j.ExecuteQuery(t.Context(), d, cypher, map[string]any{"index": index}, neo4j.EagerResultTransformer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return is.Records
+}
+
+// said is what the texts say now, as lies has it.
+func said(t *testing.T, k *memory.Keeper) (lines []string) {
+	t.Helper()
+	for _, h := range k.AllHeld(t) {
+		for _, r := range h.Says {
+			label := "SAYS"
+			if r.Kind == memory.Called {
+				label = "CALLED"
+			}
+			lines = append(lines, fmt.Sprint(h.Address, h.Kind, h.Set, label, r.ID, r.Kind, r.Sort, r.Target))
+		}
+	}
+	slices.Sort(lines)
+	return lines
+}
+
 // Somebody has deleted what Agenity had there, with the tools of Neo4j, and its mark says nothing of it.
 func TestANeo4jThatHasLostSomething(t *testing.T) {
 	neo := aNeo4j(t)
@@ -47,145 +87,58 @@ func TestANeo4jThatHasLostSomething(t *testing.T) {
 	k.MustRead(t, memory.Shop)
 	k.FillNow(t)
 	defer func() { _ = neo.Drop(context.Background(), k.Index()) }()
-	asks := func(when string) int {
-		t.Helper()
-		j, err := k.Ways(t.Context(), memory.Reader{Project: memory.Shop}, memory.Far{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company})
-		if err != nil || j.By != "Neo4j" {
-			t.Fatalf("%s: %+v, %v", when, j, err)
-		}
-		return len(j.Ways)
-	}
-	index, all := k.Index(), asks("full")
+	index, all := k.Index(), lies(t, k.Index())
 	k.FillNow(t)
-	if k.Index() != index || all == 0 {
+	if k.Index() != index || len(all) == 0 {
 		t.Fatal("it has everything, and is filled anew")
 	}
-	d, err := neo4j.NewDriver(os.Getenv("NEO4J_URI"), neo4j.BasicAuth(cmp.Or(os.Getenv("NEO4J_USERNAME"), "neo4j"), os.Getenv("NEO4J_PASSWORD"), ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = d.Close(context.Background()) }()
-	if _, err := neo4j.ExecuteQuery(t.Context(), d, `MATCH (:AgenityThing {ix: $index})-[r]->() WITH r LIMIT 1 DELETE r`, map[string]any{"index": index}, neo4j.EagerResultTransformer); err != nil {
-		t.Fatal(err)
-	}
+	asksNeo4j(t, `MATCH (:AgenityThing {ix: $index})-[r]->() WITH r LIMIT 1 DELETE r`, index)
 	k.FillNow(t)
-	if k.Index() == index || asks("after a relation was deleted") != all {
+	if k.Index() == index {
 		t.Error("nobody has noticed it")
 	}
+	memory.SameWays(t, "after a relation was deleted", lies(t, k.Index()), all)
 }
 
-// Which rules touch this contract, through which suppliers: no text says it, and it takes four steps.
-func TestNeo4jAnswersOverFourSteps(t *testing.T) {
+// What the texts say is what somebody finds in the Neo4j, also after a document was taken away and after the store was emptied.
+func TestANeo4jHasWhatTheTextsSay(t *testing.T) {
 	neo := aNeo4j(t)
 	memory.InBoth(t, func(t *testing.T, store persistence.Store) {
 		r := memory.NewRepo(t)
 		r.Commit("docs: all of it", memory.TheSuppliers(t))
-		first := memory.KeeperWith(store, r)
-		first.MustRead(t, memory.Shop)
-		k := first.WithWays(neo)
+		k := memory.KeeperWith(store, r).WithWays(neo)
 		k.MustRead(t, memory.Shop)
 		k.FillNow(t)
-		who := memory.Reader{Project: memory.Shop}
-		by := func(want string) {
-			t.Helper()
-			j, err := k.Ways(t.Context(), who, memory.Far{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company})
-			if err != nil || j.By != want || len(j.Silent) != 0 {
-				t.Errorf("answered by %+v, %v; want %s", j, err, want)
+		defer func() { _ = neo.Drop(context.Background(), k.Index()) }()
+		is := lies(t, k.Index())
+		memory.SameWays(t, "filled", is, said(t, k))
+		for _, part := range []string{"file:docs/contracts/supply.docx", "name:miller%20grains", "company"} {
+			if !strings.Contains(strings.Join(is, "\n"), part) {
+				t.Errorf("nothing there says %s", part)
 			}
 		}
-		for _, q := range []memory.Far{
-			{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company},
-			{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company, Steps: 5},
-			{From: "file:docs/contracts/supply.docx", To: memory.Law, Steps: 6}, // the own database answers it
-			{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: "Miller Grains Ltd."},
-			{From: "file:docs/contracts/supply.docx", To: memory.Rule, Steps: 1},
-			{From: "name:no.%20c-2027-04", To: memory.Rule},
-			{From: "file:docs/rules/food.docx", To: "file:docs/contracts/supply.docx"},
-			{From: "Miller Grains Ltd.", To: memory.Text},
-		} {
-			is, want := k.Lines(t, who, q), first.Lines(t, who, q)
-			memory.SameWays(t, fmt.Sprintf("%+v", q), is, want)
-			if len(want) == 0 && q.Steps != 1 {
-				t.Errorf("%+v: nothing was found", q)
-			}
-		}
-		by("Neo4j")
-		if is := k.Lines(t, who, memory.Far{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company}); len(is) == 2 {
-			t.Log("Neo4j answers over four steps:\n" + is[1])
-		}
-
-		// A document is taken away: it is gone there too.
 		r.Commit("docs: no protocol", map[string]string{"docs/audits/protocol.pdf": ""})
 		k.MustRead(t, memory.Shop)
-		by(memory.OwnStore) // the change waits still
 		k.FillNow(t)
-		by("Neo4j")
-		q := memory.Far{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company}
-		is, want := k.Lines(t, who, q), first.Lines(t, who, q)
-		memory.SameWays(t, "without the protocol", is, want)
-		if len(is) != 1 {
-			t.Errorf("the protocol is a step still: %v", is)
+		is = lies(t, k.Index())
+		memory.SameWays(t, "without the protocol", is, said(t, k))
+		if slices.ContainsFunc(is, func(line string) bool { return strings.HasPrefix(line, "file:docs/audits/protocol.pdf") }) {
+			t.Error("the protocol says something still")
 		}
-		// Somebody empties the store: it is filled once more.
 		if err := neo.Drop(t.Context(), k.Index()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := neo.Ways(t.Context(), memory.Walk{Index: k.Index(), Project: memory.Shop, From: "file:docs/contracts/supply.docx", To: memory.End{Kinds: []string{memory.Rule}}, Kinds: memory.Kinds, Steps: 4, Limit: 9}); err == nil {
-			t.Error("an index that is not there answers that there is nothing")
-		}
 		k.FillNow(t)
-		by("Neo4j")
-		memory.SameWays(t, "filled once more", k.Lines(t, who, q), want)
+		memory.SameWays(t, "filled once more", lies(t, k.Index()), is)
 	})
 }
 
-// Whoever asks the first question after a start of Neo4j does not wait for its plans.
-func TestNeo4jHasItsPlansBeforeItIsAsked(t *testing.T) {
-	neo := aNeo4j(t)
-	store := memory.AStore(t)
-	r := memory.NewRepo(t)
-	r.Commit("docs: all of it", memory.TheSuppliers(t))
-	k := memory.KeeperWith(store, r).WithWays(neo)
-	k.MustRead(t, memory.Shop)
-	first := func() (time.Duration, string) {
-		t.Helper()
-		began := time.Now()
-		j, err := k.Ways(t.Context(), memory.Reader{Project: memory.Shop}, memory.Far{From: "file:docs/contracts/supply.docx", To: memory.Rule, Through: memory.Company})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return time.Since(began), j.By
+// Whatever changes, comes and goes, the Neo4j has it afterwards. And the own search finds what a plain search in breadth finds.
+func TestWhateverChanges(t *testing.T) {
+	var neo *graph.Store
+	if os.Getenv("NEO4J_URI") != "" {
+		neo = aNeo4j(t)
 	}
-	driver, err := neo4j.NewDriver(os.Getenv("NEO4J_URI"), neo4j.BasicAuth(os.Getenv("NEO4J_USERNAME"), os.Getenv("NEO4J_PASSWORD"), ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = driver.Close(context.Background()) }()
-	forgets := func() { // as it does when it starts again
-		t.Helper()
-		if _, err := neo4j.ExecuteQuery(t.Context(), driver, "CALL db.clearQueryCaches()", nil, neo4j.EagerResultTransformer); err != nil {
-			t.Fatal(err)
-		}
-	}
-	forgets()
-	began := time.Now()
-	k.FillNow(t)
-	filled := time.Since(began)
-	with, by := first()
-	if by != "Neo4j" {
-		t.Errorf("answered by %s", by)
-	}
-	forgets()
-	without, _ := first()
-	t.Logf("ready in %v. The first question took %v, and without its plans %v", filled.Round(time.Millisecond), with.Round(time.Millisecond), without.Round(time.Millisecond))
-	if with > without/2 {
-		t.Error("it had no plan for it")
-	}
-}
-
-// Both homes give the same ways, for whatever is asked, and whoever asks.
-func TestHomesGiveTheSameWays(t *testing.T) {
-	neo := aNeo4j(t)
 	luck := rand.New(rand.NewPCG(3, 9))
 	one := func(all []string) string { return all[luck.IntN(len(all))] }
 	var files, names []string
@@ -219,7 +172,7 @@ func TestHomesGiveTheSameWays(t *testing.T) {
 		}
 		return s
 	}
-	asked, found, open := 0, 0, 0
+	found := 0
 	for round := range 12 {
 		store := memory.AStore(t)
 		put := func(files []string) {
@@ -231,29 +184,35 @@ func TestHomesGiveTheSameWays(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		k, home := memory.KeeperWith(store, nil).WithWays(neo), memory.OwnWays(store)
+		k := memory.KeeperWith(store, nil)
+		if neo != nil {
+			k = k.WithWays(neo)
+		}
 		put(files[:40])
-		k.FillNow(t)
+		if neo != nil {
+			k.FillNow(t)
+		}
 		if round%2 == 1 { // some change, some go, some come
 			put(files[30:])
 			if err := store.Memory().Remove(t.Context(), memory.Shop, files[5:12]); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if neo != nil {
 			k.FillNow(t)
+			memory.SameWays(t, fmt.Sprintf("round %d", round), lies(t, k.Index()), said(t, k))
+			if err := neo.Drop(t.Context(), k.Index()); err != nil {
+				t.Error(err)
+			}
 		}
 		sets, err := store.Memory().Sets(t.Context(), memory.Shop)
 		if err != nil {
 			t.Fatal(err)
 		}
+		home := memory.OwnWays(store)
 		for range 80 {
-			w := memory.Walk{Index: k.Index(), Project: memory.Shop, From: strings.Replace(one(files), "change:", "ticket:", 1), Steps: 1 + luck.IntN(neo.Far()), Limit: 200,
+			w := memory.Walk{Project: memory.Shop, From: strings.Replace(one(files), "change:", "ticket:", 1), Steps: 1 + luck.IntN(memory.MostSteps), Limit: 200,
 				Kinds: [][]string{memory.Kinds, {memory.Refers, memory.Names}, {memory.Refers, memory.Names, memory.BasedOn}}[luck.IntN(3)]}
-			end := func() memory.End {
-				return []memory.End{{Kinds: []string{memory.Rule}}, {Kinds: []string{memory.Decision, memory.Text}}, {Sort: memory.Company}, {Sort: memory.Law}, {At: []string{strings.Replace(one(files), "change:", "ticket:", 1)}}, {At: []string{one(names), one(names)}}}[luck.IntN(6)]
-			}
-			if w.To = end(); luck.IntN(2) == 0 {
-				w.Through = end()
-			}
 			for _, s := range sets {
 				if s.Who == "*" || luck.IntN(3) > 0 {
 					w.Seen.Sets = append(w.Seen.Sets, s.ID)
@@ -265,69 +224,26 @@ func TestHomesGiveTheSameWays(t *testing.T) {
 			for range luck.IntN(4) {
 				w.Seen.Not = append(w.Seen.Not, int64(1+luck.IntN(50)))
 			}
-			own, err := home.Ways(t.Context(), w)
+			w.To = memory.End{At: []string{strings.Replace(one(files), "change:", "ticket:", 1)}}
+			is, err := home.Ways(t.Context(), w)
 			if err != nil {
 				t.Fatal(err)
 			}
-			other, err := neo.Ways(t.Context(), w)
-			if err != nil {
-				t.Fatalf("%+v: %v", w, err)
-			}
-			// When there are two shortest ways to what lies between, each home takes one of them, and what comes after can differ.
-			two := severalWays(t, store, w)
-			keep := func(all []memory.Trail) (lines []string) {
-				for _, a := range all {
-					if two[a.Through] {
-						open++
-						continue
-					}
-					lines = append(lines, fmt.Sprintf("%s > %s in %d", a.Through, a.To, steps(t, store, a)))
+			want, reaches := reached(t, store, w)
+			switch {
+			case len(is) > 1 || (len(is) == 1) != reaches:
+				t.Fatalf("round %d: %+v: %v, and it is reached %v in %d", round, w, is, reaches, want)
+			case reaches:
+				if n := steps(t, store, is[0]); n != want {
+					t.Fatalf("round %d: %+v takes %d steps, and there is a way of %d", round, w, n, want)
 				}
-				return lines
-			}
-			asked, found = asked+1, found+len(own)
-			if a, b := keep(own), keep(other); !slices.Equal(a, b) {
-				t.Fatalf("round %d: %+v\nown   %v\nneo4j %v\nown%s\nneo4j%s", round, w, a, b, wayByWay(t, store, own, other), wayByWay(t, store, other, own))
+				found++
 			}
 		}
-		if err := neo.Drop(t.Context(), k.Index()); err != nil {
-			t.Error(err)
-		}
 	}
-	t.Logf("%d questions, %d ways, %d of them not compared", asked, found, open)
-	if found < 1000 || open == 0 || open > found {
-		t.Error("too few ways to say something")
+	if found < 100 {
+		t.Errorf("%d ways are too few to say something", found)
 	}
-}
-
-// wayByWay writes out the relations of the ways that the other one does not have.
-func wayByWay(t *testing.T, store persistence.Store, all, others []memory.Trail) (lines string) {
-	t.Helper()
-	var sets []int64
-	is, err := store.Memory().Sets(t.Context(), memory.Shop)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range is {
-		sets = append(sets, s.ID)
-	}
-	for _, a := range all {
-		if slices.ContainsFunc(others, func(o memory.Trail) bool {
-			return o.Through == a.Through && o.To == a.To && steps(t, store, o) == steps(t, store, a)
-		}) {
-			continue
-		}
-		lines += "\n  " + a.Through + " > " + a.To
-		for _, id := range a.Way {
-			says, err := store.Memory().Relations(t.Context(), sets, persistence.MemoryRelationQuery{IDs: []int64{id}})
-			if err != nil || len(says) != 1 {
-				lines += fmt.Sprintf("\n    %d is not there: %v", id, err)
-				continue
-			}
-			lines += fmt.Sprintf("\n    %d: %s (%d) %s %s, %s", id, says[0].From, says[0].Source, says[0].Kind, says[0].Target, says[0].MadeBy)
-		}
-	}
-	return lines
 }
 
 // steps are the relations of a way without the names.
@@ -353,13 +269,9 @@ func steps(t *testing.T, store persistence.Store, a memory.Trail) (n int) {
 	return n
 }
 
-// severalWays are the things that Walk.Through can mean and that are reached by more than one shortest way.
-func severalWays(t *testing.T, store persistence.Store, w memory.Walk) map[string]bool {
+// reached is how many steps it takes at least from Walk.From to Walk.To.At, by a plain search in breadth.
+func reached(t *testing.T, store persistence.Store, w memory.Walk) (steps int, is bool) {
 	t.Helper()
-	two := map[string]bool{}
-	if len(w.Through.Kinds) == 0 && len(w.Through.At) == 0 && w.Through.Sort == "" {
-		return two
-	}
 	var all []int64
 	sets, err := store.Memory().Sets(t.Context(), memory.Shop)
 	if err != nil {
@@ -408,34 +320,31 @@ func severalWays(t *testing.T, store persistence.Store, w memory.Walk) map[strin
 		}
 		return thing
 	}
-	far, ways := map[string]int{one(w.From): 0}, map[string]int{one(w.From): 1}
-	for d := 1; d < w.Steps; d++ {
-		reached := map[string]int{}
+	from, to := one(w.From), one(w.To.At[0])
+	if from == to {
+		return 0, false
+	}
+	far := map[string]int{from: 0}
+	for d := 1; d <= w.Steps; d++ {
+		var next []string
 		for _, e := range edges {
 			if e.kind == memory.Called {
 				continue
 			}
-			from, to := one(e.from), one(e.to)
-			for _, h := range [][2]string{{from, to}, {to, from}} {
-				if at, is := far[h[0]]; !is || at != d-1 {
-					continue
-				}
-				if _, was := far[h[1]]; !was {
-					reached[h[1]] += ways[h[0]]
+			for _, h := range [][2]string{{one(e.from), one(e.to)}, {one(e.to), one(e.from)}} {
+				if at, was := far[h[0]]; was && at == d-1 {
+					next = append(next, h[1])
 				}
 			}
 		}
-		for to, n := range reached {
-			far[to], ways[to] = d, n
+		for _, thing := range next {
+			if _, was := far[thing]; !was {
+				far[thing] = d
+			}
+		}
+		if _, there := far[to]; there {
+			return d, true
 		}
 	}
-	for to, n := range ways {
-		two[to] = n > 1
-	}
-	for _, e := range edges {
-		if e.kind == memory.Called {
-			two[e.to] = two[one(e.to)]
-		}
-	}
-	return two
+	return 0, false
 }

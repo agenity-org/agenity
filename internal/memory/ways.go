@@ -26,11 +26,9 @@ type Far struct {
 
 // Journey is the answer.
 type Journey struct {
-	Thing Thing `json:"thing"`
-	Ways  []Way `json:"ways"`
-	More  int   `json:"more,omitempty"` // that many others were found, and there can be more than these
-	// By is the store that has followed the relations.
-	By     string   `json:"by"`
+	Thing  Thing    `json:"thing"`
+	Ways   []Way    `json:"ways"`
+	More   int      `json:"more,omitempty"` // that many others were found, and there can be more than these
 	Silent []Silent `json:"silent,omitempty"`
 }
 
@@ -116,7 +114,7 @@ func (k *Keeper) Ways(ctx context.Context, who Reader, q Far) (*Journey, error) 
 		asked = append(asked, w)
 	}
 	for _, w := range asked {
-		ways, err := k.follow(ctx, ids, p, w, out)
+		ways, err := k.follow(ctx, ids, p, w)
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +123,7 @@ func (k *Keeper) Ways(ctx context.Context, who Reader, q Far) (*Journey, error) 
 	if g, is := k.o.Store.(*gate); is {
 		out.Silent = append(out.Silent, g.silent...)
 	}
-	// One of a law and one of its text are the same. The home has put them in their order.
+	// One of a law and one of its text are the same. They are in their order already.
 	slices.SortStableFunc(out.Ways, func(a, b Way) int { return cmp.Compare(len(a.Steps), len(b.Steps)) })
 	had := map[[2]string]bool{}
 	out.Ways = slices.DeleteFunc(out.Ways, func(w Way) bool {
@@ -165,51 +163,23 @@ func (k *Keeper) end(ctx context.Context, ids []int64, p Project, said string) (
 	return e, nil
 }
 
-// follow asks one home, and reads what the relations say that it has found.
-func (k *Keeper) follow(ctx context.Context, ids []int64, p Project, w Walk, out *Journey) ([]Way, error) {
-	home, index, why := k.waysHome(ctx, w.Project, w.Steps)
-	w.Index = index
-	if home != nil {
-		ways, whole, err := k.allowed(ctx, ids, p, home, w)
-		if err == nil && whole {
-			out.By = home.Name()
-			return ways, nil
-		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, err
-			}
-			why = k.ways.fails(err)
-		}
-	}
-	if why != "" && !slices.ContainsFunc(out.Silent, func(s Silent) bool { return s.Why == why }) {
-		out.Silent = append(out.Silent, Silent{Relations, why})
-	}
-	out.By = OwnStore
-	ways, _, err := k.allowed(ctx, ids, p, own{raw(k.o.Store), func(address string) Project { is, _, _ := k.of(address).now(); return is }}, w)
-	return ways, err
-}
+// Relations is what a Neo4j gets, in HomeState.For.
+const Relations = "relations"
 
-// Relations is the origin in Journey.Silent, and OwnStore is Agenity's own database in Journey.By.
-const (
-	Relations = "relations"
-	OwnStore  = "Agenity's own database"
-)
-
-// allowed asks a home with what this reader may have as a part of the question. For documents that lie elsewhere the source is
-// asked first (docs/adr/0050): those on the ways that there could be. The last question names only documents for which it has said
-// yes, so the answer is the same as if the others were not here. whole is false when the home has given something that does not
-// hold any more.
-func (k *Keeper) allowed(ctx context.Context, ids []int64, p Project, home Ways, w Walk) (ways []Way, whole bool, err error) {
+// follow finds the ways, and reads what their relations say. What this reader may have is a part of the question. For documents that
+// lie elsewhere the source is asked first (docs/adr/0050): those on the ways that there could be. The last question names only
+// documents for which it has said yes, so the answer is the same as if the others were not here.
+func (k *Keeper) follow(ctx context.Context, ids []int64, p Project, w Walk) (ways []Way, err error) {
+	home := own{raw(k.o.Store), func(address string) Project { is, _, _ := k.of(address).now(); return is }, &k.meshes}
 	g, gated := k.o.Store.(*gate)
 	if w.Seen = (Seen{Sets: ids}); gated {
 		if err := g.along(ctx, home, &w); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 	}
 	trails, err := home.Ways(ctx, w)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var all []int64
 	for _, t := range trails {
@@ -220,7 +190,7 @@ func (k *Keeper) allowed(ctx context.Context, ids []int64, p Project, home Ways,
 	for some := range slices.Chunk(slices.Compact(all), 500) {
 		found, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{IDs: some})
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		for _, r := range found {
 			says[r.ID] = r
@@ -229,20 +199,18 @@ func (k *Keeper) allowed(ctx context.Context, ids []int64, p Project, home Ways,
 	var held [][]persistence.MemoryRelation
 	var through []string
 	var used []persistence.MemoryRelation
-	whole = true
 	for _, t := range trails {
-		way, is := p.holds(w, t, says)
-		if whole = whole && is; is {
+		if way, is := p.holds(w, t, says); is {
 			held, through, used = append(held, way), append(through, t.Through), append(used, way...)
 		}
 	}
 	by, err := k.byName(ctx, ids, targets(used))
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	shows, err := k.pen(ctx, ids, p, by, used)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	for i, way := range held {
 		one := Way{}
@@ -263,7 +231,7 @@ func (k *Keeper) allowed(ctx context.Context, ids []int64, p Project, home Ways,
 			}
 			line, is := shows.line(r)
 			if !is {
-				return nil, false, fmt.Errorf("a relation without its source: %d", r.ID)
+				return nil, fmt.Errorf("a relation without its source: %d", r.ID)
 			}
 			one.Steps = append(one.Steps, line)
 		}
@@ -271,11 +239,11 @@ func (k *Keeper) allowed(ctx context.Context, ids []int64, p Project, home Ways,
 			ways = append(ways, one)
 		}
 	}
-	return ways, whole, nil
+	return ways, nil
 }
 
 // holds checks a way against what the texts say now: each relation begins where the one before it has ended, from the thing that
-// was asked for to the end. A home says only numbers, and one that is behind can say wrong ones.
+// was asked for to the end. The ways come as numbers, and a text can have changed since they were found.
 func (p Project) holds(w Walk, t Trail, says map[int64]persistence.MemoryRelation) (way []persistence.MemoryRelation, is bool) {
 	at, passed := w.From, t.Through == ""
 	for i, id := range t.Way {
@@ -298,7 +266,7 @@ func (p Project) holds(w Walk, t Trail, says map[int64]persistence.MemoryRelatio
 }
 
 // along asks for the documents of others on all ways that there could be.
-func (g *gate) along(ctx context.Context, home Ways, w *Walk) error {
+func (g *gate) along(ctx context.Context, home own, w *Walk) error {
 	possible := *w
 	seen, err := g.settled(ctx, 0, func(seen Seen) (sources []int64, err error) {
 		possible.Seen = seen

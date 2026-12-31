@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -241,19 +242,27 @@ func (h *twoPeople) askEverything(who func() string, secrets ...string) {
 	for _, one := range all {
 		paths = append(paths, "/api/v1/tasks/"+one.ID)
 	}
+	var asked sync.WaitGroup
+	free := make(chan struct{}, 16) // side by side, because a stream says what it has and then stays open
 	for _, path := range paths {
-		ctx, stop := context.WithTimeout(h.t.Context(), 300*time.Millisecond) // for the streams
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-		r.Header.Set("Authorization", "Bearer "+who())
-		w := httptest.NewRecorder()
-		h.person.Handler().ServeHTTP(w, r)
-		stop()
-		for _, secret := range secrets {
-			if at := strings.Index(w.Body.String(), secret); at >= 0 {
-				h.t.Errorf("%s shows %q, which is for somebody else alone: %.300s", path, secret, w.Body.String()[max(0, at-150):])
+		token := who()
+		free <- struct{}{}
+		asked.Go(func() {
+			defer func() { <-free }()
+			ctx, stop := context.WithTimeout(h.t.Context(), 500*time.Millisecond)
+			defer stop()
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			h.person.Handler().ServeHTTP(w, r)
+			for _, secret := range secrets {
+				if at := strings.Index(w.Body.String(), secret); at >= 0 {
+					h.t.Errorf("%s shows %q, which is for somebody else alone: %.300s", path, secret, w.Body.String()[max(0, at-150):])
+				}
 			}
-		}
+		})
 	}
+	asked.Wait()
 }
 
 // A project is common, and each message there says who wrote it. What an agent answers comes back to the one who asked.

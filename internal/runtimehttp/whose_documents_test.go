@@ -35,8 +35,7 @@ func herLetters(t *testing.T) *connected {
 	h.works("the shop is Grace's too", h.rt.Rights().Let("shop", rights.Who{Person: h.graceID, May: rights.Owns})) // it works in the same folder
 	h.apart = true
 	h.starts(h.graceID, "letters", "gina", map[string]any{"goal": "read my letters"})
-	h.itsOwn("gina")
-	h.employs(h.grace(), "gus", "letters", "qa-engineer")
+	h.employs(h.graceID, "gus", "letters", "qa-engineer")
 	h.apart = false
 	h.signsIn(h.grace(), "grace", `{}`)
 	h.chooses(h.grace(), `{"team":"letters","drive":"g","folder":"gwork","title":"Letters"}`)
@@ -321,7 +320,9 @@ func TestWhoMayOpenItReadsIt(t *testing.T) {
 // Nothing of it goes to an agent whose words somebody else reads: not as a message, not from the screen, not through Agenity.
 func TestNoAgentOfOthersGetsIt(t *testing.T) {
 	h := herLetters(t)
-	h.employs(h.ada(), "ada-lead", "bakery", "tech-lead")
+	h.employs("", "ada-lead", "bakery", "tech-lead")
+	eventually(t, "Agenity itself runs", func() bool { s, _ := h.rt.Get(runtime.Itself); return s != nil }) // for Ada, as nobody has asked it anything
+	h.uses("gus", "send_to_session", map[string]any{"name": runtime.Itself, "body": "The bakery has to know that the awning is open."}, "")
 	h.works("a channel", h.rt.GrantChannel("letters", "bakery", "both")) // else no agent reaches one of another project at all
 	h.works("a channel", h.rt.GrantChannel("bakery", "letters", "both"))
 	h.opens("gina")
@@ -353,7 +354,7 @@ func TestNoAgentOfOthersGetsIt(t *testing.T) {
 // Agenity itself tells Grace what gina says, and passes nothing of it on to an agent whose words others read.
 func TestAgenityItselfKeepsIt(t *testing.T) {
 	h := herLetters(t)
-	h.employs(h.ada(), "ada-lead", "bakery", "tech-lead")
+	h.employs("", "ada-lead", "bakery", "tech-lead")
 	h.opens("gina")
 	h.uses("gina", "send_to_session", tellsPeople("answer", "The tuberose costs 7,341 dirhams each month."), "")
 	if short := h.person.projectsInShort(t.Context(), h.graceID); strings.Contains(short, inTheLetter) || !strings.Contains(short, "not everybody here may open") {
@@ -396,7 +397,7 @@ func TestAgenityItselfKeepsIt(t *testing.T) {
 // The answer of gina to what Grace has asked through Agenity has the same mark: Agenity tells her of it, and nobody else.
 func TestAnAnswerThroughAgenityKeepsIt(t *testing.T) {
 	h := herLetters(t)
-	h.employs(h.ada(), "ada-lead", "bakery", "tech-lead")
+	h.employs("", "ada-lead", "bakery", "tech-lead")
 	h.tells(h.grace(), "ask gina what the letter says")
 	_, err := h.above.PassOn(t.Context(), "gina", "What does the letter say?", nil, nil, false)
 	h.works("passes it on", err)

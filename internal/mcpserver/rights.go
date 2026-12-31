@@ -36,6 +36,7 @@ var rights = map[string]right{
 	"write_ticket":  {also: mayWrite},
 	"prove":         {also: inATeam},
 	"try":           {also: inATeam},
+	"step":          {also: inATeam}, // it only asks: who says yes is in internal/steps
 	"change_checks": {also: inATeam},
 	"merge":         {also: inATeam},
 	"sprint":        {also: maySprint},
@@ -90,6 +91,7 @@ type asked struct {
 	Points                  *int
 	Type, Dropped, By       string
 	ProvenWhen              *string `json:"proven_when"`
+	GoOn                    string  `json:"go_on"`
 	Epic                    *string
 	FromTeam                string `json:"from_team"`
 	ToTeam                  string `json:"to_team"`

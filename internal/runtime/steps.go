@@ -531,7 +531,7 @@ func (r *Runtime) readsFile(p *past, path string, far *farRun) (did bool, err er
 		end := bytes.IndexByte(part.bytes, '\n') + 1
 		part.from, part.bytes = part.from+int64(end), part.bytes[end:]
 	}
-	alone := r.alone()
+	alone := r.saidAlone()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.mark.File != "" && p.mark.File != path {
@@ -572,7 +572,7 @@ func (r *Runtime) readsTalk(ctx context.Context, id string, p *past) (did bool, 
 		}
 		all = all[at:]
 	}
-	alone := r.alone()
+	alone := r.saidAlone()
 	for _, c := range all {
 		if p.mark.Talk == c.ID && p.mark.N >= c.Last && c.Last > 0 {
 			continue
@@ -602,8 +602,8 @@ func (r *Runtime) readsTalk(ctx context.Context, id string, p *past) (did bool, 
 	return did, nil
 }
 
-// alone is Talk.Alone. A message that cannot be found is one for a person alone: who may read it nobody knows.
-func (r *Runtime) alone() func(message string) bool {
+// saidAlone is Talk.Alone. A message that cannot be found is one for a person alone: who may read it nobody knows.
+func (r *Runtime) saidAlone() func(message string) bool {
 	r.mu.Lock()
 	message := r.workHooks.Message
 	r.mu.Unlock()

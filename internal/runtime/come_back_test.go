@@ -219,11 +219,12 @@ func (p *place) attempts(name string) int {
 
 func (p *place) heard(name string) []string { return p.lines("heard", name, ": ") }
 
+// until waits for what has to come. Its limit is for a computer that has much else to do, and says nothing about how fast it is.
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for limit := time.Now().Add(20 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+	for limit := time.Now().Add(time.Minute); !ok(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(limit) {
-			t.Fatalf("not within 20 s: %s", what)
+			t.Fatalf("not within a minute: %s", what)
 		}
 	}
 }

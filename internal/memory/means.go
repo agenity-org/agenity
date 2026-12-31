@@ -3,7 +3,10 @@ package memory
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"slices"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -12,11 +15,15 @@ import (
 // them, and that is as before. What is near in its meaning lifts a hit, or stands in a list of its own, Answer.Meant. It is
 // never an answer for itself: something is always the nearest, also when no text says anything of it.
 
-// Model says what a text means as a row of numbers with the length 1. Two that mean nearly the same have nearly the same ones.
+// Model says what texts mean, each as a row of numbers with the length 1. Two that mean nearly the same have nearly the same ones.
 type Model interface {
-	Name() string // with its version: the numbers of two cannot be compared
-	Of(text string) ([]float32, error)
+	// Name has its version: the numbers of two models cannot be compared. When it is another one than before, all is read again.
+	Name(ctx context.Context) (string, error)
+	Of(ctx context.Context, texts []string) ([][]float32, error) // nil for a text that says nothing
 }
+
+// errNoModel is why there is no meaning although its store answers.
+var errNoModel = errors.New("no model")
 
 // Near is a question to a store for the meaning.
 type Near struct {
@@ -65,6 +72,12 @@ const (
 	meant        = 1.0  // what the nearest passage gets for it, against 1 for the best words (the exams gave the best with it)
 )
 
+const (
+	meaningWaits = 5 * time.Second  // for what a question means
+	meaningTakes = 20               // sources that are given to the model for one portion
+	meaningStep  = 10 * time.Minute // and how long that may take: a model without a graphics card reads some ten texts in a second
+)
+
 // meantKinds are the sources whose sentences are compared. Code has none, and a commit is one line that its pull request has too.
 var meantKinds = []string{Text, Decision, Lesson, Rule, Ticket, Change}
 
@@ -78,16 +91,20 @@ func readsMeaning(ctx context.Context, k *Keeper, s persistence.MemorySource, se
 		return nil
 	}
 	passages, err := raw(k.o.Store).Passages(ctx, []int64{set}, nil, s.ID)
-	if err != nil {
+	if err != nil || len(passages) == 0 {
 		return err
 	}
-	for _, p := range passages {
-		like, err := k.o.Model.Of(short(p.Head+"\n"+p.Body, mostMeant))
-		if err != nil {
-			return err
-		}
+	texts := make([]string, len(passages))
+	for i, p := range passages {
+		texts[i] = short(p.Head+"\n"+p.Body, mostMeant)
+	}
+	all, err := k.o.Model.Of(ctx, texts)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNoModel, err)
+	}
+	for i, like := range all {
 		if like != nil {
-			h.Means = append(h.Means, Means{p.ID, like})
+			h.Means = append(h.Means, Means{passages[i].ID, like})
 		}
 	}
 	return nil
@@ -112,10 +129,14 @@ func (k *Keeper) near(ctx context.Context, ids []int64, project, words string, k
 		}
 		return nil, nil
 	}
-	like, err := k.o.Model.Of(words)
+	soon, end := context.WithTimeout(ctx, meaningWaits)
+	like, err := k.o.Model.Of(soon, []string{words})
+	end()
 	var all []Nearest
-	if err == nil && like != nil {
-		all, err = k.nearest(ctx, Near{Index: index, Project: project, Like: like, Kinds: of, Seen: Seen{Sets: ids}, Limit: mostMeanings})
+	if err != nil {
+		err = fmt.Errorf("%w: %w", errNoModel, err)
+	} else if like[0] != nil {
+		all, err = k.nearest(ctx, Near{Index: index, Project: project, Like: like[0], Kinds: of, Seen: Seen{Sets: ids}, Limit: mostMeanings})
 	}
 	if err != nil {
 		if ctx.Err() != nil {

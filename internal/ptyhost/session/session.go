@@ -582,8 +582,8 @@ func (s *Session) Signal(sig syscall.Signal) error {
 	return s.program.Signal(sig)
 }
 
-// CloseWait is how long Close waits for the child after SIGTERM.
-const CloseWait = 5 * time.Second
+// CloseWait is how long Close waits for the child after SIGTERM. Only tests change it.
+var CloseWait = 5 * time.Second
 
 // Close gracefully stops the child: SIGTERM, wait up to CloseWait, SIGKILL.
 // Idempotent.

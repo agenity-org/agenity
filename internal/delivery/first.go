@@ -41,6 +41,34 @@ func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
 	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), "", linePoints)
 }
 
+// ArrivedText is the text of that ticket in a project that ran before it came to Agenity (docs/adr/0056): it has commands of its
+// own, and its code stays as it is. server is its Git server, as Name says it.
+func ArrivedText(server string) string {
+	command, file := "agenity commands", hubWorkflow
+	if isGitLab(server) {
+		command, file = "agenity commands --gitlab", labWorkflow
+	}
+	return fmt.Sprintf(`**Why this comes first:** nobody has asked for it, and all that comes next rests on it. This project ran before it came to Agenity. From here on Agenity tries out each change by itself, and says no when something that worked is broken by it.
+
+**Proven when:** a change that breaks something on purpose gets a red “Agenity: check”, and the next one that is right gets a green one.
+
+**What:** %[1]s with the seven commands setup, check:fast, check, walk, build, deploy and undo, around the commands that this project has already (just, make, npm, a script).
+
+**What stays as it is:** no line of the product code changes for this, and neither does its pipeline. A test that is red already is written down in this ticket and left out of check by its name, so that check is green for what works today.
+
+**Where:** %[1]s and %[2]s, which run them; %[3]s, for the pipeline of the Git server, when it has none of its own.
+
+**How:** in the folder of the repository, followed by the kind that fits best (web, go or python):
+
+`+"```"+`
+%[4]s go
+agenity mise run check
+`+"```"+`
+
+**The check:** the commit has the status “Agenity: check” in green, and the difference to the main branch names no file of the product.
+`, CommandsFile, lockFile, file, command)
+}
+
 func isGitLab(server string) bool { return len(server) >= 6 && server[:6] == "GitLab" }
 
 func lineText(gitlab bool) string {

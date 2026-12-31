@@ -27,7 +27,7 @@ while :; do
   else printf '\\r\\033[1A\\033[J'
   fi
   printf '%s\\r\\n> %s\\r\\n%s\\r\\nat work %s\\033[2A\\r\\033[%dC' "$rule" "$text" "$rule" $((n++)) $((\${#text} + 2))
-  if IFS= read -rsn1 -t 0.3 key; then text+=$key; fi
+  key=; IFS= read -rsn1 -t 0.3 key; text+=$key # also when it says that it is too late: it can have the key and be too late
 done
 END
 exec bash "$HOME/draws"
@@ -177,10 +177,20 @@ test('two panes of one agent on one page', async ({ browser }) => {
   const leaf = (id: string) => ({ kind: 'leaf', id, widget: 'terminal', config: { agent: 'mine' } });
   const s = await opens('the page', desk, JSON.stringify([{ id: 'w', name: 'Both', layout: { kind: 'h', id: 'h', ratio: 0.3, a: leaf('a'), b: leaf('b') } }]));
   await expect(s.page.locator('.xterm-rows')).toHaveCount(2);
+  await expect.poll(() => s.asked.length, { message: 'both are open: each has asked for its size', ...soon }).toBeGreaterThan(1);
   for (const [pane, text] of [[0, 'a'], [1, 'ab'], [0, 'abc']] as const) {
     await write(s, text.at(-1)!, pane);
     await reads(s, text, true, pane);
     await reads(s, text, false, 1 - pane);
   }
   expect(s.asked.length, 'no more than one question for each act').toBeLessThan(8);
+
+  // The person comes to a pane and writes before the daemon has answered.
+  s.asked.length = 0;
+  await s.page.locator('.xterm-helper-textarea').nth(1).evaluate((e: HTMLElement) => {
+    e.focus();
+    for (let i = 0; i < 3; i++) e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+  });
+  await reads(s, 'abc', true, 1);
+  expect(s.asked, 'the same is asked for once').toHaveLength(1);
 });

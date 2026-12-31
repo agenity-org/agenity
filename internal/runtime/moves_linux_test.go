@@ -99,7 +99,7 @@ func newMovers(t *testing.T) *movers {
 	t.Cleanup(model.Close)
 	t.Setenv("ANTHROPIC_BASE_URL", model.URL)
 	m.program("in-the-container", settlesInAContainer)
-	homes := t.TempDir()
+	homes, bin := t.TempDir(), m.bin
 	m.there.guest = func(places.Order) *line.Guest {
 		n := m.count.Add(1)
 		home, address := filepath.Join(homes, fmt.Sprintf("container-%d", n)), fmt.Sprintf("127.0.0.%d:%s", n+1, farAddress[strings.LastIndex(farAddress, ":")+1:])
@@ -108,7 +108,7 @@ func newMovers(t *testing.T) *movers {
 		}
 		apart := strings.NewReplacer(farHome, home, farAddress, "http://"+address,
 			"IFS= read -r address &&", "IFS= read -r address && address=http://"+address+"${address#"+farAddress+"} &&", // the script of the changes
-			"&& tar -ixmf .local/start.tar ||", fmt.Sprintf("&& tar -ixmf .local/start.tar && %s/in-the-container '%s' '%s' '%s' 'http://%s' ||", m.bin, farHome, home, farAddress, address))
+			"&& tar -ixmf .local/start.tar ||", fmt.Sprintf("&& tar -ixmf .local/start.tar && %s/in-the-container '%s' '%s' '%s' 'http://%s' ||", bin, farHome, home, farAddress, address))
 		return &line.Guest{At: address, Starts: func(c *line.Command) {
 			for i := range c.Argv {
 				c.Argv[i] = apart.Replace(c.Argv[i])
@@ -126,7 +126,16 @@ func newMovers(t *testing.T) *movers {
 // starts begins an Agenity there. brings says whether it starts the agents that are to run.
 func (m *movers) starts(brings bool) {
 	m.t.Helper()
-	m.r = m.daemon()
+	// daemon writes programs that are signed in to nothing. A container of the Agenity before can be starting
+	// one just now, so from the second time on they lie where nobody finds them.
+	if bin := m.bin; m.disks != "" {
+		m.bin = m.t.TempDir()
+		m.r = m.daemon()
+		m.bin = bin
+		m.t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	} else {
+		m.r = m.daemon()
+	}
 	m.r.containerRuntime = &BareExecRuntime{} // the agents of here share one container, as in a cluster
 	m.r.spawner = &LocalRuntimeSpawner{cr: m.r.containerRuntime}
 	if m.disks == "" {

@@ -142,7 +142,7 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	t.Cleanup(func() { cancel(); <-over })
 	hears := func(commit string) string {
 		t.Helper()
-		for range 600 {
+		for end := time.Now().Add(90 * time.Second); time.Now().Before(end); {
 			mu.Lock()
 			at := slices.IndexFunc(told, func(s string) bool { return strings.Contains(s, commit[:8]) })
 			if at >= 0 {

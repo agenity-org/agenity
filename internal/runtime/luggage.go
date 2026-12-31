@@ -221,8 +221,12 @@ func (r *Runtime) keepsOnly(now time.Time) {
 	all, _ := os.ReadDir(r.luggageDir())
 	r.mu.Lock()
 	known := r.knowsAllLocked()
-	var named []string
+	var named, talks []string
 	for _, d := range r.desired {
+		talks = append(talks, d.moves.OpenCode.file())
+		if d.took != nil && d.took.Back != nil {
+			talks = append(talks, d.took.Back.OpenCode.file())
+		}
 		if k := d.moves.Kept; k != nil {
 			named = append(named, k.File, k.Record)
 		}
@@ -234,6 +238,7 @@ func (r *Runtime) keepsOnly(now time.Time) {
 	if !known {
 		return
 	}
+	r.keepsOnlyTalks(now, talks)
 	for _, e := range all {
 		if is, err := e.Info(); err == nil && !slices.Contains(named, e.Name()) && now.Sub(is.ModTime()) > saveTime+10*time.Minute {
 			_ = os.Remove(filepath.Join(r.luggageDir(), e.Name()))

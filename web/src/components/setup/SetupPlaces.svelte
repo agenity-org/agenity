@@ -40,7 +40,10 @@
   }
   $effect(() => { load(); });
 
-  async function allow(id, on) {
+  // The whole list is sent, so a second tick waits until the first one is in the list.
+  let before = Promise.resolve();
+  const allow = (id, on) => { before = before.then(() => put(id, on)); };
+  async function put(id, on) {
     error = '';
     try {
       const now = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places;

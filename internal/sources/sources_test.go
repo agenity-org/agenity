@@ -38,6 +38,7 @@ type house struct {
 	at     *standin.Service
 	memory *memory.Keeper
 	vault  *vault.Vault
+	store  *asked
 	dir    string
 	now    time.Time
 	out    map[string]bool // persons who were taken out
@@ -48,6 +49,22 @@ type house struct {
 	noted  []string
 }
 
+// asked is the database, and lets something happen once between the answer who has a file and what is done with it.
+type asked struct {
+	persistence.SourceRepository
+	then func()
+}
+
+func (a *asked) Holders(ctx context.Context, drive, item string) ([]string, error) {
+	all, err := a.SourceRepository.Holders(ctx, drive, item)
+	if then := a.then; then != nil {
+		a.then = nil
+		then()
+	}
+	return all, err
+}
+
+// listens says when the items of a place are read.
 type listens struct {
 	persistence.SourceRepository
 	*house
@@ -107,7 +124,8 @@ func (h *house) starts() {
 		kind = h.front(m)
 	}
 	h.memory = memory.New(memory.Options{Store: store.Memory(), Mirror: func(context.Context, string) (string, string, error) { return "", "", errors.New("no Git server") }})
-	h.Keeper = sources.New(sources.Options{Store: listens{store.Sources(), h}, Vault: h.vault, Memory: h.memory, Kinds: map[string]sources.Kind{microsoft.Name: kind, "folder": folders{}},
+	h.store = &asked{SourceRepository: listens{store.Sources(), h}}
+	h.Keeper = sources.New(sources.Options{Store: h.store, Vault: h.vault, Memory: h.memory, Kinds: map[string]sources.Kind{microsoft.Name: kind, "folder": folders{}},
 		Carried: map[string]sources.Registration{microsoft.Name: {Client: "program"}}, Now: func() time.Time { return h.now },
 		Owners: owners{h}, Rests: func() bool { return h.rests }, Noted: func(what, person string) { h.noted = append(h.noted, what+" "+person) }})
 	h.memory.Behind(h.Keeper)
@@ -483,6 +501,25 @@ func TestWhoMayNotOpenItThere(t *testing.T) {
 	h.round("mira")
 	if !h.finds("mira", "saffron") || !h.finds("mira", "tuberose") {
 		t.Error("mira has it still")
+	}
+}
+
+// The rounds of two persons run side by side. The one that asked first who has a file can be the one that writes it last.
+func TestTwoWhoReadTheSameFileAtOnce(t *testing.T) {
+	h := newHouse(t)
+	h.at.Drive("s", "Contracts", "", "/sites/legal")
+	h.at.Put("s", "a", "", "price.md", "# Price\n\nThe saffron costs 900.")
+	h.at.Allow("/sites/legal")
+	for _, person := range []string{"mira", "omar"} {
+		h.connects(person, sources.Want{Sites: true})
+		h.must(h.Choose(t.Context(), person, h.view(person).ID, sources.Place{Project: shop, Drive: "s", Title: "Contracts"}))
+	}
+	h.store.then = func() { h.round("omar") }
+	h.round("mira")
+	for _, who := range []string{"mira", "omar", "mira omar"} {
+		if !h.finds(who, "saffron") {
+			t.Errorf("%s does not find it", who)
+		}
 	}
 }
 

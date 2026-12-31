@@ -56,7 +56,7 @@ own:
 # its address, and its password as a file in one entry with the name `password`, from one of the two places. Agenity
 # fills them by itself, and works without them when they do not answer.
 knowledge:
-  neo4j:                     # follows how things belong together over several steps. Version 5.23 or later
+  neo4j:                     # gets a copy of how things belong together, for people who ask it with its own tools. Version 5.23 or later
     address: ""              # neo4j+s://host:7687, or bolt://host:7687 where nobody else reads the network
     user: neo4j
     database: ""             # empty = the user's own

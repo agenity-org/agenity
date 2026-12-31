@@ -7,6 +7,7 @@
 package meaning
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,22 @@ type Model struct {
 }
 
 // Name is Name.
-func (m *Model) Name() string { return Name }
+func (m *Model) Name(context.Context) (string, error) { return Name, nil }
+
+// Of gives a row for each text, see one.
+func (m *Model) Of(ctx context.Context, texts []string) (all [][]float32, err error) {
+	for _, text := range texts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		row, err := m.of(text)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, row)
+	}
+	return all, nil
+}
 
 // Open reads the model from a folder.
 func Open(dir string) (*Model, error) { return open(dir, Files) }
@@ -163,7 +179,7 @@ func (m *Model) words(from io.Reader) error {
 }
 
 // Of gives the numbers of a text, with the length 1. None when it has no word that the model knows.
-func (m *Model) Of(text string) ([]float32, error) {
+func (m *Model) of(text string) ([]float32, error) {
 	var sum [Size]int64
 	var row [Size]byte
 	pieces := m.pieces(text)

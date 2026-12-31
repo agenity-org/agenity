@@ -9,7 +9,7 @@ import (
 )
 
 func TestWhichStoresTheMemoryHas(t *testing.T) {
-	for _, name := range []string{"NEO4J_URL", "NEO4J_USER", "NEO4J_DATABASE", "NEO4J_PASSWORD_FILE", "PGVECTOR_URL", "PGVECTOR_PASSWORD_FILE", "MEANING_FILES"} {
+	for _, name := range []string{"NEO4J_URL", "NEO4J_USER", "NEO4J_DATABASE", "NEO4J_PASSWORD_FILE", "PGVECTOR_URL", "PGVECTOR_PASSWORD_FILE", "MEANING_FILES", "MEANING_URL", "MEANING_MODEL", "MEANING_TOKEN_FILE"} {
 		t.Setenv("CHEPHERD_"+name, "")
 	}
 	state := t.TempDir()
@@ -31,6 +31,22 @@ func TestWhichStoresTheMemoryHas(t *testing.T) {
 		t.Errorf("an installation fetches a model: %+v", m)
 	}
 
+	// A model that somebody else runs goes before one of Agenity's own.
+	t.Setenv("CHEPHERD_MEANING_URL", "http://models.example.com/v1")
+	t.Setenv("CHEPHERD_MEANING_MODEL", "embed-default")
+	o = memory.Options{}
+	connectStores(&o, state)
+	if _, is := o.Model.(*meaning.Gateway); !is || len(memory.New(o).Homes()) != 2 {
+		t.Errorf("the model behind an address: %T", o.Model)
+	}
+	t.Setenv("CHEPHERD_MEANING_MODEL", "")
+	o = memory.Options{}
+	connectStores(&o, state)
+	if is = memory.New(o).Homes(); o.Meaning != nil || len(is) != 2 || is[1].For != memory.Meaning || !strings.Contains(is[1].Why, "has no name") {
+		t.Errorf("a model without a name: %+v", is)
+	}
+	t.Setenv("CHEPHERD_MEANING_URL", "")
+
 	// A wrong address is said, and does not hold Agenity up. The password is nowhere.
 	t.Setenv("CHEPHERD_NEO4J_URL", "bolt://neo4j:hidden@neo4j.example.com:7687")
 	t.Setenv("CHEPHERD_PGVECTOR_URL", "postgres://agenity:hidden@db.example.com/agenity")
@@ -46,12 +62,12 @@ func TestWhichStoresTheMemoryHas(t *testing.T) {
 
 func TestWhereTheModelForTheMeaningComesFrom(t *testing.T) {
 	t.Setenv("CHEPHERD_MEANING_FILES", "")
-	m := meaningModel(t.TempDir())
+	m := ownModel(t.TempDir())
 	if m.from == nil || m.from(meaning.Files[0]) != scanFilesAt(Version)+meaning.Files[0].Name {
 		t.Errorf("on a computer of somebody: %+v", m)
 	}
 	m = &lateModel{dir: t.TempDir()}
-	if _, err := m.Of("flour"); err == nil || m.comes {
+	if _, err := m.Of(t.Context(), []string{"flour"}); err == nil || m.comes {
 		t.Errorf("a model that is not there says something, or is fetched: %v", err)
 	}
 }

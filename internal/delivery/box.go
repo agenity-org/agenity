@@ -42,6 +42,12 @@ type Spec struct {
 	Most   int64  `json:"most,omitempty"`
 	Left   int64  `json:"left,omitempty"`
 	Memory int64  `json:"memory,omitempty"` // that the container has, in bytes
+
+	// Keep are files that only lie in memory while the program runs: {keep} in Run is their folder, and KeepAs
+	// names the variables that say where one of them is. Set are more variables. Both go only with boxKeys.
+	Keep   map[string][]byte `json:"keep,omitempty"`
+	KeepAs map[string]string `json:"keep_as,omitempty"`
+	Set    map[string][]byte `json:"set,omitempty"`
 }
 
 // ending is how a step ended. Our own program tells it, and not the one that ran.

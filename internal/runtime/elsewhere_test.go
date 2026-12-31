@@ -237,6 +237,7 @@ type afar struct {
 	git    string             // the address of the repository
 	bare   string             // and where it lies
 	cut    atomic.Pointer[halfAnswer]
+	tools  http.HandlerFunc // the tool server, nil when a test only counts who comes
 }
 
 // halfAnswer is a request of a container that the end of Agenity cuts off: a part of the answer comes, and then nothing more.
@@ -387,6 +388,10 @@ func (a *afar) daemon() *Runtime {
 	}
 	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond, time.Minute}
 	go h.ServeHome(a.cutsOff(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if a.tools != nil {
+			a.tools(w, req)
+			return
+		}
 		a.calls <- req
 		_, _ = w.Write([]byte("the tools"))
 	}))))

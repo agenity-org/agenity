@@ -205,6 +205,33 @@ func TestNobodyWaitsForItsTurnForEver(t *testing.T) {
 	}
 }
 
+// Eight find no memory beside the one that starts. When there is some, they come as they were made.
+func TestThoseThatWaitedForMemoryComeAsTheyWereMade(t *testing.T) {
+	free := int64(0)
+	r := &Runtime{desired: map[string]*desired{"first": {id: "first", state: stateStarting}}, memory: func() memoryLeft { return memoryLeft{known: true, free: free} }}
+	var made, came []string
+	for i := range 8 {
+		id := fmt.Sprint("agent-", i)
+		made = append(made, id)
+		r.desired[id] = &desired{id: id, spec: SpawnSpec{Name: id, AgentSlug: "claude-code"}, state: stateWaiting, created: time.Now().Add(time.Duration(i) * time.Second)}
+	}
+	r.TriesWaiting()
+	if d, _ := r.nextBack(); d != nil {
+		t.Fatalf("%s starts without memory", d.id)
+	}
+	free = 1 << 40
+	for range made {
+		d, _ := r.nextBack()
+		if d == nil {
+			t.Fatalf("after %q nobody is tried", came)
+		}
+		came = append(came, d.id)
+	}
+	if !slices.Equal(came, made) {
+		t.Errorf("they come as %q", came)
+	}
+}
+
 // A lead waits for a helper that it started. When the helper has a model that is not there, the
 // lead hears it once, and nobody else does.
 func TestALeadHearsThatTheModelOfAHelperIsNotThere(t *testing.T) {

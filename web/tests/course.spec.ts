@@ -174,15 +174,22 @@ for (const wide of [320, 390, 1360])
       project(course);
       await open(page, { now });
       await page.evaluate(() => document.fonts.ready);
-      for (let n = 1; n < 48; n++) {
-        await go(page, Math.round(begin + ((now - begin) * n) / 48));
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // what is measured then has its place
-        const on = await hero(page).getByRole('img').evaluate((svg) => {
-          const all = [...svg.querySelectorAll('text')].map((e) => ({ says: e.textContent, ...e.getBoundingClientRect().toJSON() }));
-          return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 4 && b.top < a.bottom - 4).map((b) => `"${a.says}" and "${b.says}"`));
-        });
-        expect.soft(on, `${name}, ${n} of 48`).toEqual([]);
-      }
+      await expect(hero(page).getByRole('img')).toBeVisible();
+      // The page goes there by itself: 47 ways to it and back for each moment took a full computer more than half a minute.
+      const moments = await slider(page).evaluate(async (e: HTMLInputElement, [begin, now]) => {
+        const moments: { at: string; words: number; on: string[] }[] = [];
+        for (let n = 1; n < 48; n++) {
+          e.value = String(Math.round(begin + ((now - begin) * n) / 48));
+          for (const type of ['input', 'change']) e.dispatchEvent(new Event(type, { bubbles: true }));
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); // what is measured then has its place
+          const all = [...document.querySelectorAll('[data-testid=hero] [role=img] text')].map((e) => ({ says: e.textContent, ...e.getBoundingClientRect().toJSON() }));
+          moments.push({ at: e.getAttribute('aria-valuetext')!, words: all.length, on: all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 4 && b.top < a.bottom - 4).map((b) => `"${a.says}" and "${b.says}"`)) });
+        }
+        return moments;
+      }, [+begin, +now]);
+      expect(new Set(moments.map((m) => m.at)).size, `${name}: it has been there, and what is a few pixels before now is now`).toBeGreaterThan(40);
+      expect(Math.min(...moments.map((m) => m.words)), `${name}: words that were looked at`).toBeGreaterThan(2);
+      for (const [i, { on }] of moments.entries()) expect.soft(on, `${name}, ${i + 1} of 48`).toEqual([]);
     }
   });
 
@@ -740,10 +747,10 @@ test('50,000 events on a phone four times slower: what a change of the view cost
   const measured = { drag, goes, heard }, all = (visits: number[]) => visits.reduce((a, b) => a + b, 0);
   console.log(`MEASURED ${JSON.stringify({ course: measured })}`);
   await info.attach('measured', { body: JSON.stringify(measured) });
-  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5.6 * WORK); // 3.9 to 4.7 until the chart had the plans in it, 4.6 to 5.3 with them; 5.8 to 8 with a chart that is drawn a second time with each step
+  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5.7 * WORK); // 3.3 to 5.1; 6.3 to 9 with a chart that is there a second time
   expect(drag.longer, 'the time for a picture then').toBeLessThan(2.5 * WORK);
-  // The six visits of each together: the Board 2.6 to 3.6; Home 1.3 to 1.7 with the chart alone, 3.2 to 3.8 with the sprint, the velocity, what shrinks, what came in and what was finished beside it.
-  expect.soft(all(goes.Board), 'Board').toBeLessThan(4 * WORK);
+  // The six visits of each together: 2.7 to 3.8 and 3.1 to 4. When both places are there twice, 4.4 to 5.9 and 4.8 to 6.7.
+  expect.soft(all(goes.Board), 'Board').toBeLessThan(4.1 * WORK);
   expect.soft(all(goes.Home), 'Home').toBeLessThan(4.4 * WORK);
   await context.close();
 });

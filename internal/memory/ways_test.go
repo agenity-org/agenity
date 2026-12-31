@@ -185,18 +185,14 @@ func TestWaysAndRights(t *testing.T) {
 // A store that a person writes about, in the memory of this test.
 type standIn struct {
 	sync.Mutex
-	made   string
-	upTo   map[string]int64
-	has    map[string]map[string]Held // index, then address
-	dead   bool
-	asked  int
-	warm   func() error
-	trails func(Walk) []Trail
+	made string
+	upTo map[string]int64
+	has  map[string]map[string]Held // index, then address
+	dead bool
 }
 
 func (s *standIn) Name() string { return "The other store" }
 func (s *standIn) Made() string { return s.made }
-func (s *standIn) Far() int     { return usualSteps }
 
 func (s *standIn) answers() error {
 	if s.dead {
@@ -238,20 +234,6 @@ func (s *standIn) Drop(_ context.Context, index string) error {
 	return s.answers()
 }
 
-func (s *standIn) Ways(_ context.Context, w Walk) ([]Trail, error) {
-	s.Lock()
-	defer s.Unlock()
-	s.asked++
-	return s.trails(w), s.answers()
-}
-
-func (s *standIn) Warm(context.Context) error {
-	if s.warm == nil {
-		return nil
-	}
-	return s.warm()
-}
-
 func (s *standIn) holds() (addresses []string) {
 	s.Lock()
 	defer s.Unlock()
@@ -261,7 +243,8 @@ func (s *standIn) holds() (addresses []string) {
 	return addresses
 }
 
-func TestAnotherStoreIsFilledAndAsked(t *testing.T) {
+// A Neo4j is filled for people who ask it themselves. What Agenity answers does not hang on it.
+func TestAnotherStoreIsFilled(t *testing.T) {
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		r.commit("docs: all of it", theSuppliers(t))
@@ -272,34 +255,15 @@ func TestAnotherStoreIsFilledAndAsked(t *testing.T) {
 		opt.Ways = o
 		k := New(opt)
 		k.mustRead(t, shop)
-		o.trails = func(w Walk) []Trail {
-			trails, err := own{store.Memory(), func(address string) Project { is, _, _ := k.of(address).now(); return is }}.Ways(context.Background(), w)
-			if err != nil {
-				t.Error(err)
-			}
-			return trails
-		}
-		q := Far{From: "file:docs/contracts/supply.docx", To: Rule, Through: Company}
-		who := Reader{Project: shop}
+		who, q := Reader{Project: shop}, Far{From: "file:docs/contracts/supply.docx", To: Rule, Through: Company}
 		want := first.far(t, who, q)
-		ask := func(by, silent string) {
+		answers := func(when string) {
 			t.Helper()
 			j, err := k.Ways(t.Context(), who, q)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || len(j.Silent) != 0 {
+				t.Fatalf("%s: %+v, %v", when, j, err)
 			}
-			var is []string
-			for _, w := range j.Ways {
-				is = append(is, lineOfWay(w))
-			}
-			said := ""
-			for _, s := range j.Silent {
-				said += s.Why
-			}
-			sameWays(t, "the ways", is, want)
-			if j.By != by || said != silent {
-				t.Errorf("asked by %q, says %q; want %q, %q", j.By, said, by, silent)
-			}
+			sameWays(t, when, k.far(t, who, q), want)
 		}
 		fill := func() {
 			t.Helper()
@@ -313,93 +277,61 @@ func TestAnotherStoreIsFilledAndAsked(t *testing.T) {
 				}
 			}
 		}
-		const dead = "The other store does not answer. Agenity's own database is used instead."
-		ask(OwnStore, dead) // it has not answered yet
+		hasAll := func(when string) {
+			t.Helper()
+			here, err := store.Memory().Sources(t.Context(), setsOf(t, store), persistence.MemorySourceQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			for _, s := range here {
+				want = append(want, s.Address)
+			}
+			slices.Sort(want)
+			if has := o.holds(); !slices.Equal(has, want) {
+				t.Errorf("%s: it has %v, and there are %v", when, has, want)
+			}
+			if is := k.Homes(); len(is) != 1 || is[0].State != Connected || is[0].Waits != 0 || is[0].For != Relations {
+				t.Errorf("%s: it has all: %+v", when, is)
+			}
+		}
+		answers("it has not answered yet")
 		fill()
-		if is := k.Homes(); len(is) != 1 || is[0].State != Connected || is[0].Waits != 0 || is[0].For != Relations {
-			t.Errorf("it has all: %+v", is)
+		hasAll("filled")
+		contract := o.has[k.Index()]["file:docs/contracts/supply.docx"]
+		if !slices.ContainsFunc(contract.Says, func(s Says) bool { return s.Sort == Company && s.Target == "name:miller%20grains%20ltd" }) {
+			t.Errorf("it does not know whom the contract names: %+v", contract.Says)
 		}
-		ask("The other store", "")
-		before := o.asked
-		if further, err := k.Ways(t.Context(), who, Far{From: q.From, To: q.To, Through: q.Through, Steps: 5}); err != nil || further.By != OwnStore || len(further.Silent) != 0 || o.asked != before {
-			t.Errorf("it is asked for more steps than it is good at: %v, %d times", err, o.asked-before)
-		}
-		here, err := store.Memory().Sources(t.Context(), setsOf(t, store), persistence.MemorySourceQuery{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if has := o.holds(); len(has) != len(here) || !slices.Contains(has, "file:docs/audits/protocol.pdf") {
-			t.Errorf("it has %d, and there are %d: %v", len(has), len(here), has)
-		}
+		answers("it has all")
 
-		// It was away, and answers slowly until it has got ready. Nobody waits for that, and a change is no reason for it.
-		warmed := 0
-		o.warm = func() error { warmed++; return errors.New("connection refused") }
-		k.ways.quiet()
-		if _, err := k.fill(t.Context(), k.ways, "me", true); err == nil {
-			t.Error("it does not get ready, and nobody hears of it")
-		}
-		o.warm = func() error {
-			warmed++
-			ask(OwnStore, "The other store is getting ready. Until then Agenity's own database is used.")
-			r.commit("docs: a ramp", map[string]string{"docs/ramp.md": "# The ramp\n\nNobody parks there.\n"})
-			k.mustRead(t, shop)
-			return nil
-		}
-		if waits, err := k.fill(t.Context(), k.ways, "me", true); err != nil || waits == 0 || k.Homes()[0].State == Connected {
-			t.Errorf("something has changed while it got ready: %d wait, %v, %+v", waits, err, k.Homes())
-		}
-		fill()
-		ask("The other store", "")
-		fill()
-		if warmed != 2 {
-			t.Errorf("it got ready %d times", warmed)
-		}
-
-		// A change that it does not have yet: the own database answers, and says nothing of it.
+		// A document is taken away.
 		r.commit("docs: no lease", map[string]string{"docs/storage/lease.docx": ""})
 		k.mustRead(t, shop)
 		want = want[1:]
-		ask(OwnStore, "")
+		answers("it does not have the change yet")
 		fill()
-		ask("The other store", "")
-		if slices.Contains(o.holds(), "file:docs/storage/lease.docx") {
-			t.Error("a document that is taken away is there still")
-		}
+		hasAll("one is gone")
 
-		// It gives what holds no more.
-		honest := o.trails
-		o.trails = func(w Walk) []Trail { return []Trail{{Through: "name:x", To: "name:y", Way: []int64{1, 2, 3}}} }
-		ask(OwnStore, "")
-		o.trails = honest
-		ask("The other store", "")
-
-		// It dies while it is asked, and is not asked again before it was filled.
+		// It dies, and what changes meanwhile it gets when it is back.
 		o.dead = true
-		ask(OwnStore, dead)
-		asked := o.asked
-		ask(OwnStore, dead)
-		if o.asked != asked {
-			t.Error("one that does not answer is asked again")
-		}
+		r.commit("docs: a ramp", map[string]string{"docs/ramp.md": "# The ramp\n\nNobody parks there.\n"})
+		k.mustRead(t, shop)
 		if _, err := k.fill(t.Context(), k.ways, "me", true); err == nil {
 			t.Error("a dead store is filled")
 		}
+		answers("it is dead")
 		o.dead = false
 		fill()
-		ask("The other store", "")
+		hasAll("it is back")
 
 		// It comes back empty, as a new volume does: all is filled once more.
 		o.upTo, o.has = map[string]int64{}, map[string]map[string]Held{}
 		fill()
-		ask("The other store", "")
-		if here, err = store.Memory().Sources(t.Context(), setsOf(t, store), persistence.MemorySourceQuery{}); err != nil || len(o.holds()) != len(here) {
-			t.Errorf("filled anew it has %d of %d, %v", len(o.holds()), len(here), err)
-		}
+		hasAll("it was empty")
 		// It keeps them in another way: the old index goes.
 		o.made = "2"
 		fill()
-		ask("The other store", "")
+		hasAll("it keeps them in another way")
 		if len(o.has) != 1 {
 			t.Errorf("the old index is there still: %d", len(o.has))
 		}

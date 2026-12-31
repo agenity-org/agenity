@@ -818,6 +818,13 @@ func (p *Projects) take(ctx context.Context, j *joined, number int) (Taken, erro
 		_ = p.keepJoinedLocked(j)
 		return Taken{}, no(http.StatusConflict, "The ticket was given back, because the work could not be handed in: %s", err)
 	}
+	// The lead can go away before the next view comes, and what was given counts from now on.
+	p.mu.Lock()
+	if j.State == isIn && !slices.ContainsFunc(j.View.Work, func(o Work) bool { return o.Number == number }) {
+		j.View.Work = append(slices.Clone(j.View.Work), Work{Number: number, Title: oneLine(got.Title, 200), Who: j.View.You, Until: got.Until})
+		_ = p.keepJoinedLocked(j)
+	}
+	p.mu.Unlock()
 	return Taken{
 		Number: number, Title: oneLine(got.Title, 200), Until: got.Until.UTC().Format("2006-01-02 15:04") + " UTC, and longer each time that you write to the lead",
 		Repo: fork.Repo, Branch: branchOf(number), Into: fork.Branch,

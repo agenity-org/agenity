@@ -46,6 +46,7 @@ const (
 	Subscription = "subscription"
 	Source       = "source"     // a sign-in where their documents lie (docs/adr/0050)
 	Automation   = "automation" // it runs on what is theirs (docs/adr/0060)
+	Step         = "step"       // one that they have accepted and say yes to (docs/adr/0059)
 )
 
 var (

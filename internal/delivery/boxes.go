@@ -200,6 +200,9 @@ type Where struct {
 	whole  bool
 	wanted int
 	passed map[string]int // the least of each limit within which a check of this project has passed
+	// For a step (steps.go): what people call the box, and whether it reaches only the hosts that are named.
+	called string
+	only   bool
 }
 
 // within is what a round had of each limit: MB of memory and of disk, and seconds.
@@ -450,7 +453,7 @@ const (
 	boxFirst = "first" // the first process of the container
 	boxTakes = "take"  // the commit, as a bundle of git
 	boxStock = "stock" // the tools and packages that the main branch has fetched, see stock_linux.go
-	boxPack  = "pack"  // the same, out of this box
+	boxPack  = "pack"  // the same, out of this box, or the folders and files that are named
 	boxStep  = "step"  // a Spec
 	boxBreak = "break" // the source files, see breakAll
 	boxLay   = "lay"   // files, see layAll
@@ -458,6 +461,8 @@ const (
 	boxWall  = "wall"  // whether it reaches an address, see Site.Wall
 	boxKind  = "kind"  // for which kind of processor its programs are, see stock.go
 	boxKeeps = "keep"  // a file for a step of our own, see try_box.go
+	boxKeys  = "keys"  // a Spec with keys: what an older image does not know runs nothing there
+	boxReach = "reach" // a host, for a program of a step
 )
 
 // boxes are those that have a container.
@@ -539,7 +544,7 @@ var asksPlace = 30 * time.Second
 // waits for.
 func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []string, log io.Writer, says func(waitsFor)) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
-	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, dialer: b.dial}, over: make(chan struct{})}
+	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, only: w.only, dialer: b.dial}, over: make(chan struct{})}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()
@@ -560,7 +565,7 @@ func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []
 	}
 	close(c.over) // until there is one
 	began, err := at.Start(ctx, places.Order{
-		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: ends,
+		ID: id, Name: cmp.Or(w.called, "a round of checks"), Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: ends,
 		Arguments: []string{BoxCommand, boxFirst}, Settings: map[string]string{line.Variable: door.String()},
 	})
 	if err != nil {
@@ -693,7 +698,7 @@ func (b *boxes) comes(ctx context.Context, at Site, id string, patience time.Dur
 		default:
 			says(waitsFor{})
 			if silent == nil {
-				silent = time.After(min(patience, callsIn))
+				silent = time.After(callsIn)
 			}
 		}
 		select {
@@ -831,12 +836,20 @@ func (c *container) ended(ctx context.Context) places.Status {
 // asks is call for the verbs that answer something, or do something that has to work.
 func (c *container) asks(ctx context.Context, in io.Reader, verb string, args ...string) (string, error) {
 	var out strings.Builder
-	code, said, err := c.call(ctx, in, &out, verb, args...)
+	return c.asksTo(ctx, in, &out, verb, args...)
+}
+
+func (c *container) asksTo(ctx context.Context, in io.Reader, out io.Writer, verb string, args ...string) (string, error) {
+	code, said, err := c.call(ctx, in, out, verb, args...)
 	if err == nil && code != 0 {
 		_, err = readEnding(code, said)
 		err = cmp.Or(err, fmt.Errorf("%s ended with %d", verb, code))
 	}
-	return out.String(), err
+	text := ""
+	if answer, is := out.(*strings.Builder); is {
+		text = answer.String()
+	}
+	return text, err
 }
 
 // holds tries the wall of the network, before a file of the change is in the box.

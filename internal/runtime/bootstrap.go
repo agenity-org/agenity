@@ -260,15 +260,21 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 		if spec, err = r.specAgain(info); err != nil {
 			return nil, nil, err
 		}
-		if err = r.settleFolder(&spec); err == nil {
+		if err = r.couldRead(spec); err == nil {
+			err = r.settleFolder(&spec)
+		}
+		if err == nil {
 			err = r.chooseAccount(&spec)
 		}
 		if err == nil {
 			// Claimed only now: a person may restart it during the wait.
 			if _, release, err = r.claim(name); err == nil {
-				break
-			}
-			if !errors.Is(err, ErrBusy) {
+				if spec.account == "" || r.hasAccount(spec.account) {
+					break
+				}
+				release()
+				err = errors.New("its account was removed just now")
+			} else if !errors.Is(err, ErrBusy) {
 				return nil, nil, err // stopped meanwhile
 			}
 		}
@@ -286,7 +292,7 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 	if err := r.stop(name, old.ID); err != nil && !errors.Is(err, errStillRuns) {
 		return nil, nil, err
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(4 * betweenAgents)
 	info, s, err := r.Spawn(spec)
 	if err != nil {
 		r.notStarted(spec.desired, err)

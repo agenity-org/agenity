@@ -525,6 +525,8 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, answe
 		return nil, may
 	case text == "":
 		return nil, errors.New("text is empty: write what is wanted")
+	case answers != nil && slices.ContainsFunc(*answers, func(id string) bool { q, _ := s.rt.ForYou().One(id); return q.Kind == foryou.Approval }):
+		return nil, errors.New("this waits for a yes of the person themselves, and nobody says it for them: they press it in their Inbox, where they see exactly what follows. Tell them so. Nothing was passed on")
 	}
 	by, words, ok := s.rt.PassesOn()
 	if !ok {

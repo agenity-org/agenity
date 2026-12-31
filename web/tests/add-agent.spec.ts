@@ -142,6 +142,20 @@ test('where nobody would be ended for it, it can be started all the same', async
   expect(api.sessions).toHaveLength(4);
 });
 
+test('one that could read what no agent may starts only after a person has read that', async ({ page }) => {
+  api.claude = [claude[0]];
+  api.noMemory = { error: 'This agent would run in the container of Agenity itself, and it could read the keys of steps. You can start it here all the same.', anyway: 'reads' };
+  await open(page);
+  await addAgent(page, 'shop');
+  await role(page, 'QA engineer').check();
+  await start(page).click();
+  await expect(sheet(page).getByRole('alert')).toContainText('it could read the keys of steps');
+  expect(api.sessions).toHaveLength(3);
+  await sheet(page).getByRole('button', { name: 'Start it anyway' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  expect(api.launched.map((l) => l.anyway)).toEqual([undefined, 'reads']);
+});
+
 test('it starts once, however often one presses', async ({ page }) => {
   api.claude = [claude[0]];
   api.launchTakes = 700;

@@ -216,6 +216,9 @@ func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
 	if r.OnlyElsewhere(m.program) {
 		return ErrTrial("This program runs only on other machines here, and Agenity measures on its own.")
 	}
+	if err := r.couldRead(SpawnSpec{}); err != nil {
+		return ErrTrial("To measure, agents work beside Agenity for a moment. " + err.Error() + ".")
+	}
 	left := r.memoryNow()
 	r.mu.Lock()
 	no := r.noMemoryLocked(left, m.program, int64(len(fit.Levels)), nil) // all versions side by side

@@ -39,7 +39,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	r, err := delivery.New(delivery.Options{
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
-		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
+		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Safety: searchIn(filepath.Join(stateDir, "safety")),
 		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")},
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
@@ -148,6 +148,7 @@ func (a roundAgents) Tickets(agent, repo string) []int { return a.rt.TicketsIn(a
 func (a roundAgents) Lead(agent string) string         { return a.rt.LeadOf(agent) }
 func (a roundAgents) Tell(agent, text string) error    { return a.tell(agent, text) }
 func (a roundAgents) Contained() bool                  { return a.rt.SomeAreContained() }
+func (a roundAgents) AllContained() bool               { return a.rt.AgentsAreContained() }
 
 // Person is a quiet line in the talk with the team: Agenity itself says it, and no agent.
 func (a roundAgents) Person(agent, text string) {

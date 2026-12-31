@@ -53,9 +53,7 @@ jobs:
           go-version: '1.27'
           cache: false  # the job above could have written into it
       # Before the files of the job above are here: go test would run a Go file among them.
-      # -count=1 as in CI: without it go writes a log of its own beside each test,
-      # and that write fails while a test acts as if the disk were full.
-      - run: go test -count=1 -timeout 25m ./... # as in ci.yml: one package needs more than 8 of the usual 10 minutes
+      - run: go run ./scripts/side-by-side ./... # as in ci.yml, which looks for data races too
       # What comes from there can hold any path. Only these two go into the repository.
       - uses: actions/download-artifact@v4
         with:

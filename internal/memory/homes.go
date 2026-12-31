@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	mathrand "math/rand/v2"
 	"os"
@@ -14,8 +15,9 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
-// Other stores beside Agenity's own database (docs/adr/0061): a Neo4j for the relations, a PostgreSQL with pgvector for the
-// meaning. Each is a copy that is filled from the index by an outbox (persistence.MemoryOutbox), and can be deleted.
+// Other stores beside Agenity's own database (docs/adr/0061): a PostgreSQL with pgvector that is asked for the meaning, and a Neo4j
+// with the relations for people who look into it with its own tools. Agenity does not ask that one: it is quicker by itself. Each is a
+// copy that is filled from the index by an outbox (persistence.MemoryOutbox), and can be deleted.
 
 // Home is one of them. It hears of a change at least once, so to take the same twice makes no difference.
 type Home interface {
@@ -27,19 +29,6 @@ type Home interface {
 	Take(ctx context.Context, index string, upTo int64, put, gone []Held) error
 	// Drop forgets a whole index. It can be called again when it did not end.
 	Drop(ctx context.Context, index string) error
-}
-
-// Warms is a home that answers slowly until it has got ready. It is not asked before, and gets ready again after it was away.
-type Warms interface {
-	Warm(ctx context.Context) error
-}
-
-// WaysHome keeps relations and follows them. An index that it does not have is an error there.
-type WaysHome interface {
-	Home
-	Ways
-	// Far is over how many steps it is worth asking. What goes further, Agenity's own database answers.
-	Far() int
 }
 
 // Held is what such a store gets of a source: one for the relations gets Says, one for the meaning gets Means. None gets a
@@ -83,14 +72,16 @@ const (
 type filled struct {
 	Home
 	what  string
-	made  string                                                                       // Home.Made, and what else decides what it is given
+	made  func(context.Context) (string, error)                                        // what decides beside Home.Made what it is given
 	reads func(context.Context, *Keeper, persistence.MemorySource, int64, *Held) error // adds what this home keeps
+	takes int                                                                          // sources in a portion
+	step  time.Duration                                                                // for a portion
 	wake  chan struct{}
 
-	mu    sync.Mutex
-	index string
-	is    HomeState
-	warm  bool // it has got ready since it was away
+	mu      sync.Mutex
+	index   string
+	is      HomeState
+	noModel bool // that is why it is silent
 }
 
 const (
@@ -102,9 +93,9 @@ const (
 	restsMost   = time.Minute
 )
 
-func newFilled(what, made string, home Home, reads func(context.Context, *Keeper, persistence.MemorySource, int64, *Held) error) *filled {
-	return &filled{Home: home, what: what, made: home.Made() + made, reads: reads, wake: make(chan struct{}, 1),
-		is: HomeState{Name: home.Name(), For: what, State: Quiet, Since: time.Now().UTC()}}
+func newFilled(what string, home Home, reads func(context.Context, *Keeper, persistence.MemorySource, int64, *Held) error) *filled {
+	return &filled{Home: home, what: what, made: func(context.Context) (string, error) { return "", nil }, reads: reads, takes: takesAtOnce, step: longestStep,
+		wake: make(chan struct{}, 1), is: HomeState{Name: home.Name(), For: what, State: Quiet, Since: time.Now().UTC()}}
 }
 
 func (f *filled) says(state string, waits int) {
@@ -114,7 +105,6 @@ func (f *filled) says(state string, waits int) {
 		f.is.State, f.is.Since = state, time.Now().UTC()
 	}
 	f.is.Waits = waits
-	f.warm = f.warm && state != Quiet
 }
 
 func (f *filled) now() (HomeState, string) {
@@ -148,11 +138,23 @@ func (f *filled) quiet() {
 // fails notes that it did not answer a question, and gives the sentence for whoever asked.
 func (f *filled) fails(err error) string {
 	fmt.Fprintf(os.Stderr, "memory: %s: %v\n", f.Name(), err)
+	f.blames(err)
 	f.quiet()
 	return f.silent()
 }
 
+func (f *filled) blames(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noModel = errors.Is(err, errNoModel)
+}
+
 func (f *filled) silent() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noModel {
+		return "The model that says what a text means does not answer. Only the words are compared."
+	}
 	return f.Name() + " does not answer. Agenity's own database is used instead."
 }
 
@@ -207,6 +209,7 @@ func (k *Keeper) keepsFilled(ctx context.Context, f *filled) {
 			if is.State != Quiet || rest == restsFirst { // it is said once, and not each time that it is asked again
 				fmt.Fprintf(os.Stderr, "memory: %s cannot be filled: %v\n", f.Name(), err)
 			}
+			f.blames(err)
 			f.says(Quiet, waits)
 			asked = time.Time{}
 			f.sleep(ctx, time.Duration(float64(rest)*(0.5+mathrand.Float64()))) // so that many do not come back at once
@@ -232,13 +235,18 @@ func (f *filled) sleep(ctx context.Context, long time.Duration) {
 
 // fill brings one portion to a store, and gives how many sources wait still. With again it looks first whether the store is
 // what it was: one that was played back, or is new, is filled anew.
-func (k *Keeper) fill(whole context.Context, f *filled, me string, again bool) (waits int, err error) {
-	ctx, end := context.WithTimeout(whole, longestStep)
+func (k *Keeper) fill(ctx context.Context, f *filled, me string, again bool) (waits int, err error) {
+	ctx, end := context.WithTimeout(ctx, f.step)
 	defer end()
 	store := raw(k.o.Store)
 	_, index := f.now()
 	if again {
-		is, err := store.Fill(ctx, f.key(), f.made, false)
+		made, err := f.made(ctx)
+		if err != nil {
+			return 0, err
+		}
+		made = f.Made() + made
+		is, err := store.Fill(ctx, f.key(), made, false)
 		if err != nil {
 			return 0, err
 		}
@@ -247,7 +255,7 @@ func (k *Keeper) fill(whole context.Context, f *filled, me string, again bool) (
 			return 0, err
 		}
 		if upTo < is.Taken || upTo > max(is.Taken, is.Given) { // it was played back, or this database was
-			if is, err = store.Fill(ctx, f.key(), f.made, true); err != nil {
+			if is, err = store.Fill(ctx, f.key(), made, true); err != nil {
 				return 0, err
 			}
 			if _, err := f.Begin(ctx, is.Index); err != nil {
@@ -267,12 +275,13 @@ func (k *Keeper) fill(whole context.Context, f *filled, me string, again bool) (
 			}
 		}
 	}
-	some, all, err := store.Waiting(ctx, f.key(), me, takesAtOnce)
+	some, all, err := store.Waiting(ctx, f.key(), me, f.takes)
 	if err != nil {
 		return 0, err
 	}
 	if all == 0 {
-		return f.hasAll(whole)
+		f.says(Connected, 0)
+		return 0, nil
 	}
 	is, _ := f.now()
 	state := Filling
@@ -295,30 +304,10 @@ func (k *Keeper) fill(whole context.Context, f *filled, me string, again bool) (
 	}
 	left := all - len(some)
 	if left == 0 {
-		return f.hasAll(whole)
+		state = Connected
 	}
 	f.says(state, left)
 	return left, nil
-}
-
-// hasAll notes that a store has everything. One that was away gets ready first, and because that takes its time it is looked again
-// at once what has changed meanwhile.
-func (f *filled) hasAll(ctx context.Context) (waits int, err error) {
-	f.mu.Lock()
-	warm := f.warm
-	f.mu.Unlock()
-	if home, is := f.Home.(Warms); is && !warm {
-		f.says(Filling, 0)
-		if err := home.Warm(ctx); err != nil {
-			return 0, fmt.Errorf("it has everything and does not get ready: %w", err)
-		}
-		f.mu.Lock()
-		f.warm = true
-		f.mu.Unlock()
-		return 1, nil
-	}
-	f.says(Connected, 0)
-	return 0, nil
 }
 
 // held reads from the index what these sources are now.
@@ -385,18 +374,4 @@ func readsWays(ctx context.Context, k *Keeper, s persistence.MemorySource, set i
 		}
 	}
 	return nil
-}
-
-func (k *Keeper) waysHome(ctx context.Context, project string, steps int) (home WaysHome, index, why string) {
-	if k.ways == nil {
-		return nil, "", ""
-	}
-	if home = k.ways.Home.(WaysHome); steps > home.Far() {
-		return nil, "", ""
-	}
-	index, why, is := k.ready(ctx, k.ways, project)
-	if !is {
-		return nil, "", why
-	}
-	return home, index, ""
 }

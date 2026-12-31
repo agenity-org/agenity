@@ -53,16 +53,17 @@ const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh:
 export const sentence = (text) => text && text[0].toUpperCase() + text.slice(1) + (/[.!?…]$/.test(text) ? '' : '.');
 
 // callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
-// memory is missing and nobody would be ended for it, or something of the agent lies nowhere else, `ask`
-// gets the question for AskFirst; after a yes the caller comes again with `anyway`.
+// memory is missing and nobody would be ended for it, something of the agent lies nowhere else, or it could read
+// what no agent may, `ask` gets the question for AskFirst; after a yes the caller comes again with the `anyway` of
+// the question. What it is says the daemon: a yes to one of them is none to the others.
 export async function callAgent(name, kind, { anyway = false, ask, called = name } = {}) {
   const [method, path] = calls[kind];
   try {
-    const r = await fetch(API + encodeURIComponent(name) + path + (anyway ? '?anyway=true' : ''), { method });
+    const r = await fetch(API + encodeURIComponent(name) + path + (anyway ? `?anyway=${anyway}` : ''), { method });
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
-      ask({ ...w.asks.anyway[kind](called), text: sentence(e.error), danger: kind === 'delete' });
+      ask({ ...w.asks.anyway[kind](called), text: sentence(e.error), danger: kind === 'delete', anyway: e.anyway });
       return w.notDone[kind](called);
     }
     return sentence(e.error) || w.didNot(r.status);

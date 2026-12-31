@@ -93,7 +93,7 @@ func (s *Server) itselfByName(w http.ResponseWriter, r *http.Request, sub string
 		writeJSON(w, http.StatusGone, map[string]any{"error": "Agenity itself has no terminal now.", "name": is.Name, "live": false})
 	case sub == "restart" && r.Method == http.MethodPost:
 		if err := s.rt.RestartItself(); err != nil {
-			refuse(w, err)
+			refuse(w, err, "")
 			return
 		}
 		writeJSON(w, http.StatusOK, s.seenItself(who))

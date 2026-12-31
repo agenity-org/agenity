@@ -154,7 +154,14 @@ func (b *bench) inBuilding(env ...string) *building {
 	if _, err := host.Await(b.t.Context(), "cellar"); err != nil {
 		b.t.Fatal(err)
 	}
-	return at
+	for end := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) { // it takes no order before it has read its cluster
+		if _, synced := p.List(); synced {
+			return at
+		}
+		if time.Now().After(end) {
+			b.t.Fatal("the building does not read its cluster")
+		}
+	}
 }
 
 // The orders go out over the line that the building opened, and the box calls home through it.

@@ -23,6 +23,7 @@
   let picked = $state(-1);
   let trouble = $state('');
   let waits = $state(false);
+  let again = $state.raw(null); // { of, anyway }: the choice that the person can want all the same, now that they have read why not
 
   const some = (...all) => all.filter(Boolean).join(' · ');
   readOnto(name).then(({ got, trouble: why }) => {
@@ -51,7 +52,9 @@
 
   async function choose() {
     waits = true;
-    trouble = await continueWith(name, o.place ? { place: o.place } : { ...o, model: o.id });
+    const no = await continueWith(name, o.place ? { place: o.place } : { ...o, model: o.id }, again?.of === o && again.anyway);
+    trouble = no.trouble;
+    again = no.anyway ? { of: o, anyway: no.anyway } : null;
     waits = false;
     if (!trouble && o.place) return view.close((o.now ? w.saidThere : w.saidMoves)(called));
     if (!trouble) view.close((o.now ? w.saidStays : stands ? w.saidStarts : w.saidSoon)(called, o.model));
@@ -63,5 +66,5 @@
   intro={w.why}
   none={w.nothing}
   notes={items?.some((x) => x.untried) ? [w.untried] : []}
-  yes={o?.place ? (o.now ? w.yesThere : w.yesMove) : o?.now ? w.yesStay(o.model) : w.yes(o?.model)}
+  yes={again && again.of === o ? w.anyway : o?.place ? (o.now ? w.yesThere : w.yesMove) : o?.now ? w.yesStay(o.model) : w.yes(o?.model)}
   ready={!!what && !waits} onyes={choose} />

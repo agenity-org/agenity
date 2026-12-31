@@ -28,6 +28,7 @@ type Pull struct {
 	URL    string `json:"url"`
 	Commit string `json:"commit"` // its newest one
 	Into   string `json:"into"`   // the branch
+	Branch string `json:"-"`      // from which it comes
 	Author string `json:"author"`
 	Open   bool   `json:"open"`
 	Merged bool   `json:"merged"`
@@ -209,7 +210,7 @@ type hubPull struct {
 }
 
 func (p hubPull) pull() Pull {
-	is := Pull{Number: p.Number, URL: link(p.HTMLURL), Commit: p.Head.SHA, Into: p.Base.Ref, Author: p.User.Login, Open: p.State == "open", Merged: p.Merged, Title: p.Title, Added: p.Added, Removed: p.Removed}
+	is := Pull{Number: p.Number, URL: link(p.HTMLURL), Commit: p.Head.SHA, Into: p.Base.Ref, Branch: p.Head.Ref, Author: p.User.Login, Open: p.State == "open", Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Added: p.Added, Removed: p.Removed}
 	if p.Files != nil {
 		is.Files = strconv.Itoa(*p.Files)
 	}
@@ -410,7 +411,7 @@ type labPull struct {
 }
 
 func (p labPull) pull() Pull {
-	return Pull{Number: p.IID, URL: link(p.WebURL), Commit: p.SHA, Into: p.Target, Author: p.Author.Username, Open: p.State == "opened", Merged: p.State == "merged", Title: p.Title, Files: p.Files}
+	return Pull{Number: p.IID, URL: link(p.WebURL), Commit: p.SHA, Into: p.Target, Branch: p.Branch, Author: p.Author.Username, Open: p.State == "opened", Merged: p.State == "merged", Title: p.Title, Files: p.Files}
 }
 
 func (g gitlab) offer(ctx context.Context, from Fork, branch, title, text string) (Pull, error) {

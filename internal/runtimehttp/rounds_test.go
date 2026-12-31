@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board"
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/safety"
 )
@@ -27,6 +28,12 @@ func (s someRounds) Busy() checks.Busy {
 }
 
 func (someRounds) Open(string) bool { return false }
+
+func (someRounds) Stands(string) map[int]board.Held { return nil }
+
+func (someRounds) GoesOn(context.Context, string, string, string, bool, string, string) error {
+	return checks.ErrGoes
+}
 
 func (someRounds) Says(string, string, bool, string) error { return nil }
 

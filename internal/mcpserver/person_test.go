@@ -96,10 +96,10 @@ func TestTheToolNamesTheKinds(t *testing.T) {
 // What a person has to know before a yes, how they answer, and by when: models write these in several forms too.
 func TestWhatAnApprovalSays(t *testing.T) {
 	for in, want := range map[string]string{
-		`{"facts": [{"name": "It reaches", "text": "41 customers"}, {"name": "The way back", "text": "none"}]}`: "[{It reaches 41 customers} {The way back none}]",
-		`{"facts": {"It reaches": "41 customers", "Costs": 12}}`:                                                "[{Costs 12} {It reaches 41 customers}]",
-		`{"facts": "It reaches: 41 customers\nThere is no way back"}`:                                           "[{It reaches 41 customers} { There is no way back}]",
-		`{"facts": ["It reaches: 41 customers", "", 7]}`:                                                        "[{It reaches 41 customers}]",
+		`{"facts": [{"name": "It reaches", "text": "41 customers"}, {"name": "The way back", "text": "none"}]}`: "[{It reaches 41 customers false} {The way back none false}]",
+		`{"facts": {"It reaches": "41 customers", "Costs": 12}}`:                                                "[{Costs 12 false} {It reaches 41 customers false}]",
+		`{"facts": "It reaches: 41 customers\nThere is no way back"}`:                                           "[{It reaches 41 customers false} { There is no way back false}]",
+		`{"facts": ["It reaches: 41 customers", "", 7]}`:                                                        "[{It reaches 41 customers false}]",
 		`{"facts": null}`: "[]",
 	} {
 		var a toPerson

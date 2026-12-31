@@ -205,7 +205,7 @@
   let asking = $state(null); // a question that stands open, as AskFirst wants it
   async function start(all = {}) {
     starts = t.starting;
-    starts = await callAgent(name, 'start', { anyway: !!all.anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; start({ anyway: true }); } }; } });
+    starts = await callAgent(name, 'start', { anyway: all.anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; start({ anyway: q.anyway }); } }; } });
     loadChats();
   }
 

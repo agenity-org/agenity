@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -54,6 +55,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	case os.Getenv(asContainer) != "":
+		aloneAtThePort()
 		if err := elsewhere(); err != nil {
 			_, _ = os.Stderr.WriteString(err.Error() + "\n")
 			os.Exit(1)
@@ -62,6 +64,21 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+// aloneAtThePort waits until no other test has a container: each real one has an address of its own, and
+// here they all listen at the same port of this computer. It ends with this process.
+func aloneAtThePort() {
+	for {
+		ln, err := net.Listen("unix", "@agenity-test-container")
+		if err == nil {
+			theOnlyContainer = ln
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+var theOnlyContainer net.Listener
 
 // containerProcess starts `agenity elsewhere` as a process of its own, with a token.
 func containerProcess(t *testing.T, more ...string) (h *line.Host, token, home string, p *exec.Cmd) {

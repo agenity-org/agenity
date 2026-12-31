@@ -6,7 +6,7 @@ import { w } from '../src/words/index.js';
 import { paleTexts } from './contrast';
 import { REPO, scoredNow, scoredOf, scoresOf } from './courses';
 import { bar } from './page';
-import { middle, speedOf } from './speed';
+import { WORK, middle, speedOf } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 
 test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
@@ -323,14 +323,19 @@ test('a project whose Agenity knows no scores has no such part, and an address t
 });
 
 test('a server that is slow, and one that does not answer: the page of a score waits, and says it', async ({ page }) => {
-  let answers = false, wait = 1500;
-  await page.route('**/api/v1/teams/shop/course*', async (r) => { await new Promise((go) => setTimeout(go, wait)); if (answers) await r.continue(); else await r.abort(); });
+  // The page also asks by itself: 0.3 s after news, and 3 s after a miss. The first is over before the click and the second does not come here, so it is the click that brings the answer.
+  await page.addInitScript(() => { const later = window.setTimeout; (window as any).setTimeout = (f: any, ms = 0, ...rest: any[]) => later(f, ms < 2500 ? ms : 1e9, ...rest); });
+  const clicked = () => page.evaluate(() => (window as any).clicked === true);
+  let asks = 0, missed = 0;
+  await page.route('**/api/v1/teams/shop/course*', async (r) => { if (await clicked()) return r.continue(); asks++; await new Promise((go) => setTimeout(go, 1500)); await r.abort(); asks--; missed = Date.now(); });
   await open(page, 'shop', { to: '#/score/plan' });
   await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Plan');
   await expect(sheet(page)).not.toContainText(/of 100|There is no score/);
-  await expect(sheet(page).getByRole('button', { name: /again/i })).toBeVisible();
-  answers = true; wait = 0;
-  await sheet(page).getByRole('button', { name: /again/i }).click();
+  const again = sheet(page).getByRole('button', { name: /again/i });
+  await expect(again).toBeVisible();
+  await expect.poll(() => asks === 0 && Date.now() - missed > 600).toBe(true);
+  await page.evaluate(() => document.addEventListener('click', () => { (window as any).clicked = true; }, { capture: true }));
+  await again.click();
   await expect(sheet(page)).toContainText('69 of 100');
 });
 
@@ -434,5 +439,5 @@ test('in a project of 300 tickets the page of a score is there at once', async (
     await page.waitForTimeout(400);
   }
   console.log(`MEASURED ${JSON.stringify({ score: all })}`);
-  expect(middle(all), 'the work until it stands').toBeLessThan(1.1); // up to 1.02; twice the page takes from 1.15 on, too near for more room at GitHub
+  expect(middle(all), 'the work until it stands').toBeLessThan(0.95 * WORK); // 0.54 to 0.85; twice the page takes 1.1 to 1.3
 });

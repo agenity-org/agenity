@@ -1,7 +1,7 @@
 // The page Board: the backlog in its order, by epic and by kind, the sprint, the pipeline and the estimates, new tickets and new epics (docs/adr/0067).
 // The columns and the sheet of a ticket are in board.spec.ts.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { content, place, tab } from './page';
+import { content, place, tab, withoutLine } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { small } from './courses';
@@ -440,7 +440,7 @@ test('no line: the board that was there stays', async ({ page, context }) => {
   bakery();
   await open(page);
   await expect(row(page, 9)).toBeVisible();
-  await context.setOffline(true);
+  await withoutLine(page);
   await list(page, 'Order').selectOption({ label: 'By epic' });
   await expect(epic(page, 'Pay and tell')).toBeVisible();
   await tab(page, 'Estimate').click();

@@ -140,21 +140,7 @@ func bootE2EHarness(t *testing.T) *e2eHarness {
 		t.Skip("skipping: chepherd-agent:latest image not present. Run `make agent-image` to enable #428 E2E tests.")
 	}
 
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-428")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)

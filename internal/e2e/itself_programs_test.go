@@ -47,6 +47,7 @@ type maker struct {
 	out     []string                          // who else was asked for
 	web     int                               // how often a tool has opened the page of the web
 	plays   func(program, text string) string // what a seat at the poker says
+	sorts   func(text string) string          // what one says that sorts notes, see arrive_test.go
 }
 
 // output is something that the model says: words, a call, or something else as OpenAI writes it.
@@ -134,6 +135,8 @@ func (m *maker) says(program, person string, since []string, tools bool) (all []
 		return []output{words(`{"title":"Look"}`)}, false
 	case m.plays != nil && strings.Contains(person, "in one JSON list"):
 		return []output{words(m.plays(program, person))}, false
+	case m.sorts != nil && strings.Contains(person, "\n1| "):
+		return []output{words(m.sorts(person))}, false
 	case strings.Contains(person, "the plan is full") && program == m.full:
 		return nil, true
 	case !tools || !strings.Contains(person, "try everything"):

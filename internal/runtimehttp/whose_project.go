@@ -49,7 +49,7 @@ type aim struct {
 	needs rights.Can
 	said  string // how the call names it, where that is not its name: whoever may not learns no other word
 	works bool   // the words of whoever asks give an agent work, see runtime.GivesWork
-	why   string // what somebody reads who may not, where that is not said anyway
+	why   string // what somebody reads who may not, where that is not said anyway, or who sees no such project
 }
 
 func ofProject(name string, needs rights.Can) aim {
@@ -228,6 +228,12 @@ var namesNone = map[string]string{
 	"/webrtc/offer":                       "a program of this Agenity itself",
 	"/webrtc/ice":                         "a program of this Agenity itself",
 
+	// The draft is theirs alone. What asks the Git server about its repository, or writes there, has a line in inWhich.
+	"PATCH /api/v1/arrivals/{id}":                     "what who asks brings along",
+	"DELETE /api/v1/arrivals/{id}":                    "what who asks brings along",
+	"GET /api/v1/arrivals/{id}/files/{n}":             "what who asks brings along",
+	"GET /api/v1/arrivals/{id}/files/{n}/held/{line}": "what who asks brings along",
+
 	"DELETE /api/v1/sources/{id}/places/{place}":      "a folder that who asks has connected",
 	"POST /api/v1/sources/{id}/places/{place}/answer": "a folder that who asks has connected",
 }
@@ -345,9 +351,22 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"POST /api/v1/rounds/{id}/again": ofRound(rights.OrderWork),
 		"POST /api/v1/rounds/{id}/allow": ofRound(rights.OrderWork),
 		"PUT /api/v1/rounds/settings":    changes,
-		"/api/v1/peers":                  each,
-		"/api/v1/tasks":                  asked("to", overOne, rights.ReadHistory),
-		"/api/v1/tasks/":                 eachRead,
+
+		// The steps with a key are of a repository, as its rounds (docs/adr/0059). Whose key it is, and that only whoever has
+		// accepted a step says yes to it, the routes and internal/steps ask as well.
+		"GET /api/v1/steps":                   asked("repo", repository, rights.SeeProject),
+		"GET /api/v1/steps/file":              asked("repo", repository, rights.SeeProject),
+		"POST /api/v1/steps":                  ordersAt,
+		"POST /api/v1/steps/drop":             ordersAt,
+		"POST /api/v1/steps/allow":            ordersAt,
+		"POST /api/v1/steps/keys":             ordersAt, // the key is of who asks, and it is stored for a step there
+		"POST /api/v1/steps/run":              ordersAt,
+		"GET /api/v1/steps/runs/{id}":         ofStepRun(rights.SeeProject),
+		"GET /api/v1/steps/runs/{id}/log":     ofStepRun(rights.SeeProject),
+		"POST /api/v1/steps/runs/{id}/{what}": ofStepRun(rights.OrderWork),
+		"/api/v1/peers":                       each,
+		"/api/v1/tasks":                       asked("to", overOne, rights.ReadHistory),
+		"/api/v1/tasks/":                      eachRead,
 
 		"GET /api/v1/asks": asked("project", ofProject, rights.SeeProject),
 
@@ -391,6 +410,13 @@ func init() { // the readers ask the server, which asks the table: as a variable
 			c.body(&a)
 			return []aim{ofProject(a.Team, rights.ReadHistory)}
 		},
+
+		// The notes that somebody brings along are theirs; the tickets, the rules and the pull request are the repository's.
+		"GET /api/v1/arrivals":             broughtFrom(rights.OrderWork),
+		"POST /api/v1/arrivals":            broughtFrom(rights.OrderWork),
+		"GET /api/v1/arrivals/along":       broughtFrom(rights.SeeProject),
+		"POST /api/v1/arrivals/{id}/sort":  ofBrought,
+		"POST /api/v1/arrivals/{id}/begin": ofBrought,
 
 		"GET /api/v1/home":     asked("project", ofProject, rights.SeeProject),
 		"GET /api/v1/progress": asked("project", ofProject, rights.SeeProject),
@@ -625,6 +651,26 @@ func ofRound(needs rights.Can) func(*aCall) []aim {
 	}
 }
 
+// ordersAt is for a route that names its repository in the body.
+func ordersAt(c *aCall) []aim {
+	var a struct{ Repo string }
+	c.body(&a)
+	return []aim{repository(a.Repo, rights.OrderWork)}
+}
+
+// ofStepRun is about the repository of the step that ran.
+func ofStepRun(needs rights.Can) func(*aCall) []aim {
+	return func(c *aCall) []aim {
+		is := aim{what: atRepository, said: c.PathValue("id"), needs: needs}
+		if c.s.Steps != nil {
+			if r, there := c.s.Steps.RunOf(is.said); there {
+				is.name = r.Repo
+			}
+		}
+		return []aim{is}
+	}
+}
+
 // ofAutomation is about the repository on which an automation works: it belongs to all who work there, whatever project began it.
 func ofAutomation(needs rights.Can) func(*aCall) []aim {
 	return func(c *aCall) []aim {
@@ -646,6 +692,32 @@ func inWhichItRuns(c *aCall) []aim {
 		return []aim{repository(a.Project, rights.OrderWork)}
 	}
 	return []aim{ownRows(rights.OrderWork)}
+}
+
+const beginFirst = "You are in no project that works in this repository. Begin one there first, then bring what you have."
+
+// broughtFrom is about the repository that the page names behind the ?, for which somebody brings notes along.
+func broughtFrom(needs rights.Can) func(*aCall) []aim {
+	return func(c *aCall) []aim {
+		q := c.URL.Query()
+		repo := c.s.aboutRepo(q.Get("account"), q.Get("address"), q.Get("name"))
+		if repo == "" {
+			return []aim{ownRows(rights.SeeProject)} // the route asks which one it is
+		}
+		return []aim{{what: atRepository, name: repo, needs: needs, why: beginFirst}}
+	}
+}
+
+// ofBrought is about the repository of a draft. One that whoever asks does not have gets its answer from the route.
+func ofBrought(c *aCall) []aim {
+	repo, err := c.s.repoOfArrival(c.s.who(c.Context()), c.PathValue("id"))
+	switch {
+	case err != nil:
+		c.wrong = &no{http.StatusInternalServerError, map[string]any{"error": plain(err)}}
+	case repo != "":
+		return []aim{{what: atRepository, name: repo, needs: rights.OrderWork, why: beginFirst}}
+	}
+	return []aim{ownRows(rights.SeeProject)}
 }
 
 func ofShared(needs rights.Can) func(*aCall) []aim {
@@ -1091,6 +1163,9 @@ func (s *Server) may(ctx context.Context, one aim) *no {
 		may, known := s.rightAt(ctx, one.name)
 		if !known && first {
 			return nil
+		}
+		if one.why != "" && !may.Has(rights.SeeProject) {
+			return &no{http.StatusNotFound, map[string]any{"error": one.why}}
 		}
 		return s.enough(one, may, false, "")
 	}

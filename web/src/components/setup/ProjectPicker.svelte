@@ -9,6 +9,7 @@
                { account, name, full_name, clone_url } (repositoriesOf in lib/git.js)
     suggested  the name of a new one, until the person writes another
     onaccounts() the Git accounts are others now
+    there      only one that is there already, no new one
 -->
 <script>
   import { untrack } from 'svelte';
@@ -21,7 +22,7 @@
   import Field from '../../parts/Field.svelte';
   import words from '../../words/setup.js';
 
-  let { git, recent = [], choice = $bindable(null), suggested = '', onaccounts = () => {} } = $props();
+  let { git, recent = [], choice = $bindable(null), suggested = '', onaccounts = () => {}, there = false } = $props();
 
   const w = words.project;
   const MOST = 50; // rows; for more of them there is the search
@@ -78,7 +79,7 @@
 
 <fieldset class="setup" data-testid="project-picker">
   <legend>{w.title}</legend>
-  <label class="tick row"><input type="radio" name="project" checked={!!choice?.create} onchange={create} /> <b>{w.create}</b></label>
+  {#if !there}<label class="tick row"><input type="radio" name="project" checked={!!choice?.create} onchange={create} /> <b>{w.create}</b></label>{/if}
   {#if choice?.create}
     <div class="new">
       <Field label={w.name}><input type="text" bind:value={choice.name} placeholder={suggested} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>

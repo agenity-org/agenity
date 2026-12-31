@@ -8,9 +8,9 @@ name: phone-app
 on:
   push:
     branches: [main]
-    paths: ["mobile/**", "web/src/lib/**", "web/src/words/**", "go.mod", ".github/workflows/phone-app.yml"]
+    paths: ["mobile/**", "web/src/lib/**", "web/src/words/**", "web/tests/speed.ts", "go.mod", ".github/workflows/phone-app.yml"]
   pull_request:
-    paths: ["mobile/**", "web/src/lib/**", "web/src/words/**", "go.mod", ".github/workflows/phone-app.yml"]
+    paths: ["mobile/**", "web/src/lib/**", "web/src/words/**", "web/tests/speed.ts", "go.mod", ".github/workflows/phone-app.yml"]
   workflow_call:
 
 concurrency:

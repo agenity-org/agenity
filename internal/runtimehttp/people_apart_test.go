@@ -19,7 +19,6 @@ import (
 	"github.com/agenity-org/agenity/internal/auth/issuertest"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
-	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/mobile/core"
@@ -163,9 +162,7 @@ func TestAPhoneWaitsForASignInOfTheCompany(t *testing.T) {
 	h.can.Store(true)
 	h.ada = func() string { return comes("ada") }
 	h.asked("ann", "shop", "tech-lead")
-	hub := httptest.NewServer(rooms.NewHub())
-	defer hub.Close()
-	h.person.Phones = phonesOf(t, hub.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	var invited struct{ Link string }
 	answer(t, h.person, comes("grace"), "POST", "/api/v1/phones", "{}", 0, &invited)
 	go h.person.Phones.Serve(h.person.ForPhones())

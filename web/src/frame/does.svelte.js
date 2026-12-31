@@ -80,7 +80,7 @@ async function lifecycleOf(name, kind, anyway = false) {
   if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
   const called = calledOf(name, true);
   flash(doing(kind, called), { stays: true });
-  const ask = (q) => { asking = { ...q, onyes: () => { asking = null; lifecycleOf(name, kind, true); } }; };
+  const ask = (q) => { asking = { ...q, onyes: () => { asking = null; lifecycleOf(name, kind, q.anyway); } }; };
   flash((await callAgent(name, kind, { anyway, ask, called })) || done(kind, called));
   refresh();
 }

@@ -512,8 +512,15 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		} else if a != nil {
 			r.beganEmpty(d) // its record went away meanwhile, or is too long by now
 		}
+		if r.goesOver(d, spec, program) {
+			brings = r.hasTalk(d)
+		}
 	}
-	if err := r.willStart(d, talk{id: brings}); err != nil {
+	talkOf := talk{}
+	if register.IsClaude(spec.AgentSlug) {
+		talkOf.id = brings
+	}
+	if err := r.willStart(d, talkOf); err != nil {
 		return fail(err)
 	}
 	credential := r.newCredential(id, d.id, spec.Name)
@@ -542,7 +549,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	r.mu.Unlock()
 
 	argv, env := r.farCommand(catalog, program, spec, run)
-	if brings != "" {
+	if brings != "" && register.IsClaude(spec.AgentSlug) {
 		argv, env = append(argv, "--resume", brings), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
 	}
 	if register.IsClaude(spec.AgentSlug) {
@@ -898,7 +905,7 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 	} else if register.Adapter(spec.AgentSlug) == "opencode" {
 		tools["type"], tools["enabled"] = "remote", true
 		cfg := openCodeSettings(spec.Name, spec.runsOn, source, farAddress+"/model", tools)
-		withLastWords(cfg, farAddress+"/mcp", spec.Name)
+		withLastWords(cfg, func(where string) string { return farAddress + where }, spec.Name)
 		settings[p.Settings], files[path.Join(path.Dir(p.Settings), openCodePluginAt)] = cfg, openCodePlugin
 	}
 	for name, s := range settings {
@@ -1006,7 +1013,7 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			r.beganWith(run, said)
 		case strings.HasPrefix(req.URL.Path, farRepository+"/"):
 			r.serveRepository(w, req, run)
-		case at == req.URL.Path && (at == "/mcp" || strings.HasPrefix(at, "/model/")):
+		case at == req.URL.Path && (at == "/mcp" || at == TalkPath || strings.HasPrefix(at, "/model/")):
 			req = req.Clone(req.Context())
 			for _, name := range []string{"X-Chepherd-Token", "X-Chepherd-Agent", "X-Api-Key", "X-Goog-Api-Key", "Cookie"} {
 				req.Header.Del(name)

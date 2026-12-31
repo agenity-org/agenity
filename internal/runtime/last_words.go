@@ -251,9 +251,9 @@ var openCodePlugin string
 
 const openCodePluginAt = "agenity/index.js"
 
-// withLastWords names it in the settings of an agent. tools is where our tool server is.
-func withLastWords(settings map[string]any, tools, agent string) {
-	settings["plugins"] = []any{map[string]any{"package": "./" + path.Dir(openCodePluginAt), "options": map[string]any{"url": tools, "agent": agent}}}
+// withLastWords names it in the settings of an agent. at gives an address at our tool server, as the agent reaches it.
+func withLastWords(settings map[string]any, at func(string) string, agent string) {
+	settings["plugins"] = []any{map[string]any{"package": "./" + path.Dir(openCodePluginAt), "options": map[string]any{"url": at("/mcp"), "talk": at(TalkPath), "agent": agent}}}
 }
 
 // lastWordsHook is the hook of Claude Code that calls EndsTurn, through the tool server that the

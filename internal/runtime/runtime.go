@@ -342,6 +342,9 @@ type Runtime struct {
 	restarting map[string]bool
 	ending     map[string]bool // the places whose container or process is being stopped; see placeLocked
 
+	kept  []func() Kept // what no agent may read, see no_agent_reads.go
+	alone int           // so many use it now
+
 	desired       map[string]*desired // by the ID of the Agent; see desired.go
 	desiredRepo   persistence.DesiredAgentRepository
 	unsaved       unsaved
@@ -475,6 +478,7 @@ type Runtime struct {
 	asksNews   chan struct{}
 	own        *own.Own // see own.go, nil when nothing of a person is kept
 	ownHooks   atomic.Pointer[OwnHooks]
+	brought    atomic.Pointer[MovesIn] // see brought.go
 
 	// What agents have made, see library.go.
 	store       persistence.Store
@@ -1148,6 +1152,7 @@ type SpawnSpec struct {
 	key        apiKey  // set once the variables of the agent are settled. See keepSignIn.
 	use        useNote // where Claude Code of this start notes how full its subscription is
 	tookOver   string  // the part of its briefing about the work that it goes on with, see shift_text.go
+	brought    string  // the same about a project that ran before it came to Agenity, see OnBrought
 
 	// Goal makes the agent a lead: it notes a plan for bigger work, and starts others only as that
 	// allows. See plan.go.
@@ -1170,6 +1175,8 @@ type SpawnSpec struct {
 
 	// Anyway starts it also where memory is missing, as far as NoMemory.Anyway allows that.
 	Anyway bool
+	// Lets: a person has read what it can read here, and starts it all the same. See no_agent_reads.go.
+	Lets Lets
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -2905,6 +2912,7 @@ func (r *Runtime) RemoveNow(by Doer, name string, anyway bool) error {
 	}
 	if d != nil && notSaved == nil {
 		r.dropsLuggage(d.moves.Kept)
+		r.dropsTalk(d.moves.OpenCode)
 	}
 	if d != nil && err == nil && notSaved == nil {
 		r.did(by, "agent_removed", fmt.Sprintf("agent %q was removed and does not come back", name), map[string]any{"name": name, "team": was.Team})
@@ -3046,6 +3054,10 @@ func (r *Runtime) stop(name, only string) error {
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: exit Runtime.Stop ok\n", name)
 	return still
 }
+
+// betweenAgents is from the end of an agent to the start of the one that takes its place. Only tests
+// change it, see QuickForTests.
+var betweenAgents = 500 * time.Millisecond
 
 // closeClient ends the client of an agent's container. It says whether the client stayed
 // as long as Close waits.
@@ -3436,21 +3448,25 @@ func (r *Runtime) Rename(by Doer, oldName, newName string) error {
 //
 // The error is NotKept, and the agent goes on, when what it has in a container of its own could not be saved.
 func (r *Runtime) Restart(by Doer, name string) (*SessionInfo, error) {
-	return r.restart(by, name, true, false)
+	return r.restart(by, name, true, false, false)
 }
 
-// RestartNow is Restart. With anyway somebody has read that, and it may be lost.
-func (r *Runtime) RestartNow(by Doer, name string, anyway bool) (*SessionInfo, error) {
-	return r.restart(by, name, true, anyway)
+// RestartNow is Restart. With anyway somebody has read that, and it may be lost. The error is CouldRead, and the agent goes
+// on, where one that is started now could read what no agent may, and nobody has said that this one can.
+func (r *Runtime) RestartNow(by Doer, name string, anyway bool, said ...Lets) (*SessionInfo, error) {
+	return r.restart(by, name, true, anyway, lets(said))
 }
 
-func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
+func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool, reads Lets) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %w", err)
 	}
 	defer release()
 	info := agents[0]
+	if err := r.couldRead(SpawnSpec{Where: info.Where, itself: unseen(&info), Lets: reads}); err != nil {
+		return nil, err
+	}
 	if info.Exited && info.Where == "" { // else it gives back what the next one takes
 		m := r.memoryNow()
 		r.mu.Lock()
@@ -3461,7 +3477,7 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 		}
 	}
 	spec, err := r.specAgain(&info)
-	spec.goesOn = goesOn
+	spec.goesOn, spec.Lets = goesOn, reads
 	if err == nil {
 		err = r.settleFolder(&spec)
 	}
@@ -3481,7 +3497,7 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	} else if err != nil && !errors.Is(err, errStillRuns) {
 		return nil, err
 	}
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(betweenAgents)
 	var unread []string
 	if !goesOn {
 		unread = r.leavesTalk(spec.desired)
@@ -3516,8 +3532,8 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 // with it. A source whose container cannot be stopped is named in the Note.
 //
 // Returns the new target SessionInfo on success. While either agent is already
-// being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Handoff(by Doer, source, target string) (*SessionInfo, error) {
+// being restarted or handed off, the error is ErrBusy. It is CouldRead as for RestartNow.
+func (r *Runtime) Handoff(by Doer, source, target string, said ...Lets) (*SessionInfo, error) {
 	if source == target {
 		return nil, fmt.Errorf("runtime.Handoff: %q cannot take over from itself", source)
 	}
@@ -3530,6 +3546,9 @@ func (r *Runtime) Handoff(by Doer, source, target string) (*SessionInfo, error) 
 	src, dst := agents[0], agents[1]
 	if src.Where != "" || dst.Where != "" {
 		return nil, fmt.Errorf("runtime.Handoff: a conversation stays on its computer, and %q and %q run on two. Start another agent of the same name there: it goes on from the branch", source, target)
+	}
+	if err := r.couldRead(SpawnSpec{Lets: lets(said)}); err != nil {
+		return nil, err
 	}
 	from := ""
 	if src.ClaudeUUID != "" {
@@ -3544,7 +3563,7 @@ func (r *Runtime) Handoff(by Doer, source, target string) (*SessionInfo, error) 
 		return nil, fmt.Errorf("runtime.Handoff: %q (%s) cannot read the conversation of %q (%s)", target, dst.AgentSlug, source, src.AgentSlug)
 	}
 	spec, err := r.specAgain(&dst)
-	spec.goesOn = true
+	spec.goesOn, spec.Lets = true, lets(said)
 	if err == nil {
 		err = r.settleFolder(&spec)
 	}
@@ -3575,13 +3594,13 @@ func (r *Runtime) Handoff(by Doer, source, target string) (*SessionInfo, error) 
 		}
 		return nil, fmt.Errorf("runtime.Handoff: %q was not stopped: %w", source, err)
 	}
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(betweenAgents)
 	note := ""
 	if err := r.stop(source, src.ID); errors.Is(err, errStillRuns) {
 		note = fmt.Sprintf("%v. It may work on beside %q, on the same task", err, target)
 		r.tell(target, "handoff-source-runs", "[handoff] "+note)
 	}
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(betweenAgents)
 	// The source worked on while the target stopped, maybe in a new conversation.
 	r.followTalks()
 	r.mu.Lock()
@@ -3996,7 +4015,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			cfg["instructions"] = []string{own}
 		}
 		if !r.sharedHome() || r.ownFile(program, spec.place, rel) != "" {
-			withLastWords(cfg, r.atTools("/mcp"), spec.Name)
+			withLastWords(cfg, r.atTools, spec.Name)
 			plugin = openCodePlugin
 		}
 	case codexSigns.program:

@@ -6,12 +6,13 @@ import { SvelteMap } from 'svelte/reactivity';
 const MOST = 80;
 const all = new SvelteMap();
 
-export function keep(path, value) {
+/** asked: when the question for it went out. What happened after that is not in it. */
+export function keep(path, value, asked) {
   all.delete(path); // the one that was kept last goes last
-  all.set(path, { value, at: Date.now() });
+  all.set(path, { value, at: Date.now(), asked });
   if (all.size > MOST) all.delete(all.keys().next().value);
 }
-/** { value, at } or null. What reads it does not follow it: it asks itself. */
+/** { value, at, asked } or null. What reads it does not follow it: it asks itself. */
 export const known = (path) => untrack(() => all.get(path) ?? null);
 /** When the answer came that stands there, for AsOf. 0: there is none. */
 export const cameAt = (path) => all.get(path)?.at ?? 0;

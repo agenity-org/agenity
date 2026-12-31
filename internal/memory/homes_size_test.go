@@ -111,8 +111,8 @@ func aWorld(documents int) *world {
 	return w
 }
 
-// What Agenity's own database and Neo4j say about 1,000 and 10,000 documents, and how long it takes. It runs only when somebody
-// wants to know (AGENITY_MEMORY_WAYS=1000,10000 and a Neo4j). The numbers stand in docs/adr/0061.
+// What Agenity says about 1,000 and 10,000 documents, and how long it takes. It runs only when somebody wants to know
+// (AGENITY_MEMORY_WAYS=1000,10000), and fills a Neo4j too when there is one. The numbers stand in docs/adr/0061.
 func TestWaysWithManyDocuments(t *testing.T) {
 	sizes := os.Getenv("AGENITY_MEMORY_WAYS")
 	if sizes == "" {
@@ -140,12 +140,15 @@ func waysOf(t *testing.T, documents int) {
 	begin := time.Now()
 	first.MustRead(t, memory.Shop)
 	read := time.Since(begin)
-	neo := first.WithWays(aNeo4j(t))
-	neo.MustRead(t, memory.Shop)
-	begin = time.Now()
-	neo.FillNow(t)
-	t.Logf("%d documents, %d contracts, %d rules: read in %v, Neo4j filled in %v", len(w.files), len(w.contracts), len(w.rules), read.Round(time.Millisecond), time.Since(begin).Round(time.Millisecond))
-	defer func() { _ = aNeo4j(t).Drop(context.Background(), neo.Index()) }()
+	t.Logf("%d documents, %d contracts, %d rules: read in %v", len(w.files), len(w.contracts), len(w.rules), read.Round(time.Millisecond))
+	if os.Getenv("NEO4J_URI") != "" {
+		neo := first.WithWays(aNeo4j(t))
+		neo.MustRead(t, memory.Shop)
+		begin = time.Now()
+		neo.FillNow(t)
+		t.Logf("a Neo4j has them after %v", time.Since(begin).Round(time.Millisecond))
+		defer func() { _ = aNeo4j(t).Drop(context.Background(), neo.Index()) }()
+	}
 
 	who := memory.Reader{Project: memory.Shop}
 	pair := func(to, through string) string { return to + " <- " + through }
@@ -190,67 +193,46 @@ func waysOf(t *testing.T, documents int) {
 	}{
 		{"which rules touch this contract, through which suppliers (4 steps)", fromContract},
 		{"which texts, the contracts among them, does this rule touch, through which suppliers (4 steps)", fromRule[:min(100, len(fromRule))]},
-		{"which laws, through which companies (6 steps, the own database answers both)", further},
+		{"which laws, through which companies (6 steps)", further},
 	} {
-		said, made := map[string][]string{}, map[string][]string{} // by the store, the answers, and what of them was made up
-		for _, k := range []*memory.Keeper{first, neo} {
-			var took []time.Duration
-			right, wrong, missed, cut, lost, by := 0, 0, 0, 0, 0, map[string]int{}
-			for _, a := range c.all {
-				begin := time.Now()
-				j, err := k.Ways(t.Context(), who, a.q)
-				took = append(took, time.Since(begin))
-				if err != nil {
-					t.Fatalf("%s: %v", c.name, err)
+		var took []time.Duration
+		right, wrong, missed, cut, lost := 0, 0, 0, 0, 0
+		for _, a := range c.all {
+			begin := time.Now()
+			j, err := first.Ways(t.Context(), who, a.q)
+			took = append(took, time.Since(begin))
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			var is []string
+			for _, way := range j.Ways {
+				to, _, _ := strings.Cut(way.To.ID, "@")
+				p := pair(to, way.Through.Title)
+				is = append(is, p)
+				if !strings.Contains(to, a.ends) || len(way.Steps) > a.steps {
+					continue
 				}
-				by[j.By]++
-				var is, ours []string
-				for _, way := range j.Ways {
-					to, _, _ := strings.Cut(way.To.ID, "@")
-					p := pair(to, way.Through.Title)
-					is = append(is, p)
-					if !strings.Contains(to, a.ends) || len(way.Steps) > a.steps {
-						continue
-					}
-					if ours = append(ours, p); slices.Contains(a.truth, p) {
-						right++
-					} else if wrong++; wrong < 4 {
-						t.Logf("not in the made-up truth: %s, from %s", p, a.q.From)
-					}
-				}
-				slices.Sort(ours)
-				said[j.By], made[j.By] = append(said[j.By], strings.Join(is, "\n")), append(made[j.By], strings.Join(ours, "\n"))
-				if j.More > 0 {
-					cut++
-				}
-				for _, p := range a.truth {
-					switch {
-					case slices.Contains(is, p):
-					case j.More > 0: // the answer says that there are more
-						lost++
-					default:
-						missed++
-					}
+				if slices.Contains(a.truth, p) {
+					right++
+				} else if wrong++; wrong < 4 {
+					t.Logf("not in the made-up truth: %s, from %s", p, a.q.From)
 				}
 			}
-			slices.Sort(took)
-			t.Logf("%s, %v, %d questions: %d right, %d wrong, %d missed; %d answers were full and said so, %d had no place in them; middle %v, 95 of 100 below %v, longest %v", c.name, by, len(c.all), right, wrong, missed, cut, lost,
-				took[len(took)/2].Round(100*time.Microsecond), took[len(took)*95/100].Round(100*time.Microsecond), took[len(took)-1].Round(100*time.Microsecond))
-		}
-		differ := func(all map[string][]string) (n int) {
-			for i, is := range all["Neo4j"] {
-				if own := all[memory.OwnStore]; i < len(own) && own[i] != is {
-					if n++; n < 4 {
-						theirs, ours := strings.Split(is, "\n"), strings.Split(own[i], "\n")
-						only := func(of, not []string) []string {
-							return slices.DeleteFunc(slices.Clone(of), func(s string) bool { return slices.Contains(not, s) })
-						}
-						t.Logf("number %d, %d ways and %d: only Neo4j has %v, only the own database %v", i, len(theirs), len(ours), only(theirs, ours), only(ours, theirs))
-					}
+			if j.More > 0 {
+				cut++
+			}
+			for _, p := range a.truth {
+				switch {
+				case slices.Contains(is, p):
+				case j.More > 0: // the answer says that there are more
+					lost++
+				default:
+					missed++
 				}
 			}
-			return n
 		}
-		t.Logf("%s: %d answers of Neo4j; %d are not the same as the own database's, %d in what was made up", c.name, len(said["Neo4j"]), differ(said), differ(made))
+		slices.Sort(took)
+		t.Logf("%s, %d questions: %d right, %d wrong, %d missed; %d answers were full and said so, %d had no place in them; middle %v, 95 of 100 below %v, longest %v", c.name, len(c.all), right, wrong, missed, cut, lost,
+			took[len(took)/2].Round(100*time.Microsecond), took[len(took)*95/100].Round(100*time.Microsecond), took[len(took)-1].Round(100*time.Microsecond))
 	}
 }

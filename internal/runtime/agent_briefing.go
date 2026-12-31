@@ -113,7 +113,7 @@ func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
 func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Agenity mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
-	b.WriteString(strings.ReplaceAll(rolesText(spec)+leadsText(spec.Goal, spec.asksFirst)+spec.tookOver, "`agenity.", "`agenity_agenity_"))
+	b.WriteString(strings.ReplaceAll(rolesText(spec)+leadsText(spec.Goal, spec.asksFirst)+spec.brought+spec.tookOver, "`agenity.", "`agenity_agenity_"))
 	if spec.folderSays != "" {
 		b.WriteString(spec.folderSays + "\n\n")
 	}
@@ -179,7 +179,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	fmt.Fprintf(&b, "- **Role**: `%s`. It says what you may do with the tools\n", spec.Role)
 	fmt.Fprintf(&b, "- **Team**: `%s`\n", spec.Team)
 	fmt.Fprintf(&b, "- **Agent type**: `%s`\n\n", spec.AgentSlug)
-	b.WriteString(rolesText(spec) + leadsText(spec.Goal, spec.asksFirst) + spec.tookOver + stateText(spec) + spec.environment)
+	b.WriteString(rolesText(spec) + leadsText(spec.Goal, spec.asksFirst) + spec.brought + spec.tookOver + stateText(spec) + spec.environment)
 
 	b.WriteString("## The others\n\n")
 	if len(peers) == 0 {
@@ -205,8 +205,9 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	b.WriteString("- `agenity.list` says who is there and what each one answers for, `agenity.peer_status` what one does at this moment, `agenity.read_pane` what stands in its terminal.\n")
 	b.WriteString("- `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` are the work and its state. Each piece has its ticket, and `agenity.prove` is its last step: somebody who did not build it has seen it work.\n")
 	b.WriteString("- `agenity.try` runs a command in a box with more processors and memory than you have, on the files as they lie in your folder now. A whole build, all tests, a linter over everything and page tests belong there; go on working, a message tells you how it ended. What takes a few seconds you run yourself. Try before you push, so that nobody waits for a red check.\n")
-	b.WriteString("- A check that is red is a fault of the program: never take a test away, switch it off or let a check do less to make it green. Agenity sees that and sends it back. Where such a change is right as it is, say why with `agenity.change_checks`, and somebody who has not written it says yes or no.\n")
+	b.WriteString("- A check that is red is a fault of the program: never take a test away, switch it off or let a check do less to make it green. Agenity sees that and sends it back. Where such a change is right as it is, say why with `agenity.change_checks`, and somebody who has not written it says yes or no. After the third red one in a row its ticket stands still: push nothing more for it, whoever leads decides how it goes on.\n")
 	b.WriteString("- `agenity.merge` brings a branch whose check is green into the main branch, where the project is at the Git server that Agenity runs itself. There nobody else merges.\n")
+	b.WriteString("- `agenity.step` is how you do what needs a key: publish a release, put a version onto a server. You ask for it by its name, a person says yes, and you get what it printed. You never need the key, so do not look for one.\n")
 	b.WriteString("- `agenity.search` finds what the project knows: its decisions, texts, commits and tickets, each with its source. Ask it before you ask the person why something is as it is, and before you decide it again.\n")
 	b.WriteString("- What costs the next one time when they do not know it, write down with `agenity.learn`. When a lesson that came with your ticket saves you a mistake, or is wrong, say so with `agenity.judge_lesson`.\n")
 	b.WriteString("- `agenity.artifact` puts what you have made for a person to look at or to keep into the Library: a page, a picture, a document, a table, a drawing.\n")

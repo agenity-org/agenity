@@ -36,7 +36,7 @@ var whoMay = map[string]string{
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
-	"tickets": everybody, "ticket": everybody, "prove": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
+	"tickets": everybody, "ticket": everybody, "prove": everybody, "step": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
 	"change_checks": everybody, // whoever wrote it is refused, see TestWhoWroteItCannotAllowIt
 	"merge":         everybody, // what is not good is refused, see TestAgenityMergesWhatIsGood
 	"search":        everybody, "fetch": everybody, "related": everybody, "remember": everybody, "try": everybody,

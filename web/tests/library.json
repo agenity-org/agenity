@@ -4949,8 +4949,7 @@
     "when": "2027-01-06T09:00:00Z",
     "there": true
    },
-   "ways": [],
-   "by": "Agenity's own database"
+   "ways": []
   },
   "file:docs/contracts/flour.docx|rule|": {
    "thing": {
@@ -4961,8 +4960,7 @@
     "when": "2027-01-06T09:00:00Z",
     "there": true
    },
-   "ways": [],
-   "by": "Agenity's own database"
+   "ways": []
   },
   "file:docs/contracts/flour.docx|text|": {
    "thing": {
@@ -5008,8 +5006,7 @@
       }
      ]
     }
-   ],
-   "by": "Agenity's own database"
+   ]
   },
   "file:docs/contracts/flour.docx|text|company": {
    "thing": {
@@ -5137,8 +5134,7 @@
       }
      ]
     }
-   ],
-   "by": "Agenity's own database"
+   ]
   },
   "file:docs/contracts/flour.docx|ticket|": {
    "thing": {
@@ -5149,8 +5145,7 @@
     "when": "2027-01-06T09:00:00Z",
     "there": true
    },
-   "ways": [],
-   "by": "Agenity's own database"
+   "ways": []
   }
  },
  "places": {

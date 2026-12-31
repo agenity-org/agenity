@@ -109,7 +109,7 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 		// for_you is the number of the page, of the phone and of the icon: the questions that are open, and nothing else.
 		counts := s.countsInbox(r.Context(), s.inboxOf(r.Context()), time.Now())
 		writeJSON(w, http.StatusOK, map[string]any{"inbox": counts, "chats": all, "git": s.rt.BuiltInGit(), "talks": s.talks.of(s.who(r.Context())),
-			"for_you": len(s.waiting(r.Context(), foryou.Question, nil)), "to_look_at": len(s.waiting(r.Context(), foryou.Look, nil))})
+			"approvals": s.approvals(r.Context(), nil), "for_you": len(s.waiting(r.Context(), foryou.Question, nil)), "to_look_at": len(s.waiting(r.Context(), foryou.Look, nil))})
 	}
 }
 
@@ -303,6 +303,9 @@ func (s *Server) writes(ctx context.Context, id, name, team, body string, answer
 	if err == nil {
 		if id = cmp.Or(id, uuid.NewString()); asks { // before the message, for the answer can come at once
 			s.rt.HasAsked(s.who(ctx), name, id, body)
+		}
+		for _, q := range ended {
+			s.rt.ForYou().GoesTo(id, q.ID)
 		}
 		said, err = s.postTo(ctx, id, ch, team, "operator", body, name, private)
 	}

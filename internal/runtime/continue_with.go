@@ -51,21 +51,24 @@ type wanted struct {
 	// that. See moves.go.
 	Where    string `json:"where,omitempty"`
 	ByItself bool   `json:"by_itself,omitempty"`
+
+	lets Lets // not saved: see no_agent_reads.go
 }
 
 // ranOn is on what the one before ran, with all that lets it go on where it stopped.
 type ranOn struct {
 	Onto
-	Now      string    `json:"now,omitempty"` // the name of the model, as the person saw it
-	TokenID  string    `json:"token_id,omitempty"`
-	Talk     string    `json:"talk,omitempty"` // its conversation
-	Kept     *luggage  `json:"kept,omitempty"` // the same, out of its container
-	Args     []string  `json:"args,omitempty"`
-	ArgsLost bool      `json:"args_lost,omitempty"`
-	Stopped  bool      `json:"stopped,omitempty"`
-	Chosen   *chosen   `json:"chosen,omitempty"`
-	Before   []earlier `json:"before,omitempty"`
-	Took     *took     `json:"took,omitempty"`
+	Now      string        `json:"now,omitempty"` // the name of the model, as the person saw it
+	TokenID  string        `json:"token_id,omitempty"`
+	Talk     string        `json:"talk,omitempty"`     // its conversation
+	Kept     *luggage      `json:"kept,omitempty"`     // the same, out of its container
+	OpenCode *openCodeTalk `json:"opencode,omitempty"` // the same, of one on OpenCode
+	Args     []string      `json:"args,omitempty"`
+	ArgsLost bool          `json:"args_lost,omitempty"`
+	Stopped  bool          `json:"stopped,omitempty"`
+	Chosen   *chosen       `json:"chosen,omitempty"`
+	Before   []earlier     `json:"before,omitempty"`
+	Took     *took         `json:"took,omitempty"`
 	// Where it ran, when the place is what changed.
 	Moved       bool   `json:"moved,omitempty"`
 	Where       string `json:"where,omitempty"`
@@ -344,8 +347,9 @@ func (r *Runtime) asRole(role, is Onto, all []AgentOption) Onto {
 
 // ContinueWith lets the agent called name go on with this, or with what its role says. It returns at
 // once; FollowShifts does the rest. Asked twice for the same it does it once. What the agent runs on
-// now ends a change that is on its way.
-func (r *Runtime) ContinueWith(name string, to Onto, asRole bool) error {
+// now ends a change that is on its way. The error is CouldRead where the next one could read what no agent may, and nobody
+// has said that it can.
+func (r *Runtime) ContinueWith(name string, to Onto, asRole bool, said ...Lets) error {
 	all, err := r.ContinueOptions(name)
 	if err != nil {
 		return err
@@ -397,12 +401,16 @@ func (r *Runtime) ContinueWith(name string, to Onto, asRole bool) error {
 			told, d.shift = !d.shift.Asked.IsZero() && !d.stands(), nil
 		}
 	default:
+		if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, Lets: lets(said)}); no != nil {
+			err = no
+			break
+		}
 		if d.shift == nil || d.shift.To.moves() {
 			d.shift = &shift{}
 		} else {
 			d.shift = new(*d.shift)
 		}
-		d.shift.To, d.rests = &wanted{Onto: o.Onto, AsRole: asRole, Now: all.Now.Name}, nil
+		d.shift.To, d.rests = &wanted{Onto: o.Onto, AsRole: asRole, Now: all.Now.Name, lets: lets(said)}, nil
 		if d.stopped || d.state == stateOff {
 			d.shift.To.Stood = true
 			d.shift.Note, d.shift.Made, d.shift.Begin, d.shift.Asked = stoodNote, true, true, time.Now()
@@ -516,7 +524,7 @@ func (n *desired) goesOnto(w wanted, d *desired, was room) {
 func (d *desired) ranOnto(now string) *ranOn {
 	return &ranOn{
 		Onto: d.runsOnto(), Now: now, TokenID: d.spec.ClaudeTokenID, Talk: d.conversation, Args: d.spec.AgentArgs, ArgsLost: d.argsLost,
-		Stopped: d.stopped || d.state == stateOff, Chosen: d.chosen, Before: d.before, Took: d.took, Kept: d.moves.Kept,
+		Stopped: d.stopped || d.state == stateOff, Chosen: d.chosen, Before: d.before, Took: d.took, Kept: d.moves.Kept, OpenCode: d.moves.OpenCode,
 	}
 }
 
@@ -719,6 +727,9 @@ func (r *Runtime) goesBack(d *desired, why string, now time.Time) {
 		}
 		now.Talk, now.Record = k.Talk, k.Record
 		d.moves.Kept = &now
+	}
+	if !b.Moved {
+		d.moves.OpenCode = b.OpenCode
 	}
 	if d.far != nil { // the work of one that has moved, and did not start, is where it was
 		d.far.others, d.far.gives = !b.Moved, d.far.gives || b.Moved

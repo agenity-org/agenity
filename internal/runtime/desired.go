@@ -56,6 +56,7 @@ type desired struct {
 	saidNoModel          string   // the session of which whoever started it knows that its model is not there
 	leadGone             string   // the name of the lead that was above it, see withoutLeadLocked
 	paused               bool
+	lets                 Lets   // for its next start alone, and not saved: see no_agent_reads.go
 	home                 string // the name whose home it has: a rename does not move the home
 	folderChange         *folderChange
 	place                string // see placeLocked
@@ -664,6 +665,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 	} else if taken {
 		return nil, fmt.Errorf("the name %q is taken. Choose another one", spec.Name)
 	}
+	if no := r.couldReadLocked(spec); no != nil {
+		return nil, no
+	}
 	d := spec.desired
 	if d == nil {
 		if err := r.planAllowsLocked(spec); err != nil {
@@ -723,7 +727,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 		if !spec.itself && spec.seat == nil && spec.Team != trialTeam {
 			r.nowHas(spec.Team, spec.For, homeKey(d.home))
 		}
-		d.spec.ByPerson, d.spec.Anyway, d.spec.account = false, false, ""
+		d.spec.ByPerson, d.spec.Anyway, d.spec.Lets, d.spec.account = false, false, false, ""
 		if spec.Goal != "" {
 			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal, Named: Named{USD: spec.named}}, ""
 		}

@@ -486,8 +486,12 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 				continue
 			}
 			lead := r.leadsNowLocked(d)
+			var goes *shift
 			if !r.shifts.Off && (r.next(all, d.spec.order(), account, lead, d.took) != "" || !lead && elsewhere[d.id]) {
-				d.shift, d.rests = r.handsOverLocked(d, all, lead), nil
+				goes = r.handsOverLocked(d, all, lead)
+			}
+			if goes != nil {
+				d.shift, d.rests = goes, nil
 				begin = append(begin, d)
 			} else if d.rests == nil {
 				d.rests = &reset
@@ -532,10 +536,17 @@ func (r *Runtime) pause(agents []*desired, account string, until time.Time, all 
 	why, whose := "No other subscription has room for them. ", "Your agents"
 	r.mu.Lock()
 	by := agents[len(agents)-1].spec.order()
+	stays := r.couldReadLocked(SpawnSpec{})
+	if stays != nil && r.next(all, by, account, false, nil) == "" {
+		stays = nil // it is for want of room all the same
+	}
 	r.mu.Unlock()
 	if who := r.NameOfPerson(by.Person); who != "" { // the project is read by all, so it says whose is needed
 		why = fmt.Sprintf("%s ordered this work and has no other one with room for it. %s can connect one more under their picture, My subscriptions, or somebody else who orders work here takes it over. ", who, who)
 		whose = "The agents"
+	}
+	if stays != nil {
+		why = stays.Error() + ", so nobody goes on there on another subscription. "
 	}
 	if off || byItself(all, account) {
 		why = ""
@@ -843,6 +854,7 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var begin []*desired
+	var stays error
 	there, under, itself := 0, 0, 0
 	for _, d := range r.desired {
 		if d.spec.ClaudeAccount != account || d.stopped || d.state == stateOff {
@@ -857,7 +869,14 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 		} else if d.inShift() != "" {
 			under++
 		} else if r.next(all, d.spec.order(), account, r.leadsNowLocked(d), d.took) != "" {
-			d.shift, d.rests = r.handsOverLocked(d, all, r.leadsNowLocked(d)), nil
+			goes := r.handsOverLocked(d, all, r.leadsNowLocked(d))
+			if goes == nil {
+				if no := r.couldReadLocked(SpawnSpec{}); no != nil {
+					stays = no
+				}
+				continue
+			}
+			d.shift, d.rests = goes, nil
 			begin = append(begin, d)
 		}
 	}
@@ -868,6 +887,8 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 		return 0, errors.New("this subscription is only for what you start on it, so its agents stay there")
 	case len(begin)+itself == 0 && under > 0:
 		return 0, errors.New("its agents hand over already")
+	case len(begin)+itself == 0 && stays != nil:
+		return 0, stays
 	case len(begin)+itself == 0:
 		return 0, errors.New("none of your other subscriptions can take them over now: each one is nearly used up, needs a sign-in, or is not for this work")
 	}
@@ -916,6 +937,9 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
 		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
 	}
+	if d.shift.To != nil {
+		n.lets = d.shift.To.lets
+	}
 	if d.took != nil && !d.took.Worked && d.shift.Made { // that one did nothing
 		n.before = d.before
 		n.took.Name, n.took.On, n.took.Note, n.took.Since, n.took.Begin = d.took.Name, d.took.On, d.took.Note, d.took.Since, d.took.Begin
@@ -952,6 +976,9 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		to = d.shift.To
 	}
 	r.mu.Unlock()
+	if r.staysWithout(d, to, now, all) {
+		return
+	}
 	account := ""
 	var other PlannedAgent
 	var along *carried
@@ -1095,14 +1122,14 @@ func (r *Runtime) goesOnText(who, account, before string, all []room) string {
 // run.
 func (r *Runtime) startsNow(n *desired) {
 	r.mu.Lock()
-	name, comeBack := n.spec.Name, r.comeBack
+	name, comeBack, reads := n.spec.Name, r.comeBack, n.lets
 	r.mu.Unlock()
 	if comeBack {
 		select {
 		case r.wake <- struct{}{}:
 		default:
 		}
-	} else if _, err := r.StartNow(itDoes, name, n.conversation != "", false); err != nil {
+	} else if _, err := r.StartNow(itDoes, name, n.conversation != "" || n.moves.OpenCode != nil, false, reads); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 	r.wakeShifts()
@@ -1113,6 +1140,32 @@ func (r *Runtime) measured(took time.Duration) {
 		b.Took = append(b.Took, took.Round(time.Second))
 		b.Took = b.Took[max(0, len(b.Took)-5):]
 	})
+}
+
+// staysWithout ends a change of d where the next one would start beside Agenity and could read what no agent may: before
+// anything of d is stopped. It says whether that is so.
+func (r *Runtime) staysWithout(d *desired, to *wanted, now time.Time, all []room) bool {
+	r.mu.Lock()
+	next := SpawnSpec{Where: d.spec.Where}
+	r.mu.Unlock()
+	if to != nil {
+		next.Lets = to.lets
+	}
+	if to.moves() {
+		next.Where = to.Where
+	}
+	no := r.couldRead(next)
+	switch {
+	case no == nil:
+		return false
+	case to.moves():
+		r.doesNotMove(d, notNowError{no}, now)
+	case to != nil:
+		r.staysAsItIs(d, no.Error()+".")
+	default:
+		r.noRoomFor(d, now, all)
+	}
+	return true
 }
 
 // noRoomFor lets an agent pause whose note is written already.
@@ -1241,6 +1294,9 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 		return
 	}
 
+	if r.staysWithout(d, to, now, all) {
+		return
+	}
 	account := ""
 	if to != nil {
 		account = to.Account

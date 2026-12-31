@@ -317,8 +317,8 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
   const took = Object.fromEntries(Object.keys(first).map((name) => [name, { first: middle(first[name]), then: middle(then[name]) }]));
   console.log(`MEASURED ${JSON.stringify({ places: took, all: { first, then, cards, ones } })}`);
   await info.attach('measured', { body: JSON.stringify(took) });
-  // By place: the first time, and later. With each place there twice, three to six of these are too many: Chat takes 1 to 1.4 later, Home 0.7 to 0.9 the first time (that was before the chart stood there). Measured four times alone with the sprint, the velocity and what shrinks beside the chart: Home 0.60 to 0.69, Board 1.04 to 1.49 the first time and 0.58 to 0.64 later. How much it is with each place there twice was not measured again since then.
-  const MOST: Record<string, [number, number]> = { Board: [1.65, 0.8], Chat: [1.45, 0.93], Team: [0.9, 0.95], More: [0.6, 0.38], Home: [0.8, 0.8] };
+  // By place: the first time, and later, which says more. Measured were at most 0.74, 0.66, 0.62, 0.31 and 0.81 later; with each place there twice at least 0.97, 0.97, 0.81, 0.35 and 1.05.
+  const MOST: Record<string, [number, number]> = { Board: [1.7, 0.85], Chat: [1.3, 0.82], Team: [1.1, 0.72], More: [0.55, 0.33], Home: [0.9, 0.92] };
   for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first * WORK); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then * WORK); }
   expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(40);
 });

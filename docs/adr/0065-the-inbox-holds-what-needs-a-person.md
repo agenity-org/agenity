@@ -90,7 +90,7 @@ everything.
 
 ## What follows
 
-- `GET /api/v1/inbox` and the routes below it are what a page and a phone use. `/api/v1/for-you` stays for the app on the phone. It
+- `GET /api/v1/inbox` and the routes below it are what a page and a phone use. A phone learns from `approvals` of `/api/v1/home` and `/api/v1/chats` that something waits for a yes, and reads all about it there. `/api/v1/for-you` stays for the app on the phone. It
   has the questions of the same list and what there is to look at. An approval and a task are only in the Inbox of the page until the app has one: its
   buttons do not say what a yes would be for.
 - An agent that asks for a permission in the middle of a step stands still until the yes comes. When Agenity ends in between, the item says that the

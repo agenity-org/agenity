@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -116,7 +117,7 @@ func outbox(t *testing.T, r persistence.MemoryRepository) {
 	waits("a change without a store", "one")
 }
 
-// steps are relations without their text, for who may see them.
+// steps are relations without their text, for who may see them, and the state says that something changed.
 func steps(t *testing.T, r persistence.MemoryRepository) {
 	ctx := context.Background()
 	const project = "steps"
@@ -127,12 +128,29 @@ func steps(t *testing.T, r persistence.MemoryRepository) {
 		}
 		return s
 	}
-	if err := r.Put(ctx, project, []persistence.MemorySource{source("file:a", "*", "file:b", "name:x"), source("file:b", "ada", "file:a"), source("file:c", "ada", "name:x")}); err != nil {
-		t.Fatal(err)
+	var states []int64
+	state := func(what string, changed bool) {
+		t.Helper()
+		is, err := r.State(ctx, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(states); n > 0 && slices.Contains(states[:n-1], is) || n > 0 && (is != states[n-1]) != changed {
+			t.Errorf("%s: the state is %d after %v", what, is, states)
+		}
+		states = append(states, is)
 	}
-	if err := r.Put(ctx, "elsewhere", []persistence.MemorySource{source("file:a", "*", "file:z")}); err != nil {
-		t.Fatal(err)
+	put := func(project string, all ...persistence.MemorySource) {
+		t.Helper()
+		if err := r.Put(ctx, project, all); err != nil {
+			t.Fatal(err)
+		}
 	}
+	state("nothing yet", false)
+	put(project, source("file:a", "*", "file:b", "name:x"), source("file:b", "ada", "file:a"), source("file:c", "ada", "name:x"))
+	state("three sources", true)
+	put("elsewhere", source("file:a", "*", "file:z"))
+	state("another project", false)
 	all, err := r.Sets(ctx, project)
 	if err != nil {
 		t.Fatal(err)
@@ -141,37 +159,39 @@ func steps(t *testing.T, r persistence.MemoryRepository) {
 	for _, s := range all {
 		set[s.Who] = s.ID
 	}
-	found, err := r.Sources(ctx, []int64{set["ada"]}, persistence.MemorySourceQuery{Addresses: []string{"file:c"}})
-	if err != nil || len(found) != 1 {
-		t.Fatalf("%+v, %v", found, err)
-	}
-	c := found[0].ID
-	is := func(what string, sets, sources []int64, addresses, kinds []string, want ...string) {
+	is := func(what string, sets []int64, want ...string) {
 		t.Helper()
-		all, err := r.Steps(ctx, project, sets, sources, addresses, kinds)
+		all, err := r.Steps(ctx, sets)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var is []string
+		last := int64(0)
 		for _, s := range all {
-			if one := s.From + " " + s.Target; !slices.Contains(is, one) {
-				is = append(is, one)
+			is = append(is, s.Target)
+			if s.ID <= last || s.Source == 0 || s.Kind != "refers" || s.MadeBy != "rule:link" {
+				t.Errorf("%s: %+v after %d", what, s, last)
 			}
-			if s.ID == 0 || s.Source == 0 || s.Kind != "refers" || s.MadeBy != "rule:link" || s.Is != "text" || s.Title != s.From {
-				t.Errorf("%s: %+v", what, s)
-			}
+			last = s.ID
 		}
-		slices.Sort(is)
 		if !slices.Equal(is, want) {
 			t.Errorf("%s: %q, want %q", what, is, want)
 		}
 	}
-	refers := []string{"refers"}
-	is("from and to one", []int64{set["*"], set["ada"]}, nil, []string{"file:a"}, refers, "file:a file:b", "file:a name:x", "file:b file:a")
-	is("what everybody sees", []int64{set["*"]}, nil, []string{"file:a", "name:x"}, refers, "file:a file:b", "file:a name:x")
-	is("and one source of ada", []int64{set["*"]}, []int64{c}, []string{"name:x"}, refers, "file:a name:x", "file:c name:x")
-	is("only that source", nil, []int64{c}, []string{"name:x"}, refers, "file:c name:x")
-	is("nobody", nil, nil, []string{"file:a"}, refers)
-	is("another kind", []int64{set["*"]}, nil, []string{"file:a"}, []string{"changes"})
-	is("no kind", []int64{set["*"]}, nil, []string{"file:a"}, nil)
+	is("all of the project", []int64{set["*"], set["ada"]}, "file:b", "name:x", "file:a", "name:x")
+	is("what everybody sees", []int64{set["*"]}, "file:b", "name:x")
+	is("nobody", nil)
+	same := source("file:c", "ada", "name:x")
+	same.Title = "C"
+	put(project, same)
+	state("only a title is another one", true)
+	if err := r.Remove(ctx, project, []string{"file:c"}); err != nil {
+		t.Fatal(err)
+	}
+	state("one is gone", true)
+	is("without it", []int64{set["*"], set["ada"]}, "file:b", "name:x", "file:a")
+	if err := r.SetOrigin(ctx, project, persistence.MemoryOrigin{Origin: "repository", Learned: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	state("it was looked, and nothing is new", false)
 }

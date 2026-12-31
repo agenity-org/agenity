@@ -64,7 +64,8 @@ test('somebody signs in at Microsoft in their own browser, comes back to the Lib
   await press(section(page), 'Connect');
   await expect(connect(page)).toContainText('reads the folders that you choose, and nothing else');
   await press(connect(page), 'Sign in at Microsoft');
-  await expect.poll(() => at).toContain('/authorize');
+  await expect(page.getByText('a page of Microsoft')).toBeVisible();
+  expect(at).toContain('/authorize');
   expect(api.sources.asked).toEqual([{ what: 'POST /sign-in', body: { sites: false, again: '', from: '?project=shop' } }]);
 
   api.sources.connections = [ann({ read: undefined, places: [] })];
@@ -92,21 +93,19 @@ test('somebody signs in at Microsoft in their own browser, comes back to the Lib
   await expect(section(page).getByRole('link', { name: 'Open Suppliers at Microsoft' })).toHaveAttribute('href', 'https://files.example.com/own/f1');
 });
 
-test('each end of a sign-in is said in words, and once', async ({ page }) => {
-  const ends: Record<string, RegExp> = {
-    refused: /you said no\. Nothing is connected/, late: /took too long/, other: /another account than before/, silent: /did not answer/, busy: /too much to do/,
-    registration: /does not take this application/, admin: /only an administrator allow this/, 'a word that nobody knows': /did not answer/,
-  };
-  for (const [how, says] of Object.entries(ends)) {
-    await open(page, { to: `?project=shop&source=${how}#/library/sources` });
-    await expect(section(page).getByRole('status'), how).toHaveText(says);
-    await expect(section(page).getByRole('heading', { name: 'OneDrive and SharePoint' })).toBeFocused();
-    if (how === 'admin') await expect(section(page).getByRole('status')).toContainText(api.sources.registration.client); // what the administrator has to look for
-    await expect(choose(page)).toHaveCount(0);
-    await page.reload();
-    await expect(section(page).getByRole('button', { name: 'Connect' })).toBeVisible();
-    await expect(section(page).getByRole('status')).toBeEmpty();
-  }
+const ends: Record<string, RegExp> = {
+  refused: /you said no\. Nothing is connected/, late: /took too long/, other: /another account than before/, silent: /did not answer/, busy: /too much to do/,
+  registration: /does not take this application/, admin: /only an administrator allow this/, 'a word that nobody knows': /did not answer/,
+};
+for (const [how, says] of Object.entries(ends)) test(`each end of a sign-in is said in words, and once: ${how}`, async ({ page }) => {
+  await open(page, { to: `?project=shop&source=${how}#/library/sources` });
+  await expect(section(page).getByRole('status')).toHaveText(says);
+  await expect(section(page).getByRole('heading', { name: 'OneDrive and SharePoint' })).toBeFocused();
+  if (how === 'admin') await expect(section(page).getByRole('status')).toContainText(api.sources.registration.client); // what the administrator has to look for
+  await expect(choose(page)).toHaveCount(0);
+  await page.reload();
+  await expect(section(page).getByRole('button', { name: 'Connect' })).toBeVisible();
+  await expect(section(page).getByRole('status')).toBeEmpty();
 });
 
 test('where the browser cannot come back there is a code, and the page goes on by itself', async ({ page }) => {
@@ -464,8 +463,9 @@ test.describe('with the real program and a stand-in of Microsoft', () => {
     await expect(answer).not.toContainText('41 dirhams');
 
     // Microsoft does not take the sign-in any more: nothing is found, and the page says why.
-    await at.does('out', 'ann');
     await sources();
+    await expect(section(page)).toContainText('What changes there changes here by itself.', soon); // what was asked for before is read
+    await at.does('out', 'ann');
     await press(section(page), 'Look now at what ann@example.com has connected');
     await expect(section(page)).toContainText('Microsoft wants you to sign in again.', soon);
     await find('What does the heliotrope flour cost?');

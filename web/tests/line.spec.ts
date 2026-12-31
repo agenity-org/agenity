@@ -159,6 +159,24 @@ test('what the person does without a line says so at once, where they did it', a
   await expect(sheet.getByRole('textbox').first()).toHaveValue('Bread for the weekend');
 });
 
+for (const lasts of [0, 2500]) test(`a question that was on its way when the line went is no trouble of its own (${lasts} ms)`, async ({ page }) => {
+  await page.goto(`${api.url}/app/?project=shop#/board`);
+  await expect(page.getByText('Choose a time to collect')).toBeVisible();
+  let held: ServerResponse | undefined;
+  api.instead = (res) => { if (held || !res.req.url!.endsWith('/vault')) return false; held = res; };
+  await tells(page, 'My subscriptions');
+  await expect.poll(() => !!held).toBe(true);
+  await page.waitForResponse(/api.v1.sessions/); // answered after that one was asked
+  cut();
+  held!.destroy();
+  await expect(line(page)).toBeVisible(soon);
+  await page.waitForTimeout(lasts);
+  expect((await troubles(page)).filter((l) => !ONCE.test(l))).toEqual([]);
+  api.instead = null;
+  await expect(line(page)).toHaveCount(0, soon);
+  await expect(page.getByTestId('setup-models').getByText(words.setup.models.waits), 'and it comes by itself').toHaveCount(0, soon);
+});
+
 test('a call that was on its way when the line broke tells nothing beside it, also when the line is back', async ({ page }) => {
   await page.goto(`${api.url}/app/?project=shop#/board`);
   await expect(page.getByText('Choose a time to collect')).toBeVisible();

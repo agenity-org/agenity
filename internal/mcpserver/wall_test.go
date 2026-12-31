@@ -152,6 +152,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"merge":          "of the caller's own repository",
 		"sprint":         "of the caller's own repository",
 		"ask":            "it names a project and none of its agents, and what gets there says internal/asks",
+		"step":           "of the caller's own repository",
 		"search":         "of the caller's own repository, which no argument changes",
 		"fetch":          "of the caller's own repository, which no argument changes",
 		"related":        "of the caller's own repository, which no argument changes",

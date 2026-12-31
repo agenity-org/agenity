@@ -45,8 +45,8 @@
 
   const count = $derived(table ? { backlog: openOf(table.backlog), sprint: table.sprint_columns?.reduce((n, c) => n + c.tickets, 0), estimate: partOf(table.backlog, 'unsized').tickets } : {});
   // A tab begins without what the last one was searched by.
-  const bare = $derived(!!table && !table.cards.length && !table.left_out && !table.epics.length); // each tab would say the same: there is no ticket
-  const tabs = $derived(repo && !bare && !isPast() ? Object.keys(TABS).map((one) => ({ id: one, label: w.tabs[one], href: to('board', one, '', {}), count: count[one] })) : []);
+  const bare = $derived(!!table && !table.cards.length && !table.left_out && !table.epics.length); // each tab but the Pipeline would say the same: there is no ticket
+  const tabs = $derived(repo && !isPast() ? Object.keys(TABS).filter((one) => !bare || one === 'backlog' || one === 'pipeline').map((one) => ({ id: one, label: w.tabs[one], href: to('board', one, '', {}), count: count[one] })) : []);
   const Shown = $derived(TABS[tab] ?? Backlog);
   const onopen = (number, title = '') => openTicket({ ...of, number }, title);
   let makes = $state(false);
@@ -71,7 +71,7 @@
       {#if is.failed}<p class="old" role="status">{w.notFresh(is.at)}</p>
       {:else if table.error}<p class="old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of), table.error)}</p>
       {:else}<AsOf of={path} at={is.at} />{/if}
-      {#if bare}
+      {#if bare && tab !== 'pipeline'}
         <Empty title={w.noTickets}>{w.noTicketsWhy}{#snippet action()}{#if orders}<Button onclick={() => (makes = true)}>{w.newTicket}</Button>{/if}{/snippet}</Empty>
       {:else}{#key repo}<Shown {repo} {of} {table} {id} {onopen} name={nameOf(repo, of.project)} />{/key}{/if}
     {/if}

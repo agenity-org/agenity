@@ -1,6 +1,6 @@
 <!--
   Pipeline: what somebody has begun and nobody has proven yet: each ticket with the steps that are behind it and the one at which it is. Below it the checks after
-  each push, with all that a person can do there. A project has only the steps that somebody does there (internal/ledger).
+  each push, with all that a person can do there, and the steps that need a key (docs/adr/0059). A project has only the steps that somebody does there (internal/ledger).
 
     repo, of, table, onopen   see Backlog
 -->
@@ -16,7 +16,9 @@
   import { ask } from '../../lib/setup.js';
   import { to as addressOf } from '../../lib/ticket.svelte.js';
   import w from '../../words/board.js';
+  import { w as words } from '../../words/index.js';
   import Checks from '../project/Checks.svelte';
+  import Steps from '../project/Steps.svelte';
 
   let { repo, of, table, onopen = () => {} } = $props();
   const SIGN = { passed: 'check', failed: 'close', runs: 'reload', asks: 'question' };
@@ -54,6 +56,7 @@
   {:else}<Empty title={w.noneOnWay}>{w.noneOnWayWhy}</Empty>{/if}
   {#if failed && !checks}<Trouble title={w.checksFailed} why={failed} onagain={() => reads(path)} />{/if}
   <Checks {checks} onchange={() => reads(path)} />
+  <section aria-label={words.steps.title}><Steps {repo} /></section>
 </div>
 
 <style>

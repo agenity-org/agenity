@@ -36,6 +36,7 @@ work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig
 page=$work/door                              # where the page is that api asks
 token='' point='' about='' since=0
+seed=$RANDOM$RANDOM                          # for what an agent learns, see there
 touch "$work/rows"
 
 # ---- what is said, and the end
@@ -120,7 +121,7 @@ tidy() {
   there systemctl start kubelet
   k delete networkpolicy shut in-the-way --ignore-not-found
   [ ! -s "$work/role.json" ] || k replace -f "$work/role.json"
-  for who in cleo dan dora eve finn gus; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
+  for who in cleo dan dora eve finn gus hal; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
   [ "$1" -lt 13 ] || { line_cut D; take_outside; }
   [ "$1" -ge 7 ] || return 0
   k delete deployment full --ignore-not-found
@@ -265,6 +266,20 @@ answer() {
   printf '%s' "$all"
 }
 
+# learns <agent>: a command of its prints something that no order and no answer says, so it stands in its conversation and nowhere else.
+# still_knows <agent> <word> <when>: it says it. An agent that begins a new conversation cannot.
+learns() {
+  asks "$1" learns "run: echo \"between us \$(echo $1 $seed | sha256sum | cut -c1-16)\"; echo \"says done\""
+  [ "$(answer "$1" learns 90)" = "done" ] || fail "$1 has learned nothing"
+}
+still_knows() {
+  local says
+  asks "$1" "$2" 'knows: between us'
+  says=$(answer "$1" "$2" 90)
+  say "$1, $3: it was $says"
+  [ "$says" = "$(echo "$1 $seed" | sha256sum | cut -c1-16)" ] || fail "$1 does not know $3 what was in its conversation: $says"
+}
+
 # tells <words> is what Agenity itself says to the person with these words. A line about an agent without a project stands
 # in the feed of each project, and is one all the same.
 tells() { api GET transcript | jq --arg w "$1" '[.messages[] | select(.author == "runtime" and (.body | contains($w)))] | unique_by(.id)'; }
@@ -322,6 +337,12 @@ timed() {
 # No scan is read here and nothing is searched by meaning, so the image goes without what that takes.
 build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg SCANS=without --build-arg MEANING=without --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
 load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
+# brings_opencode: for point 3 the image of Agenity has OpenCode in it.
+brings_opencode() {
+  [[ " ${points[*]} " != *" 3 "* ]] ||
+    timed "OpenCode is in the image agenity" "$engine" build -t "$image/agenity:here" --build-arg "IMAGE=$image/agenity:here" \
+      --build-arg "VERSION=$(sed -n 's/^ARG OPENCODE_VERSION=//p' Dockerfile.agent)" -f scripts/real-cluster/opencode.Dockerfile scripts/real-cluster
+}
 # stands_in <image>: for point 12 it has a stand-in for Claude Code.
 stands_in() {
   [[ " ${points[*]} " != *" 12 "* ]] ||
@@ -332,6 +353,7 @@ build agenity Containerfile & ours=$!
 build agents Dockerfile.agent & theirs=$!
 wait "$cluster"
 wait "$ours"
+brings_opencode
 stands_in agenity
 load agenity "$house"
 
@@ -435,6 +457,7 @@ point_1() {
 point_2() {
   begin 2 "A step needs more memory than the Pod has"
   local pod_ada pod_ben us how at says steps begun finished more why
+  learns ada
   pod_ada=$(uid ada) pod_ben=$(pod ben | calm) us=$(ourselves)
   # ben is in the middle of a long step when it happens.
   # shellcheck disable=SC2016
@@ -455,6 +478,7 @@ point_2() {
   [ "$says" = "I read why: $why 5242880 and flour" ] || fail "ada does not know why, has not what it pushed, or has not ended its work"
   [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET transcript)"
   say "the person: $(tells "$why" | jq -r '.[].body')"
+  still_knows ada after-the-end "after the end of its Pod"
   steps=$(answer ben long 90)
   say "ben: $steps"
   at=$(jq '.finishedAt | fromdate' <<< "$how")
@@ -462,7 +486,7 @@ point_2() {
   { [ -z "$more" ] && [ "$begun" -le "$at" ] && [ "$at" -le "$finished" ]; } || fail "the step of ben did not go on over it, once"
   [ "$(pod ben | calm)" = "$pod_ben" ] || fail "ben has another Pod"
   [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
-  seen "OOMKilled, a new Pod by itself, the work is ended, and the person reads once: $why Nobody else noticed"
+  seen "OOMKilled, a new Pod by itself, the work is ended in the same conversation, and the person reads once: $why Nobody else noticed"
 }
 
 # anew <uid>: Agenity has another Pod than that one, and it is ready.
@@ -481,6 +505,10 @@ point_3() {
   at=$(row dan | jq -r .cwd)
   # shellcheck disable=SC2016
   k exec "$agenity-0" -c chepherd -- sh -c 'echo salt > "$0/shelf.txt"' "$at"
+  # hal is on OpenCode beside Agenity: the home of its program goes with Agenity's own Pod.
+  does POST sessions '{"name": "hal", "agent": "opencode", "team": "of-hal", "place": "here", "stat_sheet": {"model_tier": "own-lab/stand-in"}}'
+  within 60 "hal runs" lives hal
+  learns hal
   all_pods > "$work/before"
   # ada has a long step. ben ends its own while Agenity is away, and needs the model then.
   # shellcheck disable=SC2016
@@ -509,7 +537,11 @@ point_3() {
   [ "$(k exec "$agenity-0" -c chepherd -- cat "$at/shelf.txt")" = salt ] || fail "the file of dan is gone"
   api GET sessions/dan/changes | jq -e '[.lying[].path] | index("shelf.txt")' > /dev/null || fail "the page does not show the file of dan: $(api GET sessions/dan/changes)"
   does DELETE sessions/dan
-  seen "both agents went on in the same Pods, each did its step once and answered once, and the files of agents without a repository are there, in a Pod and beside Agenity"
+  within 60 "hal runs again" lives hal
+  still_knows hal after-agenity "after Agenity had a new Pod"
+  [ -z "$(twice hal)" ] || fail "in the chat of hal stands twice: $(twice hal)"
+  does DELETE sessions/hal
+  seen "both agents went on in the same Pods, each did its step once and answered once, one on OpenCode beside Agenity goes on in its conversation, and the files of agents without a repository are there, in a Pod and beside Agenity"
 }
 
 # from_model <address>: what the Pod model hears there, a status or an error. answers_at: it is a status.

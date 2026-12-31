@@ -78,6 +78,25 @@ func (s *Server) waiting(ctx context.Context, kind foryou.Kind, project *string)
 	return all
 }
 
+// approval is what a phone says of something that waits for a yes: that it waits. What a person has to know before they answer
+// is read when they open it (GET /api/v1/inbox/{id}).
+type approval struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	From  string    `json:"from"`
+	Team  string    `json:"team"`
+	At    time.Time `json:"at"`
+}
+
+func (s *Server) approvals(ctx context.Context, project *string) []approval {
+	all := []approval{}
+	for _, i := range s.waiting(ctx, foryou.Approval, project) {
+		title, _ := foryou.TitleOf(i)
+		all = append(all, approval{i.ID, title, cmp.Or(i.From, runtime.Itself), i.Team, i.Asked})
+	}
+	return all
+}
+
 func (s *Server) asItIsNow(i foryou.Item) foryou.Item {
 	i.From = cmp.Or(s.rt.NameNow(i.By), i.From)
 	return i

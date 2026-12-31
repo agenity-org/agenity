@@ -101,6 +101,20 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(pane(page, 'tara')).toContainText('I am tara, tara-2');
   });
 
+  test('a choice that lets it read what no agent may begins only after a second yes', async ({ page }) => {
+    api.continueReads = 'This agent would run in the container of Agenity itself, and it could read the keys of steps. You can start it here all the same.';
+    await open(page);
+    await above(page, 'ann').getByRole('button', { name: 'Continue with …' }).click();
+    const ask = question(page, 'ann');
+    await ask.getByRole('radio', { name: /Sonnet.*now/ }).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(ask.getByRole('alert')).toContainText('it could read the keys of steps');
+    await ask.getByRole('button', { name: 'Do it anyway' }).click();
+    await expect(ask).toHaveCount(0);
+    expect(api.continued.map(([, to]: any) => to.anyway)).toEqual([undefined, 'reads']);
+  });
+
   test('above its terminal, for a lead, and nothing happens on Cancel', async ({ page }) => {
     await open(page);
     await expect(above(page, 'ann')).toContainText('Claude Code · Sonnet 5.6 · on ann@example.org');

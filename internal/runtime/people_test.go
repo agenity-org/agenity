@@ -180,10 +180,16 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("asked is\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
-	hers := map[string][]string{}
-	for _, e := range r.Inbox() {
-		if !strings.HasPrefix(e.Body, "[note]") {
-			hers[e.Team] = append(hers[e.Team], e.Body)
+	var hers map[string][]string
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) { // the next turn does not wait until an answer is written down
+		hers = map[string][]string{}
+		for _, e := range r.Inbox() {
+			if !strings.HasPrefix(e.Body, "[note]") {
+				hers[e.Team] = append(hers[e.Team], e.Body)
+			}
+		}
+		if len(hers[Itself])+len(hers[ItselfTeam("p-1")]) > 2 || time.Now().After(limit) {
+			break
 		}
 	}
 	if !slices.Equal(hers[Itself], []string{"Hello", "Hello"}) || !slices.Equal(hers[ItselfTeam("p-1")], []string{"Hello p-1"}) || len(hers) != 2 {

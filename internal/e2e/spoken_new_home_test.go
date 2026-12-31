@@ -215,7 +215,7 @@ func (s *spokenWith) slowly(what string) {
 }
 
 // TestTheRealOpenCodeWithANewHome runs where AGENITY_REAL_PROGRAMS names a folder with the OpenCode of the agent image. Its home is
-// emptied, as when its Pod is made anew. It answers what is said to it then, whenever that comes, and it goes on with the new
+// emptied, as when its Pod is made anew, before anybody has said something to it. It answers what is said to it then, whenever that comes, and it goes on with the new
 // conversation from then on.
 func TestTheRealOpenCodeWithANewHome(t *testing.T) {
 	programs := os.Getenv("AGENITY_REAL_PROGRAMS")
@@ -257,8 +257,8 @@ func TestTheRealOpenCodeWithANewHome(t *testing.T) {
 		})
 	}
 
-	// Its computer goes in the middle of a step, or only its program with its home. It is told to go on, and that reaches its model. Then
-	// Agenity itself ends and comes back during a step in that new conversation.
+	// Its computer goes in the middle of a step, and it goes on in the same conversation (docs/adr/0063). Or only its program goes, with its
+	// home: that begins a new one. It is told to go on, and that reaches its model. Then Agenity itself ends and comes back during a step.
 	for name, newComputer := range map[string]bool{"its computer goes in a step": true, "only its program goes in a step": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -268,11 +268,14 @@ func TestTheRealOpenCodeWithANewHome(t *testing.T) {
 			s.goes(newComputer)
 			s.waits("it was told to go on", func() bool { return s.count(drive.Told, `"from":"daemon"`) == 1 })
 			s.answers("are you there?")
-			now := s.last()
-			if now.Session == "" || now.Session == first.Session {
+			now, anew := s.last(), 1
+			if newComputer {
+				anew = 0
+			}
+			if now.Session == "" || (now.Session == first.Session) != newComputer || now.Resumed != newComputer {
 				t.Errorf("first %+v, and now %+v", first, now)
 			}
-			if n := s.count(drive.Noted, "begins a new one"); n != 1 {
+			if n := s.count(drive.Noted, "begins a new one"); n != anew {
 				t.Errorf("the log says %d times that a new conversation begins", n)
 			}
 			told := ""
@@ -293,7 +296,7 @@ func TestTheRealOpenCodeWithANewHome(t *testing.T) {
 			if next := s.last(); next.Session != now.Session {
 				t.Errorf("it went on with %+v after %+v", next, now)
 			}
-			if n := s.count(drive.Noted, "begins a new one"); n != 1 {
+			if n := s.count(drive.Noted, "begins a new one"); n != anew {
 				t.Errorf("the log says %d times that a new conversation begins", n)
 			}
 		})

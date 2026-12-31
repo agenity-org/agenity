@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
@@ -115,6 +116,7 @@ type inboxMore struct {
 	Chat      string           `json:"chat,omitempty"` // whose conversation it belongs to
 	About     string           `json:"ticket_title,omitempty"`
 	Plan      bool             `json:"plan,omitempty"` // it asks whether the plan of that agent may hold, and the page can show that
+	Run       string           `json:"run,omitempty"`  // it asks for this run of a step with a key
 }
 
 type shownThere struct {
@@ -393,7 +395,7 @@ func (s *Server) inFull(ctx context.Context, i foryou.Item) inboxRow {
 	row := s.inboxRowOf(i, s.who(ctx), time.Now())
 	_, rest := foryou.TitleOf(i)
 	m := &inboxMore{Text: rest, Why: i.Why, Meanwhile: i.Meanwhile, Facts: i.Facts, Choices: i.Choices, Number: i.Number, Opens: i.Opens, Artifact: i.Artifact, Thread: i.Thread, Said: i.Said, Chose: i.Chose,
-		Did: !i.Did.IsZero(), Trouble: i.Trouble, Kept: i.Where, Link: i.Link, Shown: i.Sign(), Chat: s.askedBack(i), About: s.Scribe.TitleOf(i.Repo, i.Ticket), Plan: i.Plan != ""}
+		Did: !i.Did.IsZero(), Trouble: i.Trouble, Kept: i.Where, Link: i.Link, Shown: i.Sign(), Chat: s.askedBack(i), About: s.Scribe.TitleOf(i.Repo, i.Ticket), Plan: i.Plan != "", Run: steps.RunIn(i)}
 	for n, f := range i.Files {
 		m.Files = append(m.Files, shownThere{f.Name, f.Size, fmt.Sprintf("/api/v1/for-you/%s/files/%d", i.ID, n)})
 	}
@@ -602,7 +604,9 @@ func (s *Server) follows(ctx context.Context, is foryou.Item, to, words string, 
 		}
 		return map[string]any{"at": is.Ended}, nil
 	}
-	said, err := s.toAgent(ctx, "", to, body(is, words))
+	id := uuid.NewString()
+	s.rt.ForYou().GoesTo(id, is.ID)
+	said, err := s.toAgent(ctx, id, to, body(is, words))
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
 		fmt.Fprintf(os.Stderr, "[for-you] an answer to %s: %v\n", to, err)

@@ -162,6 +162,7 @@ func (s *Server) whatAPhoneAsks() *routes {
 	mux.HandleFunc("POST /api/v1/chats/{name}/read", s.chatRead)
 	s.forYouRoutes(mux)
 	s.homeRoutes(mux)
+	mux.HandleFunc("GET /api/v1/steps/runs/{id}", s.stepRunOf) // the program of a step that waits in the Inbox
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
 	// What the project of a team knows (memory.go) is asked by the name of the team only. Which repository
 	// that is, Agenity looks up itself, and an address in the question names a place in that one.

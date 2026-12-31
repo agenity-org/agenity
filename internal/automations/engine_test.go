@@ -415,7 +415,8 @@ func TestNoMoreThanThreeOfAll(t *testing.T) {
 	if w.agents() != 3 {
 		t.Fatalf("%d agents at once", w.agents())
 	}
-	w.done(w.jobs[0], Result{Kind: Nothing})
+	first := slices.IndexFunc(w.jobs, func(j *job) bool { return j.Automation.ID == ids[0] }) // they begin side by side, in any order
+	w.done(w.jobs[first], Result{Kind: Nothing})
 	w.agent(4)
 	w.is(ids[0], "done")
 	w.is(ids[4], "waits")

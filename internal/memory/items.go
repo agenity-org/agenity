@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -72,6 +74,31 @@ func HasSecret(ctx context.Context, name string, content []byte) bool {
 		return credential.Written(text)
 	}
 	return err == nil && (credential.Written(r.title) || slices.ContainsFunc(r.pieces, func(p piece) bool { return credential.Written(p.head) || credential.Written(p.body) }))
+}
+
+// TextOf is a file as text that one can read line by line: a text as it is, a document with its headings. is says whether
+// it has one at all.
+func TextOf(ctx context.Context, name string, content []byte) (text string, is bool) {
+	if formatOf(name) == nil {
+		return clean(string(content)), utf8.Valid(content) && !bytes.Contains(content, []byte{0})
+	}
+	if len(content) > mostOf(name) {
+		return "", false
+	}
+	r, _, err := read(ctx, name, content, nil)
+	if err != nil {
+		return "", false
+	}
+	var b strings.Builder
+	head := ""
+	for _, p := range r.pieces {
+		if p.head != head {
+			head = p.head
+			b.WriteString("## " + strings.Join(strings.Fields(head), " ") + "\n\n")
+		}
+		b.WriteString(p.body + "\n\n")
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n", true
 }
 
 func itemSource(ctx context.Context, i Item) (s persistence.MemorySource, err error) {

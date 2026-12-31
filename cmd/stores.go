@@ -17,13 +17,16 @@ import (
 
 // The other stores of the memory (docs/adr/0061), each by its address and the file that has its password:
 //
-//	AGENITY_NEO4J_URL        a Neo4j that follows the relations, bolt://… or neo4j://…
+//	AGENITY_NEO4J_URL        a Neo4j that gets a copy of the relations, bolt://… or neo4j://…
 //	AGENITY_NEO4J_USER       its user, neo4j when there is none here
 //	AGENITY_NEO4J_DATABASE   its database, the one of the user when there is none here
 //	AGENITY_NEO4J_PASSWORD_FILE
 //	AGENITY_PGVECTOR_URL     a PostgreSQL with pgvector that finds what means nearly the same, postgres://user@host/database
 //	AGENITY_PGVECTOR_PASSWORD_FILE
-//	AGENITY_MEANING_FILES    the folder of the model for it. The image of an installation has it
+//	AGENITY_MEANING_URL      where the model for it answers, in the form of OpenAI: https://host/v1
+//	AGENITY_MEANING_MODEL    its name there
+//	AGENITY_MEANING_TOKEN_FILE
+//	AGENITY_MEANING_FILES    or the folder of a small model that Agenity runs itself
 
 // connectStores adds those that are named. With an address that cannot be one, Agenity starts all the same and uses its own database.
 func connectStores(o *memory.Options, stateDir string) {
@@ -44,14 +47,27 @@ func connectStores(o *memory.Options, stateDir string) {
 		if err != nil {
 			cannot("PostgreSQL with pgvector", memory.Meaning, err)
 		} else {
-			o.Meaning, o.Model = s, meaningModel(stateDir)
+			model, err := meaningModel(stateDir)
+			if err != nil {
+				cannot("PostgreSQL with pgvector", memory.Meaning, err)
+			} else {
+				o.Meaning, o.Model = s, model
+			}
 		}
 	}
 }
 
-// meaningModel is the model where the image of an installation has it, and nothing is ever fetched then. On somebody's computer it
-// comes from the release of this program, as what reads scans does: whoever names a PostgreSQL with pgvector wants it.
-func meaningModel(stateDir string) *lateModel {
+// meaningModel is the model that somebody else runs, or the small one of Agenity's own. That one is where the image of an
+// installation has it, and nothing is ever fetched then. On somebody's computer it comes from the release of this program, as what
+// reads scans does: whoever names a PostgreSQL with pgvector wants it.
+func meaningModel(stateDir string) (memory.Model, error) {
+	if at := os.Getenv("CHEPHERD_MEANING_URL"); at != "" {
+		return meaning.NewGateway(at, os.Getenv("CHEPHERD_MEANING_MODEL"), os.Getenv("CHEPHERD_MEANING_TOKEN_FILE"))
+	}
+	return ownModel(stateDir), nil
+}
+
+func ownModel(stateDir string) *lateModel {
 	if dir := os.Getenv("CHEPHERD_MEANING_FILES"); dir != "" {
 		return &lateModel{dir: dir}
 	}
@@ -68,14 +84,14 @@ type lateModel struct {
 	comes bool
 }
 
-func (m *lateModel) Name() string { return meaning.Name }
+func (m *lateModel) Name(context.Context) (string, error) { return meaning.Name, nil }
 
-func (m *lateModel) Of(text string) ([]float32, error) {
+func (m *lateModel) Of(ctx context.Context, texts []string) ([][]float32, error) {
 	model, err := m.open()
 	if err != nil {
 		return nil, err
 	}
-	return model.Of(text)
+	return model.Of(ctx, texts)
 }
 
 func (m *lateModel) open() (*meaning.Model, error) {

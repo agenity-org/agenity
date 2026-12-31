@@ -43,6 +43,28 @@ test('after news the app asks for what is new behind what it has, and puts it to
   expect(asked).not.toContain('');
 });
 
+test('news that comes while an answer is on its way is not lost', async ({ app, agenity, page }) => {
+  const before = long(300, 20), after = long(420, 20);
+  agenity.state.courses.bookshop = before;
+  await app('/state');
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', nowOf(before));
+  let go = () => {}, comes = () => {};
+  const held = new Promise<void>((r) => (go = r)), first = new Promise<void>((r) => (comes = r));
+  await page.route('**/teams/bookshop/course?*', async (route) => {
+    const old = await route.fetch(); // as it was before the news
+    comes();
+    await held;
+    await route.fulfill({ response: old });
+  }, { times: 1 });
+  agenity.news('course');
+  await first;
+  agenity.state.courses.bookshop = after;
+  agenity.news('course');
+  await page.waitForTimeout(50);
+  go();
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', nowOf(after));
+});
+
 test('what does not go on from what the app has is not shown: it asks for all of it, and says nothing false', async ({ app, agenity, page }) => {
   const one = { ...long(300, 20), mark: 'one.1' }, other = { ...long(420, 20), mark: 'other.1' }, asked: string[] = [];
   agenity.state.courses.bookshop = one;

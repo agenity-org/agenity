@@ -604,23 +604,37 @@ func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i p
 			return trouble
 		}
 	}
+	for {
+		readers, err := k.readers(ctx, c, p, i)
+		if err != nil {
+			return err
+		}
+		if slices.Equal(readers, d.Readers) {
+			return k.o.Store.Learned(ctx, p.ID, i.ID, i.Sum)
+		}
+		d.Readers = readers // the round of somebody else can find the same file meanwhile: whoever writes last has to write both
+		if err := k.o.Memory.Bring(ctx, p.Project, d); err != nil {
+			return err
+		}
+	}
+}
+
+// readers are the persons who have a file now: the one whose place this is, and those who have it in a place of their own.
+func (k *Keeper) readers(ctx context.Context, c *Connection, p *Place, i persistence.SourceItem) ([]string, error) {
 	others, err := k.beside(ctx, p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	holders, err := k.o.Store.Holders(ctx, i.Drive, i.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	person, _ := k.o.Owners.Whose(c.ID)
-	d.Readers = []string{person}
+	all := []string{person}
 	for _, h := range holders {
 		if o, is := others[h]; is {
-			d.Readers = append(d.Readers, o)
+			all = append(all, o)
 		}
 	}
-	if err := k.o.Memory.Bring(ctx, p.Project, d); err != nil {
-		return err
-	}
-	return k.o.Store.Learned(ctx, p.ID, i.ID, i.Sum)
+	return all, nil
 }

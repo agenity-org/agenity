@@ -13,17 +13,18 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/steps"
 )
 
 // A ticket is proven when somebody who did not build it has seen it work (docs/adr/0035).
 
 func proveTool() map[string]any {
 	text := map[string]any{"type": "string"}
-	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test that holds it from now on, as it stands in the code, or of a watch elsewhere, with its link), for a test or a debt also before (what it printed with a fault planted, or the number at the start). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look; it stands in the ticket too, where others read it). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
+	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed), or run (the number of a step that ran, such as s-12: Agenity adds what it printed); for a bug or an incident also check (the name of the test that holds it from now on, as it stands in the code, or of a watch elsewhere, with its link), for a test or a debt also before (what it printed with a fault planted, or the number at the start). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look; it stands in the ticket too, where others read it). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
 		"type": "object", "required": []string{"number"},
 		"properties": map[string]any{
 			"number": map[string]any{"type": "integer"}, "passed": map[string]any{"type": "boolean"},
-			"seen": text, "picture": text, "link": text, "before": text, "output": text, "check": text, "by": text, "why": text,
+			"seen": text, "picture": text, "link": text, "before": text, "output": text, "run": text, "check": text, "by": text, "why": text,
 		},
 	}}
 }
@@ -67,6 +68,7 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		Number                                              int
 		Passed                                              *bool
 		Seen, Picture, Link, Before, Output, Check, By, Why string
+		Run                                                 string
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -95,6 +97,18 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		return s.asksForProof(ctx, w, me, repo, a.Number, a.By, a.Why, holder, sign)
 	}
 
+	if a.Run != "" {
+		r, is := steps.Run{}, false
+		if s.Steps != nil {
+			r, is = s.Steps.RunOf(a.Run)
+		}
+		if !is || r.Repo != runtime.RepoAddress(repo) {
+			return nil, &rpcErr{Code: -32602, Message: fmt.Sprintf("this project has no run %.40q", a.Run)}
+		} else if *a.Passed && r.State != steps.Done {
+			return nil, &rpcErr{Code: -32602, Message: "the run " + r.ID + " did not end well, so it proves nothing"}
+		}
+		a.Output = strings.TrimSpace(a.Output + "\n" + r.Shows())
+	}
 	l := board.Looked{Number: a.Number, By: s.by(w), Holder: holder, Passed: *a.Passed, Seen: a.Seen, Link: a.Link, Before: a.Before, Output: a.Output, Check: a.Check, Sign: sign}
 	if a.Picture != "" {
 		var err error

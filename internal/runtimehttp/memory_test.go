@@ -97,7 +97,7 @@ func TestTheLibraryOfAProject(t *testing.T) {
 	if said := get("shop", "/open?id="+id, http.StatusOK, nil); !strings.Contains(said, "awning") {
 		t.Errorf("the place itself: %s", said)
 	}
-	if said := get("shop", "/ways?to=ticket:7&id="+id, http.StatusOK, nil); !strings.Contains(said, `"by":"Agenity's own database"`) || !strings.Contains(said, `"ticket:7"`) || !strings.Contains(said, "awning") {
+	if said := get("shop", "/ways?to=ticket:7&id="+id, http.StatusOK, nil); !strings.Contains(said, `"ticket:7"`) || !strings.Contains(said, "awning") {
 		t.Errorf("what it leads to: %s", said)
 	}
 	if said := get("shop", "/ways?to=bird&id="+id, http.StatusBadRequest, nil); !strings.Contains(said, "Choose what is looked for: a kind (rule") {

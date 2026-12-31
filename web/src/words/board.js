@@ -40,6 +40,7 @@ export default {
   setAside: 'Set it aside: it does not count until somebody takes it up',
   waitsForYou: 'Waits for you',
   waitsFor: (name) => `Waits for ${name}`,
+  held: (reds, name) => `Held: ${reds} red checks in a row. ${name ? `${name} decides how it goes on` : 'It waits in the Inbox'}`,
   waitsElsewhere: waits.ticketWaits, waitedElsewhere: waits.waited, whoWaits: waits.title,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
@@ -273,6 +274,7 @@ export default {
   lines: (added, removed) => `${say(added)} lines new, ${say(removed)} gone`,
   noPulls: (why) => `Its changes are missing: ${why}`,
 
+  withKey: 'Steps with a key',
   talk: 'What was said about it',
   olderWords: (n, server) => `${many(n, 'older one stands', 'older ones stand')} only at ${server}.`,
   inRoom: (n) => `${many(n, 'message', 'messages')} in the team room ${n === 1 ? 'names' : 'name'} it`,

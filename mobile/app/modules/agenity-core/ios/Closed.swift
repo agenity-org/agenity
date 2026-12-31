@@ -16,7 +16,7 @@ final class Closed: NSObject, CoreNotesProtocol, UNUserNotificationCenterDelegat
   private static let look = "org.agenity.look" // stands in the Info.plist too
   private static let early: TimeInterval = 15 * 60 // iOS takes no wish for sooner, and mostly comes later
   private static let buttons = 3 // iOS shows four, and the fourth one is for own words
-  private static let words = "words", end = "end", talk = "talk"
+  private static let words = "words", end = "end", talk = "talk", inApp = "app", opensIt = "open"
 
   /// The line of the screens. While one speaks with the screen off it is open, and the hub knows this phone by one key.
   weak var line: CorePhone?
@@ -165,10 +165,10 @@ final class Closed: NSObject, CoreNotesProtocol, UNUserNotificationCenterDelegat
       let choices = note.choices.split(separator: "\n").map(String.init), several = note.chat == ""
       let one = UNMutableNotificationContent()
       one.title = note.title
-      one.body = !quiet ? note.says(Self.buttons) : several ? "Open the app to read them" : choices.isEmpty ? "A new message" : "A question for you"
+      one.body = !quiet ? note.says(Self.buttons) : several ? "Open the app to read them" : choices.isEmpty && !note.inApp ? "A new message" : "A question for you"
       one.userInfo = ["title": note.title, "opens": note.opens, "chat": note.chat, "question": note.question]
       if note.rings { one.sound = .default } else { one.interruptionLevel = .passive }
-      if !quiet, !several { knows(choices); one.categoryIdentifier = name(choices) }
+      if note.inApp { knows(); one.categoryIdentifier = Self.inApp } else if !quiet, !several { knows(choices); one.categoryIdentifier = name(choices) }
       show(one, at: note.place)
     }
   }
@@ -204,7 +204,9 @@ final class Closed: NSObject, CoreNotesProtocol, UNUserNotificationCenterDelegat
       UNNotificationCategory(identifier: name(choices), actions: choices.prefix(Self.buttons).map { UNNotificationAction(identifier: "say " + $0, title: $0, options: .authenticationRequired) } + [own], intentIdentifiers: [])
     }
     let talk = UNNotificationCategory(identifier: Self.talk, actions: [UNNotificationAction(identifier: Self.end, title: "End")], intentIdentifiers: [])
-    notes.setNotificationCategories(Set(kinds + [talk]))
+    // What is answered in the app alone: its one button opens it, as a tap on the note does.
+    let inApp = UNNotificationCategory(identifier: Self.inApp, actions: [UNNotificationAction(identifier: Self.opensIt, title: "Open", options: .foreground)], intentIdentifiers: [])
+    notes.setNotificationCategories(Set(kinds + [talk, inApp]))
   }
   private func name(_ choices: [String]) -> String { "ask " + choices.joined(separator: "\n") }
 
@@ -215,7 +217,7 @@ final class Closed: NSObject, CoreNotesProtocol, UNUserNotificationCenterDelegat
     let about = tap.notification.request.content.userInfo
     func of(_ what: String) -> String { about[what] as? String ?? "" }
     switch tap.actionIdentifier {
-    case UNNotificationDefaultActionIdentifier:
+    case UNNotificationDefaultActionIdentifier, Self.opensIt:
       if of("opens") != "", let page = URL(string: "agenity://" + of("opens")) { UIApplication.shared.open(page) } // else iOS shows the app as it is
       done()
     case Self.end:

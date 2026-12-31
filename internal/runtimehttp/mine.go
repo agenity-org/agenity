@@ -399,7 +399,7 @@ func (s *Server) keptOnes(person string) ([]own.Thing, error) {
 	all, err := s.rt.Own().All(person)
 	kept := []own.Thing{}
 	for _, t := range all {
-		if t.Kind == own.Kept {
+		if t.Kind == own.Kept && t.Only != own.Nobody { // a draft has its own page
 			kept = append(kept, t)
 		}
 	}

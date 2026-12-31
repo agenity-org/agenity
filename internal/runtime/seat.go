@@ -78,6 +78,11 @@ func (r *Runtime) SeatsFree(repo string, now time.Time) []Seat {
 	return r.seatsFor(by, now)
 }
 
+// SeatsOf are the same for a person, before anybody works for them in a project.
+func (r *Runtime) SeatsOf(person string, now time.Time) []Seat {
+	return r.seatsFor(Order{Person: person}, now)
+}
+
 // orderedIn is who ordered the work in a repository: what its lead works on, else what any agent there does.
 func (r *Runtime) orderedIn(repo string) (by Order, known bool) {
 	r.mu.Lock()

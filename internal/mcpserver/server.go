@@ -47,6 +47,7 @@ import (
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/steps"
 )
 
 // SetTaskStore wires the runner's R2-owned TaskRepository so the
@@ -114,9 +115,12 @@ type Server struct {
 	noReason noReason          // see person.go
 
 	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
-	Scribe  *board.Scribe
-	Memory  *memory.Keeper   // what the projects know, nil when nobody reads them
-	Lessons *lessons.Lessons // what their agents have learned, nil without Memory
+	Scribe *board.Scribe
+	// Steps are those that need a key (docs/adr/0059), nil where none can run. StepFile is a file of the main branch.
+	Steps    *steps.Steps
+	StepFile func(ctx context.Context, repo, name string) (text, commit string, err error)
+	Memory   *memory.Keeper   // what the projects know, nil when nobody reads them
+	Lessons  *lessons.Lessons // what their agents have learned, nil without Memory
 	// Automations are the agents that come, do one thing and are gone, nil when there are none.
 	Automations *automations.Engine
 	// Readers are the persons who read what an agent writes, for documents that not everybody may read. nil finds none of those.
@@ -1463,6 +1467,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.checksCall(args, w)
 	case "merge":
 		resp.Result, resp.Error = s.mergeCall(args, w)
+	case "step":
+		resp.Result, resp.Error = s.stepCall(args, w)
 	case "sprint":
 		resp.Result, resp.Error = s.sprintCall(args, w)
 	case "ask":

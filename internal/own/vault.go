@@ -262,6 +262,14 @@ func (v *vault) load() error {
 				continue
 			}
 			t.number = name
+			if other, there := v.things[t.ID]; there { // it was put in place of the other one, and that did not come to its end
+				if other.Noted.After(t.Noted) {
+					t, other = other, t
+				}
+				if err := v.removes(other); err != nil {
+					return err
+				}
+			}
 			v.things[t.ID] = t
 		}
 	}

@@ -296,8 +296,8 @@ func through[T any](ctx context.Context, g *gate, all []T, err error, source fun
 }
 
 // Steps is for whoever follows relations, and that one says itself which documents may be read, see walk.go.
-func (g *gate) Steps(ctx context.Context, project string, sets, sources []int64, addresses, kinds []string) ([]persistence.MemoryStep, error) {
-	all, err := g.MemoryRepository.Steps(ctx, project, sets, sources, addresses, kinds)
+func (g *gate) Steps(ctx context.Context, sets []int64) ([]persistence.MemoryStep, error) {
+	all, err := g.MemoryRepository.Steps(ctx, sets)
 	return through(ctx, g, all, err, func(s persistence.MemoryStep) int64 { return s.Source })
 }
 

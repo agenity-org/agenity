@@ -138,7 +138,7 @@ func (a theThings) body() map[string]any {
 
 // query is the same behind the ?.
 func (a theThings) query() string {
-	return url.Values{"team": {a.project}, "teams": {a.project}, "project": {a.project}, "to": {a.agent}, "repo": {a.repo}, "agent": {a.agent}, "name": {a.agent}, "q": {"moonstone"}}.Encode()
+	return url.Values{"team": {a.project}, "teams": {a.project}, "project": {a.project}, "to": {a.agent}, "repo": {a.repo}, "address": {a.repo}, "agent": {a.agent}, "name": {a.agent}, "q": {"moonstone"}}.Encode()
 }
 
 // sentCall is what a call asks for.

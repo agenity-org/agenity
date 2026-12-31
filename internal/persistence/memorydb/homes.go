@@ -69,9 +69,15 @@ func (d *DB) Forget(ctx context.Context, home string) error {
 	})
 }
 
-// waits notes for each store that these sources changed. It comes after the sources were written, so that a new store is
-// either seen here or finds them itself.
+// waits notes that these sources changed: in the state of the project, and for each store. It comes after the sources were
+// written, so that a new store is either seen here or finds them itself.
 func (d *DB) waits(ctx context.Context, tx *sql.Tx, project string, addresses []string) error {
+	if len(addresses) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_states (project, nr) VALUES ($1, 1) ON CONFLICT (project) DO UPDATE SET nr = memory_states.nr + 1`, project); err != nil {
+		return err
+	}
 	var homes []string
 	q := `SELECT home FROM memory_homes ORDER BY home`
 	if d.postgres { // Took waits until this step has ended, and this one for Took

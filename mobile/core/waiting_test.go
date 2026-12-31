@@ -26,7 +26,11 @@ func (b board) Say(n *Note) {
 	if n.Rings {
 		how = "rings"
 	}
-	b.said <- how + " " + n.Place + ": " + n.Title + ": " + strings.ReplaceAll(n.Text, "\n", " / ") + " [" + strings.ReplaceAll(n.Choices, "\n", ", ") + "] -> " + n.Opens
+	only := ""
+	if n.InApp {
+		only = " only"
+	}
+	b.said <- how + " " + n.Place + ": " + n.Title + ": " + strings.ReplaceAll(n.Text, "\n", " / ") + " [" + strings.ReplaceAll(n.Choices, "\n", ", ") + "] ->" + only + " " + n.Opens
 }
 func (b board) Read(place string) { b.said <- "read " + place }
 func (b board) Counts(n int)      { b.count.Store(int64(n)) }
@@ -363,6 +367,26 @@ func TestWhatComesTogetherIsOneNote(t *testing.T) {
 		}
 		b, _ := json.Marshal(is)
 		kept = string(b)
+	}
+}
+
+// What waits for a yes gets it where all about it stands. A note says that it waits, and has neither a choice nor a place for an answer.
+func TestAnApprovalIsNotAnsweredInANote(t *testing.T) {
+	at, b := time.Now().UTC().Format(time.RFC3339Nano), board{said: make(chan string, 9), kept: make(chan string, 9), count: &atomic.Int64{}}
+	list := func(open string) string {
+		return `{"for_you":0,"approvals":[{"id":"a1","title":"Run the step publish with 1.4.2?","from":"ann","team":"shop","at":"` + at + `"}],"chats":[{"name":"ann","team":"shop","open":[` + open + `]}]}`
+	}
+	kept := Meet("", list(""), "", b)
+	if said := b.next(t); said != "rings n1: ann · shop: Run the step publish with 1.4.2? [] -> only home" || b.count.Load() != 1 {
+		t.Errorf("the note is %q, and the icon says %d", said, b.count.Load())
+	}
+	kept = Meet(kept, list(`{"id":"q2","text":"With tax?","choices":["Yes","No"],"asked":"`+at+`"}`), "", b)
+	if said := b.next(t); said != "says n1: 2 questions for you: ann · shop: Run the step publish with 1.4.2? / ann · shop: With tax? [] -> home" {
+		t.Errorf("two in one are %q", said)
+	}
+	Meet(kept, list(""), "", b)
+	if said := b.next(t); said != "says n1: ann · shop: Run the step publish with 1.4.2? [] -> only home" {
+		t.Errorf("the other one is answered: %q", said)
 	}
 }
 

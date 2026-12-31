@@ -601,34 +601,28 @@ func (d *DB) Relations(ctx context.Context, sets []int64, q persistence.MemoryRe
 	return found, nil
 }
 
-func (d *DB) Steps(ctx context.Context, project string, sets, sources []int64, addresses, kinds []string) (all []persistence.MemoryStep, err error) {
-	var may []string
-	if len(sets) > 0 {
-		may = append(may, `r.readers IN `+these(sets))
-	}
-	if len(sources) > 0 {
-		may = append(may, `r.source IN `+these(sources))
-	}
-	if len(may) == 0 || len(kinds) == 0 {
+func (d *DB) Steps(ctx context.Context, sets []int64) (all []persistence.MemoryStep, err error) {
+	if len(sets) == 0 {
 		return nil, nil
 	}
-	for some := range slices.Chunk(addresses, most) {
-		// Two questions and not one with OR: each has its own index.
-		for _, which := range []string{`s.address`, `r.target`} {
-			a := args{project}
-			err := read(ctx, d.db, `SELECT r.id, r.source, s.address, r.kind, r.target, r.made_by, s.kind, s.title FROM memory_relations r JOIN memory_sources s ON s.id = r.source
-				WHERE s.project = $1 AND (`+strings.Join(may, ` OR `)+`) AND `+which+` IN `+d.in(&a, some)+` AND r.kind IN `+d.in(&a, kinds), a, func(scan func(...any) error) error {
-				var s persistence.MemoryStep
-				err := scan(&s.ID, &s.Source, &s.From, &s.Kind, &s.Target, &s.MadeBy, &s.Is, &s.Title)
-				all = append(all, s)
-				return err
-			})
-			if err != nil {
-				return nil, d.fail("Steps", err)
-			}
-		}
+	err = read(ctx, d.db, `SELECT id, source, kind, target, made_by FROM memory_relations WHERE readers IN `+these(sets)+` ORDER BY id`, nil, func(scan func(...any) error) error {
+		var s persistence.MemoryStep
+		err := scan(&s.ID, &s.Source, &s.Kind, &s.Target, &s.MadeBy)
+		all = append(all, s)
+		return err
+	})
+	if err != nil {
+		return nil, d.fail("Steps", err)
 	}
 	return all, nil
+}
+
+func (d *DB) State(ctx context.Context, project string) (state int64, err error) {
+	err = d.db.QueryRowContext(ctx, `SELECT nr FROM memory_states WHERE project = $1`, project).Scan(&state)
+	if err != nil && err != sql.ErrNoRows {
+		return 0, d.fail("State", err)
+	}
+	return state, nil
 }
 
 func (d *DB) Origins(ctx context.Context, project string) (all []persistence.MemoryOrigin, err error) {

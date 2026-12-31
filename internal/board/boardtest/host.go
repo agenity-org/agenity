@@ -63,6 +63,9 @@ type Host struct {
 	Before func(r *http.Request)
 	// Guarded is a main branch that takes a change only through a pull request, see files.go.
 	Guarded bool
+	// Breaks says how a request ends: 0 as always, 502 for one that never came to the server, and Lost for one that was done, and
+	// its answer did not come back.
+	Breaks func(r *http.Request) int
 
 	Code atomic.Pointer[http.Handler] // answers git, when a test has a repository to read
 
@@ -81,8 +84,10 @@ type Host struct {
 	own    fork            // the branches of the repository itself
 	pushed int             // commits
 
-	files   map[string]string // of the main branch
-	commits []string          // the messages of what was written through the API
+	files    map[string]string            // of the main branch
+	branches map[string]map[string]string // of the others, by their name
+	commits  []string                     // the messages of what was written through the API
+	messages map[string][]string          // the same of the other branches
 
 	happened []happening
 	hides    int // the histories do not have what came from this one on, see Hides
@@ -132,6 +137,18 @@ func (h *Host) See(number int) (seen Issue) {
 	defer h.mu.Unlock()
 	defer func() { seen.Labels, seen.Comments = slices.Clone(seen.Labels), slices.Clone(seen.Comments) }()
 	return *h.issues[number-1]
+}
+
+// Titles are those of all tickets, the oldest first. A pull request is none.
+func (h *Host) Titles() (all []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, i := range h.issues {
+		if !i.Pull {
+			all = append(all, i.Title)
+		}
+	}
+	return all
 }
 
 // Changes returns the changes that were asked for since the last time.
@@ -229,10 +246,29 @@ var (
 	path = regexp.MustCompile(`^(?:/issues(?:/(\d+))?)?(/labels|/comments|/notes|/assignees)?(?:/([^/]+))?$`)
 )
 
+// Lost is an answer that does not come back.
+const Lost = -1
+
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.Before != nil {
 		h.Before(r)
 	}
+	if h.Breaks != nil {
+		switch how := h.Breaks(r); how {
+		case 0:
+		case Lost:
+			h.serves(httptest.NewRecorder(), r)
+			answer{w: w, kind: h.Kind}.no(http.StatusBadGateway)
+			return
+		default:
+			answer{w: w, kind: h.Kind}.no(how)
+			return
+		}
+	}
+	h.serves(w, r)
+}
+
+func (h *Host) serves(w http.ResponseWriter, r *http.Request) {
 	if code := h.Code.Load(); code != nil && (strings.HasSuffix(r.URL.Path, "/info/refs") || strings.HasSuffix(r.URL.Path, "/git-upload-pack")) {
 		(*code).ServeHTTP(w, r)
 		return

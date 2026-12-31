@@ -387,9 +387,10 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 // command line either, and the program must find the password again. The
 // login of the project that it makes is on none either.
 func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.77:%d", giteaInternalPort))
+	ip := containerAddress(t)
+	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", ip, giteaInternalPort))
 	if err != nil {
-		t.Skipf("the test needs 127.0.0.77:%d: %v", giteaInternalPort, err)
+		t.Skipf("the test needs port %d: %v", giteaInternalPort, err)
 	}
 	var signedIn []string
 	var host *giteatest.Host
@@ -440,7 +441,7 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 			if err := os.WriteFile(answer, []byte(tc.answer+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\ncase \"$*\" in\n*'user create'*) cat '%s'; exit %d;;\n*inspect*) echo 127.0.0.77;;\n*' /data/gitea/public/assets '*) while test $# -gt 1; do shift; done; cat > '%s'/\"$1\";;\nesac\n", calls, answer, tc.exit, shown)
+			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\ncase \"$*\" in\n*'user create'*) cat '%s'; exit %d;;\n*inspect*) echo %s;;\n*' /data/gitea/public/assets '*) while test $# -gt 1; do shift; done; cat > '%s'/\"$1\";;\nesac\n", calls, answer, tc.exit, ip, shown)
 			if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}

@@ -56,7 +56,7 @@
   async function act(name, kind, anyway = false) {
     busy = kind; actionError = '';
     if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
-    actionError = await callAgent(name, kind, { anyway, called: calledOf(name, true), ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, true); } }; } });
+    actionError = await callAgent(name, kind, { anyway, called: calledOf(name, true), ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, q.anyway); } }; } });
     busy = '';
   }
   function pick(kind) {
@@ -65,13 +65,16 @@
     else act(name, kind);
   }
 
-  async function doHandoff() {
+  async function doHandoff(anyway = false) {
     if (!s || !handoffTarget) return;
     busy = 'handoff'; actionError = '';
     try {
-      const e = await ask(`/sessions/${encodeURIComponent(s.name)}/handoff`, 'POST', { target: handoffTarget });
+      const e = await ask(`/sessions/${encodeURIComponent(s.name)}/handoff${anyway ? `?anyway=${anyway}` : ''}`, 'POST', { target: handoffTarget });
       handoffOpen = false; handoffTarget = ''; actionError = e.note || ''; // the source may still run
-    } catch (e) { actionError = e.message; }
+    } catch (e) {
+      if (e.anyway) asking = { ...w.works.asks.anyway.start(calledOf(handoffTarget, true)), text: e.message, onyes: () => { asking = null; doHandoff(e.anyway); } };
+      else actionError = e.message;
+    }
     busy = '';
   }
 

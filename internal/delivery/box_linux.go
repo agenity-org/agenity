@@ -101,6 +101,16 @@ func outside(in io.Reader, out io.Writer) (e ending, err error) {
 	if err := json.Unmarshal(text, &spec); err != nil {
 		return e, err
 	}
+	if len(spec.Keep)+len(spec.Set) > 0 {
+		folder, err := inMemoryOnly(&spec)
+		if err != nil {
+			return e, err
+		}
+		defer os.RemoveAll(folder)
+		if text, err = json.Marshal(spec); err != nil {
+			return e, err
+		}
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return e, err
@@ -196,6 +206,43 @@ func outside(in io.Reader, out io.Writer) (e ending, err error) {
 	default:
 		return e, nil
 	}
+}
+
+// inMemory are where a box can have a folder that is on no disk.
+var inMemory = []string{"/dev/shm", "/tmp"}
+
+// inMemoryOnly lays out Spec.Keep in memory, and puts its names and Spec.Set where the program finds them.
+func inMemoryOnly(spec *Spec) (folder string, err error) {
+	for _, one := range inMemory {
+		var is unix.Statfs_t
+		if unix.Statfs(one, &is) != nil || is.Type != unix.TMPFS_MAGIC {
+			continue
+		}
+		if folder, err = os.MkdirTemp(one, "keep-"); err == nil {
+			break
+		}
+	}
+	if folder == "" {
+		return "", errors.New("this box has no folder in memory, and a key does not get onto a disk")
+	}
+	for name, is := range spec.Keep {
+		if err := os.WriteFile(filepath.Join(folder, name), is, 0o600); err != nil {
+			_ = os.RemoveAll(folder)
+			return "", err
+		}
+	}
+	for i, one := range spec.Run {
+		spec.Run[i] = strings.ReplaceAll(one, "{keep}", folder)
+	}
+	for variable, name := range spec.KeepAs {
+		spec.Env = append(spec.Env, variable+"="+filepath.Join(folder, name))
+	}
+	for name, is := range spec.Set {
+		spec.Env = append(spec.Env, name+"="+string(is))
+	}
+	spec.Read = append(spec.Read, folder)
+	spec.Keep, spec.KeepAs, spec.Set = nil, nil, nil
+	return folder, nil
 }
 
 // untilNobodyIsLeft waits for the program, ends what it has left behind, and says how the program ended.

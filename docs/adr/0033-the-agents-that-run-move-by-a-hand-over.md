@@ -32,7 +32,7 @@ away, and the move begins later.
 
 **3. Its conversation goes with it where its program can go on with it.** That is Claude Code: the conversation is one file, `--resume` reads it, and that is the way
 of its maker. The file is sent into the home of the new container behind the briefing, under the name of the folder there, up to 64 MiB. No note is asked for then: it would cost a turn, and
-say less than the conversation. OpenCode keeps the conversations of all agents of a home in one database, so it, and a record that is too long, begin with the note, the last orders of the agent and
+say less than the conversation. OpenCode hands its conversation over by itself ([0063](0063-an-agent-on-opencode-keeps-its-conversation.md), since 31 December). An agent that has none to take along, and a record that is too long, begin with the note, the last orders of the agent and
 its own last words, as after a restart. Codex runs only in this installation.
 That the record lies in the right folder with all its messages does not say that the program goes on with it. So Claude Code says that itself: its first hook (`SessionStart`) names the source, `resume` or `startup`, and
 sends it over the line (`/conversation`). When it is `startup`, or the record is gone before the start, the agent hears its orders and its last words once, as after the loss of its container, and the person reads that its

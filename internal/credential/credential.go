@@ -97,9 +97,11 @@ func isLetter(b byte) bool { return b >= 'a' && b <= 'z' }
 
 // These need no name: nothing else looks like it.
 var (
-	keys  = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE|\b(?:sk-|gh[opsu]_|github_pat_|glpat-|xox[abps]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8,}`)
-	inURL = regexp.MustCompile(`\b[a-z][a-z0-9+.-]*://[^/\s:@<>{}$*]*:([^/\s:@<>{}$*]+)@`)
-	card  = regexp.MustCompile(`\p{Nd}{4}[ -]?\p{Nd}{4,6}[ -]?\p{Nd}{4,5}(?:[ -]?\p{Nd}{1,4}){0,2}`)
+	keys = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE|\b(?:sk-|[sr]k_(?:live|test)_|whsec_|npm_|hf_|gh[opsu]_|github_pat_|glpat-|xox[abps]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8,}`)
+	// STRIPE_KEY=…, as in a file of settings. The value has letters and digits, and is not the name of another variable.
+	setting = regexp.MustCompile(`(?m)^[ \t>*-]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)[ \t]*=[ \t]*["']?([A-Za-z0-9+/=_.-]{12,})["']?[ \t]*\r?$`)
+	inURL   = regexp.MustCompile(`\b[a-z][a-z0-9+.-]*://[^/\s:@<>{}$*]*:([^/\s:@<>{}$*]+)@`)
+	card    = regexp.MustCompile(`\p{Nd}{4}[ -]?\p{Nd}{4,6}[ -]?\p{Nd}{4,5}(?:[ -]?\p{Nd}{1,4}){0,2}`)
 )
 
 // isCard counts the digits of a number as cards do (Luhn), so that hardly another one is taken for one.
@@ -195,6 +197,11 @@ func look(text string, said bool) (places [][2]int) {
 			if len(m) < 4 || !harmless(fold(text[m[2]:m[3]])) {
 				places = append(places, [2]int{m[0], m[1]})
 			}
+		}
+	}
+	for _, m := range setting.FindAllStringSubmatchIndex(text, -1) {
+		if v := (token{word: fold(text[m[2]:m[3]])}); v.isCode() && !isCalled.MatchString(v.word) && !harmless(v.word) {
+			places = append(places, [2]int{m[0], m[1]})
 		}
 	}
 	for _, m := range card.FindAllStringIndex(text, -1) {

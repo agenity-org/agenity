@@ -276,15 +276,18 @@ func (r *Runtime) leavesAccount(name string) error {
 		is.far.anew = true // whose subscription it is does not wait for a decision of somebody else
 	}
 	r.mu.Unlock()
-	_, err := r.restart(itDoes, name, true, !far) // memory may be missing for it, and nothing may be lost
+	_, err := r.restart(itDoes, name, true, !far, false) // memory may be missing for it, and nothing may be lost
+	stays := (*CouldRead)(nil)
 	if not := (*NotKept)(nil); errors.As(err, &not) {
 		r.staysThere(is, not)
 		return nil
-	} else if !errors.Is(err, errNoClaudeAccount) {
+	} else if !errors.Is(err, errNoClaudeAccount) && !errors.As(err, &stays) {
 		return err
 	}
 	why := errNoClaudeAccount
-	if theirs := (needsTheirs{}); errors.As(err, &theirs) {
+	if theirs := (needsTheirs{}); stays != nil {
+		why = stays
+	} else if errors.As(err, &theirs) {
 		why = theirs
 	}
 	r.mu.Lock()

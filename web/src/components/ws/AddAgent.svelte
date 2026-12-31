@@ -58,7 +58,7 @@
   let busy = $state(false);
   let error = $state('');
   let trust = $state(''); // the folder whose settings the person has to allow first
-  let anyway = $state(false); // only memory is missing, and the person may start it all the same
+  let anyway = $state(false); // what goes out when the person starts it all the same, false when they cannot
   async function start(all = {}) {
     if (!ready || busy) return;
     busy = true;
@@ -70,7 +70,7 @@
     } catch (e) {
       error = e?.message || String(e);
       trust = e?.trust || '';
-      anyway = !!e?.anyway;
+      anyway = e?.anyway || false;
     } finally {
       busy = false;
     }
@@ -102,7 +102,7 @@
       </Field>
       <div class="runs-on"><RunsOn who={b.who} says={b.is} what={b.what} {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} /></div>
       {#if error}
-        <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway: true })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
+        <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
       {/if}
     {:else}
       <Waiting what={b.roles} rows={4} />

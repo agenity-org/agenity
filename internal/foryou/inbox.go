@@ -41,8 +41,9 @@ func FormFrom(word string) Form {
 
 // Fact is one line of what somebody has to know before they say yes: what it does, whom it reaches, the way back.
 type Fact struct {
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Name  string `json:"name"`
+	Text  string `json:"text"`
+	Warns bool   `json:"warns,omitempty"` // something can go wrong here: the page shows it so
 }
 
 // Number is what the form for one starts with.

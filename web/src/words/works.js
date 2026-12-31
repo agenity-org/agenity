@@ -140,6 +140,7 @@ export default {
     saidMoves: (name) => `${name} moves soon.`,
     yesThere: 'Stay there',
     yesMove: 'Move it there',
+    anyway: 'Do it anyway',
     comesBack: { note: 'Writes its note, then comes back into this installation', starts: 'Comes back into this installation now', soon: 'Comes back into this installation when it has nothing to do' },
     moves: { note: 'Writes its note, then moves into a container of its own', starts: 'Moves into a container of its own now', soon: 'Gets a container of its own when it has nothing to do' },
     ifNot: (name, model) => `If ${model} does not start, ${name} stays as it is.`,

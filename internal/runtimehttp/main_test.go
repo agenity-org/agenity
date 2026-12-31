@@ -61,6 +61,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand {
 		os.Exit(gitAsks())
 	}
+	runtime.QuickForTests()
 	reads = 300 * time.Millisecond // here, because whoever rings the phones of one test can still read it in the next one
 	bin, err := os.MkdirTemp("", "no-containers-")
 	if err != nil {

@@ -20,7 +20,6 @@ import (
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
-	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
 )
@@ -253,9 +252,7 @@ func TestAnAgentAnswersWhoeverHasWrittenToIt(t *testing.T) {
 // A phone in the pocket shows what waits for whoever it belongs to: the note, its buttons and the number at the icon.
 func TestTheNotesOfAPhoneAreForItsPerson(t *testing.T) {
 	h := theShop(t, "link")
-	hub := httptest.NewServer(rooms.NewHub())
-	defer hub.Close()
-	h.person.Phones = phonesOf(t, hub.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	go h.person.Phones.Serve(h.person.ForPhones())
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

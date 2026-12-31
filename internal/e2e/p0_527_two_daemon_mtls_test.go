@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -38,22 +37,7 @@ func TestV094Walk_TwoDaemonsCrossPinnedMTLSHandshake(t *testing.T) {
 		t.Skip("skipping real-binary boot in -short mode")
 	}
 
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-t31")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	// ─── Daemon A ───────────────────────────────────────────────────
 	daemonA := launchDaemon(t, binPath, "org-A")

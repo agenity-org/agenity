@@ -262,41 +262,55 @@ func TestNothingOfABoxStays(t *testing.T) {
 	const loose = "setsid sh -c 'echo $$ >pid; exec sleep 300' >/dev/null 2>&1 &\nwhile [ ! -s pid ]; do sleep 0.02; done\n"
 	t.Run("what cuts itself loose, when the round is over", func(t *testing.T) {
 		own := t.TempDir()
-		began := time.Now()
-		_, code, err := boxed(t, t.Context(), own, loose+"exit 3", nil)
+		_, code, err := boxed(t, t.Context(), own, loose+"touch over\nexit 3", nil)
+		ended := time.Now()
 		if err != nil || code != 3 {
 			t.Errorf("exit %d, %v", code, err)
 		}
-		if d := time.Since(began); d > 10*time.Second {
+		over, err := os.Stat(filepath.Join(own, "over"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := ended.Sub(over.ModTime()); d > 10*time.Second { // not from its start, which takes long on a full computer
 			t.Errorf("it waited %s for what was left behind", d)
 		}
 		goesAway(t, pidIn(t, filepath.Join(own, "pid")))
 	})
 	// A box may have 2,048 (places.jobPids), and a check that starts as many as it can leaves them all.
 	t.Run("almost as many as a box can have", func(t *testing.T) {
-		var over time.Time
-		many := "i=0; while [ $i -lt 1800 ]; do sleep 300 >/dev/null 2>&1 & i=$((i+1)); done\ntouch over\nexit 3"
+		var began, over time.Time
+		many := "touch began; i=0; while [ $i -lt 1800 ]; do sleep 300 >/dev/null 2>&1 & i=$((i+1)); done\ntouch over\nexit 3"
 		own := t.TempDir()
 		_, code, err := boxed(t, t.Context(), own, many, nil)
-		if is, e := os.Stat(filepath.Join(own, "over")); e != nil {
-			t.Fatal(e)
-		} else {
-			over = is.ModTime()
+		for name, at := range map[string]*time.Time{"began": &began, "over": &over} {
+			is, e := os.Stat(filepath.Join(own, name))
+			if e != nil {
+				t.Fatal(e)
+			}
+			*at = is.ModTime()
 		}
 		if err != nil || code != 3 {
 			t.Errorf("exit %d, %v", code, err)
 		}
-		d := time.Since(over)
-		t.Logf("what it left behind was gone after %s", d)
-		if d > 5*time.Second {
-			t.Errorf("it took %s to end what was left behind", d)
+		d, starts := time.Since(over), over.Sub(began)
+		t.Logf("what it left behind was started in %s and gone after %s", starts, d)
+		if d > max(5*time.Second, 4*starts) { // on a full computer to start them takes long too
+			t.Errorf("it took %s to end what was started in %s", d, starts)
 		}
 	})
 	t.Run("at the limit", func(t *testing.T) {
 		own := t.TempDir()
 		limit := errors.New("the limit")
-		ctx, cancel := context.WithTimeoutCause(t.Context(), time.Second, limit)
-		defer cancel()
+		ctx, reached := context.WithCancelCause(t.Context())
+		go func() {
+			defer reached(limit)
+			for range 6000 { // until it has left something behind
+				if is, err := os.Stat(filepath.Join(own, "pid")); err == nil && is.Size() > 0 {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
 		if _, _, err := boxed(t, ctx, own, loose+"trap '' TERM INT; while :; do sleep 1; done", nil); !errors.Is(err, limit) {
 			t.Errorf("it ended with %v", err)
 		}

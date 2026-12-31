@@ -18,6 +18,7 @@
     sessions              as the workspace told them last
     onstarted(name, team) the lead runs and has the message
     inside                it lies on a sheet that has a name of its own
+    onbring               they bring a project that runs already (Bring)
 -->
 <script>
   import Face from '../chat/Face.svelte';
@@ -43,7 +44,7 @@
   import MicButton from './MicButton.svelte';
   import { w } from '../../words/index.js';
 
-  let { sessions = [], onstarted = () => {}, inside = false } = $props();
+  let { sessions = [], onstarted = () => {}, inside = false, onbring = undefined } = $props();
   const b = w.begin.lead;
 
   const ME = 'lead';
@@ -122,7 +123,7 @@
   let busy = $state(false);
   let error = $state('');
   let trust = $state(''); // the folder whose settings the person has to allow first
-  let anyway = $state(false); // only memory is missing, and the person may start it all the same
+  let anyway = $state(false); // what goes out when the person starts it all the same, false when they cannot
 
   // Who is quicker than the page: what is sent before the accounts and the project are known
   // goes out as soon as they are.
@@ -176,7 +177,7 @@
       if (e?.status < 500) answeredAt(HERE);
       error = e?.message || String(e);
       trust = e?.trust || '';
-      anyway = !!e?.anyway;
+      anyway = e?.anyway || false;
     } finally {
       busy = false;
     }
@@ -288,9 +289,11 @@
     <p class="tells" role="status" data-testid="held">{b.held} <Button quiet onclick={() => (held = waits = false)}>{b.notYet}</Button></p>
   {/if}
   {#if error}
-    <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway: true })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
+    <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
   {/if}
   <div class="go"><Button full onclick={() => start()} disabled={!ready || writes} busy={busy || waits}>{busy || waits ? (goesTo ? b.sending : b.starting) : b.send}</Button></div>
+
+  {#if onbring}<Rows label={w.bring.offer}><Row title={w.bring.offer} more={w.bring.offerWhy} onclick={onbring} data-testid="bring-offer" /></Rows>{/if}
 
   {#if mine.length}
     <svelte:element this={inside ? 'h4' : 'h2'}>{b.orGoOn}</svelte:element>

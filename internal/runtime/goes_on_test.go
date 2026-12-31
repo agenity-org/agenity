@@ -79,9 +79,12 @@ type beside struct{ fakeContainerRuntime }
 
 func (*beside) Name() string { return "bare" }
 
-// next is another Agenity in the same place.
+// next is another Agenity in the same place. Of the one before nothing writes any more, as when its process has ended.
 func (h *workHouse) next() {
 	h.t.Helper()
+	if h.r != nil {
+		h.r.Close()
+	}
 	r := h.daemon()
 	r.containerRuntime = &beside{}
 	r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}

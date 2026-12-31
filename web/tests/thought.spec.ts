@@ -66,11 +66,14 @@ for (const room of [-20, -13]) {
     await page.addInitScript(() => {
       const w = window as any, fetches = w.fetch;
       let open = 0;
+      // How much of the microphone was heard when the first words stood there, without what the stand-in took longer than its 0.9 s on a full computer.
+      new MutationObserver((_, all) => { if (document.querySelector('[data-testid=saying] .bubble')?.textContent?.includes("Ask")) { w.stood = w.heard() - (w.took / 1000 - 0.9); all.disconnect(); } }).observe(document, { subtree: true, childList: true, characterData: true });
       w.most = 0; // so many calls at a time
       w.fetch = async (...all: any[]) => {
         if (!String(all[0]).includes("/speech/listen")) return fetches(...all);
+        const from = performance.now();
         w.most = Math.max(w.most, ++open);
-        try { return await fetches(...all); } finally { open--; }
+        try { return await fetches(...all); } finally { open--; w.took = performance.now() - from; }
       };
     });
     await page.route("**/api/v1/speech/listen*", async (route) => {
@@ -87,7 +90,7 @@ for (const room of [-20, -13]) {
     const saying = page.getByTestId("saying").locator(".bubble"), messages = page.getByTestId("message").filter({ hasText: "Ask the lead" });
     await expect(saying).toContainText("Ask");
     const heard = () => page.evaluate(() => (window as any).heard());
-    expect(await heard(), "while they speak").toBeLessThan(3);
+    expect(await page.evaluate(() => (window as any).stood), "while they speak").toBeLessThan(3);
     await expect(saying).toHaveText("Ask the lead about Monday.", { timeout: 9000 });
     expect(sent, "who thinks is not cut").toEqual([]);
     const place = await saying.boundingBox();

@@ -25,6 +25,8 @@ type Rounds interface {
 	// Asks notes the question about it, and Says its answer.
 	Asks(id string, a delivery.Ask) error
 	Says(id, by string, yes bool, words string) error
+	// GoesOn lets a ticket that stands still go on (docs/adr/0070).
+	GoesOn(ctx context.Context, repo, of, by string, person bool, why, to string) error
 }
 
 func checksTool() map[string]any {

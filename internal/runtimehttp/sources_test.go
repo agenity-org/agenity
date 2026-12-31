@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -116,8 +117,15 @@ func (h *connected) chooses(token, body string) {
 	if w := h.does(token, "POST", "/api/v1/sources/"+id+"/places", body, nil); w.Code != http.StatusOK {
 		h.t.Fatal(w.Code, w.Body)
 	}
+	h.isRead(token, id)
+}
+
+// isRead waits until a round has read all that lies in the last folder of a connection.
+func (h *connected) isRead(token, id string) {
+	h.t.Helper()
 	eventually(h.t, "the folder is read", func() bool {
-		p := h.has(token).Connections[0].Places
+		all := h.has(token).Connections
+		p := all[slices.IndexFunc(all, func(c sources.View) bool { return c.ID == id })].Places
 		return len(p) > 0 && !p[len(p)-1].New && p[len(p)-1].Unread == 0
 	})
 }
@@ -181,6 +189,7 @@ func TestTheDocumentsOfOnePersonAreTheirs(t *testing.T) {
 		if w := h.does(token, "POST", "/api/v1/sources/"+site+"/places", `{"team":"shop","drive":"s","title":"Contracts"}`, nil); w.Code != 200 {
 			t.Fatal(w.Code, w.Body)
 		}
+		h.isRead(token, site) // before it is closed for one of them
 	}
 	// Both are in the shop. In the bakery, which works on the same repository, Grace is alone at first.
 	h.works("the shop is Grace's too", h.rt.Rights().Let("shop", rights.Who{Person: h.graceID, May: rights.Owns}))

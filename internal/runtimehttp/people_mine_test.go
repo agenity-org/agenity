@@ -10,15 +10,16 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// employs starts an agent for this person, as their page does.
-func (h *twoPeople) employs(token, name, team, role string) {
+// employs starts an agent for this person, as their page does. Ada is "", the first one.
+func (h *twoPeople) employs(person, name, team, role string) {
 	h.t.Helper()
-	person := ""
-	if token != h.ada() {
-		person = h.graceID
+	if person != "" && person != h.graceID {
+		h.t.Fatal("employs takes the person, not what they signed in with: that changes while a test runs")
 	}
 	h.starts(person, team, name, map[string]any{"roles": []string{role}})
-	h.itsOwn(name)
+	if !h.apart { // otherwise starts has done it
+		h.itsOwn(name)
+	}
 }
 
 func (h *twoPeople) caller(name string) runtime.Caller {
@@ -67,10 +68,10 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 			h.apart = true // until Ada lets Grace in
 			h.can.Store(true)
 			h.gives()
-			h.employs(h.ada(), "ann", "shop", "tech-lead")
-			h.employs(h.ada(), "bob", "shop", "backend-developer")
-			h.employs(h.grace(), "cat", "bakery", "tech-lead")
-			h.employs(h.ada(), "eli", "cafe", "tech-lead")
+			h.employs("", "ann", "shop", "tech-lead")
+			h.employs("", "bob", "shop", "backend-developer")
+			h.employs(h.graceID, "cat", "bakery", "tech-lead")
+			h.employs("", "eli", "cafe", "tech-lead")
 			const adas, graces = "Amounts without cents in all my projects, please.", "No sugar in all my projects!"
 			notes := func(agent, quote, want string) {
 				t.Helper()
@@ -171,7 +172,7 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 			if got, shared := h.mineOf(h.grace()); !slices.Equal(got, []string{"Olives in all my projects."}) || len(shared) > 0 {
 				t.Errorf("Grace has %q, and shares %q", got, shared)
 			}
-			h.employs(h.grace(), "dora", "shop", "qa-engineer")
+			h.employs(h.graceID, "dora", "shop", "qa-engineer")
 			cards("dora works in the shop", map[string]string{"dora": "", "ann": "", "bob": "Somebody else takes part", "cat": "Olives"})
 
 			// Agenity itself knows of each one what is theirs, and of nobody when an agent writes to it.

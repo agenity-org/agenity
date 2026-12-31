@@ -69,14 +69,14 @@ func TestATextIsTakenApart(t *testing.T) {
 			t.Errorf("%q: %v, and not %v", text, is, want)
 		}
 	}
-	v, err := m.Of("supply supply, unknown")
+	v, err := m.of("supply supply, unknown")
 	if err != nil || len(v) != Size {
 		t.Fatalf("%v %v", v, err)
 	}
 	if v[1] != float32(2/math.Sqrt(5)) || v[5] != float32(1/math.Sqrt(5)) {
 		t.Errorf("%v", v[:8])
 	}
-	if v, err := m.Of("unknown"); err != nil || v != nil {
+	if v, err := m.of("unknown"); err != nil || v != nil {
 		t.Errorf("a text without a word that it knows: %v %v", v, err)
 	}
 	m.pieces(strings.Repeat("ü", 100_000)) // a file without a space
@@ -148,13 +148,13 @@ func TestTheModelUnderstands(t *testing.T) {
 		{"متى تُدفع الفواتير بعد وصول البضائع؟", 2},
 		{"访客在车间必须戴安全帽。", 4},
 	} {
-		of, err := m.Of(q.text)
+		of, err := m.of(q.text)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var near []float64
 		for _, text := range texts {
-			v, err := m.Of(text)
+			v, err := m.of(text)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -173,7 +173,7 @@ func TestTheModelUnderstands(t *testing.T) {
 	page := strings.Repeat(strings.Join(texts, " ")+" ", 8)
 	began = time.Now()
 	for range 100 {
-		if _, err := m.Of(page); err != nil {
+		if _, err := m.of(page); err != nil {
 			t.Fatal(err)
 		}
 	}

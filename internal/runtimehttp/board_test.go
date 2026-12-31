@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -69,6 +70,50 @@ func lies(table board.Table) (cards, sums string) {
 		}
 	}
 	return strings.Join(at, ", "), strings.Join(all, ", ")
+}
+
+// itStands holds the ticket 1 after red rounds.
+type itStands struct {
+	someRounds
+	went *[]string
+}
+
+func (i itStands) Stands(string) map[int]board.Held {
+	return map[int]board.Held{1: {Reds: 3, By: "lead"}}
+}
+
+func (i itStands) GoesOn(_ context.Context, repo, of, by string, person bool, why, to string) error {
+	*i.went = append(*i.went, fmt.Sprint(of, " ", by, " ", person, " ", why, to))
+	return nil
+}
+
+// A ticket that stands still says so on its card, and where the person puts it is their word: it goes on, but not where they put
+// it aside.
+func TestAMoveOfThePersonLetsATicketGoOn(t *testing.T) {
+	s, h := aBoard(t, "github")
+	h.Add(boardtest.Issue{Title: "Seats", Labels: []string{"status/in-progress"}})
+	if rec := saveAccount(t, s, "github", h.URL, leak); rec.Code >= 300 {
+		t.Fatal(rec.Body)
+	}
+	if err := s.Scribe.Read(t.Context(), h.Repo()); err != nil {
+		t.Fatal(err)
+	}
+	var went []string
+	s.Rounds = itStands{someRounds{t.TempDir()}, &went}
+	if got, _ := tableOf(t, s, h); len(got.Cards) != 1 || got.Cards[0].Held == nil || *got.Cards[0].Held != (board.Held{Reds: 3, By: "lead"}) {
+		t.Errorf("its card: %+v", got.Cards)
+	}
+	for _, to := range []string{ledger.Parked, ledger.InWork} {
+		if rec := call(t, s, http.MethodPost, "/api/v1/kanban/move", fmt.Sprintf(`{"repo":%q,"number":1,"to":%q}`, h.Repo(), to)); rec.Code != http.StatusOK {
+			t.Fatalf("to %s: %d %s", to, rec.Code, rec.Body)
+		}
+		if got, _ := tableOf(t, s, h); to == ledger.Parked && got.Cards[0].Held != nil {
+			t.Error("nobody waits for what is put aside")
+		}
+	}
+	if want := []string{"1 the person true I have moved it on the Board."}; !slices.Equal(went, want) {
+		t.Errorf("%q", went)
+	}
 }
 
 // The board shows and moves the tickets with the account that the person has connected. The answer

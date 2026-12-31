@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
-	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
 )
@@ -141,7 +140,7 @@ func TestTheListOfTheChats(t *testing.T) {
 	// The page opens links to the built-in Git server itself, so it has to know its address, and nothing else of it.
 	writeFile(t, filepath.Join(h.state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
 	var whole map[string]any
-	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 6 { // and when the last conversation aloud began, how much waits for the person, and the numbers of the Inbox
+	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 7 { // and when the last conversation aloud began, how much waits for the person and what for a yes, and the numbers of the Inbox
 		t.Errorf("the address of the built-in Git server: %v", whole)
 	}
 	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
@@ -347,10 +346,7 @@ func TestTheListShowsAMessageWithoutTheSignsOfMarkdown(t *testing.T) {
 func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
 	h := newTalkers(t)
 	h.asked("ann", "one", "tech-lead")
-	hub := rooms.NewHub()
-	srv := httptest.NewServer(hub)
-	defer srv.Close()
-	h.person.Phones = phonesOf(t, srv.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	link, _, _, err := h.person.Phones.Invite(t.Context())
 	if err != nil {
 		t.Fatal(err)

@@ -138,6 +138,18 @@ func TestALongTextKeepsAllOtherLines(t *testing.T) {
 }
 
 // A list of logins has the name of the secret at the top of a column.
+// A line of a file of settings, as it lands in notes.
+func TestASetting(t *testing.T) {
+	for text, want := range map[string]bool{
+		"STRIPE_KEY=sk_live_" + "51HqPlumKettleTestOnly0000": true, "export MAPS_TOKEN='9f86d081884c7d659a2f'": true, "- DB_PASSWORD=plumHarbour4471x": true,
+		"STRIPE_KEY=$STRIPE_KEY": false, "API_KEY=your-key-goes-here-1234": false, "MAX_KEY=100": false, "SORT_KEY=created_at_descending": false, "CACHE_KEY=orders-v2-page-1": false,
+	} {
+		if got := Written(text); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
 func TestATable(t *testing.T) {
 	const ada = "| Who | Password |\n|---|---|\n| ada | sunflower |\n| ben | ask me |\n\nMore."
 	if is, want := Without(ada), strings.Replace(ada, "| ada | sunflower |", LeftOut, 1); is != want || !Said(ada) {

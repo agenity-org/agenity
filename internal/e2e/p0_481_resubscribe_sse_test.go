@@ -38,22 +38,7 @@ func TestV094Walk_RealServerResubscribeSSE(t *testing.T) {
 	// broker).
 	t.Skip("Wave R5 cutover (#466): daemon de-A2A; resubscribe moved to /a2a/<sid>/jsonrpc")
 
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-a2")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)

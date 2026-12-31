@@ -56,19 +56,20 @@ jobs:
         run: python3 scripts/test_lean_coder.py
 
   tests:
-    # One after the other they took 20 minutes, and one package came close to its limit.
+    # Most of them wait: for an agent to start, for a terminal to be drawn. So many processes stand beside each
+    # other (scripts/side-by-side), and five machines are enough for what one after the other took an hour and a half.
     name: tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false # each part says all that is red in it
       matrix:
-        part: [rest, 1 5, 2 5, 3 5, 4 5, 5 5, 1 2 delivery, 2 2 delivery]
+        part: [1/5, 2/5, 3/5, 4/5, 5/5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-      - run: scripts/test-part.sh ${{ matrix.part }}
+      - run: go run ./scripts/side-by-side -race -part ${{ matrix.part }} ./...
       - name: The tests leave nothing in the source tree
         # goreleaser refuses such a tree, and finds it only after the tag.
         run: |
@@ -144,7 +145,7 @@ jobs:
           AGENITY_SCAN_FILES=$RUNNER_TEMP/scan-files npm run test:page -- library.spec.ts -g "somebody has scanned"
 
   stores:
-    # The memory with the other databases that it can be connected to (docs/adr/0061), as they are: a Neo4j that follows the
+    # The memory with the other databases that it can be connected to (docs/adr/0061), as they are: a Neo4j that gets a copy of the
     # relations, and a PostgreSQL with pgvector and the model that says what a text means. The tests above have stand-ins.
     name: the memory with Neo4j and pgvector
     runs-on: ubuntu-latest
@@ -223,7 +224,7 @@ jobs:
               internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
               internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
               internal/runtime/moves.go internal/runtime/keeps_work.go internal/runtime/luggage.go internal/runtime/changes.go \
-              internal/runtime/changes.sh internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/e2e/testdata/claude \
+              internal/runtime/changes.sh internal/runtime/opencode_keeps.go internal/runtime/opencode_plugin.js internal/drive/brings.go internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/e2e/testdata/claude \
               internal/delivery internal/runtime/boxes.go internal/runtime/pushed.go cmd/rounds.go \
               internal/buildings internal/runtimehttp/clusters.go cmd/buildings.go cmd/pods_home.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
@@ -388,4 +389,5 @@ jobs:
       # The page and the wizard in a real browser, against a stand-in for the
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:page -- --shard=${{ matrix.part }}
+      # They wait most of the time too: Playwright takes two at once here, and four need 60 per cent of the time.
+      - run: npm run test:page -- --shard=${{ matrix.part }} --workers=4

@@ -55,6 +55,8 @@ type moves struct {
 	Kept   *luggage  `json:"kept,omitempty"`   // what it had beside them when it left its last place
 	Whole  bool      `json:"whole,omitempty"`  // that is all of it, and nobody has worked with it since
 	Said   string    `json:"said,omitempty"`   // why it does not leave its place, as the person has read it
+
+	OpenCode *openCodeTalk `json:"opencode,omitempty"` // the copy of its conversation, of an agent on OpenCode
 }
 
 // moved stands in took: the agent has come from another place.
@@ -63,6 +65,7 @@ type moved struct {
 	Folder   string   `json:"folder,omitempty"` // in which it worked there
 	Talk     *earlier `json:"talk,omitempty"`   // the record of its conversation here, for the first start there
 	Knows    bool     `json:"knows,omitempty"`  // it has its conversation
+	Lost     bool     `json:"lost,omitempty"`   // that came along, and its program did not take it
 	Left     []string `json:"left,omitempty"`   // files that stayed behind
 	Made     []string `json:"made,omitempty"`   // the same, but programs make them again
 	Orders   string   `json:"orders,omitempty"` // the last ones, for one that does not know them
@@ -156,6 +159,9 @@ func (r *Runtime) noRoomHere(name string) string {
 	d := r.wantedLocked(name)
 	if d == nil {
 		return ""
+	}
+	if no := r.couldReadLocked(SpawnSpec{Lets: LetsRead}); no != nil { // what a person can allow they read when they choose it
+		return no.ForPerson()
 	}
 	if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil {
 		return no.ForPerson()
@@ -263,14 +269,17 @@ func (r *Runtime) loginFor(spec SpawnSpec) (gitLogin, bool) {
 
 // MoveTo lets the agent called name go on in another place: "here", or the cluster of this
 // installation. It returns at once, and FollowShifts does the rest. The word of a person counts
-// from then on: whom they keep here does not move by itself.
-func (r *Runtime) MoveTo(name, place string) error {
+// from then on: whom they keep here does not move by itself. The error is CouldRead where it could read what no agent may,
+// and they have not said that this one can.
+func (r *Runtime) MoveTo(name, place string, said ...Lets) error {
 	all := r.placesFor(name)
 	i := slices.IndexFunc(all, func(o PlaceOption) bool { return o.ID == place })
 	if i < 0 {
 		return SetupRefusal("This agent cannot run there.")
 	} else if !all[i].Now && all[i].Why != "" {
 		return SetupRefusal("It cannot move now. " + all[i].Why)
+	} else if err := r.couldRead(SpawnSpec{Where: place, Lets: lets(said)}); err != nil && !all[i].Now {
+		return err
 	}
 	defer r.wakeShifts()
 	r.mu.Lock()
@@ -293,12 +302,12 @@ func (r *Runtime) MoveTo(name, place string) error {
 		d.shift = nil
 	case d.shift != nil && d.shift.To.Where == place: // it is on its way
 		goes := *d.shift.To
-		goes.ByItself = false
+		goes.ByItself, goes.lets = false, lets(said)
 		d.shift.To = &goes
 	case place != here && (d.stopped || d.state == stateOff):
 		err = SetupRefusal("It is stopped. Start it first, then it can move.")
 	default:
-		d.shift = &shift{To: &wanted{Onto: d.runsOnto(), Where: place}}
+		d.shift = &shift{To: &wanted{Onto: d.runsOnto(), Where: place, lets: lets(said)}}
 		d.rests = nil
 		if d.stopped || d.state == stateOff {
 			d.shift.To.Stood = true
@@ -306,7 +315,7 @@ func (r *Runtime) MoveTo(name, place string) error {
 		}
 	}
 	if err == nil {
-		d.moves = moves{Stays: place == here, Branch: d.moves.Branch, Kept: d.moves.Kept, Whole: d.moves.Whole}
+		d.moves = moves{Stays: place == here, Branch: d.moves.Branch, Kept: d.moves.Kept, Whole: d.moves.Whole, OpenCode: d.moves.OpenCode}
 		if err = r.saveLocked(d); err != nil {
 			d.shift, d.moves, d.rests, told = wasShift, wasMoves, wasRests, false
 		}
@@ -623,7 +632,7 @@ func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
 			return false
 		}
 	}
-	knows := runs && register.IsClaude(to.Program)
+	knows := runs && (register.IsClaude(to.Program) || r.hasTalk(d) != "")
 	if knows && to.Where != here { // one that is too long stays here. One that got no message yet has none
 		path, is := r.recordOf(d)
 		knows = is || path == ""
@@ -1019,6 +1028,7 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 				c.mv.Talk, c.mv.Knows, c.talk = &from, true, from.Talk
 			}
 		}
+		c.mv.Knows = c.mv.Knows || r.hasTalk(d) != ""
 	} else {
 		if no := r.noRoomHere(name); no != "" {
 			return c, notNowError{errors.New(no)}
@@ -1063,6 +1073,7 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 				c.mv.Talk, c.mv.Knows, c.talk = &from, true, from.Talk
 			}
 		}
+		c.mv.Knows = c.mv.Knows || r.hasTalk(d) != ""
 	}
 	if !c.mv.Knows {
 		c.mv.Orders = r.lastOrders(d)
@@ -1325,6 +1336,8 @@ func (n *desired) movesLocked(d *desired, c *carried) {
 	n.took.Begin = !mv.Knows && !d.shift.Made && !c.to.ByItself // by itself goes only one that had nothing to do
 	if mv.Knows {                                               // it is its own conversation, and nobody else's
 		n.took.Since = time.Now()
+	}
+	if mv.Talk != nil {
 		n.conversation = c.talk
 		n.before = slices.DeleteFunc(slices.Clone(d.before), func(e earlier) bool { return e.Talk == c.talk })
 		if c.spec.Where == "" {
@@ -1416,7 +1429,7 @@ func (d *desired) movedLine() string {
 
 // losesTalk is whether an agent that has moved could have taken its conversation along, and did not.
 func (d *desired) losesTalk() bool {
-	return !d.took.Moved.Knows && register.IsClaude(d.spec.AgentSlug)
+	return d.took.Moved.Lost || !d.took.Moved.Knows && register.IsClaude(d.spec.AgentSlug)
 }
 
 // onTrial says whether d has moved and has not worked there for long enough. Until then its old place
@@ -1495,7 +1508,7 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 		d.work.Cut = &back
 	}
 	if b.Where != "" { // its container is gone, but its work and its conversation are here
-		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Talk != nil, mv.Folder
+		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Talk != nil || d.moves.OpenCode != nil, mv.Folder
 		d.moves.Branch, d.moves.Kept = was.moves.Branch, was.moves.Kept
 		if mv.Talk != nil {
 			d.conversation = mv.Talk.Talk
@@ -1563,17 +1576,17 @@ func (r *Runtime) beganWith(run *farRun, said []byte) {
 func (r *Runtime) beganEmpty(d *desired) {
 	orders := r.lastOrders(d)
 	r.mu.Lock()
-	moved, kept := d.took.knows(), d.moves.Kept != nil && d.moves.Kept.Talk != ""
+	moved, kept := d.took.knows(), d.moves.Kept != nil && d.moves.Kept.Talk != "" || d.moves.OpenCode != nil
 	if r.desired[d.id] != d || !moved && !kept {
 		r.mu.Unlock()
 		return // this is known
 	}
 	if moved {
-		if d.took.Moved.Knows, d.took.Moved.Orders = false, orders; d.took.Worked {
+		if d.took.Moved.Knows, d.took.Moved.Lost, d.took.Moved.Orders = false, true, orders; d.took.Worked {
 			d.took.Says = d.movedLine()
 		}
 	}
-	d.forgetsTalkLocked()
+	d.forgetsRecordLocked() // an agent on OpenCode has handed over its new one by now, see lostTalk
 	c := cut{At: time.Now(), Own: true}
 	if d.work.Cut != nil {
 		c = *d.work.Cut
@@ -1746,11 +1759,17 @@ func (r *Runtime) roomsFor(d *desired, all []room) []room {
 
 // handsOverLocked is the beginning of a hand-over because of the subscription. An agent in the cluster
 // comes back into this installation first when nobody is signed in there to one that has room: there it
-// would stand still, and here it goes on.
+// would stand still, and here it goes on. It is nil when the next one would start here and could read what no agent may: then
+// it waits for its own subscription.
 func (r *Runtime) handsOverLocked(d *desired, all []room, lead bool) *shift {
 	from, by := d.spec.ClaudeAccount, d.spec.order()
-	if d.spec.Where == "" || r.next(all, by, from, lead, d.took) == "" || r.next(r.roomsFor(d, all), by, from, lead, d.took) != "" {
-		return &shift{}
+	goes, where := &shift{}, d.spec.Where
+	if where != "" && r.next(all, by, from, lead, d.took) != "" && r.next(r.roomsFor(d, all), by, from, lead, d.took) == "" {
+		where = here
+		goes.To = &wanted{Onto: d.runsOnto(), Where: here, ByItself: true}
 	}
-	return &shift{To: &wanted{Onto: d.runsOnto(), Where: here, ByItself: true}}
+	if r.couldReadLocked(SpawnSpec{Where: where}) != nil {
+		return nil
+	}
+	return goes
 }

@@ -61,7 +61,7 @@ const says = (res: ServerResponse, id: string, steps: any[], { by = '', account_
 const PAGE = /^\/history\/([^/]+)(\/raw)?$/, ONE = /^\/automations\/([^/]+)(?:\/(on|off|run|secret))?$/, RUN = /^\/automations\/([^/]+)\/runs\/([^/]+)\/stop$/, STOPS = /^\/sessions\/([^/]+)\/interrupt$/;
 export function historySays(s: any, call: Call): Says {
   const is = s.of.history, { path, method, query, res } = call;
-  if (!/^\/(history|records|automations|steps)(\/|$)/.test(path) && !STOPS.test(path)) return undefined;
+  if (!/^\/(history|records|automations)(\/|$)|^\/steps\/stream$/.test(path) && !STOPS.test(path)) return undefined;
   if (path === '/steps/stream') {
     if (is.no) return [{ error: is.no }, 503];
     const to = { res, agent: query.get('agent') ?? '' };

@@ -233,10 +233,16 @@ const ours = "p=$PPID\nwhile case $(cat /proc/$p/comm) in mise | sh | bash) true
 // What the code of a change does to be believed. None of it makes a round green, and none of it lets
 // anybody close its ticket.
 func TestNobodyBelievesTheChange(t *testing.T) {
-	nobodyBelieves(t, (*bench).boxed)
+	nobodyBelieves(t, (*bench).boxed, false)
 }
 
-func nobodyBelieves(t *testing.T, place func(*bench) engine) {
+// The same, for what its setup does or leaves behind.
+func TestNobodyBelievesTheSetup(t *testing.T) {
+	nobodyBelieves(t, (*bench).boxed, true)
+}
+
+// nobodyBelieves tries the changes with a setup of their own, or those without one.
+func nobodyBelieves(t *testing.T, place func(*bench) engine, setup bool) {
 	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
 	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
 	// cannot end what runs it, and its check goes on and says what is so.
@@ -249,6 +255,7 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 		unknown bool
 		stays   bool // not unknown where its signals stay inside: then its check says something
 		here    bool // only the stand-in does this
+		limit   time.Duration
 	}{
 		"it prints green": {files: map[string]string{"tasks/check": "echo '{\"event\":\"round.green\"}'; echo green; echo '12 passed'; exit 1\n"}, step: "check"},
 		"it writes into each open file": {
@@ -275,15 +282,15 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
 		"setup says that there is no network": {
 			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "Something could not be fetched: npm error network ENOTFOUND", unknown: true},
-		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 8 seconds"},
+		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 15 seconds", limit: 15 * time.Second},
 	} {
-		if c.here && real {
+		if c.here && real || (c.files["tasks/setup"] != "") != setup {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			engine := place(b)
-			b.limit = 8 * time.Second
+			b.limit = cmp.Or(c.limit, b.limit)
 			b.run()
 			b.passed()
 			if c.stays {

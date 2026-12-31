@@ -70,7 +70,11 @@ const (
 	RoundGreen Kind = "round.green" // a push passed its round of checks. It can belong to no ticket
 	RoundRed   Kind = "round.red"   // How: the step that failed
 
-	DeployDone     Kind = "deploy.done" // Tickets
+	StepAsked      Kind = "step.asked"    // Run. A step with a key, see docs/adr/0059
+	StepAnswered   Kind = "step.answered" // Run, How: yes, itself or no
+	StepBegan      Kind = "step.began"    // Run
+	StepOver       Kind = "step.over"     // Run, How: done, failed, stopped, unknown or past
+	DeployDone     Kind = "deploy.done"   // Tickets
 	DeployFailed   Kind = "deploy.failed"
 	DeployRestored Kind = "deploy.restored"
 	ProofsBegan    Kind = "proofs.began" // from here on closing a ticket does not prove it (docs/adr/0035)
@@ -87,6 +91,7 @@ const (
 	EpicDone Kind = "epic.done" // Nr, the number of the epic at the Git server, and Tickets: each of them is proven (docs/adr/0067)
 
 	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out; Account
+	TicketCostly Kind = "tokens.costly" // Nr, the number of the ticket, and Times: it has used so many times what is usual. It changes nothing at the ticket (docs/adr/0070)
 	BoxUsed      Kind = "box.used"      // Tries, Seconds. So long boxes worked for an agent, away from it (docs/adr/0052)
 	LimitReached Kind = "limit.reached" // Until
 	LimitReset   Kind = "limit.reset"
@@ -99,9 +104,10 @@ const (
 var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true, TicketWaits: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
+	StepAsked: false, StepAnswered: false, StepBegan: false, StepOver: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false, EpicDone: false,
-	TokensUsed: false, BoxUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
+	TokensUsed: false, TicketCostly: false, BoxUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
 }
 
 // Data is what belongs to a kind. Words are single ones out of small sets: see Check.
@@ -139,11 +145,13 @@ type Data struct {
 	Out      int64     `json:"out,omitempty"`
 	Until    time.Time `json:"until,omitzero"`
 	Tries    int       `json:"tries,omitempty"`
+	Times    int       `json:"times,omitempty"` // as much as usual
 	Seconds  int64     `json:"seconds,omitempty"`
 	// Account is the subscription that gave these tokens, by the ID that it has in this Agenity: a number that Agenity has drawn, and
 	// no address and no name. What a person reads for it is looked up when they may see it (docs/adr/0066).
 	Account string `json:"account,omitempty"`
 
+	Run       string `json:"run,omitempty"`       // the number of a run, or of one that a proof points to
 	Shown     string `json:"shown,omitempty"`     // Picture, Link or Output: what others can look at
 	Note      int64  `json:"note,omitempty"`      // the comment at the ticket that says it in words
 	Nr        int64  `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
@@ -237,6 +245,8 @@ func Check(e Event) error {
 		return errors.New("a subscription is named by the ID that it has in Agenity, never by an address")
 	case e.Kind == EpicDone && (d.Nr < 1 || len(d.Tickets) == 0):
 		return errors.New("an epic that is done has a number and tickets")
+	case e.Kind == TicketCostly && (d.Nr < 1 || d.Times < 1):
+		return errors.New("a ticket that is costly has a number, and how many times as much as usual it has used")
 	case e.Kind == TokensUsed && !slices.Contains(activities, d.Activity):
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)
 	case e.Kind == TicketVoted && checkCards(d) != nil:

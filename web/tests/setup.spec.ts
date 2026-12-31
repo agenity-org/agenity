@@ -150,6 +150,22 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
   });
 }
 
+test('whoever goes on in the moment when a subscription is connected is not told to connect one', async ({ page }) => {
+  isNew();
+  await open(page);
+  await isOpen(page, 'Subscriptions');
+  let says = () => {};
+  const later = new Promise<void>((done) => { says = done; });
+  await page.route('**/api/v1/setup', async (route) => { await later; await route.continue(); });
+  await part(page, 'Subscriptions').getByRole('button', { name: 'Claude' }).click();
+  await signsIn(page);
+  await expect(setup(page).getByRole('status').filter({ hasText: 'Claude is connected.' })).toBeVisible();
+  await press(page, 'Next');
+  says();
+  await isOpen(page, 'Git accounts');
+  await expect(setup(page).getByRole('alert')).toHaveCount(0);
+});
+
 test('a reload stays in the step, and the buttons of the browser go through them', async ({ page }) => {
   isNew();
   await open(page);
@@ -756,6 +772,24 @@ test('a lead gets only the places that are ticked, and one stays', async ({ page
   await places.getByRole('checkbox', { name: 'Our cluster' }).click();
   await expect(places.getByRole('alert')).toContainText('One place has to stay ticked');
   await expect(places.getByRole('checkbox', { name: 'Our cluster' })).toBeChecked();
+});
+
+test('two ticks one right after the other both count', async ({ page }) => {
+  isNew();
+  api.ownPlaces = [CLUSTER];
+  await open(page);
+  await step(page, 'Where agents run').click();
+  const tick = (name: string) => part(page, 'Where agents run').getByRole('checkbox', { name });
+  await expect(tick('This installation')).toBeChecked();
+  let says = () => {};
+  const later = new Promise<void>((done) => { says = done; });
+  await page.route('**/api/v1/setup', async (route) => { await later; await route.continue(); });
+  await tick('Our cluster').click();
+  await tick('This installation').click();
+  says();
+  await expect(tick('This installation')).not.toBeChecked();
+  await expect(tick('Our cluster')).toBeChecked();
+  expect(api.chosen.places).toEqual(['cluster']);
 });
 
 test('the settings have the same parts, and the page of the lead follows them', async ({ page }) => {

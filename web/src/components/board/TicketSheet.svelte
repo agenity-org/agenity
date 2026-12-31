@@ -23,6 +23,7 @@
   import Tries from '../Tries.svelte';
   import Poker from './Poker.svelte';
   import Proof from './Proof.svelte';
+  import StepRuns from '../project/StepRuns.svelte';
   import { askSheet, followSheet, intoEpic, nameOf, put, sheetAt, sheetOf, size, wayOf } from '../../lib/board.svelte.js';
   import { calledOf, page } from '../../lib/chats.svelte.js';
   import { followCrew, triesAt } from '../../lib/crew.svelte.js';
@@ -47,6 +48,12 @@
   const by = (b) => w.by({ ...b, agent: calledOf(b.agent) }, model(b.model), sheet.several);
 
   const way = $derived(sheet ? wayOf(sheet) : []);
+  let ran = $state([]); // the steps with a key that an agent asked for in this ticket
+  const stepsOf = $derived(sheet && !isPast() ? sheet.repo : '');
+  async function readRuns(repo) {
+    try { ran = (await ask(`/steps?repo=${encodeURIComponent(repo)}`)).runs.filter((r) => r.ticket === number); } catch { ran = []; } // the project says why
+  }
+  $effect(() => { if (stepsOf) readRuns(stepsOf); else ran = []; });
   const here = $derived(card?.column === 'proven' ? way.length - 1 : way.findIndex((s) => s.now));
   const next = $derived(here >= 0 ? way[here + 1]?.step : undefined);
   const of = $derived(sheet || project !== 'default' ? nameOf(sheet?.repo ?? '', project) : '');
@@ -157,6 +164,7 @@
     {:else if !sheet.error}<p><b>{w.notNamed}</b></p>{/if}
     <p class="soft">{w.rule(card.type, sheet.rule)}</p>
 
+    {#if card.held}<p class="gap-top" data-testid="ticket-held"><b>{w.held(card.held.reds, card.held.by && calledOf(card.held.by))}</b></p>{/if}
     {#if card.elsewhere?.length}<p class="gap-top" data-testid="ticket-waits"><b>{w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))))}</b> <Button quiet href={to('waits')}>{w.whoWaits}</Button></p>{/if}
     {#if sheet.waited >= 60}<p class="soft">{w.waitedElsewhere(long(sheet.waited * 1000))}</p>{/if}
     {#if mine}
@@ -204,6 +212,11 @@
         </Row>
       {/each}</Rows>
       {#if sheet.no_pulls}<p class="soft">{w.noPulls(sheet.no_pulls)}</p>{/if}
+    {/if}
+
+    {#if ran.length}
+      <h3>{w.withKey}</h3>
+      <StepRuns runs={ran} onchange={() => readRuns(stepsOf)} />
     {/if}
 
     {#if sheet.talk.length || sheet.older}

@@ -2,7 +2,8 @@
 // stand-in for the daemon.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { go, tab } from './page';
+import { go, tab, withoutLine } from './page';
+import { LARGE, speedOf, WORK } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 import { thing } from './stand-in/inbox';
 
@@ -184,7 +185,7 @@ test('one can ask back, and it stays open; own words are an answer', async ({ pa
   await page.keyboard.press('Enter');
   await expect(item(page).getByRole('region', { name: 'What was said about it' })).toContainText('Which ones are there?');
   await expect(form(page)).toBeVisible();
-  expect(sent()[0]).toMatchObject({ does: 'say', text: 'Which ones are there?' });
+  await expect.poll(() => sent()[0] ?? {}).toMatchObject({ does: 'say', text: 'Which ones are there?' }); // it stands there before the daemon has it
   bank.thread.push({ id: 'm-1', from: 'lead', text: 'One of the company and one of yours.', at: ago(0) });
   api.news();
   await expect(item(page)).toContainText('One of the company and one of yours.');
@@ -297,10 +298,27 @@ test('without a line the answer waits and goes out by itself, once', async ({ pa
   await open(page);
   await row(page, 'Which bank account').click();
   await expect(form(page)).toBeVisible();
-  await context.setOffline(true);
+  await withoutLine(page);
   await form(page).getByRole('button', { name: 'A new one' }).click();
   await expect(item(page)).toContainText('It waits for the line and goes out by itself.');
   expect(bank.ended).toBeUndefined();
+  await context.setOffline(false);
+  await expect(page.getByTestId('in-said')).toContainText('You said: A new one', { timeout: 15_000 });
+  expect(sent()).toHaveLength(1);
+});
+
+test('the line goes when the answer has just arrived: the question does not come back', async ({ page, context }) => {
+  const [bank] = day();
+  await open(page);
+  await row(page, 'Which bank account').click();
+  await expect(form(page)).toBeVisible();
+  await page.route('**/inbox/*/answer', async (route) => { const response = await route.fetch(); await withoutLine(page); await route.fulfill({ response }); });
+  await form(page).getByRole('button', { name: 'A new one' }).click();
+  await expect(page.getByTestId('no-line')).toBeVisible(); // the page knows that there is no line, and what it asked again meanwhile was answered with what it knew
+  expect(bank.ended).toBeTruthy();
+  await page.waitForTimeout(300);
+  await expect(item(page)).toContainText('You said: A new one', { timeout: 1 });
+  await expect(form(page)).toHaveCount(0, { timeout: 1 });
   await context.setOffline(false);
   await expect(page.getByTestId('in-said')).toContainText('You said: A new one', { timeout: 15_000 });
   expect(sent()).toHaveLength(1);
@@ -345,21 +363,24 @@ test('the daemon takes five seconds: it says that it loads, and what was known s
 
 test('500 things and a very long title: it is there at once, and nothing runs out of the page', async ({ page }) => {
   its().list = Array.from({ length: 500 }, (_, n) => thing(['question', 'task', 'approval', 'look', 'news'][n % 5], n === 3 ? `${'Avery'.repeat(60)} ${'long title '.repeat(20)}` : `Thing ${n}`, { ago: n + 1, holds: n % 7 === 0 ? { tickets: 1 } : undefined }));
+  const speed = await speedOf(page);
   await open(page, { size: SCREENS.phone, to: '#/library' });
   await expect(page.locator('#content')).toHaveAttribute('data-place', 'library');
   await go(page, 'Inbox');
   await expect(rows(page)).toHaveCount(500);
-  const took = await page.evaluate(() => new Promise<number>((done) => {
-    location.hash = '#/inbox/done';
-    setTimeout(() => {
-      const from = performance.now();
-      location.hash = '#/inbox/open';
-      const look = () => (document.querySelectorAll('[data-testid="in-row"]').length === 500 ? requestAnimationFrame(() => done(performance.now() - from)) : requestAnimationFrame(look));
-      look();
-    }, 600);
-  }));
-  console.log(`500 things stand there after ${Math.round(took)} in milliseconds:`);
-  expect(took).toBeLessThan(900);
+  await page.evaluate(() => { location.hash = '#/inbox/done'; });
+  await expect(rows(page)).toHaveCount(0);
+  const { is, pieces, one } = await speed.weighs(() => page.evaluate(async () => {
+    const w = window as any, from = performance.now();
+    location.hash = '#/inbox/open';
+    do await w.picture(); while (document.querySelectorAll('[data-testid="in-row"]').length !== 500 && performance.now() - from < 10_000);
+    w.still = true;
+    return performance.now() - from;
+  }), LARGE);
+  console.log(`MEASURED ${JSON.stringify({ inbox: { ms: Math.round(is), pieces, clock: +(is / one).toFixed(1) } })}`);
+  // Measured 30 times: at most 1.75 pieces, and 2.3 by the clock; with the page there twice at least 2.3 and 2.4.
+  expect(pieces, 'how much work 500 things are').toBeLessThan(2 * WORK);
+  expect(is / one, 'and by the clock').toBeLessThan(4 * WORK);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   const long = await row(page, 'AveryAvery').boundingBox();
   expect(long!.height).toBeLessThan(200);

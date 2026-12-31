@@ -194,28 +194,39 @@ var whoMay = map[string]access{
 	"POST /api/v1/rounds/{id}/again":                             aPerson,
 	"POST /api/v1/rounds/{id}/allow":                             aPerson,
 	"PUT /api/v1/rounds/settings":                                aPerson,
-	"GET /api/v1/clusters":                                       aPerson,
-	"POST /api/v1/clusters":                                      theFirst, // the code of every project can go there
-	"POST /api/v1/clusters/{id}/again":                           theFirst,
-	"DELETE /api/v1/clusters/{id}":                               theFirst,
-	"GET " + BuildingPath:                                        anybody, // asks for a key that Agenity knows, see internal/buildings
-	"GET " + BuildingPath + "/{file}":                            anybody, // the chart for such a cluster, with no secret in it
-	"/api/v1/canon":                                              aPerson,
-	"/api/v1/canon/history":                                      aPerson,
-	"/api/v1/canon/rollback":                                     aPerson,
-	"/api/v1/peers":                                              aPerson,
-	"/api/v1/peers/register":                                     theFirst, // whoever is registered under a name gets what is written to it
-	"/api/v1/peers/":                                             theFirst,
-	"/api/v1/tasks":                                              aPerson,
-	"/api/v1/tasks/":                                             aPerson,
-	"/api/v1/discovery/":                                         aPerson,
-	"/api/v1/claude-accounts":                                    aPerson,
-	"/api/v1/claude-accounts/":                                   aPerson,
-	"/api/v1/claude-logins":                                      aPerson,
-	"/api/v1/claude-logins/":                                     aPerson,
-	"GET /api/v1/phones":                                         aPerson,
-	"POST /api/v1/phones":                                        aPerson,
-	"DELETE /api/v1/phones/{id}":                                 aPerson,
+	// Who may say yes, and whose key it is, the routes look up themselves (steps.go).
+	"GET /api/v1/steps":                   aPerson,
+	"POST /api/v1/steps":                  aPerson,
+	"POST /api/v1/steps/drop":             aPerson,
+	"POST /api/v1/steps/allow":            aPerson,
+	"POST /api/v1/steps/keys":             aPerson,
+	"POST /api/v1/steps/run":              aPerson,
+	"GET /api/v1/steps/file":              aPerson,
+	"GET /api/v1/steps/runs/{id}":         aPerson,
+	"GET /api/v1/steps/runs/{id}/log":     aPerson,
+	"POST /api/v1/steps/runs/{id}/{what}": aPerson,
+	"GET /api/v1/clusters":                aPerson,
+	"POST /api/v1/clusters":               theFirst, // the code of every project can go there
+	"POST /api/v1/clusters/{id}/again":    theFirst,
+	"DELETE /api/v1/clusters/{id}":        theFirst,
+	"GET " + BuildingPath:                 anybody, // asks for a key that Agenity knows, see internal/buildings
+	"GET " + BuildingPath + "/{file}":     anybody, // the chart for such a cluster, with no secret in it
+	"/api/v1/canon":                       aPerson,
+	"/api/v1/canon/history":               aPerson,
+	"/api/v1/canon/rollback":              aPerson,
+	"/api/v1/peers":                       aPerson,
+	"/api/v1/peers/register":              theFirst, // whoever is registered under a name gets what is written to it
+	"/api/v1/peers/":                      theFirst,
+	"/api/v1/tasks":                       aPerson,
+	"/api/v1/tasks/":                      aPerson,
+	"/api/v1/discovery/":                  aPerson,
+	"/api/v1/claude-accounts":             aPerson,
+	"/api/v1/claude-accounts/":            aPerson,
+	"/api/v1/claude-logins":               aPerson,
+	"/api/v1/claude-logins/":              aPerson,
+	"GET /api/v1/phones":                  aPerson,
+	"POST /api/v1/phones":                 aPerson,
+	"DELETE /api/v1/phones/{id}":          aPerson,
 
 	// What they give and take is that of whoever asks, see for_you.go.
 	"GET /api/v1/home":                    aPerson,
@@ -251,6 +262,17 @@ var whoMay = map[string]access{
 	"PATCH /api/v1/mine/{id}":         aPerson,
 	"DELETE /api/v1/mine/{id}":        aPerson,
 	"DELETE /api/v1/mine":             aPerson,
+
+	// The same, see arrive.go: what somebody brings along is theirs until they say yes to it.
+	"GET /api/v1/arrivals":                            aPerson,
+	"POST /api/v1/arrivals":                           aPerson,
+	"GET /api/v1/arrivals/along":                      aPerson,
+	"PATCH /api/v1/arrivals/{id}":                     aPerson,
+	"DELETE /api/v1/arrivals/{id}":                    aPerson,
+	"POST /api/v1/arrivals/{id}/sort":                 aPerson,
+	"POST /api/v1/arrivals/{id}/begin":                aPerson,
+	"GET /api/v1/arrivals/{id}/files/{n}":             aPerson,
+	"GET /api/v1/arrivals/{id}/files/{n}/held/{line}": aPerson,
 
 	"GET /api/v1/projects":                       aPerson,
 	"POST /api/v1/projects":                      aPerson,

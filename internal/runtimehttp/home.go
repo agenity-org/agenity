@@ -31,6 +31,7 @@ type home struct {
 	Names       []string `json:"names"` // of all projects
 
 	Questions []foryou.Item `json:"questions"`        // the oldest first
+	Approvals []approval    `json:"approvals"`        // what waits for a yes, for the phone: the page has its Inbox
 	Look      []foryou.Item `json:"look"`             // what there is to look at
 	Work      []worksNow    `json:"work"`             // who is at work
 	Rest      []restsNow    `json:"rest"`             // who cannot go on now, and why
@@ -260,12 +261,12 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		where, one = names[0], &names[0]
 	}
 	since := time.Time{}
-	h := home{All: all, Names: s.itsTeams(ctx, agents), Past: past, Now: now, News: []news{}, Work: []worksNow{}, Rest: []restsNow{}, Decided: []foryou.Item{}, Projects: []homeInShort{}, Waited: []foryou.Day{}}
+	h := home{All: all, Names: s.itsTeams(ctx, agents), Past: past, Now: now, Approvals: []approval{}, News: []news{}, Work: []worksNow{}, Rest: []restsNow{}, Decided: []foryou.Item{}, Projects: []homeInShort{}, Waited: []foryou.Day{}}
 	if past {
 		h.Questions, h.Look = s.waitedThen(ctx, foryou.Question, one, now), s.waitedThen(ctx, foryou.Look, one, now)
 	} else {
 		since = s.rt.ForYou().Since(s.who(ctx), where, now)
-		h.Questions, h.Look = s.waiting(ctx, foryou.Question, one), s.waiting(ctx, foryou.Look, one)
+		h.Questions, h.Approvals, h.Look = s.waiting(ctx, foryou.Question, one), s.approvals(ctx, one), s.waiting(ctx, foryou.Look, one)
 		h.Waited = s.wasNeeded(ctx, one, now)
 		if kept, err := s.keptOnes(s.who(ctx)); err == nil { // else the page says why, when they open it
 			h.Kept = len(kept)

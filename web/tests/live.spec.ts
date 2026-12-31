@@ -485,6 +485,8 @@ test("an answer that waits for the person is read also when nobody could write d
 
 // A sentence that somebody finished is sent to whom it was said, whatever happens to the microphone afterwards.
 const WRITES = "Writing it down";
+/** The microphone hears the sentence in real time, from the first to the third second, and then a pause. A full computer needs longer. */
+const HEARD = { timeout: 10_000 };
 /** Our voice listens. What it hears stays unanswered until answers() is called, then it is "Sentence 1." and so on. The first call comes while the person speaks, the second in the pause. */
 async function ourEar(page: Page, status = 200) {
   api.voice.listen = { ...OURS };
@@ -512,7 +514,7 @@ for (const [what, does] of afterwards) {
     const ear = await ourEar(page);
     await opens(page, { hears: false, speaks: false });
     await wave(page).click();
-    await expect(state(page)).toHaveText(WRITES);
+    await expect(state(page)).toHaveText(WRITES, HEARD);
     await does(page);
     ear.answers();
     await expect.poll(() => sent[0]).toBe("Agenity: Sentence 1.");
@@ -524,7 +526,7 @@ for (const when of ["speaks", "waits for the words"]) {
     const ear = await ourEar(page), calls = await ourVoice(page, () => 100);
     await opens(page, { hears: false, speaks: false });
     await page.getByTestId("talk-aloud").click();
-    await (when === "speaks" ? speaking(page) : expect(state(page)).toHaveText(WRITES));
+    await (when === "speaks" ? speaking(page) : expect(state(page)).toHaveText(WRITES, HEARD));
     comes(from("lead", "The shop is ready."));
     await expect(state(page)).toHaveText(when === "speaks" ? WRITES : "Your lead speaks");
     ear.answers();
@@ -537,7 +539,7 @@ test("a sentence that nobody could write down is told also when the microphone i
   const ear = await ourEar(page, 502);
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
-  await expect(state(page)).toHaveText(WRITES);
+  await expect(state(page)).toHaveText(WRITES, HEARD);
   await mute(page).click();
   ear.answers();
   await expect(note(page)).toHaveText("Our voice does not answer. Please say that again.");
@@ -563,7 +565,7 @@ for (const [what, does] of afterwards.slice(1, 3)) {
     await page.route("**/api/v1/chats/Agenity/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
     await opens(page, { hears: false, speaks: false });
     await wave(page).click();
-    await expect(state(page)).toHaveText(WRITES);
+    await expect(state(page)).toHaveText(WRITES, HEARD);
     await does(page);
     ear.answers();
     if (what !== "ends the conversation") {
@@ -587,7 +589,7 @@ for (const [what, does] of afterwards.slice(1, 3)) {
     const ear = await ourEar(page, 502), lost = note(page).filter({ hasText: "What you said" });
     await opens(page);
     await wave(page).click();
-    await expect(state(page)).toHaveText(WRITES);
+    await expect(state(page)).toHaveText(WRITES, HEARD);
     await does(page);
     ear.answers();
     await expect(lost).toHaveCount(1);
@@ -711,7 +713,7 @@ test("two sentences go out in their order, also when the microphone was off betw
   });
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
-  await expect(state(page)).toHaveText(WRITES);
+  await expect(state(page)).toHaveText(WRITES, HEARD);
   await mute(page).click();
   await mute(page).click();
   await expect.poll(() => second, { timeout: 10_000 }).toBe(true);
@@ -728,7 +730,7 @@ test("when the voice that listens fails while an answer is read, the browser doe
   await ourVoice(page, () => 100, 6);
   await opens(page);
   await wave(page).click();
-  await expect(state(page)).toHaveText(WRITES);
+  await expect(state(page)).toHaveText(WRITES, HEARD);
   comes(from("Agenity", "The shop is ready."));
   await expect(state(page)).toHaveText(SPEAKS);
   ear.answers();

@@ -23,6 +23,9 @@ func TestEachKindOfAgentAsksAboutARepository(t *testing.T) {
 	}
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// OpenCode has run in this home before: else each one here waits until the one before it has
+	// ended, see beforeOpenCode.
+	write(t, filepath.Join(home, ".local", "share", "opencode", "opencode.db"), "")
 	n := 0
 	start := func(slug, dir string) error {
 		t.Helper()

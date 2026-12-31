@@ -25,7 +25,7 @@ type Notes interface {
 	Say(note *Note)
 	// Read takes away the note at this place: the person has read or answered it elsewhere.
 	Read(place string)
-	// Counts says how many questions wait for the person, for the icon of the app.
+	// Counts says how many answers the person owes, for the icon of the app.
 	Counts(questions int)
 	// Works is true while the phone must not fall asleep.
 	Works(on bool)
@@ -45,6 +45,7 @@ type Note struct {
 	Chat     string // an answer goes to this agent, "" when nothing can be answered here: there are several things in it
 	Question string // and to this question of it, "" is the chat itself
 	Choices  string // one on each line, the best first
+	InApp    bool   // it is answered in the app alone, where all about it stands: it has no choices, and its one button opens the app
 }
 
 // Says is the text on a phone that has room for so many choices as buttons: it names the others.
@@ -339,7 +340,7 @@ func (is *shown) says(got chats, partner string, notes Notes) string {
 		notes.Read(place)
 	}
 	if got.ForYou != nil {
-		notes.Counts(*got.ForYou) // before the notes: on some phones they carry it to the icon
+		notes.Counts(*got.ForYou + len(got.Approvals)) // before the notes: on some phones they carry it to the icon
 	}
 	for _, n := range say {
 		notes.Say(&n)
@@ -351,7 +352,12 @@ func (is *shown) says(got chats, partner string, notes Notes) string {
 // chats is what a closed phone reads of GET /api/v1/chats.
 type chats struct {
 	ForYou *int `json:"for_you"` // nil from an Agenity before there were kinds of messages
-	Chats  []struct {
+	// Approvals are what waits for a yes. A person reads all about it before they give one, so a note only says that it waits.
+	Approvals []struct {
+		ID, Title, From, Team string
+		At                    time.Time
+	}
+	Chats []struct {
 		Name, Team   string
 		Lead, Itself bool
 		Through      bool // Agenity itself tells the person of it, so it is not said twice
@@ -383,11 +389,25 @@ const youDecide = "You decide"
 
 // call are the things that call the person, each by itself. What the partner says they hear.
 func (got chats) call(partner string) (all []thing) {
+	leads := map[string]bool{}
 	for _, c := range got.Chats {
-		title := c.Name
-		if c.Lead && unnamed.MatchString(c.Name) {
-			title = "Tech Lead"
+		leads[c.Name] = c.Lead
+	}
+	called := func(name string) string {
+		if leads[name] && unnamed.MatchString(name) {
+			return "Tech Lead"
 		}
+		return name
+	}
+	for _, a := range got.Approvals {
+		title := called(a.From)
+		if a.Team != "" {
+			title += " · " + a.Team
+		}
+		all = append(all, thing{Note{Title: title, Text: a.Title, Opens: "home", Chat: a.From, Question: a.ID, InApp: true}, "approval/" + a.ID, a.At, true, false})
+	}
+	for _, c := range got.Chats {
+		title := called(c.Name)
 		if !c.Itself && c.Team != "" {
 			title += " · " + c.Team
 		}

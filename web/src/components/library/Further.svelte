@@ -52,7 +52,7 @@
       {#if has.more}<p class="soft">{f.more(say(has.more))}</p>{#if has.ways.length < MANY}<Button onclick={() => read(MANY)}>{t.more}</Button>{/if}{/if}
     {/if}
     {#each has?.silent || [] as s (s.why)}<p class="soft">{s.why}</p>{/each}
-    {#if has}<p class="soft">{f.by(has.by)} {has.ways.length ? f.look : ''}</p>{/if}
+    {#if has?.ways.length}<p class="soft">{f.look}</p>{/if}
   </div>
 </div>
 

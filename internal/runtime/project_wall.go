@@ -324,6 +324,11 @@ func (r *Runtime) ReachOf(by Caller) Reach {
 		return Reach{all: true, may: r.lessLocked(Asker{Person: speaksFor}, several, name)}
 	}
 	may := r.lessLocked(Asker{Agent: name}, several, name)
+	for _, id := range []string{Itself, itselfID, r.byName[Itself]} { // each agent writes to it, whoever has ordered its work, see itself.go
+		if can, less := may[id]; less {
+			may[id] = can | rights.OrderWork
+		}
+	}
 	if me.Is(RoleMemberShepherd) { // only a person makes one, to look after all their teams
 		return Reach{all: true, may: may}
 	}

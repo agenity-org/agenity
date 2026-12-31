@@ -94,6 +94,49 @@ func (h *Host) merges(p *Pull) {
 	if h.Clock != nil {
 		p.Ended = h.Clock()
 	}
+	if on := h.branches[p.Branch]; p.Owner == "ada" && on != nil && p.Into == "main" { // what somebody changed on main meanwhile is not looked at here
+		for name, text := range on {
+			h.put(name, text)
+		}
+		h.commits = slices.Clone(h.messages[p.Branch])
+	}
+}
+
+// Closes ends a pull request without merging it.
+func (h *Host) Closes(number int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.pulls {
+		if p.Number == number {
+			p.Closed = true
+		}
+	}
+}
+
+// Drops deletes a branch, as a person or the server does after a merge.
+func (h *Host) Drops(branch string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.branches, branch)
+	delete(h.messages, branch)
+	delete(h.own, branch)
+}
+
+// Stranger is an open pull request out of the fork of somebody who may not write here.
+func (h *Host) Stranger(owner, branch string) (number int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.opened(owner, branch, "main", "Something", "", "0123").Number
+}
+
+// Pulls are all of them, the oldest first.
+func (h *Host) Pulls() (all []Pull) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.pulls {
+		all = append(all, *p)
+	}
+	return all
 }
 
 // SetInto points a pull request at another branch, as the one who opened it can at any time.
@@ -146,7 +189,7 @@ func (h *Host) repoOf(owner string, mayPush bool) map[string]any {
 		if mayPush {
 			level = 40
 		}
-		return map[string]any{"id": h.labID(owner), "web_url": address, "default_branch": "main", "issues_enabled": !h.Off,
+		return map[string]any{"id": h.labID(owner), "web_url": address, "default_branch": "main", "issues_enabled": !h.Off, "visibility": map[bool]string{true: "private", false: "public"}[h.Private],
 			"permissions": map[string]any{"project_access": map[string]any{"access_level": level}, "group_access": nil}}
 	}
 	return map[string]any{"id": 1, "name": "app", "full_name": owner + "/app", "private": h.Private, "html_url": address, "owner": map[string]any{"login": owner},

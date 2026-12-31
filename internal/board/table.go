@@ -44,6 +44,13 @@ type Card struct {
 	Passed    []string  `json:"passed,omitempty"` // the steps that it has behind it, while it is on its way: see ledger.Passed
 
 	Elsewhere []Elsewhere `json:"elsewhere,omitempty"` // the projects for which it waits
+	Held      *Held       `json:"held,omitempty"`
+}
+
+// Held is why nothing is checked for a ticket now (docs/adr/0070): so many red rounds in a row, until somebody says how it goes on.
+type Held struct {
+	Reds int    `json:"reds"`
+	By   string `json:"by,omitempty"` // the agent that says it, "" for the person
 }
 
 // Table is the board of a project.

@@ -41,7 +41,7 @@ func (k *Keeper) Brings(t *testing.T, all ...Elsewhere) { t.Helper(); k.brings(t
 func (k *Keeper) Lines(t testing.TB, who Reader, q Far) []string { t.Helper(); return k.far(t, who, q) }
 
 // WithWays is the same memory with another store for the relations.
-func (k *Keeper) WithWays(home WaysHome) *Keeper {
+func (k *Keeper) WithWays(home Home) *Keeper {
 	o := k.o
 	o.Ways = home
 	again := New(o)
@@ -77,10 +77,36 @@ func (k *Keeper) Fills(t testing.TB, again bool) (waits int, err error) {
 	return k.fill(t.Context(), k.meaning, "test", again)
 }
 
+// AllHeld is what the store of the relations has to have by now.
+func (k *Keeper) AllHeld(t testing.TB) []Held {
+	t.Helper()
+	sets, err := raw(k.o.Store).Sets(t.Context(), shop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, s := range sets {
+		ids = append(ids, s.ID)
+	}
+	sources, err := raw(k.o.Store).Sources(t.Context(), ids, persistence.MemorySourceQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []persistence.MemoryChange
+	for _, s := range sources {
+		all = append(all, persistence.MemoryChange{Project: shop, Address: s.Address})
+	}
+	put, gone, err := k.held(t.Context(), k.ways, all)
+	if err != nil || len(gone) != 0 {
+		t.Fatalf("%d are gone, %v", len(gone), err)
+	}
+	return put
+}
+
 // Index is the name under which the other store has it.
 func (k *Keeper) Index() string { _, index := k.ways.now(); return index }
 
 // OwnWays follows the relations in Agenity's own database.
-func OwnWays(store persistence.Store) Ways {
-	return own{store.Memory(), func(address string) Project { return NewProject(address, nil) }}
+func OwnWays(store persistence.Store) own {
+	return own{store.Memory(), func(address string) Project { return NewProject(address, nil) }, &meshes{}}
 }

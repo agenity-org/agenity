@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -19,7 +18,6 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
-	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
 )
@@ -125,10 +123,7 @@ func (h *talkers) waits(when, want string) {
 // note, without a sound. Then they look into the app, and the third one rings again.
 func TestAnHourOfATeam(t *testing.T) {
 	h := aTeam(t)
-	hub := rooms.NewHub()
-	srv := httptest.NewServer(hub)
-	defer srv.Close()
-	h.person.Phones = phonesOf(t, srv.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	link, _, _, err := h.person.Phones.Invite(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -780,10 +775,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hub := rooms.NewHub()
-	srv := httptest.NewServer(hub)
-	defer srv.Close()
-	h.person.Phones = phonesOf(t, srv.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	link, _, _, err := h.person.Phones.Invite(t.Context())
 	if err != nil {
 		t.Fatal(err)

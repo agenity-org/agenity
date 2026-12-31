@@ -48,6 +48,7 @@ const (
 // tellAll says what came out of each round that is over and that nobody has heard of.
 func (r *Rounds) tellAll(ctx context.Context) {
 	for ctx.Err() == nil {
+		r.asksPerson()
 		r.mu.Lock()
 		var one *Round
 		for _, it := range r.kept.Rounds {
@@ -64,7 +65,7 @@ func (r *Rounds) tellAll(ctx context.Context) {
 		r.mu.Unlock()
 		// The person first, before it is noted: a check can wait for what only they can do, and nothing
 		// else tells them. After a crash in between they can read it twice.
-		if job.State == Broke {
+		if job.State == Broke && !job.ForStep {
 			r.person(job.Agent, "What "+job.Agent+" pushed could not be checked, so nobody knows whether it is good, and its ticket stays open: "+job.Words, job.Help)
 		}
 		// Then noted, then told: after a crash in between an agent hears nothing of it, and not
@@ -103,6 +104,16 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 		if err := r.Server.Comment(ctx, job.Repo, ticket, comment(job)); err != nil {
 			fmt.Fprintf(os.Stderr, "delivery: the result of a round does not stand at ticket #%d: %v\n", ticket, err)
 		}
+	}
+	if job.State == Green && r.Desk != nil {
+		r.Desk.Goes(job.Repo, job.of(), "Its checks are green.")
+	}
+	if job.Agent == "" {
+		return
+	}
+	if job.Stop != "" {
+		r.tellStop(job)
+		return
 	}
 	lead := r.Agents.Lead(job.Agent)
 	err := r.Agents.Tell(job.Agent, toAgent(job, line))
@@ -279,6 +290,9 @@ func comment(job Round) string {
 	if job.Help != "" {
 		where = "\n\n" + unnamed(job, job.Help) + where
 	}
+	if job.Stop != "" {
+		where += fmt.Sprintf("\n\nThat makes %d red ones in a row, so what is pushed for it is not checked until somebody has said how it goes on.", job.Reds)
+	}
 	return about + "red at " + job.Step + ".\n\n`" + code(cmp.Or(job.First, job.Words)) + "`" + where
 }
 
@@ -319,6 +333,13 @@ func (m message) String() string {
 // toAgent is what the agent that pushed is told, once, in at most 20 lines.
 func toAgent(job Round, line int) string {
 	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch}
+	if job.ForStep {
+		text := "The round of " + job.Branch + " at " + short(job.Commit) + ", for the step that you asked for: " + sentence(job)
+		if job.State == Green {
+			text += " Ask for the step again."
+		}
+		return text + "\n" + m.String()
+	}
 	switch job.State {
 	case Green:
 		text := "The round of your push is green: " + sentence(job)

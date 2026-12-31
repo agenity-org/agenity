@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './agenity';
 import { long, toBar, toState } from './projects';
+import { speedOf, WORK } from '../../../web/tests/speed';
 
 const shows = (page: Page, is: 'hidden' | 'visible') => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, is);
 const phone = <T>(page: Page, what: string) => page.evaluate((what) => (globalThis as any).phoneTest[what], what) as Promise<T>;
@@ -136,14 +137,17 @@ test('an app that the phone has started for an answer opens no line of its own u
   await expect(page.getByTestId('question')).toHaveCount(2);
 });
 
-test('after a cold start Home and State stand within a second with their time, and then become the present', async ({ app, agenity, page }) => {
+test('after a cold start Home and State stand at once with their time, and then become the present', async ({ app, agenity, page }) => {
+  test.setTimeout(60_000);
   agenity.state.courses.bookshop = long(50_000, 500);
+  const speed = await speedOf(page);
   await app('/');
   await page.getByTestId('project-row').filter({ hasText: 'bookshop' }).click();
   await expect(page.getByTestId('burn')).toBeVisible();
   await expect(page.getByTestId('question')).toHaveCount(1);
   await expect(page.getByTestId('as-of'), 'it is the present').toHaveCount(0);
   await page.waitForTimeout(1300);
+  const { one } = await speed.weighs(async () => {}); // before the start: after it there is no time, what is new comes soon
   await page.evaluate(() => { const last = JSON.parse(localStorage.getItem('last home')!); last.at -= 3 * 60_000; localStorage.setItem('last home', JSON.stringify(last)); });
 
   // Agenity takes four seconds, and meanwhile the question has been answered elsewhere.
@@ -156,8 +160,8 @@ test('after a cold start Home and State stand within a second with their time, a
   await page.reload();
   await expect.poll(() => page.evaluate(() => !!(globalThis as any).stood)).toBe(true);
   const stood = await page.evaluate(() => Math.round((globalThis as any).stood));
-  console.log(`cold start: Home of 500 tickets and 50,000 events stands after ${stood} ms`);
-  expect(stood).toBeLessThan(1000);
+  console.log(`cold start: Home of 500 tickets and 50,000 events stands after ${stood} ms, ${(stood / one).toFixed(1)} pieces`);
+  expect(stood / one, 'by the clock: a piece of work takes 17 to 28 ms there, so this is at most a second').toBeLessThan(36 * WORK);
   await expect(page.getByTestId('as-of')).toHaveText('This is how it was 3 minutes ago. What is new comes in a moment.');
   await toState(page);
   await expect(page.getByTestId('as-of').filter({ hasNotText: '3 minutes ago' }), 'State says it itself, with the time of its own').toHaveCount(1);

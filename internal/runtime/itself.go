@@ -157,6 +157,9 @@ const (
 	mostPersonWords = 6
 )
 
+// itselfLooks is how often somebody looks whether Agenity itself runs, when nobody has asked for it. Tests change it.
+var itselfLooks = 3 * time.Second
+
 // KeepItself lets Agenity itself run from now on, until ctx ends.
 func (r *Runtime) KeepItself(ctx context.Context, hooks ItselfHooks) {
 	r.itself.mu.Lock()
@@ -167,7 +170,7 @@ func (r *Runtime) KeepItself(ctx context.Context, hooks ItselfHooks) {
 			r.HearsItself(h)
 		}
 	}
-	for every := time.NewTicker(3 * time.Second); ; {
+	for every := time.NewTicker(itselfLooks); ; {
 		r.keepItself()
 		select {
 		case <-ctx.Done():

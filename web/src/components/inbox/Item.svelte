@@ -32,6 +32,8 @@
   import Look from '../home/Look.svelte';
   import Shown from '../home/Shown.svelte';
   import Answers from './Answers.svelte';
+  import StepProgram from './StepProgram.svelte';
+  import StepYes from './StepYes.svelte';
 
   let { id, row = undefined, onclose = () => {}, onnews = () => {} } = $props();
   const t = w.inbox;
@@ -90,7 +92,7 @@
     if (words && !text.trim().endsWith('?')) form_.gives({ text: text.trim() }, text.trim(), text);
     else asksBack(id, text.trim());
   }
-  let form_ = $state();
+  let form_ = $state(), step = $state.raw(null); // step: what a step with a key would run
   const yours = $derived(is?.how === 'answered' || is?.how === 'in the chat');
   const yes = $derived(kind === 'approval' && yours && is.chose?.[0] === is.choices?.[0]);
 </script>
@@ -120,7 +122,8 @@
       {#if more}<div class="text"><Words text={more} by={from} /></div>{/if}
       {#if is.why}<p><b>{t.why4}</b> {is.why}</p>{/if}
       {#if is.meanwhile && acts}<p><b>{t.untilThen}</b> {is.meanwhile}</p>{/if}
-      {#if is.facts?.length}<dl aria-label={t.facts}>{#each is.facts as f (f.name)}<div><dt>{f.name}</dt><dd>{f.text}</dd></div>{/each}</dl>{/if}
+      {#if is.facts?.length}<dl aria-label={t.facts}>{#each is.facts as f, i (i)}<div class:warns={f.warns}><dt>{f.name}</dt><dd>{f.text}</dd></div>{/each}</dl>{/if}
+      {#if is.run}<StepProgram id={is.run} bind:of={step} />{/if}
       {#if opens.length || (is.files?.length && form !== 'keep') || is.artifact || (is.plan && hasPlan(from))}
         <div class="does">
           {#each opens as { to: it, work } (it)}<Button {...(work ? { onclick: () => page.showsWork(work) } : { href: it, target: '_blank', rel: 'noopener noreferrer' })}>{w.home.open(it)}</Button>{/each}
@@ -150,11 +153,12 @@
         </div>
       {:else if acts}
         <Answers bind:this={form_} {is} bind:typed={own.value} {ticket} onsent={() => { wrong = ''; }} />
+        {#if is.run && step?.same}<StepYes {is} of={step} onno={(text) => form_.gives({ choices: [is.choices[1]], text }, `${is.choices[1]}: ${text}`, text)} onsent={() => { watch.again(); onnews(); }} />{/if}
       {:else if is.ended && kind !== 'answer'}
         <div class="panel" role="status" tabindex="-1" data-testid="in-said">
           {#if yours}
             <p><b>{t.youSaid(is.said)}</b></p>
-            {#if is.trouble}<p class="wrong">{is.trouble}</p>{:else if is.did}<p>{t.isDone}</p>{:else if yes && is.over === 'rule'}<p>{t.isBeingDone}</p>
+            {#if is.trouble}<p class="wrong">{is.trouble}</p>{:else if is.run}<p>{yes ? w.steps.saidYes : w.steps.saidNo}</p>{:else if is.did}<p>{t.isDone}</p>{:else if yes && is.over === 'rule'}<p>{t.isBeingDone}</p>
             {:else if is.how === 'answered' && !mine}<p>{(kept?.missed ? t.toldLater : t.told)(who)}</p>{/if}
           {:else}<p><b>{t.over[is.how] ?? t.over['']}</b></p>{#if is.said}<p>{is.said}</p>{/if}{/if}
         </div>
@@ -192,7 +196,8 @@
   dl { display: grid; gap: 0; margin: 0; border-block-start: 1px solid var(--line); }
   dl > div { display: grid; grid-template-columns: minmax(6rem, 30%) minmax(0, 1fr); gap: var(--s3); padding-block: var(--s2); border-block-end: 1px solid var(--line); }
   dt { color: var(--soft); }
-  dd { margin: 0; }
+  dd { margin: 0; white-space: pre-line; }
+  .warns :is(dt, dd) { color: var(--red); font-weight: var(--w-strong); }
   .does { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .panel { outline: 0; display: grid; gap: var(--s1); padding: var(--s3) var(--s4); border-radius: var(--round); background: var(--tint); }
   .wrong { color: var(--red); font-weight: var(--w-strong); }

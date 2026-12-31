@@ -66,6 +66,7 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
@@ -128,6 +129,11 @@ type Server struct {
 
 	// Rounds are the checks after each push, nil when they are off.
 	Rounds Rounds
+
+	// What somebody brings along for a project that runs already, see arrive.go. Sorters and HomeOfPerson are others in a test.
+	arriving     arrivals
+	Sorters      Sorters
+	HomeOfPerson string
 	// toMerge is when Agenity told a lead that the main branch does not have the change of a ticket, by the repository and its number.
 	toMerge sync.Map
 	// Clusters are those somewhere else that call this Agenity, nil when it takes none.
@@ -139,6 +145,11 @@ type Server struct {
 	Projects *project.Projects
 	// People are those who use this Agenity, nil in tests: then there is one person, without a name.
 	People *people.People
+	// Steps are those that need a key (docs/adr/0059), nil where none can run. StepWork is what the main branch has, and
+	// MountedKeys are the names of the keys that the installation brings as files.
+	Steps       *steps.Steps
+	StepWork    StepWork
+	MountedKeys func() []string
 	// Company checks the sign-in of a company, nil without one. Then AuthToken is empty.
 	Company  *auth.OIDCProvider
 	notTaken notTaken
@@ -372,6 +383,7 @@ func (s *Server) routes() *routes {
 	s.chatRoutes(mux)
 	s.forYouRoutes(mux)
 	s.allOfMineRoutes(mux)
+	s.arriveRoutes(mux)
 	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)
@@ -409,6 +421,16 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.rt.Choices(s.orderOf(r))) // what is for the work of who asks
 	})
+	mux.HandleFunc("GET /api/v1/steps", s.stepsOf)
+	mux.HandleFunc("POST /api/v1/steps", s.stepAccept)
+	mux.HandleFunc("POST /api/v1/steps/drop", s.stepDrop)
+	mux.HandleFunc("POST /api/v1/steps/allow", s.stepAllow)
+	mux.HandleFunc("POST /api/v1/steps/keys", s.stepKey)
+	mux.HandleFunc("POST /api/v1/steps/run", s.stepRun)
+	mux.HandleFunc("GET /api/v1/steps/file", s.stepFile)
+	mux.HandleFunc("GET /api/v1/steps/runs/{id}", s.stepRunOf)
+	mux.HandleFunc("GET /api/v1/steps/runs/{id}/log", s.stepLog)
+	mux.HandleFunc("POST /api/v1/steps/runs/{id}/{what}", s.stepSays)
 	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("PUT /api/v1/rounds/settings", s.setRounds)
@@ -1424,7 +1446,7 @@ type beginAgent struct {
 	Skills           []string               `json:"owned_skills"`
 	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
-	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
+	Anyway           allows                 `json:"anyway"` // also where memory is missing, or where it can read what no agent may
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 	Said             string                 `json:"said"`   // the ID of that message, see once.go
 	private          string                 // who else reads that
@@ -1524,7 +1546,8 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
 		Stays:   stays,
-		Anyway:  req.Anyway,
+		Anyway:  req.Anyway.costs(),
+		Lets:    req.Anyway.reads(),
 		Goal:    req.Goal,
 		Skills:  req.Skills,
 		Carries: req.Roles,
@@ -1580,8 +1603,8 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			notForYou(w)
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) {
-			refuse(w, err)
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.As(err, new(*runtime.CouldRead)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) {
+			refuse(w, err, req.Anyway)
 			return
 		}
 		if err != nil {
@@ -1655,7 +1678,7 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 // 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)),
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)), errors.As(err, new(*runtime.CouldRead)),
 		errors.Is(err, rights.ErrTaken), errors.Is(err, rights.ErrLast), errors.Is(err, rights.ErrIn), errors.Is(err, runtime.ErrChangesOver), errors.Is(err, runtime.ErrNothingOfTheirs):
 		return http.StatusConflict
 	case errors.Is(err, rights.ErrNotIn):
@@ -1791,8 +1814,8 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if sub == "" && r.Method == http.MethodDelete {
-					if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); err != nil {
-						refuse(w, err)
+					if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r).costs()); err != nil {
+						refuse(w, err, anyway(r))
 						return
 					}
 					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cleaned": true, "wasLive": false})
@@ -1868,8 +1891,9 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) || errors.As(err, new(*runtime.NotKept)) {
-			refuse(w, err)
+		s.agentLeaves(name)
+		if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r).costs()); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) || errors.As(err, new(*runtime.NotKept)) {
+			refuse(w, err, anyway(r))
 			return
 		}
 		// #377 P0 TRIGGER layer: also delete the persistence row so the
@@ -1926,14 +1950,14 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.rt.Rename(s.doer(r.Context()), name, req.NewName); err != nil {
-			refuse(w, err)
+			refuse(w, err, "")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
 	case sub == "restart" && r.Method == http.MethodPost:
-		info2, err := s.rt.RestartNow(s.doer(r.Context()), name, anyway(r))
+		info2, err := s.rt.RestartNow(s.doer(r.Context()), name, anyway(r).costs(), anyway(r).reads())
 		if err != nil {
-			refuse(w, err)
+			refuse(w, err, anyway(r))
 			return
 		}
 		writeJSON(w, http.StatusOK, info2)
@@ -1947,8 +1971,11 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target required"})
 			return
 		}
-		info, err := s.rt.Handoff(s.doer(r.Context()), name, req.Target)
-		if err != nil {
+		info, err := s.rt.Handoff(s.doer(r.Context()), name, req.Target, anyway(r).reads())
+		if errors.As(err, new(*runtime.CouldRead)) {
+			refuse(w, err, anyway(r))
+			return
+		} else if err != nil {
 			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
@@ -2366,6 +2393,7 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		s.projectIsGone(name)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case http.MethodPatch:
 		var req struct {
@@ -3262,6 +3290,19 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			notTheirs(w)
 			return
 		}
+		if was := body.ID != "" && s.Vault.IsStepKey(body.ID); was || body.Provider == vault.StepKey {
+			if body.ID != "" && (!was || body.Provider != vault.StepKey) {
+				http.Error(w, "The key of a step stays one, and no other key becomes one. Make a new one.", http.StatusConflict)
+				return
+			}
+			id, err := s.storesStepKey(r.Context(), body.ID, body.Label, body.Value)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"id": id})
+			return
+		}
 		id, err := s.stores(r.Context(), body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
 		if err != nil {
 			http.Error(w, plain(err), http.StatusInternalServerError)
@@ -3293,6 +3334,10 @@ func (s *Server) vaultByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.mayRemove(r.Context(), id) {
 		notTheirs(w)
+		return
+	}
+	if why := s.keepsStepKeys(id); why != "" {
+		http.Error(w, why, http.StatusConflict)
 		return
 	}
 	if err := s.Vault.Delete(id); err != nil {

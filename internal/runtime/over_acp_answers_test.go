@@ -435,8 +435,12 @@ func TestPastedLinesAreOneMessage(t *testing.T) {
 	for i := range 8 {
 		ok(t, h.r.TypesTo(o.sess, "", fmt.Appendf(nil, "think 1%d\r", i)))
 	}
-	until(t, "it has heard all", func() bool { return len(h.got("bob")) == 10 && !o.works() })
-	for i, m := range h.got("bob") {
+	// Whether the model has read what came into a turn that ended at once is open, and then it comes once more and says so.
+	first := func() []string {
+		return slices.DeleteFunc(h.got("bob"), func(m string) bool { return strings.Contains(m, "You may have had this message before") })
+	}
+	until(t, "it has heard all", func() bool { return len(first()) == 10 && !o.works() })
+	for i, m := range first() {
 		want := strings.ReplaceAll(lines, "\r", "\n")
 		if i > 1 {
 			want = fmt.Sprintf("think 1%d", i-2)

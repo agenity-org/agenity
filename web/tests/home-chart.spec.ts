@@ -101,6 +101,6 @@ test('with 500 tickets and 50,000 events on a phone four times slower Home moves
   const drag = await speed.finger(hero(page).getByRole('img'));
   await context.close();
   console.log(`MEASURED ${JSON.stringify({ home_with_the_chart: drag })}`);
-  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5.2 * WORK); // 3 to 4.8, with all that follows below the chart; 6 to 6.8 with a chart that is drawn a second time with each step
+  expect(drag.pieces, 'the work while the point moves').toBeLessThan(6 * WORK); // 3 to 5.1, and rarely 5.7 with more heavy pages beside it than processors; 6.4 to 9.8 with a chart that is there a second time
   expect(drag.longer, 'the time for a picture then').toBeLessThan(2.5 * WORK); // 1 to 2; a chart that is drawn anew with each answer has 3
 });

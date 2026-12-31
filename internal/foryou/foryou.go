@@ -412,8 +412,13 @@ func (l *List) Waiting(kind Kind) []Item {
 	return l.All(func(i Item) bool { return i.Kind == kind && i.Open() })
 }
 
+// GoesTo notes which one a message answers before it goes out, for an agent can answer at once. That it has got there says Belongs.
+func (l *List) GoesTo(message, to string) { l.links(message, to, false) }
+
 // Belongs notes that a message is the answer to another one.
-func (l *List) Belongs(message, to string) {
+func (l *List) Belongs(message, to string) { l.links(message, to, true) }
+
+func (l *List) links(message, to string, there bool) {
 	if message == "" || to == "" {
 		return
 	}
@@ -427,7 +432,7 @@ func (l *List) Belongs(message, to string) {
 		l.kept.Late = append(l.kept.Late, message)
 	}
 	l.kept.Of[message] = to
-	if i := l.atLocked(to); i >= 0 {
+	if i := l.atLocked(to); i >= 0 && there {
 		l.kept.Items[i].Owes = false
 	}
 	for len(l.kept.Late) > mostLinks {

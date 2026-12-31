@@ -8,7 +8,16 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/phones"
+	"github.com/agenity-org/agenity/internal/rooms"
 )
+
+// aHub is one that the phones of a test ask. It is made before them and so ends after them: its end
+// waits for whoever still asks something, and that can be 25 s.
+func aHub(t *testing.T) (address string) {
+	hub := httptest.NewServer(rooms.NewHub())
+	t.Cleanup(hub.Close)
+	return hub.URL
+}
 
 func phonesOf(t *testing.T, hub string) *phones.Phones {
 	t.Helper()

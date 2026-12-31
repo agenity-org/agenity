@@ -53,6 +53,16 @@ func talks(t *testing.T, r persistence.ConversationRepository) {
 		t.Errorf("a conversation that comes back: %+v", c)
 	}
 
+	// It goes to another agent as it is, and back.
+	must(r.Goes(ctx, "c1", "eve"))
+	if of, err := r.Of(ctx, "eve"); err != nil || len(of) != 1 || of[0].ID != "c1" || of[0].Last != 3 || string(of[0].State) != `{"kept": 7}` {
+		t.Errorf("the conversation of another agent: %+v, %v", of, err)
+	}
+	if of, err := r.Of(ctx, "ada"); err != nil || len(of) != 1 || of[0].ID != "c2" {
+		t.Errorf("what the first one still has: %+v, %v", of, err)
+	}
+	must(r.Goes(ctx, "c1", "ada"))
+
 	// The same thing twice is there once, and takes no number.
 	added := add("c1", `{"kept": 9}`, event("b", "m1", "something else"), event("d", "m2", "yz"))
 	if len(added) != 1 || added[0].ID != "d" || added[0].N != 4 || added[0].Conversation != "c1" {

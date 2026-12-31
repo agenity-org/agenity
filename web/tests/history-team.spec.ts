@@ -3,6 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { bar, field, place, tab } from './page';
+import { speedOf, WORK } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ago, gone, step, work } from './stand-in/history';
 
@@ -424,15 +425,21 @@ test('sixty at work, a title without an end and a thousand steps: it stands at o
   api.sessions = Array.from({ length: 60 }, (_, i) => agent(`dev-${i}`, { ...shop, crew: { ticket: { number: i + 1, title: i ? 'The order page' : LONG } } }));
   for (let i = 0; i < 60; i++) api.of.history.steps[`dev-${i}-1`] = work(i + 1);
   api.of.history.steps['dev-0-1'] = Array.from({ length: 1000 }, (_, i) => (i % 40 ? step(i, i % 3 ? 'called' : 'made', { of: i % 3 ? 'command' : 'file', title: i % 7 ? `Step ${i}` : LONG }) : step(i, 'told', { of: 'agent', by: 'lead', title: `Part ${i / 40} ${LONG}` })));
+  const speed = await speedOf(page);
   await open(page);
   await expect(page.getByTestId('agent-tile')).toHaveCount(60);
   expect(await fits(page)).toBeLessThanOrEqual(0);
-  const took = await page.evaluate(() => new Promise<number>((done) => {
-    const began = performance.now();
-    new MutationObserver((_, seen) => { if (document.querySelector('[data-testid="steps"] li')) { seen.disconnect(); requestAnimationFrame(() => done(performance.now() - began)); } }).observe(document.body, { childList: true, subtree: true });
+  const { is, pieces, one } = await speed.weighs(() => page.evaluate(async () => {
+    const w = window as any, from = performance.now();
     location.hash = '#/team/now/dev-0-1';
+    do await w.picture(); while (!document.querySelector('[data-testid="steps"] li') && performance.now() - from < 10_000);
+    w.still = true;
+    return performance.now() - from;
   }));
-  expect(took, 'milliseconds until its steps stand there').toBeLessThan(1000);
+  console.log(`MEASURED ${JSON.stringify({ steps: { ms: Math.round(is), pieces, clock: +(is / one).toFixed(1) } })}`);
+  // Measured 30 times: at most 4.2 pieces, and 6.2 by the clock; with the page there twice 29 of 30 times at least 4.5.
+  expect(pieces, 'how much work it is until its steps stand there').toBeLessThan(4.4 * WORK);
+  expect(is / one, 'and by the clock').toBeLessThan(10 * WORK);
   await expect(steps(page).getByRole('heading')).toHaveCount(4);
   expect(await steps(page).locator('li[data-kind]').count(), 'only what one reads is drawn').toBeLessThan(40);
   await steps(page).getByRole('button', { name: '31 steps before' }).first().click();

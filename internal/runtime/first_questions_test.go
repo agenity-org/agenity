@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -183,7 +182,7 @@ func TestTheKeyForAGatewayIsTaken(t *testing.T) {
 
 // answer runs answerFirstQuestions on r, in a time of its own.
 func answer(t *testing.T, r *replay) (took time.Duration, ready bool) {
-	synctest.Test(t, func(t *testing.T) {
+	inItsOwnTime(t, func(t *testing.T) {
 		r.start, r.done = time.Now(), make(chan struct{})
 		time.AfterFunc(r.slow+2*time.Minute, func() { close(r.done) })
 		ready = answerFirstQuestions(r, t.Name(), r.gateway)
@@ -252,7 +251,7 @@ func TestAMessageInTheInputGetsAnotherEnter(t *testing.T) {
 		} {
 			t.Run(version+" "+name, func(t *testing.T) {
 				r, stays := &replay{steps: c.steps, rows: 24, slow: c.slow, typed: c.typed}, false
-				synctest.Test(t, func(t *testing.T) {
+				inItsOwnTime(t, func(t *testing.T) {
 					r.start, r.done = time.Now(), make(chan struct{})
 					if c.shown == 0 {
 						close(r.done)

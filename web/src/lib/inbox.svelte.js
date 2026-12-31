@@ -15,7 +15,8 @@ export const itemAt = (id) => `/inbox/${encodeURIComponent(id)}`;
 
 const REST = 1200; // an agent at work is news many times a second
 
-/** Reads an address of the Inbox, and again whenever something may be new. tells(got, no, since): what it says, or null with the error, and when it was asked.
+/** Reads an address of the Inbox, and again whenever something may be new. tells(got, no, since): what it says, or null with the error, and when it was asked:
+ *  without a line that is long ago, as `ask` then says once more what is known.
  *  What was known of it is told at once. Returns { again, end }. */
 export function watchInbox(path, tells) {
   let ended = false, asks = false, more = false, last = 0, timer;
@@ -28,7 +29,7 @@ export function watchInbox(path, tells) {
     try { got = await ask(path); } catch (e) { no = e; }
     asks = false;
     if (ended) return;
-    tells(got, no, since);
+    tells(got, no, Math.min(since, known(path)?.asked ?? since));
     if (more) soon();
   }
   function soon() { clearTimeout(timer); timer = setTimeout(load, Math.max(0, last + REST - Date.now())); }

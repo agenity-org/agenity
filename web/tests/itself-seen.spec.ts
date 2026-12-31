@@ -212,7 +212,7 @@ test('on a model that costs per use there is no program: what it does stands the
     { at, kind: 'says', text: 'The shop is half done.' },
   ];
   await question(page).getByRole('button', { name: 'Use this model' }).click();
-  expect(api.itselfChosen).toEqual([{ model: 'openrouter/moonshotai/kimi-k2.6' }]);
+  await expect.poll(() => api.itselfChosen).toEqual([{ model: 'openrouter/moonshotai/kimi-k2.6' }]);
   await card(page).click();
   const log = page.getByRole('log', { name: 'What Agenity does' });
   await expect(log).toContainText('It saysThe shop is half done.');

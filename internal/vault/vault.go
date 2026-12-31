@@ -68,6 +68,10 @@ var KnownProviders = map[string]ProviderMeta{
 		Label:       "Your own voice service",
 		Description: "The key of the service that listens and speaks for you, see Voice behind your picture",
 	},
+	StepKey: {
+		Label:       "Key of a step",
+		Description: "Only the program of a step gets it, and never an agent (docs/adr/0059)",
+	},
 	"custom": {
 		Label:       "Custom env var",
 		DefaultEnv:  "",
@@ -280,6 +284,24 @@ func (v *Vault) GetValue(id string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("credential %s not found", id)
+}
+
+// StepKey is the kind of the keys that only the program of a step gets.
+const StepKey = "step-key"
+
+// IsStepKey says whether this is one of them.
+func (v *Vault) IsStepKey(id string) bool {
+	return slices.ContainsFunc(v.ListByProvider(StepKey), func(c CredMeta) bool { return c.ID == id })
+}
+
+// Holds says whether the vault at path has something of a kind, also while it is not open. Where nobody can tell, it has.
+func Holds(path, provider string) bool {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	var f vaultFile
+	return err != nil || json.Unmarshal(b, &f) != nil || slices.ContainsFunc(f.Creds, func(c Cred) bool { return c.Provider == provider })
 }
 
 // ListByProvider returns all credential metadata for one provider, in

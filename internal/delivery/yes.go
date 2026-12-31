@@ -203,11 +203,11 @@ func (r *Rounds) Says(id, by string, yes bool, words string) error {
 		}
 	}
 	err := r.keepLocked()
-	job, again := *one, false
+	job, again, stands := *one, false, false
 	if yes {
 		for _, it := range slices.Backward(r.kept.Rounds) {
 			if it.Repo == one.Repo && it.Branch == one.Branch && it.State != Ended {
-				again = it.over() && r.onceMoreLocked(it) == nil
+				again, stands = it.over() && r.onceMoreLocked(it) == nil, r.standsLocked(it) != nil
 				break
 			}
 		}
@@ -215,6 +215,10 @@ func (r *Rounds) Says(id, by string, yes bool, words string) error {
 	r.mu.Unlock()
 	if err != nil {
 		return errors.New("The answer could not be written to the disk, so it does not count. Say it again.")
+	}
+	if stands { // whoever decides about the ticket has decided with that too, see circle.go
+		person := by == thePerson
+		again = (person || by == r.Agents.Lead(job.Agent)) && r.GoesOn(context.Background(), job.Repo, job.of(), by, person, "The change of the checks is allowed.", "") == nil && again
 	}
 
 	what, kind := "no", "checks.refused"

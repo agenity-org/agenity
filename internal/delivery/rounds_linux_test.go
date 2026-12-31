@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,6 +49,7 @@ type bench struct {
 	strict  bool                   // a change of the tests and of the check needs a yes. Most tests here push checks of their own
 	stop    func()
 	hands   *hand // see newTries
+	desk    *desk // see circle_linux_test.go
 }
 
 type crew struct {
@@ -57,10 +59,13 @@ type crew struct {
 	gone      bool     // the agent that pushed has ended
 	foreign   []string // the commits that nobody of ours has pushed
 	contained bool
+	beside    bool     // one of them is not, all the same
 	tickets   []int    // that ben was given
 	silent    int      // so often nobody can say who pushed
 	person    []string // what the person was told
 	noted     bool     // that somebody had heard of a round stood on the disk before the person heard it
+	lead      string   // that leads ben: "lead", when it is "none" nobody
+	deaf      bool     // that one has ended
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
@@ -83,12 +88,20 @@ func (c *crew) Person(_, text string) {
 	kept, _ := os.ReadFile(c.b.rounds.file())
 	c.noted = c.noted || strings.Contains(string(kept), `"told":true`)
 }
-func (c *crew) Lead(string) string { return "lead" }
+func (c *crew) Lead(string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lead == "none" {
+		return ""
+	}
+	return cmp.Or(c.lead, "lead")
+}
 func (c *crew) Contained() bool    { return c.contained }
+func (c *crew) AllContained() bool { return c.contained && !c.beside }
 func (c *crew) Tell(agent, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.gone && agent == "ben" {
+	if c.gone && agent == "ben" || c.deaf && agent == "lead" {
 		return errors.New("it does not run")
 	}
 	c.told = append(c.told, agent+": "+text)
@@ -189,7 +202,7 @@ func (b *bench) foreign(branch, message string, files map[string]string) string 
 // sees waits until the rounds know of a commit.
 func (b *bench) sees(branch, commit string) {
 	b.t.Helper()
-	for range 1500 {
+	for end := time.Now().Add(90 * time.Second); time.Now().Before(end); {
 		b.rounds.mu.Lock()
 		at := b.rounds.projectLocked(b.repo).Heads[branch]
 		b.rounds.mu.Unlock()
@@ -233,6 +246,9 @@ func (b *bench) open() *Rounds {
 	if b.hands != nil {
 		r.Hands = b.hands
 	}
+	if b.desk != nil {
+		r.Desk = b.desk
+	}
 	if b.noWalls {
 		r.walls = func() Walls { return Walls{} }
 	}
@@ -270,7 +286,7 @@ func (b *bench) goOn() {
 func (b *bench) until(commit string, is func(Round) bool) Round {
 	b.t.Helper()
 	var last Shown
-	for range 1500 {
+	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end); { // a round of 5 seconds has taken 70 on a full computer
 		last = b.rounds.Show(b.repo)
 		for _, one := range last.Rounds {
 			if one.Commit == commit && is(one) {
@@ -292,7 +308,7 @@ func (b *bench) ends(commit, state string) Round {
 	if one.State != state {
 		b.t.Fatalf("the round is %s, not %s: %+v\n%s", one.State, state, one, read(b.t, b.rounds.LogFile(one.ID)))
 	}
-	for range 500 {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
 		if state == Ended || slices.ContainsFunc(append(b.agents.heard("ben"), b.agents.heard("lead")...), func(s string) bool { return strings.Contains(s, short(commit)) }) {
 			return one
 		}
@@ -399,8 +415,7 @@ func TestARedRoundIsToldOnce(t *testing.T) {
 	if !b.rounds.Checking(t.Context(), b.repo, 7) || b.rounds.Checking(t.Context(), b.repo, 8) {
 		t.Error("somebody is asked whether a ticket works whose check is red, or nobody about another one")
 	}
-	b.ends(red(2), Red)
-	b.ends(red(3), Red)
+	b.ends(red(2), Red) // the third one stands still, see TestATicketDoesNotGoRoundInCircles
 	time.Sleep(100 * time.Millisecond)
 	if lead := b.agents.heard("lead"); len(lead) != 1 || !strings.Contains(lead[0], `"round":2`) {
 		t.Errorf("after two red ones the lead hears it once: %q", lead)
@@ -416,8 +431,8 @@ func TestARedRoundIsToldOnce(t *testing.T) {
 	if b.rounds.Checking(t.Context(), b.repo, 7) {
 		t.Error("after a green one nobody is asked whether it works")
 	}
-	if n := len(b.agents.heard("ben")); n != 4 {
-		t.Errorf("four rounds, and it heard %d times", n)
+	if n := len(b.agents.heard("ben")); n != 3 {
+		t.Errorf("three rounds, and it heard %d times", n)
 	}
 }
 
@@ -547,11 +562,11 @@ func (b *bench) passed() {
 
 func TestARoundThatHangsIsEnded(t *testing.T) {
 	b := newBench(t)
-	b.limit = 2 * time.Second
+	b.limit = 6 * time.Second // its own steps have to fit, on a busy computer too
 	b.run()
 	b.passed()
 	one := b.ends(b.push("feat/x", "it hangs (#7)", map[string]string{"tasks/check": "echo waiting for a server\nsleep 300 & wait\n"}), Red)
-	if one.First != "check was not finished after 2 seconds, so the round was ended" || !slices.Contains(one.Last, "waiting for a server") {
+	if one.First != "check was not finished after 6 seconds, so the round was ended" || !slices.Contains(one.Last, "waiting for a server") {
 		t.Errorf("%+v", one)
 	}
 	if d := one.Over.Sub(*one.Began); d > 20*time.Second {

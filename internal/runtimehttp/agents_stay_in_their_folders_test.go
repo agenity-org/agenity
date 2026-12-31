@@ -65,8 +65,8 @@ func newHouseholdWith(t *testing.T, store persistence.Store) *household {
 	for _, dir := range []string{"repos/a/sub", "repos/b", "repos/never", ".local/state/chepherd/workspaces/clone", ".local/state/chepherd/workspaces/other"} {
 		h.mkdir(filepath.Join(home, dir))
 	}
-	// Each agent only waits.
-	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf %s \"$CHEPHERD_TOKEN\" > '"+h.started+".own.'\"$CHEPHERD_AGENT_NAME\"; printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
+	// Each agent only waits. Its credential lies under its name: another one may start at the same time.
+	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) for a; do [ \"$was\" != --name ] || own='"+h.started+".own.'${a#chepherd-agent-*-}; was=$a; done; printf %s \"$CHEPHERD_TOKEN\" > \"$own.part\"; mv \"$own.part\" \"$own\"; printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
 		"inspect) printf 'running\\t\\n' ;;\nesac\n")
 	if err := os.Chmod(filepath.Join(bin, "podman"), 0o700); err != nil {
 		t.Fatal(err)
@@ -139,9 +139,10 @@ func (h *household) itsOwn(name string) {
 	if h.own == nil {
 		h.own = map[string]string{}
 	}
-	at := h.started + ".own." + name // Agenity itself can start at the same moment
-	eventually(h.t, name+" has a credential", func() bool { b, _ := os.ReadFile(at); return len(b) > 0 })
+	at := h.started + ".own." + name
+	eventually(h.t, name+" starts", func() bool { _, err := os.Stat(at); return err == nil })
 	h.own[name] = h.read(at)
+	_ = os.Remove(at) // the next time it gets another one
 }
 
 // call uses a tool as an agent.
