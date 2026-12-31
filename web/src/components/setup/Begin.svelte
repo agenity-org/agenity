@@ -31,8 +31,15 @@
   onMount(() => { look(); return onSetupChanged(look); });
 </script>
 
-{#if setup && asks}
-  <SetupWizard {setup} {inside} onfinish={async () => { await loadChats(); asks = false; setup = null; look(); }} />
-{:else if setup || silent}
-  <LeadStart {sessions} {onstarted} {inside} />
-{/if}
+<!-- On a sheet the sheet scrolls. As a page it does so itself: nothing around it would, and the button to go on lies below a small screen. -->
+<div class:whole={!inside}>
+  {#if setup && asks}
+    <SetupWizard {setup} {inside} onfinish={async () => { await loadChats(); asks = false; setup = null; look(); }} />
+  {:else if setup || silent}
+    <LeadStart {sessions} {onstarted} {inside} />
+  {/if}
+</div>
+
+<style>
+  .whole { flex: 1; min-height: 0; overflow-y: auto; }
+</style>
