@@ -9,6 +9,7 @@ h1 { font-size: var(--display); }
 h2 { font-size: var(--title); }
 h3, h4 { font-size: var(--name); }
 b, strong { font-weight: var(--w-strong); }
+a { color: inherit; text-decoration-thickness: 1.5px; text-underline-offset: 3px; } /* the line says that it leads somewhere, and no colour does */
 button, input, select, textarea { font: inherit; color: inherit; }
 code, pre, kbd, .mono { font-family: var(--code); }
 [hidden] { display: none !important; }

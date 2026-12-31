@@ -471,6 +471,23 @@ for (const [theme, phone] of [['light', true], ['dark', false]] as const) test(`
   await all('Team settings', [/^\s*Its agents/, /^\s*Its rules/, /^\s*Its name and how its agents talk\s+Through the one who leads/, /^\s*Delete the team/]);
 });
 
+for (const [width, look] of [[390, 'light'], [1360, 'dark']] as const) test(`the door has the look of the page, ${width} wide, ${look}`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 700 });
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.removeItem('chepherd-token'); }, look);
+  await page.goto(`${api.url}/app/`);
+  const door = page.locator('.login'), field = door.getByRole('textbox', { name: 'Sign-in token' });
+  await expect(door.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+  expect(await door.locator('header').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(look === 'light' ? 'rgb(255, 213, 0)' : 'rgb(242, 200, 0)');
+  await door.getByRole('button', { name: 'Enter' }).click();
+  await expect(door.getByRole('alert')).toHaveText('Paste the sign-in token first.');
+  await field.fill('wrong');
+  await door.getByRole('button', { name: 'Enter' }).click();
+  await expect(door.getByRole('alert')).toHaveText('This is not the token of this Agenity, or it holds no more. Copy the whole of it again.');
+  for (const part of [field, door.getByRole('button', { name: 'Enter' })]) await expect(part).toBeInViewport({ ratio: 1 });
+  expect(await paleTexts(page, '.login')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`door-${width}.png`) });
+});
+
 test('what is refused in the settings of an agent is said where it was asked', async ({ page }) => {
   api.sessions = [agent('ann', { team: 'shop' })];
   await open(page, { to: '#/team' });

@@ -3,7 +3,6 @@
 .visitors, .visitors body { height: auto; overflow: visible; }
 /* The ground and the lines go from edge to edge, and what one reads has a width of its own. */
 .container, .section { padding-inline: max(var(--size-side), 50% - 33rem); }
-.visitors a { color: inherit; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 
 .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); padding-block: var(--s2); }
 .topbar div { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
@@ -40,7 +39,8 @@ table { width: 100%; border-collapse: collapse; overflow-wrap: anywhere; }
 :is(th, td) { padding: var(--s3) var(--s3) var(--s3) 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 tbody th { font-weight: var(--w-text); }
 thead th { border-bottom: 2px solid var(--ink); }
-:is(th, td) + :is(th, td) { width: 27%; }
+:is(th, td) + :is(th, td) { width: 30%; }
+@media (max-width: 480px) { table { font-size: var(--small); } }
 
 /* What one takes along from the page. */
 .last { padding: var(--s4); background: var(--tint); }

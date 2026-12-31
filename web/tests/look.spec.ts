@@ -211,6 +211,11 @@ test('who listens hears names, numbers and what is going on', async ({ page }) =
   await expect(again).toHaveText('Try again');
 });
 
+test('a link has the colour of the words around it, never the blue of the browser', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => { const p = document.body.appendChild(document.createElement('p')); p.style.color = 'rgb(1, 2, 3)'; p.innerHTML = '<a href="#x">there</a>'; return getComputedStyle(p.firstElementChild!).color; })).toBe('rgb(1, 2, 3)');
+});
+
 test('who wants less motion gets none', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
