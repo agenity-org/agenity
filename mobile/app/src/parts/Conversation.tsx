@@ -7,14 +7,13 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { feel } from '../feel';
 import c from '../../../../web/src/words/chat.js';
-import t from '../../../../web/src/words/home.js';
 import { Button } from './Button';
 import { Dots } from './Dots';
 import { Face } from './Face';
 import { Head } from './Head';
 import { Icon } from './Icon';
 import { LineNote } from './LineNote';
-import { Look } from './Look';
+import { keptAs, Look } from './Look';
 import { Question } from './Question';
 import { SayBox, type Field } from './SayBox';
 import { TakeBack } from './TakeBack';
@@ -159,7 +158,7 @@ const One = memo(function One({ m, title, sought, onagain }: { m: Shown; title: 
 function About({ m }: { m: Shown }) {
   const item = m.item!;
   if (item.kind === 'question') return !item.ended ? <Question q={item} /> : ['answered', 'in the chat'].includes(item.how ?? '') ? null : <Text of="small" soft>{item.said || c.over}</Text>;
-  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{item.how === 'kept' ? `${t.keptProject} ${item.where || t.inRepo}` : item.how === 'kept for me' ? t.keptMe : t.notKept}</Text> : <Look l={item} />;
+  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{keptAs(item)}</Text> : <Look l={item} />;
   if (item.kind === 'decision') return item.ended ? <Text of="small" soft>{c.tookBack}</Text> : <TakeBack id={item.id} />;
   return null;
 }
