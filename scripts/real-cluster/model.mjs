@@ -41,7 +41,7 @@ function next(r) {
   const names = (r.tools ?? []).map((t) => t.function.name);
   const tool = (end) => names.find((t) => t === end || t.endsWith(`_${end}`));
   if (!tool('get_task')) return { text: 'A conversation' }; // it is asked for a title
-  const there = new Set(), read = new Set(), calls = new Map();
+  const there = new Set(), read = new Set(), calls = new Map(), done = new Set();
   let orders = [], heard = ''; // since its last answer, and all that was ever printed for it
   // Agenity repeats the last order after a break. One that it still has and had not begun is that same one, and is done once.
   const gets = (o) => { orders = [...orders.filter((e) => !o.repeated || e.word !== o.word || e.printed !== undefined), o]; };
@@ -50,11 +50,19 @@ function next(r) {
     if (m.role === 'user') {
       const said = text(m.content);
       for (const [, id] of said.matchAll(/agenity-knock taskID=([\w-]{8,})/g)) there.add(id);
-      // One that came twice is done twice, and the answers say so.
-      for (const whole of said.split(/^(?=\[agenity-message )/m)) if (/^\[agenity-message [\w-]{8,} from=/.test(whole)) gets(order(whole));
+      // One that came twice is done twice, and the answers say so. With the note that it can have come before it is done once.
+      const parts = said.split(/^(?=\[agenity-message )/m);
+      for (const [i, whole] of parts.entries()) {
+        const id = whole.match(/^\[agenity-message ([\w-]{8,}) from=/)?.[1];
+        const noted = parts[i - 1]?.includes('You may have had this message before');
+        if (id && !(noted && (done.has(id) || orders.some((o) => o.id === id)))) gets({ ...order(whole), id });
+      }
     }
     if (m.role === 'assistant') {
-      if (!m.tool_calls?.length) orders = [];
+      if (!m.tool_calls?.length) {
+        for (const o of orders) if (o.id && o.printed !== undefined) done.add(o.id);
+        orders = [];
+      }
       for (const c of m.tool_calls ?? []) calls.set(c.id, c.function);
     }
     if (m.role === 'tool') {

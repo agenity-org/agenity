@@ -28,7 +28,7 @@ import (
 //	         the program dies: it says all again               read, or waits (once more)
 //	began    the turn ends                                     the log has its end
 //	         the program was busy with a turn of its own       began, and is given again when that is over
-//	         the program dies, and has kept it                 the log has its end (cut)
+//	         the program dies, and has kept or answered it     the log has its end (cut)
 //	         the program dies, and has not                     began, and is given again; not.taken after the third time
 //	each     Agenity or the line dies                          the same: the list lies in the log, and the program is asked again
 //	         no program opens the conversation any more        the log has its end (cut) when words had come, else taken.back
@@ -335,7 +335,9 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 		return Cut // the program began it by itself
 	}
 	kept, _ := was.has(t.st.Owes[i].given())
-	if kept || was == nil && t.st.answers() { // it has the message, and it can have done half of it
+	// It had the message, and it can have done half of it. A copy of the conversation that came along with a new container can be from
+	// before that: whoever hears that it was cut off hears its order once more, with the reason.
+	if kept || t.st.answers() {
 		if on.Off && !on.Busy { // it was to end, and nobody wants the agent to go on
 			return Cancelled
 		}
@@ -348,7 +350,7 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 		t.settles(i, NotTaken, fmt.Sprintf("My program has ended %d times when it was given this, so other words can help.", on.Tries))
 		return Broke
 	}
-	if on.Shown || was == nil && on.Took { // nobody can know what it has done
+	if on.Shown || was == nil && on.Took { // nobody can know what it has done: it was in a turn of its own, or can have been
 		t.st.Owes[i].Again++
 	}
 	on.Took, on.Busy, on.Over, on.Shown, on.Says, on.Off = false, false, false, false, false, false
