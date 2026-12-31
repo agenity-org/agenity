@@ -436,3 +436,10 @@ test('with 500 tickets and 50,000 events a place stands within 300 ms, and the p
   expect(rate).toBeGreaterThan(50);
   expect(await page.evaluate(() => (globalThis as any).drawn), 'the lines are drawn once').toBe(0);
 });
+
+test('where nothing has changed Home says so in one sentence, and has no heading for it', async ({ app, agenity, page }) => {
+  agenity.state.homes!.all.news = [];
+  await app('/home');
+  await expect(page.getByText(/^Nothing has changed since /)).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: /^New since/ })).toHaveCount(0);
+});

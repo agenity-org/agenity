@@ -94,6 +94,14 @@
     board?.querySelector(`[data-ticket="${number}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
     setTimeout(() => { if (meant === number) meant = 0; }, 2000);
   }
+  // Where not all columns have room, as on a phone, the board opens at the one with something for the person.
+  let opens = true;
+  $effect(() => {
+    if (!board || !opens) return;
+    opens = false;
+    const first = untrack(() => columns.find((c) => c.cards.some((card) => card.asked === 'person')));
+    if (first && board.scrollWidth > board.clientWidth) board.querySelector(`[data-column="${first.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+  });
   // A number in the team room shows its card, when both stand side by side.
   $effect(() => {
     const focus = (e) => { if (e.detail?.num) untrack(() => shows(e.detail.num)); };
@@ -162,7 +170,7 @@
 
 <style>
   .aside { position: absolute; inset: auto var(--side) var(--s4); display: grid; place-items: center; min-height: 72px; border: var(--size-stroke) dashed var(--ink); background: var(--ground); font-weight: var(--w-strong); }
-  .whole { position: relative; --side: var(--size-side); display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
+  .whole { container: board / inline-size; position: relative; --side: var(--size-side); display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
   header { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--side) var(--s2); }
   header > div { min-width: 0; min-height: var(--size-tap); display: grid; align-content: center; gap: 2px; }
   h2 { overflow-wrap: anywhere; }
@@ -181,5 +189,17 @@
   .empty { padding: 7px 11px 11px; color: var(--soft); font-size: var(--small); }
   .col > :global(.button) { flex: 0 0 auto; margin: 0 10px 10px; }
   @media (min-width: 760px) { .whole { --side: var(--size-sideWide); } }
-  @media (max-width: 719px) { .board { grid-auto-columns: min(82%, 300px); scroll-snap-type: x proximity; } .col { scroll-snap-align: center; } }
+  /* From a tablet on all five stand side by side, also with the conversation beside them: what waits for the person is never out of sight. */
+  @container board (max-width: 1019px) {
+    .board { grid-auto-columns: minmax(110px, 1fr); gap: 4px; padding-inline: 16px; }
+    .head { padding-inline: 8px; }
+    .head h3 { font-size: var(--text); }
+    ul { padding-inline: 1px; }
+    li { padding: 4px 3px; }
+    .empty { padding-inline: 8px; }
+  }
+  @container board (max-width: 639px) {
+    .board { grid-auto-columns: min(82%, 300px); gap: 10px; padding-inline: var(--side); scroll-snap-type: x proximity; }
+    .col { scroll-snap-align: center; }
+  }
 </style>

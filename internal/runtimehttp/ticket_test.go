@@ -33,7 +33,7 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 	}
 	git.Add(boardtest.Issue{Title: "Socks", Text: "Proven when: somebody wears them", Labels: []string{"points/5"}})
 	other.Add(boardtest.Issue{Title: "The plan of the bank", Text: "very secret"})
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	h.person.Phones = phonesOf(t, "")
 
 	// The account can read both, so what follows proves that the way is shut and not the server.
