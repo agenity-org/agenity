@@ -171,6 +171,17 @@ var whoMay = map[string]access{
 	"GET /api/v1/kept/{id}/files/{n}":     aPerson,
 	"DELETE /api/v1/kept/{id}":            aPerson,
 
+	// The same, see mine.go: nobody reads, counts or changes what somebody else has said for themselves.
+	"GET /api/v1/mine":                aPerson,
+	"GET /api/v1/mine/search":         aPerson,
+	"GET /api/v1/mine/open":           aPerson,
+	"GET /api/v1/mine/along":          aPerson,
+	"POST /api/v1/mine":               aPerson,
+	"PUT /api/v1/mine/off-the-record": aPerson,
+	"PATCH /api/v1/mine/{id}":         aPerson,
+	"DELETE /api/v1/mine/{id}":        aPerson,
+	"DELETE /api/v1/mine":             aPerson,
+
 	"GET /api/v1/projects":                       aPerson,
 	"POST /api/v1/projects":                      aPerson,
 	"PATCH /api/v1/projects/{id}":                aPerson,

@@ -609,7 +609,7 @@ for (const theme of ['light', 'dark']) test(`every place and every section can b
   test.slow();
   api.itself = { state: 'works' };
   await open(page, { theme });
-  const PLACES = ['#/', '#/state', '#/board', '#/team', '#/library', '#/projects', '#/talk', '#/talk/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
+  const PLACES = ['#/', '#/state', '#/board', '#/team', '#/library', '#/mine', '#/projects', '#/talk', '#/talk/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
   for (const to of PLACES) {
     await page.evaluate((h) => { location.hash = h; }, to);
     await page.mouse.move(700, 5);

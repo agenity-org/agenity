@@ -20,7 +20,8 @@
   import { ask } from '../../lib/setup.js';
   import { calledOf, forYou } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
-  import { begunOf, daysAt, lanesOf, linesAt, momentAt, provenOf, tallyAt, ticketsAt, unitOf } from '../../lib/course.js';
+  import { daysAt, lanesOf, linesAt, momentAt, provenOf, tallyAt, ticketsAt, unitOf } from '../../lib/course.js';
+  import { costOf, named, provedOf, stillOf, tookOf } from '../../lib/questions.js';
   import { costs } from '../../lib/progress.js';
   import { moves, seen } from '../../lib/moment.svelte.js';
   import { w as words } from '../../words/index.js';
@@ -48,15 +49,12 @@
   const title = (k) => k.title || `Ticket ${k.number}`;
 
   // What stands still: all that is begun, the oldest first; before that what nobody works on, and before all what waits for the person.
-  const alone = $derived(new Map(at || !course ? [] : course.alone.map((a) => [a.ticket, a])));
-  const begun = $derived.by(() => {
-    const first = (k) => { const a = alone.get(k.number); return a?.needs ? 2 : a ? 1 : 0; };
-    return begunOf(course, there).map((k) => ({ ...k, age: Math.max(0, t - k.begins) })).sort((a, b) => first(b) - first(a) || b.age - a.age);
-  });
+  const alone = $derived(at || !course ? 0 : course.alone.length);
+  const begun = $derived(course ? stillOf(course, there, at, now) : []);
   let all = $state(false);
   const usual = $derived((lines?.usual ?? 0) * 1000);
-  const shown = $derived((all ? begun : begun.slice(0, Math.max(FEW, alone.size))).map((k) => {
-    const a = alone.get(k.number);
+  const shown = $derived((all ? begun : begun.slice(0, Math.max(FEW, alone))).map((k) => {
+    const a = k.alone;
     return {
       id: k.number, name: title(k), value: k.age, says: w.long(k.age), needs: a?.needs, show: a && !['waits', 'gone', 'nobody'].includes(a.why) ? a.who : '', onclick: () => onticket(k.number),
       more: [a ? w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now) : w.hasIt(calledOf(k.name), w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
@@ -65,36 +63,27 @@
 
   // How fast it goes: what each day proved, by the clock of the person.
   const days = $derived(course ? daysAt(course, at) : []);
-  const marks = $derived(days.map((d, i) => { const value = d.proven - (days[i - 1]?.proven ?? 0); return { at: d.at, value, says: (value < 0 ? w.lostOn : w.provenOn)(w.day(d.at)) }; }));
+  const marks = $derived(provedOf(days).map((d) => ({ ...d, says: (d.value < 0 ? w.lostOn : w.provenOn)(w.day(d.at)) })));
 
   // Is it good: each proven ticket in the order of its proof, and how the pushes went through the checks.
   const proven = $derived(course ? provenOf(course, there, place).slice(-SQUARES) : []);
-  const named = (sums, from) => Object.entries(sums).filter(([name, n]) => n && name.startsWith(from)).map(([name, n]) => [name.slice(from.length), n]).sort((a, b) => b[1] - a[1]);
   const checks = $derived(course ? tallyAt(course.checks, at) : {});
   const stops = $derived(named(checks, 'red.').map(([name, n]) => ({ id: name, name: w.step(name), value: n, says: w.number(n) })));
 
   // What it costs, in tokens.
-  const cost = $derived(course ? tallyAt(course.cost, at) : {});
-  const used = $derived((cost.proven ?? 0) + (cost.open ?? 0) + (cost.dropped ?? 0) + (cost.none ?? 0));
-  const models = $derived(named(cost, 'model.').filter(([name]) => cost[`points.${name}`]).map(([name, n]) => {
-    const points = cost[`points.${name}`];
-    return { id: name, name: w.model(name, course.models), value: n / points, says: w.tokens(n / points), more: w.points(points, unit) };
-  }).sort((a, b) => a.value - b.value));
-  const uses = $derived(named(cost, 'activity.').map(([name, n]) => ({ id: name, name: w.activity(name), value: n, says: w.tokens(n) })));
+  const cost = $derived(course ? costOf(course, at) : { sums: {}, used: 0, models: [], uses: [] });
+  const models = $derived(cost.models.map((m) => ({ id: m.id, name: w.model(m.id, course.models), value: m.each, says: w.tokens(m.each), more: w.points(m.points, unit) })));
+  const uses = $derived(cost.uses.map(([name, n]) => ({ id: name, name: w.activity(name), value: n, says: w.tokens(n) })));
 
   const money = $derived(at ? '' : w.money(costs(agents, lines?.proven ?? 0), unit)); // of an earlier moment nobody knows it
 
   // Who had what in work, and how long the proven tickets took.
   const since = $derived(course?.many ? Math.max(course.at[0], t - WEEK) : 0);
   const lanes = $derived(course ? lanesOf(course, since, t) : []);
-  const took = $derived(course ? tallyAt(course.took, at) : {});
-  const handed = $derived(named(took, 'handed.'));
-  const timed = $derived(w.spans.reduce((n, [s]) => n + (took[`within.${s}`] ?? 0), 0));
-  const spans = $derived.by(() => {
-    const all = w.spans.map(([s, name]) => ({ id: s, name, value: took[`within.${s}`] ?? 0 })).map((b) => ({ ...b, says: w.number(b.value) }));
-    return all.slice(all.findIndex((b) => b.value), all.findLastIndex((b) => b.value) + 1);
-  });
-  const sizes = $derived(named(took, 'middle.').map(([size, s]) => ({ id: size, name: w.points(+size, 'point'), value: s, says: w.long(s * 1000), more: w.points(took[`size.${size}`], 'ticket') })).sort((a, b) => a.id - b.id));
+  const names = new Map(w.spans);
+  const took = $derived(course ? tookOf(course, at, w.spans.map(([span]) => span)) : { timed: 0, spans: [], sizes: [], handed: [] });
+  const spans = $derived(took.spans.map(([span, n]) => ({ id: span, name: names.get(span), value: n, says: w.number(n) })));
+  const sizes = $derived(took.sizes.map((z) => ({ id: z.points, name: w.points(z.points, 'point'), value: z.ms, says: w.long(z.ms), more: w.points(z.many, 'ticket') })));
 
   // Does it wait for the person: asked when something may have changed, once the hand that goes through the past rests.
   let waits = $state.raw(null);
@@ -116,7 +105,7 @@
 {#snippet still()}
   <section aria-labelledby="q-still" data-testid="q-still">
     <h3 id="q-still">{w.still}</h3>
-    {#if alone.size}<p class="first">{w.alone(alone.size)}</p>{/if}
+    {#if alone}<p class="first">{w.alone(alone)}</p>{/if}
     <p>{!begun.length ? w.nothingBegun : usual ? w.usually(lines.half * 1000, usual) : w.notUsual}</p>
     {#if begun.length}
       <Bars label={w.begunLabel} bars={shown} line={usual}>
@@ -129,7 +118,7 @@
 
 {#if course?.many && place >= 0}
   <div class="questions" data-testid="questions">
-    {#if alone.size}{@render still()}{/if}
+    {#if alone}{@render still()}{/if}
     {#if !at && course.when?.ends.length}
       <section aria-labelledby="q-when" data-testid="q-when">
         <h3 id="q-when">{w.whenDone}</h3>
@@ -149,7 +138,7 @@
         </table></div>
       </details>
     </section>
-    {#if !alone.size}{@render still()}{/if}
+    {#if !alone}{@render still()}{/if}
     <section aria-labelledby="q-good" data-testid="q-good">
       <h3 id="q-good">{w.good}</h3>
       <p>{w.right(lines.first, lines.done, SQUARES)}</p>
@@ -166,10 +155,10 @@
     </section>
     <section aria-labelledby="q-cost" data-testid="q-cost">
       <h3 id="q-cost">{w.costs}</h3>
-      <p>{used ? w.pointCosts(cost, lines.proven, unit) : w.noTokens}</p>
+      <p>{cost.used ? w.pointCosts(cost.sums, lines.proven, unit) : w.noTokens}</p>
       {#if models.length}<Bars label={w.byModel(unit)} bars={models} />{/if}
-      {#if used}
-        <p class="next">{w.besides(cost, used)}</p>
+      {#if cost.used}
+        <p class="next">{w.besides(cost.sums, cost.used)}</p>
         <Bars label={w.usedFor} bars={uses} />
       {/if}
       {#if money}<p class="next">{money}</p>{/if}
@@ -188,16 +177,16 @@
     </section>
     <section aria-labelledby="q-who" data-testid="q-who">
       <h3 id="q-who">{w.whoDid}</h3>
-      <p>{lanes.length ? w.laneSays(since === course.at[0]) : w.noLanes}{#if handed.length}{' '}{w.handed(handed)}{/if}</p>
+      <p>{lanes.length ? w.laneSays(since === course.at[0]) : w.noLanes}{#if took.handed.length}{' '}{w.handed(took.handed)}{/if}</p>
       {#if lanes.length}<Lanes {lanes} from={since} to={t} {onticket} />{/if}
     </section>
-    {#if timed}
+    {#if took.timed}
       <section aria-labelledby="q-long" data-testid="q-long">
         <h3 id="q-long">{w.howLong}</h3>
-        <p>{w.tookSays(timed, lines.done)}</p>
+        <p>{w.tookSays(took.timed, lines.done)}</p>
         <Bars label={w.tookLabel} bars={spans} />
         {#if sizes.length > 1}
-          <p class="next">{w.sizesSay(sizes.every((s, i) => !i || s.value > sizes[i - 1].value))}</p>
+          <p class="next">{w.sizesSay(took.rises)}</p>
           <Bars label={w.sizesLabel} bars={sizes} />
         {/if}
       </section>
