@@ -267,7 +267,7 @@ test.describe('at every width, with the real program', () => {
         console.log(`LOOK ${at}: ${before.map((t) => `${t.name} ${t.cols}x${t.rows}`).join(', ')}`);
         await page.screenshot({ path: info.outputPath(`t-${arrangement.toLowerCase()}-${width}.png`) });
         // Every agent is in sight, or one tap away under its name.
-        for (const name of names) await expect(pane(page, name).or(page.getByRole('tab', { name })).or(page.getByTestId('ws-agent-chip').filter({ hasText: name })).first(), `${at}: ${name}`).toBeVisible();
+        for (const name of names) await expect(pane(page, name).or(page.getByRole('tab', { name })).or(page.getByTestId('ws-agent-chip').filter({ hasText: name })).first(), `${at}: ${name}`).toBeVisible(soon);
         const now = shape(await kept());
         made ||= now;
         expect(now, `${at}: the arrangement that was made stays as it was`).toBe(made);

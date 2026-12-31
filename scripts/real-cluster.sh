@@ -1145,10 +1145,12 @@ port_of() { "$engine" port "$outside-$1" "$2/tcp" | head -1; }
 way_at() { "$engine" inspect --format "{{with index .NetworkSettings.Networks \"kind\"}}{{.$1}}{{end}}" "$outside-way"; }
 # opened <container> <address:port>...: those at which that container gets a connection.
 opened() {
-  local from=$1 at
+  local from=$1 at took
   shift
   for at in "$@"; do
-    [ "$("$engine" exec "$from" curl -s --noproxy '*' -m 4 -o /dev/null -w '%{time_connect}' "http://$at/" || true)" = 0.000000 ] || echo "$at"
+    took=$("$engine" exec "$from" curl -s --noproxy '*' -m 4 -o /dev/null -w '%{time_connect}' "http://$at/" || true)
+    [[ $took =~ ^[0-9.]+$ ]] || at="$at (nothing was tried: no curl in $from)"
+    [ "$took" = 0.000000 ] || echo "$at"
   done
 }
 # line_cut <I|D>: puts in the rules that let nothing pass between the cluster and its way out, or takes them
@@ -1219,7 +1221,10 @@ calls_in() {
   does POST clusters '{"name": "cellar"}'
   command=$(jq -r .command "$work/answer")
   cellar=$(jq -r .id "$work/answer")
-  [ "$(jq -r '.unseen // ""' "$work/answer")" = "" ] || fail "Agenity does not reach its own address: $(jq -r .unseen "$work/answer")"
+  # It stands there as a computer at home behind its router: it does not get out to its own address and in again.
+  # So it says that it has not seen whether somebody gets through, and gives the command all the same.
+  at=$(jq -r '.unseen // ""' "$work/answer")
+  [[ $at = "Agenity itself does not reach its address $(way_at IPAddress):8080 "* ]] || fail "Agenity does not say that it has not seen its own address: ${at:-nothing}"
   say "typed: ${command%home.line=*}home.line=…"
   at=$SECONDS
   bash -c "$command" > "$work/typed" 2>&1 || fail "the command does not work: $(tail -5 "$work/typed")"
