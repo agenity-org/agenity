@@ -42,6 +42,8 @@ func theDocuments(t testing.TB) *repo {
 		"docs/prices.xlsx":           string(excelFile(t, []string{"Prices"}, `<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Rye flour</t></is></c><c r="B2" s="1"><v>4.2</v></c></row></sheetData>`)),
 		"docs/scan of the lease.pdf": "%PDF-1.7 ...",
 		"docs/locked.docx":           "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1",
+		"docs/all.docx":              strings.Repeat("a", longestBook+1),
+		"shop/testdata/bill.pdf":     "%PDF-1.7 ...",
 		"src/tests/page.docx":        "nobody reads this",
 		"web/logo.png":               "PNG",
 	})
@@ -195,7 +197,7 @@ func TestDocumentsBelongTogether(t *testing.T) {
 			t.Fatal(err)
 		}
 		count := library.Sources[0].Count
-		if count["unread:pdf"] != 1 || count["unread:password"] != 1 || count["unread:picture"] != 0 || count[Text] != 5 {
+		if count["unread:pdf"] != 1 || count["unread:password"] != 1 || count["unread:large"] != 1 || count["unread:broken"] != 0 || count["unread:picture"] != 0 || count[Text] != 5 {
 			t.Errorf("the library counts %v", count)
 		}
 		if o, err := k.Open(t.Context(), who, "file:docs/locked.docx"); err != nil || o.Unread != "password" || len(o.Parts) > 0 {
@@ -371,4 +373,13 @@ func TestNobodySeesTheDocumentsOfOthers(t *testing.T) {
 			t.Errorf("only %d of %d answers are others for whom they belong to", others, len(ways))
 		}
 	})
+}
+
+// A paragraph that comes before others moves their numbers. They are the same paragraphs.
+func TestAParagraphIsTheSameUnderAnotherNumber(t *testing.T) {
+	first := sentencesOf([]persistence.MemoryPassage{{Body: "2.1 For each hour of delay the Supplier pays 2%.\n\n(b) goods that came after noon"}})
+	then := sentencesOf([]persistence.MemoryPassage{{Body: "2.3 For each hour of delay the Supplier pays 2%.\n\n(d) goods that came after noon\n\n2.4 Too short."}})
+	if len(first) != 2 || len(then) != 2 || both(first, then) != 2 {
+		t.Errorf("%v and %v have %d in common", first, then, both(first, then))
+	}
 }
