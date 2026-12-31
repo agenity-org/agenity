@@ -6,8 +6,11 @@ import { forgetChats, loadChats, watchChats } from './chats.svelte.js';
 import { courseNews } from './courses.svelte.js';
 import { newsForAll } from './followed.svelte.js';
 import { ticketNews } from './home.svelte.js';
+import { forgetKept } from './kept.svelte.js';
+import { askBy, failed, line, onBack } from './line.svelte.js';
 import { setItself } from './itself.svelte.js';
 import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
+import { setupChanged } from './setup.js';
 import { theseAreHere } from './work.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
 
@@ -29,14 +32,14 @@ let refused = $state(''); // what to do when a gate in front refuses, in the mid
 let rebuilds = $state(0); // how often it let in again: what it had cut off begins anew
 // Two questions in a row without an answer: then what the page shows is no longer known.
 // A gate in front that refuses did answer.
-let misses = $state(0);
+let misses = $state(0), since = $state(0);
 let answered = 0; // when the last answer came; a question from before says nothing any more
 // There are no agents: at once when the first answer says so, and later only when it lasts.
 // One that is started again can be off the list for some seconds.
 let none = $state(false);
 let noneSince = null;
 
-const silent = $derived(misses > 1 && !refused);
+const silent = $derived((line.cut || misses > 1) && !refused);
 const shown = $derived(silent ? sessions.map((s) => ({ ...s, unknown: true })) : sessions);
 
 export const live = {
@@ -47,6 +50,8 @@ export const live = {
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
   get comesIn() { return comesIn; }, get closed() { return closed; },
   get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
+  /** While it does not answer: when it answered last. */
+  get since() { return line.cut ? line.at : since; },
   /** Nobody is there, and it is not only for a moment. */
   get none() { return none; },
   /** The first answer is there. */
@@ -79,6 +84,7 @@ export async function refresh() {
       return r.status === 401 || r.status === 403 || r.status >= 502 ? Promise.reject(r) : r.json(); // 502 and up: a gate in front of nothing
     };
     const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
+    if (misses > 1 && !evStream) startEventStream(); // it had given up
     misses = 0; answered = Date.now();
     if (refused || closed) { // The gate lets in again. What it had cut off has given up, so it begins anew.
       if (closed) loadPeople().catch(() => {});
@@ -110,7 +116,7 @@ export async function refresh() {
   } catch (e) {
     // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
     // a refused git token. And a 401 for a token that is replaced by now says nothing.
-    if (![401, 403].includes(e?.status)) { if (began > answered) misses += 1; return; }
+    if (![401, 403].includes(e?.status)) { failed(began); if (began > answered) { misses += 1; since = answered; } return; }
     misses = 0;
     if (tok !== getToken()) return;
     if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
@@ -118,7 +124,7 @@ export async function refresh() {
     stopEventStream();
     if (no?.closed) { // it says why, and nothing of before stays on the page
       closed = { why: no.error, out: !!no.out };
-      forgetPeople(); forgetChats(); sessions = []; teams = []; memberships = []; events = [];
+      forgetPeople(); forgetChats(); forgetKept(); sessions = []; teams = []; memberships = []; events = [];
       return;
     }
     refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
@@ -155,6 +161,7 @@ function startEventStream() {
     // stopLiveLoop() can clearTimeout it (else a queued retry fires after
     // sign-out and re-opens the stream, reviving the flood the cap kills).
     evStream.onerror = () => {
+      refresh(); // whether the line is cut
       evStream?.close(); evStream = null;
       if (evRetries < 4) { evRetries += 1; evRetryTimer = setTimeout(startEventStream, Math.min(30000, 3000 * evRetries)); }
     };
@@ -166,8 +173,21 @@ function startEventStream() {
 let pollIv = null;
 let endChats = () => {};
 let endPeople = null;
+let endLine = () => {};
+/** The line is back: everything is asked for anew, and what had given up begins again. */
+function comesBack() {
+  stopEventStream();
+  evRetries = 0;
+  startEventStream(); // when it opens, the chats and the courses are read
+  for (const news of [refresh, loadChats, courseNews, ticketNews, newsForAll, setupChanged]) news();
+}
+const looks = () => { if (line.away && document.visibilityState === 'visible') refresh(); }; // the network of this device is there again, or the person is
 function startLiveLoop() {
   if (pollIv) return;
+  const ends = [askBy(refresh), onBack(comesBack)];
+  window.addEventListener('online', looks);
+  document.addEventListener('visibilitychange', looks);
+  endLine = () => { for (const end of ends) end(); window.removeEventListener('online', looks); document.removeEventListener('visibilitychange', looks); };
   refresh();
   startEventStream();
   endChats = watchChats();
@@ -177,7 +197,7 @@ function startLiveLoop() {
 }
 function stopLiveLoop() {
   if (pollIv) { clearInterval(pollIv); pollIv = null; }
-  endChats();
+  endChats(); endLine();
   clearInterval(endPeople);
   stopEventStream();
 }
@@ -238,7 +258,7 @@ export function signOut() {
   if (hasSession()) fetch(`${API}/people/sign-out`, { method: 'POST' }).catch(() => {}); // it still goes out with the token
   keepToken('');
   stopLiveLoop();
-  forgetPeople(); forgetChats(); events = []; // the next one who signs in here can be somebody else
+  forgetPeople(); forgetChats(); forgetKept(); events = []; // the next one who signs in here can be somebody else
   needLogin = true;
 }
 /** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */

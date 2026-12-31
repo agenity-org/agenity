@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // What Agenity knows about the person who asks, and what they have kept for themselves
@@ -65,10 +66,10 @@ func (s *Server) noMine(w http.ResponseWriter, err error) bool {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is nothing at this place that you can read."})
 	case errors.As(err, &closed):
 		fmt.Fprintf(os.Stderr, "[own] %v\n", err)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "What you have here is all still there, but its key cannot be opened now. The log says why.", "closed": closed.Place})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "What you have here is all still there, but its key cannot be opened now. " + trouble.Later, "closed": closed.Place})
 	default:
 		fmt.Fprintf(os.Stderr, "[own] %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "This did not work. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("This did not work.", err)})
 	}
 	return true
 }

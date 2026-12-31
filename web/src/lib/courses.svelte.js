@@ -1,8 +1,10 @@
 // The courses of the projects that the page shows (course.js), kept in memory and up to date. The
 // daemon says in the stream of events that there is news, and the page asks again; an answer that is
-// the same as before costs nothing. What was known stays when an answer does not come.
+// the same as before costs nothing. What was known stays when an answer does not come. That there is no line at all is said
+// once above the page (WsTopLine), so it is no trouble here.
 import { unpack } from './course.js';
 import { NO_ANSWER } from './answer.js';
+import { isCut } from './line.svelte.js';
 
 const REST = 300; // news comes in heaps
 const POLL = 60_000; // for a stream that broke
@@ -52,7 +54,9 @@ async function read(team, f) {
     f.came = performance.now();
   } catch (e) {
     f.tries++;
-    put(team, { failed: e instanceof TypeError || e instanceof SyntaxError ? NO_ANSWER : e.message });
+    const why = e instanceof TypeError || e instanceof SyntaxError ? NO_ANSWER : e.message;
+    if (why !== NO_ANSWER || !(await isCut())) put(team, { failed: why });
+    else if (all[team]) put(team, { failed: '' });
   } finally {
     f.reads = false;
     if (f.by) soon(team, f, f.again ? REST : f.tries ? Math.min(POLL, 3000 * 2 ** (f.tries - 1)) : POLL);

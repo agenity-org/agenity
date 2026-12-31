@@ -10,6 +10,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // The projects on which other Agenities work too (internal/project), for the page. Who calls
@@ -28,7 +29,7 @@ func (s *Server) projectRoutes(mux router) {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			var a projectAsk
 			var what any
-			err := error(project.Refusal{Status: http.StatusServiceUnavailable, Words: "The projects are off. The log says why."})
+			err := error(project.Refusal{Status: http.StatusServiceUnavailable, Words: "The projects are off. " + trouble.InTheLog})
 			if s.Projects != nil {
 				err = nil
 				if r.Method != http.MethodGet && r.ContentLength != 0 && json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&a) != nil {

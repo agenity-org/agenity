@@ -84,6 +84,10 @@ Moving always would let the newest line jump away from whoever reads at the end.
 **15. What somebody wants goes to whoever has it already.** Before anything new begins, the form says in one sentence who gets it, and the usual answer is the one that keeps
 one repository in one project: its lead gets a message. The other way, a second project on the same code, is one step deeper (progressive disclosure) and says what it means. Agenity itself has the same rule.
 
+**16. What is known stays, and a trouble is told once.** Each answer of the daemon is kept in the memory of the page (`web/src/lib/kept.svelte.js`): a place shows it at once and asks again meanwhile, and without a line it stays, with how old it
+is (stale-while-revalidate, and stale-if-error). Whether there is a line is known in one place (`web/src/lib/line.svelte.js`, which hears of every call) and said in one line above everything. So no place has a sentence of its own for it, and
+none has a button to try again: it goes on by itself. What the daemon itself cannot do is one sentence with what the person can do (`internal/trouble`); the words of a database stay in the log.
+
 ## What we decided against
 
 | Instead | Why not |

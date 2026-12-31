@@ -14,6 +14,7 @@
   import { EMBEDDED, hostOf, howItWas, signInAt } from '../../lib/git.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
 
   let { onchange = () => {} } = $props();
 
@@ -88,7 +89,7 @@
   {#if error}
     <p class="bad" role="alert">{error} <Button quiet onclick={load}>Try again</Button></p>
   {:else if !git}
-    <p role="status">Loading…</p>
+    <Waiting what="your Git accounts" rows={2} />
   {/if}
 
   {#if git?.accounts.length}

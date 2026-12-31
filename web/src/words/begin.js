@@ -1,6 +1,7 @@
 // New work, one more agent, what an agent runs on, and the first steps of a person.
 export default {
   /** One button does two things after another, or the page waits for one. */
+  whatIsThere: 'what is there',
   notSaid: (why) => `Agenity did not say what is there: ${why}`,
   trust: 'Trust this folder and start',
   anyway: 'Start it anyway',

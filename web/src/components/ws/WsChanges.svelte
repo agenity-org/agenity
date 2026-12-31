@@ -13,6 +13,7 @@
 <script>
   import { onDestroy, tick, untrack } from 'svelte';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { isCut, onBack } from '../../lib/line.svelte.js';
   import { looksLike } from '../../lib/preview.js';
   import { want, wanted } from '../../lib/work.svelte.js';
   import { w } from '../../words/index.js';
@@ -52,7 +53,8 @@
   let back = $state(null);
   let listCall, fileCall, download; // the calls that still count
 
-  // ask answers with { answer } or { trouble }, or with nothing when nobody waits any more.
+  // ask answers with { answer } or { trouble }, or with nothing when nobody waits any more. Without a line it is { cut }:
+  // that is said above the page, what was known stays, and it asks again when the line is back.
   async function ask(file, call) {
     try {
       const r = await fetch(`${API}/sessions/${encodeURIComponent(agent)}/changes${file ? `?file=${encodeURIComponent(file.id)}${file.whole ? '&whole=1' : ''}` : ''}`, { signal: call.signal });
@@ -64,7 +66,8 @@
       if (r.status === 504) return { trouble: t.tooLong };
       return { trouble: t.notShown(answer?.error) };
     } catch {
-      if (!call.signal.aborted) return { trouble: t.noLine };
+      const cut = await isCut();
+      if (!call.signal.aborted) return cut ? { cut } : { trouble: t.noLine };
     }
   }
 
@@ -76,6 +79,7 @@
     const got = await ask(null, call);
     if (!got) return;
     looking = false;
+    if (got.cut) return;
     trouble = got.trouble || '';
     list = got.answer || null;
     at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -105,7 +109,7 @@
     }
     chosen = file;
     const got = await ask(file, call);
-    if (!got) return;
+    if (!got || got.cut) return;
     difference = got.answer || null;
     noDifference = got.trouble || '';
   }
@@ -168,6 +172,7 @@
     });
   });
   $effect(() => { if (wanted()?.agent === agent && untrack(() => !looking)) untrack(refresh); });
+  $effect(() => onBack(refresh));
   onDestroy(() => { listCall?.abort(); fileCall?.abort(); download?.abort(); });
 
   let files = $derived((list?.files?.length || 0) + (list?.more_files || 0));

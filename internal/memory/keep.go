@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Options are what a Keeper needs.
@@ -232,7 +233,7 @@ func (k *Keeper) Read(ctx context.Context, project string) error {
 			return err
 		}
 		now = was
-		now.Said = "It could not be read. The log of Agenity says why."
+		now.Said = "It could not be read. " + trouble.InTheLog
 		if silent {
 			now.Said = err.Error()
 		}

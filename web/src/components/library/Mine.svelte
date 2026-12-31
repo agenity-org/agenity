@@ -7,6 +7,7 @@
 -->
 <script>
   import { onMount } from 'svelte';
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Row from '../../parts/Row.svelte';
@@ -19,6 +20,7 @@
   import { inOneLine } from '../../lib/home.svelte.js';
   import { pieces, when } from '../../lib/library.js';
   import { byPlace, foundOf, whoOf } from '../../lib/mine.js';
+  import { cameAt, known } from '../../lib/kept.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { lang, say, w } from '../../words/index.js';
   import Own from './Own.svelte';
@@ -29,7 +31,7 @@
   let { question = $bindable(''), opened = $bindable('') } = $props();
   const t = w.mine, FEW = 6;
 
-  let has = $state.raw(null), trouble = $state(''), now = $state(Date.now());
+  let has = $state.raw(known('/mine')?.value ?? null), trouble = $state(''), now = $state(Date.now());
   // One reading at a time. What is new while it runs leads to one more, and its promise is kept only then.
   let reads = null, again = false;
   function read() {
@@ -90,6 +92,7 @@
   {:else if !has}<Waiting what={t.looking} rows={4} />
   {:else}
     {#if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />{/if}
+    <AsOf of="/mine" at={cameAt('/mine')} />
     <h2>{t.title}</h2>
     <p class="soft">{t.how}</p>
     {#if has.shared?.length}<p class="shared" data-testid="mine-shared">{t.shared(inARow(has.shared), has.shared.length)}</p>{/if}

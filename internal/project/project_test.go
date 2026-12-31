@@ -861,12 +861,12 @@ func TestWhatIsNotWrittenDownHasNotHappened(t *testing.T) {
 	ok(t, os.Chmod(ada.o.Dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(ada.o.Dir, 0o700) })
 	_, _, err := ada.now.Invite(ctx, id)
-	refuses(t, err, "cannot write it down")
+	refuses(t, err, "could not write this down")
 	closed := false
-	refuses(t, ada.now.Set(id, &closed, nil, true), "cannot write it down")
-	refuses(t, ada.now.End(id), "cannot write it down")
+	refuses(t, ada.now.Set(id, &closed, nil, true), "could not write this down")
+	refuses(t, ada.now.End(id), "could not write this down")
 	_, err = ada.now.Create("other", "https://github.com/example/other", "crew", "ada", true)
-	refuses(t, err, "cannot write it down")
+	refuses(t, err, "could not write this down")
 	if after := ada.only(); fmt.Sprintf("%+v", after) != fmt.Sprintf("%+v", before) {
 		t.Errorf("it was\n%+v\nand is\n%+v", before, after)
 	}

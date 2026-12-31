@@ -12,6 +12,7 @@
   import { ask } from '../../lib/setup.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import Field from '../../parts/Field.svelte';
 
   let { onchange = () => {} } = $props();
@@ -77,7 +78,7 @@
     <p class="bad" role="alert">{error}</p>
   {/if}
   {#if !places}
-    {#if error}<p><Button quiet onclick={load}>Try again</Button></p>{:else}<p role="status">Loading…</p>{/if}
+    {#if error}<p><Button quiet onclick={load}>Try again</Button></p>{:else}<Waiting what="the places" rows={2} />{/if}
   {:else}
     <ul class="entries" aria-label="Places for agents">
       {#each places as p (p.id)}

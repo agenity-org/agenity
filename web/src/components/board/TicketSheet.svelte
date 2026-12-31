@@ -8,6 +8,7 @@
     onclose
 -->
 <script>
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Card from '../../parts/Card.svelte';
   import Menu from '../../parts/Menu.svelte';
@@ -110,7 +111,7 @@
   {:else}
     {#if refused}<div class="gap"><Trouble title={w.notMoved(card.title)} why={refused} /></div>{/if}
     {#if isPast()}<p class="soft gap">{w.asItIsNow}</p>{/if}
-    {#if is.failed}<p class="soft gap" role="status">{w.sheetOld(is.at)}</p>{/if}
+    {#if is.failed}<p class="soft gap" role="status">{w.sheetOld(is.at)}</p>{:else}<AsOf of={path} at={is.at} />{/if}
     {#if sheet.error}<p class="soft gap" role="status">{w.wordsMissing(sheet.error)}</p>{/if}
 
     {#if sheet.proven_when}<p><b>{w.provenWhen}</b> {sheet.proven_when}</p>

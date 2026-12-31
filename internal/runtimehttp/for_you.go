@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // What waits for a person (docs/adr/0031): the questions of all projects, and the ways on which
@@ -217,7 +218,7 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
 		fmt.Fprintf(os.Stderr, "[for-you] an answer to %s: %v\n", to, err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The answer could not be kept. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("The answer could not be kept.", err)})
 		return
 	}
 	s.belongs(sent["id"].(string), []foryou.Item{is}, nil)

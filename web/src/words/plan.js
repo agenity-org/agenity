@@ -22,7 +22,8 @@ export default {
   uncounted: (names) => `${names.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.`,
   close: 'Close',
 
-  silent: 'The workspace does not answer, trying again',
+  /** `when`: of when what stands on the page is, "at 10:42". */
+  silent: (when) => (when ? `Agenity does not answer. This is how it was ${when}, and it goes on by itself.` : 'Agenity does not answer. It goes on by itself.'),
   ended: (maker) => `The ${maker} sign-in has ended.`,
   signIn: 'Sign in again',
 };

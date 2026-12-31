@@ -647,7 +647,7 @@ func (s *Server) gitSetupHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.MkdirAll(req.Cwd, 0o755); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	if req.Mode == "init-new" || req.Mode == "connect-remote" {
@@ -684,7 +684,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		providers, err := runtime.LoadGitProviders(s.rt.StateDir())
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		if providers == nil {
@@ -753,7 +753,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			connect = func() error { return runtime.UpsertGitProvider(s.rt.StateDir(), p) }
 		}
 		if err := connect(); errors.Is(err, runtime.ErrNotSaved) {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		} else if err != nil {
 			status, words := gitHostWords(req.Kind, req.RepoURL, err)
@@ -802,7 +802,7 @@ func (s *Server) gitProviderByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := runtime.DeleteGitProvider(s.rt.StateDir(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -1538,7 +1538,7 @@ func (s *Server) cleanupOrphans(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ids, err := s.SessionStore.List(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "SessionStore.List: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "SessionStore.List: " + plain(err)})
 		return
 	}
 	var deleted, kept int
@@ -2218,7 +2218,7 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			path, text, err := s.rt.TeamText(name)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"team": name, "path": path, "body": text})
@@ -2229,7 +2229,7 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if err := s.rt.SetTeamText(name, req.Body); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 				return
 			}
 			s.record(r.Context(), runtime.Event{
@@ -2370,7 +2370,7 @@ func (s *Server) workspaceByName(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = os.MkdirAll(dir, 0o700)
 		if err := os.WriteFile(path, b, 0o600); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -2444,7 +2444,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		opDir := filepath.Join(s.rt.StateDir(), "catalog")
 		_ = os.MkdirAll(opDir, 0o700)
 		if err := os.WriteFile(filepath.Join(opDir, name+".yaml"), body, 0o600); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		s.record(r.Context(), runtime.Event{
@@ -2484,7 +2484,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		}
 		b, err := os.ReadFile(srcPath)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		// Rewrite the leading `name:` field of the YAML (cheap regex-free
@@ -2503,7 +2503,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		_ = os.MkdirAll(opDir, 0o700)
 		dstPath := filepath.Join(opDir, newName+".yaml")
 		if err := os.WriteFile(dstPath, out, 0o600); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		s.record(r.Context(), runtime.Event{
@@ -2580,7 +2580,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	cwd, unused, err := s.rt.FolderForTeam(cwd, team) // its agents work in one
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	defer unused()
@@ -2814,7 +2814,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		Members  []map[string]interface{} `json:"members"`
 	}
 	if err := json.Unmarshal(b, &loose); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	_ = rec
@@ -3113,7 +3113,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"id": id})
@@ -3272,7 +3272,7 @@ func (s *Server) peersList(w http.ResponseWriter, r *http.Request) {
 	}
 	cards, err := s.AgentCardStore.List(r.Context(), persistence.AgentCardListOpts{})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	type peerView struct {
@@ -3356,7 +3356,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 	}
 	tasks, err := s.TaskStore.List(r.Context(), persistence.TaskListOpts{Newest: true, Limit: read})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	to := r.URL.Query().Get("to")

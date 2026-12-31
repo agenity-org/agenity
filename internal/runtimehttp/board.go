@@ -17,13 +17,16 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // boardSays answers with the sentence of a refusal. It is never a 401: at that the page
 // asks a person to sign in to Agenity again.
 func boardSays(w http.ResponseWriter, err error) {
 	refusal := board.Refusal{Status: http.StatusBadGateway, Words: "This did not work. Try again in a few minutes."}
-	errors.As(err, &refusal)
+	if !errors.As(err, &refusal) && trouble.OfTheStore(err) {
+		refusal = board.Refusal{Status: http.StatusInternalServerError, Words: plain(err)}
+	}
 	writeJSON(w, refusal.Status, map[string]any{"error": refusal.Words})
 }
 

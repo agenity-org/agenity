@@ -20,6 +20,7 @@ import (
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // A chat is the conversation of the person with one agent (docs/adr/0018). It is no store of its
@@ -248,7 +249,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	s.belongs(id, ended, err)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[chat] a message to %s: %v\n", name, err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The message could not be kept. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("The message could not be kept.", err)})
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered})
@@ -271,7 +272,7 @@ func (s *Server) chatRead(w http.ResponseWriter, r *http.Request) {
 	moved, err := s.readBy(s.who(r.Context())).mark(s.rt.StateDir(), name, a.At)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[chat] what was read cannot be noted: %v\n", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Agenity cannot write it down. The log says why."})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.NotKept(err)})
 		return
 	}
 	if moved && s.transcripts != nil {

@@ -269,6 +269,9 @@ export default {
   // Trouble
   what: 'how far the project is', // "Looking up ..."
   failed: 'The state of the project could not be shown',
+  whoFailed: 'Who does what could not be shown',
+  whoWhat: 'who does what',
+  costsFailed: 'The costs could not be shown',
   notFresh: (at) => `This is from ${DATE.format(at)}. Agenity does not answer now, and this page goes on asking.`,
   noServer: (server, at) => `${server || 'The Git server'} does not answer now.${at ? ` The tickets are as they were on ${DATE.format(at)}.` : ' Agenity shows what it knows.'}`,
   noRepo: ['No tickets here', 'This project is not on GitHub, GitLab or another Git server, so there are no tickets to count.'],

@@ -1,7 +1,9 @@
 // Answers of the daemon that the page keeps up to date while somebody looks at them. The stream of events
 // says that there is news, and the page asks again; an answer that is the same as before draws nothing
-// anew. What was known stays when an answer does not come, and the page goes on asking.
+// anew. What was known stays when an answer does not come, and the page goes on asking. That there is no line at all
+// is said once above the page (WsTopLine), so it is no trouble here.
 import { NO_ANSWER } from './answer.js';
+import { isCut } from './line.svelte.js';
 
 const REST = 300; // news comes in heaps
 const POLL = 60_000; // for a stream that broke
@@ -24,6 +26,7 @@ export function followed() {
       try {
         const r = await fetch(path).catch(() => { throw new Error(NO_ANSWER); });
         const tag = r.headers.get('etag') ?? '';
+        if (!r.ok && r.status >= 502 && !r.headers.get('content-type')?.includes('json')) throw new Error(NO_ANSWER);
         if (!r.ok) { put(path, { failed: (await r.json().catch(() => null))?.error || NO_ANSWER, status: r.status }); f.tag = ''; f.tries++; return; }
         if (tag && tag === f.tag) r.body?.cancel();
         const value = tag && tag === f.tag ? known[path].value : await r.json().catch(() => { throw new Error(NO_ANSWER); });
@@ -32,7 +35,9 @@ export function followed() {
         put(path, { value, at: Date.now(), failed: '', status: r.status });
       } catch (e) {
         f.tries++;
-        put(path, { failed: e.message, status: 0 });
+        const cut = e.message === NO_ANSWER && await isCut();
+        if (!cut) put(path, { failed: e.message, status: 0 });
+        else if (known[path]) put(path, { failed: '' });
       }
     })();
     await f.reads;

@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Who asks is known before any route does something, and whoMay says of each route who may call it
@@ -326,12 +327,12 @@ func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
 		return people.Visit{}, refused{http.StatusUnauthorized, "Your sign-in does not count here (any more). Load the page again."}
 	}
 	if s.People == nil {
-		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. The log says why."}
+		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. " + trouble.InTheLog}
 	}
 	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != ""}, s.usedBefore)
 	if err != nil && !errors.Is(err, people.ErrOut) && !errors.Is(err, people.ErrNoFirst) {
 		fmt.Fprintf(os.Stderr, "[people] somebody who signed in cannot be written down: %v\n", err)
-		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity cannot write down who you are now. The log says why."}
+		return people.Visit{}, refused{http.StatusServiceUnavailable, trouble.Says("Agenity cannot write down who you are now.", err)}
 	}
 	return v, err
 }

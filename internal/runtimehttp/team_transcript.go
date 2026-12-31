@@ -434,7 +434,7 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		ch, err := ensureTeamChannel(r.Context(), s.ChannelStore, s.rt, team)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + plain(err)})
 			return
 		}
 		s.teamTranscriptPost(w, r, ch, team)
@@ -655,7 +655,7 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 	}
 	resp, err := s.post(r.Context(), ch, team, author, body)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
 	writeJSON(w, http.StatusCreated, resp)

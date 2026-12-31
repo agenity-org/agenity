@@ -8,12 +8,15 @@ import { ask } from './setup.js';
 
 const reason = (text) => { try { return JSON.parse(text).error || text; } catch { return text; } };
 
+/** For what the person does now: without a line it says so, and does not go on by itself when they think of something else. */
+export const AT_ONCE = { waits: false };
+
 /** `taken` numbers a name until nobody has it. */
 export const free = (name, taken) => { for (let n = 1; ; n++) { const one = n === 1 ? name : `${name}-${n}`; if (!taken(one)) return one; } };
 
-/** Who and what is there: { sessions, names, used }, used(n) says whether a team or a folder has this name. */
-export async function there() {
-  const [all, teams] = await Promise.all([ask('/sessions'), ask('/teams')]);
+/** Who and what is there: { sessions, names, used }, used(n) says whether a team or a folder has this name. `how` as in setup.js. */
+export async function there(how = undefined) {
+  const [all, teams] = await Promise.all(['/sessions', '/teams'].map((path) => ask(path, 'GET', undefined, how)));
   const sessions = all.sessions || [];
   return {
     sessions,
@@ -81,7 +84,7 @@ export async function trustFolder(folder) {
 
 /** What a lead for this repository of somebody else would be: { program, model, account, project }. It says what is missing. */
 export async function leadFor(address) {
-  const [setup, register] = await Promise.all([ask('/setup'), loadRegister()]);
+  const [setup, register] = await Promise.all([ask('/setup', 'GET', undefined, AT_ONCE), loadRegister('', AT_ONCE)]);
   const best = leadOn(register), host = hostOf(address);
   if (!best?.account) throw new Error('Connect a subscription first, under “Accounts” in the settings.');
   const on = setup.git.accounts.find((a) => a.address && hostOf(a.address) === host);

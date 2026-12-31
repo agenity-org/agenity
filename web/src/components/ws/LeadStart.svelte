@@ -25,7 +25,7 @@
   import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
-  import { free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
+  import { AT_ONCE, free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
   import { haltAdvice } from '../../lib/agentHalt.js';
   import { EMBEDDED, agentsOn, choiceOf, pathOf, repositoriesOf } from '../../lib/git.js';
   import { project as standing } from '../../lib/project.svelte.js';
@@ -136,7 +136,7 @@
     const spoke = !!ear;
     quiet();
     try {
-      const { sessions: now, names, used } = await there(); // what the page knows can be seconds old
+      const { sessions: now, names, used } = await there(AT_ONCE); // what the page knows can be seconds old
       const has = second ? [] : leadsOn(now), lead = goesTo ? has.find((s) => s.name === goesTo.name) : has[0];
       if (goesTo && !lead) throw new Error(b.gone(nameOf(goesTo)));
       if (lead) {

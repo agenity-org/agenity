@@ -30,7 +30,10 @@
   import TalkButtons from '../ws/TalkButtons.svelte';
   import { to as address } from '../../lib/here.svelte.js';
   import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
+  import { known } from '../../lib/kept.svelte.js';
+  import { isCut, line } from '../../lib/line.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -47,7 +50,8 @@
   const title = $derived(titleOf(chat)), whole = $derived(wholeTitle(chat));
   const at = (what) => chatAddress(name, what);
 
-  let rows = $state.raw(null); // null before the first answer
+  const OF = `/chats/${encodeURIComponent(name)}/messages`;
+  let rows = $state.raw(known(OF)?.value.messages ?? null); // null before the first answer
   let mine = $state([]); // written here and not in the rows yet
   const said = $derived(aloud.said.filter((s) => s.to === name)); // the same of what the person says aloud
   let trouble = $state('');
@@ -57,8 +61,7 @@
   let fresh = $state(false); // something came while it was not
 
   async function load() {
-    const r = await fetch(at('messages')).catch(() => null);
-    const got = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    const got = (await ask(OF).catch(() => null))?.messages;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
     const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
@@ -179,7 +182,9 @@
     load();
   }
 
-  const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
+  // Nobody is at work on what never reached them, and without a line nobody knows.
+  const hears = $derived(!line.away && !all.at(-1)?.unsent);
+  const works = $derived(hears && (chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0));
   // Agenity writes when somebody has said something. Before the first word nothing moves here.
   const writes = $derived(works && !!chat.itself && all.some((m) => m.by_person));
   const off = $derived(!!session && isStopped(session));
@@ -219,6 +224,8 @@
         </div>
       {:else if rows && !all.length}
         <p class="empty">{t.empty(title === name ? title : t.theLead)}</p>
+      {:else if !rows && line.cut}
+        <p class="empty" role="status">{w.parts.comes}</p>
       {/if}
       {#each shown as m (m.id)}
         {#if m.day}<p class="day">{m.day}</p>{/if}
@@ -277,7 +284,7 @@
         <p class="works" data-testid="at-work"><i></i><i></i><i></i><span class="heard">{t.writes}</span></p>
       {:else if works && !chat.itself}
         <button class="works" type="button" title={t.seeWhat} onclick={() => onwork(name)} data-testid="at-work"><i></i><i></i><i></i> {t.works}</button>
-      {:else if helpers.length}
+      {:else if helpers.length && hears}
         <button class="works" type="button" title={t.seeWhat} onclick={() => onwork(helpers[0].name)} data-testid="helpers-at-work"><i></i><i></i><i></i> {t.helpers(helpers.length)}</button>
       {/if}
     </div>

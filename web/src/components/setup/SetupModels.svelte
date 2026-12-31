@@ -21,6 +21,7 @@
   import { clock } from '../../lib/agentHalt.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import Field from '../../parts/Field.svelte';
 
   let { onchange = () => {} } = $props();
@@ -201,7 +202,7 @@
   {#if error}
     <p class="bad" role="alert">{error} <Button quiet onclick={load}>Try again</Button></p>
   {:else if !known}
-    <p role="status">Loading…</p>
+    <Waiting what="your subscriptions" rows={2} />
   {/if}
 
   {#if rows.length}
