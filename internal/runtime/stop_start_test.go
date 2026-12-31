@@ -21,7 +21,7 @@ func TestAStoppedAgentStays(t *testing.T) {
 			was := p.start(r, SpawnSpec{Name: "a", Team: "crew", Role: "tech-lead"})
 			p.start(r, SpawnSpec{Name: "b", Team: "crew"})
 			p.talked(was)
-			ok(t, r.StopAndKeep("tester", "a"))
+			ok(t, r.StopAndKeep(Doer{Actor: "tester"}, "a"))
 			look := func(r *Runtime) {
 				t.Helper()
 				if a := waiting(r, "a"); a == nil || a.State != stateStopped || a.Reason != "" || slices.Contains(running(r), "a") {
@@ -35,7 +35,7 @@ func TestAStoppedAgentStays(t *testing.T) {
 			if got := noted(r, "agent_stopped"); len(got) != 1 {
 				t.Errorf("the events of the stop are %q", got)
 			}
-			if err := r.StopAndKeep("tester", "a"); err != nil {
+			if err := r.StopAndKeep(Doer{Actor: "tester"}, "a"); err != nil {
 				t.Errorf("a second stop: %v", err)
 			}
 			if _, _, err := r.Spawn(SpawnSpec{Name: "a", AgentSlug: "claude-code"}); err == nil || !strings.Contains(err.Error(), "an agent that is stopped") {
@@ -152,7 +152,7 @@ func TestAStoppedAgentInTheTable(t *testing.T) {
 	if strings.Contains(saved(), "stopped") {
 		t.Errorf("the row of one that runs is %s", saved())
 	}
-	ok(t, r.StopAndKeep("tester", "a"))
+	ok(t, r.StopAndKeep(Doer{Actor: "tester"}, "a"))
 	if !strings.Contains(saved(), `"stopped":true`) {
 		t.Errorf("the row of a stopped one is %s", saved())
 	}
@@ -166,7 +166,7 @@ func TestOneThatWaitsIsStopped(t *testing.T) {
 	first.Shutdown(10 * time.Second)
 	r := p.daemon()
 	ok(t, r.LoadAgents(context.Background(), true))
-	ok(t, r.StopAndKeep("tester", "a"))
+	ok(t, r.StopAndKeep(Doer{Actor: "tester"}, "a"))
 	bring(t, r)
 	time.Sleep(200 * time.Millisecond)
 	if a := waiting(r, "a"); a == nil || a.State != stateStopped || len(p.starts("a", 1)) != 1 {
@@ -185,16 +185,16 @@ func TestWhatAStopCannotDo(t *testing.T) {
 	p.start(r, SpawnSpec{Name: "a"})
 	p.start(r, SpawnSpec{Name: "b"})
 	r.containerRuntime = stubborn{r.containerRuntime.(*fakeContainerRuntime), "a"}
-	if err := r.StopAndKeep("tester", "a"); !errors.Is(err, errStillRuns) || waiting(r, "a") == nil {
+	if err := r.StopAndKeep(Doer{Actor: "tester"}, "a"); !errors.Is(err, errStillRuns) || waiting(r, "a") == nil {
 		t.Errorf("a stop of a container that goes on: %v; a is %+v", err, waiting(r, "a"))
 	}
 	r.mu.Lock()
 	r.desiredRepo = full{r.desiredRepo}
 	r.mu.Unlock()
-	if err := r.StopAndKeep("tester", "b"); !errors.Is(err, ErrNotSaved) || !strings.Contains(err.Error(), "starts again when Agenity does") || waiting(r, "b") == nil {
+	if err := r.StopAndKeep(Doer{Actor: "tester"}, "b"); !errors.Is(err, ErrNotSaved) || !strings.Contains(err.Error(), "starts again when Agenity does") || waiting(r, "b") == nil {
 		t.Errorf("a stop that is not saved: %v; b is %+v", err, waiting(r, "b"))
 	}
-	if err := r.StopAndKeep("tester", "nobody"); err == nil {
+	if err := r.StopAndKeep(Doer{Actor: "tester"}, "nobody"); err == nil {
 		t.Error("nobody was stopped")
 	}
 }
@@ -214,7 +214,7 @@ func TestStartFresh(t *testing.T) {
 		t.Errorf("a was started with %s", got)
 	}
 	p.talked(now)
-	ok(t, r.StopAndKeep("tester", "a"))
+	ok(t, r.StopAndKeep(Doer{Actor: "tester"}, "a"))
 	third, err := r.StartFresh("a")
 	ok(t, err)
 	if third.ClaudeUUID == now.ClaudeUUID || third.Resumed || third.Note != "" || !slices.Equal(running(r), []string{"a"}) {
@@ -245,8 +245,8 @@ func TestAnAgentIsListedWhileItRestarts(t *testing.T) {
 	r := p.daemon()
 	p.start(r, SpawnSpec{Name: "a"})
 	for state, call := range map[comingBack]func() error{
-		stateStarting: func() error { _, err := r.Restart("a"); return err },
-		stateStopped:  func() error { return r.StopAndKeep("tester", "a") },
+		stateStarting: func() error { _, err := r.Restart(Doer{}, "a"); return err },
+		stateStopped:  func() error { return r.StopAndKeep(Doer{Actor: "tester"}, "a") },
 	} {
 		if state == stateStopped && !slices.Equal(running(r), []string{"a"}) {
 			_, err := r.Start("a")
@@ -293,7 +293,7 @@ func TestAWordToAStoppedAgent(t *testing.T) {
 		_, err := NewA2ADeliverer(r).Deliver(context.Background(), a2a.Message{MessageID: "m-" + to, ContextID: to, Role: "user", Parts: []a2a.Part{{Text: "hello"}}})
 		return err
 	}
-	ok(t, r.StopAndKeep("tester", "a"))
+	ok(t, r.StopAndKeep(Doer{Actor: "tester"}, "a"))
 	for _, agent := range []string{"a", info.AgentID} {
 		if err := r.WhyNot(agent); err == nil || !strings.Contains(err.Error(), `"a" is stopped`) {
 			t.Errorf("of a stopped one: %v", err)
@@ -313,7 +313,7 @@ func TestTheHomeOfTheOneBefore(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
 	first := p.start(r, SpawnSpec{Name: "worker"})
-	ok(t, r.Rename("worker", "frontend"))
+	ok(t, r.Rename(Doer{}, "worker", "frontend"))
 	second := p.start(r, SpawnSpec{Name: "worker"})
 	if second.AgentHomeDir == first.AgentHomeDir {
 		t.Skip("the agents have one home here")
@@ -407,10 +407,10 @@ func TestNewNames(t *testing.T) {
 	r := p.daemon()
 	p.start(r, SpawnSpec{Name: "old one"}) // from before
 	p.start(r, SpawnSpec{Name: "b"})
-	if err := r.Rename("b", "my agent"); err == nil || !strings.Contains(err.Error(), "cannot have a space") {
+	if err := r.Rename(Doer{}, "b", "my agent"); err == nil || !strings.Contains(err.Error(), "cannot have a space") {
 		t.Errorf("a new name with a space: %v", err)
 	}
-	ok(t, r.StopAndKeep("tester", "old one"))
+	ok(t, r.StopAndKeep(Doer{Actor: "tester"}, "old one"))
 	if _, err := r.Start("old one"); err != nil {
 		t.Errorf("one that has such a name: %v", err)
 	}

@@ -159,7 +159,7 @@ func TestWhoBuiltItCannotProveIt(t *testing.T) {
 			p.stands("closed there", n, ledger.Unproven)
 			h.Edit(n, func(i *boardtest.Issue) { i.Labels = append(i.Labels, "proven", "status/proven") })
 			p.stands("with a label that it has made up", n, ledger.Unproven)
-			if _, err := h.See(n), p.rt.Rename("hand", "somebody-else"); err != nil {
+			if _, err := h.See(n), p.rt.Rename(runtime.Doer{}, "hand", "somebody-else"); err != nil {
 				t.Fatal(err)
 			}
 			fails(t, p.hand, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open"}, "You have built ticket")

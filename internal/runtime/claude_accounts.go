@@ -627,13 +627,16 @@ func (r *Runtime) hasAccount(id string) bool {
 // The agents of an account that is by itself get no other one unless a person starts them, also
 // when it is gone, and nobody else gets it by himself. See ForItself.
 func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
-	if !register.IsClaude(spec.AgentSlug) || spec.account != "" {
+	if spec.account != "" {
 		return nil
 	}
-	want := spec.storedAccount()
+	if err := r.onlyTheirs(spec); err != nil || !register.IsClaude(spec.AgentSlug) {
+		return err
+	}
+	by, want := spec.order(), spec.storedAccount()
 	if spec.itself {
 		want = "" // no conversation goes on there, so each start takes the one with the most room
-	} else if want == "" && spec.desired != nil && r.ownMachine() {
+	} else if want == "" && spec.desired != nil && spec.desired.spec.storedAccount() == "" && r.ownMachine() && r.MayRunOn(hostAccount, by) {
 		want = hostAccount // so it was without containers before 0.18, and nobody wrote it down
 	}
 	if want != "" && r.hasAccount(want) {
@@ -644,9 +647,9 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		return nil
 	}
 	byPerson := spec.asked || spec.startedBy == "" && (want == "" || spec.desired == nil)
-	rooms := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.maker != "" })
+	rooms := slices.DeleteFunc(forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
 	r.mu.Lock()
-	if r.ownMachine() && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
+	if r.ownMachine() && r.MayRunOn(hostAccount, by) && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
 		rooms = append(rooms, room{id: hostAccount, use: r.shifts.Use[hostAccount]}) // nobody asked yet whether somebody is signed in
 	}
 	near := r.accountAboveLocked(spec, claudeSigns)
@@ -705,7 +708,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	} else if len(rooms) > 0 && spec.startedBy != "" {
 		return errNoRoom
 	}
-	return errNoClaudeAccount
+	return r.noneFor(by, errNoClaudeAccount)
 }
 
 const (
@@ -726,7 +729,7 @@ func (r *Runtime) accountAboveLocked(spec *SpawnSpec, of *signer) string {
 		return ""
 	}
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {
-		if d := r.desired[id]; d != nil && signerFor(d.spec.AgentSlug) == of && d.spec.ClaudeAccount != "" {
+		if d := r.desired[id]; d != nil && signerFor(d.spec.AgentSlug) == of && d.spec.ClaudeAccount != "" && r.MayRunOn(d.spec.ClaudeAccount, spec.order()) {
 			return d.spec.ClaudeAccount
 		}
 	}

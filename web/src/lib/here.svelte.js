@@ -1,6 +1,6 @@
 // Where in the page the person is, and how they get elsewhere. The address of the browser is the only place that knows it: every view reads it here, a link
 // is a plain <a href={to('board')}>, and the way back is the one of the browser.
-import { PLACES, lead, read, write } from './address.js';
+import { PLACES, lead, linkIn, read, write } from './address.js';
 
 export const to = write;
 
@@ -25,6 +25,7 @@ export const here = {
 
 /** Reads the address again, after somebody else has changed it. */
 function look() {
+  if (linkIn(location.hash)) return; // lib/live.svelte.js reads it, and then the page begins anew without it
   let is = read(location.hash);
   if (!is) { is = lead(location.hash); history.replaceState(history.state, '', write(is.place, is.what, is.part)); }
   if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); } else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); }

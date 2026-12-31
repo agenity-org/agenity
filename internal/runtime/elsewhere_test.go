@@ -1116,7 +1116,7 @@ func TestTheChoiceOfAPlace(t *testing.T) {
 	a.there.says, a.there.usd = &places.Refusal{Code: places.Off, Message: "ioGrid does not take agents yet."}, 0.0192
 	r := a.daemon()
 	choice := func(id string) PlaceChoice {
-		for _, p := range r.Choices().Places {
+		for _, p := range r.Choices(Order{}).Places {
 			if p.ID == id {
 				return p
 			}
@@ -1140,7 +1140,7 @@ func TestTheChoiceOfAPlace(t *testing.T) {
 	}
 	// Until a person chose, agents may run here and where the installation set it up itself.
 	can := func() (ids string) {
-		for _, p := range r.Choices().ForAgents().Places {
+		for _, p := range r.Choices(Order{}).ForAgents().Places {
 			ids += p.ID + p.GetKey + p.Address + " "
 		}
 		return ids

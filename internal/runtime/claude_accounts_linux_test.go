@@ -77,7 +77,7 @@ func TestNobodyOpensASignIn(t *testing.T) {
 					return is.signedIn && is.stamp == stamp
 				})
 			}
-			if _, err := r.Restart("a"); err != nil {
+			if _, err := r.Restart(Doer{}, "a"); err != nil {
 				t.Fatal(err)
 			}
 			r.List()

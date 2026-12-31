@@ -27,6 +27,7 @@ type wish struct {
 	Open   bool      `json:"open,omitempty"`   // that step, or one that it started and that still works, is for them
 	Told   time.Time `json:"told,omitzero"`    // it has told them something then
 	Of     string    `json:"of,omitempty"`     // the message of them that it has read last, see AnswersTo
+	With   string    `json:"with,omitempty"`   // who wrote that one, "" for the first person
 }
 
 // mostWords is how long such an answer can be.

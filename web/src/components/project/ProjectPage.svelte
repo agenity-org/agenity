@@ -9,6 +9,7 @@
     onticket(number)  show this ticket
 -->
 <script>
+  import Lent from './Lent.svelte';
   import Raci from './Raci.svelte';
   import Hero from '../state/Hero.svelte';
   import Button from '../../parts/Button.svelte';
@@ -17,6 +18,7 @@
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
   import { atWork } from '../../lib/lifecycle.js';
+  import { calledBy, several } from '../../lib/people.svelte.js';
   import { costs } from '../../lib/progress.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { linesAt, momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
@@ -51,6 +53,7 @@
   // What is counted comes from the course, for now and for each moment before (docs/adr/0037).
   $effect(() => follow(team));
   const course = $derived(courseOf(team)?.course), place = $derived(course ? momentAt(course, seen()) : -1);
+  const plan = $derived(sessions.find((s) => s.name === who?.lead)?.plan);
   const c = $derived(data ? costs(data.agents, course ? linesAt(course, course.many - 1).proven : 0) : null);
   const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
   const works = $derived(place < 0 ? [] : ticketsAt(course, place).filter((t) => t.place === 'work'));
@@ -73,10 +76,12 @@
     {@render inWork(w.nobody)}
   {:else if who}
     {#if who.goal}<p class="goal">{who.goal}</p>{/if}
+    {#if several() && plan?.state === 'approved' && plan.yes}<p class="hint yes" data-testid="whose-yes">{words.people.saidYes(calledBy(plan.by), plan.at)}</p>{/if}
     <dl>
       <div><dt>Agents at work</dt><dd>{busy} of {who.who.length - 1}</dd></div>
       <div><dt>Paid so far</dt><dd>{c ? `$${c.paid.toFixed(2)}` : '…'}</dd></div>
     </dl>
+    {#if several()}<Lent {team} />{/if}
     {#if undone}<p class="undone">{undone}</p>{/if}
     {#if works.length}
       <h3>{w.inWorkNow}</h3>
@@ -103,6 +108,7 @@
   dt { font-size: 0.82rem; color: var(--calm-fg-muted); }
   dd { margin: 0; font-size: 1.35rem; font-weight: 600; }
   .undone { margin: 0.8rem 0 0; }
+  .yes { margin: 0 0 1rem; }
   .works { margin: 0; padding: 0; list-style: none; }
   .works li { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   .works a { color: inherit; }

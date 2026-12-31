@@ -56,7 +56,7 @@ func TestWhoCallsWhereNobodyListens(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(host.Close)
-		for _, p := range rt.Choices().Places {
+		for _, p := range rt.Choices(runtime.Order{}).Places {
 			if p.ID == "kubernetes" && strings.Contains(p.Missing, "listens only to its own computer") == heard {
 				t.Errorf("with %s the page says %+v", listen, p)
 			}

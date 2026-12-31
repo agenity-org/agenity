@@ -109,7 +109,7 @@ func TestTheToolServerKnowsAnAgentByItsCredential(t *testing.T) {
 
 			// After a rename it counts under the new name, on an open connection too, and
 			// may go on saying the old one.
-			if err := rt.Rename("alice", "carol"); err != nil {
+			if err := rt.Rename(runtime.Doer{}, "alice", "carol"); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := onOpen("alert_human", map[string]any{"body": "open"}); err != nil || got.IsError {
@@ -150,7 +150,7 @@ func TestTheToolServerKnowsAnAgentByItsCredential(t *testing.T) {
 			}
 
 			// A restart: the old one is refused, the new one works.
-			if _, err := rt.Restart("carol"); err != nil {
+			if _, err := rt.Restart(runtime.Doer{}, "carol"); err != nil {
 				t.Fatal(err)
 			}
 			second := credentialIn(t, dir)

@@ -239,6 +239,19 @@ test('a ticket has its words, what was seen, its changes and what was said, as t
   for (const later of ['I saw it in the basket.', 'It counts for all countries.', 'asks you to look', 'The cost stands in the basket']) await expect(then).not.toContainText(later);
 });
 
+test('where several people use one Agenity, nobody reads that they have seen what one of them has, or that it waits for them', async ({ app, agenity, page }) => {
+  const is = sheetOf();
+  agenity.state.sheets = { 2: { ...is, several: true, card: { ...is.card, waits_for: 'Grace' }, asked: { to: 'person', by: { agent: 'ada' }, at: new Date().toISOString(), words: 'Look at the basket on a small phone.' } } };
+  await app('/state');
+  await page.getByRole('tab', { name: 'Board' }).click();
+  await page.getByTestId('ticket').filter({ hasText: 'Piece 2' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Piece 2' });
+  await expect(sheet.getByRole('listitem').filter({ hasText: 'It worked' })).toContainText('one of you · ');
+  await expect(sheet).toContainText('Grace is asked to look whether it works, by ada.');
+  await expect(sheet).toContainText('Look at the basket on a small phone.');
+  await expect(sheet).not.toContainText('Waits for you');
+});
+
 test('a picture that is gone, and words that the Git server does not say, are named', async ({ app, agenity, page }) => {
   agenity.state.pictures = false;
   agenity.state.sheets = { 2: { ...sheetOf(), text: '', proven_when: '', talk: [], error: 'Gitea does not answer.' } };
