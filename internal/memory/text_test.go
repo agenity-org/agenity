@@ -218,7 +218,7 @@ func TestTextsThatWantToBreakIt(t *testing.T) {
 				t.Errorf("a passage of %d letters", len([]rune(passage.Body)))
 			}
 		}
-		if took := time.Since(begin); took > 3*time.Second {
+		if took := time.Since(begin); took > tookTooLong {
 			t.Errorf("%.20q takes %v", text, took)
 		}
 		wordsOf(text)
