@@ -2,6 +2,8 @@ package memory
 
 import (
 	"errors"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,6 +51,94 @@ func TestAWebpageIsReadAsSomebodySeesIt(t *testing.T) {
 		t.Error("what nobody sees on the page is read")
 	}
 }
+
+// Laws set the number of a paragraph in one cell and its text in the next. The number is the address, not a column.
+func TestATableThatOnlySetsNumbersIsNoTable(t *testing.T) {
+	const law = `<h2>Article 1</h2><p>Bread</p><table><tr><td>1.</td><td><p>Bread is baked daily. It is:</p>
+<table><tbody><tr><td><p>(a)</p></td><td><p>rye;</p></td></tr></tbody></table><table><tr><td>(b)</td><td>simit.</td></tr></table></td></tr></table>
+<table><tr><td></td><td>2.</td><td>Nobody bakes on a holiday.</td></tr></table>
+<h2>Article 2</h2><p>Prices</p><p>1.</p><p>These are the prices:</p><table><tr><td>Rye</td><td>4.20</td></tr><tr><td>Simit</td><td>1.10</td></tr></table>
+<table><tr><td>•</td><td>Tax is in it.</td></tr><tr><td>•</td><td>Bags are free.</td></tr></table>
+<p>2.</p><table><tr><td>Bag</td><td>0.10</td></tr><tr><td>Box</td><td>0.50</td></tr></table>`
+	_, pieces := webpage(law)
+	var is []string
+	for _, p := range byPart(pieces) {
+		is = append(is, "["+p.place+"] "+p.body)
+	}
+	want := strings.Join([]string{
+		"[art_1] ## Article 1",
+		"[art_1] Bread",
+		"[art_1__para_1] 1. Bread is baked daily. It is:",
+		"[art_1__para_1__point_a] (a) rye;",
+		"[art_1__para_1__point_b] (b) simit.",
+		"[art_1__para_2] 2. Nobody bakes on a holiday.",
+		"[art_2] ## Article 2",
+		"[art_2] Prices",
+		"[art_2__para_1] 1. These are the prices:",
+		"[art_2__para_1__table_1] | Rye | 4.20 |\n|---|---|\n| Simit | 1.10 |",
+		"[art_2__para_1] - Tax is in it.",
+		"[art_2__para_1] - Bags are free.",
+		"[art_2__para_1] 2.",
+		"[art_2__para_1__table_2] | Bag | 0.10 |\n|---|---|\n| Box | 0.50 |",
+	}, "\n")
+	if got := strings.Join(is, "\n"); got != want {
+		t.Errorf("it is read as\n%s\nand not as\n%s", got, want)
+	}
+}
+
+// A list of contents says again what comes. The address belongs to the clause and not to its line in the list.
+func TestAListOfContentsHasNoAddress(t *testing.T) {
+	clause := func(n, title string) string {
+		return "<h3>" + n + " " + title + "</h3><p>[top](#top)</p><p>(1) First about it.</p><p>(2) Then more.</p><p>(3) At last the end.</p>"
+	}
+	titles := []string{"Bread", "Ovens", "Hours", "Prices", "Holidays", "Flour", "Salt", "Water", "Yeast", "Sugar", "Butter", "The end"}
+	list, text := "", ""
+	for i, title := range titles {
+		n := "§ " + strconv.Itoa(i+1)
+		list += "<p>" + n + " " + title + "</p>"
+		if i == 3 {
+			list += "<p>§ 4a (repealed)</p>" // stands nowhere else
+		}
+		if i == len(titles)-1 {
+			list += "<p>[top](#top)</p>" // stands everywhere, also after the first text
+		}
+		text += clause(n, title)
+	}
+	for name, c := range map[string]struct {
+		page string
+		left bool
+	}{
+		"numbered":            {"<h2>What stands here</h2>" + list + text, true},
+		"in cells":            {"<h2>Contents</h2><table>" + strings.NewReplacer("<p>§ ", "<tr><td>§ ", "</p>", "</td></tr>").Replace(regexp.MustCompile(`§ (\w+) `).ReplaceAllString(list, "§ $1</td><td>")) + "</table>" + text, true},
+		"in two lines":        {strings.ReplaceAll("<h2>What stands here</h2>"+regexp.MustCompile(`§ (\w+) `).ReplaceAllString(list, "§ $1</p><p>")+regexp.MustCompile(`<h3>§ (\w+) `).ReplaceAllString(text, "<h3>§ $1<br>"), "§", "Article"), true},
+		"called so":           {"<h2>Contents</h2><p>Rye</p><p>Simit</p><p>Pita</p><p>Toast</p><p>Baguette</p>" + breads, true},
+		"a sentence":          {"<p>We bake these breads:</p><ul><li>Rye</li><li>Simit</li><li>Pita</li><li>Toast</li><li>Baguette</li></ul>" + breads, false},
+		"the same once more":  {text + list, false},
+		"fewer than a reader": {"<p>§ 1 Bread</p><p>§ 2 Ovens</p>" + text, false},
+	} {
+		_, pieces := webpage(c.page)
+		all, places := "", map[string]bool{}
+		for _, p := range byPart(pieces) {
+			all += p.body + "\n"
+			places[p.place] = true
+		}
+		first := map[bool]string{true: "Ovens", false: "Simit"}[strings.Contains(c.page, "Ovens")]
+		if left := strings.Count(all, first) == 1; left != c.left {
+			t.Errorf("%s: left out %v, and not %v:\n%s", name, left, c.left, all)
+		}
+		if first == "Ovens" && strings.Contains(c.page, "4a") && !strings.Contains(all, "(repealed)") {
+			t.Errorf("%s: what stands only in the list is lost:\n%s", name, all)
+		}
+		if n := strings.Count(all, "[top]"); c.left && first == "Ovens" && n < len(titles) {
+			t.Errorf("%s: of %d links in the text %d are left:\n%s", name, len(titles), n, all)
+		}
+		if c.left && first == "Ovens" && (!places["art_2__para_3"] || places["art_2~2"]) {
+			t.Errorf("%s: the second clause has no address of its own: %v", name, places)
+		}
+	}
+}
+
+const breads = "<h3>Rye</h3><p>dark</p><p>heavy</p><h3>Simit</h3><p>round</p><p>light</p><h3>Pita</h3><p>flat</p><p>thin</p><h3>Toast</h3><p>square</p><p>soft</p><h3>Baguette</h3><p>long</p><p>hard</p>"
 
 func TestPagesThatWantToBreakIt(t *testing.T) {
 	for name, page := range map[string]string{

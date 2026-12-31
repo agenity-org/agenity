@@ -31,6 +31,7 @@ A sentence that somebody has added in Word and nobody has accepted yet is read, 
 - They are read from the words that begin a paragraph: "Article 7", "§ 7", "Madde 7", "المادة السابعة", "7.3", "(b)". English, German, Turkish and Arabic are known. The number **as it is printed** stays in the text.
 - A document gets such places when at least two of its paragraphs begin like a clause. In any other one the paragraphs are counted (`p_12`), as in a web page. A paragraph without a number belongs to
   the clause above it.
+- Laws and contracts often set the numbers in a table, the number in one cell and its text in the next. That is read as a list and not as a table. A list of contents is left out: it says again what comes, and the address belongs to the clause and not to its line in the list.
 - A cell of a sheet has the name that Excel gives it: `file:docs/prices.xlsx#Prices!A4:D9`. Each passage has the head row, and who opens the sheet reads it once.
 - An address is never guessed. When two clauses of one document have the same number and nothing tells them apart, the second one gets `~2`.
 

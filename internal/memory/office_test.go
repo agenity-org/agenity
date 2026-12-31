@@ -201,6 +201,27 @@ func TestAContractInWordIsReadAsSomebodySeesIt(t *testing.T) {
 	}
 }
 
+// A contract that sets the numbers in a column of their own is read by its clauses.
+func TestATableOfAContractThatOnlySetsNumbers(t *testing.T) {
+	cell := func(paras ...string) string { return "<w:tc>" + strings.Join(paras, "") + "</w:tc>" }
+	row := func(cells ...string) string { return "<w:tr>" + strings.Join(cells, "") + "</w:tr>" }
+	r, err := word(wordFile(t, `<w:tbl>`+
+		row(cell(para("", "1.1")), cell(para("", "The Supplier bakes bread.")))+
+		row(cell(para("", "1.2")), cell(para("", "The Supplier delivers it:"), para("", "(a) to the shop;"), para("", "(b) to the school.")))+
+		`</w:tbl>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var is []string
+	for _, p := range byPart(r.pieces) {
+		is = append(is, "["+p.place+"] "+p.body)
+	}
+	want := "[art_1__para_1] 1.1 The Supplier bakes bread.\n[art_1__para_2] 1.2 The Supplier delivers it:\n[art_1__para_2__point_a] (a) to the shop;\n[art_1__para_2__point_b] (b) to the school."
+	if got := strings.Join(is, "\n"); got != want {
+		t.Errorf("it is read as\n%s\nand not as\n%s", got, want)
+	}
+}
+
 func TestListsCountAsInWord(t *testing.T) {
 	body := []string{para("", "1.1 One."), para("", "1.2 Two."),
 		listed(3, 0, "a"), listed(3, 0, "b"), listed(4, 0, "c"), listed(4, 0, "d"), listed(3, 0, "e"), listed(5, 0, "begins at four"), listed(1, 1, "without a chapter"), listed(9, 0, "of no list")}
