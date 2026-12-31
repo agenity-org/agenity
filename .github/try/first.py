@@ -1,4 +1,4 @@
-"""The first hour of a person in the new app (Home, State, Board, Team, Library, Talk), in a real browser and by taps alone: the four steps, the sign-in to Claude, a
+"""The first hour of a person in the new app (Home, Inbox, Chat, Board, Team, Library), in a real browser and by taps alone: the four steps, the sign-in to Claude, a
 real Git server, a goal, the plan, a helper, the ticket, the first question on Home and its answer, how far it is, a restart.
 Claude Code is the real one of the image, and the Git server is a real Gitea; only the servers of Claude are a stand-in (first_new_server.py). All data is made up.
 
@@ -173,30 +173,35 @@ def walk(page):
 
     # ─── the places of the app, as a person finds them ─────────────
     main, nav = page.get_by_role('main'), page.get_by_role('navigation', name='Agenity')
-    name = lambda x: nav.get_by_role('link', name=re.compile(f'^{x}( \\d.*| Something new)?$')).first
+    name = lambda x: nav.get_by_role('link', name=re.compile(f'^{x}\\b')).first
     back, talks = page.get_by_role('button', name=re.compile('^All conversations')), page.get_by_role('navigation', name='Your conversations')
     def to(x):
-        if not name(x).is_visible() and back.is_visible(): tap(back); page.wait_for_timeout(500)
         tap(name(x)); page.wait_for_timeout(900)
-        if x == 'Team' and '#/team' not in page.url: tap(name(x)); page.wait_for_timeout(700)  # on a phone the first tap leads to where one was in it
     def talk(who):
         label = 'Your conversation with Agenity' if who == 'Agenity' else re.compile('^Your conversation with the Tech Lead')
         area = page.get_by_role('region', name=label)
+        if '#/chat' not in page.url: to('Chat')
         if not area.is_visible():
-            if not talks.is_visible():
-                if PHONE and not back.is_visible(): tap(name('Talk')); page.wait_for_timeout(700)
-                until(20, lambda: talks.is_visible() or back.is_visible())
-                if not talks.is_visible() and not area.is_visible(): tap(back)
-            if not area.is_visible(): tap(talks.get_by_role('button').filter(has_text=who).first)
+            until(20, lambda: talks.is_visible() or back.is_visible())
+            if not talks.is_visible(): tap(back)
+            tap(talks.locator('a, button').filter(has_text=who).first)
         area.wait_for(timeout=soon); page.wait_for_timeout(500); return area
     message = page.get_by_role('log', name='Messages').get_by_role('article')
     def says(text): page.get_by_role('textbox', name=re.compile('^Message to ')).fill(text); tap(page.get_by_role('button', name='Send', exact=True))
     def hears(words, what, ms=180_000): t = time.time(); message.filter(has_text=re.compile(words)).last.wait_for(timeout=ms); out(True, what, f'{time.time() - t:.1f} s: ' + message.last.inner_text())
     def far():
         """[proven, all]. When nothing is left the page says one number: all of them"""
-        some, of, every = re.search(r'(\d+) of (\d+) points? proven|All (\d+)', main.get_by_role('region', name='How far the project is').inner_text()).groups()
-        return [int(every), int(every)] if every else [int(some), int(of)]
-    cards = main.get_by_role('region', name=re.compile('^For you')).get_by_role('article')
+        left, of, every = re.search(r'(\d+) of (\d+) points? left|All (\d+) points? are done', main.inner_text()).groups()
+        return [int(every), int(every)] if every else [int(of) - int(left), int(of)]
+    asks, item = main.get_by_test_id('in-row'), page.get_by_test_id('in-item')  # what waits for the person, and the one that is open
+    def leaves():
+        shut = page.get_by_role('button', name='Close the conversation', exact=True)
+        if shut.is_visible(): tap(shut)
+    def leaves():
+        shut = page.get_by_role('button', name='Close the conversation', exact=True)
+        if shut.is_visible(): tap(shut)
+    of_project = lambda: page.goto(re.sub(r'\?[^#]*', '', page.url).split('#')[0] + f'?project={project()}#/home')
+    project = lambda: next(a['team'] for a in agents().values() if a.get('team'))
 
     # Agenity itself, above the projects: the setup ends with it
     page.get_by_role('heading', name='What shall we do?').wait_for(timeout=soon); page.wait_for_timeout(1000); shot('agenity'); fits('the first page')
@@ -207,40 +212,38 @@ def walk(page):
     # ─── the first project ─────────────────────────────────────────
     lead = page.get_by_role('region', name='What do you want to get done?')
     def begins():
-        if PHONE:
-            if back.is_visible(): tap(back); page.wait_for_timeout(500)
-            sign = page.get_by_role('link', name='More', exact=True).first
-            if not sign.is_visible(): tap(name('Home')); page.wait_for_timeout(700)
-            tap(sign); more = page.get_by_role('region', name='Settings'); more.wait_for(); tap(more.get_by_role('button', name='New work', exact=True).or_(more.get_by_role('link', name='New work', exact=True)).first)
-        else: tap(nav.get_by_role('button', name='New work', exact=True))
+        to('Home'); shot('home-empty'); fits('Home before the first project'); tap(main.get_by_role('button', name='New work', exact=True).first)
     begins(); lead.wait_for(timeout=soon); shot('new-work'); fits('New work'); lead.get_by_role('textbox').first.fill(GOAL); send = lead.get_by_role('button', name='Send', exact=True)
     until(60, send.is_enabled) or out(False, 'the goal can be sent', lead.inner_text()); tap(send)
     try: lead.wait_for(state='detached', timeout=soon)
     except Exception: shot('no-lead'); out(False, 'the lead starts', lead.inner_text()); raise
-    shot('started'); page.get_by_role('button', name=re.compile('^Read (it|the plan)$')).first.wait_for(timeout=240_000); tap(page.get_by_role('button', name=re.compile('^Read (it|the plan)$')).first)
+    shot('started')
+    if PHONE: page.wait_for_timeout(1500); to('Home')  # there the line about the plan stands over the page, and not over a conversation
+    page.get_by_role('button', name=re.compile('^Read (it|the plan)$')).first.wait_for(timeout=240_000); tap(page.get_by_role('button', name=re.compile('^Read (it|the plan)$')).first)
     plan = page.get_by_role('dialog', name=re.compile('^The plan of')); plan.wait_for(); shot('plan'); out('writes the file' in plan.inner_text(), 'the plan says who helps', plan.inner_text())
     out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); tap(plan.get_by_role('button', name='Close')); plan.wait_for(state='detached', timeout=soon)
     talk('Tech Lead'); shot('conversation')
     out(until(120, lambda: 'helper-1' in agents()), 'a helper comes, and nobody had to say yes', sorted(agents()))
+    to('Team'); shot('team'); fits('Team'); out(until(20, lambda: main.get_by_test_id('agent-tile').filter(has_text='helper-1').count() == 1), 'the helper stands under Team', main.inner_text()[:400])
     to('Board'); card = main.get_by_role('link', name=re.compile(TITLE)); card.first.wait_for(timeout=soon); page.wait_for_timeout(2500); shot('board'); fits('the Board'); out(card.count() == 1, 'the Board has the ticket', main.inner_text()[:300])
-    to('Team'); shot('team'); fits('Team'); out(main.get_by_role('listitem').filter(has_text='helper-1').count() == 1, 'the helper stands under Team', main.inner_text()[:400])
 
-    # ─── the first question of the project waits on Home ───────────
-    to('Home'); cards.filter(has_text=TITLE).first.wait_for(timeout=300_000); page.wait_for_timeout(1000); shot('home-question'); fits('Home')
-    before = far(); one = cards.filter(has_text=TITLE).first
-    out('does it work' in one.inner_text().lower() and re.search(r'\d', name('Home').inner_text()), 'Home asks whether the ticket works, and its name counts it', [one.inner_text(), name('Home').inner_text()])
-    tap(one.get_by_role('link', name='Open the ticket').or_(one.get_by_role('button', name='Open the ticket')).first); sheet = page.get_by_role('dialog', name=TITLE); sheet.wait_for(); page.wait_for_timeout(1500); shot('ticket'); fits('the ticket')
+    # ─── the first question of the project waits in the Inbox ──────
+    of_project(); page.wait_for_timeout(1500); shot('home'); fits('Home'); before = far()
+    leaves(); to('Inbox'); asks.filter(has_text=TITLE).first.wait_for(timeout=120_000); page.wait_for_timeout(1000); shot('inbox'); fits('the Inbox')
+    one = asks.filter(has_text=TITLE).first; out(re.search(r'\d', name('Inbox').inner_text()), 'the Inbox asks whether the ticket works, and its name counts it', [one.inner_text(), name('Inbox').inner_text()])
+    tap(one); item.wait_for(); page.wait_for_timeout(800); shot('inbox-item'); fits('one of the Inbox'); out('work' in item.inner_text().lower(), 'it says what is asked', item.inner_text()[:400])
+    tap(item.get_by_role('link', name=re.compile(TITLE)).or_(item.get_by_role('link', name=re.compile('icket'))).first); sheet = page.get_by_role('dialog', name=TITLE); sheet.wait_for(); page.wait_for_timeout(1500); shot('ticket'); fits('the ticket')
     out('made.txt is in the project and holds the word done' in sheet.inner_text() and 'made.txt is written.' in sheet.inner_text(), 'the ticket says when it is proven, and what the helper said', sheet.inner_text()[:500])
     tap(sheet.get_by_role('button', name='It works', exact=True)); has(sheet, 'is proven, by your word', 30_000); shot('it-works'); tap(sheet.get_by_role('button', name='Close')); sheet.wait_for(state='detached')
-    to('Home'); ok = until(30, lambda: far()[0] == before[0] + 2); shot('home-proven'); out(ok, 'the number on Home goes up by its two points', [before, far()]); out(until(20, lambda: cards.count() == 0), 'and nothing waits any more', main.inner_text()[:400])
+    of_project(); ok = until(30, lambda: far()[0] == before[0] + 2); shot('home-proven'); out(ok, 'the number on Home goes up by its two points', [before, far()])
+    to('Inbox'); out(until(20, lambda: asks.filter(has_text=TITLE).count() == 0), 'and nothing waits any more', main.inner_text()[:400])
     talk('Tech Lead'); hears('Finished. The word done stands in made.txt.', 'the lead says that it is finished', 300_000); shot('finished')
     repos = hub('/user/repos'); out(len(repos) == 1, 'the project is a repository on the Git server', [r['full_name'] for r in repos]); at_ = '/repos/' + repos[0]['full_name']
     mine = lambda: [i for i in hub(at_ + '/issues?state=all&type=issues') if i['title'] == TITLE]
     i = mine()[0]; c = hub(f"{at_}/issues/{i['number']}/comments"); out(i['state'] == 'closed' and any('helper-1' in x['body'] for x in c), 'the ticket is closed, with the word of the helper', [i['title'], i['state']] + [x['body'] for x in c])
     log = [x['commit']['message'] for x in hub(at_ + '/commits?limit=5')]; out(any('The word done, #' in x for x in log), 'what the helper made is on the Git server', log)
     out(until(60, lambda: list(agents()) == ['lead']), 'the helper is gone, the lead is there', sorted(agents()))
-    if not PHONE: to('State'); page.wait_for_timeout(1500); shot('state'); out(far() == [before[0] + 2, before[1]], 'State says the same number as Home', far())
-    to('Team'); row = main.get_by_role('listitem').filter(has=page.get_by_role('button', name=re.compile('^More for (Tech Lead|lead)$'))).first; tap(row.get_by_role('link').first); page.wait_for_timeout(1500); shot('terminal')
+    to('Team'); tap(main.get_by_role('link', name=re.compile('^Agents'))); page.wait_for_timeout(1000); row = main.get_by_role('listitem').filter(has=page.get_by_role('button', name=re.compile('^More for (Tech Lead|lead)$'))).first; tap(row.get_by_role('link').first); page.wait_for_timeout(1500); shot('terminal')
     tap(main.get_by_role('link', name='Files', exact=True)); has(main, 'As of', 30_000); page.wait_for_timeout(1000); every = main.get_by_text(re.compile(r'^(All \d+ files|The file) in this folder$'))
     file = main.get_by_role('button', name=re.compile('made.txt$')).last
     if not file.is_visible() and every.count(): tap(every.first); page.wait_for_timeout(500)
@@ -254,25 +257,25 @@ def walk(page):
     # ─── a restart ─────────────────────────────────────────────────
     talk('Tech Lead'); message.filter(has_text='Finished.').first.wait_for(timeout=soon); said = message.all_inner_texts()
     out(len(said) >= 3 and sum('Finished. The word done' in x for x in said) == 1, 'the conversation has each message once', said)
-    was = until(5, far) if not PHONE else None
     t = time.time(); again(); page.goto(B + '/app/')
     ok = until(150, lambda: agents()['lead'].get('live') and not agents()['lead'].get('coming_back')); out(ok, f'after a restart the lead is back ({time.time() - t:.0f} s)', {k: v for k, v in (agents().get('lead') or {}).items() if k in ('live', 'coming_back', 'halt', 'plan')})
     page.wait_for_timeout(4000); shot('after-restart'); out(setup.count() == 0, 'the four steps are not asked again')
-    to('Home'); out(until(60, lambda: far() == [before[0] + 2, before[1]]), 'Home still says how far it is', far())
+    of_project(); out(until(60, lambda: far() == [before[0] + 2, before[1]]), 'Home still says how far it is', far())
     talk('Tech Lead'); message.filter(has_text='Finished.').first.wait_for(timeout=soon); out([x for x in message.all_inner_texts()][:len(said)] == said, 'the conversation is still there', [len(said), message.count()])
     # who wants to be asked first is asked, and nobody starts before the yes
-    asks = page.request.put(B + '/api/v1/setup', data={'ask_first': True}); out(asks.ok and asks.json()['ask_first'], 'the person wants to be asked before bigger work', asks.status)
+    first = page.request.put(B + '/api/v1/setup', data={'ask_first': True}); out(first.ok and first.json()['ask_first'], 'the person wants to be asked before bigger work', first.status)
     says('Once more: ' + GOAL)
     out(until(240, lambda: len(mine()) == 2), 'the lead works on after the restart, still signed in', [x['title'] for x in mine()]); shot('works-on')
     page.get_by_text('Do you say yes to this plan?').first.wait_for(timeout=240_000); page.wait_for_timeout(8000); shot('asks-first'); out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents()))
     says('Yes, go. I agree to the plan.'); out(until(120, lambda: 'helper-1' in agents()), 'a helper comes after the yes', sorted(agents()))
     out(until(180, lambda: list(agents()) == ['lead']), 'and goes when its work is done', sorted(agents()))
-    to('Home'); cards.filter(has_text=TITLE).first.wait_for(timeout=120_000); one = cards.filter(has_text=TITLE).first; now = far()
-    tap(one.get_by_role('button', name='It does not work', exact=True)); one.get_by_role('textbox', name='What did you see?').fill('It says Done, with a large letter.'); shot('does-not-work'); tap(one.get_by_role('button', name='Send', exact=True))
-    out(until(30, lambda: cards.count() == 0) and far()[0] == now[0], 'what does not work leaves Home, and counts nothing', [now, far()])
+    of_project(); page.wait_for_timeout(1500); now = far(); leaves(); to('Inbox'); asks.filter(has_text=TITLE).first.wait_for(timeout=120_000); tap(asks.filter(has_text=TITLE).first); item.wait_for()
+    tap(item.get_by_role('button', name='It does not work', exact=True)); item.get_by_role('textbox').first.fill('It says Done, with a large letter.'); shot('does-not-work'); tap(item.get_by_role('button', name='Send', exact=True).first)
+    page.wait_for_timeout(1500); shot('said-no'); tap(page.get_by_role('button', name='Close', exact=True).last); gone = until(30, lambda: asks.filter(has_text=TITLE).count() == 0); of_project(); page.wait_for_timeout(1500)
+    out(gone and far()[0] == now[0], 'what does not work leaves the Inbox, and counts nothing', [gone, now, far()])
     out(until(30, lambda: any(x['state'] == 'open' for x in mine())) and any('with a large letter' in x['body'] for i in mine() for x in hub(f"{at_}/issues/{i['number']}/comments")), 'the ticket is open, with what the person saw')
     talk('Agenity'); hears('I pass it on', 'the conversation with Agenity is still there too'); says('Please thank the lead for the good work'); hears('I have told the lead', 'it passes a message on to the lead', 240_000)
-    says('How far are my projects?'); hears(r'I looked: \d+ of \d+ points are proven', 'Agenity says how far it is'); m = re.findall(r'I looked: (\d+) of (\d+)', message.last.inner_text()); to('Home'); out(m and [int(x) for x in m[-1]] == far(), 'and that is the number on Home', [m, far()])
+    says('How far are my projects?'); hears(r'I looked: \d+ of \d+ points are proven', 'Agenity says how far it is'); m = re.findall(r'I looked: (\d+) of (\d+)', message.last.inner_text()); of_project(); page.wait_for_timeout(1500); out(m and [int(x) for x in m[-1]] == far(), 'and that is the number on Home', [m, far()])
     talk('Tech Lead'); hears('Please thank the lead for the good work', 'the lead has the words of the person', 240_000); shot('passed-on')
 
 
