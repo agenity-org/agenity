@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cgi"
@@ -235,6 +236,34 @@ type afar struct {
 	calls  chan *http.Request // that came to the tool server
 	git    string             // the address of the repository
 	bare   string             // and where it lies
+	cut    atomic.Pointer[halfAnswer]
+}
+
+// halfAnswer is a request of a container that the end of Agenity cuts off: a part of the answer comes, and then nothing more.
+type halfAnswer struct {
+	path string                 // how that of the request ends
+	part func(whole []byte) int // so many bytes of the answer come. Without it Agenity has not even heard the request
+	here chan struct{}          // closed when that is so
+}
+
+func (a *afar) cutsOff(home http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		c := a.cut.Load()
+		if c == nil || !strings.HasSuffix(req.URL.Path, c.path) || !a.cut.CompareAndSwap(c, nil) {
+			home.ServeHTTP(w, req)
+			return
+		}
+		if c.part != nil {
+			whole := httptest.NewRecorder()
+			home.ServeHTTP(whole, req)
+			maps.Copy(w.Header(), whole.Header())
+			w.WriteHeader(whole.Code)
+			_, _ = w.Write(whole.Body.Bytes()[:c.part(whole.Body.Bytes())])
+			_ = http.NewResponseController(w).Flush()
+		}
+		close(c.here)
+		<-req.Context().Done()
+	})
 }
 
 const gitPassword = "the-password-of-the-git-server"
@@ -242,7 +271,7 @@ const gitPassword = "the-password-of-the-git-server"
 // theProgram stands for Claude Code and for OpenCode in the container, and for the lead here.
 const theProgram = `#!/bin/sh
 case "$1 $2" in
-"auth status") [ -f "$HOME/signed-in" ]; exit ;;
+"auth status") [ -f "$HOME/signed-in" ] && exit; [ -z "$AGENITY_HOME" ] || echo '{"loggedIn": false}'; exit 1 ;; # of the accounts here it knows nothing
 "auth login") ls "$HOME/work" 2>/dev/null; printf 'the code: '; read -r code; [ "$code" = 1234 ] && touch "$HOME/signed-in"; exit ;;
 esac
 env > "$HOME/env-of-the-agent"
@@ -267,6 +296,9 @@ func newAfar(t *testing.T) *afar {
 	text := strings.NewReplacer("/usr/bin/claude", filepath.Join(p.bin, "claude"), "/usr/local/bin/opencode", filepath.Join(p.bin, "opencode")).Replace(string(b))
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "programs.yaml"), text)
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "places.yaml"), "version: agenity.org/v1\nkind: place\nid: iogrid\nname: ioGrid\ntrust: stranger\naccount: iogrid-api\nready: true\n")
+	for _, name := range []string{"claude", "opencode"} {
+		p.program(name, strings.ReplaceAll(theProgram, "BIN", p.bin))
+	}
 	register.Changed() // an Agenity of the test before may have looked before the files were there
 	if c, _ := register.Current().Program("claude-code"); c.Command.Binary != filepath.Join(p.bin, "claude") {
 		t.Fatalf("the program is %s", c.Command.Binary)
@@ -341,12 +373,7 @@ func aGitServer(t *testing.T, user, password string) (address, bare string) {
 func (a *afar) daemon() *Runtime {
 	a.t.Helper()
 	r := a.place.daemon()
-	for _, name := range []string{"claude", "opencode"} {
-		write(a.t, filepath.Join(a.bin, name), strings.ReplaceAll(theProgram, "BIN", a.bin))
-		if err := os.Chmod(filepath.Join(a.bin, name), 0o755); err != nil {
-			a.t.Fatal(err)
-		}
-	}
+	a.program("opencode", a.programs["opencode"])
 	h, err := line.NewHost(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32)))
 	if err != nil {
 		a.t.Fatal(err)
@@ -359,10 +386,10 @@ func (a *afar) daemon() *Runtime {
 		was.Close()
 	}
 	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond, time.Minute}
-	go h.ServeHome(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	go h.ServeHome(a.cutsOff(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		a.calls <- req
 		_, _ = w.Write([]byte("the tools"))
-	})))
+	}))))
 	if _, err := keepGitLogin(a.state, a.git, "ada", gitPassword); err != nil {
 		a.t.Fatal(err)
 	}
@@ -680,6 +707,34 @@ func TestAgenityEndsAndTheAgentGoesOn(t *testing.T) {
 	until(t, "the lost one is stopped", func() bool { return !slices.Contains(a.there.runs(), "lost") })
 	if left := a.there.runs(); len(left) != 2 {
 		t.Errorf("there run %v", left)
+	}
+}
+
+// What a container needs for its start it gets from an Agenity that stays. One that ends does not answer any more, for
+// what it hears could be lost with it, and its server for Git has ended before its line has. The next one has another
+// name, and by that a container knows that a clone which was cut off is worth another try.
+func TestAnAgenityThatEndsAnswersNoStart(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	run, _ := a.begin(r, SpawnSpec{})
+	asks := func(path string) string {
+		return strings.TrimSpace(a.in(run, "curl -sS -m 1 "+farAddress+path+" | head -c 200"))
+	}
+	first := asks("/which")
+	if first == "" || strings.ContainsAny(first, " \n") || asks("/which") != first {
+		t.Errorf("its name is %q", first)
+	}
+	r.Shutdown(5 * time.Second)
+	for _, path := range []string{"/which", "/start", "/luggage"} {
+		if got := asks(path); !strings.Contains(got, "timed out") {
+			t.Errorf("one that ends answers %q to %s", got, path)
+		}
+	}
+	r = a.daemon()
+	comeBack(t, r, 1)
+	run = r.farOf(infoOf(r, "ada").ID)
+	if second := asks("/which"); second == "" || second == first || strings.Contains(second, " ") {
+		t.Errorf("the next one is %q after %q", second, first)
 	}
 }
 

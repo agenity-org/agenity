@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,16 +21,21 @@ func (a *afar) sharesSignIns(r *Runtime) {
 	at := farClaude
 	a.t.Cleanup(func() { farClaude = at })
 	farClaude = filepath.Join(a.t.TempDir(), "claude-login")
-	a.there.sees = func(account string) {
-		_ = os.Remove(farClaude)
-		if err := os.Symlink(filepath.Join(a.state, accountsFolder, account, ".claude"), farClaude); err != nil {
-			a.t.Error(err)
-		}
-	}
-	write(a.t, filepath.Join(a.bin, "claude"), strings.Replace(asClaude, `$(cat "$login")`, "max", 1)+strings.ReplaceAll(strings.TrimPrefix(theProgram, "#!/bin/sh\n"), "BIN", a.bin))
+	a.there.sees = func(account string) { a.leadsTo(filepath.Join(a.state, accountsFolder, account, ".claude")) }
+	a.program("claude", strings.Replace(asClaude, `$(cat "$login")`, "max", 1)+strings.ReplaceAll(strings.TrimPrefix(theProgram, "#!/bin/sh\n"), "BIN", a.bin))
 	for id, p := range r.far.places {
 		p.SignIns = true
 		r.far.places[id] = p
+	}
+}
+
+// leadsTo makes a folder the one of the account in the containers, in one step: another one can be asking there who is
+// signed in.
+func (a *afar) leadsTo(folder string) {
+	a.t.Helper()
+	next := fmt.Sprintf("%s-%d", farClaude, time.Now().UnixNano())
+	if err := errors.Join(os.Symlink(folder, next), os.Rename(next, farClaude)); err != nil {
+		a.t.Error(err)
 	}
 }
 
@@ -198,10 +204,10 @@ func (a *afar) hasFoldersOfItsOwn(r *Runtime) (disks string) {
 	a.sharesSignIns(r)
 	disks = filepath.Join(a.state, "disks-of-the-cluster")
 	a.there.sees = func(account string) {
-		_ = os.Remove(farClaude)
-		if err := errors.Join(os.MkdirAll(filepath.Join(disks, account), 0o700), os.Symlink(filepath.Join(disks, account), farClaude)); err != nil {
+		if err := os.MkdirAll(filepath.Join(disks, account), 0o700); err != nil {
 			a.t.Error(err)
 		}
+		a.leadsTo(filepath.Join(disks, account))
 	}
 	for id, p := range r.far.places {
 		p.Apart = true
