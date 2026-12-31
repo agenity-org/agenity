@@ -1,7 +1,6 @@
 package runtimehttp
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -114,7 +113,7 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		typeInto(sess, conn, looks, func() { s.rt.PersonSaid(sess.ID, s.who(r.Context())) })
+		typeInto(sess, conn, looks, func(keys []byte) error { return s.rt.TypesTo(sess, s.who(r.Context()), keys) })
 	}()
 	for {
 		if send() != nil {
@@ -148,9 +147,9 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 // Binary frames are raw stdin bytes. Text frames carry a tiny JSON
 // control protocol; today only {"type":"resize","rows":N,"cols":N}
 // is honored — the page of whoever uses the terminal sends one, so the
-// PTY child gets a SIGWINCH and the size that fits there. said is called at each Enter.
+// PTY child gets a SIGWINCH and the size that fits there. types takes the keys.
 // With looks only the size counts.
-func typeInto(sess *session.Session, conn *websocket.Conn, looks bool, said func()) {
+func typeInto(sess *session.Session, conn *websocket.Conn, looks bool, types func([]byte) error) {
 	for {
 		mt, msg, err := conn.ReadMessage()
 		if err != nil {
@@ -171,10 +170,7 @@ func typeInto(sess *session.Session, conn *websocket.Conn, looks bool, said func
 		if looks {
 			continue
 		}
-		if bytes.ContainsRune(msg, '\r') {
-			said()
-		}
-		if _, err := sess.Write(msg); err != nil {
+		if err := types(msg); err != nil {
 			return
 		}
 	}

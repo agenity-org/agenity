@@ -29,6 +29,7 @@ import (
 	"time"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/own"
@@ -212,6 +213,7 @@ type SessionInfo struct {
 	goesOn    bool    // as in SpawnSpec
 	run       *farRun // of an agent elsewhere
 	lost      *lost   // its container ended, see elsewhere.go
+	onceMore  bool    // its start was cut off, and it is started again where it is
 }
 
 // Scorecard is shepherd's latest 5-axis assessment of a session.
@@ -274,6 +276,7 @@ func BandTickInterval(b TrustBand) time.Duration {
 // runtime's per-session sniffer goroutine to populate SessionInfo's
 // activity counters without locking the main runtime.
 type sessionActivity struct {
+	over    *spoke // Agenity talks with it, and knows whether it works
 	mu      sync.Mutex
 	total   int64
 	last    time.Time
@@ -290,6 +293,9 @@ type recentChunk struct {
 // window trimmed to the current wall clock. Safe to call from any
 // goroutine (locks internally).
 func (a *sessionActivity) snapshot() (total int64, bytes5m int64, chunks5m int, idleSeconds float64) {
+	if a.over != nil {
+		defer func() { bytes5m, idleSeconds = a.over.activity(bytes5m, idleSeconds) }()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cutoff := time.Now().Add(-5 * time.Minute)
@@ -338,6 +344,7 @@ type Runtime struct {
 	stopping      bool           // the daemon ends
 	trials        trials         // how much of a skill a model needs, see skill_fit.go
 	far           elsewhere      // agents on other computers
+	spoken        spokenWith     // agents that Agenity talks with over ACP
 	there         thereBook      // which accounts are signed in in the cluster, see signs_in_there.go
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
@@ -404,6 +411,8 @@ type Runtime struct {
 	saying      sync.Mutex                         // held over a line about who goes on, and over the change that makes it wrong; taken before mu
 	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
+
+	coming map[string]int // by the ID of the agent: messages that somebody is bringing to it, see comes
 
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
@@ -1334,6 +1343,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// the server can't tell which shepherd / worker made which call
 	// (#89). Read by the bridge in BridgeStdioToHTTP via os.Getenv.
 	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name, "CHEPHERD_TOKEN="+r.newCredential(id, d.id, spec.Name))
+	if r.sharedHome() { // it can read there what was fetched for the checks
+		envWithMCP = append(envWithMCP, "CHEPHERD_BROWSERS="+filepath.Join(r.stateDir, "browsers"))
+	}
 
 	// After the variables of the accounts: the choice for this agent counts.
 	envWithMCP = append(envWithMCP, modelEnv(program, spec.StatSheet.ModelTier)...)
@@ -1430,6 +1442,19 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
+	var over drive.Conversation
+	if r.goesOver(d, spec, program) {
+		var goes bool
+		if over, goes, argv, err = r.overACP(d, spec, program, argv); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+		}
+		if spec.goesOn {
+			talk.goes, talk.note = goes, "It began anew: nothing of an earlier conversation was found."
+		}
+		if goes {
+			talk.note = ""
+		}
+	}
 	mounts, argv = r.withTools(append(r.withName(mounts), claudeMounts...), argv, id)
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.place,
@@ -1454,13 +1479,22 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: its folder: %w", err)
 	}
 	made := r.beforeOpenCode(spec.AgentSlug, spawnEnv)
-	s, err := session.New(id, session.Spec{
+	start := session.Spec{
 		Command:   spawnArgv,
 		Env:       spawnEnv,
 		Cwd:       dir,
 		RingBytes: spec.RingBytes,
 		After:     r.after(d.id),
-	})
+	}
+	var s *session.Session
+	if over == "" {
+		s, err = session.New(id, start)
+	} else {
+		var t session.Program
+		if t, err = session.Start(&start); err == nil {
+			s, err = r.talksWith(id, d, spec, program, over, spec.Cwd, t, nil)
+		}
+	}
 	if err != nil {
 		made(nil)
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New FAILED: %v\n", spec.Name, err)
@@ -1469,7 +1503,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New OK (id=%s pid=%d)\n", spec.Name, id, s.PID())
 	// Whoever starts it: else it waits for ever where claude-code asks something.
 	// Noted here and not in the goroutine: a message can come before that runs.
-	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
+	if over == "" && (register.IsClaude(spec.AgentSlug) || program.Ready != "") {
 		source, _ := sourceOf(program, r.modelOf(program, spec))
 		words := readyWords(program, source)
 		if spec.itself { // OpenCode shows there which of its agents hears
@@ -1560,7 +1594,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 // started is the end of every start: from here on the agent is one of the list.
 func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *session.Session, ag *agententity.Agent, spawnEnv []string, registered *bool) (*SessionInfo, *session.Session, error) {
 	id := info.ID
-	act := &sessionActivity{created: time.Now()}
+	act := &sessionActivity{created: time.Now(), over: r.overOf(id)}
 
 	// #172 — link this session to the Agent record created above
 	// (before spawner.Spawn so PVC handle could thread through env).
@@ -1862,6 +1896,10 @@ func (r *Runtime) markExited(id string) {
 	if info.lost == nil {
 		info.lost = r.killedLocked(info, code)
 	}
+	// The start of one that has just moved was cut off by the end of the Agenity before this one. Nothing had begun
+	// there, so that says nothing about its new place, and it is started there once more.
+	info.onceMore = d != nil && d.onTrial() && !r.stopping && code != 0 && info.lost == nil && info.run != nil && info.run.cutOff && !info.run.Begun && !info.run.Asks && d.attempts < maxAttempts
+	again = again || info.onceMore
 	left := info.lost
 	if left != nil && d != nil {
 		again = left.back && !r.stopping
@@ -1957,6 +1995,9 @@ func (r *Runtime) markExited(id string) {
 					how, said = errors.New(left.why), ""
 				}
 				r.notStartedLocked(d, how, said)
+				if info.onceMore { // no try that came to nothing, for which it would go back
+					d.state, d.tries, d.next = stateQueued, 0, time.Time{}
+				}
 			} else if stays && r.desired[d.id] == d && !r.stopping {
 				d.stopped, d.state, d.lastError, d.output = true, stateStopped, endedByItself, "" // as StopAndKeep leaves it
 			}
@@ -2086,10 +2127,17 @@ type told struct {
 	body     string
 	heard    string // the same for Agenity itself, which tells them of it
 	instead  bool   // Agenity says it in the name of this agent, which has done nothing
+	answers  bool   // it is an answer that the agent has said, and not sent with a tool
+	of       string // then the message that it answers
 }
 
 func (r *Runtime) inbox(m told) {
 	from, kind, body := m.from, m.kind, m.body
+	r.mu.Lock()
+	was := m.answers && slices.ContainsFunc(r.humanInbox, func(e HumanInboxEntry) bool { return e.ID == m.id })
+	if r.mu.Unlock(); was { // what it said came again after a restart
+		return
+	}
 	if kind != "" {
 		body = "[" + string(kind) + "] " + body
 	}
@@ -2097,13 +2145,20 @@ func (r *Runtime) inbox(m told) {
 	now := time.Now()
 	is, _ := r.standingLocked(from)
 	owed, of := false, ""
-	if d := r.desired[is.id]; d != nil && kind != foryou.Progress && !m.instead { // that is not for the person
+	if d := r.desired[is.id]; d != nil && m.answers { // whose it is, and who still waits, is known already, see endsTurn
+		owed, of = true, m.of
+		w := d.wish
+		w.Told = now
+		if r.wishLocked(d, w); isQuestion(body) {
+			d.asked = now
+		}
+	} else if d != nil && kind != foryou.Progress && !m.instead { // that is not for the person
 		if owed = d.wish.Owes; owed || kind == foryou.Answer {
 			of = d.wish.Of
 		}
 		if !strings.HasPrefix(body, "[shift] ") && !strings.HasPrefix(body, "[passed] ") { // Agenity itself says that in its name
 			w := d.wish
-			w.Owes, w.Told = false, now
+			w.Owes, w.Told, w.Tool = false, now, now
 			r.wishLocked(d, w)
 		} else {
 			of = ""
@@ -2313,6 +2368,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 		}
 		if signerFor(c.AgentSlug) == codexSigns && !c.Exited {
 			c.Halt = r.codexHalt(c.ClaudeAccount)
+		}
+		if p.act != nil && p.act.over != nil && !c.Exited {
+			c.Halt = r.stillHalted(&c, p.act.over.halt.Load())
 		}
 		if extras.Model != "" {
 			c.Model = extras.Model
@@ -2614,7 +2672,9 @@ func (r *Runtime) PokePrompt(by Doer, name, body string) error {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
+	if !r.saysOver(sess.ID, wrapped) {
+		_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
+	}
 	r.did(by, "prompt_poke", fmt.Sprintf("operator updated prompt for %q (%d chars)", name, len(body)), map[string]any{"target": name})
 	return nil
 }
@@ -3339,6 +3399,7 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	if err := r.mayEnd(spec.desired, anyway); err != nil {
 		return nil, err
 	}
+	r.looksOnce(spec.desired)
 	if err := r.stop(name, info.ID); errors.As(err, new(*NotKept)) { // the next start waits for that
 		r.notStarted(spec.desired, err)
 		return nil, err
@@ -3346,6 +3407,10 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
+	var unread []string
+	if !goesOn {
+		unread = r.leavesTalk(spec.desired)
+	}
 	r.mu.Lock()
 	r.goesOnForPersonLocked(spec.desired) // as when they write to it
 	if !goesOn {
@@ -3361,6 +3426,7 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	}
 	r.did(by, "agent_restart", fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID), map[string]any{"target": name})
 	r.giveMissed(spec.desired)
+	r.givesAgain(name, unread)
 	return newInfo, nil
 }
 
@@ -4012,7 +4078,7 @@ Available chepherd tools:
 KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
 		`a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID `+
 		`to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with `+
-		`name=<from> and body=<your reply>. Also print your reply. Be concise — do not call tools you do not need.`, name)
+		`name=<from> and body=<your reply>. A line [agenity-message <uuid> from=<name>] has the whole message behind it: skip step 1. Also print your reply. Be concise — do not call tools you do not need.`, name)
 }
 
 const (

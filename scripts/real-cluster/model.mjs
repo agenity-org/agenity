@@ -5,8 +5,9 @@
 //   run: <command>      it runs this, and answers with the lines that begin with "says "
 //   smaller: <command>  it runs this instead when Agenity says that the container has ended
 //
-// It gets the message as every model does: a line says that one is there, and the tool get_task
-// reads it. The key and the port come from the environment.
+// It gets the message as every model does. An agent that is spoken with has it whole, behind a line
+// [agenity-message <ID> from=<name>]. For one that works in its terminal a line says that a message
+// is there, and the tool get_task reads it. The key and the port come from the environment.
 import { createServer } from 'node:http';
 
 const { KEY, PORT } = process.env;
@@ -39,8 +40,14 @@ function next(r) {
   if (!tool('get_task')) return { text: 'A conversation' }; // it is asked for a title
   const there = new Set(), read = new Set(), calls = new Map();
   let orders = []; // since its last answer
+  const open = () => orders.find((o) => o.run && o.printed === undefined);
   for (const m of r.messages) {
-    if (m.role === 'user') for (const [, id] of text(m.content).matchAll(/agenity-knock taskID=([\w-]{8,})/g)) there.add(id);
+    if (m.role === 'user') {
+      const said = text(m.content);
+      for (const [, id] of said.matchAll(/agenity-knock taskID=([\w-]{8,})/g)) there.add(id);
+      // One that came twice is done twice, and the answers say so.
+      for (const whole of said.split(/^(?=\[agenity-message )/m)) if (/^\[agenity-message [\w-]{8,} from=/.test(whole)) orders.push(order(whole));
+    }
     if (m.role === 'assistant') {
       if (!m.tool_calls?.length) orders = [];
       for (const c of m.tool_calls ?? []) calls.set(c.id, c.function);
@@ -50,15 +57,16 @@ function next(r) {
       if (call?.name === tool('get_task')) {
         read.add(JSON.parse(call.arguments).taskID);
         orders.push(order(text(m.content)));
-      } else if (orders.length) orders.at(-1).printed = text(m.content);
+      } else if (open()) open().printed = text(m.content);
     }
   }
-  const now = orders.at(-1);
-  if (now?.run && now.printed === undefined) return { call: [tool('bash') ?? tool('shell'), { command: now.run, description: 'does what the message says' }] };
+  if (open()) return { call: [tool('bash') ?? tool('shell'), { command: open().run, description: 'does what the message says' }] };
   const unread = [...there].find((id) => !read.has(id));
   if (unread) return { call: [tool('get_task'), { taskID: unread }] };
   const says = (o) => (o.printed.match(/^says .*$/gm) ?? ['it printed nothing for me']).map((l) => l.replace(/^says /, '')).join(', ');
-  return { text: orders.filter((o) => o.run).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
+  // A step that was cut off, and that it was told to do again, has no answer of its own.
+  const again = (o, i) => !/^says /m.test(o.printed) && orders.slice(i + 1).some((later) => later.word === o.word);
+  return { text: orders.filter((o, i) => o.run && !again(o, i)).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
 }
 
 createServer((q, a) => {

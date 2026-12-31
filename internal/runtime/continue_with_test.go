@@ -266,6 +266,7 @@ func TestAChoiceGoesOnAfterARestart(t *testing.T) {
 			done = len(steps) < after
 			t.Logf("the last step was: %v", steps[len(steps)-1])
 
+			h.killed(h.r)
 			h.r = h.daemon()
 			h.connects()
 			loop(t, h.r)
@@ -378,6 +379,7 @@ func TestTheOldOneGoesOnWhenTheNewOneDoesNotStart(t *testing.T) {
 			h.continues("helper", one.to)
 			until(t, "another one is in its place", func() bool { h.look(aLook); h.act(); return h.one("helper").id != was.id })
 			if one.killed {
+				h.killed(h.r)
 				h.r = h.daemon()
 				h.connects()
 				loop(t, h.r)

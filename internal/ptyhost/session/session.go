@@ -208,16 +208,17 @@ type Program interface {
 	Signal(sig syscall.Signal) error
 	// PID is 0 when it runs on another computer.
 	PID() int
-	// Wait returns when it has ended, with the error of that.
+	// Wait returns when it has ended, with the error of that. Several can wait.
 	Wait() error
-	// ExitCode counts after Wait.
+	// ExitCode waits for that too.
 	ExitCode() int
 }
 
 // child is a program that this process started.
 type child struct {
 	*os.File
-	cmd *exec.Cmd
+	cmd  *exec.Cmd
+	wait func() error // cmd.Wait, for each who asks
 }
 
 func (c child) Resize(rows, cols uint16) error {
@@ -230,11 +231,9 @@ func (c child) Resize(rows, cols uint16) error {
 // terminal, so pid == pgid.
 func (c child) Signal(sig syscall.Signal) error { return syscall.Kill(-c.cmd.Process.Pid, sig) }
 func (c child) PID() int                        { return c.cmd.Process.Pid }
-func (c child) Wait() error                     { return c.cmd.Wait() }
+func (c child) Wait() error                     { return c.wait() }
 func (c child) ExitCode() int {
-	if c.cmd.ProcessState == nil {
-		return -1
-	}
+	_ = c.wait()
 	return c.cmd.ProcessState.ExitCode()
 }
 
@@ -242,6 +241,15 @@ func (c child) ExitCode() int {
 // Session. The PTY read loop runs in its own goroutine; subscribers
 // can be added immediately.
 func New(id string, spec Spec) (*Session, error) {
+	program, err := Start(&spec)
+	if err != nil {
+		return nil, err
+	}
+	return Of(id, program, spec), nil
+}
+
+// Start starts the command in a terminal of its own, for who wants to read it before a session does.
+func Start(spec *Spec) (Program, error) {
 	if len(spec.Command) == 0 {
 		return nil, errors.New("session: empty Command")
 	}
@@ -271,7 +279,7 @@ func New(id string, spec Spec) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Of(id, child{f, cmd}, spec), nil
+	return child{f, cmd, sync.OnceValue(cmd.Wait)}, nil
 }
 
 // Of is the session of a program that runs already. Of spec only the size and RingBytes count.

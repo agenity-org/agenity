@@ -144,7 +144,10 @@ func TestAnotherPlaceIsChosen(t *testing.T) {
 	}
 
 	at.Hold(nil)
-	ran := len(ranHere(here))
+	rounds := func() []string { // the box that packs the tools for the next ones begins at some moment after a round
+		return slices.DeleteFunc(ranHere(here), func(call string) bool { return strings.Contains(call, "-stock-") })
+	}
+	ran := len(rounds())
 	here.Put("fault", "the lock is held")
 	b.forgets()
 	away := b.push("feat/y", "y (#8)", map[string]string{"y": "y\n"})
@@ -152,8 +155,8 @@ func TestAnotherPlaceIsChosen(t *testing.T) {
 		return r.Waiting != nil && r.Waiting.Why == "Podman does not answer: the lock is held"
 	})
 	b.choose("cellar")
-	if one := b.ends(away, Green); one.Where != ranInTheCellar || len(ranHere(here)) != ran {
-		t.Errorf("%+v, and podman was asked for %q", one, ranHere(here)[ran:])
+	if one := b.ends(away, Green); one.Where != ranInTheCellar || len(rounds()) != ran {
+		t.Errorf("%+v, and podman was asked for %q", one, rounds()[ran:])
 	}
 }
 

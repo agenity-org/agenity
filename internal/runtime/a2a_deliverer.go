@@ -174,19 +174,36 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		return failed, err
 	}
 	task := d.workingTask(msg)
+	isThere := d.rt.comes(info.AgentID)
+	defer isThere()
 	// #225 row A4 — persist the Task row so GetTask/ListTasks see it.
 	// The task row MUST be persisted before the knock marker reaches
 	// the agent's PTY, otherwise agenity.get_task races with the
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
-	if msg.From != "" && msg.From != "daemon" {
-		d.rt.getsMessage(info.ID, msg.From, task.ID)
-	}
 	// The name can belong to the next lead by now. What was stored before that step it hears
-	// of from TakeOver, and what was stored after it comes to it here.
+	// of from TakeOver, and what was stored after it comes to it here. Or the agent runs in a
+	// new program since. The message is noted for the one that gets it.
 	if now, is := d.rt.GetByContextID(msg.ContextID); now != nil && is != nil {
 		sess, info = now, is
 	}
+	if msg.From != "" && msg.From != "daemon" {
+		d.rt.getsMessage(info.ID, msg.From, task.ID)
+	}
+
+	if text, _ := a2a.ExtractText(msg); text != "" { // it gets all of it, when Agenity talks with it (docs/adr/0041)
+		over, err := d.rt.says(info.ID, task.ID, msg, text)
+		if err != nil {
+			msg.TaskID = task.ID
+			failed := d.failedTask(msg, err.Error())
+			d.persistTask(ctx, msg, failed, "message/send")
+			return failed, err
+		}
+		if over {
+			return task, nil
+		}
+	}
+	isThere() // the knock tells it only which one that is
 
 	// #615 knock pattern — write the [agenity-knock] marker line then
 	// the agent's submit sequence so claude-code processes the marker as
@@ -217,6 +234,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		if err := d.injectKnock(sess, info.AgentSlug, task.ID, from); err != nil {
 			return err
 		}
+		d.rt.waitsNoMore(info.AgentID, task.ID)
 		// #79 — re-knock watchdog for non-claude CLIs. opencode/gemini-cli/
 		// qwen-code intermittently swallow a knock without calling get_task:
 		// observed live 2026-06-21 (opencode/Groq) — 5 knocks delivered, only
@@ -537,6 +555,27 @@ func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
 			return
 		}
 	}
+}
+
+// Again brings a message to its agent that has its row already.
+func (d *A2ADeliverer) Again(message string) error {
+	if d.taskStore == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	row, err := d.taskStore.Get(ctx, message)
+	if err != nil || row == nil {
+		return fmt.Errorf("the message %s is not there: %w", message, err)
+	}
+	var saved a2a.SavedMessage
+	if err := json.Unmarshal(row.InputBlob, &saved); err != nil {
+		return err
+	}
+	msg := saved.Message
+	msg.TaskID, msg.Talk, msg.Person, msg.Private = row.ID, saved.Talk, d.rt.WhoIsPerson(saved.Person, row.CreatedAt), saved.Private
+	_, err = d.Deliver(ctx, msg)
+	return err
 }
 
 // submitSequenceFor returns the flavor's submit byte sequence; falls

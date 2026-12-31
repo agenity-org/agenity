@@ -152,6 +152,31 @@ func TestTheCommandsCallWhatTheProjectHas(t *testing.T) {
 	}
 }
 
+func TestTheVersionThatTheProjectNames(t *testing.T) {
+	for name, c := range map[string]struct {
+		stack, file, says, want string
+		lock                    bool
+	}{
+		"another node":        {Web, ".nvmrc", "26\n", `node = "26"`, false},
+		"an exact one":        {Web, ".node-version", "v22.21.1\n", `node = "22.21.1"`, false},
+		"the usual one":       {Web, ".nvmrc", "24\n", `node = "24"`, true},
+		"a word of nvm alone": {Web, ".nvmrc", "lts/*\n", `node = "24"`, true},
+		"another python":      {Python, ".python-version", "3.12\n", `python = "3.12"`, false},
+		"of another tool":     {Go, ".nvmrc", "26\n", `go = "1.27"`, true},
+	} {
+		dir := t.TempDir()
+		put(t, dir, map[string]string{c.file: c.says})
+		w, err := WriteLine(dir, Wanted{Stack: c.stack})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, noLock := os.Stat(filepath.Join(dir, lockFile))
+		if text := read(t, filepath.Join(dir, CommandsFile)); !strings.Contains(text, "\n"+c.want+"\n") || c.lock != (noLock == nil) || c.lock == strings.Contains(strings.Join(w.Notes, " "), "agenity mise lock") {
+			t.Errorf("%s: lock %v, %q\n%s", name, noLock == nil, w.Notes, text)
+		}
+	}
+}
+
 func TestWhatStandsInMiseTomlStays(t *testing.T) {
 	const own = "[tools]\nnode = \"22\"\n\n[tasks]\nwalk = \"npm run walk\"\n\n[tasks.check]\nrun = \"make all\"\n"
 	dir := folder(t, map[string]string{"mise.toml": own, "package.json": "{}", ".github/workflows/agenity.yml": "name: mine\n"})

@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
@@ -48,8 +49,9 @@ import (
 var (
 	farHome    = "/home/agent"
 	farFolder  = farHome + "/work"
-	farAddress = "http://127.0.0.1:9090" // where it finds Agenity, see line.Guest
-	farClaude  = signInAt                // the folder with the sign-in of its account, where the place has it
+	farAddress = "http://127.0.0.1:9090"   // where it finds Agenity, see line.Guest
+	farClaude  = signInAt                  // the folder with the sign-in of its account, where the place has it
+	farProgram = "/usr/local/bin/chepherd" // Agenity itself, in the agent image
 )
 
 const (
@@ -90,6 +92,7 @@ type FarPlace struct {
 
 // elsewhere is what the daemon needs for them. mu of the Runtime guards runs, offers and signs.
 type elsewhere struct {
+	is     string // which Agenity this is: the next one is another
 	host   *line.Host
 	places map[string]FarPlace // by the ID in the register
 	runs   map[string]*farRun  // by its ID
@@ -118,10 +121,16 @@ type farRun struct {
 	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
 	SignIn string `json:"sign_in,omitempty"`
 	Keeps  string `json:"keeps,omitempty"` // see places.Status
-	Moves  bool   `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
+	// Talk is its conversation when Agenity speaks with its program, "" when that is in its terminal.
+	Talk  drive.Conversation `json:"talk,omitempty"`
+	Moves bool               `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
+	// Asks: it waits until somebody signs in. Claude Code has said there that nobody is.
+	Asks bool `json:"asks,omitempty"`
 	// Worked: its program had something to do. Whole: it began with all that the container before it had.
 	Worked bool `json:"worked,omitempty"`
 	Whole  bool `json:"whole,omitempty"`
+	// Record is where the conversation of a Claude Code lies there, as its hooks say.
+	Record string `json:"record,omitempty"`
 
 	brings     *luggage  // what is laid into its folder at the start, see luggage.go
 	began      time.Time // its program, as far as this Agenity has seen that
@@ -138,7 +147,7 @@ type farRun struct {
 	terminal   *line.Terminal
 	begins     chan struct{}
 	now        places.Status
-	signIn     bool       // it waits until somebody signs in
+	cutOff     bool       // the Agenity before this one ended while its agent was being started
 	turned     string     // why Agenity did not let it in
 	saving     sync.Mutex // see keeps_work.go
 	gives      bool       // nothing is saved: its agent goes on where it was, with what is there
@@ -171,7 +180,7 @@ func (r *Runtime) farName() string {
 // RunElsewhere lets agents run in other places too. It is called before LoadAgents.
 func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 	r.mu.Lock()
-	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, ended: map[string]bool{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
+	r.far = elsewhere{is: uuid.NewString(), host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, ended: map[string]bool{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
 	r.mu.Unlock()
 	host.OnKey = r.farKey
 	host.OnRefused = func(id, why string) {
@@ -519,6 +528,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	if begins {
 		run.Whole = d.moves.Whole
 	}
+	run.cutOff = goes && !run.Begun && r.far.ready[run.ID] == nil
 	delete(r.far.ready, run.ID)
 	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order()))
 	d.runsOn = spec.runsOn
@@ -527,7 +537,18 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 
 	argv, env := r.farCommand(catalog, program, spec, run)
 	if brings != "" {
-		argv, env = append(argv, "--resume", brings, "--settings", saysHowItBegan()), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+		argv, env = append(argv, "--resume", brings), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+	}
+	if register.IsClaude(spec.AgentSlug) {
+		var began []any
+		if brings != "" {
+			began = saysHowItBegan()
+		}
+		argv = append(argv, "--settings", farHooks(began))
+	}
+	if argv, err = r.overThere(d, spec, program, run, begins, argv, slices.Index(argv, catalog.Binary)); err != nil {
+		_ = r.endFar(run)
+		return fail(err)
 	}
 	if run.files, err = r.farFiles(program, spec, run); err != nil {
 		_ = r.endFar(run)
@@ -558,11 +579,19 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 
 	// The session is there at once, and the program in it when the container has called home.
 	run.terminal = r.far.host.Terminal(run.ID, farTerminal, &line.Command{Argv: argv, Env: env, Dir: farHome, Rows: 24, Cols: 80})
-	s := session.Of(id, run.terminal, session.Spec{RingBytes: spec.RingBytes})
-	source, _ := sourceOf(program, spec.runsOn)
-	answering.Store(s, &underWay{words: readyWords(program, source), begins: run.begins})
-	s.Starting(true)
-	go AnswerFirstQuestions(s)
+	var s *session.Session
+	if run.Talk != "" {
+		if s, err = r.talksWith(id, d, spec, program, run.Talk, farFolder, run.terminal, run.begins); err != nil {
+			_ = r.endFar(run)
+			return fail(err)
+		}
+	} else {
+		s = session.Of(id, run.terminal, session.Spec{RingBytes: spec.RingBytes})
+		source, _ := sourceOf(program, spec.runsOn)
+		answering.Store(s, &underWay{words: readyWords(program, source), begins: run.begins})
+		s.Starting(true)
+		go AnswerFirstQuestions(s)
+	}
 
 	statSheet := DefaultStatSheet(string(spec.Role))
 	statSheet.ModelTier = cmp.Or(spec.StatSheet.ModelTier, statSheet.ModelTier)
@@ -737,15 +766,26 @@ func (r *Runtime) placeName(id string) string {
 const farStart = `
 home=$AGENITY_HOME work=$AGENITY_WORK
 fail() { echo; echo "$1"; exit 1; }
+# Agenity can end while it answers, as at each update. The next one knows this computer too and answers the same: so it
+# is asked again, and nothing is used before all of it is here.
+asks() { curl -fsS --retry 3 --retry-all-errors "$@"; }
+# Whether somebody is signed in only Claude Code can say. One that was ended, or that did not start, has not said it.
+signed() {
+  said=$(claude auth status 2>&1); code=$?
+  [ $code != 0 ] || return 0
+  case ${said//[[:space:]]/} in *'"loggedIn":false'*) return 1 ;; esac
+  fail "Claude Code did not say whether somebody is signed in. It ended with code $code. ${said##*$'\n'}"
+}
 cd || exit 1
-curl -fsS --retry 3 "$home/start" | tar -ixmf - || fail "The briefing of the agent did not arrive."
 mkdir -p .local/bin
+asks "$home/start" -o .local/start.tar && tar -ixmf .local/start.tar || fail "The briefing of the agent did not arrive."
+rm -f .local/start.tar
 touch .local/came
 if [ "$AGENITY_PROGRAM" = claude ]; then
   ln -sf "$(command -v claude)" .local/bin/claude
-  if ! claude auth status >/dev/null 2>&1; then
+  if ! signed; then
     [ -z "$CLAUDE_SECURESTORAGE_CONFIG_DIR" ] || [ -n "$AGENITY_SIGN_IN" ] || fail "The sign-in of the Claude account of this agent has ended. Sign in again in Agenity, under Accounts, and start this agent again."
-    curl -fsS -X POST "$home/sign-in"
+    asks -X POST "$home/sign-in"
     others=
     if [ -n "$AGENITY_SIGN_IN" ]; then
       echo "Sign in to Claude here once, for all agents of this account in the cluster. The sign-in stays on a disk of the cluster that only they have."
@@ -759,23 +799,29 @@ if [ "$AGENITY_PROGRAM" = claude ]; then
     echo
     (echo $BASHPID > .local/login; exec claude auth login)
     [ -z "$others" ] || kill "$others" 2>/dev/null
-    claude auth status >/dev/null 2>&1 || fail "Nobody signed in, so the agent does not start."
-    other=$(claude auth status 2>/dev/null | curl -fsS -X DELETE --data-binary @- "$home/sign-in")
+    signed || fail "Nobody signed in, so the agent does not start."
+    other=$(claude auth status 2>/dev/null | asks -X DELETE --data-binary @- "$home/sign-in")
     [ -z "$other" ] || { claude auth logout >/dev/null 2>&1; fail "$other"; }
   fi
 fi
 if [ -n "$AGENITY_REPOSITORY" ]; then
-  git clone --progress "$AGENITY_REPOSITORY" "$work" || fail "The repository could not be fetched."
+  # A clone is one long answer that comes through Agenity. It is begun again when another one is there, and for no other reason.
+  of=$(asks "$home/which")
+  until git clone --progress "$AGENITY_REPOSITORY" "$work"; do
+    now=$(asks "$home/which")
+    [ -n "$now" ] && [ "$now" != "$of" ] || fail "The repository could not be fetched."
+    of=$now
+  done
   cd "$work" || exit 1
   git switch -q "$AGENITY_BRANCH" 2>/dev/null || git switch -q -c "$AGENITY_BRANCH" || fail "The branch $AGENITY_BRANCH could not be made."
 else
   mkdir -p "$work" && cd "$work" || exit 1
 fi
-curl -fsS --retry 3 "$home/luggage" -o ~/.local/luggage.tar || fail "What the agent had in no commit did not arrive."
+asks "$home/luggage" -o ~/.local/luggage.tar || fail "What the agent had in no commit did not arrive."
 [ ! -s ~/.local/luggage.tar ] || sh ~/.local/lay.sh ~/.local/luggage.tar ~ ~/.claude/projects/"$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')"/memory || fail "What the agent had in no commit is kept in Agenity."
 rm -f ~/.local/luggage.tar
 unset AGENITY_SIGN_IN AGENITY_PROGRAM AGENITY_REPOSITORY AGENITY_BRANCH AGENITY_HOME AGENITY_WORK
-curl -fsS -X POST "$home/begins"
+asks -X POST "$home/begins"
 exec "$@"
 `
 
@@ -895,7 +941,7 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		id, _ := line.Caller(req.Context())
 		r.mu.Lock()
-		run, sign := r.far.runs[id], r.far.signs[id]
+		run, sign, is, ends := r.far.runs[id], r.far.signs[id], r.far.is, r.stopping
 		r.mu.Unlock()
 		if sign != nil {
 			r.signHome(w, req, sign)
@@ -905,6 +951,10 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			return
 		}
 		switch at := path.Clean(req.URL.Path); {
+		case ends && slices.Contains([]string{"/which", "/start", "/luggage", "/sign-in", "/begins"}, at):
+			<-req.Context().Done() // what this one hears now can be lost with it. Its end is the answer, and the next one is asked
+		case at == "/which" && req.Method == http.MethodGet:
+			_, _ = io.WriteString(w, is)
 		case at == "/start" && req.Method == http.MethodGet:
 			w.Header().Set("Content-Type", "application/x-tar")
 			_, _ = w.Write(run.files)
@@ -913,7 +963,8 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			r.sendsLuggage(w, run)
 		case at == "/sign-in" && (req.Method == http.MethodPost || req.Method == http.MethodDelete):
 			r.mu.Lock()
-			run.signIn = req.Method == http.MethodPost
+			run.Asks = req.Method == http.MethodPost
+			_ = r.saveLocked(run.agent)
 			r.mu.Unlock()
 			if req.Method == http.MethodDelete {
 				said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
@@ -1028,7 +1079,7 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 		}
 		up, since := r.far.host.Line(run.ID)
 		r.mu.Lock()
-		came, begun, signIn, state, turned := run.Key != "", run.Begun, run.signIn, run.now.State, run.turned
+		came, begun, signIn, state, turned := run.Key != "", run.Begun, run.Asks, run.now.State, run.turned
 		r.mu.Unlock()
 		if state != places.Ready {
 			ran = time.Time{}

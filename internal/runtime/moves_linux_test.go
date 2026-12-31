@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +37,32 @@ cd || exit 1
 grep -rlF -e "$1" -e "$3" . 2>/dev/null | while read -r f; do sed -i "s|$1|$2|g; s|$3|$4|g" "$f"; done
 named() { printf %s "$1/work" | sed 's/[^a-zA-Z0-9]/-/g'; }
 [ ! -d ".claude/projects/$(named "$1")" ] || mv ".claude/projects/$(named "$1")" ".claude/projects/$(named "$2")"
+`
+
+// theMover is Claude Code there. Files beside it say how it fails.
+const theMover = `#!/bin/sh
+if [ -f BIN/ended ] && [ "$1 $2" = "auth status" ] && [ -n "$AGENITY_HOME" ]; then # the system ends it when the start of the agent asks it
+	mv BIN/ended BIN/asked
+	until [ -f BIN/next ]; do sleep 0.02; done
+	kill -9 $$
+fi
+if [ -f BIN/mute ] && [ "$1 $2" = "auth status" ]; then # and so when Agenity asks it, again and again
+	echo >> BIN/mute
+	kill -9 $$
+fi
+case "$1" in auth | --version) exec BIN/claude-signs "$@" ;; esac
+case $HOME in */container-*)
+	[ ! -f BIN/breaks ] || { echo "it breaks here"; exit 7; }
+	if [ -f BIN/forgets ]; then # it begins a new conversation, whatever it is told
+		skip=
+		for a; do
+			shift
+			case $a in --resume) skip=1 ;; *) if [ -n "$skip" ]; then skip=; else set -- "$@" "$a"; fi ;; esac
+		done
+		set -- --session-id 11111111-1111-4111-8111-111111111111 "$@"
+	fi ;;
+esac
+exec BIN/claude-talks "$@"
 `
 
 func newMovers(t *testing.T) *movers {
@@ -83,7 +108,7 @@ func newMovers(t *testing.T) *movers {
 		}
 		apart := strings.NewReplacer(farHome, home, farAddress, "http://"+address,
 			"IFS= read -r address &&", "IFS= read -r address && address=http://"+address+"${address#"+farAddress+"} &&", // the script of the changes
-			"| tar -ixmf - ||", fmt.Sprintf("| tar -ixmf - && %s/in-the-container '%s' '%s' '%s' 'http://%s' ||", m.bin, farHome, home, farAddress, address))
+			"&& tar -ixmf .local/start.tar ||", fmt.Sprintf("&& tar -ixmf .local/start.tar && %s/in-the-container '%s' '%s' '%s' 'http://%s' ||", m.bin, farHome, home, farAddress, address))
 		return &line.Guest{At: address, Starts: func(c *line.Command) {
 			for i := range c.Argv {
 				c.Argv[i] = apart.Replace(c.Argv[i])
@@ -96,16 +121,6 @@ func newMovers(t *testing.T) *movers {
 	}
 	m.starts(true)
 	return m
-}
-
-func (m *movers) program(name, text string) {
-	m.t.Helper()
-	at := filepath.Join(m.bin, name)
-	write(m.t, at+".new", text)
-	// In one step: a container of the Agenity before can be starting it just now.
-	if err := errors.Join(os.Chmod(at+".new", 0o755), os.Rename(at+".new", at)); err != nil {
-		m.t.Fatal(err)
-	}
 }
 
 // starts begins an Agenity there. brings says whether it starts the agents that are to run.
@@ -121,25 +136,11 @@ func (m *movers) starts(brings bool) {
 			m.t.Fatal(err)
 		}
 		m.program("claude-signs", string(signs))
+		m.program("claude", strings.ReplaceAll(theMover, "BIN", m.bin))
 	}
 	cluster := m.r.far.places["kubernetes"]
 	cluster.SignIns, cluster.Apart = true, true
 	m.r.far.places["kubernetes"] = cluster
-	m.program("claude", strings.ReplaceAll(`#!/bin/sh
-case "$1" in auth | --version) exec BIN/claude-signs "$@" ;; esac
-case $HOME in */container-*)
-	[ ! -f BIN/breaks ] || { echo "it breaks here"; exit 7; }
-	if [ -f BIN/forgets ]; then # it begins a new conversation, whatever it is told
-		skip=
-		for a; do
-			shift
-			case $a in --resume) skip=1 ;; *) if [ -n "$skip" ]; then skip=; else set -- "$@" "$a"; fi ;; esac
-		done
-		set -- --session-id 11111111-1111-4111-8111-111111111111 "$@"
-	fi ;;
-esac
-exec BIN/claude-talks "$@"
-`, "BIN", m.bin))
 	m.r.far.pace.patience = 10 * time.Minute
 	if err := m.r.LoadAgents(m.t.Context(), true); err != nil {
 		m.t.Fatal(err)
@@ -489,6 +490,112 @@ func TestAgenityEndsInTheMiddleOfAMove(t *testing.T) {
 				t.Errorf("%d lines say that it did not work", n)
 			}
 		})
+	}
+}
+
+// Agenity ends while the container of an agent that has moved gets what its start needs. The next one gives it the same,
+// so the agent runs there with all that it knew, at the first try, and nobody is told to sign in.
+func TestAgenityEndsWhileAContainerStarts(t *testing.T) {
+	half := func(whole []byte) int { return len(whole) / 2 }
+	for _, c := range []struct {
+		name, path string
+		part       func(m *movers, whole []byte) int
+		orders     int // for ada
+	}{
+		{"its briefing is half there", "/start", func(m *movers, _ []byte) int { return len(m.files()) / 2 }, 1},
+		{"its conversation is missing", "/start", func(m *movers, _ []byte) int { return len(m.files()) }, 1},
+		{"its repository is half there", "/git-upload-pack", func(_ *movers, whole []byte) int { return half(whole) }, 1},
+		{"what is in no commit is half there", "/luggage", func(_ *movers, whole []byte) int { return half(whole) }, 1},
+		{"nobody hears that it begins", "/begins", nil, 1},
+		// And one end that Agenity has no part in: the program that knows who is signed in is ended before it says so.
+		{"nobody says whether somebody is signed in", "", nil, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMovers(t)
+			own := m.clones("ada")
+			m.works("ada", own)
+			m.says("ada", "remember pear", "noted")
+			write(t, filepath.Join(own, "new.go"), "package new\n")
+			m.signsIn(m.r, "work", "max")
+			orders := m.ordered()
+
+			here := make(chan struct{})
+			is := func() bool {
+				select {
+				case <-here:
+					return true
+				default:
+					return isThere(filepath.Join(m.bin, "asked"))
+				}
+			}
+			if c.path == "" {
+				write(t, filepath.Join(m.bin, "ended"), "")
+			} else {
+				request := &halfAnswer{path: c.path, here: here}
+				if c.part != nil {
+					request.part = func(whole []byte) int { return c.part(m, whole) }
+				}
+				m.cut.Store(request)
+			}
+			m.looks("its start has got as far as that", is)
+			m.r.Shutdown(5 * time.Second)
+			m.starts(true)
+			write(t, filepath.Join(m.bin, "next"), "")
+
+			m.looks("it has moved", m.settled("ada", "kubernetes"))
+			m.says("ada", "what do you know", "ada knows [pear]")
+			if got := m.container("ada", "cat new.go; git branch --show-current"); got != "package new\nagenity/ada\n" {
+				t.Errorf("in its container is %s", got)
+			}
+			if n := m.chat("sign in"); n != 0 || !m.r.signedInThere("work") {
+				t.Errorf("somebody is signed in: %v, and the person has read %q", m.r.signedInThere("work"), m.heard())
+			}
+			if n := m.ordered() - orders; n != c.orders {
+				t.Errorf("%d containers were ordered for it", n)
+			}
+			until(t, "one container runs", func() bool { return len(m.there.runs()) == 1 })
+		})
+	}
+}
+
+// files are the first ones of ada's container. Behind them in the same answer comes its conversation.
+func (m *movers) files() []byte {
+	m.r.mu.Lock()
+	defer m.r.mu.Unlock()
+	return m.r.wantedLocked("ada").far.files
+}
+
+// Claude Code in the container that is ready for an agent does not say whether somebody is signed in there: the system
+// ends it. So nobody is asked to sign in, and it is asked again. When it never says it, that is what the person reads.
+func TestAContainerThatDoesNotSayWhoIsSignedIn(t *testing.T) {
+	m := newMovers(t)
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	mute := filepath.Join(m.bin, "mute")
+	write(t, mute, "")
+	m.looks("it was asked three times", func() bool { b, _ := os.ReadFile(mute); return len(b) >= 3 })
+	if d := m.one("ada"); !m.r.signedInThere("work") || d.spec.Where != "" || d.shift == nil || !d.moves.Later.IsZero() {
+		t.Errorf("signed in %v, it is in %q, its move %+v, %+v", m.r.signedInThere("work"), d.spec.Where, d.shift, d.moves)
+	}
+	if err := os.Remove(mute); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
+	m.says("ada", "what do you know", "ada knows [pear]")
+
+	m.works("bob", m.clones("bob"))
+	m.says("bob", "remember fig", "noted")
+	write(t, mute, "")
+	if err := m.r.MoveTo("bob", "kubernetes"); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("it was asked", func() bool { b, _ := os.ReadFile(mute); return len(b) >= 1 })
+	m.ahead += m.r.far.pace.patience
+	const says = "bob cannot move now: Claude Code in its container does not say whether somebody is signed in."
+	m.looks("the person reads it", func() bool { return m.chat(says) == 1 })
+	if d := m.one("bob"); d.spec.Where != "" || d.state != stateRuns || !m.r.signedInThere("work") {
+		t.Errorf("it is %s in %q, signed in %v", d.state, d.spec.Where, m.r.signedInThere("work"))
 	}
 }
 

@@ -33,27 +33,38 @@ func (r *Rounds) browserOf(ctx context.Context, tree, processor string, log io.W
 		return b
 	}
 	names, err := r.git(ctx, tree, append([]string{"ls-files", "-z", "--"}, browsers.LockFiles...)...)
-	if err != nil || names == "" {
-		return b
-	}
-	root, err := os.OpenRoot(tree)
 	if err != nil {
 		return b
+	}
+	if b.version = wantedIn(tree, names); b.version != "" {
+		b.comes(ctx, r.Browsers, processor, log)
+	}
+	return b
+}
+
+// wantedIn is the version of Playwright that one of these lock files names, "" for none.
+func wantedIn(tree, names string) string {
+	root, err := os.OpenRoot(tree)
+	if err != nil || names == "" {
+		return ""
 	}
 	defer root.Close()
 	const most = 50 // of a repository with many parts
 	for i, name := range strings.Split(strings.TrimSuffix(names, "\x00"), "\x00") {
-		if b.version = browsers.Wanted(name, []byte(place{root}.read(name))); b.version != "" || i == most {
-			break
+		if version := browsers.Wanted(name, []byte(place{root}.read(name))); version != "" || i == most {
+			return version
 		}
 	}
-	if b.version == "" {
-		return b
-	}
-	if _, here := r.Browsers.Folder(b.version, processor); !here {
+	return ""
+}
+
+// comes waits until the browser is here.
+func (b *browser) comes(ctx context.Context, kept *browsers.Kept, processor string, log io.Writer) {
+	if _, here := kept.Folder(b.version, processor); !here {
 		_, _ = fmt.Fprintf(log, "[Chromium for Playwright %s is fetched now, which the lock file names]\n", b.version)
 	}
-	if b.folder, err = r.Browsers.Playwright(ctx, b.version, processor); err != nil {
+	var err error
+	if b.folder, err = kept.Playwright(ctx, b.version, processor); err != nil {
 		b.help = helpBrowser
 		if no := (*browsers.NoRoom)(nil); errors.As(err, &no) {
 			b.help = helpRoom
@@ -61,7 +72,6 @@ func (r *Rounds) browserOf(ctx context.Context, tree, processor string, log io.W
 		b.folder, b.why = "", strings.TrimSuffix(inOneLine(strings.Split(err.Error(), "\n")), ".")
 		_, _ = fmt.Fprintf(log, "[Chromium for Playwright %s is not here: %s]\n", b.version, b.why)
 	}
-	return b
 }
 
 // browses lays the browser of the project into a box, which reaches none of the hosts it comes from. The box unpacks it

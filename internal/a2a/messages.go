@@ -88,6 +88,9 @@ const AgentAlone = "goes-on"
 // can be something between a person and the agent.
 const ForEverybody = "no"
 
+// AnAnswer is the Private of an answer to what somebody was asked alone: nobody else reads a word of it.
+const AnAnswer = "answer"
+
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
 // says about it, and no caller can.
 type SavedMessage struct {

@@ -40,6 +40,14 @@ adapter: opencode
 # Without it, all OpenCode agents of one home share the background server of the first one, and
 # with it the credential, the keys and the settings of that agent. It is there since 2.0.
 command: {binary: /usr/local/bin/opencode, args: [--standalone]}
+# Over ACP it starts a server of its own by itself. Its settings allow it everything, and here it asks
+# before it changes something: the rights of the agent answer that, and the log says so. Our own
+# tools have rights of their own.
+drive: [acp, terminal]
+acp:
+  args: [acp]
+  env:
+    OPENCODE_CONFIG_CONTENT: '{"permission":{"*":"ask","read":"allow","glob":"allow","grep":"allow","list":"allow","skill":"allow","todowrite":"allow","todoread":"allow","agenity_*":"allow"}}'
 speaks: [openai-chat, anthropic-messages, gemini]
 any_source: true
 helpers: true

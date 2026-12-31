@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -117,6 +118,25 @@ func TestAddressesOfOlderVersions(t *testing.T) {
 	}
 	if _, err := kept(t, s).Playwright(t.Context(), "1.50.1", "amd64"); err != nil {
 		t.Error(err)
+	}
+}
+
+// A quick look into the folder of an agent finds the one of the project, and hangs on nothing.
+func TestNear(t *testing.T) {
+	const lock = `{"packages":{"node_modules/playwright-core":{"version":"1.62.1"}}}`
+	for name, c := range map[string]struct{ at, want string }{
+		"at the top": {"package-lock.json", "1.62.1"}, "in a folder": {"page/package-lock.json", "1.62.1"}, "another file": {"package.json", ""},
+	} {
+		dir := t.TempDir()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, c.at)), 0o755), os.WriteFile(filepath.Join(dir, c.at), []byte(lock), 0o600), syscall.Mkfifo(filepath.Join(dir, "yarn.lock"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		if got := browsers.Near(dir); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if got := browsers.Near(filepath.Join(t.TempDir(), "none")); got != "" {
+		t.Errorf("no folder: %q", got)
 	}
 }
 
@@ -281,8 +301,14 @@ func TestTheDiskHasNoRoom(t *testing.T) {
 		return false
 	}
 	go func() { _, err := k.Playwright(t.Context(), "1.62.8", "amd64"); first <- err }()
-	<-begun
-	_, err := k.Playwright(t.Context(), "1.62.9", "amd64")
+	select {
+	case <-begun:
+	case err := <-first:
+		t.Fatalf("the first at once did not begin: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := k.Playwright(ctx, "1.62.9", "amd64")
 	close(goes)
 	if !errors.As(err, &no) {
 		t.Errorf("the second at once: %v", err)

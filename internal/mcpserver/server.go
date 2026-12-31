@@ -1116,12 +1116,17 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Text, Talk, Refused, Turn string
 			Worked                    *float64 // so many seconds ago, only of OpenCode
+			Record, Beside            string   // of Claude Code: where its conversation lies, and what works in its background
+			ID                        string   // of these words, only of OpenCode, as the next two
+			To                        []string // the messages that they answer
+			GoesOn                    bool     // the turn is not over, or helpers still work
 		}
 		_ = json.Unmarshal(args, &a)
 		if a.Worked != nil {
 			s.rt.Worked(w.Caller, time.Duration(*a.Worked*float64(time.Second)))
 		}
 		s.rt.NotesTalk(w.Caller, a.Talk)
+		s.rt.KnowsRecord(w.Caller, a.Record)
 		answer := map[string]any{}
 		switch {
 		case a.Turn == "begins":
@@ -1129,7 +1134,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		case a.Refused != "":
 			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
 		default:
-			s.rt.EndsTurn(w.Caller, a.Text)
+			said := runtime.Said{Text: a.Text, ID: a.ID, To: a.To, GoesOn: a.GoesOn}
+			if a.Record != "" {
+				said = s.rt.ClaudeEnds(w.Caller, a.Text, a.Beside)
+			}
+			s.rt.Says(w.Caller, said)
+			if said.GoesOn {
+				break
+			}
 			if missing := s.rt.StepEnds(context.Background(), w.Caller); missing != "" { // then the turn goes on with that
 				answer["decision"], answer["reason"] = "block", missing
 			}

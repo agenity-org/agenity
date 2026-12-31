@@ -49,6 +49,41 @@ func TestWhatIsShipped(t *testing.T) {
 	}
 }
 
+// How Agenity talks with a program is data, and what cannot be is refused with the last good state left.
+func TestHowAProgramIsSpokenWith(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	s := again()
+	for id, want := range map[string]bool{"opencode": true, "claude-code": false, "codex": false, "sovereign-shell": false} {
+		p, ok := s.Program(id)
+		if !ok || p.SpeaksACP() != want {
+			t.Errorf("%s speaks ACP: %v, want %v", id, p.SpeaksACP(), want)
+		}
+	}
+	file := filepath.Join(dir, "made.yaml")
+	const made = "version: agenity.org/v1\nkind: program\nid: made\nname: Made up\ncommand: {binary: /opt/made}\n"
+	put(t, file, made+"drive: [acp, terminal]\nacp: {args: [speaks], env: {MADE: '{}'}}\n")
+	s = again()
+	if p, ok := s.Program("made"); !ok || !p.SpeaksACP() || p.ACP.Env["MADE"] != "{}" || len(s.Problems) > 0 {
+		t.Fatalf("made is %+v, problems %v", p, s.Problems)
+	}
+	for _, wrong := range []string{
+		"drive: [telepathy]\n",
+		"drive: [acp, terminal]\n",
+		"drive: [acp]\nacp: {binary: made-acp}\n",
+		"drive: [acp]\nacp: {args: [acp], env: {\"A B\": x}}\n",
+	} {
+		put(t, file, made+wrong)
+		if s = again(); len(s.Problems) != 1 || !strings.Contains(s.Problems[0], file) {
+			t.Errorf("%q has the problems %v", wrong, s.Problems)
+		}
+	}
+	put(t, file, made+"drive: [terminal, acp]\nacp: {args: [acp]}\n") // the first one counts
+	if p, ok := again().Program("made"); !ok || p.SpeaksACP() {
+		t.Error("a program whose terminal is better is spoken with over ACP")
+	}
+}
+
 func TestWhatFitsTogether(t *testing.T) {
 	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
 	s := again()

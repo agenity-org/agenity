@@ -130,13 +130,26 @@ func (r *Runtime) answersToLocked(d *desired, message, person string) {
 	if message == "" {
 		return
 	}
-	if person != d.spec.For && !slices.Contains(d.others, person) {
-		d.others = append(slices.Clone(d.others), person) // see sharedLocked
-		_ = r.saveLocked(d)
-	}
+	r.takesPartLocked(d, person)
 	w := d.wish
 	w.Of, w.With = message, person
 	r.wishLocked(d, w)
+}
+
+// takesPart notes that a person has written to an agent, see sharedLocked.
+func (r *Runtime) takesPart(by Caller, person string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.desired[by.ID]; d != nil {
+		r.takesPartLocked(d, person)
+	}
+}
+
+func (r *Runtime) takesPartLocked(d *desired, person string) {
+	if person != d.spec.For && !slices.Contains(d.others, person) {
+		d.others = append(slices.Clone(d.others), person)
+		_ = r.saveLocked(d)
+	}
 }
 
 // OwesPerson is whether an agent has read a message of the person and has told them nothing since.

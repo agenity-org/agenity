@@ -34,7 +34,7 @@ func KeepAnswers(rt *runtime.Runtime, channels persistence.ChannelRepository) fu
 			err = channels.SaveMessage(ctx, &persistence.ChannelMessage{
 				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Person: e.Person, Private: forEverybody, Body: e.Body, CreatedAt: e.At.UTC()})
 		}
-		if err != nil {
+		if err != nil && !isKept(ctx, channels, ch, e.ID) { // an agent that is spoken with says the same once more after a restart
 			fmt.Fprintf(os.Stderr, "[talk] what %s told the person is there only until the daemon ends: %v\n", e.From, err)
 			return false
 		}
@@ -43,6 +43,15 @@ func KeepAnswers(rt *runtime.Runtime, channels persistence.ChannelRepository) fu
 		}
 		return true
 	}
+}
+
+// isKept is whether a message stands in a room already.
+func isKept(ctx context.Context, channels persistence.ChannelRepository, in *persistence.Channel, id string) bool {
+	if in == nil {
+		return false
+	}
+	rows, err := channels.Messages(ctx, in.ID, howManyRows)
+	return err == nil && slices.ContainsFunc(rows, func(m *persistence.ChannelMessage) bool { return m.ID == id })
 }
 
 // ToldPerson returns what to call for the last messages of an agent to the person, the oldest

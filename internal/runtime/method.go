@@ -229,7 +229,7 @@ func (r *Runtime) looksAtSteps(ctx context.Context) {
 	for _, d := range r.desired {
 		id := r.byName[d.spec.Name]
 		sess, act := r.sessions[id], r.activity[id]
-		if sess == nil || act == nil || d.looked {
+		if sess == nil || act == nil || act.over != nil || d.looked {
 			continue
 		}
 		if printed, _, _, idle := act.snapshot(); printed != d.seen && idle >= stillFor.Seconds() {

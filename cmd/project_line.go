@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/delivery"
 )
 
@@ -35,10 +36,15 @@ Then 'agenity mise run check' runs the checks. Agenity runs the same ones after 
 
 // miseCmd is mise in the version that Agenity uses, for whoever has none.
 var miseCmd = &cobra.Command{
-	Use:                "mise <argument ...>",
-	Short:              "Run mise, which runs the commands of a project (agenity mise run check); it is fetched the first time",
+	Use:   "mise <argument ...>",
+	Short: "Run mise, which runs the commands of a project (agenity mise run check); it is fetched the first time",
+	Long: `Hands everything on to mise, which runs the commands of a project. It is fetched the first time.
+
+When the tests of the project drive a browser with Playwright, they get it from here too, as in
+the checks of Agenity: Chromium in the version that the lock file names, and a display that nobody
+sees where the computer has none.`,
 	DisableFlagParsing: true, // the flags are for mise
-	RunE: func(_ *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 			fmt.Println("It hands everything on to mise, for example: agenity mise run check\nHelp of mise itself: agenity mise help")
 			return nil
@@ -52,10 +58,25 @@ var miseCmd = &cobra.Command{
 			return err
 		}
 		env := os.Environ()
-		if here, err := os.Getwd(); err == nil && os.Getenv("MISE_TRUSTED_CONFIG_PATHS") == "" {
+		here, err := os.Getwd()
+		if err == nil && os.Getenv("MISE_TRUSTED_CONFIG_PATHS") == "" {
 			env = append(env, "MISE_TRUSTED_CONFIG_PATHS="+here) // whoever runs the commands here trusts them
 		}
-		return syscall.Exec(program, append([]string{"mise"}, args...), env)
+		// What the daemon has fetched for its checks lies there already, when it runs on this computer.
+		at := []*browsers.Kept{{Dir: filepath.Join(cache, "agenity", "browsers")}}
+		if its := os.Getenv("CHEPHERD_BROWSERS"); its != "" {
+			at = append([]*browsers.Kept{{Dir: its}}, at...)
+		}
+		browser, window := delivery.ByHand(cmd.Context(), here, args, env, at, os.Stderr)
+		env, args = append(env, browser...), append([]string{"mise"}, args...)
+		if !window {
+			return syscall.Exec(program, args, env)
+		}
+		code, err := delivery.WithScreen("/proc/self/exe", program, args, env, os.Stderr)
+		if err == nil && code != 0 {
+			os.Exit(code)
+		}
+		return err
 	},
 }
 

@@ -36,6 +36,24 @@ type place struct {
 	db     string
 	store  *sqlite.Store
 	bin    string
+
+	programs map[string]string // in bin, see program
+}
+
+// program puts a stand-in into bin, and the next daemon leaves it as it is: the programs of an image do not change
+// when Agenity is started again. It is done in one step, because an agent can be starting it just now, and a file that
+// is being written cannot be started.
+func (p *place) program(name, text string) {
+	p.t.Helper()
+	at := filepath.Join(p.bin, name)
+	write(p.t, at+".new", text)
+	if err := errors.Join(os.Chmod(at+".new", 0o755), os.Rename(at+".new", at)); err != nil {
+		p.t.Fatal(err)
+	}
+	if p.programs == nil {
+		p.programs = map[string]string{}
+	}
+	p.programs[name] = text
 }
 
 var quickPace = pace{
@@ -60,12 +78,70 @@ func newPlace(t *testing.T) *place {
 	return p
 }
 
-// daemon is a new daemon there. Nothing has told the ones before that they end.
+// asItIs keeps the database and the files beside it as they are at this moment, and what it gives back gives them to the next daemon. So the one of now
+// can be ended after that, and what it does until then is what a daemon that was killed would never have done. When it only lived on, the next one
+// had the same database, and what the old one still wrote there counted for a kill.
+func (p *place) asItIs() (next func()) {
+	p.t.Helper()
+	type file struct {
+		has []byte
+		at  time.Time
+	}
+	files := func() map[string]file {
+		all := map[string]file{}
+		entries, err := os.ReadDir(p.state)
+		ok(p.t, err)
+		for _, e := range entries {
+			if e.Type().IsRegular() {
+				b, err := os.ReadFile(filepath.Join(p.state, e.Name()))
+				ok(p.t, err)
+				is, err := e.Info()
+				ok(p.t, err)
+				all[e.Name()] = file{b, is.ModTime()}
+			}
+		}
+		return all
+	}
+	db := filepath.Join(p.t.TempDir(), "test.db")
+	from, err := sql.Open("sqlite", p.db)
+	ok(p.t, err)
+	_, err = from.Exec("PRAGMA busy_timeout=5000; VACUUM INTO '" + db + "'")
+	ok(p.t, err)
+	ok(p.t, from.Close())
+	were := files()
+	return func() {
+		p.t.Helper()
+		for name := range files() {
+			if _, was := were[name]; !was {
+				ok(p.t, os.Remove(filepath.Join(p.state, name)))
+			}
+		}
+		for name, f := range were {
+			ok(p.t, os.WriteFile(filepath.Join(p.state, name), f.has, 0o600))
+			ok(p.t, os.Chtimes(filepath.Join(p.state, name), f.at, f.at))
+		}
+		store, err := sqlite.NewStore(context.Background(), db)
+		ok(p.t, err)
+		p.t.Cleanup(func() { _ = store.Close() })
+		p.db, p.store = db, store
+	}
+}
+
+// killed ends a daemon without a word: what it still does goes to a database and to files that nobody reads any more.
+func (p *place) killed(r *Runtime) {
+	p.t.Helper()
+	next := p.asItIs()
+	r.Shutdown(10 * time.Second)
+	next()
+}
+
+// daemon is a new daemon there. One that ran before lives on beside it, on the same database: that is good for a look at what is stored, and it is no
+// kill. See killed.
 func (p *place) daemon() *Runtime {
 	p.t.Helper()
 	r := withFakeClaude(p.t, p.state, p.store)
 	// In one write, so that the lines of two do not mix. A file says how it ends.
-	write(p.t, filepath.Join(p.bin, "claude"), asClaude+`printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
+	p.program("claude", cmp.Or(p.programs["claude"], asClaude+`printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes" ] && { read -r talk at < "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes"; ln -sfn "$(echo "$*" | sed -n 's/.*ln -sfn \([0-9a-f-]*\).*/\1/p')/$talk" "$at"; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends"; exit 7; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks"; read -r line; printf '%s: answer %s\n' "$CHEPHERD_AGENT_NAME" "$line" >> `+p.bin+`/heard; sleep 1; }
@@ -76,10 +152,7 @@ while read -r line; do
 	[ "$line" = /exit ] && exit 0
 	[ "$line" = crash ] && exit 7
 done
-`)
-	if err := os.Chmod(filepath.Join(p.bin, "claude"), 0o755); err != nil {
-		p.t.Fatal(err)
-	}
+`))
 	p.t.Setenv("PATH", p.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	r.pace = quickPace
 	r.memory = func() memoryLeft { return memoryLeft{} }
@@ -270,6 +343,8 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 			}
 			if end == "told to stop" {
 				first.Shutdown(10 * time.Second)
+			} else {
+				p.killed(first)
 			}
 
 			second := p.daemon()

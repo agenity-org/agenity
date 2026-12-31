@@ -32,11 +32,15 @@ type workHouse struct {
 	tickets   []TicketNow
 	noTickets error
 	said      map[string][]SentMessage // what an agent told the person, by its ID
+	kept      []HumanInboxEntry        // the same as it stands in the chat, over all restarts
 	tell      func(name, text string) error
 	told      []string // who was told to go on, and when
 	at        []time.Time
 	typed     map[string]int // how often a message went out for each
 	pace      func(*pace)
+	before    func()            // brings something back or talks with it
+	freezes   func() func()     // halts what else is there and keeps it as it is. What it gives back ends it, see killed
+	gone      map[*Runtime]bool // those that were killed: nobody hears what they say
 }
 
 func newWorkHouse(t *testing.T) *workHouse {
@@ -92,7 +96,8 @@ func (h *workHouse) next() {
 	r.OnAnswer(func(e HumanInboxEntry) bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if !strings.HasPrefix(e.Body, "[shift] ") { // see runtimehttp.ToldPerson
+		if !h.gone[r] && !strings.HasPrefix(e.Body, "[shift] ") && !slices.ContainsFunc(h.kept, func(was HumanInboxEntry) bool { return was.ID == e.ID }) { // see runtimehttp.ToldPerson
+			h.kept = append(h.kept, e)
 			h.said[e.By] = append(h.said[e.By], SentMessage{From: e.From, To: "operator", Text: e.Body, At: e.At})
 		}
 		return true
@@ -125,14 +130,41 @@ func (h *workHouse) next() {
 			return d.TellToGoOn(name, text)
 		},
 	})
-	h.r, h.d = r, d
+	if h.r, h.d = r, d; h.before != nil {
+		h.before()
+	}
 	loop(h.t, r)
+}
+
+// killed ends this Agenity without a word, see asItIs, and what runs with it. The programs are halted first: what they do is in the database later than
+// with them, and never the other way round.
+func (h *workHouse) killed() {
+	h.t.Helper()
+	ends := func() {}
+	if h.freezes != nil {
+		ends = h.freezes()
+	}
+	h.mu.Lock() // so nobody is told anything in between
+	next := h.asItIs()
+	if h.gone == nil {
+		h.gone = map[*Runtime]bool{}
+	}
+	h.gone[h.r] = true
+	h.mu.Unlock()
+	h.r.mu.Lock()
+	h.r.stopping = true // else it starts what ends now again
+	h.r.mu.Unlock()
+	ends()
+	h.r.Shutdown(10 * time.Second)
+	next()
 }
 
 // again ends this Agenity in one way, and the next one runs.
 func (h *workHouse) again(end string) {
 	h.t.Helper()
-	if end != "killed" {
+	if end == "killed" {
+		h.killed()
+	} else {
 		h.r.Shutdown(10 * time.Second)
 	}
 	h.next()

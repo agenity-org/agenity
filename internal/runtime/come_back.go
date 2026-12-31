@@ -327,6 +327,12 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionI
 		d.work.Cut, d.work.Turn = nil, time.Time{}
 	}
 	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
+	var unread []string
+	if !goesOn {
+		r.mu.Unlock()
+		unread = r.leavesTalk(d)
+		r.mu.Lock()
+	}
 	r.goesOnForPersonLocked(d)
 	if anyway && d.far != nil { // somebody has read that its work could not be saved
 		d.far.lets = true
@@ -337,17 +343,23 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionI
 	}
 	r.mu.Unlock()
 	info, _, err := r.startAgain(by, d, goesOn, true)
+	if err == nil {
+		r.givesAgain(name, unread)
+	}
 	return info, err
 }
 
 // startAgain starts an agent that did not run. Its state is stateStarting. asked says that a
 // person asks for it.
 func (r *Runtime) startAgain(by Doer, d *desired, goesOn, asked bool) (*SessionInfo, *session.Session, error) {
+	defer r.comes(d.id)() // what the person wrote meanwhile comes first, see giveMissed
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
 	d.wasOn = spec.storedAccount()
-	if !asked && d.work.Cut == nil && !d.work.Turn.IsZero() { // its program ended in the middle of a turn
-		d.work.cutOff(time.Now()).Own = true
+	if !asked && (!d.work.Turn.IsZero() || len(d.work.Unread) > 0) { // its program ended in the middle of a turn, or with a message that it had not read
+		own := d.work.Cut == nil // as in cutOffOwn
+		c := d.work.cutOff(time.Now())
+		c.Own = c.Own || own
 	}
 	hears := d.work.Cut != nil && r.workHooks.Tell != nil // see goes_on.go
 	r.mu.Unlock()
@@ -367,6 +379,7 @@ func (r *Runtime) startAgain(by Doer, d *desired, goesOn, asked bool) (*SessionI
 		r.tellWhatIsOpen(info, spec.storedAccount())
 	}
 	r.tellToBegin(d, info)
+	r.followsAnswers(d) // the Agenity before this one could have missed something
 	r.giveMissed(d)
 	r.mu.Lock()
 	loop := r.shepherdLoops[spec.Name]

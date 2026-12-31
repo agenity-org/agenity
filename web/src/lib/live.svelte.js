@@ -7,7 +7,7 @@ import { courseNews } from './courses.svelte.js';
 import { newsForAll } from './followed.svelte.js';
 import { ticketNews } from './home.svelte.js';
 import { forgetKept } from './kept.svelte.js';
-import { askBy, failed, line, onBack } from './line.svelte.js';
+import { LASTS, askBy, failed, line, onBack } from './line.svelte.js';
 import { setItself } from './itself.svelte.js';
 import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
 import { setupChanged } from './setup.js';
@@ -34,16 +34,16 @@ let refused = $state(''); // what to do when a gate in front refuses, in the mid
 let gate = $state(''); // whom a gate in front lets in, as oauth2-proxy says it with each answer (GAP-Auth); '' where there is none
 let left = $state(false); // the person has signed out at that gate
 let rebuilds = $state(0); // how often it let in again: what it had cut off begins anew
-// Two questions in a row without an answer: then what the page shows is no longer known.
-// A gate in front that refuses did answer.
-let misses = $state(0), since = $state(0);
+// Two questions in a row without a good answer, and not only for a moment: then what the page shows is no longer known. Whether nobody is there says
+// line.svelte.js. This is for who answers with something else, as a gate with a page. One that refuses did answer.
+let misses = 0, missed = 0, lost = $state(false), since = $state(0);
 let answered = 0; // when the last answer came; a question from before says nothing any more
 // There are no agents: at once when the first answer says so, and later only when it lasts.
 // One that is started again can be off the list for some seconds.
 let none = $state(false);
 let noneSince = null;
 
-const silent = $derived((line.cut || misses > 1) && !refused);
+const silent = $derived((line.cut || lost) && !refused);
 const shown = $derived(silent ? sessions.map((s) => ({ ...s, unknown: true })) : sessions);
 
 export const live = {
@@ -91,7 +91,7 @@ export async function refresh() {
     };
     const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
     if (misses > 1 && !evStream) startEventStream(); // it had given up
-    misses = 0; answered = Date.now();
+    misses = 0; lost = false; answered = Date.now();
     if (refused || closed) { // The gate lets in again. What it had cut off has given up, so it begins anew.
       loadPeople().catch(() => {}); // it can be somebody else
       refused = ''; closed = null;
@@ -125,8 +125,8 @@ export async function refresh() {
   } catch (e) {
     // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
     // a refused git token. And a 401 for a token that is replaced by now says nothing.
-    if (![401, 403].includes(e?.status)) { failed(began); if (began > answered) { misses += 1; since = answered; } return; }
-    misses = 0;
+    if (![401, 403].includes(e?.status)) { failed(began); if (began > answered) { misses += 1; if (misses === 1) missed = Date.now(); lost = misses > 1 && Date.now() - missed >= LASTS; since = answered; } return; }
+    misses = 0; lost = false;
     if (tok !== getToken()) return;
     if (takesToken && e.status === 401) { stopLiveLoop(); forgets(); needLogin = true; return; }
     const no = e.status === 403 ? await e.json?.().catch(() => null) : null;

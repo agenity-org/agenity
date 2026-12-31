@@ -211,6 +211,9 @@ func (s *minimalStore) DesiredAgents() persistence.DesiredAgentRepository {
 }
 func (s *minimalStore) Ledger() persistence.LedgerRepository { return nil }
 func (s *minimalStore) Memory() persistence.MemoryRepository { return nil }
+func (s *minimalStore) Conversations() persistence.ConversationRepository {
+	return nil
+}
 func (s *minimalStore) Close() error                                { return nil }
 
 type stubDesiredAgents struct{}

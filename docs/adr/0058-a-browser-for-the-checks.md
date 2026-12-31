@@ -28,8 +28,7 @@ each version. When an address sends on, only to these places and to `cdn.playwri
 
 **2. It is fetched once and kept.** It lies in the state folder under `browsers/playwright-<version>-<processor>`, and a round can only read it. For Playwright 1.66: 358 MB to fetch, 724 MB on the disk.
 One serves all projects that name the same version. What no round has wanted for 30 days goes when the next one is fetched.
-Before anything is fetched, the servers say how large it is, and Agenity looks whether the disk has room for three times that and 1 GB more for all else. When it has not, what nobody has wanted since yesterday goes. When that is not enough, nothing is written, and
-the check says how much is free and what helps. A round that waits for it has its own time for that. Playwright finds it by
+Before that Agenity looks whether the disk has room for three times what the servers say, and 1 GB more. When it has not, what nobody has wanted since yesterday goes. When that is not enough, nothing is written, and the check says how much is free and what helps. A round that waits for it has its own time for that. Playwright finds it by
 `PLAYWRIGHT_BROWSERS_PATH`, and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` lets a `playwright install` of the project end at once.
 
 A box of its own ([0039](0039-each-round-has-a-box-of-its-own.md)) gets a copy over the line to Agenity, packed as the tools of the main branch are, before anything of the change runs. It is unpacked beside the files of the change, and a
@@ -60,6 +59,9 @@ code of a change a much larger part of the kernel.
 **7. A browser that cannot be had is not a red round.** When the step fails and says that its browser, a library or the display is missing, nobody knows whether the change is good. The round says so, with
 the reason and what helps, and tries again. A change can print those words too; it gains nothing, because it is not green then. When the tests want Firefox or WebKit, the round is red and says that Agenity has Chromium.
 
+**8. Whoever works in the folder of a project has the same browser.** `agenity mise run walk` and `agenity mise x -- <any command>` bring it, and a display where there is none. An agent beside Agenity
+reads what the rounds have fetched; what it fetches itself goes into its own cache, so it changes nothing that a round trusts. Its briefing says so in one sentence.
+
 ## What was decided against
 
 - **The box fetches it itself.** Every project would need `storage.googleapis.com` open, and each round would fetch 358 MB.
@@ -76,6 +78,5 @@ An answer to `socket`, `bind`, `listen` or `connect` goes through a second proce
 
 ## Not built yet
 
-- The agents' own use of it before they push.
 - Puppeteer and Cypress. They fit in here: another name in the lock file, another list of addresses, another variable. Puppeteer does not switch the sandbox of Chromium off by itself.
 - Firefox and WebKit.

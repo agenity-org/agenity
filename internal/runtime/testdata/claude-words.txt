@@ -1,0 +1,107 @@
+# What a Claude Code writes beside a call of a tool, made up for the test: no sentence is from a real conversation.
+# <set> <where> <what it is>: <words>    "\n" is a new line
+# set: a = the rule was made with these, b = written at the same time and only counted
+# where: first = the first words after it has read a message, later = after other calls, asked = the same when the message was a question,
+#        next = the last words before it reads the message of another person
+# what: remark = a part of the work, answer = for the person who waits
+
+a first remark: Let me look at the file first.
+a first remark: I'll start by looking at the current page.
+a first remark: Sure, let me check.
+a first remark: Good question. Let me check the code.
+a first remark: Understood. I'll make it blue.
+a first remark: On it.
+a first remark: I'll help you with that. Let me first look at the repository:
+a first remark: Looking at the config now.
+a first remark: First, I need to see how the tests are run.
+a first remark: Let me explore the codebase to understand the structure.
+a first remark: I need to check where the port comes from.
+a first remark: OK. I'll have a helper look at the logs while I go on.
+a first remark: The person wants a blue header. Let me find where it is set.
+a first remark: To answer this, I need to look at the config.
+a first answer: Yes, it is 8080.
+a first answer: Yes. I go on with the tests now.
+a first answer: The port is 8080, set in `config.yaml`. I go on with the page now.
+a first answer: Half of it is done: the page stands, and the tests are still open. I'll continue with them.
+a first answer: No, that is not possible without a second server. I'll go on without it for now.
+a first answer: It takes about ten more minutes. The build is running.
+a first answer: I am at the third of five files. Two tests are still red, and I am repairing them:
+a first answer: Three things are left:\n\n- the header\n- the footer\n- the tests\n\nLet me go on with the header.
+a first answer: I chose Valkey because it is on your list. Now the tests:
+a first answer: Not yet. The review is open.
+a first answer: You find it under "More", "Appearance".
+a first answer: I could not finish the login page, because the address of the sign-in service is missing. Meanwhile I'll do the footer.
+a later remark: Now I change the page.
+a later remark: Next the tests:
+a later remark: One test is red, so I fix it.
+a later remark: Found it: the header is set in `main.css`.
+a later remark: The test fails because the port is taken. Let me use another one.
+a later remark: All tests pass. Now the commit:
+a later remark: The build is green. Committing.
+a later remark: Hmm, the file is not where I expected it. Let me search for it.
+a later remark: That worked.
+a later remark: The error comes from a missing import in `server.go`, which went away in the last change. Adding it back.
+a later remark: Good, the config has the port. Next the docs.
+a later remark: The linter complains about two unused variables. I'll remove them.
+a later answer: The page is blue now. What changed:\n\n- `main.css` has the new colour\n- the logo is lighter\n\nI go on with the phone.
+a later answer: Here is where we are.\n\nThe page and its tests are done and pushed. The server still has the old address in two places, and I am on them now.
+a later answer: The slow part is the search. It reads every ticket of the project each time somebody opens the page, and that takes four seconds with 2,000 of them. I would keep the result for a minute, which makes it 40 milliseconds. The price is that a new ticket shows up to a minute late. I am doing that now, and it can be taken back with one setting.
+a asked remark: Let me look at the config.
+a asked remark: Now let me check who calls it:
+a asked remark: I need one more file for that.
+a asked answer: The port is 8080. Back to the tests.
+a asked answer: Found it: the header is set in `main.css`.
+a asked answer: It fails because the port is taken. Let me use another one.
+a asked answer: It is Valkey, since the last release.
+a next remark: Let me read the new message.
+a next remark: A new message came in. Let me read it.
+a next remark: The operator has sent something. Let me get it.
+a next remark: Another message. I'll read it first.
+a next answer: The page is done and pushed.
+a next answer: It is 42.
+a next answer: Your question first: the header is blue now. Now the new message.
+
+b first remark: I'll take a look at how the build works.
+b first remark: Let me find out.
+b first remark: Checking the logs of the last run.
+b first remark: Great, I'll get started. First let me see what is there.
+b first remark: I'm going to search for the place where the colour is set.
+b first remark: Alright, reading the ticket first.
+b first remark: Let's see what the tests say.
+b first remark: Got it. Let me update the plan and then start with the first piece.
+b first remark: I will first run the tests to see where we stand.
+b first remark: Before I change anything, let me look at the history of this file.
+b first remark: Thanks, that helps. I'll change it.
+b first remark: Let me check this quickly.
+b first answer: Done already: the header has been blue since this morning. I go on with the footer.
+b first answer: I use PostgreSQL for it. Let me continue with the schema.
+b first answer: Yes, both of them. Now back to the tests.
+b first answer: About 60 %. The server part is finished and the page is not.
+b first answer: Because the old one stopped answering after ten minutes. I will write that into the ticket.
+b first answer: I have not begun with it. The other ticket comes first, as you wanted.
+b first answer: The costs are 12 dollars a month for the small one and 40 for the large one. I'd take the small one. Meanwhile I prepare both.
+b first answer: Two agents work on it, Ann on the page and Bob on the server. I look at what they have now.
+b first answer: Not today. The certificate needs a day.
+b first answer: It is in `docs/setup.md`, chapter 2. I'll add a link to it.
+b later remark: The config is fine, so the fault must be in the client.
+b later remark: Three files use this function. Let me change them one after the other.
+b later remark: Everything compiles now.
+b later remark: Interesting, the test passes alone but not together with the others. Probably they share a folder.
+b later remark: The old name is still in the docs. Updating it.
+b later remark: Same error. Let me look at the full output.
+b later remark: No match there. Trying the other folder.
+b later remark: The server is up. Let me send a request to it.
+b later remark: This needs a migration. Writing it now.
+b later remark: Perfect! Both tests are green. Let me clean up and commit.
+b later answer: Both parts are in.\n\n1. The page asks before it deletes.\n2. A deleted ticket can be brought back for a day.\n\nNow I write the tests for it.
+b later answer: The repair is ready, and it was not what I thought at first. The timer did not stop when the page was closed, so each visit left one behind, and after some hours the browser stood still. Now it stops with the page. I have opened and closed it two hundred times and the memory stays the same. Let me write a test that holds it.
+b asked remark: Let me search for the function.
+b asked remark: I'll check the second file as well.
+b asked remark: Now the server side:
+b asked answer: Nobody calls it any more. I remove it.
+b asked answer: Two places use it, `page.ts` and `phone.ts`. I continue with the first.
+b asked answer: Yes, it runs on both. Let me go on with the footer.
+b next remark: There's a new message. Let me look.
+b next remark: Let me see what the new message says.
+b next answer: The three tests are green and the branch is pushed.
+b next answer: No, it needs a restart. Let me read what came in.

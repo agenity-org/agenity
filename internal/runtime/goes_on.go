@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -29,6 +30,7 @@ import (
 type work struct {
 	Turn   time.Time   `json:"turn,omitzero"`    // its turn began then and is not over
 	Unread []string    `json:"unread,omitempty"` // the messages that were typed for it and that it has not read
+	Waits  []string    `json:"waits,omitempty"`  // those that its program on another computer does not have yet: that one runs on without Agenity, and nothing is cut off
 	Cut    *cut        `json:"cut,omitempty"`    // what a restart cut off, until it is told
 	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostInAnHour times
 	Lost   []time.Time `json:"lost,omitempty"`   // the same, but only because its own container had ended
@@ -119,7 +121,7 @@ func without(all []string, one string) []string {
 // reads takes a message from those that the agent has not read, also from those before a restart.
 func (w *work) reads(message string) (was bool) {
 	was = slices.Contains(w.Unread, message)
-	w.Unread = without(w.Unread, message)
+	w.Unread, w.Waits = without(w.Unread, message), without(w.Waits, message)
 	if w.Cut != nil && slices.Contains(w.Cut.Unread, message) {
 		c := *w.Cut
 		c.Unread, was = without(c.Unread, message), true
@@ -128,18 +130,20 @@ func (w *work) reads(message string) (was bool) {
 	return was
 }
 
-// wentOn takes a stop back: on another computer the agent worked on while no Agenity was there.
-func (r *Runtime) wentOn(d *desired) {
+// wentOn takes a stop back: on another computer the agent worked on while no Agenity was there. It returns the messages that the last Agenity
+// still had in its hands. Nobody else brings them.
+func (r *Runtime) wentOn(d *desired) (waits []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := d.takesBack()
 	if c == nil {
-		return
+		return nil
 	}
 	if c.Mid && d.work.Turn.IsZero() {
 		d.work.Turn = time.Now() // its screen says when that is over
 	}
 	_ = r.saveLocked(d)
+	return slices.DeleteFunc(slices.Clone(c.Unread), func(id string) bool { return !slices.Contains(d.work.Waits, id) })
 }
 
 // takesBack forgets a stop and returns it. What was not read stays unread.
@@ -161,28 +165,47 @@ func (r *Runtime) getsMessage(id, from, message string) {
 		return
 	}
 	d := r.desired[info.AgentID]
-	if IsPerson(from) { // in its own name Agenity itself passes on only what other agents say
-		r.goesOnForPersonLocked(d)
+	if IsPerson(from) && !slices.Contains(d.work.Waits, message) { // in its own name Agenity itself passes on only what other agents say, and
+		r.goesOnForPersonLocked(d) // what the last Agenity had in its hands the person did not write just now
 	}
 	if d.far != nil {
 		d.far.Worked = true
 	}
-	if d.typed.session != id {
-		d.typed = typed{session: id}
-	}
-	d.typed.messages = newest(append(d.typed.messages, message), mostUnread)
+	d.gets(id, message)
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
+	if d.far != nil {
+		d.work.Waits = newest(append(d.work.Waits, message), mostUnread)
+	}
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
 		d.work.Unread = d.work.Unread[over:]
 	}
 	_ = r.saveLocked(d)
 }
 
+// waitsNoMore notes that the program of an agent has a message now. The next Agenity does not bring it once more.
+func (r *Runtime) waitsNoMore(agent, message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.desired[agent]; d != nil && slices.Contains(d.work.Waits, message) {
+		d.work.Waits = without(d.work.Waits, message)
+		_ = r.saveLocked(d)
+	}
+}
+
 // typed are the messages that the program in one session got.
 type typed struct {
 	session  string
 	messages []string
+}
+
+func (d *desired) gets(session, message string) {
+	if d.typed.session != session {
+		d.typed = typed{session: session}
+	}
+	if !slices.Contains(d.typed.messages, message) {
+		d.typed.messages = newest(append(d.typed.messages, message), mostUnread)
+	}
 }
 
 // HasRead notes that an agent has read a message. It does so in a turn.
@@ -275,6 +298,9 @@ func (r *Runtime) followTurns() {
 		if d.spec.itself || info == nil || info.Exited || sess == nil || act == nil {
 			continue
 		}
+		if act.over != nil {
+			continue // it says so itself
+		}
 		_, _, _, idle := act.snapshot()
 		if still := idle >= stillFor.Seconds(); still != d.work.Turn.IsZero() {
 			all = append(all, one{d, sess, d.turnOver, still})
@@ -347,6 +373,9 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		if _, starting := answering.Load(sess); starting {
 			continue
 		}
+		if r.isToldLocked(d) {
+			continue // that comes first
+		}
 		if first == nil || d.created.Before(first.created) {
 			first = d
 		}
@@ -355,6 +384,30 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		return nil, nil
 	}
 	return first, copyOf(r.info[r.byName[first.spec.Name]])
+}
+
+// isToldLocked is whether somebody is telling d something just now, or its program has not done with what it was told. Until then nobody knows
+// whether a message is one that the agent never got, and it would hear that one twice: from us, and by itself.
+func (r *Runtime) isToldLocked(d *desired) bool {
+	o := r.overLocked(d)
+	return r.coming[d.id] > 0 || o != nil && !o.rests()
+}
+
+// comes notes that somebody brings a message to an agent. It is called before the message is stored, and isThere when the program has it or
+// the list of what the agent has not read.
+func (r *Runtime) comes(agent string) (isThere func()) {
+	add := func(n int) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.coming == nil {
+			r.coming = map[string]int{}
+		}
+		if r.coming[agent] += n; r.coming[agent] == 0 {
+			delete(r.coming, agent)
+		}
+	}
+	add(1)
+	return sync.OnceFunc(func() { add(-1) })
 }
 
 // quietLockedWhy is why an agent is not told now although it runs, "" when nothing speaks against
@@ -503,14 +556,13 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
-	if d.typed.session == info.ID {
-		o.has = slices.Clone(d.typed.messages)
-	}
 	before := d.wasOn
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed && !anew && !brought {
-		r.wentOn(d)
+		waits := r.wentOn(d)
+		r.followsAnswers(d) // what it has said while no Agenity was there
 		r.tellWhatIsOpen(info, before)
+		r.givesAgain(info.Name, waits)
 		return
 	}
 
@@ -531,6 +583,14 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	}
 	several := r.several()
 	r.mu.Lock()
+	if d.work.Cut == nil || r.isToldLocked(d) { // somebody has written since it was chosen. It is looked at again
+		r.mu.Unlock()
+		return
+	}
+	// Where the messages stand is read after the messages: one that has come meanwhile is no order from before.
+	if o.cut.Unread = slices.Clone(d.work.Cut.Unread); d.typed.session == info.ID {
+		o.has = slices.Clone(d.typed.messages)
+	}
 	r.readsTalkLocked(&o, d, talked, told)
 	r.mu.Unlock()
 	o.cut.Mid = o.cut.Mid || halt != nil // what it was asked last was refused, and now it would not be
@@ -764,7 +824,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	lost, whole := r.newFoldersLocked(speaker)
 	names := theirNames(lost)
 	d.folderIsTold()
-	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
+	d.work = work{Turn: now, Unread: before.Unread, Waits: before.Waits, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
 	if o.cut.ofItsContainer() {
 		d.work.Lost = newest(append(slices.Clone(before.Lost), now), mostInAnHour)
 	}
@@ -791,7 +851,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	}
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
-		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told})
+		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
 		r.answersToLocked(d, o.order.Talk, o.order.Person)
 	}
 	r.mu.Unlock()

@@ -140,6 +140,19 @@ func TestEveryAgentReadsWhereItWorks(t *testing.T) {
 	}
 }
 
+// Whoever works on a project whose tests drive a browser knows how to get it, and nobody else reads of it.
+func TestAnAgentKnowsHowToGetABrowser(t *testing.T) {
+	r, _ := bareRuntime(t)
+	with, without := t.TempDir(), t.TempDir()
+	put(t, filepath.Join(with, "package-lock.json"), `{"packages":{"node_modules/playwright-core":{"version":"1.62.1"}}}`)
+	put(t, filepath.Join(without, "package-lock.json"), `{"packages":{}}`)
+	for dir, want := range map[string]bool{with: true, without: false, "": false} {
+		if text := r.environmentText(SpawnSpec{Name: "a", Cwd: dir}); strings.Contains(text, "agenity mise run walk") != want {
+			t.Errorf("%q: want it %v, the agent reads\n%s", dir, want, text)
+		}
+	}
+}
+
 // An address at the built-in Git server leads a person nowhere. So an agent whose repository lies
 // there hears it, also when nobody named the repository and only its folder says it.
 func TestAnAgentGivesNobodyAnAddressOfTheBuiltInGitServer(t *testing.T) {

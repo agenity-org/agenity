@@ -688,7 +688,13 @@ func (r *Runtime) computerFor(d *desired, sh *shift, now time.Time) (ready bool,
 	if failed := (*line.Failed)(nil); err != nil && !errors.As(err, &failed) {
 		return false, nil // the line went away, and comes back
 	}
-	if !understood || !is.signedIn {
+	if !understood { // it was ended, or did not start, and has not said that nobody is signed in: it is asked again
+		if now.Sub(run.since) > r.far.pace.patience {
+			return false, errors.New("Claude Code in its container does not say whether somebody is signed in")
+		}
+		return false, nil
+	}
+	if !is.signedIn {
 		if run.place.Apart {
 			r.noteThere(run.SignIn, false) // and the page asks once more
 		}
@@ -1418,9 +1424,10 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 	}
 	switch {
 	case why != "" || d.state != stateRuns || info == nil:
+	case info.Exited && info.onceMore:
 	case info.Exited: // markExited notes how a moment after the end, and then the next look sees it
 		why = strings.TrimSuffix(d.ended, ".")
-	case d.far != nil && d.far.signIn:
+	case d.far != nil && d.far.Asks:
 		why = "nobody is signed in to its account in the cluster"
 	case !begun && now.Sub(info.CreatedAt) > r.far.pace.patience:
 		why = "its repository did not get there in time"
@@ -1510,9 +1517,9 @@ func (r *Runtime) talkAlong(d *desired) *earlier {
 
 // saysHowItBegan are the settings with which Claude Code says there whether it goes on with the conversation
 // that came along. That it lies in the right folder with all its messages does not say so.
-func saysHowItBegan() string {
-	return `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","timeout":30,` +
-		`"command":"curl -fsS -m 20 -X POST --data-binary @- ` + farAddress + `/conversation >/dev/null 2>&1; exit 0"}]}]}}`
+func saysHowItBegan() []any {
+	return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "timeout": 30,
+		"command": "curl -fsS -m 20 -X POST --data-binary @- " + farAddress + "/conversation >/dev/null 2>&1; exit 0"}}}}
 }
 
 // beganWith hears that. "startup" is a new conversation. Later the program can begin one because somebody wants

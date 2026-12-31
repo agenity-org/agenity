@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -108,6 +109,41 @@ func Wanted(name string, text []byte) string {
 	for at, its := range lock.Packages {
 		if (at == "node_modules/playwright-core" || strings.HasSuffix(at, "/node_modules/playwright-core")) && aVersion.MatchString(its.Version) {
 			return its.Version
+		}
+	}
+	return ""
+}
+
+// Near is the version that a lock file at the top of a folder names, or one in a folder right below it, "" for none. It
+// is for a quick look into what somebody else writes, and runs nothing there.
+func Near(folder string) string {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	folders := []string{"."}
+	all, _ := fs.ReadDir(root.FS(), ".")
+	for _, one := range all {
+		if one.IsDir() && one.Name() != "node_modules" {
+			folders = append(folders, one.Name())
+		}
+	}
+	for _, folder := range folders {
+		for _, pattern := range LockFiles {
+			name := path.Join(folder, path.Base(pattern))
+			file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0) // a pipe that has this name holds up nobody
+			if err != nil {
+				continue
+			}
+			var text []byte
+			if is, err := file.Stat(); err == nil && is.Mode().IsRegular() {
+				text, _ = io.ReadAll(io.LimitReader(file, mostPackage))
+			}
+			_ = file.Close()
+			if version := Wanted(name, text); version != "" {
+				return version
+			}
 		}
 	}
 	return ""
