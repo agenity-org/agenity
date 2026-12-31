@@ -181,13 +181,14 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// the agent's PTY, otherwise agenity.get_task races with the
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
-	if msg.From != "" && msg.From != "daemon" {
-		d.rt.getsMessage(info.ID, msg.From, task.ID)
-	}
 	// The name can belong to the next lead by now. What was stored before that step it hears
-	// of from TakeOver, and what was stored after it comes to it here.
+	// of from TakeOver, and what was stored after it comes to it here. Or the agent runs in a
+	// new program since. The message is noted for the one that gets it.
 	if now, is := d.rt.GetByContextID(msg.ContextID); now != nil && is != nil {
 		sess, info = now, is
+	}
+	if msg.From != "" && msg.From != "daemon" {
+		d.rt.getsMessage(info.ID, msg.From, task.ID)
 	}
 
 	if text, _ := a2a.ExtractText(msg); text != "" { // it gets all of it, when Agenity talks with it (docs/adr/0041)
@@ -233,6 +234,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		if err := d.injectKnock(sess, info.AgentSlug, task.ID, from); err != nil {
 			return err
 		}
+		d.rt.waitsNoMore(info.AgentID, task.ID)
 		// #79 — re-knock watchdog for non-claude CLIs. opencode/gemini-cli/
 		// qwen-code intermittently swallow a knock without calling get_task:
 		// observed live 2026-06-21 (opencode/Groq) — 5 knocks delivered, only

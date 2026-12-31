@@ -337,8 +337,13 @@ func (r *Runtime) leavesTalk(d *desired) (unread []string) {
 	return unread
 }
 
-// givesAgain brings messages to an agent that has begun anew.
+// givesAgain brings messages to an agent whose program does not have them. One that it has got since it runs it does not get twice.
 func (r *Runtime) givesAgain(name string, unread []string) {
+	r.mu.Lock()
+	if d := r.wantedLocked(name); d != nil && d.typed.session == r.byName[name] {
+		unread = slices.DeleteFunc(slices.Clone(unread), func(id string) bool { return slices.Contains(d.typed.messages, id) })
+	}
+	r.mu.Unlock()
 	for _, id := range unread {
 		if r.spoken.Again == nil {
 			return

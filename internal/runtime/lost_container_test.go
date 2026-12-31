@@ -44,6 +44,7 @@ func (h *podHouse) next() {
 	h.d.SetTaskStore(h.store.Tasks(), "daemon")
 	h.r.OnStartedAgain(h.d.SendMissed)
 	h.r.OnSent(h.d.SentSince)
+	h.r.TalkOverACP(Spoken{Log: h.store.Conversations(), Again: h.d.Again})
 	h.r.KeepWork(WorkHooks{Talked: h.d.Talked, Tell: func(name, text string) error { h.told.Add(1); return h.d.TellToGoOn(name, text) }})
 	loop(h.t, h.r)
 }

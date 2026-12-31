@@ -30,6 +30,7 @@ import (
 type work struct {
 	Turn   time.Time   `json:"turn,omitzero"`    // its turn began then and is not over
 	Unread []string    `json:"unread,omitempty"` // the messages that were typed for it and that it has not read
+	Waits  []string    `json:"waits,omitempty"`  // those that its program on another computer does not have yet: that one runs on without Agenity, and nothing is cut off
 	Cut    *cut        `json:"cut,omitempty"`    // what a restart cut off, until it is told
 	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostInAnHour times
 	Lost   []time.Time `json:"lost,omitempty"`   // the same, but only because its own container had ended
@@ -120,7 +121,7 @@ func without(all []string, one string) []string {
 // reads takes a message from those that the agent has not read, also from those before a restart.
 func (w *work) reads(message string) (was bool) {
 	was = slices.Contains(w.Unread, message)
-	w.Unread = without(w.Unread, message)
+	w.Unread, w.Waits = without(w.Unread, message), without(w.Waits, message)
 	if w.Cut != nil && slices.Contains(w.Cut.Unread, message) {
 		c := *w.Cut
 		c.Unread, was = without(c.Unread, message), true
@@ -129,18 +130,20 @@ func (w *work) reads(message string) (was bool) {
 	return was
 }
 
-// wentOn takes a stop back: on another computer the agent worked on while no Agenity was there.
-func (r *Runtime) wentOn(d *desired) {
+// wentOn takes a stop back: on another computer the agent worked on while no Agenity was there. It returns the messages that the last Agenity
+// still had in its hands. Nobody else brings them.
+func (r *Runtime) wentOn(d *desired) (waits []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := d.takesBack()
 	if c == nil {
-		return
+		return nil
 	}
 	if c.Mid && d.work.Turn.IsZero() {
 		d.work.Turn = time.Now() // its screen says when that is over
 	}
 	_ = r.saveLocked(d)
+	return slices.DeleteFunc(slices.Clone(c.Unread), func(id string) bool { return !slices.Contains(d.work.Waits, id) })
 }
 
 // takesBack forgets a stop and returns it. What was not read stays unread.
@@ -162,8 +165,8 @@ func (r *Runtime) getsMessage(id, from, message string) {
 		return
 	}
 	d := r.desired[info.AgentID]
-	if IsPerson(from) { // in its own name Agenity itself passes on only what other agents say
-		r.goesOnForPersonLocked(d)
+	if IsPerson(from) && !slices.Contains(d.work.Waits, message) { // in its own name Agenity itself passes on only what other agents say, and
+		r.goesOnForPersonLocked(d) // what the last Agenity had in its hands the person did not write just now
 	}
 	if d.far != nil {
 		d.far.Worked = true
@@ -171,10 +174,23 @@ func (r *Runtime) getsMessage(id, from, message string) {
 	d.gets(id, message)
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
+	if d.far != nil {
+		d.work.Waits = newest(append(d.work.Waits, message), mostUnread)
+	}
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
 		d.work.Unread = d.work.Unread[over:]
 	}
 	_ = r.saveLocked(d)
+}
+
+// waitsNoMore notes that the program of an agent has a message now. The next Agenity does not bring it once more.
+func (r *Runtime) waitsNoMore(agent, message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.desired[agent]; d != nil && slices.Contains(d.work.Waits, message) {
+		d.work.Waits = without(d.work.Waits, message)
+		_ = r.saveLocked(d)
+	}
 }
 
 // typed are the messages that the program in one session got.
@@ -543,9 +559,10 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	before := d.wasOn
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed && !anew && !brought {
-		r.wentOn(d)
+		waits := r.wentOn(d)
 		r.followsAnswers(d) // what it has said while no Agenity was there
 		r.tellWhatIsOpen(info, before)
+		r.givesAgain(info.Name, waits)
 		return
 	}
 
@@ -807,7 +824,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	lost, whole := r.newFoldersLocked(speaker)
 	names := theirNames(lost)
 	d.folderIsTold()
-	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
+	d.work = work{Turn: now, Unread: before.Unread, Waits: before.Waits, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
 	if o.cut.ofItsContainer() {
 		d.work.Lost = newest(append(slices.Clone(before.Lost), now), mostInAnHour)
 	}
