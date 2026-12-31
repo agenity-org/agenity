@@ -27,10 +27,13 @@
   const hostsOf = $derived(mine.hosts_of || {}); // by the address of the repository
   const count = (state) => (is?.rounds || []).filter((r) => r.state === state).length;
 
-  async function save(of, change) {
+  /** Each change sends all settings, so the next one waits for the answer: with older ones it would take this one back. */
+  let last = Promise.resolve();
+  const save = (of, change) => (last = last.then(() => send(of, change)));
+  async function send(of, change) {
     says = {};
     try {
-      const now = await ask('/rounds/settings', 'PUT', { ...mine, ...change });
+      const now = await ask('/rounds/settings', 'PUT', { ...mine, ...change() });
       is = { ...now, rounds: is.rounds };
       says = { of, text: t.saved };
       return true;
@@ -40,12 +43,13 @@
   /** One of the three numbers. An empty field lets Agenity choose again. */
   async function number(e, name, unit) {
     const field = e.currentTarget;
-    if (!(await save(name, { [name]: Math.round(Number(field.value) * unit) || 0 }))) return;
+    const typed = Math.round(Number(field.value) * unit) || 0;
+    if (!(await save(name, () => ({ [name]: typed })))) return;
     field.value = String(is.where[name] / unit);
   }
   async function add(e) {
     e.preventDefault();
-    if (host.trim() && (await save('hosts', { hosts: [...hosts, host] }))) host = '';
+    if (host.trim() && (await save('hosts', () => ({ hosts: [...hosts, host] })))) host = '';
   }
 </script>
 
@@ -85,7 +89,7 @@
           {@render field('disk_mib', t.disk, GB, t.diskSays)}
           {@render field('at_once', t.atOnce, 1, t.atOnceSays)}
         </div>
-        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes}<Button onclick={() => save('memory_mib', { memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0 })}>{t.choose}</Button>{/if}
+        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0 }))}>{t.choose}</Button>{/if}
       </section>
     {/if}
   {/if}
@@ -97,13 +101,13 @@
       {#if hosts.length}
         <h4>{t.yours}</h4>
         <ul class="yours" data-testid="checks-hosts">
-          {#each hosts as h (h)}<li><span>{h}</span><Button sign="close" label={t.remove(h)} onclick={() => save('hosts', { hosts: hosts.filter((x) => x !== h) })} /></li>{/each}
+          {#each hosts as h (h)}<li><span>{h}</span><Button sign="close" label={t.remove(h)} onclick={() => save('hosts', () => ({ hosts: hosts.filter((x) => x !== h) }))} /></li>{/each}
         </ul>
       {/if}
       {#each Object.entries(hostsOf) as [repo, its] (repo)}
         <h4>{t.only(repo.split('/').slice(-2).join('/'))}</h4>
         <ul class="yours" data-testid="checks-hosts-of">
-          {#each its as h (h)}<li><span>{h}</span><Button sign="close" label={t.removeOf(h, repo.split('/').slice(-2).join('/'))} onclick={() => save('hosts', { hosts_of: { ...hostsOf, [repo]: its.filter((x) => x !== h) } })} /></li>{/each}
+          {#each its as h (h)}<li><span>{h}</span><Button sign="close" label={t.removeOf(h, repo.split('/').slice(-2).join('/'))} onclick={() => save('hosts', () => ({ hosts_of: { ...hostsOf, [repo]: (hostsOf[repo] || []).filter((x) => x !== h) } }))} /></li>{/each}
         </ul>
       {/each}
       <form onsubmit={add}>
