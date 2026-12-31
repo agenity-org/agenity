@@ -198,6 +198,9 @@ func TestAWindowThatAgenityLeftIsTakenAway(t *testing.T) {
 	}
 	r = a.daemon()
 	a.hasFoldersOfItsOwn(r)
+	if err := r.LoadAgents(t.Context(), true); err != nil { // before that it knows of no container whose it is
+		t.Fatal(err)
+	}
 	r.sweep("kubernetes")
 	if left := a.there.runs(); len(left) != 0 {
 		t.Errorf("the next Agenity leaves %q", left)

@@ -535,8 +535,8 @@ func TestAnAgentOnOpenCodeMovesWithItsNote(t *testing.T) {
 }
 
 // Many agents in the cluster come back one after the other when Agenity begins again. The container of the
-// last one is let in at once: one that is refused some times ends, and its agent begins anew.
-func TestAContainerIsLetInBeforeItsAgentComesBack(t *testing.T) {
+// last one is told to wait: one that is refused some times ends, and its agent begins anew.
+func TestAContainerWaitsUntilItsAgentComesBack(t *testing.T) {
 	m := newMovers(t)
 	m.works("ada", m.clones("ada"))
 	m.says("ada", "remember pear", "noted")
@@ -545,7 +545,10 @@ func TestAContainerIsLetInBeforeItsAgentComesBack(t *testing.T) {
 	id, orders := m.one("ada").far.ID, m.ordered()
 	m.r.Shutdown(5 * time.Second)
 	m.starts(false)
-	until(t, "its line is there again", func() bool { up, _ := m.host.Load().Line(id); return up })
+	if later := m.host.Load().Later; !later(id) || later("agent-of-nobody") {
+		t.Errorf("before that it hears %v, and one of nobody %v", later(id), later("agent-of-nobody"))
+	}
+	time.Sleep(3 * time.Second) // it calls again and again
 	bring(t, m.r)
 	until(t, "it is back", func() bool { return infoOf(m.r, "ada") != nil })
 	m.says("ada", "what do you know", "ada knows [pear]")
