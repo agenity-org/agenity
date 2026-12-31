@@ -22,7 +22,7 @@
 
 <div bind:clientWidth={wide}>
   <svg width={wide} height={HIGH} role="img" aria-label={label}>
-    {#each [...new Set([0, Math.round(sprint.of / 2), sprint.of])] as n (n)}<path class="grid" d={`M${SIDE} ${y(n)}H${wide - END}`} /><text x={SIDE - 6} y={y(n) + 4} text-anchor="end">{w.number(n)}</text>{/each}
+    {#each [...new Set([0, Math.round(sprint.of / 2), sprint.of])] as n (n)}<path class="scale" d={`M${SIDE} ${y(n)}H${wide - END}`} /><text x={SIDE - 6} y={y(n) + 4} text-anchor="end">{w.number(n)}</text>{/each}
     {#each times as time (time.at)}{#if x(time.at) < wide - 36}<text x={x(time.at)} y={HIGH - 6}>{w[time.says](time.at)}</text>{/if}{/each}
     <path class="even" d={`M${SIDE} ${y(sprint.of)}L${wide - END} ${y(0)}`} />
     <text class="word" x={wide - END} y={y(0) - 26} text-anchor="end">{t.even}</text>
@@ -40,7 +40,7 @@
   text { font-size: var(--tiny); fill: var(--soft); font-variant-numeric: tabular-nums; }
   .word, .left { paint-order: stroke; stroke: var(--ground); stroke-width: 4px; stroke-linejoin: round; }
   .left { font-size: var(--small); font-weight: var(--w-head); fill: var(--ink); }
-  .grid { stroke: var(--line); }
+  .scale { stroke: var(--line); }
   .even { stroke: var(--soft); stroke-width: 1.4; }
   .now { stroke: var(--edge); stroke-dasharray: 2 4; }
   .line { stroke: var(--burn, var(--ink)); stroke-width: 3; }

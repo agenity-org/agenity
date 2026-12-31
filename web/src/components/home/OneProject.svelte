@@ -53,7 +53,7 @@
 </script>
 
 <!-- The picture is one and the same with and without the rest: it stays under the hand that moves its point. -->
-<div class="grid" class:young class:bare data-testid="one-project">
+<div class="panels" class:young class:bare data-testid="one-project">
   <div class="large">
     <Hero team={p.name} {onticket} tile {burn}>
       {#snippet top()}
@@ -119,15 +119,15 @@
 {/if}
 
 <style>
-  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s4); }
+  .panels { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s4); }
   /* The burn-down at the left as high as the sprint and the velocity beside it. */
-  .grid > .large { grid-column: span 7; grid-row: span 2; min-width: 0; padding: var(--s4) var(--s5); border-radius: 18px; background: var(--tint); }
-  .grid > .large ~ :global(*) { grid-column: span 5; }
-  @media (min-width: 1081px) { .grid > .large ~ :global([data-testid='shrinks']) { grid-column: span 7; } }
+  .panels > .large { grid-column: span 7; grid-row: span 2; min-width: 0; padding: var(--s4) var(--s5); border-radius: 18px; background: var(--tint); }
+  .panels > .large ~ :global(*) { grid-column: span 5; }
+  @media (min-width: 1081px) { .panels > .large ~ :global([data-testid='shrinks']) { grid-column: span 7; } }
   @media (min-width: 1081px) { .young > .large { grid-row: span 4; } .young > .large ~ :global([data-testid='shrinks']) { grid-column: span 5; } }
-  @media (max-width: 1080px) { .grid > .large ~ :global(*) { grid-column: span 6; } .grid > .large { grid-column: 1 / -1; grid-row: auto; } }
-  @media (max-width: 720px) { .grid > .large ~ :global(*) { grid-column: 1 / -1; } .grid > .large { padding: var(--s4); } }
-  .grid.bare > .large { grid-column: 1 / -1; padding: 0; background: none; }
+  @media (max-width: 1080px) { .panels > .large ~ :global(*) { grid-column: span 6; } .panels > .large { grid-column: 1 / -1; grid-row: auto; } }
+  @media (max-width: 720px) { .panels > .large ~ :global(*) { grid-column: 1 / -1; } .panels > .large { padding: var(--s4); } }
+  .panels.bare > .large { grid-column: 1 / -1; padding: 0; background: none; }
   .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-bottom: var(--s2); }
   .head :global(fieldset) { background: var(--line); }
   @media (max-width: 720px) { .head { flex-direction: column; align-items: flex-start; } } /* so high as well while there is no end to speak of */

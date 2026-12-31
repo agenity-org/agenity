@@ -126,7 +126,7 @@
 <style>
   .shown { --burn: var(--sun); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   :global([data-scheme='sun']) .shown { --burn: var(--ink); } /* yellow lines cannot be read on white */
-  .waits > :global(:not(.grid)), .waits > :global(.grid > :not(.large)) { visibility: hidden; } /* nothing of one moment stands under another one. The picture has all of them, and a hand can be on it */
+  .waits > :global(:not(.panels)), .waits > :global(.panels > :not(.large)) { visibility: hidden; } /* nothing of one moment stands under another one. The picture has all of them, and a hand can be on it */
   .comes { position: absolute; }
   .now:empty { display: none; }
   .hides { visibility: hidden; }

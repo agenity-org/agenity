@@ -16,7 +16,7 @@
 </script>
 
 <p class="says">{w.scoresOf}</p>
-<div class="grid" data-testid="shapes">
+<div class="panels" data-testid="shapes">
   {#each projects as p (p.name)}
     {@const its = axes(p)}
     <Panel title={projectName(p.name)} href={href(p.name)}>
@@ -30,5 +30,5 @@
 
 <style>
   .says { margin-bottom: var(--s3); color: var(--soft); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: var(--s4); }
+  .panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: var(--s4); }
 </style>

@@ -22,7 +22,7 @@
   ]);
 </script>
 
-<div class="grid" data-testid="speed">
+<div class="panels" data-testid="speed">
   {#if p}<Velocity {p} />
   {:else}<Panel title={w.velocity} data-testid="velocity">{#if fast.length}<Bars label={w.velocity} bars={fast} /><p>{w.velocitySays}</p>{:else}<p>{w.velocityNone}</p>{/if}</Panel>{/if}
 
@@ -41,5 +41,5 @@
 </div>
 
 <style>
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr)); gap: var(--s4); }
+  .panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr)); gap: var(--s4); }
 </style>
