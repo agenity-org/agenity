@@ -28,7 +28,7 @@ question) or on the sun says so with `data-on`, and all names inside it mean the
 One file with all weights is smaller than one for each of the three that we use (45 KB). No other server is asked. Until it is there, the letters of the
 device take the same room, so no line jumps.
 
-**4. The parts are in `web/src/parts/`, each one once:** Button, Rows and Row, Card, Sheet, Menu, Switch, Bar, Badge, Empty, Waiting, Trouble, SayBox. They
+**4. The parts are in `web/src/parts/`, each one once:** Button, Rows and Row, Card, Sheet, Menu, Switch, Bar, Badge, Empty, Waiting, Trouble, SayBox, Fold (one of several things to set) and Field (what one writes or chooses, with its name). They
 are built on what the browser has (`<dialog>`, radio buttons, `role=meter`), so the keyboard and a reader of the screen work without code of ours.
 `/parts/` shows all of them in all states. `tests/look.spec.ts` measures them there: contrast, 44 pixels for a finger, three widths, light and dark, right
 to left, less motion, the keyboard alone.
@@ -42,7 +42,8 @@ the last one the bridge goes.
 **7. There are five places, and each says what it is for:** Home (what waits for you), State (how far it is), Board (which ticket is where), Team (who works),
 Library (what is known). Talk belongs to all of them: from 1,240 pixels on the conversation stands at the right of every place, below that it is a place of its
 own, on a phone in the middle of the bar. On a phone the chart of State is the head of Home and the rest of it one tap below, because five places are what a thumb can tell apart. A project without a ticket has no chart; there Home says in a sentence how it stands (record 0031). Projects and
-More come after a line. No place has a second row of tabs.
+More come after a line. No place has a second row of tabs. What stands on a place is not repeated beside it: while Home shows the card of a question or of something
+to look at, the conversation has its words and a line that leads there (`onHome` in `web/src/lib/home.svelte.js`). Home says itself what it shows, so no width of the screen is asked.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the
 whole page, the project and the moment (record 0037), behind "#/" the place. Every link is a plain link, so it can be opened beside, sent and gone back to, and a reload stands
@@ -70,6 +71,16 @@ go: who has asked an agent for what, and what it has not answered yet, stands at
 **11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
 view it fetches them, so a change of place waits for nothing.
 
+**12. What stands beside a place is about the same project.** The conversation at the right is the one with the lead of the project on the page, and changes with it (`goesWith` in `web/src/lib/chats.svelte.js`).
+Two conversations stay: the one with Agenity itself, which is about all projects, and one that the person opened while the page was about this project. Beside a project in which nobody is stands Agenity itself, or nobody, never the lead of another one. What was begun to write is kept for each agent.
+
+**13. An agent and a project have one name.** `agent` and `called` in `web/src/words/home.js` say it, for the page and the phone app, and `calledOf` in `web/src/lib/chats.svelte.js` is how a view asks. "lead", "lead-2" and "shop-lead" are
+handles that nobody chose, so such a lead is called what it is, "Tech Lead", and "Tech Lead of shop" where nothing beside it says of which project. A name that a person gave wins everywhere. The handle stands where one needs it: under About and in the Team room.
+The agents without a project are in one that the daemon calls "default"; no person reads that word.
+
+**14. A late answer moves up under its question** when the person has written something in between, and one line stays where it came in. When nothing of the person stands between, it stays where it is and names the question.
+Moving always would let the newest line jump away from whoever reads at the end.
+
 ## What we decided against
 
 | Instead | Why not |
@@ -84,6 +95,8 @@ view it fetches them, so a change of place waits for nothing.
 | Real paths, `/app/board` | The page is one file inside the program, and visitors' pages lie beside it. The server would have to answer each path, and a sign-in gate in front would have to know them |
 | The place in "?" too | A link with another "?" loads the whole page again |
 | Talk as a window over the page, as the bubbles of shops | It covers what one speaks about |
+| The conversation that one had last beside every project | Two leads are called the same, and whoever writes "stop that" tells the wrong one |
+| The handle of a lead as its name on all pages | "lead-2" says nothing to a person, and nobody chose it |
 | Home, State and Library in panes as well, so that all can be combined | Every view would need a head and a way to be too small. The one who wants terminals beside the board has `#/watch` |
 
 ## What follows

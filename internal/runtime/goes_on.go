@@ -191,6 +191,19 @@ func (r *Runtime) HasRead(by Caller, message string) {
 	}
 }
 
+// Unread are the messages that an agent was given and has not read yet, also those from before a restart.
+func (r *Runtime) Unread(name string) (all []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.wantedLocked(name); d != nil {
+		if d.work.Cut != nil {
+			all = append(all, d.work.Cut.Unread...)
+		}
+		all = append(all, d.work.Unread...)
+	}
+	return all
+}
+
 // TurnBegins notes that the program of an agent said so.
 func (r *Runtime) TurnBegins(by Caller) {
 	r.mu.Lock()

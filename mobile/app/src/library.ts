@@ -5,10 +5,10 @@ import { ask, Refusal } from './store';
 
 export type Thing = { id: string; title: string; kind: string; url?: string; when?: string; there: boolean };
 export type From = { source: string; count: Record<string, number>; read?: string; said?: string };
-export type Library = { repo: string; sources: From[]; newest: Thing[] };
+export type Library = { repo: string; starts?: boolean; sources: From[]; newest: Thing[] };
 export type Hit = { id: string; title: string; url?: string; kind: string; head?: string; text: string; parts?: { text: string; hit?: boolean }[]; when: string; state: string; by?: Thing; why?: string };
-export type Answer = { results: Hit[]; unknown?: string[]; near?: Hit[]; not_asked?: { source: string; why: string }[] };
-export type Opened = Thing & { text: string; place?: string; from?: number; cut?: boolean; state: string; by?: Thing; moved?: string[]; newer?: Thing; passages?: { place: string; text: string }[] };
+export type Answer = { results: Hit[]; unknown?: string[]; near?: Hit[]; read?: string; not_asked?: { source: string; why: string }[] };
+export type Opened = Thing & { text: string; place?: string; from?: number; cut?: boolean; part?: boolean; shown?: { message: string; quote: string }; chat?: string; state: string; by?: Thing; moved?: string[]; newer?: Thing; passages?: { place: string; text: string }[] };
 type Line = { kind: string; from: Thing; to: Thing; quote: string };
 export type Related = { thing: Thing; up: Line[]; down: Line[]; more?: number };
 

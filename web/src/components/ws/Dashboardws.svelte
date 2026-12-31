@@ -22,7 +22,6 @@
   import Later from '../../frame/Later.svelte';
   import Library from '../../frame/Library.svelte';
   import Names from '../../frame/Names.svelte';
-  import Over from '../../frame/Over.svelte';
   import Projects from '../../frame/Projects.svelte';
   import Room from '../../frame/Room.svelte';
   import State from '../../frame/State.svelte';
@@ -33,10 +32,12 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { forYou, itself, unread } from '../../lib/chats.svelte.js';
+  import { calledOf, forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
+  import Sheet from '../../parts/Sheet.svelte';
+  import { overThePage } from '../../parts/over.svelte.js';
   import { cameIn, live, refresh, signedIn, signIn, startLive, stays } from '../../lib/live.svelte.js';
-  import { choose, project } from '../../lib/project.svelte.js';
+  import { choose, project, projectName } from '../../lib/project.svelte.js';
   import { says } from '../../lib/says.svelte.js';
   import { stepOfAddress } from '../../lib/setup.js';
   import { follow, seesField, size } from '../../lib/size.svelte.js';
@@ -56,6 +57,9 @@
   // The room of a team in which nobody is any more can still be read.
   const isRoom = $derived(here.under.place === 'room' && live.teams.some((t) => (t.name || t) === here.project));
   $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject.includes(here.under.place) && !isRoom && !ticket.now) choose(project.now, { replace: true }); });
+  // Before the conversation is drawn: one that is drawn has been read.
+  const about = $derived(isRoom ? here.project : ofProject.includes(here.under.place) ? project.now : here.under.place === 'home' ? here.project : here.under.place === 'agent' ? live.sessions.find((s) => s.name === here.under.what)?.team || '' : '');
+  $effect.pre(() => { if (beside()) goesWith(about); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && stepOfAddress() && here.place !== 'new') newWork(); });
 
@@ -68,8 +72,8 @@
   });
 
   // The name of the page says where one is, and whoever does not see it hears it.
-  const where = $derived(here.under.place === 'agent' ? here.under.what : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
-  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now, f.agenity].filter(Boolean).join(' · '); });
+  const where = $derived(here.under.place === 'agent' ? calledOf(here.under.what, true) : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
+  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now && projectName(project.now), f.agenity].filter(Boolean).join(' · '); });
   // The icon of an installed page has the number too: how many questions wait for this person.
   $effect(() => { (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {}); });
 
@@ -88,6 +92,7 @@
   }
 
   onMount(() => {
+    overThePage.words = toast;
     const ends = [appear(), startLive(() => {
       nowhere = !location.hash;
       ends.push(followAddress(), follow(), fetchAll());
@@ -132,7 +137,7 @@
     </form>
   </main>
 {:else}
-  <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField} inert={here.place === 'new' || !!does.addTo}>
+  <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
     {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
     <div class="middle">
@@ -149,7 +154,7 @@
         {:else if here.under.place === 'team'}<Team {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
         {:else if here.under.place === 'agent'}<Later is="agent" />
         {:else if here.under.place === 'watch'}<Later is="watch" {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
-        {:else if here.under.place === 'library'}<Library />
+        {:else if ['library', 'mine'].includes(here.under.place)}<Library />
         {:else if here.under.place === 'projects'}<Projects />
         {:else}<Later is="settings" section={here.under.place === 'settings' ? here.under.what : ''} />{/if}
       </main>
@@ -162,7 +167,11 @@
 
   <Dialogs />
   {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
-  {#if here.place === 'new'}<Over label={f.newWork}><Later is="begin" sessions={live.sessions} onstarted={onLeadStarted} onclose={away} /></Over>{/if}
+  {#if here.place === 'new'}<Sheet title={f.newWork} fixed onclose={away}><Later is="begin" inside sessions={live.sessions} onstarted={onLeadStarted} /></Sheet>{/if}
+  {#if overThePage.nothing}{@render toast()}{/if}
+{/if}
+
+{#snippet toast()}
   {#if live.refused || says.now}
     <div class="toast" role="status">
       <span>{live.refused || says.now}</span>
@@ -170,14 +179,15 @@
       {#if live.refused}<button onclick={() => location.reload()}>{f.loadAgain}</button>{/if}
     </div>
   {/if}
-{/if}
+{/snippet}
 
 <style>
-  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: hidden; }
+  /* Clip, not hidden: what is hidden can still be moved by whatever brings something into sight, and then the whole page stands too high. */
+  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: clip; }
   .frame.rail { flex-direction: row; }
   @media (min-width: 760px) { .frame { --side: var(--size-sideWide); } }
   .middle { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; }
+  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: clip; outline: none; }
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: var(--s2); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */

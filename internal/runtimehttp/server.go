@@ -256,6 +256,7 @@ type Server struct {
 	transcripts *transcriptBroadcaster
 	courses     *transcriptBroadcaster // by the address of the repository, see course.go
 	moved       chan struct{}          // something is new in a project, see KeepsForYou
+	hand        inHand                 // the tickets that a person puts somewhere now
 	talks       talksAloud             // see speechBegins
 	read        readMarks              // of the first person, see chats.go
 	readMu      sync.Mutex             // for readOf
@@ -1755,10 +1756,17 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 	case sub == "attach" && r.Method == http.MethodGet:
 		s.handleAttach(w, r, sess, false)
 	case sub == "stat-sheet" && r.Method == http.MethodPatch:
-		var patch runtime.AgentStatSheet
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		sent := struct {
+			runtime.AgentStatSheet
+			USD *float64 `json:"token_budget_usd"`
+		}{}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
+		}
+		patch := sent.AgentStatSheet
+		if sent.USD != nil { // a 0 that was sent takes the limit away
+			patch.TokenBudgetUSD = cmp.Or(*sent.USD, runtime.NoLimit)
 		}
 		if err := s.rt.UpdateStatSheet(name, patch); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -2204,6 +2212,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 	}
 	if sub == "course" && r.Method == http.MethodGet {
 		s.teamCourse(w, r, name)
+		return
+	}
+	if sub == "waited" && r.Method == http.MethodGet {
+		s.teamWaited(w, r, name)
 		return
 	}
 	if sub == "progress" && r.Method == http.MethodGet {
@@ -3037,7 +3049,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // globalMDHandler returns the content of ~/.claude/CLAUDE.md (the user-global
 // instruction file that Claude Code reads on every session). Read-only; used
-// by the AgentSettings Prompt tab to show all three instruction sources.
+// by the settings of an agent, under what it was told.
 func (s *Server) globalMDHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3345,6 +3357,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		To        string    `json:"to,omitempty"`
 		Text      string    `json:"text,omitempty"`
 		Answered  bool      `json:"answered"`
+		Unread    bool      `json:"unread,omitempty"` // it was given that and has not read it yet
 		CreatedAt time.Time `json:"createdAt"`
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
@@ -3361,6 +3374,10 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 	}
 	to := r.URL.Query().Get("to")
 	wrote := map[[2]string]bool{} // who has written to whom after the one that is looked at
+	var unread []string
+	if to != "" && s.rt != nil {
+		unread = s.rt.Unread(to)
+	}
 	for _, task := range tasks {
 		if s.isTheirs(r.Context(), task) {
 			continue
@@ -3373,7 +3390,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 			if cut := []rune(one.Text); len(cut) > letters {
 				one.Text = string(cut[:letters]) + " …"
 			}
-			one.Answered = wrote[[2]string{one.To, one.From}]
+			one.Answered, one.Unread = wrote[[2]string{one.To, one.From}], slices.Contains(unread, one.ID)
 			wrote[[2]string{one.From, one.To}] = true
 		}
 		if to != "" && (one.To != to || one.From == "" || one.From == to || runtime.IsPerson(one.From)) {

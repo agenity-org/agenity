@@ -1,6 +1,7 @@
 // The first page (GET /api/v1/home, docs/adr/0031): how the projects stand, what waits for the person
 // and what is new. And what the person does there: an answer, and a decision that they take back.
 import { NO_ANSWER } from "./answer.js";
+import { untrack } from "svelte";
 import { loadChats, onNews } from "./chats.svelte.js";
 import { lang, w } from "../words/index.js";
 
@@ -11,15 +12,18 @@ const REST = 3000; // an agent at work is news many times a second
 export function projectsOf(sessions) {
   const by = new Map();
   for (const s of sessions) if (s.team && s.team !== "skill-check" && s.role !== "shepherd") by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
-  return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  return [...by].sort((a, b) => (a[0] === "default") - (b[0] === "default") || b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }
 
 const watches = new Set();
 /** There is news of the tickets of some project. */
 export function ticketNews() { for (const soon of watches) soon(); }
+/** Calls it then. Returns what ends that. */
+export function onTicketNews(call) { watches.add(call); return () => watches.delete(call); }
 
 /** One project, or all of them (null), read again whenever something may be new. `tells` gets it, or
- *  null with the reason why there is none; third whether that project is gone. `at` is the moment to
+ *  null with the reason why there is none; third whether that project is gone, and fourth of which moment
+ *  the answer is. `at` is the moment to
  *  show, 0 for now: goTo shows another one. While somebody drags through the past one answer comes after
  *  the other, and the last one is that of the moment at which they stop. Returns { again, goTo, end }. */
 export function watchHome(project, tells, at = 0) {
@@ -33,7 +37,7 @@ export function watchHome(project, tells, at = 0) {
     const got = await r?.json().catch(() => null);
     asks = false;
     if (ended) return;
-    if (r?.ok && got) tells(got, ""); else tells(null, got?.error || NO_ANSWER, r?.status === 404);
+    if (r?.ok && got) tells(got, "", false, then); else tells(null, got?.error || NO_ANSWER, r?.status === 404, then);
     // What was new stays so while the person is here. It is a visit only when they see the page.
     if (!ended && r?.ok && !then && document.visibilityState === "visible" && Date.now() - visited > 60_000) {
       visited = Date.now();
@@ -58,6 +62,22 @@ export function watchHome(project, tells, at = 0) {
   };
 }
 
+// What stands on Home now with its buttons, by ID. The conversation beside Home does not show the same card a second
+// time, it leads there. null while Home still reads, and nothing where there is no Home.
+let cards = $state.raw([]);
+// What the person has said to a question, or for whom they have kept something. Each place that shows it says so at once.
+let done = $state.raw({});
+const does = (id, what) => { done = { ...done, [id]: what }; };
+export const doneWith = (id) => done[id] || "";
+export const saysTo = does;
+export const onHome = {
+  get reads() { return cards === null; },
+  has: (id) => !!cards?.includes(id),
+  /** What is done with stays, until the conversation has read it too. */
+  shows(ids) { const were = untrack(() => cards || []).filter((id) => untrack(() => done[id])); cards = ids && [...new Set([...ids, ...were])]; },
+  leadsTo(id) { const card = document.getElementById(`card-${id}`); card?.scrollIntoView({ block: "center" }); card?.focus({ preventScroll: true }); },
+};
+
 async function post(id, what, body) {
   const r = await fetch(`/api/v1/for-you/${encodeURIComponent(id)}/${what}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, zone: -new Date().getTimezoneOffset() }),
@@ -67,7 +87,12 @@ async function post(id, what, body) {
   return r?.ok ? "" : got?.error || NO_ANSWER;
 }
 /** Both return why it did not go out, "" when it did. */
-export const answerIt = (id, text) => post(id, "answer", { text });
+export async function answerIt(id, text) {
+  does(id, text);
+  const no = await post(id, "answer", { text });
+  if (no) does(id, "");
+  return no;
+}
 export const takeBack = (id, text = "") => post(id, "take-back", { text });
 
 async function said(call) {
@@ -79,18 +104,19 @@ async function said(call) {
  *  another device was faster. */
 export async function keepIt(id, whom) {
   const got = await said(fetch(`/api/v1/for-you/${encodeURIComponent(id)}/keep`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ for: whom }) }));
+  if (got.item) does(id, whom);
   loadChats();
   return got;
 }
-/** What the person has kept for themselves: { kept, folder } or { error }. */
+/** What the person has kept for themselves: { kept } or { error }. */
 export const keptForMe = () => said(fetch("/api/v1/kept"));
 export const dropKept = async (id) => (await said(fetch(`/api/v1/kept/${encodeURIComponent(id)}`, { method: "DELETE" }))).error || "";
 
 /** A time as somebody says it, on the clock of this device. */
-export function whenWas(at, now = Date.now()) {
+export function whenWas(at, now = Date.now(), since = false) {
   const t = new Date(at), minutes = Math.round((now - t) / 60_000);
-  if (minutes < 1) return w.home.now;
-  if (minutes < 60) return w.home.minutesAgo(minutes);
+  if (!since && minutes < 1) return w.home.now;
+  if (!since && minutes < 60) return w.home.minutesAgo(minutes);
   const clock = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
   return days === 0 ? clock : days === 1 ? w.home.yesterday(clock) : w.home.day(t.toLocaleDateString(lang, days < 7 ? { weekday: "long" } : { day: "numeric", month: "long" }), clock);

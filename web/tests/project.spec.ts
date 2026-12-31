@@ -93,13 +93,13 @@ for (const theme of ['light', 'dark']) {
     expect(works.length).toBeGreaterThan(0);
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
-    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
+    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /Tech Lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
     await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
     await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
-    await expect(project(page)).toContainText(`${now('proven')} points on 7 days.`);
+    await expect(project(page)).toContainText(`${now('proven')} points proven in 7 days.`);
     await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
     const daily = page.getByRole('group', { name: /What was proven on each day/ });
     await daily.focus();
@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark']) {
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-charts-${theme}.png`) });
     await page.getByText('The numbers as a table').click();
-    await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15']);
+    await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15', '6']);
   });
 }
 
@@ -173,7 +173,7 @@ for (const theme of ['light', 'dark']) {
 test('it says so when nothing is checked, and why', async ({ page }) => {
   team();
   await open(page);
-  await expect(project(page)).toContainText('In work now');
+  await expect(project(page)).toContainText('Is it good?');
   await expect(project(page)).not.toContainText('Checks after each push');
   api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
   await page.reload();
@@ -190,12 +190,11 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   // As the daemon says it: what is proven is closed, and what was dropped is not on the Board.
   api.board.cards = TICKETS.filter((t) => !(t as any).dropped).map((t) => onBoard(t.number, t.title, { completed: 'proven', backlog: 'ready', 'in-progress': 'work' }[t.column] ?? t.column, { points: t.points }));
   await open(page);
-  const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
-  await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
+  await expect(page.getByTestId('who')).toContainText('1 of 3 agents is at work.');
   await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('counts.png') });
   builder.idle_seconds = 60;
-  await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');
+  await expect(page.getByTestId('who')).toContainText('0 of 3 agents are at work.');
 
   await show(page, 'Board');
   const column = (id: string) => page.locator(`[data-column="${id}"]`);
@@ -237,7 +236,7 @@ test('the state, the costs and the board of a project, on two of them', async ({
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
   await page.getByLabel('Project', { exact: true }).selectOption('shop');
-  await expect(project(page).getByRole('row', { name: /^lead/ })).toContainText('$9.60');
+  await expect(project(page).getByRole('row', { name: /^Tech Lead/ }).filter({ hasText: '$' })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
   await show(page, 'Board');
   await expect(page.getByTestId('board')).toContainText('The first issue');

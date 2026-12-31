@@ -12,9 +12,10 @@
 <script>
   import Icon from '../components/Icon.svelte';
   import { here } from '../lib/here.svelte.js';
-  import { choose, project } from '../lib/project.svelte.js';
+  import { choose, project, projectName } from '../lib/project.svelte.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
+  import Pick from '../parts/Pick.svelte';
   import More from './More.svelte';
 
   let { title, name = undefined, about = false, all = false, back = undefined, sun = false, actions } = $props();
@@ -26,11 +27,11 @@
   {#if back}<a class="back" href={back.to}><Icon name="back" size={20} /><span>{back.name}</span></a>{/if}
   {#if name}{@render name()}{:else}<h1>{title}</h1>{/if}
   {#if about && project.all.length > 1}
-    <label class="project"><select aria-label={w.frame.project} value={now} onchange={(e) => choose(e.currentTarget.value)}>
+    <span class="project"><Pick data-leads label={w.frame.project} value={now} onchange={(name) => choose(name)}>
       {#if all}<option value="">{w.frame.allProjects}</option>{/if}
-      {#each project.all as p (p)}<option value={p}>{p}</option>{/each}
-    </select><Icon name="down" size={18} /></label>
-  {:else if about && now}<span class="only">{now}</span>{/if}
+      {#each project.all as p (p)}<option value={p}>{projectName(p)}</option>{/each}
+    </Pick></span>
+  {:else if about && now}<span class="only">{projectName(now)}</span>{/if}
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
   {#if more}<More />{/if}
 </header>
@@ -40,10 +41,7 @@
   h1 { min-width: 0; margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
   .back { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; min-height: var(--size-tap); margin-inline-start: -6px; padding-inline-end: var(--s2); color: var(--ink); font-weight: var(--w-strong); text-decoration: none; }
   @media (hover: hover) { .back:hover span { text-decoration: underline; text-underline-offset: 3px; } }
-  .project { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: min(18rem, 60vw); }
-  .project :global(.icon) { position: absolute; inset-inline-end: 10px; pointer-events: none; }
-  select { appearance: none; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 34px 0 12px; border: 1px solid var(--edge); border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-weight: var(--w-strong); text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
-  select option { background: var(--ground); color: var(--ink); }
+  .project { display: inline-flex; min-width: 0; }
   .only { color: var(--soft); overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline-start: auto; }
   /* It keeps its corner, also where the actions need a line of their own. */

@@ -12,6 +12,8 @@
   import { EMPTY, loadRegister } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
 
   let { onchange = () => {} } = $props();
 
@@ -95,7 +97,7 @@
     <p class="bad" role="alert">{error}</p>
   {/if}
   {#if !places}
-    {#if error}<p><button class="link" type="button" onclick={load}>Try again</button></p>{:else}<p role="status">Loading…</p>{/if}
+    {#if error}<p><Button quiet onclick={load}>Try again</Button></p>{:else}<p role="status">Loading…</p>{/if}
   {:else}
     <ul class="entries" aria-label="Places for agents">
       {#each places as p (p.id)}
@@ -103,7 +105,7 @@
         <li class="place">
           <label class="tick">
             <input type="checkbox" checked={p.chosen} disabled={!p.ready} aria-describedby={`about-${p.id}`} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = p.chosen; allow(p.id, on); }} />
-            <b>{p.name}</b>{#if p.installation}<span class="mark">from your installation</span>{/if}
+            <span><b>{p.name}</b>{#if p.installation}<small>from your installation</small>{/if}</span>
           </label>
           <div id={`about-${p.id}`}>
             <p>{p.about} {readers[p.trust] ?? ''} {price(p)}</p>
@@ -126,14 +128,14 @@
             {:else}
               {#if connecting === p.id}
                 <form class="form" onsubmit={(e) => connect(e, p, entry.account)}>
-                  <label class="field">The key for {p.name} <input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></label>
+                  <Field label={`The key for ${p.name}`}><input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></Field>
                   <div class="buttons">
-                    <button class="main" disabled={busy || !key.trim()}>{busy ? 'Saving…' : 'Save key'}</button>
-                    {#if entry.get_key}<a class="link" href={entry.get_key} target="_blank" rel="noreferrer">Get a key there</a>{/if}
+                    <Button full {busy} disabled={!key.trim()} type="submit">{busy ? 'Saving…' : 'Save key'}</Button>
+                    {#if entry.get_key}<a href={entry.get_key} target="_blank" rel="noreferrer">Get a key there</a>{/if}
                   </div>
                 </form>
               {:else}
-                <button class="link" type="button" onclick={() => { connecting = p.id; key = ''; }}>Connect your {p.name} account</button>
+                <Button quiet onclick={() => { connecting = p.id; key = ''; }}>Connect your {p.name} account</Button>
               {/if}
             {/each}
           {/if}
@@ -144,10 +146,11 @@
 </div>
 
 <style>
-  .place { padding: 0.55rem 0.8rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
-  .place p { margin: 0.1rem 0 0.2rem 1.65rem; }
-  .place .needs { color: var(--warn); }
-  .moves { margin-left: 1.65rem; }
-  .moves p { margin-left: 0; }
-  .mark { padding: 0 0.5rem; border: 1px solid var(--calm-border-strong); border-radius: 999px; color: var(--calm-fg-muted); font-size: 0.85rem; }
+  .place { padding: var(--s1) 0 var(--s3); border-top: 1px solid var(--line); }
+  .place:first-child { border-top: 0; }
+  .place > :not(.tick) { margin-inline-start: 32px; }
+  .place p { font-size: var(--small); }
+  .place p.needs { color: var(--ink); }
+  .place .form { margin-top: var(--s2); }
+  small { display: block; color: var(--soft); }
 </style>

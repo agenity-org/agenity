@@ -26,8 +26,7 @@ export function lifecycle(s) {
 
 // question is what a person is asked first: { title, text, yes, danger? }. null: nothing
 // is lost, so nothing is asked.
-export function question(kind, s) {
-  const name = s?.name;
+export function question(kind, s, name = s?.name) {
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
   // One in a container of its own gets a new container, and its folder goes along (internal/runtime/keeps_work.go).
   const files = s?.where ? 'Its files stay, also those in no commit. Only what programs make again, as node_modules, is not there any more.' : 'Its files stay.';
@@ -65,7 +64,7 @@ const words = {
 // callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
 // memory is missing and nobody would be ended for it, or something of the agent lies nowhere else, `ask`
 // gets the question for AskFirst; after a yes the caller comes again with `anyway`.
-export async function callAgent(name, kind, { anyway = false, ask } = {}) {
+export async function callAgent(name, kind, { anyway = false, ask, called = name } = {}) {
   const [method, path] = calls[kind];
   try {
     const r = await fetch(API + encodeURIComponent(name) + path + (anyway ? '?anyway=true' : ''), { method });
@@ -73,8 +72,8 @@ export async function callAgent(name, kind, { anyway = false, ask } = {}) {
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
       const [does, yes, not] = words[kind];
-      ask({ title: `${does} ${name} anyway?`, text: sentence(e.error), yes, danger: kind === 'delete' });
-      return `${name} ${not}.`;
+      ask({ title: `${does} ${called} anyway?`, text: sentence(e.error), yes, danger: kind === 'delete' });
+      return `${called} ${not}.`;
     }
     return sentence(e.error) || `This did not work (${r.status}). Try again.`;
   } catch {

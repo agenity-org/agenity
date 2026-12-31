@@ -3,7 +3,10 @@
   carries the role of the Finance Manager (GET /api/v1/economy).
 -->
 <script>
+  import Bar from '../../parts/Bar.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import { onMount } from 'svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { roleName } from '../../lib/register.js';
 
@@ -36,14 +39,10 @@
   <h3>Your subscriptions</h3>
   {#each e.subscriptions as s (s.id)}
     <section class="sub" aria-label={s.name}>
-      <p class="name"><b>{s.name}</b> <span>{s.signed_out ? 'signed out' : [s.agents?.length ? s.agents.join(', ') : 'nobody works on it', s.takes_over_next ? 'takes over next' : ''].filter(Boolean).join(' · ')}</span></p>
+      <p class="name"><b>{s.name}</b> <span>{s.signed_out ? 'signed out' : [s.agents?.length ? s.agents.map((name) => calledOf(name, true)).join(', ') : 'nobody works on it', s.takes_over_next ? 'takes over next' : ''].filter(Boolean).join(' · ')}</span></p>
       {#each LIMITS as [id, name] (id)}
         {#if s[id]}
-          <div class="limit">
-            <span class="which">{name}</span>
-            <meter min="0" max="100" high="75" value={s[id].used_per_cent} aria-label={`${name}: ${s[id].used_per_cent} per cent used`}></meter>
-            <span class="says">{Math.round(s[id].used_per_cent)} % used{s[id].fresh_again ? `, fresh ${day.format(new Date(s[id].fresh_again))}` : ''}{s[id].lasts_minutes ? `, lasts about ${lasts(s[id].lasts_minutes)} at this speed` : ''}</span>
-          </div>
+          <Bar label={name} part={s[id].used_per_cent / 100} says={`${Math.round(s[id].used_per_cent)} % used`} more={[s[id].fresh_again && `Fresh ${day.format(new Date(s[id].fresh_again))}`, s[id].lasts_minutes && `lasts about ${lasts(s[id].lasts_minutes)} at this speed`].filter(Boolean).join(', ').replace(/^l/, 'L')} />
         {/if}
       {/each}
       {#if !s.five_hours && !s.week}<p class="hint">You see how full it is once an agent works on it.</p>{/if}
@@ -61,7 +60,7 @@
         <tbody>
           {#each agents as a (a.name)}
             <tr>
-              <td><b>{a.name}</b></td>
+              <td><b>{calledOf(a.name, !only)}</b></td>
               <td>{a.roles?.map(roleName).join(', ') || '–'}</td>
               <td>{a.program}{a.model ? `, ${a.model}` : ''}</td>
               {#if paid}<td class="n">{a.usd_used || a.usd_most ? usd(a.usd_used) : '–'}{a.usd_most ? ` of ${usd(a.usd_most)}` : ''}</td>{/if}
@@ -76,23 +75,20 @@
     <p class="hint">Nobody works yet.</p>
   {/if}
 {:else if !error}
-  <p role="status">Loading…</p>
+  <Waiting what="the costs" rows={4} />
 {/if}
 
 <style>
-  h3 { margin: 1.2rem 0 0.5rem; font-size: 0.95rem; color: var(--calm-fg); }
-  .bad { color: var(--calm-danger-text); }
-  .hint { margin: 0.3rem 0; color: var(--calm-fg-muted); font-size: 0.85rem; }
-  .sub { margin: 0 0 0.6rem; padding: 0.7rem 0.9rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
-  .name { margin: 0 0 0.3rem; color: var(--calm-fg); overflow-wrap: anywhere; }
-  .name span { color: var(--calm-fg-muted); font-size: 0.85rem; }
-  .limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.8rem; font-size: 0.85rem; color: var(--calm-fg-muted); }
-  .which { width: 3.6rem; }
-  meter { flex: 0 1 9rem; height: 0.8rem; }
-  .says { flex: 1 1 14rem; }
+  h3 { margin: var(--s5) 0 var(--s2); font-size: 1.0625rem; }
+  h3:first-of-type { margin-top: var(--s4); }
+  .bad { color: var(--red); font-weight: var(--w-strong); }
+  .hint { margin: var(--s2) 0; color: var(--soft); font-size: var(--small); }
+  .sub { max-width: 40rem; padding: var(--s3) 0; border-top: 1px solid var(--line); }
+  .name { overflow-wrap: anywhere; }
+  .name span { color: var(--soft); font-size: var(--small); }
   .wide { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
-  th, td { padding: 0.45rem 0.6rem 0.45rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--calm-border); color: var(--calm-fg); }
-  th { font-weight: 600; color: var(--calm-fg-muted); }
-  .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: var(--s2) var(--s4) var(--s2) 0; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); }
+  th { color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
+  .n { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 </style>

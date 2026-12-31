@@ -12,10 +12,12 @@
 -->
 <script>
   import { untrack } from 'svelte';
-  import RepoByAddress from '../v09/RepoByAddress.svelte';
+  import RepoByAddress from './RepoByAddress.svelte';
   import SetupGit from './SetupGit.svelte';
   import { EMBEDDED, repositoriesOf, sameProject } from '../../lib/git.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
 
   let { git, recent = [], choice = $bindable(null), suggested = '', onaccounts = () => {} } = $props();
 
@@ -70,11 +72,9 @@
   <label class="tick row"><input type="radio" name="project" checked={!!choice?.create} onchange={create} /> <b>A new project</b></label>
   {#if choice?.create}
     <div class="new">
-      <label class="field">Name <input type="text" bind:value={choice.name} placeholder={suggested} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      <Field label="Name"><input type="text" bind:value={choice.name} placeholder={suggested} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
       {#if several}
-        <label class="field">On which account
-          <select bind:value={choice.account}>{#each git.accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select>
-        </label>
+        <Field label="On which account"><select bind:value={choice.account}>{#each git.accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></Field>
       {/if}
       {#if choice.account !== EMBEDDED}
         <label class="tick"><input type="checkbox" bind:checked={choice.private} /> Private. Only you and those you invite can see it.</label>
@@ -82,7 +82,7 @@
     </div>
   {/if}
 
-  <label class="field">Search your projects <input type="search" bind:value={query} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+  <Field label="Search your projects"><input type="search" bind:value={query} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
   <div class="list">
     {#if last.length}
       <h3>Last used</h3>
@@ -98,21 +98,20 @@
   </div>
 
   <div class="buttons">
-    <button class="link" type="button" aria-expanded={byAddress} onclick={() => { byAddress = !byAddress; typed = null; }}>Another project, by its address</button>
-    <button class="link" type="button" aria-expanded={accounts} onclick={() => (accounts = !accounts)}>Git accounts</button>
+    <Button quiet aria-expanded={byAddress} onclick={() => { byAddress = !byAddress; typed = null; }}>Another project, by its address</Button>
+    <Button quiet aria-expanded={accounts} onclick={() => (accounts = !accounts)}>Git accounts</Button>
   </div>
   {#if byAddress}<div class="more"><RepoByAddress bind:selectedRepo={typed} needsAccount /></div>{/if}
   {#if accounts}<div class="more"><SetupGit onchange={onaccounts} /></div>{/if}
 </fieldset>
 
 <style>
-  fieldset { margin: 0 0 1rem; padding: 0.7rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; min-width: 0; }
-  legend { padding: 0 0.3rem; font-weight: 700; }
-  h3 { margin: 0.4rem 0 0.1rem; font-size: 0.8rem; color: var(--calm-fg-muted); }
-  .row { padding: 0.35rem 0; color: var(--calm-fg); overflow-wrap: anywhere; }
-  .row small { display: block; color: var(--calm-fg-muted); }
-  .new, .more { margin: 0 0 0.8rem 1.65rem; }
-  .more { margin: 0.6rem 0 0; }
-  .list { max-height: 15rem; overflow-y: auto; }
-  .list p { margin: 0.2rem 0; }
+  fieldset { min-width: 0; margin: var(--s1) 0 var(--s4); padding: var(--s4); border: 0; background: var(--tint); }
+  legend { float: left; width: 100%; padding: 0; margin-bottom: var(--s2); font-weight: var(--w-strong); }
+  legend + * { clear: both; }
+  h3 { margin: var(--s3) 0 var(--s1); font-size: var(--small); color: var(--soft); }
+  .row small { display: block; color: var(--soft); }
+  .new { margin: 0 0 var(--s4) 32px; }
+  .more { margin-top: var(--s3); padding: var(--s4); background: var(--ground); }
+  .list { max-height: 17rem; margin: var(--s2) 0; overflow-y: auto; overscroll-behavior: contain; }
 </style>

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -101,11 +102,12 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		if holder.Agent != "" {
 			s.rt.HandedIn(holder.Agent, a.Number, true)
 		}
-		s.rt.TicketClosed(runtime.RepoAddress(repo), a.Number)
+		s.noAnswer(w, s.rt.TicketClosed(runtime.RepoAddress(repo), a.Number), fmt.Sprintf("Ticket #%d “%s” works, I have looked. Nobody answers any more what you asked about it.", a.Number, did.Issue.Title))
 		s.changed(w, "ticket_changed", "proven: ticket #%d in %s", a.Number, repo)
 		return answer, nil
 	}
 	answer["did"] = "it is back in work, with what you saw as a comment"
+	s.noAnswer(w, s.rt.NoProof(runtime.RepoAddress(repo), a.Number), fmt.Sprintf("Ticket #%d “%s” does not work yet, I have looked. So nobody says now whether it works: ask again when it is repaired.", a.Number, did.Issue.Title))
 	s.changed(w, "ticket_changed", "did not work: ticket #%d in %s", a.Number, repo)
 	if to := s.rt.Repairs(did.Builders, holder.Agent, w.Name); to != "" {
 		s.rt.WorksAt(to, a.Number, true)
@@ -117,6 +119,19 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 	}
 	answer["note"] = "Nobody who built it is there to repair it. Tell the one who leads."
 	return answer, nil
+}
+
+// noAnswer lets everybody who had asked the person one of these hear why no answer comes, but for whoever has ended them.
+func (s *Server) noAnswer(w who, ended []foryou.Item, why string) {
+	heard := map[string]bool{"": true, w.Name: true}
+	for _, q := range ended {
+		if to := s.rt.NameNow(q.By); !heard[to] {
+			heard[to] = true
+			if no := s.tells(w, to, why); no != nil {
+				fmt.Fprintf(os.Stderr, "[board] %s does not hear that nobody answers about ticket #%d: %s\n", to, q.Ticket, no.Message)
+			}
+		}
+	}
 }
 
 // tells writes to somebody as agenity.send_to_session does, with the same rules.

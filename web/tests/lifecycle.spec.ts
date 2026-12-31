@@ -200,11 +200,11 @@ test.describe('with a stand-in for the daemon', () => {
     await page.locator('.team-row', { hasText: 'solo' }).locator('.team-label').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete team', exact: true }).click();
     await expect(page.getByTestId('team-delete-question')).toContainText('Of an agent in a container of its own the commits stay, and you read first what else goes away.');
-    await page.locator('.modal').getByRole('button', { name: 'Delete team', exact: true }).click();
-    await expect(page.locator('.modal')).toContainText('one: This of one is nowhere else, and it goes away with the agent: late.go, .env.');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete team', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('one: This of one is nowhere else, and it goes away with the agent: late.go, .env.');
     await expect(row(page, 'one')).toHaveCount(1);
     await expect(row(page, 'two')).toHaveCount(0);
-    await page.locator('.modal').getByRole('button', { name: 'Delete team anyway' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete team anyway' }).click();
     await expect(row(page, 'one')).toHaveCount(0);
   });
 
@@ -347,7 +347,7 @@ test.describe('with the real program', () => {
     const a = await started(page);
     await row(page, 'mine').click(); // from now on the panes are the person's, not the page's
     await pick(page, 'mine', 'Agent settings');
-    await page.getByRole('button', { name: '✎ Rename' }).click();
+    await page.getByRole('button', { name: 'Its name' }).click();
     const name = page.getByLabel('New name'), does = page.getByRole('button', { name: 'Rename', exact: true });
     for (const [wrong, says] of [
       ['other', 'The name "other" is taken. Choose another one.'],

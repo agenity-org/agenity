@@ -88,6 +88,7 @@ test.describe('two people with two Agenities', () => {
       await his.getByRole('button', { name: 'Join', exact: true }).click();
       const same = his.getByRole('region', { name: 'Project shop' });
       await expect(same).toContainText('ada leads it, and your name in it is ben', soon);
+      await same.getByText('Settings', { exact: true }).click();
       await expect(same).toContainText('Your agents ask you before they take a ticket');
       await expect(same.locator('li', { hasText: 'ada' }).first()).toContainText('there now', soon);
       await expect(shop.locator('li', { hasText: 'ben' }).first()).toContainText('there now', soon);

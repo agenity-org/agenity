@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { claudeCode, signInWindow, typesCode } from './claude';
 import { paleTexts } from './contrast';
-import { bar, openSettings } from './page';
+import { bar, openSettings, place, settings as theSettings } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -48,7 +48,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await page.screenshot({ path: info.outputPath('first-page.png') });
 
     await openSettings(page, 'Accounts');
-    const settings = page.getByRole('dialog', { name: 'Settings' });
+    const settings = theSettings(page);
     await expect(settings.getByTestId('sign-in-there')).toHaveText([new RegExp(WORK.replaceAll('.', '\\.')), new RegExp(SPARE.replaceAll('.', '\\.'))]);
     await settings.getByTestId('sign-in-there').first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('settings.png') });
@@ -66,7 +66,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     expect(api.logins.map((l) => [l.account, l.there, l.signed_in])).toEqual([['work', true, false], ['work', true, true]]);
     await expect(settings.getByTestId('sign-in-there')).toHaveCount(1);
     await expect(settings.getByTestId('sign-in-there')).toContainText(SPARE);
-    await page.getByRole('button', { name: /Close/ }).last().click();
+    await place(page, 'Home').click();
     await expect(asks(page)).toHaveCount(0);
     expect(api.claude, 'the account here is as it was').toEqual([{ id: 'work', label: 'ann@example.org' }, { id: 'spare', label: 'Spare' }]);
   });
@@ -137,7 +137,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await page.setViewportSize(size);
     await open(page, theme);
     await openSettings(page, 'Accounts');
-    const settings = page.getByRole('dialog', { name: 'Settings' }), moves = settings.getByTestId('moves');
+    const settings = theSettings(page), moves = settings.getByTestId('moves');
     await expect(moves).toHaveCount(1);
     await expect(moves).toContainText('3 agents still share the one container of this installation, and its memory.');
     const itself = moves.getByRole('checkbox', { name: 'Each gets a container of its own when it has nothing to do' });
@@ -153,13 +153,13 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await itself.click();
     await expect(itself).toBeChecked();
     expect(api.moves.on).toBe(true);
-    await page.getByRole('button', { name: /Close/ }).last().click();
+    await place(page, 'Home').click();
 
     for (const [share, words] of [[1, 'One agent still runs in the one container of this installation.'], [0, 'No agent is in the one container of this installation any more.']] as const) {
       api.moves = { place: 'cluster', on: true, share };
       await openSettings(page, 'Accounts');
       await expect(moves).toContainText(words);
-      await page.getByRole('button', { name: /Close/ }).last().click();
+      await place(page, 'Home').click();
     }
   });
 }
