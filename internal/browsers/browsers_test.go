@@ -270,7 +270,8 @@ func TestTheDiskHasNoRoom(t *testing.T) {
 	if _, err := k.Playwright(t.Context(), "1.62.7", "amd64"); !errors.As(err, &no) || no.Needs == 0 {
 		t.Fatal(err)
 	}
-	k.Free = func(string) (int64, error) { return 1<<30 + no.Needs*3/2, nil }
+	room := 1<<30 + no.Needs*3/2
+	k.Free = func(string) (int64, error) { return room, nil }
 	begun, goes, first := make(chan struct{}, 9), make(chan struct{}), make(chan error, 1)
 	s.Spoil = func(_ http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "ffmpeg") {
