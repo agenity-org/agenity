@@ -438,6 +438,9 @@ func (r *Rounds) Door() http.Handler {
 	return mux
 }
 
+// Serve takes the line of a box that somebody has passed on (line.Post), as Door takes one that called.
+func (r *Rounds) Serve(conn net.Conn) { _ = r.boxes.host.Serve(conn) }
+
 // DoorPath is the one address behind Door.
 const DoorPath = "/box"
 

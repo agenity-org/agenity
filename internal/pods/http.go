@@ -16,7 +16,7 @@ import (
 // same account that somebody took for the cluster itself opens nothing here.
 const Audience = "agenity-pods"
 
-// Handler takes orders from one service account.
+// Handler takes orders from one service account, or over the line that this program opened (OverLine).
 type Handler struct {
 	Pods *Pods
 	// From is the account of Agenity: system:serviceaccount:<namespace>:<name>.
@@ -52,6 +52,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	h.take(w, r)
+}
+
+// OverLine takes orders without a token of the cluster. It is for line.Post only: what comes in there
+// comes from the holder of Agenity's key, which this program was told when it was installed. An
+// Agenity elsewhere has no token of this cluster, and shall have none. Never serve it at a port.
+func (h *Handler) OverLine() http.Handler { return http.HandlerFunc(h.take) }
+
+func (h *Handler) take(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/most" && r.Method == http.MethodGet {
 		h.answer(w, h.Pods.most(), nil)
 		return
