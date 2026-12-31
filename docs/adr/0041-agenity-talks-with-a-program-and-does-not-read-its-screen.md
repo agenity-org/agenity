@@ -77,6 +77,8 @@ a turn of its own, before all that waits. [joined.go](../../internal/drive/joine
 - **After a death the program tells it.** Until a call of the model takes a message, OpenCode keeps it apart, and it is missing when all is said again. So: something stands behind the message, then it was read; else it is given again.
 - OpenCode gives a message that nobody took to its model beside the next prompt, whatever that is (measured). So the model can have it twice, one right behind the other. That is the second reason for the line in front.
 - **Each time that a message is offered to a turn has a name of its own**, on the wire and in the log. The carrier gives on once what has one name, so the second offer under the old name would reach nobody.
+The answer that a message went in can come when that turn is over and the next one runs already. It counts only for the turn into which the message was put: else the words of the next turn would prove
+that it was read, and nobody would ever answer it. A round of a hundred deaths has shown that, one of about 150.
 
 **10. An agent on another computer goes the same way.** `agenity speak-acp` stands in front of its program there too, behind what the container does first (its briefing, its repository). The run that is saved with the agent
 (`farRun.Talk`) names the conversation, so an Agenity that comes back goes on with it, and an agent that began in its terminal stays there. Four things are different from here:

@@ -114,7 +114,8 @@ type turn struct {
 
 type waiting struct {
 	Message
-	Joins bool `json:"joins,omitempty"` // it is being put into the turn that runs
+	Joins bool   `json:"joins,omitempty"` // it is being put into the turn that runs
+	Into  string `json:"into,omitempty"`  // the turn that it was put into then
 }
 
 type opencl struct {
@@ -875,7 +876,7 @@ func (t *talk) prompts() {
 // joins puts a message into the turn that runs.
 func (t *talk) joins(i int) {
 	m := &t.st.Queue[i]
-	m.Joins, t.changed = true, true
+	m.Joins, m.Into, t.changed = true, t.st.Turn.ID, true
 	id := "steer:" + m.offer()
 	delete(t.tolds, id)
 	t.tell(id, call(id, steering, map[string]any{"sessionId": t.st.Session, "prompt": textBlock(m.Text)}))
@@ -897,20 +898,20 @@ func (t *talk) joined(offer string, says message) {
 	t.st.Queue[i].Before++ // the next one is another offer
 	m, in := t.st.Queue[i].Message, says.Error == nil && is.Outcome == "injected"
 	switch {
-	case in && t.st.Turn != nil:
-		t.add(SteeredNow, "joined:"+offer, m.ID, "", ToldData{From: m.From, Talk: m.Talk, Person: m.Person})
-		t.st.Queue = slices.Delete(t.st.Queue, i, i+1)
-		t.st.Turn.Joined = append(t.st.Turn.Joined, joined{Message: m})
-	case t.st.Turn != nil && t.st.Turn.Own && says.Error == nil: // no turn runs
-		t.st.Queue[i].Joins = false
-		t.endTurn(Done)
-	case t.st.Turn != nil: // its end is on the way, and then it is the next one
-		t.st.Can.Steer = says.Error == nil
-	default: // the turn has ended meanwhile, and nobody reads it there
+	case t.st.Turn == nil || t.st.Turn.ID != t.st.Queue[i].Into: // that turn has ended meanwhile, and nobody reads it there. Another one can run by now
 		if in {
 			m = m.again()
 		}
 		t.st.Queue[i] = waiting{Message: m}
+	case in:
+		t.add(SteeredNow, "joined:"+offer, m.ID, "", ToldData{From: m.From, Talk: m.Talk, Person: m.Person})
+		t.st.Queue = slices.Delete(t.st.Queue, i, i+1)
+		t.st.Turn.Joined = append(t.st.Turn.Joined, joined{Message: m})
+	case t.st.Turn.Own && says.Error == nil: // no turn runs
+		t.st.Queue[i].Joins = false
+		t.endTurn(Done)
+	default: // its end is on the way, and then it is the next one
+		t.st.Can.Steer = says.Error == nil
 	}
 }
 
