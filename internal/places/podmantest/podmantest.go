@@ -229,7 +229,7 @@ var ofRun = map[string]bool{
 	"--interactive": false, "--rm": false, "--read-only": false, "--no-healthcheck": false, "--http-proxy": false,
 	"--name": true, "--label": true, "--pull": true, "--log-driver": true, "--network": true, "--hostname": true, "--cap-drop": true, "--security-opt": true,
 	"--tmpfs": true, "--volume": true, "--workdir": true, "--stop-signal": true, "--timeout": true, "--entrypoint": true, "--env": true,
-	"--memory": true, "--memory-swap": true, "--shm-size": true, "--cpus": true, "--cpu-shares": true, "--pids-limit": true,
+	"--annotation": true, "--memory": true, "--memory-swap": true, "--shm-size": true, "--cpus": true, "--cpu-shares": true, "--pids-limit": true,
 }
 
 func run(dir string, args []string) (int, error) {

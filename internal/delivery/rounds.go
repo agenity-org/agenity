@@ -79,7 +79,8 @@ type Round struct {
 	// Took are its steps, in their order.
 	Took []Took `json:"took,omitempty"`
 	// Limit ended it: "time", "memory", "disk", or "full" and "computer" for the disk and the memory of
-	// the whole computer. Most is what it had of one of the first three: seconds, or MB.
+	// the whole computer, or "unclear" for one of both memories. Most is what it had of one of the first
+	// three: seconds, or MB.
 	Limit string `json:"limit,omitempty"`
 	Most  int    `json:"most,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.

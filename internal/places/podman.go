@@ -215,6 +215,10 @@ func (p *Podman) arguments(is Facts, o Order) []string {
 	}
 	if limited("memory") {
 		m := strconv.Itoa(o.MemoryMiB) + "m"
+		// crun puts a container into a group below the one that systemd makes, with the same limit for both. Then
+		// the outer one comes to it first, and in the box it looks as if the computer had no memory
+		// left (box_linux.go). runc makes no such group and does not know this word.
+		args = append(args, "--annotation", "run.oci.systemd.subgroup=")
 		args = append(args, "--memory", m, "--memory-swap", m, "--shm-size", strconv.Itoa(max(o.MemoryMiB/4, 64))+"m") // the last one counts as memory
 	}
 	if limited("cpu") {

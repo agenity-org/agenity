@@ -44,7 +44,8 @@ type Spec struct {
 type ending struct {
 	Code int `json:"-"` // below 0 when the step ended the program that ran it
 	// Limit is what ended it: limitMemory, limitDisk, or limitFull and limitComputer when the disk or
-	// the memory of the whole computer was used up.
+	// the memory of the whole computer was used up. limitUnclear is one of both memories, and nobody can say
+	// which.
 	Limit string `json:"limit,omitempty"`
 	Fault string `json:"fault,omitempty"` // the box could not be built
 }
@@ -55,6 +56,7 @@ const (
 	limitDisk     = "disk"
 	limitFull     = "full"
 	limitComputer = "computer"
+	limitUnclear  = "unclear"
 )
 
 // read is an ending out of the exit code and what our program said on its own way.

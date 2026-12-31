@@ -210,7 +210,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return *r.came(ctx, job, where, b, stepCheck, e, "", err)
 	case err != nil:
 		d.words = "Whether the check notices a fault was not seen in time."
-	case e.Limit == limitFull || e.Limit == limitComputer && where.Place == InBox:
+	case e.Limit == limitFull || e.Limit == limitUnclear || e.Limit == limitComputer && where.Place == InBox:
 		return *r.came(ctx, job, where, b, stepCheck, e, "", nil)
 	case e.Limit != "": // it was within them before, and it can have been one of them that stopped it
 		d.words = "Whether the check notices a fault was not seen: with broken files it came to a limit of its box."
@@ -317,6 +317,8 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 			return unknown(ofKind[where.Kind].computer+" had no memory left in the middle of "+step, helpNode)
 		}
 		return unknown("the computer on which Agenity runs had no memory left in the middle of "+step, helpMemory)
+	case e.Limit == limitUnclear:
+		return unknown(fmt.Sprintf("there was no memory left in the middle of %s: the box had used its %s, or the computer had none, and nobody can tell which", step, places.GB(where.MemoryMiB)), helpUnclear)
 	case e.Limit == limitDisk && where.wanted > 0: // by the settings it would have had more
 		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on %s", step, places.GB(where.DiskMiB), ofKind[where.Kind].computer), "")
 		d.small, d.help = true, ofKind[where.Kind].disk
