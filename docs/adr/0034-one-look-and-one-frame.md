@@ -79,6 +79,10 @@ The agents without a project are in one that the daemon calls "default"; no pers
 **14. A late answer moves up under its question** when the person has written something in between, and one line stays where it came in. When nothing of the person stands between, it stays where it is and names the question.
 Moving always would let the newest line jump away from whoever reads at the end.
 
+**15. The live conversation is the same conversation, in the night.** While somebody speaks with Agenity the conversation has the surface `night` of `web/src/lib/look.js`, dark in both looks as in the phone app. The newest words are large, if they
+are not more than 280 letters, and what was said before stands back. A wave (`web/src/components/chat/Wave.svelte`) moves with the microphone and with the voice that reads. The prototype lays this over the whole screen. Here it stays where the
+conversation stands: so one speaks about the board that one sees, reads back, writes a word that nobody shall hear, and on a phone goes to another place while the conversation goes on.
+
 ## What we decided against
 
 | Instead | Why not |

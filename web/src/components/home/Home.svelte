@@ -123,7 +123,7 @@
         </select>
       {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : projectName(home.name)}</h1>{/if}
       <!-- Beside the name it is in sight on every screen, covers nothing, and the picture below does not move when it comes. -->
-      {#if wrong.length && !aside && !waits}<Button quiet sign="down" onclick={() => { wentTo?.scrollIntoView({ block: 'start' }); wentTo?.focus({ preventScroll: true }); }} data-leads data-testid="home-went-wrong">{t.wentWrong(wrong.length)}</Button>{/if}
+      {#if wrong.length && !aside && !waits}<Button quiet onclick={() => { wentTo?.scrollIntoView({ block: 'start' }); wentTo?.focus({ preventScroll: true }); }} data-leads data-testid="home-went-wrong">{t.wentWrong(wrong.length)}</Button>{/if}
       </div>
       {#if home && !headed}
         <div class:waits inert={waits}>

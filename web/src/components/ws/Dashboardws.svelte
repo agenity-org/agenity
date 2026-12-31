@@ -194,7 +194,7 @@
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: var(--s2); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */
-  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip)) { display: none; }
+  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip, .offers)) { display: none; }
   .frame:not(.rail) :global(.xterm-helper-textarea) { font-size: 16px; }
 
   .toast { position: fixed; z-index: 1400; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }

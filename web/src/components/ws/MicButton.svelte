@@ -7,6 +7,7 @@
     label      what it does, for a screen reader and as the hint of the mouse
     pressed    it listens
     off        the microphone is off although a conversation goes on: it is crossed out
+    word       in place of the sign: what a press does, in a word that begins or stands in `label`
     level      how loud it is at the microphone, 0 to 1: a ring around it moves with that
     button     the element
     disabled
@@ -15,13 +16,13 @@
 <script>
   import Icon from "../Icon.svelte";
 
-  let { label, wave = false, pressed = false, off = false, level = 0, button = $bindable(), disabled = false, onclick = () => {}, ...more } = $props();
+  let { label, word = '', wave = false, pressed = false, off = false, level = 0, button = $bindable(), disabled = false, onclick = () => {}, ...more } = $props();
   // The ear hears in steps of the same ratio, not of the same size.
   const ring = $derived(Math.min(1, Math.sqrt(level) * 2.2).toFixed(2));
 </script>
 
-<button bind:this={button} type="button" class="mic" class:wave class:off style:--level={ring} aria-label={label} title={label} aria-pressed={pressed} {disabled} {onclick} {...more}>
-  <Icon name={wave ? "wave" : off ? "muted" : "mic"} size={24} />
+<button bind:this={button} type="button" class="mic" class:wave class:off class:word={!!word} style:--level={ring} aria-label={label} title={label} aria-pressed={pressed} {disabled} {onclick} {...more}>
+  {#if word}{word}{:else}<Icon name={wave ? "wave" : off ? "muted" : "mic"} size={24} />{/if}
 </button>
 
 <style>
@@ -33,5 +34,6 @@
   .mic[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
   .mic.off { background: var(--tint); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
   .mic[data-hold] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border: 2px solid var(--ink); }
+  .word { width: auto; padding: 0 var(--s4); border-radius: 22px; font-weight: var(--w-strong); }
   .mic:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

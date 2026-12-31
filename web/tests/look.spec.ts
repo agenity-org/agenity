@@ -28,7 +28,7 @@ test('every colour can be read on every ground it stands on', () => {
   const pale: string[] = [];
   const least = (n: number, what: string, a: string, b: string) => { if (ratio(a, b) < n) pale.push(`${what}: ${ratio(a, b).toFixed(2)} instead of ${n}`); };
   for (const look of ['light', 'dark'] as const) {
-    for (const surface of ['ground', 'ink', 'sun']) {
+    for (const surface of ['ground', 'ink', 'sun', 'night']) {
       const c = on(surface, look) as Record<string, string>;
       for (const ground of ['ground', 'tint']) {
         for (const text of ['ink', 'soft', 'red', 'sea']) least(4.5, `${text} on ${ground}, ${surface}, ${look}`, c[text], c[ground]);

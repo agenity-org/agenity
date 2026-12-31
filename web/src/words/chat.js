@@ -25,7 +25,9 @@ export default {
   empty: (who) => `Say what you need. ${who} answers here.`,
   theLead: 'Your Tech Lead',
   to: (who) => `Message to ${who}`,
-  write: 'Write a message', // to whom stands in the head: a long name would be cut off here
+  write: 'Say what you want', // to whom stands in the head: a long name would be cut off here
+  // Sentences to tap above the box. Each goes out as it stands.
+  offers: { ticket: 'Make it a ticket', how: 'How is it going?', next: 'What comes next?', fresh: 'What is new since yesterday?' },
   newer: 'New message',
   works: 'Working on it',
   writes: 'Agenity writes',
