@@ -338,6 +338,10 @@ spec:
       labels:
         app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
         app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- if $home }}
+      annotations:
+        agenity.org/line: {{ $home | toString | sha256sum }} # another command begins the program anew
+      {{- end }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:

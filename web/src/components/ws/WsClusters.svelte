@@ -1,0 +1,140 @@
+<!--
+  WsClusters: the clusters somewhere else that call this Agenity (docs/adr/0045). A new one gets one command, which
+  stands here once; from its first call on it has a key of its own, and the list says how its line is.
+-->
+<script>
+  import { onMount, tick } from 'svelte';
+  import Button from '../../parts/Button.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import { ask } from '../../lib/setup.js';
+  import { w } from '../../words/index.js';
+
+  const t = w.clusters;
+  let is = $state(null); // what the daemon says
+  let error = $state('');
+  let name = $state('');
+  let wrong = $state(''); // why it did not take what the person has just asked for
+  let making = $state(false);
+  let one = $state(null); // the cluster whose command is on the screen
+  let said = $state(''); // about the command, or that it has worked
+  let leaving = $state(''); // the ID of the one that the person is about to take out
+  let command = $state(); // where it stands
+
+  async function load() {
+    try {
+      const now = await ask('/clusters');
+      const came = one && now.clusters.find((c) => c.id === one.id && c.state === 'here' && !one.was);
+      if (one) one.was = now.clusters.some((c) => c.id === one.id && c.state === 'here'); // a new command for one that is connected
+      if (came) { said = t.connected(came.name); one = null; }
+      is = now; error = '';
+    } catch (e) { error = e?.message || String(e); }
+  }
+  // It can call at any moment while its command is on the screen.
+  onMount(() => {
+    load();
+    let turn = 0;
+    const clock = setInterval(() => { if (!document.hidden && ++turn % (is?.clusters.some((c) => c.state === 'expected') ? 1 : 5) === 0) load(); }, 2000);
+    return () => clearInterval(clock);
+  });
+
+  async function get(path, body, was) {
+    making = true; wrong = ''; said = ''; leaving = '';
+    try {
+      one = { ...(await ask(path, 'POST', body)), was };
+      name = '';
+      await load();
+      await tick();
+      command?.focus();
+    } catch (e) { wrong = e?.message || String(e); }
+    making = false;
+  }
+  function add(e) { e.preventDefault(); if (name.trim()) get('/clusters', { name }, false); }
+
+  async function remove(c) {
+    wrong = '';
+    try { await ask(`/clusters/${encodeURIComponent(c.id)}`, 'DELETE'); if (one?.id === c.id) one = null; } catch (e) { wrong = e?.message || String(e); }
+    leaving = '';
+    await load();
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(one.command); said = t.copied; } catch { said = t.notCopied; }
+  }
+</script>
+
+<h2>{t.title}</h2>
+<p class="lede">{t.lede}</p>
+{#if error}<Trouble title={t.notShown} why={error} onagain={load} />
+{:else if !is}<Waiting what={t.what} />
+{:else}
+  {#if one}
+    <section class="command" aria-labelledby="cluster-command" data-testid="cluster-command">
+      <h3 id="cluster-command">{t.run(one.name)}</h3>
+      <p id="cluster-how">{t.how}</p>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (it is longer than the screen, so the keyboard has to get into it) -->
+      <pre bind:this={command} tabindex="0" role="region" aria-labelledby="cluster-how"><code>{one.command}</code></pre>
+      <div class="acts"><Button full onclick={copy}>{t.copy}</Button><Button onclick={() => { one = null; said = ''; }}>{t.close}</Button></div>
+      <p>{t.once(one.until)}</p>
+      <h4>{t.needs}</h4>
+      <ul class="needs"><li>{t.you}</li><li>{t.cluster(is.to)}</li></ul>
+    </section>
+  {/if}
+  <p class="says" role="status">{said}</p>
+
+  {#if is.clusters.length}
+    <ul class="all" data-testid="clusters">
+      {#each is.clusters as c (c.id)}
+        <li>
+          <div class="who">
+            <b>{c.name}</b>
+            <span class:up={c.state === 'here'}>{t.state[c.state]?.(c.since) ?? c.state}</span>
+            {#if c.refused}<span class="bad">{t.refused(c.refused)}</span>{/if}
+            {#if leaving === c.id}<span>{t.sure}</span>{/if}
+          </div>
+          <div class="acts">
+            {#if leaving === c.id}
+              <Button danger onclick={() => remove(c)} label={t.removeIt(c.name)}>{t.remove}</Button>
+              <Button onclick={() => (leaving = '')}>{t.keep}</Button>
+            {:else}
+              {#if is.to}<Button onclick={() => get(`/clusters/${encodeURIComponent(c.id)}/again`, {}, c.state === 'here')} busy={making} label={t.againFor(c.name)}>{t.again}</Button>{/if}
+              <Button onclick={() => (leaving = c.id)} label={t.removeIt(c.name)}>{t.remove}</Button>
+            {/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {:else if !is.why}<p class="says">{t.none}</p>{/if}
+
+  {#if is.why}<p>{is.why}</p>
+  {:else}
+    <form onsubmit={add}>
+      <label for="cluster-name">{t.name}</label>
+      <div><input id="cluster-name" bind:value={name} placeholder={t.example} maxlength="40" autocomplete="off" aria-describedby="cluster-wrong" /><Button type="submit" busy={making}>{t.connect}</Button></div>
+    </form>
+  {/if}
+  <p id="cluster-wrong" class="bad" role="alert">{wrong}</p>
+{/if}
+
+<style>
+  section, form, .all, .lede { max-width: 44rem; }
+  h3 { margin: 0 0 var(--s2); font-size: 1rem; }
+  h4 { margin: var(--s4) 0 var(--s1); font-size: var(--small); }
+  .command { margin-bottom: var(--s4); padding: var(--s4); border: var(--size-stroke) solid var(--ink); }
+  pre { margin: var(--s2) 0; padding: var(--s3); border: 1px solid var(--edge); background: var(--ground); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--small); user-select: all; }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .command .acts { margin: var(--s3) 0; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  .needs { display: grid; gap: var(--s2); padding-inline-start: var(--s4); list-style: disc; color: var(--soft); font-size: var(--small); }
+  .all { margin-bottom: var(--s5); }
+  .all li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) 0; border-top: 1px solid var(--line); }
+  .who { flex: 1 1 16rem; display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+  .who span { color: var(--soft); font-size: var(--small); }
+  .who .up { color: var(--ink); }
+  .says { color: var(--soft); font-size: var(--small); }
+  .says:empty, .bad:empty { display: none; }
+  .bad, .who .bad { color: var(--red); }
+  label { display: block; margin-bottom: var(--s1); font-weight: var(--w-strong); }
+  form div { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  input { box-sizing: border-box; flex: 1 1 12rem; min-width: 0; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); background: var(--ground); color: var(--ink); font-size: max(16px, 1em); }
+  input::placeholder { color: var(--soft); opacity: 1; }
+</style>

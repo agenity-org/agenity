@@ -97,14 +97,15 @@ func (s *Server) connect(w http.ResponseWriter, invite func(to string) (building
 	writeJSON(w, http.StatusOK, expected{ID: one.ID, Name: one.Name, Command: s.Clusters.command(door), Until: time.Now().Add(buildings.Lasts).UTC()})
 }
 
-// command is the one line with which a person connects a cluster. The door is written so that no shell
+// command is the one line with which a person connects a cluster, also one where the program is
+// already: then it takes the new token and the version of this Agenity. The door is written so that no shell
 // and no Helm finds a sign of its own in it.
 func (c *Clusters) command(door line.Door) string {
 	version := ""
 	if c.Version != "" {
 		version = " --version " + c.Version
 	}
-	return "helm install agenity-here " + c.Chart + version + " --namespace agenity --create-namespace --set-string home.line=" + door.Plain()
+	return "helm upgrade --install agenity-here " + c.Chart + version + " --namespace agenity --create-namespace --set-string home.line=" + door.Plain()
 }
 
 // removeCluster answers DELETE /api/v1/clusters/{id}.

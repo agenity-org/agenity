@@ -1,0 +1,107 @@
+// The clusters somewhere else that call this Agenity: one command for a new one, how its line is, and away with one.
+import { expect, test, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { openSettings, settings } from './page';
+import { paleTexts } from './contrast';
+
+let api: StandIn;
+test.beforeEach(async () => {
+  api = await standIn();
+  api.sessions = [agent('lead', { role: 'orchestrator' })];
+});
+test.afterEach(() => api.close());
+
+async function opened(page: Page, theme = 'light') {
+  await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', theme); }, theme);
+  await page.goto(api.url + '/app/');
+  await openSettings(page, 'Clusters');
+  return settings(page);
+}
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+for (const theme of ['light', 'dark']) {
+  for (const [name, width] of Object.entries({ phone: 390, tablet: 720, desk: 1360 })) {
+    test(`the clusters, and the command for a new one (${name}, ${theme})`, async ({ page }, info) => {
+      api.clusters.clusters = [
+        { id: 'c-1', name: 'Our building', state: 'here', since: ago(3) },
+        { id: 'c-2', name: 'The branch in the north, with a name that is long', state: 'silent', since: ago(3000), refused: 'its key is another one than the one that Agenity knows' },
+      ];
+      await page.setViewportSize({ width, height: 900 });
+      const it = await opened(page, theme);
+      await expect(it.getByTestId('clusters')).toContainText(/Our building\s*Connected since \d\d:\d\d/);
+      await expect(it.getByTestId('clusters')).toContainText(/Its line has been down since \w+ \d+ \w+, \d\d:\d\d\. It calls again by itself/);
+      await it.getByLabel('The name that you give it').fill('Cellar');
+      await it.getByRole('button', { name: 'Get the command' }).click();
+      await expect(it.getByTestId('cluster-command')).toContainText('--set-string home.line=');
+      await page.mouse.move(0, 0); // a button under the mouse has a colour of its own for a moment
+      await page.waitForTimeout(400);
+      expect(await paleTexts(page, '.settings-body')).toEqual([]);
+      expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
+      for (const one of await it.locator('.settings-body :is(button, input)').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      await page.screenshot({ path: info.outputPath(`clusters-${name}-${theme}.png`) });
+      await it.getByLabel('The name that you give it').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath(`clusters-list-${name}-${theme}.png`) });
+    });
+  }
+}
+
+test('one command connects a cluster, and the page says so by itself', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const it = await opened(page);
+  await expect(it).toContainText('No cluster is connected yet.');
+  await it.getByLabel('The name that you give it').fill('Cellar');
+  await page.keyboard.press('Enter');
+  const command = it.getByTestId('cluster-command');
+  await expect(command).toContainText('Connect Cellar');
+  await expect(command.getByRole('region')).toBeFocused(); // whoever does not see it hears it now
+  await expect(command).toContainText('a way out to agenity.example.org:443 and to ghcr.io');
+  await command.getByRole('button', { name: 'Copy the command' }).click();
+  await expect(it.getByRole('status')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^helm upgrade --install agenity-here oci:\/\/[^ ]+ --version [\d.]+ --namespace agenity --create-namespace --set-string home\.line=[\w-]+$/);
+  await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until \d\d:\d\d\./);
+  Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0) });
+  await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
+  await expect(command).toHaveCount(0); // it counts once, so it goes
+  await expect(it.getByTestId('clusters')).toContainText('Connected since');
+});
+
+test('one that is connected gets a new command, and that stays until it is closed', async ({ page }) => {
+  api.clusters.clusters = [{ id: 'c-1', name: 'Our building', state: 'here', since: ago(3) }];
+  const it = await opened(page);
+  await it.getByRole('button', { name: 'A new command for Our building' }).click();
+  await expect(it.getByTestId('cluster-command')).toContainText('Connect Our building');
+  await page.waitForTimeout(5000); // the page has asked again meanwhile
+  await expect(it.getByTestId('cluster-command')).toBeVisible();
+  await it.getByRole('button', { name: 'Close' }).last().click();
+  await expect(it.getByTestId('cluster-command')).toHaveCount(0);
+  expect(api.calls).toContain('POST /api/v1/clusters/c-1/again');
+});
+
+test('one goes only after a second question', async ({ page }) => {
+  api.clusters.clusters = [{ id: 'c-1', name: 'Old building', state: 'late', since: ago(300) }];
+  const it = await opened(page);
+  await expect(it.getByTestId('clusters')).toContainText('It did not call in time. It needs a new command.');
+  await it.getByRole('button', { name: 'Take Old building out' }).click();
+  await expect(it.getByTestId('clusters')).toContainText('helm uninstall agenity-here --namespace agenity');
+  await it.getByRole('button', { name: 'Keep it' }).click();
+  expect(api.calls).not.toContain('DELETE /api/v1/clusters/c-1');
+  await it.getByRole('button', { name: 'Take Old building out' }).click();
+  await it.getByRole('button', { name: 'Take Old building out' }).click();
+  await expect(it).toContainText('No cluster is connected yet.');
+  expect(api.calls).toContain('DELETE /api/v1/clusters/c-1');
+});
+
+test('what the daemon does not take is said at the field, and what is typed stays', async ({ page }) => {
+  const it = await opened(page);
+  await it.getByLabel('The name that you give it').fill('a/b');
+  await it.getByRole('button', { name: 'Get the command' }).click();
+  await expect(it.getByRole('alert')).toHaveText(/A name has up to 40/);
+  await expect(it.getByLabel('The name that you give it')).toHaveValue('a/b');
+});
+
+test('an Agenity that nobody outside can reach says so, and asks for no name', async ({ page }) => {
+  api.clusters = { clusters: [], why: 'Only this computer reaches this Agenity. Start it with --public-url and the address at which others reach it.' };
+  const it = await opened(page);
+  await expect(it).toContainText('--public-url');
+  await expect(it.getByLabel('The name that you give it')).toHaveCount(0);
+});

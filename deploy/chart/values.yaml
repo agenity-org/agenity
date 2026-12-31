@@ -80,7 +80,7 @@ serviceAccount:
 # Agents that do not run beside the daemon.
 # This cluster is not where Agenity runs: it calls an Agenity somewhere else, which then runs agents and
 # checks here (docs/adr/0045). The page of that Agenity shows the command with all that is needed, under
-# More, Places. With it this chart installs the small program that creates Pods and nothing of
+# More, Clusters. With it this chart installs the small program that creates Pods and nothing of
 # Agenity itself. No port of this cluster is opened to the outside, and no key of it leaves it. What is
 # set under elsewhere.kubernetes holds here too: how much, which images, and which network.
 home:

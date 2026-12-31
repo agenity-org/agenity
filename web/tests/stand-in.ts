@@ -85,6 +85,7 @@ export async function standIn() {
     named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
     moved: [] as any[], // bodies of the calls that move a ticket
     phones: [] as any[],
+    clusters: { clusters: [] as any[], to: 'agenity.example.org:443' } as { clusters: any[]; to?: string; why?: string },
     people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
     owners: {} as Record<string, string>, // who else has connected a subscription
     lent: {} as Record<string, string[]>, // the projects that may use one too
@@ -373,6 +374,16 @@ export async function standIn() {
       if (body.browsers) s.people.browsers = s.people.browsers.map(({ new: _, ...b }: any) => b);
       return json({ ok: true });
     }
+    if (path === '/api/v1/clusters' && method === 'GET') return json(s.clusters);
+    const [, cluster = '', anew] = path.match(/^\/api\/v1\/clusters(?:\/([^/]+?)(\/again)?)?$/) ?? [];
+    if (path === '/api/v1/clusters' || anew) { // as internal/runtimehttp/clusters.go answers
+      const until = new Date(Date.now() + 3_600_000).toISOString();
+      if (!anew && !/^[a-z0-9][a-z0-9 .-]{0,39}$/i.test(body.name)) return json({ error: 'A name has up to 40 letters, digits, spaces, dots and dashes, and begins with a letter or a digit.' }, 400);
+      const one = s.clusters.clusters.find((c) => c.id === cluster) ?? { id: `c-${s.clusters.clusters.length + 9}`, name: body.name, state: 'expected', since: until };
+      if (!anew) s.clusters.clusters.push(one);
+      return json({ id: one.id, name: one.name, until, command: `helm upgrade --install agenity-here oci://ghcr.io/agenity-org/charts/agenity --version 0.36.0 --namespace agenity --create-namespace --set-string home.line=${'bWFkZS11cA'.repeat(24)}` });
+    }
+    if (cluster && method === 'DELETE') { s.clusters.clusters = s.clusters.clusters.filter((c) => c.id !== cluster); return json({ ok: true }); }
     if (path === '/api/v1/phones' && method === 'POST') {
       const door = Buffer.from(JSON.stringify({ to: 'hub+' + s.hub, as: 'p' + s.calls.length, token: 'k'.repeat(43), key: 'SHA256:' + 'f'.repeat(43) })).toString('base64url');
       s.phoneCode = { id: 'p' + s.calls.length, link: s.hub + '/phone#' + door, until: new Date(Date.now() + 600_000).toISOString() };

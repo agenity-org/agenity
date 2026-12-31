@@ -17,6 +17,7 @@
   import WsPhones from './WsPhones.svelte';
   import WsRoles from './WsRoles.svelte';
   import WsChecks from './WsChecks.svelte';
+  import WsClusters from './WsClusters.svelte';
   import WsTeamText from './WsTeamText.svelte';
   import Icon from '../Icon.svelte';
   import Head from '../../frame/Head.svelte';
@@ -41,6 +42,7 @@
     { title: 'What you have', items: [
       { id: 'accounts', label: 'Accounts', icon: 'person' },
       { id: 'phones', label: 'Phones', icon: 'phone' },
+      { id: 'clusters', label: 'Clusters', icon: 'cluster' },
       { id: 'people', label: 'People', icon: 'agents' },
       { id: 'costs', label: 'Costs and limits', icon: 'costs' },
     ] },
@@ -230,6 +232,8 @@
       {/each}
     {:else if section === 'phones'}
       <WsPhones />
+    {:else if section === 'clusters'}
+      <WsClusters />
     {:else if section === 'people'}
       <WsPeople />
 

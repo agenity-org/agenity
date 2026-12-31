@@ -65,7 +65,7 @@ func TestAPersonConnectsACluster(t *testing.T) {
 		t.Fatalf("%d %s", code, text)
 	}
 	// The command is one line of plain signs, so it is the same in every shell.
-	form := regexp.MustCompile(`^helm install agenity-here oci://registry\.example\.org/charts/agenity --version 1\.2\.3 --namespace agenity --create-namespace --set-string home\.line=([A-Za-z0-9_-]+)$`)
+	form := regexp.MustCompile(`^helm upgrade --install agenity-here oci://registry\.example\.org/charts/agenity --version 1\.2\.3 --namespace agenity --create-namespace --set-string home\.line=([A-Za-z0-9_-]+)$`)
 	is := form.FindStringSubmatch(one.Command)
 	if is == nil {
 		t.Fatalf("the command is %q", one.Command)
