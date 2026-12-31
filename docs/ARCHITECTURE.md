@@ -176,7 +176,7 @@ is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 
 **Each change is looked through for what is not safe, and counted** ([ADR 0046](adr/0046-each-change-is-looked-through.md)). The step "safe" of a round (`internal/delivery/safe.go`) runs before any code of the change. `internal/safety`
 fetches osv-scanner, betterleaks and opengrep by their sums (`programs.go`), keeps a copy of what osv.dev knows (`data.go`), and tells what is new from what was there (`judge.go`). New and bad stops the change; what is old is counted.
-`watch.go` looks at the main branch when nobody waits, and makes tickets of the type "security". `internal/quality` counts complex functions and doubled lines, and reads tests, coverage and lint from what the check has written.
+`watch.go` looks at the main branch when nobody waits, and makes tickets of the type "security". What it has found, each with its file and line and never with a secret, the page of Security asks with `GET /api/v1/teams/{name}/found`. `internal/quality` counts complex functions and doubled lines, and reads tests, coverage and lint from what the check has written.
 All numbers are events of the kind `measured` in the log of the project (`internal/ledger/measure.go`), and a gap says why it is one.
 
 **Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges

@@ -144,6 +144,51 @@ test('the page of a score has its numbers, the rule, its way and the tickets beh
   await expect(made(page, 'plan.proof').locator('.tickets li')).toHaveText([/^\s*Piece 22\s*#22$/, /^\s*Piece 23\s*#23$/]);
 });
 
+// The daemon has the worst first, and what is set aside where its grade is.
+const FOUND = [
+  { kind: 'secret', rule: 'aws-access-token', file: 'server/keys.ts', line: 12, level: 'high', words: 'A secret stands here (aws-access-token).', repair: 'Take it out and give it to the program from outside, as a setting.', ticket: 21 },
+  { kind: 'library', rule: 'GHSA-1', file: 'package-lock.json', level: 'high', words: 'lodash 4.17.20 has a known vulnerability (GHSA-1): Command injection.', repair: 'Take lodash 4.17.21 or newer.', library: 'lodash', version: '4.17.20', until: '2027-02-28' },
+  { kind: 'code', rule: 'sql', file: 'server/a/folder/with/a/long/name/that/goes/on/and/on/orders-of-the-customers.go', line: 208, level: 'medium', words: 'A value is written into the text of an SQL statement, so whoever chooses the value writes the statement.' },
+  ...Array.from({ length: 10 }, (_, i) => ({ kind: 'library', rule: `GHSA-${i + 2}`, file: 'package-lock.json', level: i < 8 ? 'low' : 'unrated', words: `ms 0.${i}.0 has a known vulnerability (GHSA-${i + 2}): It is slow.` })),
+];
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const)
+  test(`Security names each finding with its file and line, the worst first, ${width} ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    api.found.shop = { commit: 'c1', at: '2027-01-19T11:10:00Z', findings: FOUND };
+    await open(page, 'shop', { to: '#/score/security', theme });
+    const all = sheet(page).getByRole('list', { name: 'What was found' }), one = all.getByRole('listitem');
+    await expect(sheet(page)).toContainText('In the main branch, the worst first. Programs looked last on Tue 19 Jan, 15:10.');
+    await expect(one).toHaveCount(10);
+    await expect(one.nth(0)).toContainText('High. A secret stands here (aws-access-token).');
+    await expect(one.nth(0)).toContainText('server/keys.ts:12');
+    await expect(one.nth(1)).toContainText('Medium. A value is written into the text of an SQL statement');
+    await expect(one.nth(1)).toContainText('orders-of-the-customers.go:208');
+    expect(await sheet(page).evaluate((e) => e.scrollWidth <= e.clientWidth), 'a long name breaks').toBe(true);
+    await all.scrollIntoViewIfNeeded();
+    await sheet(page).getByRole('heading', { name: 'What was found' }).scrollIntoViewIfNeeded();
+    expect(await paleTexts(page, '[data-testid="score-sheet"]')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`found-${width}-${theme}.png`) });
+    await sheet(page).getByRole('button', { name: 'Show all 13' }).click();
+    await expect(one).toHaveCount(13);
+    await expect(one.nth(11)).toContainText('Without a grade. ms 0.9.0');
+    await expect(one.nth(12)).toContainText('High, set aside until Sun 28 Feb. lodash 4.17.20'); // at the end, for somebody has decided about it
+    await one.nth(0).getByRole('button', { name: 'Ticket 21' }).click();
+    await expect(page).toHaveURL(/#\/ticket\/21$/);
+  });
+
+test('where nothing was found Security says so, and where nobody has looked it says nothing of it', async ({ page }) => {
+  api.found.shop = { commit: 'c1', at: '2027-01-19T11:10:00Z', findings: [] };
+  await open(page, 'shop', { to: '#/score/security' });
+  await expect(sheet(page)).toContainText('Nothing was found.');
+  api.found.shop = { ...api.found.shop, gaps: { code: 'took_too_long' } };
+  await page.reload();
+  await expect(sheet(page)).toContainText('Nothing was found where a program has looked.');
+  api.found.shop = undefined;
+  await page.reload();
+  await expect(sheet(page)).toContainText('What it is made of');
+  await expect(sheet(page)).not.toContainText('What was found');
+});
+
 test('a critical weak spot holds Security, and the page says so, also while the rest is not measured', async ({ page }) => {
   const answer = scoredOf('shop'), is = answer.scores.now[2];
   Object.assign(is, { score: 40, held: 'security.known', low: 'security.known' });
