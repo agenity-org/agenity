@@ -100,7 +100,7 @@ export const settings = {
   version: (v: string) => `Version ${v}`,
   thisPhone: 'This phone is',
   leave: 'Disconnect this phone',
-  line: 'The line goes from this phone to your Agenity, and nobody between can read it. You can remove this phone at any time on the page, in the settings.',
+  line: 'The line goes from this phone to your Agenity, and nobody between can read it. You can remove this phone at any time on the page, under More, Phones.',
   sure: 'Disconnect this phone?', sureWhy: 'What it knows of your chats is deleted here. At your Agenity nothing changes. You need a new code to come back.', keep: 'Keep it', disconnect: 'Disconnect',
   messages: 'Messages', tell: 'Tell me while the app is closed',
   tellLocked: 'The app is locked, so a notification says who has written and not what.',
@@ -125,7 +125,7 @@ export const offer = {
 export const phone = {
   title: 'Your agents, wherever you are',
   why: 'Connect this phone with your Agenity once. After that you write and speak with your agents from here.',
-  steps: ['Open Agenity on your computer.', 'Go to Settings, then Phones, and choose “Connect a phone”.', 'Scan the code that you see there.'],
+  steps: ['Open Agenity on your computer.', 'Go to More, then Phones, and choose “Connect a phone”.', 'Scan the code that you see there.'],
   scan: 'Scan the code', paste: 'Paste the link', cancel: 'Cancel', close: 'Close', closeCamera: 'Close the camera',
   goes: 'Connecting with your Agenity …', again: 'Trying it again …',
   point: 'Point it at the code on your computer',

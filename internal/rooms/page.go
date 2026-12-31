@@ -29,22 +29,39 @@ const phonePage = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect this phone with Agenity</title>
-<style>
-body { font: 17px/1.55 system-ui, sans-serif; max-width: 26rem; margin: 14vh auto 0; padding: 0 1.5rem; color: #1b2330; background: #eef1f6 }
-h1 { font-size: 1.7rem; line-height: 1.25; letter-spacing: -.02em }
-a.do { display: block; margin: 1.6rem 0 .8rem; padding: .85rem; border-radius: 2rem; text-align: center; font-weight: 600; text-decoration: none; color: #fff; background: #2a63e0 }
-a.get { display: block; padding: .6rem; text-align: center; color: #2459cc }
-p.small { color: #51607a; font-size: 15px; margin-top: 2rem }
-@media (prefers-color-scheme: dark) { body { color: #eef1f5; background: #0c0e12 } a.do { color: #06121f; background: #6ea8fe } a.get { color: #6ea8fe } p.small { color: #a7b0bd } }
-</style>
-<h1>Connect this phone with your Agenity</h1>
+<style>` + pageLook + `</style>
+<header>` + theWave + `<h1>Connect this phone with your Agenity</h1></header>
+<main>
 <p>You have scanned the code that your Agenity shows. Open it in the app, and the phone is connected.</p>
 <a class="do" id="open" href="agenity://phone">Open in the app</a>
 <a class="get" href="https://github.com/agenity-org/agenity/releases/latest">I do not have the app yet</a>
 <p class="small">The code works once and for ten minutes. Make a new one when it has ended. Do not pass it on: whoever opens it first is connected.</p>
+</main>
 <script>` + phoneScript + `</script>
 </html>
 `
+
+// pageLook is that of the app, in the colours of web/src/lib/look.js (web/tests/look.spec.ts compares them). These pages may load nothing, so the
+// letters are those of the device.
+const pageLook = `
+:root { color-scheme: light dark; --ground: #ffffff; --ink: #111111; --soft: #575757; --sun: #ffd500 }
+@media (prefers-color-scheme: dark) { :root { --ground: #131313; --ink: #f3f3f3; --soft: #b5b5b5; --sun: #f2c800 } }
+* { box-sizing: border-box; margin: 0 }
+body { font: 17px/1.45 Archivo, system-ui, sans-serif; color: var(--ink); background: var(--ground); overflow-wrap: anywhere }
+header, main { padding: 28px max(18px, 50vw - 17rem) }
+header { color: #111111; background: var(--sun) }
+h1 { margin-top: 12px; font-size: 1.9rem; font-weight: 800; line-height: 1.1; text-wrap: balance }
+main > * + * { margin-top: 18px }
+li + li { margin-top: 8px }
+ol { padding-inline-start: 1.25em }
+a { color: inherit; text-underline-offset: 3px }
+a.do, a.get { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 8px 14px; border: 2px solid var(--ink); font-weight: 600; text-decoration: none }
+a.do { color: var(--ground); background: var(--ink) }
+a.get { margin-top: 12px }
+.small { color: var(--soft); font-size: 15px }
+`
+
+const theWave = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg>`
 
 // JoinPage is what somebody sees who opens an invitation to a project in a browser (docs/adr/0009).
 // What stands behind the # opens the project, and no browser sends that to who shows this page.
@@ -61,21 +78,17 @@ const joinPage = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>An invitation to a project</title>
-<style>
-body { font: 17px/1.55 system-ui, sans-serif; max-width: 34rem; margin: 15vh auto 0; padding: 0 1.25rem; color: #1c2430; background: #fff }
-li { margin: .4rem 0 }
-a { color: #2459cc }
-p.small { color: #5a6472; font-size: 15px }
-@media (prefers-color-scheme: dark) { body { color: #e6eaf0; background: #12161c } a { color: #6ea8fe } p.small { color: #9aa5b4 } }
-</style>
-<h1>You are invited to a project</h1>
+<style>` + pageLook + `</style>
+<header>` + theWave + `<h1>You are invited to a project</h1></header>
+<main>
 <p>Somebody wants to work with you and your agents. The whole address of this page is the invitation.</p>
 <ol>
 <li>Copy the address of this page.</li>
-<li>Open your own Agenity. In its menu choose <b>Projects with others</b>, then <b>Join a project</b>.</li>
+<li>Open your own Agenity. Choose <b>Projects</b>, then <b>Projects with others</b>, then <b>Join a project</b>.</li>
 <li>Paste the address there. You see whose project it is before you say yes.</li>
 </ol>
 <p>You have no Agenity yet? <a href="https://github.com/agenity-org/agenity#readme">Get it</a>, and start it with <code>agenity run --invitation 'the address of this page'</code>.</p>
 <p class="small">The invitation works once and only for a short time. Do not pass it on: whoever opens it first has it.</p>
+</main>
 </html>
 `

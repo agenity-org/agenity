@@ -295,7 +295,7 @@ func (d *desired) holdsNow(most int) {
 
 // heldNow is what the person reads of that.
 func (p *Plan) heldNow() string {
-	const own = " If something should be different, say so here. If you want to be asked first, tick \"Ask me before bigger work\" in the settings under All agents."
+	const own = " If something should be different, say so here. If you want to be asked first, tick \"Ask me before bigger work\" under More, All agents."
 	if p.partly() {
 		return "The plan that waited for your yes holds now, as far as it stays inside what you have set: " + p.Before.limits() + ". The rest of it waits for your yes." + own
 	}
@@ -356,7 +356,7 @@ func (r *Runtime) checkPlan(p Plan, by Order) error {
 	case p.Together < 0 || p.Together > mostTogether:
 		return fmt.Errorf("together: between 0 and %d", mostTogether)
 	case p.Together > most:
-		return fmt.Errorf("together: the person has set at most %d helpers at the same time, in the settings under All agents. Propose no more than that, and go on", most)
+		return fmt.Errorf("together: the person has set at most %d helpers at the same time, under More, All agents. Propose no more than that, and go on", most)
 	case len(p.Agents) == 0 != (p.Together == 0):
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
@@ -511,7 +511,7 @@ func (r *Runtime) answerLocked(d *desired, p Plan, yes bool, whose string, toget
 	}
 	p.State, p.Together, p.USD, p.Before, p.AfterNo = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil, false
 	if p.Together < 0 || p.Together > most {
-		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets in the settings, under All agents", most)
+		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets under More, All agents", most)
 	}
 	if d.count(&p); !d.enough(p) {
 		return Plan{}, d.moreThan()
@@ -719,7 +719,7 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		case lead.plan.AfterNo:
 			return fmt.Errorf("%w: the person said no to the plan of %q before, and the new one waits for their yes. Nobody new starts before that", ErrPlan, lead.spec.Name)
 		case runs >= set:
-			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
+			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, under More, All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0) && asks:
 			return fmt.Errorf("%w: %d helpers of %q are there. More are bigger work, and for that the person says yes first: the lead proposes a plan with agenity.propose_plan and tells them about it in the conversation", ErrPlan, runs, lead.spec.Name)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0):

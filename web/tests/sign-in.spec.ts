@@ -218,7 +218,7 @@ test.describe('a daemon that takes a token', () => {
   for (const wrong of ['wrong', '%E2%82%AC']) { // the second cannot be sent in a header
     test(`drops a wrong one of the address (${wrong})`, async ({ page }) => {
       await page.goto(api.url + '/app/?token=' + wrong + '#agents');
-      await expect(question(page)).toContainText('token rejected');
+      await expect(question(page)).toContainText('This is not the token of this Agenity');
       expect(page.url()).toBe(api.url + '/app/#/watch/agents');
       expect(await token(page)).toBeNull();
 
@@ -280,7 +280,7 @@ test.describe('a daemon that takes a token', () => {
       await page.goto(api.url + '/app/#agents');
       await expect(question(page)).toBeVisible();
       await enter(page, 'wrong');
-      await expect(page.getByText('token rejected')).toBeVisible();
+      await expect(page.getByText('This is not the token of this Agenity')).toBeVisible();
       expect(await token(page)).toBeNull();
       await enter(page, 'x');
       await expect(agents(page)).toHaveCount(1);

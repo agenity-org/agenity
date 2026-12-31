@@ -823,7 +823,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 
 // nextStock returns what makes the stock of a project new, nil when there is nothing to do. It only
 // begins when nobody waits, and gives way to a round.
-func (r *Rounds) nextStock(ctx context.Context) func() {
+func (r *Rounds) nextStock(ctx context.Context) (run func()) {
 	r.mu.Lock()
 	repo, main, was := "", "", ""
 	if len(r.stock) == 0 {
@@ -835,22 +835,22 @@ func (r *Rounds) nextStock(ctx context.Context) func() {
 			}
 		}
 	}
-	r.mu.Unlock()
 	if repo == "" {
+		r.mu.Unlock()
 		return nil
-	}
-	key := r.stockKey(ctx, repo, main)
-	where := r.findPlace(ctx)
-	if key == "" || key == was || where.Place != InBox {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if where.room(len(r.running)).words != "" {
-		return nil // after the next round
 	}
 	own, stop := context.WithCancelCause(ctx)
-	r.stock[repo] = stop
+	r.stock[repo] = stop // from here on, so that at no time it is neither due nor begun
+	r.mu.Unlock()
+	key := r.stockKey(ctx, repo, main)
+	where := r.findPlace(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if key == "" || key == was || where.Place != InBox || where.room(len(r.running)).words != "" { // without room: after the next round
+		delete(r.stock, repo)
+		stop(nil)
+		return nil
+	}
 	return func() {
 		defer stop(nil)
 		err := r.makesStock(own, repo, main, key, where)

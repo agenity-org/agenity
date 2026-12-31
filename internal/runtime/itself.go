@@ -934,7 +934,7 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 		name, says := cmp.Or(a.Label, a.of.Name), "Under Agents you can change my model."
 		switch reason {
 		case "authentication_failed":
-			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under Settings, Accounts.", ""
+			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under More, Accounts.", ""
 		case "rate_limit":
 			return fmt.Sprintf("On %s there is no room left.", name), says, ""
 		case "model_not_found":
@@ -944,11 +944,11 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	}
 	switch reason {
 	case "authentication_failed":
-		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
+		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under More, Accounts.", ""
 	case "rate_limit":
 		return fmt.Sprintf("On %s there is no room left.", name), "", ""
 	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
-		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under Settings, Accounts.", ""
+		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under More, Accounts.", ""
 	}
 	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
 }

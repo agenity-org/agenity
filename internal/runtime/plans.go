@@ -124,7 +124,7 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 	}
 	all := slices.DeleteFunc(forOrder(r.rooms(time.Now()), spec.order()), func(one room) bool { return one.maker != source.ID })
 	if len(all) == 0 && own {
-		return r.noneFor(spec.order(), fmt.Errorf("no %s is signed in. Connect it in the settings, under Accounts", source.Name))
+		return r.noneFor(spec.order(), fmt.Errorf("no %s is signed in. Connect it under More, Accounts", source.Name))
 	} else if len(all) == 0 {
 		return nil // its key comes another way, and nobody can ask how full it is
 	}

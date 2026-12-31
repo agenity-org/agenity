@@ -12,7 +12,7 @@ export function agentHalt(s) {
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
   if (s.halt.kind === 'model') return `Its account has no model "${s.stat_sheet?.model_tier ?? ''}". Its lead was told. An agent on another model can take its place.`;
-  if (s.halt.kind === 'plan') return `${makerOf(s)} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under Settings, Accounts.`;
+  if (s.halt.kind === 'plan') return `${makerOf(s)} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under More, Accounts.`;
   return s.halt.kind === 'limit'
     ? `${agentHalt(s)}. The agent goes on by itself then.`
     : `Its ${makerOf(s)} sign-in has ended. The agent goes on after you sign in again.`;

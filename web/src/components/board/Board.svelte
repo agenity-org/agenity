@@ -34,6 +34,13 @@
   const is = $derived(boardOf(path) ?? (every ? boardOf(boardAt(repo)) : null)), table = $derived(is?.value);
   const now = $derived(shown(repo, table));
   const columns = $derived(['wishes', 'ready', 'work', 'built', 'proven', 'parked'].map((id) => ({ id, cards: ordered(now.cards.filter((c) => c.column === id), id), ...now.sums[id] })));
+  // The first cards of each column stand with the tap that led here, and the rest come picture by picture: 500 at once take a phone half a second.
+  let most = $state(12);
+  $effect(() => {
+    if (!table || columns.every((c) => c.cards.length <= most)) return;
+    const next = requestAnimationFrame(() => { most += 25; });
+    return () => cancelAnimationFrame(next);
+  });
   const nothing = $derived(!!table && !now.cards.length && !table.left_out);
 
   /** What waits for the person stands first, and of what is proven the newest. */
@@ -91,6 +98,7 @@
   /** Shows where a card is. */
   export async function shows(number) {
     meant = number;
+    most = Infinity;
     await tick();
     board?.querySelector(`[data-ticket="${number}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
     setTimeout(() => { if (meant === number) meant = 0; }, 2000);
@@ -142,7 +150,7 @@
             <div class="head"><h3>{w.column(c.id)}</h3><p>{w.sum(c.points, c.unsized)}</p></div>
             {#if c.cards.length}
               <ul role="list">
-                {#each c.cards as card (card.number)}
+                {#each c.cards.slice(0, most) as card (card.number)}
                   <li>
                     <TicketCard
                       {card} meant={meant === card.number} href={addressOf({ project, number: card.number, agent })} onopen={() => onopen(card)}

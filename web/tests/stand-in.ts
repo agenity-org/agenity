@@ -45,6 +45,7 @@ export async function standIn() {
     logins: [] as any[], // the windows in which a person signs in to one
     handOver: true, // agents hand over to the next subscription by themselves
     accountInUse: '', // why the daemon does not remove a Claude account
+    refused: [] as string[], // the messages of which something was not noted
     messages: [] as any[], // of the team, in the Team room, and with one agent in the Chat
     seen: {} as Record<string, string>, // until when the person has read, by agent
     talks: 0, // the number of the last conversation aloud, on whatever device
@@ -167,7 +168,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, not_noted: s.refused.includes(m.id) || undefined, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {
@@ -539,7 +540,7 @@ export async function standIn() {
       const name = decodeURIComponent(talker);
       if (!s.sessions.some((x) => x.name === name) && !(s.itself && name === 'Agenity')) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
       if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
-      if (method === 'GET') return json({ messages: s.chat(name) });
+      if (method === 'GET') return json({ messages: s.chat(name), off: s.mineOff });
       s.sent.push(body);
       const ended = s.openOnes('question').filter((q) => body.answers?.includes(q.id));
       if (ended.length) for (const q of ended) s.answered(q.id, body.body);

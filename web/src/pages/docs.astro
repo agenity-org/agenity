@@ -2,16 +2,18 @@
 import Layout from '../layouts/Layout.astro';
 ---
 <Layout title="Agenity documentation">
-  <main class="container" style="padding: 4rem 0;">
-    <h1 style="font-size: 2.5rem; margin-bottom: 2rem;">Documentation</h1>
-    <p style="font-size: 1.1rem; color: #ccc; margin-bottom: 2.5rem;">
+  <Fragment slot="head">
+    <h1>Documentation</h1>
+    <p class="lede">
       The documentation is the README and the docs folder on GitHub.
     </p>
+  </Fragment>
 
+  <section class="section">
     <div class="grid">
-      <div class="card">
-        <h3>Concepts</h3>
-        <ul style="color: #aaa; margin-top: 0.5rem;">
+      <div>
+        <h2>Concepts</h2>
+        <ul>
           <li>Adam — the worker agent</li>
           <li>The Scrum Master — watches the team</li>
           <li>Tribes — addressable groups</li>
@@ -19,17 +21,17 @@ import Layout from '../layouts/Layout.astro';
           <li>4-eyes principle</li>
         </ul>
       </div>
-      <div class="card">
-        <h3>Install</h3>
-        <ul style="color: #aaa; margin-top: 0.5rem;">
+      <div>
+        <h2>Install</h2>
+        <ul>
           <li>macOS / Linux</li>
           <li>Docker / Podman</li>
           <li>OpenOva (bp-agenity Blueprint)</li>
         </ul>
       </div>
-      <div class="card">
-        <h3>Providers</h3>
-        <ul style="color: #aaa; margin-top: 0.5rem;">
+      <div>
+        <h2>Providers</h2>
+        <ul>
           <li>Claude OAuth (subscription)</li>
           <li>Anthropic API</li>
           <li>OpenRouter</li>
@@ -38,5 +40,5 @@ import Layout from '../layouts/Layout.astro';
         </ul>
       </div>
     </div>
-  </main>
+  </section>
 </Layout>

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	guard "github.com/agenity-org/agenity/internal/credential"
 )
 
 // KindOf is what a role counts as where somebody asks what an agent may do. Roles have
@@ -251,6 +253,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 				} else if d.took.From == "" && strings.HasPrefix(d.took.Text, leadHead) && r.leadsNowLocked(d) {
 					spec.tookOver += tookOverSince
 				}
+				spec.Goal = guard.Without(spec.Goal) // no password goes to who comes after somebody
 			}
 		}
 		r.mu.Unlock()

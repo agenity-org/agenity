@@ -152,7 +152,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="leaf {focused ? 'is-focused' : ''}" class:alone={!canClose} data-leaf-id={node.id} onmousedown={onfocus} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
+<div class="leaf {focused ? 'is-focused' : ''}" class:alone={!canClose} data-leaf-id={node.id} onmousedown={onfocus} onfocusin={(e) => { if (!focused && e.target.matches('.xterm-helper-textarea')) onfocus(); }} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
   {#if canClose || node.widget === 'terminal' || node.widget === 'changes'}<!-- alone in its view it needs none, but for the agent that it shows -->
   <header class="leaf-head">
     <button class="wbtn" type="button" title={a.pane} aria-haspopup="menu" onclick={(e) => opens(e, 'widget')}><span>{cur.label}</span><Icon name="down" size={16} /></button>

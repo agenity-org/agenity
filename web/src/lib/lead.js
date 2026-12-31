@@ -70,8 +70,8 @@ export async function trustFolder(folder) {
 export async function leadFor(address) {
   const [setup, register] = await Promise.all([ask('/setup'), loadRegister()]);
   const best = leadOn(register), host = hostOf(address);
-  if (!best?.account) throw new Error('Connect a subscription first, under “Accounts” in the settings.');
+  if (!best?.account) throw new Error('Connect a subscription first, under More, Accounts.');
   const on = setup.git.accounts.find((a) => a.address && hostOf(a.address) === host);
-  if (!on) throw new Error(`The repository of this project is at ${host}. Connect your account there first, under “Accounts” in the settings.`);
+  if (!on) throw new Error(`The repository of this project is at ${host}. Connect your account there first, under More, Accounts.`);
   return { ...best, project: { account: on.id, full_name: pathOf(address), clone_url: address } };
 }
