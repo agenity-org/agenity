@@ -79,9 +79,12 @@
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
   const calm = $derived(!home?.questions.length && !look.length && !home?.kept); // nothing waits: what is new stands under the sentence that says so
-  // What went wrong is not one of forty lines of news: it stands above all, in short, also where nothing is asked.
+  // What went wrong is not one of forty lines of news: it comes right after what waits for the person, in short. Where questions stand before it,
+  // a line at the top leads there. Where there is room it stands beside them.
   const SOME = 3;
   const wrong = $derived((home?.news || []).filter((n) => n.kind === 'problem')), fresh = $derived((home?.news || []).filter((n) => n.kind !== 'problem'));
+  let width = $state(0), wentTo = $state();
+  const aside = $derived(width >= 1060 && !calm);
   const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
@@ -91,12 +94,22 @@
   {:else}<Button busy={!!back[id]} onclick={() => undo(id)}>{back[id] ? t.takesBack : t.takeBack}</Button>{/if}
 {/snippet}
 
+{#snippet wentWrong()}
+  {#if wrong.length}
+    <section class="wrong" aria-labelledby="home-wrong">
+      <h2 id="home-wrong" tabindex="-1" bind:this={wentTo}>{t.wrong} <span class="n">{wrong.length}</span></h2>
+      <Rows>{#each wrong.slice(0, SOME) as n (n.id)}{@render went(n)}{/each}</Rows>
+      {#if wrong.length > SOME}<details><summary>{t.moreWrong(wrong.length - SOME)}</summary><Rows>{#each wrong.slice(SOME) as n (n.id)}{@render went(n)}{/each}</Rows></details>{/if}
+    </section>
+  {/if}
+{/snippet}
+
 {#snippet went(n)}
   <Row title={inOneLine(n.text)} more={inLine(n.by ? whoIs(n.by, n.team) : home.all && n.team && projectName(n.team), when(n.at), numberOf(n.ticket))} data-testid="home-wrong"
     {...(n.by ? { onclick: () => onchat(n.by) } : linkOf(n.ticket, n.team))} />
 {/snippet}
 
-<div class="home" bind:this={top} {@attach stays('home')} data-testid="home">
+<div class="home" bind:this={top} bind:clientWidth={width} {@attach stays('home')} data-testid="home">
   <header data-on="sun">
     <div class="in" class:headed class:cornered={!!corner}>
       {@render corner?.()}
@@ -130,12 +143,8 @@
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
       <div class="columns" class:calm class:waits inert={waits}>
         {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</p>{/if}
-        {#if wrong.length}
-          <section class="wrong" aria-labelledby="home-wrong">
-            <h2 id="home-wrong">{t.wrong} <span class="n">{wrong.length}</span></h2>
-            <Rows>{#each wrong.slice(0, SOME) as n (n.id)}{@render went(n)}{/each}</Rows>
-            {#if wrong.length > SOME}<details><summary>{t.moreWrong(wrong.length - SOME)}</summary><Rows>{#each wrong.slice(SOME) as n (n.id)}{@render went(n)}{/each}</Rows></details>{/if}
-          </section>
+        {#if wrong.length && home.questions.length && !aside}
+          <p class="below"><Button quiet sign="down" onclick={() => { wentTo?.scrollIntoView({ block: 'start' }); wentTo?.focus({ preventScroll: true }); }} data-leads data-testid="home-went-wrong">{t.wentWrong(wrong.length)}</Button></p>
         {/if}
         <div class="left">
           <section class="you" aria-labelledby="home-you">
@@ -146,6 +155,7 @@
             {:else}<p class="soft">{past ? t.nothingThen : home.at_work ? t.goesOn : t.nothing}</p>{/if}
             {#if waited}<p class="soft" data-testid="home-waited">{waited}</p>{/if}
           </section>
+          {#if !aside}{@render wentWrong()}{/if}
 
           {#if look.length || home.kept}
             <section class="look" aria-labelledby="home-look">
@@ -173,6 +183,7 @@
         </div>
 
         <div class="right">
+          {#if aside}{@render wentWrong()}{/if}
           {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
           <section class="work" aria-labelledby="home-work">
             <h2 id="home-work">{past ? t.workThen : t.work} {#if home.work.length}<span class="n">{home.work.length}</span>{/if}</h2>
@@ -244,8 +255,8 @@
   .comes { position: absolute; }
   .left, .right { display: contents; }
   /* On a phone the state stands above who is at work. */
-  .wrong { order: 0; }
-  .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
+  .below { order: 0; margin-bottom: calc(-1 * var(--s4)); }
+  .you, .wrong { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
   .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
   .does a { display: inline-block; padding-block: 11px; margin-block: -11px; color: inherit; text-underline-offset: 3px; }
@@ -255,7 +266,7 @@
     .in { padding-inline: var(--size-sideWide); }
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
     .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
-    .wrong { grid-column: 1 / -1; margin-bottom: var(--s6); }
+    .below { grid-column: 1 / -1; margin-bottom: var(--s2); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
     /* What waits needs the room for a question with its answers and for a picture with what one does about it: it has the
        whole width, and all else stands beside each other under it. */
@@ -265,18 +276,15 @@
     /* Nothing waits: that is one sentence, so what is new stands under it, and who is at work beside both. */
     .calm { grid-template-rows: auto auto auto auto 1fr; }
     .calm > div { display: contents; }
-    .calm .wrong { grid-area: 2 / 1 / auto / span 2; }
-    .calm .you { grid-area: 3 / 1; }
+    .calm .you { grid-area: 2 / 1; }
+    .calm .wrong { grid-area: 3 / 1; margin-top: var(--s6); }
     .calm :is(.charts, .projects) { grid-area: 4 / 1; margin-top: var(--s6); }
     .calm .news { grid-area: 5 / 1; margin-top: var(--s6); }
-    .calm .work { grid-area: 3 / 2 / span 3; }
+    .calm .work { grid-area: 2 / 2 / span 4; }
   }
   @container (min-width: 1060px) {
     .columns { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
-    /* What went wrong stands above who is at work, beside the questions. The last row takes what the left side has more. */
-    .columns:not(.calm) { grid-template-rows: auto auto 1fr; }
-    .columns:not(.calm) > .wrong { grid-area: 2 / 2; }
-    .columns:not(.calm) > .left { grid-area: 2 / 1 / span 2; }
-    .columns:not(.calm) > .right { grid-area: 3 / 2; display: flex; margin-top: 0; }
+    .columns:not(.calm) > .left { grid-column: 1; }
+    .columns:not(.calm) > .right { grid-column: 2; display: flex; margin-top: 0; }
   }
 </style>

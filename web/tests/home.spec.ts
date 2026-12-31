@@ -1,6 +1,6 @@
 // The first page, and the way of each kind of message to the person (docs/adr/0031). In a real browser
 // with a stand-in for the daemon, on a computer and on a phone.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { bar, go, place, show } from './page';
@@ -565,18 +565,32 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(part(page, 'For you')).toContainText('Nothing waits for you.');
     });
 
-    test('what went wrong stands first, whatever else waits, and in short', async ({ page }) => {
+    test('what went wrong comes right after what waits, in short, and the first screen says that there is something', async ({ page }) => {
       for (let i = 0; i < 4; i++) api.tells('ann', 'question', `Question ${i}: which one is it?`, { choices: ['This one', 'That one'] });
       shows();
       const went = ['A card was charged twice.', 'The mail did not go out.', 'The copy of the night is missing.', 'A page was slow.'].map((text) => ({ ...api.tells('ann', 'problem', text), by: 'ann' }));
       api.home.shop.news = [...went, ...Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, kind: 'finished', team: 'shop', by: 'bob', text: `Piece ${i}`, at: ago(9) }))];
       await open(page);
-      const wrong = part(page, 'What went wrong'), first = wrong.getByRole('listitem').first(), asked = cards(page).first();
-      await expect(asked).toBeVisible();
+      const wrong = part(page, 'What went wrong'), first = wrong.getByRole('listitem').first(), asked = cards(page).first(), leads = home(page).getByRole('button', { name: '4 things went wrong' });
       await expect(first).toContainText('A card was charged twice.');
-      await expect(first, 'without a finger on the page').toBeInViewport({ ratio: 1 });
-      const [a, b] = [(await wrong.boundingBox())!, (await asked.boundingBox())!];
-      if (screen === 'phone') { expect(a.y + a.height).toBeLessThan(b.y); await expect(asked, 'and what is asked begins on the same screen').toBeInViewport(); }
+      await expect(asked, 'what is asked begins on the first screen').toBeInViewport();
+      const heads = await home(page).getByRole('heading', { level: 2 }).allTextContents();
+      expect(heads.map((h) => h.replace(/\s*\d+\s*$/, '')).slice(0, 2), 'who hears the page hears it in this order').toEqual(['For you', 'What went wrong']);
+      const y = async (what: Locator) => (await what.boundingBox())!;
+      const last = await y(cards(page).last()), at = await y(wrong), work = await y(part(page, /^At work/));
+      expect(at.y, 'under the last question').toBeGreaterThanOrEqual(last.y + last.height);
+      expect(at.y + at.height, 'and above all else').toBeLessThanOrEqual(work.y);
+      await expect(leads, 'without a finger on the page').toBeInViewport({ ratio: 1 });
+      await leads.click();
+      await expect(first).toBeInViewport({ ratio: 1 });
+      await expect(wrong.getByRole('heading')).toBeFocused();
+      if (screen === 'computer') {
+        await page.setViewportSize({ width: 1720, height: 900 });
+        await expect(leads, 'here it stands beside the questions').toHaveCount(0);
+        await home(page).evaluate((e) => e.scrollTo(0, 0));
+        await expect(first).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize({ width: 1360, height: 900 });
+      }
       await expect(wrong.getByRole('listitem').filter({ visible: true })).toHaveCount(3);
       await wrong.getByText('And 1 more').click();
       await expect(wrong.getByRole('listitem').filter({ visible: true })).toHaveCount(4);

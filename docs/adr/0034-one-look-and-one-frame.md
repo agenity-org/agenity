@@ -72,7 +72,7 @@ go: who has asked an agent for what, and what it has not answered yet, stands at
 view it fetches them, so a change of place waits for nothing.
 
 **12. What stands beside a place is about the same project.** The conversation at the right is the one with the lead of the project on the page, and changes with it (`goesWith` in `web/src/lib/chats.svelte.js`).
-Two conversations stay: the one with Agenity itself, which is about all projects, and one that the person opened while the page was about this project. What was begun to write is kept for each agent.
+Two conversations stay: the one with Agenity itself, which is about all projects, and one that the person opened while the page was about this project. Beside a project in which nobody is stands Agenity itself, or nobody, never the lead of another one. What was begun to write is kept for each agent.
 
 **13. An agent and a project have one name.** `agent` and `called` in `web/src/words/home.js` say it, for the page and the phone app, and `calledOf` in `web/src/lib/chats.svelte.js` is how a view asks. "lead", "lead-2" and "shop-lead" are
 handles that nobody chose, so such a lead is called what it is, "Tech Lead", and "Tech Lead of shop" where nothing beside it says of which project. A name that a person gave wins everywhere. The handle stands where one needs it: under About and in the Team room.

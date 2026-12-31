@@ -108,6 +108,36 @@ test('beside a project stands the conversation with its own lead, and the head s
   await expect(head).toHaveText('Agenity');
 });
 
+test('a project in which nobody is does not have the lead of another one beside it', async ({ page }) => {
+  const of = (team: string, name = `${team}-lead`, more = {}) => agent(name, { team, repo_url: `https://github.com/example/${team}`, ...more });
+  api.sessions = [of('blog', 'blog-lead', { plan: { goal: 'blog' } }), of('blog', 'ben'), of('shop', 'shop-lead', { plan: { goal: 'shop' } })];
+  api.itself = { state: 'idle' };
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.addInitScript(() => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); });
+  await page.route('**/api/v1/teams', async (route) => {
+    const r = await route.fetch(), all = await r.json(), list = Array.isArray(all) ? all : all.teams;
+    if (!list.some((t: any) => t.name === 'garden')) list.push({ ...list[0], name: 'garden' });
+    await route.fulfill({ response: r, json: all });
+  });
+  await open(page, { to: '?project=garden#/room' });
+  const talk = beside(page), head = talk.getByRole('heading', { level: 2 });
+  await expect(head, 'Agenity itself speaks about all of them').toHaveText('Agenity');
+  // Beside the terminal of an agent stands somebody of its project.
+  await talk.getByRole('button', { name: /^All conversations/ }).click();
+  await page.getByTestId('chat-row').filter({ hasText: 'Tech Lead' }).last().click();
+  await page.goto(`${api.url}/app/#/agent/ben`);
+  await expect(head).toHaveText('Tech Lead of blog');
+  // Without Agenity itself there is nobody, and one tap leads to all the others.
+  api.itself = null as any;
+  await page.goto(`${api.url}/app/?project=garden#/room`);
+  await page.reload();
+  await expect(talk).toContainText('There is nobody to speak with yet.');
+  await expect(talk.getByRole('textbox')).toHaveCount(0);
+  await talk.getByRole('link', { name: 'All conversations' }).click();
+  await page.getByTestId('chat-row').first().click();
+  await expect(talk.getByRole('textbox')).toBeVisible();
+});
+
 test('with one project its lead is the Tech Lead, and the project stands below', async ({ page }) => {
   api.sessions = [agent('shop-lead', { team: 'shop', repo_url: 'https://github.com/example/shop', plan: { goal: 'shop' } })];
   await page.setViewportSize({ width: 1360, height: 860 });

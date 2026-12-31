@@ -110,23 +110,31 @@ export function choose(name = "") {
 }
 // The project with which the conversation went last. A reload is no way to another one.
 const WITH = "ws-chat-with";
+let empty = ""; // the project in which nobody is, once the conversation has left the one of another project for it
+const NOBODY = " ";
 let withIt = (() => { try { return localStorage.getItem(WITH) || ""; } catch { return ""; } })();
 /** The page is about this project now, "" for none or all of them. A conversation that stands beside it and is with somebody of another
- *  project becomes the one with the lead of this one: who writes "stop that" there means what they see. One with Agenity itself stays, and so does
+ *  project becomes the one with the lead of this one: who writes "stop that" there means what they see. Where nobody is in it, that is Agenity itself, or nobody. One with Agenity itself stays, and so does
  *  one that the person opens while the page is about this project. What they began to write waits where they wrote it. */
 export function goesWith(project) {
   if (!all || project === withIt) return;
   const now = nowTalking(), its = project && byProject(all).find((p) => p.team === project)?.of[0];
-  if (project && !its) return; // nobody is there yet
+  if (project && !its) {
+    if (empty !== project && now && !now.itself) open = itself()?.name || NOBODY;
+    empty = project;
+    return;
+  }
+  empty = "";
   withIt = project;
   try { localStorage.setItem(WITH, project); } catch {}
-  if (!its || now.itself || now.team === project) return;
+  if (!its || now?.itself || now?.team === project) return;
   open = its.name;
   try { localStorage.setItem(OPEN, open); } catch {}
 }
 /** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
 export function nowTalking() {
   const list = all || [], above = list.find((c) => c.itself);
+  if (open === NOBODY) return null;
   return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;
 }
 

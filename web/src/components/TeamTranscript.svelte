@@ -453,7 +453,7 @@
           {@const same = isGrouped(msgs, mi)}
           <article class="msg" class:same data-testid="transcript-row" data-kind={m.kind || 'message'} data-message={m.id}>
             {#if !same}<span class="face"><Face chat={faceOf(m.author, m.by)} size={36} /></span>{/if}
-            <p class="who"><b class="chip from" class:heard={same}>{m.author === 'operator' ? m.by || r.you : calledOf(m.author)}</b>{#if m.author !== 'operator' && calledOf(m.author) !== m.author} <span class="handle">@{m.author}</span>{/if} <time datetime={m.created_at} title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</time>{#if toOf(m).length} <span>{r.to(toOf(m).map((n) => calledOf(n)))}</span>{/if}</p>
+            <p class="who"><b class="chip from" class:heard={same}>{m.author === 'operator' ? m.by || r.you : calledOf(m.author)}</b>{#if m.author !== 'operator' && calledOf(m.author) !== m.author}{' '}<span class="handle">@{m.author}</span>{/if} <time datetime={m.created_at} title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</time>{#if toOf(m).length} <span>{r.to(toOf(m).map((n) => calledOf(n)))}</span>{/if}</p>
             <div class="says">
               {#if r.kind[kindOf(m)]}<span class="kind {kindOf(m)}">{r.kind[kindOf(m)]}</span>{/if}
               <span class="body">{@html renderBody(isLong(m.body) && !expanded[m.id] ? { ...m, body: preview(m.body) } : m)}</span>
