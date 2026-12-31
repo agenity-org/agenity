@@ -1,6 +1,6 @@
 ---
 // What stands in the head of every page of the app: the look (docs/adr/0034) before the first thing is drawn, and
-// the letters as files of our own. Light or dark is what the person has chosen, else what the device says.
+// the letters as files of our own. The colours, and light or dark, are what the person has chosen, else ours and what the device says.
 import '../styles/base.css';
 import latin from '../fonts/archivo-latin.woff2?url';
 import more from '../fonts/archivo-latin-ext.woff2?url';
@@ -21,4 +21,4 @@ const { title } = Astro.props;
   if (!Object.hasOwn) Object.hasOwn = (of, name) => Object.prototype.hasOwnProperty.call(of, name);
   for (const { prototype: p } of [Array, String]) if (!p.at) Object.defineProperty(p, 'at', { configurable: true, writable: true, value(n) { n = Math.trunc(n) || 0; return this[n < 0 ? this.length + n : n]; } });
 </script>
-<script is:inline>try { const t = localStorage.getItem('chepherd-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<script is:inline>try { const t = localStorage.getItem('chepherd-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; const s = localStorage.getItem('ws-scheme'); if (s) document.documentElement.dataset.scheme = s; } catch {}</script>

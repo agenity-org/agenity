@@ -18,7 +18,7 @@ code, pre, kbd, .mono { font-family: var(--code); }
 /* A ground for a line that says one of these: pale enough that its own colour can be read on it. */
 :root, [data-on] {
   --red-wash: color-mix(in srgb, var(--red) 10%, var(--ground)); --sea-wash: color-mix(in srgb, var(--sea) 10%, var(--ground));
-  --sun-wash: color-mix(in srgb, var(--sun) 24%, var(--ground));
+  --sun-wash: color-mix(in srgb, var(--sun) var(--sun-part), var(--ground));
 }
 
 /* The ring of what the keyboard is on. It has the colour of the letters: that one is seen on every ground, and red stays for what needs the person. */

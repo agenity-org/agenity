@@ -2,7 +2,7 @@
 // distance is written out in the app (docs/adr/0038).
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import { Platform, StyleSheet, useColorScheme, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
-import { BADGE, LETTERS, LOOKS, MOTION, NAMES, ON_SUN, SIZE, SPACE, on } from '../../../web/src/lib/look.js';
+import { LETTERS, LOOKS, MOTION, NAMES, SCHEME, SCHEMES, SIZE, SPACE, on, onSunOf } from '../../../web/src/lib/look.js';
 
 export { MOTION, SIZE, SPACE };
 
@@ -16,10 +16,11 @@ function wash(of: string, ground: string, part: number) {
   const one = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), under = one(ground);
   return '#' + one(of).map((v, i) => Math.round(v * part + under[i] * (1 - part)).toString(16).padStart(2, '0')).join('');
 }
+const scheme: { head?: unknown; wash: number; badge: typeof SCHEMES.sun.badge } = SCHEMES[SCHEME];
 const make = (look: 'light' | 'dark', surface: Surface): Look => ({
-  sunWash: wash(LOOKS[look].sun, LOOKS[look].ground, 0.24),
-  ...(surface === 'night' ? LOOKS.dark : surface === 'red' ? { ...LOOKS[look], ground: LOOKS[look].red, ink: LOOKS[look].ground, soft: LOOKS[look].ground } : on(surface, look)) as typeof LOOKS.light, dark: surface === 'night' || (surface !== 'sun' && (look === 'dark') !== (surface === 'ink')),
-  onSun: ON_SUN, badge: BADGE.ground, onBadge: BADGE.ink, names: Object.values(NAMES[look]),
+  sunWash: wash(LOOKS[look].sun, LOOKS[look].ground, scheme.wash / 100),
+  ...(surface === 'night' ? LOOKS.dark : surface === 'red' ? { ...LOOKS[look], ground: LOOKS[look].red, ink: LOOKS[look].ground, soft: LOOKS[look].ground } : on(surface, look)) as typeof LOOKS.light, dark: surface === 'night' || ((surface !== 'sun' || !!scheme.head) && (look === 'dark') !== (surface === 'ink')), // the head of a page is dark in the dark, but the sun never is
+  onSun: onSunOf(surface, look), badge: scheme.badge[look].ground, onBadge: scheme.badge[look].ink, names: Object.values(NAMES[look]),
 });
 const SURFACES: Surface[] = ['ground', 'ink', 'sun', 'red', 'night'];
 const all = (look: 'light' | 'dark') => Object.fromEntries(SURFACES.map((s) => [s, make(look, s)])) as Record<Surface, Look>;
