@@ -27,8 +27,9 @@ import (
 //     are named, needs no root, and works in a container too. It also keeps the memory and the
 //     environment of processes outside from it, from version 4 on ports, and from 6 on signals.
 //   - Landlock does not see who connects to a socket file, and behind the one of podman or of systemd
-//     stands the whole account. So a filter of system calls (seccomp) refuses new Unix sockets.
-//     Pairs of them, with which programs talk to their children, work.
+//     stands the whole account. So a filter of system calls (seccomp) hands them to the first half,
+//     which opens them between programs of the box alone (sockets_linux.go), and refuses them where the
+//     system cannot do that. Pairs of them, with which programs talk to their children, work.
 
 // landlockVersion is 0 where there is none.
 func landlockVersion() int {
@@ -56,7 +57,7 @@ func ServeBox(args []string, in io.Reader, out, says io.Writer) int {
 	var err error
 	switch strings.Join(args, " ") {
 	case "":
-		e, err = outside(in)
+		e, err = outside(in, out)
 	case boxInside:
 		says = os.NewFile(tellsAt, "says")
 		err = inside()
@@ -76,6 +77,7 @@ func ServeBox(args []string, in io.Reader, out, says io.Writer) int {
 const (
 	specAt  = 3
 	tellsAt = 4
+	handsAt = 5
 )
 
 // hide keeps the memory, the environment and the open files of this process from all others of the
@@ -86,7 +88,7 @@ func hide() error { return unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) }
 // kill is how this program ends another one in its box. Tests change it.
 var kill = syscall.Kill
 
-func outside(in io.Reader) (e ending, err error) {
+func outside(in io.Reader, out io.Writer) (e ending, err error) {
 	if err := hide(); err != nil {
 		return e, err
 	}
@@ -108,7 +110,26 @@ func outside(in io.Reader) (e ending, err error) {
 		return e, err
 	}
 
+	if link := shortTmp(&spec); link != "" {
+		defer os.Remove(link)
+	}
+	hands := &sockets{roots: realPaths(spec.Write), blanks: map[uint64]*blank{}, ours: map[file]bool{}, names: make(chan naming)}
+	if spec.Screen {
+		if s, err := opensScreen(self, spec); err != nil {
+			_, _ = fmt.Fprintf(out, "[there is no display here for a program that opens a window: %v]\n", err)
+		} else {
+			defer s.close()
+			spec.Env, hands.also = withValue(withValue(spec.Env, "DISPLAY", s.name), "XAUTHORITY", s.key), s.socket
+		}
+	}
+	if text, err = json.Marshal(spec); err != nil {
+		return e, err
+	}
 	reads, writes, err := os.Pipe()
+	if err != nil {
+		return e, err
+	}
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return e, err
 	}
@@ -118,12 +139,19 @@ func outside(in io.Reader) (e ending, err error) {
 	}
 	before := memoryNow()
 	child, err := syscall.ForkExec(self, []string{self, BoxCommand, boxInside}, &syscall.ProcAttr{
-		Env: []string{}, Files: []uintptr{nothing.Fd(), 1, 1, reads.Fd(), 2}, Sys: &syscall.SysProcAttr{Setsid: true},
+		Env: []string{}, Files: []uintptr{nothing.Fd(), 1, 1, reads.Fd(), 2, uintptr(pair[1])}, Sys: &syscall.SysProcAttr{Setsid: true},
 	})
-	_ = reads.Close()
+	_, _ = reads.Close(), unix.Close(pair[1])
 	if err != nil {
 		return e, err
 	}
+	go func() {
+		if listener, ok := handedOver(pair[0]); ok {
+			hands.listener = listener
+			go hands.givesNames(spec)
+			hands.serve()
+		}
+	}()
 	refused := make(chan struct{})
 	refuse := sync.OnceFunc(func() { close(refused) })
 	ends := func(pid int) {
@@ -292,6 +320,7 @@ func standing(stat string) (state, parent string) {
 // into the program.
 func inside() error {
 	unix.CloseOnExec(tellsAt) // before anything else: the program does not get it
+	unix.CloseOnExec(handsAt)
 	pipe := os.NewFile(specAt, "spec")
 	var spec Spec
 	if err := json.NewDecoder(pipe).Decode(&spec); err != nil {
@@ -443,19 +472,21 @@ func allowPorts(set uintptr, but []int) error {
 	return nil
 }
 
-// closeSockets refuses new Unix sockets, the second way to them (io_uring), the keyring of the
-// person, and every call in the form of another processor, whose numbers mean something else. With
-// own the program may open its own Unix sockets: it is in a container, where no other ones are. Two
-// containers of one person have the keyring in common, so that stays shut.
+// closeSockets hands new Unix sockets to the outer half, or refuses them where that cannot be. It refuses the second
+// way to them (io_uring), the keyring of the person, and every call in the form of another processor, whose numbers
+// mean something else. With own the program may open its own Unix sockets: it is in a container, where no other ones
+// are. Two containers of one person have the keyring in common, so that stays shut.
 func closeSockets(own bool) error {
 	const (
 		load   = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
+		and    = unix.BPF_ALU | unix.BPF_AND | unix.BPF_K
 		equal  = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
 		atMost = unix.BPF_JMP | unix.BPF_JGE | unix.BPF_K
 		give   = unix.BPF_RET | unix.BPF_K
 		number = 0  // where the number of the call stands
 		kind   = 4  // of the processor
 		first  = 16 // the lower half of the first argument
+		second = 24
 		other  = 0x40000000
 	)
 	refuse := func(no syscall.Errno) uint32 { return unix.SECCOMP_RET_ERRNO | uint32(no) }
@@ -473,15 +504,37 @@ func closeSockets(own bool) error {
 		{Code: equal, K: unix.SYS_KEYCTL, Jf: 1},
 		{Code: give, K: refuse(unix.EPERM)},
 	}
-	if !own {
-		filter = append(filter, []unix.SockFilter{
-			{Code: equal, K: unix.SYS_SOCKET, Jf: 3},
-			{Code: load, K: first},
-			{Code: equal, K: unix.AF_UNIX, Jf: 1},
-			{Code: give, K: refuse(unix.EACCES)},
-		}...)
+	allow := unix.SockFilter{Code: give, K: unix.SECCOMP_RET_ALLOW}
+	when := func(call uint32, then ...unix.SockFilter) []unix.SockFilter {
+		return append([]unix.SockFilter{{Code: equal, K: call, Jf: uint8(len(then))}}, then...)
 	}
-	filter = append(filter, unix.SockFilter{Code: give, K: unix.SECCOMP_RET_ALLOW})
+	// Sockets for datagrams stay shut.
+	noDatagrams := func(answer uint32) []unix.SockFilter {
+		return []unix.SockFilter{
+			{Code: load, K: first},
+			{Code: equal, K: unix.AF_UNIX, Jf: 6},
+			{Code: load, K: second},
+			{Code: and, K: 0xf},
+			{Code: equal, K: unix.SOCK_STREAM, Jt: 2},
+			{Code: equal, K: unix.SOCK_SEQPACKET, Jt: 1},
+			{Code: give, K: refuse(unix.EACCES)},
+			{Code: give, K: answer},
+			allow,
+		}
+	}
+	if !own {
+		const ask = unix.SECCOMP_RET_USER_NOTIF
+		filter = append(filter, when(unix.SYS_SOCKETPAIR, noDatagrams(unix.SECCOMP_RET_ALLOW)...)...)
+		asks := append(slices.Clone(filter), when(unix.SYS_SOCKET, noDatagrams(ask)...)...)
+		for _, call := range []uint32{unix.SYS_BIND, unix.SYS_LISTEN, unix.SYS_CONNECT} {
+			asks = append(asks, when(call, unix.SockFilter{Code: give, K: ask})...)
+		}
+		if handsOver(append(asks, allow), handsAt) == nil {
+			return nil
+		}
+		filter = append(filter, when(unix.SYS_SOCKET, noDatagrams(refuse(unix.EACCES))...)...)
+	}
+	filter = append(filter, allow)
 	program := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
 	if _, _, no := unix.Syscall(unix.SYS_PRCTL, unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program))); no != 0 {
 		return no

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -41,6 +42,7 @@ type bench struct {
 	noWalls bool                   // this computer closes nothing beside Agenity, as a Mac
 	keepJob time.Duration          // how long a building keeps a box that nobody asks for
 	safety  *safety.Search         // see searches
+	browser *browsers.Kept         // see TestABrowserForTheChecks
 	later   atomic.Pointer[[]byte] // what osv.dev has for all kinds a day later
 	stop    func()
 }
@@ -218,7 +220,7 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety, Browsers: b.browser})
 	if err != nil {
 		b.t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -108,6 +109,7 @@ type Round struct {
 	searched  []string         // the programs that have looked it through
 	files     string           // git's name of all its files together, joined with the main branch
 	notes     *notes           // of its quality, see counts.go
+	browser   browser          // that its tests drive
 }
 
 // Took is how long a step took.
@@ -234,6 +236,8 @@ type Options struct {
 	Limit time.Duration
 	// Safety looks each change through for what is not safe. Nil only in tests: then no round has the step.
 	Safety *safety.Search
+	// Browsers are those that the tests of projects drive. Nil only in tests.
+	Browsers *browsers.Kept
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
 	// Site gives each round a container of its own. It has no Boxes where nothing can, and NoSite says
