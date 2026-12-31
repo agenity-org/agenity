@@ -48,6 +48,18 @@ Both run as the same user: a second one needs rights that a careful cluster give
 | to take its files away, or shut them, so that nobody can try the check with broken ones | Agenity is the same user and opens them. Where they are gone the round is red |
 | to use up memory, disk, processes or time | A limit, and its name in the result |
 
+*What else could live on, from a step into the next one or from a box into the next box:*
+
+- *A mount.* Nobody in a box may make one. In a user namespace of its own a program can, where the computer allows that, and it is gone with the last program there; those are ended like all others.
+- *A program behind a namespace of its own, or one that cuts itself loose.* Our program takes over each one whose parent has gone, and the next step begins only when the kernel says that nobody is left.
+- *A timer or a service of the computer (systemd, cron, at), also as root.* A program would have to ask for it over a socket, and none is in a box: no file of the computer, a network of its own with nothing in it, and the user has no rights. Podman makes a timer only for the health check of an image: that of the agents has none, and no change names another image.
+- *A socket.* It ends with the programs that hold it. A box has a network of its own, so no other box can call it, nor find one by name.
+- *Shared memory, queues, `/dev/shm`.* They belong to the container and go with it. Within one box they are what files are.
+- *The keyring of the kernel.* It belongs to the number of the user, which two boxes have in common, so each call for it is refused.
+- *The store of tools and packages.* Only a box of the main branch writes it, each other one gets a copy (point 7). Beside Agenity (point 10) the rounds of one project share a cache of packages, as 0030 says, and there one can leave something for the next.
+- *The memory of a program that crashed.* The kernel gives it to a program of the computer, which keeps it on the disk. No box ever reads that, but it would fill the disk past its limit, so a step leaves none (`RLIMIT_CORE`).
+- *Files.* This is what is left: `setup` writes files that the check reads, because it generates code and installs packages. A `setup` that writes what the check wants to see stands in the commit.
+
 What stays possible is a check that the change itself has made weak. That is a matter of the check and not of the box: 0030 tries one with broken files, and more comes with the tickets for the judge.
 
 **6. Limits.** Half of the processors, a quarter of the memory (2 to 8 GB), 10 GB of disk, 2,048 processes, and the time of 0030; the person can change memory, disk, time and how many run at once. Podman holds memory, processor and processes. Without root nobody can give a

@@ -40,6 +40,7 @@ var whoMay = map[string]string{
 	"search": everybody, "fetch": everybody, "related": everybody, "remember": everybody,
 	"hand_over": everybody, "take_over": everybody, "look_back": everybody, // see TestOnlyOneLeads for who may do nothing else
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
+	"sprint":          "orchestrator shepherd",
 	"project_ticket":  "orchestrator",
 	"spawn":           everybody,
 	"pause":           "orchestrator shepherd",

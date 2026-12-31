@@ -135,7 +135,9 @@ words, nothing is told by a colour alone, red only waits for this person, and bl
 - *At an earlier moment* all of them are looked up in the same course as the picture above. When it is done, the checks of the last pushes, who does what and the limits are of now, and are not there.
 - *Whom it waited for* is not in the course: it changes with each minute, and it is of whoever asks ([0029](0029-people-sign-in-as-themselves.md)). `GET .../waited` has it for now and for `?at=`. Ada
   reads neither how often Grace was asked nor what.
-- *What each sprint delivered, and how often a new version goes live and fails,* is not on the page. Nothing writes `sprint.*` or `deploy.*` into the log yet.
+- *What each sprint brought* has four patterns and not four colours: yellow, blue and red mean other things on this page. At an earlier moment those stand there that were over by then
+  ([0035](0035-proven-poker-and-sprints.md), 20 to 26).
+- *How often a new version goes live and fails* is not on the page. Nothing writes `deploy.*` into the log yet.
 
 **14. After news a page gets what is new** (`internal/ledger/since.go`). Each answer has a mark, and the page asks with it: `?since=`. The mark says which counting the
 answer is of and how much of each of its lists the page has, for these lists only grow at their end while a counting goes on (4). So the daemon keeps nothing about

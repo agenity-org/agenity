@@ -338,6 +338,7 @@ type Runtime struct {
 	stopping      bool           // the daemon ends
 	trials        trials         // how much of a skill a model needs, see skill_fit.go
 	far           elsewhere      // agents on other computers
+	there         thereBook      // which accounts are signed in in the cluster, see signs_in_there.go
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace
@@ -400,6 +401,7 @@ type Runtime struct {
 	itselfWakes chan struct{}                      // KeepItself looks again
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
+	saying      sync.Mutex                         // held over a line about who goes on, and over the change that makes it wrong; taken before mu
 	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 
@@ -446,8 +448,10 @@ type Runtime struct {
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	own        *own.Own                   // see own.go, nil when nothing of a person is kept
 	ownHooks   atomic.Pointer[OwnHooks]
-	covers     Covers                     // see HoldMethod
-	unproven   func(repo string) []int    // see KeepProofs
+	covers     Covers                  // see HoldMethod
+	unproven   func(repo string) []int // see KeepProofs
+	unsized    func(repo string) []int // see KeepSizes
+	toReview   Reviews                 // see KeepReviews
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -559,6 +563,9 @@ func (r *Runtime) WithShepherd(s scrummaster.ScrumMaster) *Runtime {
 // trail.
 func (r *Runtime) RecordEvent(e Event) {
 	if r.events == nil {
+		return
+	}
+	if name, _ := e.Meta["name"].(string); isSeat(name) {
 		return
 	}
 	r.events.push(e)
@@ -1027,6 +1034,7 @@ type SpawnSpec struct {
 	Team         string         // default "default"
 	Role         Role           // default worker
 	Cwd          string         // optional working dir
+	Stays        bool           // whoever starts it wants it in this installation, see moves.go
 	ByPerson     bool           // a person starts it; agents may then start others in Cwd too
 	folder       folder         // set when it is not simply Cwd; see settleFolder
 	madeFolder   string         // the folder that Agenity made for this start, see own_folder.go
@@ -1106,8 +1114,9 @@ type SpawnSpec struct {
 	further   []string // the IDs of those above that one, the nearest first
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
-	itself bool   // it is Agenity itself, see itself.go
-	with   string // then: whose conversation it is, see people.go
+	itself bool    // it is Agenity itself, see itself.go
+	with   string  // then: whose conversation it is, see people.go
+	seat   *seated // it is held as that one is, but it is a seat, see seat.go
 
 	// Anyway starts it also where memory is missing, as far as NoMemory.Anyway allows that.
 	Anyway bool
@@ -1141,6 +1150,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if !spec.itself && spec.desired == nil && (isItself(spec.Name) || spec.Team == Itself) {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errItsName)
+	}
+	if isSeat(spec.Name) && spec.seat == nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: names that begin with %q are for Agenity. Take another one", seatName)
 	}
 	if spec.Role == "" {
 		spec.Role = RoleWorker
@@ -1275,7 +1287,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
 	if spec.itself {
-		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug, spec.with)...)
+		extraArgs = append(extraArgs, r.itselfFlags(spec)...)
 	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
@@ -1585,7 +1597,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 	r.byName[spec.Name] = id // replaces sentinel with real ID
 	kept := copyOf(info)     // the caller gets info itself
 	r.info[id] = kept
-	if spec.itself {
+	if spec.itself && spec.seat == nil {
 		r.itself.begins()
 	}
 	r.activity[id] = act
@@ -1600,7 +1612,9 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 			fmt.Fprintf(os.Stderr, "[chepherd-folders] agents cannot start others in %s: %v\n", spec.folder.real, err)
 		}
 	}
-	if spec.itself {
+	if spec.seat != nil {
+		// it is asked, see Ask
+	} else if spec.itself {
 		go r.typeToItself()
 	} else if err := r.persistInfo(info); err != nil {
 		// Non-fatal: session is live, just won't survive restart.
@@ -1843,7 +1857,8 @@ func (r *Runtime) markExited(id string) {
 	// that came back or took over in a handoff, and heard nothing, did not finish its
 	// work, and nobody else has its conversation.
 	// Agenity itself always comes back: it is in no list where a person could start it.
-	again := d != nil && !r.stopping && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
+	// One that has just moved is no such one: it goes back to where it was.
+	again := d != nil && !r.stopping && !d.onTrial() && (d.spec.itself && d.spec.seat == nil || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
 	if info.lost == nil {
 		info.lost = r.killedLocked(info, code)
 	}
@@ -1862,6 +1877,7 @@ func (r *Runtime) markExited(id string) {
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
 	stays := code == 0 && d != nil && !again && kept(d.spec.AgentSlug, d.spec.AgentArgs)
+	goesBack := d.onTrial() // where it was, and says it in a sentence
 	output, container, was := info.LastOutput, info.container, copyOf(info)
 	agentID, hasAgent := r.sessionToAgent[id]
 	r.mu.Unlock()
@@ -1880,6 +1896,8 @@ func (r *Runtime) markExited(id string) {
 	// Inbox: only for failed exits (clean exits = routine, lives in events
 	// only per v0.6-F refinement)
 	switch {
+	case isSeat(name): // whoever has asked it hears that
+	case goesBack:
 	case left != nil:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q ended with its container. %s", name, left.why))
 	case never != "":
@@ -1928,6 +1946,10 @@ func (r *Runtime) markExited(id string) {
 				said := lastLine(output)
 				if refused(output, d.conversation) {
 					d.conversation, d.start = "", "" // the next try begins a new one, whatever this one noted
+					d.forgetsTalkLocked()
+					if info.run != nil {
+						info.run.refused = true
+					}
 					said = "claude-code cannot go on with its conversation; the next start begins a new one"
 				}
 				how := fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code)
@@ -2228,7 +2250,7 @@ func (r *Runtime) Count() int {
 	if r.mu.TryLock() {
 		n := 0
 		for _, info := range r.info {
-			if info.AgentID != itselfID {
+			if !unseen(info) {
 				n++
 			}
 		}
@@ -2257,7 +2279,7 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 	}
 	pairs := make([]pair, 0, len(r.info))
 	for id, info := range r.info {
-		if info.AgentID == itselfID {
+		if unseen(info) {
 			continue // no list of agents has it
 		}
 		pairs = append(pairs, pair{info: r.shownLocked(info), start: info.Team, act: r.activity[id]})
@@ -2476,7 +2498,7 @@ func (r *Runtime) Get(name string) (*session.Session, *SessionInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	id, ok := r.byName[name]
-	if !ok {
+	if !ok || isSeat(name) {
 		return nil, nil
 	}
 	return r.sessions[id], r.shownLocked(r.info[id])
@@ -2510,10 +2532,10 @@ func copyOf(info *SessionInfo) *SessionInfo {
 func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if info, ok := r.info[contextID]; ok {
+	if info, ok := r.info[contextID]; ok && !isSeat(info.Name) {
 		return r.sessions[contextID], r.shownLocked(info)
 	}
-	if id, ok := r.byName[contextID]; ok {
+	if id, ok := r.byName[contextID]; ok && !isSeat(contextID) {
 		return r.sessions[id], r.shownLocked(r.info[id])
 	}
 	return nil, nil
@@ -2715,14 +2737,27 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // not be stopped, and the person is told. It is ErrNotSaved when the agent is
 // stopped and the next daemon starts it again: it stays in the list, so that
 // somebody can stop it once more.
-func (r *Runtime) Stop(name string) error { return r.StopFor(itDoes, name) }
+func (r *Runtime) Stop(name string) error { return r.RemoveNow(itDoes, name, true) }
 
-// StopFor is Stop because somebody asks for it.
-func (r *Runtime) StopFor(by Doer, name string) error {
+// StopFor is Stop because somebody asks for it. The error is NotKept, and the agent goes on, when something of an
+// agent in a container of its own is in no commit.
+func (r *Runtime) StopFor(by Doer, name string) error { return r.RemoveNow(by, name, false) }
+
+// RemoveNow is StopFor. With anyway somebody has read what goes away with the agent.
+func (r *Runtime) RemoveNow(by Doer, name string, anyway bool) error {
 	r.hearsLast(name)
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	_, err := r.agentLocked(name)
+	if !errors.Is(err, ErrBusy) && d != nil && !anyway {
+		r.mu.Unlock()
+		if err := r.mayGo(d); err != nil {
+			return fmt.Errorf("runtime.Stop: %w", err)
+		}
+		r.mu.Lock()
+		d = r.wantedLocked(name)
+		_, err = r.agentLocked(name)
+	}
 	if errors.Is(err, ErrBusy) { // it may run a moment later, and would stay wanted
 		r.mu.Unlock()
 		return fmt.Errorf("runtime.Stop: %w", err)
@@ -2737,6 +2772,9 @@ func (r *Runtime) StopFor(by Doer, name string) error {
 		err = r.stop(name, "")
 	} else {
 		err = nil
+	}
+	if d != nil && notSaved == nil {
+		r.dropsLuggage(d.moves.Kept)
 	}
 	if d != nil && err == nil && notSaved == nil {
 		r.did(by, "agent_removed", fmt.Sprintf("agent %q was removed and does not come back", name), map[string]any{"name": name})
@@ -3254,8 +3292,15 @@ func (r *Runtime) Rename(by Doer, oldName, newName string) error {
 // enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
 // agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
+//
+// The error is NotKept, and the agent goes on, when what it has in a container of its own could not be saved.
 func (r *Runtime) Restart(by Doer, name string) (*SessionInfo, error) {
 	return r.restart(by, name, true, false)
+}
+
+// RestartNow is Restart. With anyway somebody has read that, and it may be lost.
+func (r *Runtime) RestartNow(by Doer, name string, anyway bool) (*SessionInfo, error) {
+	return r.restart(by, name, true, anyway)
 }
 
 func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
@@ -3285,13 +3330,20 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
 	}
-	if err := r.stop(name, info.ID); err != nil && !errors.Is(err, errStillRuns) {
+	if err := r.mayEnd(spec.desired, anyway); err != nil {
+		return nil, err
+	}
+	if err := r.stop(name, info.ID); errors.As(err, new(*NotKept)) { // the next start waits for that
+		r.notStarted(spec.desired, err)
+		return nil, err
+	} else if err != nil && !errors.Is(err, errStillRuns) {
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
 	r.mu.Lock()
 	r.goesOnForPersonLocked(spec.desired) // as when they write to it
 	if !goesOn {
+		spec.desired.forgetsTalkLocked()
 		spec.desired.conversation, spec.desired.start = "", "" // else a next try goes on with it
 		spec.desired.work.Cut, spec.desired.work.Turn = nil, time.Time{}
 	}
@@ -3787,7 +3839,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: %v\n", spec.Name, err)
 			}
-			openCodeItself(cfg, r.itself.hooks.Briefing(spec.with), says)
+			openCodeItself(cfg, spec.briefed(r), says, spec.tools())
 			break
 		}
 		if !source.lowLimit() {
@@ -3807,8 +3859,8 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		}
 		if spec.itself {
 			r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{
-				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one),
-				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing(spec.with) + codexNotes,
+				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one, spec.tools()),
+				filepath.Join(codexSigns.folder, codexBriefing): spec.briefed(r) + codexNotes,
 			})
 			return
 		}

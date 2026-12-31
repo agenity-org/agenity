@@ -112,7 +112,7 @@ func tookThen(s State) map[string]int64 {
 	all, sized := map[string]int64{}, map[int][]int{}
 	for _, w := range s.Course.Ways {
 		n := len(w.Steps) - 1
-		if w.Steps[n].Place != Proven || w.Begun < 0 {
+		if w.Steps[n].Place != Proven || w.Begun < 0 || w.Own {
 			continue
 		}
 		for n > 0 && w.Steps[n-1].Place == Proven {

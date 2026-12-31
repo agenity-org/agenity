@@ -1,6 +1,6 @@
 <!--
-  ContinueWith: a person gives the work of an agent to another model or program. What there is, and why something
-  cannot be used now, says the daemon. What happens stands above the button, in the name of the agent.
+  ContinueWith: a person gives the work of an agent to another model or program, or lets it go on in another place.
+  What there is, and why something cannot be used now, says the daemon. What happens stands above the button, in the name of the agent.
   session          the agent
   onclose(words)   it is closed; words say what begins now, '' when nothing does
 -->
@@ -33,8 +33,9 @@
         ...o, model: o.name, id: o.model, about: some(o.paid && w.from(o.from, o.runs), o.now && (stands ? w.ranOn : w.runsOn), o.untried && UNTRIED),
         group: o.paid ? PAID : w.subscription(o.from, o.runs),
       })),
+      ...(got?.places ?? []).map((o) => ({ ...o, place: o.id, model: o.name, about: o.now ? (stands ? w.ranHere : w.runsHere) : '', group: w.places })),
     ].map((o) => ({ ...o, why: o.why && timesHere(o.why) }));
-    picked = items.findIndex((o) => o.now && !o.asRole);
+    picked = items.findIndex((o) => o.now && !o.asRole && !o.place);
     trouble = why || '';
   });
 
@@ -42,6 +43,7 @@
   const called = $derived(calledOf(name, true));
   const what = $derived.by(() => {
     if (!o) return '';
+    if (o.place) return o.now ? (s.continues?.place ? w.staysThere(called) : '') : w.goesThere(called, stands, o.stays);
     if (o.now) return o.asRole ? w.noLonger(called, o.model) : s.continues ? w.stays(called, o.model) : '';
     const goesOn = (stands ? w.starts : agentHalt(s) ? w.noNote : chatOf(name)?.lead ? w.leads : w.helps)(called, o.model);
     return [goesOn, s.where && w.elsewhere, w.ifNot(called, o.model)].filter(Boolean).join(' ');
@@ -49,8 +51,9 @@
 
   async function choose() {
     waits = true;
-    trouble = await continueWith(name, { ...o, model: o.id });
+    trouble = await continueWith(name, o.place ? { place: o.place } : { ...o, model: o.id });
     waits = false;
+    if (!trouble && o.place) return view.close((o.now ? w.saidThere : w.saidMoves)(called));
     if (!trouble) view.close((o.now ? w.saidStays : stands ? w.saidStarts : w.saidSoon)(called, o.model));
   }
 </script>
@@ -60,5 +63,5 @@
   intro={w.why}
   none={w.nothing}
   notes={items?.some((x) => x.untried) ? [w.untried] : []}
-  yes={o?.now ? w.yesStay(o.model) : w.yes(o?.model)}
+  yes={o?.place ? (o.now ? w.yesThere : w.yesMove) : o?.now ? w.yesStay(o.model) : w.yes(o?.model)}
   ready={!!what && !waits} onyes={choose} />

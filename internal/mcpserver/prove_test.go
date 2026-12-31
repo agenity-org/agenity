@@ -437,7 +437,7 @@ func TestTheProofIsWrittenBeforeTheWork(t *testing.T) {
 		Note   string
 	}
 	ok(t, p.lead, "write_ticket", map[string]any{"title": "A wish"}, &made)
-	if !strings.Contains(made.Note, "It does not say yet when it is proven (proven_when), and how big it is (points)") {
+	if !strings.Contains(made.Note, "It does not say yet when it is proven (proven_when). Until then it is a wish") {
 		t.Errorf("a new ticket: %+v", made)
 	}
 	n := made.Number
@@ -588,10 +588,48 @@ func TestNobodyKnowsWhoBuiltIt(t *testing.T) {
 	p.stands("then", 1, ledger.Proven)
 }
 
+// Whoever has it built does not say how big it is against those who have no part in it, but with what the
+// person has said, or with what is asked for now.
+func TestTheLeadDoesNotSizeWhatOthersHaveSized(t *testing.T) {
+	p := proving(t, "github")
+	n := p.made(nil)
+	write := func(a map[string]any) string {
+		t.Helper()
+		a["number"] = n
+		var said struct{ Note string }
+		ok(t, p.lead, "write_ticket", a, &said)
+		return said.Note
+	}
+	has := func(want string) {
+		t.Helper()
+		if is := p.h.See(n); !slices.ContainsFunc(is.Labels, func(l string) bool { return l == want }) {
+			t.Errorf("it has the labels %q, and not %s", is.Labels, want)
+		}
+	}
+	write(map[string]any{"points": 5})
+	has("points/5")
+	if err := p.scribe.Says(t.Context(), p.h.Repo(), ledger.Event{Ticket: n, Kind: ledger.TicketVoted, Data: ledger.Data{Points: 5, Cards: []ledger.Card{{Question: "count", Card: "5", Round: 1}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if note := write(map[string]any{"points": 1, "title": "The door opens by itself"}); !strings.Contains(note, "Your points were not taken: others who have no part in it have said 5") {
+		t.Errorf("the lead hears %q", note)
+	}
+	has("points/5")
+	if is := p.h.See(n); is.Title != "The door opens by itself" {
+		t.Errorf("the rest of it was not done: %q", is.Title)
+	}
+	if note := write(map[string]any{"points": 8, "why": "The person wants two doors now."}); note != "" {
+		t.Errorf("with a reason the lead hears %q", note)
+	}
+	has("points/8")
+}
+
 // The lead hears once of each ticket that waits, when its step ends, also when it did nothing itself.
 func TestTheLeadHearsWhatWaitsForItsProof(t *testing.T) {
 	p := proving(t, "github")
+	var returned []int
 	p.rt.KeepProofs(p.scribe.Unproven)
+	p.rt.KeepSizes(func(string) []int { return returned })
 	p.rt.HoldMethod(t.Context(), board.Covers(p.rt.StateDir()))
 	ends := func(who agent) string {
 		t.Helper()
@@ -619,5 +657,25 @@ func TestTheLeadHearsWhatWaitsForItsProof(t *testing.T) {
 	}
 	if said := ends(p.lead); said != "" {
 		t.Errorf("a third time: %s", said)
+	}
+
+	// The same for those that nobody could size. It hears of one again only when that had a size meanwhile.
+	for _, now := range []struct {
+		back  []int
+		hears string
+	}{
+		{[]int{7, 9}, "Tickets #7 and #9 came back: nobody could say how big they are. The newest comment of each says what is missing."},
+		{[]int{7, 9}, ""}, {[]int{7, 9}, ""},
+		{[]int{9}, ""}, {[]int{7, 9}, "Ticket #7 came back: nobody could say how big it is. Its newest comment says what is missing."},
+	} {
+		returned = now.back
+		_, lead := p.rt.Get("lead")
+		p.rt.Heard(runtime.Caller{ID: lead.AgentID, Name: "lead"}, "eyes") // it is told once until somebody writes to it
+		if said := ends(p.hand); said != "" {
+			t.Errorf("with %v a helper hears %q", now.back, said)
+		}
+		if said := ends(p.lead); now.hears == "" && said != "" || !strings.Contains(said, now.hears) {
+			t.Errorf("with %v the lead hears %q, want %q", now.back, said, now.hears)
+		}
 	}
 }

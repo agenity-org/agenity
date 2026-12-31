@@ -27,6 +27,7 @@ export function shown(repo, table) {
     if (!to || to === c.column) return c;
     for (const [sum, by] of [[sums[c.column], -1], [sums[to], 1]]) {
       sum.tickets += by;
+      if (c.own) continue; // it counts apart
       if (c.guessed) sum.unsized += by; else sum.points += by * c.points;
     }
     return { ...c, column: to, moves: true };
@@ -54,6 +55,13 @@ export async function put(repo, number, to, said = '') {
   // It is there, also when no board comes that shows it: the one that the page has is of before. So it stays until one comes.
   Promise.all(paths.map(boards.good)).then(() => { if (moving[k] === is) set(); });
   return answer;
+}
+
+/** The size that the person says for a ticket. It counts, whatever others have said. */
+export async function size(repo, number, points) {
+  await ask('/kanban/size', 'POST', { repo, number, points });
+  newsForAll();
+  await Promise.all([boards.again(boardAt(repo)), boards.again(boardAt(repo, true))]);
 }
 
 /** The name of the project whose board it is. Agents without one have only that of their repository. */

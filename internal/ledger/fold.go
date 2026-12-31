@@ -14,6 +14,7 @@ const (
 	Parked     = "parked" // or taken up again
 	Proven     = "proven"
 	Reopened   = "reopened"
+	Apart      = "apart" // it was counted until the log knew that Agenity itself has put it there
 )
 
 // State is a project at one moment, with the way that led there.
@@ -44,12 +45,14 @@ type Lines struct {
 	Keep    int `json:"keep"`
 	Repair  int `json:"repair"`
 	Learn   int `json:"learn"`
-	Guessed int `json:"guessed"` // of Scope: nobody has sized it
-	Tickets int `json:"tickets"` // how many are in Scope
-	Done    int `json:"done"`    // and how many of them are proven
-	First   int `json:"first"`   // and of these, how many never came back
-	Half    int `json:"half"`    // half of them were proven so many seconds after they were begun, 0 while that is known of fewer than NeedDone
-	Usual   int `json:"usual"`   // and 85 of 100 after so many
+	Guessed int `json:"guessed"`  // of Scope: nobody has sized it
+	Tickets int `json:"tickets"`  // how many are in Scope
+	Done    int `json:"done"`     // and how many of them are proven
+	First   int `json:"first"`    // and of these, how many never came back
+	Half    int `json:"half"`     // half of them were proven so many seconds after they were begun, 0 while that is known of fewer than NeedDone
+	Usual   int `json:"usual"`    // and 85 of 100 after so many
+	Own     int `json:"own"`      // what Agenity itself has put there. Nobody asked for it, so it is in none of the others
+	OwnLeft int `json:"own_left"` // of that, what is not proven
 }
 
 // Day is how things stood when it ended, and what moved in it.
@@ -222,12 +225,12 @@ func (f *fold) state(until time.Time) State {
 	ways := make([]Way, 0, len(f.ways))
 	s.Course = Course{Moments: slices.Clip(f.Course.Moments), Ways: make([]*Way, len(f.ways)), Begun: -1}
 	for n, w := range f.ways {
-		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Begun: w.Begun, Steps: slices.Clip(w.Steps), touched: w.touched})
+		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), touched: w.touched})
 	}
 	slices.SortFunc(ways, func(a, b Way) int { return a.Number - b.Number })
 	for i := range ways {
 		w := &ways[i]
-		if s.Course.Ways[i] = w; w.Begun >= 0 && (s.Course.Begun < 0 || w.Begun < s.Course.Begun) {
+		if s.Course.Ways[i] = w; w.Begun >= 0 && !w.Own && (s.Course.Begun < 0 || w.Begun < s.Course.Begun) {
 			s.Course.Begun = w.Begun
 		}
 	}
@@ -311,10 +314,10 @@ func (f *fold) add(e *Event, on time.Time) {
 	if k.Come && !was.Come {
 		k.came, k.wish, k.Guess = f.date, k.person && f.begun, f.middle()
 	}
-	f.begun = f.begun || k.Started
+	f.begun = f.begun || k.Started && !k.Own
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
-	f.time(k, was.Place(), on)
+	f.time(k, was, on)
 	// It went over when another agent has it now than before. What is learned late changes nothing when somebody has it since, and a lead that puts a ticket
 	// into work and gives it away a moment later has not worked at it, see placed.
 	if e.Kind == WorkHandedOver && k.Come && was.Who != "" && k.Who != "" && k.Who != was.Who && (k.begun.IsZero() || on.Sub(k.begun) > toPlace) {
@@ -334,8 +337,14 @@ func (f *fold) add(e *Event, on time.Time) {
 // time notes when the work at a ticket began, and how long it took when it is proven. That is from the
 // first beginning to the last proof, also when it lay aside or came back. When nobody saw it begin, nobody
 // knows how long it took.
-func (f *fold) time(k *known, was string, on time.Time) {
-	is := k.Place()
+func (f *fold) time(k *known, before Ticket, on time.Time) {
+	was, is := before.Place(), k.Place()
+	if before.Own {
+		was = ""
+	}
+	if k.Own {
+		is = ""
+	}
 	if was == is {
 		return
 	}
@@ -389,6 +398,7 @@ func changed(list []int, n int, by int64) []int {
 type counted struct {
 	place                  string
 	scope, proven, guessed int
+	own                    int // for the lines Own and OwnLeft, and nothing for the others
 	colour                 string
 	back                   bool
 }
@@ -397,6 +407,9 @@ func (t *Ticket) counts() counted {
 	place := t.Place()
 	if place == "" || place == Parked {
 		return counted{}
+	}
+	if t.Own {
+		return counted{place: place, own: cmp.Or(t.Points, t.Guess)}
 	}
 	c := counted{place: place, scope: cmp.Or(t.Points, t.Guess), colour: Colour(t.Type), back: t.Back > 0}
 	if t.Points == 0 {
@@ -413,6 +426,12 @@ func (f *fold) count(c counted, times int) {
 		return
 	}
 	n, points := &f.now, times*c.scope
+	if c.own > 0 {
+		if n.Own += times * c.own; c.place != Proven {
+			n.OwnLeft += times * c.own
+		}
+		return
+	}
 	n.Scope += points
 	n.Guessed += times * c.guessed
 	n.Tickets += times
@@ -471,6 +490,8 @@ func (f *fold) move(e *Event, k *known, was Ticket, on time.Time) {
 		cause = Proven
 	case was.Parked != k.Parked:
 		cause = Parked
+	case e.Kind == TicketOwn:
+		cause = Apart
 	}
 	i, there := f.moves[why{k.Number, cause}]
 	if !there {

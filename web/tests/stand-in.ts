@@ -86,6 +86,7 @@ export async function standIn() {
     told: '', // who has what the person said of a ticket that does not work
     named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
     moved: [] as any[], // bodies of the calls that move a ticket
+    sized: [] as any[], // what the person has said how big it is
     phones: [] as any[],
     people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
     owners: {} as Record<string, string>, // who else has connected a subscription
@@ -133,6 +134,8 @@ export async function standIn() {
     rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
+    flows: [] as any[], // what somebody has said of the sprints
+    flowNo: '', // why that is not taken
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
@@ -145,7 +148,10 @@ export async function standIn() {
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
     noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
+    notKept: '', // why the container of an agent does not end
     memoryLow: '', // what a person reads while the memory is nearly used up
+    asksThere: [] as any[], // the Claude accounts that nobody has signed in to in the cluster yet
+    moves: null as null | { place: string; on: boolean; share: number }, // who shares the one container
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
@@ -156,6 +162,7 @@ export async function standIn() {
       const login = s.logins.find((l) => l.id === id);
       Object.assign(login, { over: true, signed_in: signedIn });
       if (!signedIn) return;
+      if (login.there) { s.asksThere = s.asksThere.filter((a) => a.account !== login.account); return; }
       const before = s.claude.find((a) => a.id === login.account);
       if (before) { delete before.ended; delete before.barred; }
       else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
@@ -218,7 +225,7 @@ export async function standIn() {
       done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
-      places: { done: !missing.includes('places'), all: places },
+      places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}), ...(s.moves ? { moves: s.moves } : {}) },
       voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
   }
@@ -252,6 +259,7 @@ export async function standIn() {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
         if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
+        if (s.moves && body.moves !== undefined) s.moves.on = body.moves;
         Object.assign(s.chosen, body);
       }
       return json(setup());
@@ -355,6 +363,7 @@ export async function standIn() {
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
     const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, exited: false, chat: undefined, ...state } : x)); };
     if (one && s.refuses) return json({ error: s.refuses.error }, s.refuses.code);
+    if (one && s.notKept && (call || method === 'DELETE') && query.get('anyway') !== 'true' && s.sessions.find((x) => x.name === one)?.where) return json({ error: s.notKept, anyway: true }, 409);
     if (one === 'Agenity' && s.itself) {
       if (call !== 'restart') return json({ error: 'Agenity itself is always here, so that you have somebody to speak with. You can start it again and choose its model.' }, 409);
       runs++;
@@ -379,7 +388,7 @@ export async function standIn() {
     }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
     if (path === '/api/v1/claude-logins') {
-      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, over: false, signed_in: false };
+      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, there: body.there, over: false, signed_in: false };
       s.logins.push(login);
       await s.beginWaits;
       return json({ id: login.id, account: login.account });
@@ -437,6 +446,17 @@ export async function standIn() {
       }
       s.news();
       return json({ ok: true, column, ...(body.said && s.told ? { told: s.told } : {}) });
+    }
+    if (path === '/api/v1/kanban/size') {
+      if (s.boardError) return json({ error: s.boardError }, 422);
+      s.sized.push(body);
+      const card = s.board.cards.find((c: any) => c.number === body.number);
+      card.points = body.points;
+      delete card.guessed;
+      if (card.column === 'wishes' && card.named) card.column = 'ready';
+      s.sheets[body.number] = { ...s.sheets[body.number], yours: true };
+      s.news();
+      return json({ ok: true });
     }
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : tagged(tableOf(query.get('repo')!, s.board, query.has('all')));
     const [, ofTeam, number, proof] = path.match(/^\/api\/v1\/teams\/([^/]+)\/tickets\/(\d+)(?:\/pictures\/([^/]+))?$/) ?? [];
@@ -552,6 +572,13 @@ export async function standIn() {
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
       return json(called(s.skillFit));
     }
+    const [, flows] = path.match(/^\/api\/v1\/teams\/([^/]+)\/flow$/) ?? [];
+    if (flows && method === 'POST') {
+      if (s.flowNo) return json({ error: s.flowNo }, 500);
+      s.flows.push(body);
+      Object.assign(s.course[flows].sprints, { off: !!body.off }, body.off ? {} : body);
+      return json({ ok: true });
+    }
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
     const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
     if (waits) return json(s.waited(query.get('at')));
@@ -589,7 +616,7 @@ export async function standIn() {
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: called(s.sessions), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: called(s.sessions), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': called(s.economy),
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

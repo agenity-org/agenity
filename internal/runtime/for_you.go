@@ -191,7 +191,13 @@ func (r *Runtime) AnswerFound(by Caller, id, why string) (foryou.Item, error) {
 	}
 	me, _ := r.Standing(name)
 	whose := r.orderOf(by.ID).Person
+	if q, _ := r.forYou.One(id); q.Plan != "" && q.Open() {
+		return foryou.Item{}, fmt.Errorf("this one Agenity asks, and only the person answers it. It ends when you note what they said with agenity.plan_answered, or propose another plan")
+	}
 	mine := slices.DeleteFunc(r.forYou.Waiting(foryou.Question), func(q foryou.Item) bool {
+		if q.Plan != "" {
+			return true
+		}
 		own := r.NameNow(q.By) == name // a lead also closes those of others, but reads none that somebody else was asked
 		return q.Team != me.Team || !own && (!me.Leads() || q.Person != whose)
 	})

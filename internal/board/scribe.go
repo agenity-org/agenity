@@ -28,6 +28,7 @@ type Scribe struct {
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
+	clock *time.Location // see Clock
 }
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
@@ -37,7 +38,9 @@ type kept struct {
 	answers chan struct{} // closed when the one that a page began is over, see Known
 	did     []ledger.Event
 	soon    *time.Timer
-	whole   time.Time // when each ticket was looked at; reading guards it
+	whole   time.Time      // when each ticket was looked at; reading guards it, and these two
+	read    time.Time      // when the last reading began that went well
+	told    map[int]string // each ticket as it was when its history was read, see Issue.mark
 
 	book    sync.Mutex
 	events  []ledger.Event // the log
@@ -74,7 +77,7 @@ func (s *Scribe) of(project string) *kept {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.repos[project] == nil {
-		s.repos[project] = &kept{has: map[string]bool{}, tickets: map[int]Issue{}}
+		s.repos[project] = &kept{has: map[string]bool{}, tickets: map[int]Issue{}, told: map[int]string{}}
 	}
 	return s.repos[project]
 }
@@ -215,14 +218,19 @@ func (s *Scribe) events(ctx context.Context, project string, k *kept) ([]ledger.
 }
 
 // Read asks the Git server of a repository what happened to its tickets, and adds what the log
-// does not have. It adds all or nothing.
+// does not have. It adds all or nothing. Those who come while it asks share the next time: it begins after all of them
+// have come, so it has what each of them wants to know.
 func (s *Scribe) Read(ctx context.Context, repo string) error {
 	project := runtime.RepoAddress(repo)
-	k := s.of(project)
+	k, came := s.of(project), time.Now()
 	k.reading.Lock()
 	defer k.reading.Unlock()
+	if k.read.After(came) {
+		return nil
+	}
+	began := time.Now()
 	s.mu.Lock()
-	k.asked = time.Now()
+	k.asked = began
 	did := slices.Clone(k.did)
 	s.mu.Unlock()
 
@@ -240,6 +248,8 @@ func (s *Scribe) Read(ctx context.Context, repo string) error {
 	}
 	if err != nil {
 		s.Librarian.hear(project, nil, nil, nil, false, err)
+	} else {
+		k.read = began
 	}
 	if news || said != was {
 		s.tells(project)
@@ -341,7 +351,12 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	tickets := ledger.Tickets(log)
 	isTicket := func(n int) bool { return there[n] || tickets[n].Come }
 
-	happened, err := at.happened(ctx, issues, since)
+	// A server is asked for the history of one ticket after the other. That of a ticket that is as it was then has nothing new.
+	asksOf := issues
+	if !whole {
+		asksOf = slices.DeleteFunc(slices.Clone(issues), func(i Issue) bool { return k.told[i.Number] == i.mark() })
+	}
+	happened, err := at.happened(ctx, asksOf, since)
 	if err != nil {
 		return shown, b.explain(ctx, err, 0, false)
 	}
@@ -430,7 +445,21 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	if whole {
 		k.whole = now
 	}
+	for _, i := range issues {
+		if delete(k.told, i.Number); now.Sub(i.Updated) >= settles {
+			k.told[i.Number] = i.mark()
+		}
+	}
 	return shown || len(news) > 0, nil
+}
+
+// mark is another one after each thing that somebody did to a ticket. The time alone has seconds only.
+func (i Issue) mark() string {
+	is := fmt.Sprint(i.Updated.UnixNano(), i.Closed)
+	for _, l := range i.Labels {
+		is += "\n" + l.Name
+	}
+	return is
 }
 
 // asWritten is a list with the tickets as they are that were changed here a moment ago: the list of

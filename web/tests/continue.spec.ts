@@ -157,7 +157,7 @@ test.describe('with a stand-in for the daemon', () => {
     for (const [name, words] of [
       ['off', 'off starts on Kimi K3.1 Pro, and goes on from its tickets and its commits.'],
       ['full', 'full cannot write a note now. So it goes on as Kimi K3.1 Pro from its tickets and its commits.'],
-      ['away', 'It gets a new computer there, with what it has pushed.'],
+      ['away', 'It gets a new container there. Its files come along, also those in no commit, and only what programs make again, as node_modules, does not.'],
     ]) {
       ask = await asks(name);
       await ask.getByRole('radio', { name: /Kimi/ }).check();

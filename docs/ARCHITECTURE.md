@@ -50,6 +50,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
+| The agents that run already move into containers of their own in the cluster, by themselves or when a person says so | `internal/runtime/moves.go`, `luggage.go`, `changes.sh` (`save`, `pack`), `lay.sh`, and the shifts | Built, tested with the stand-in for Claude Code of `internal/e2e` and made-up containers on one computer, not in a real cluster ([ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Memory: what a project knows, for its agents and for the page Library | `internal/memory/`, `internal/board/librarian.go` (the tickets for it), `internal/runtime/mirror.go` (its copy of the repository), `internal/mcpserver/memory.go`, `internal/runtimehttp/memory.go`, `web/src/components/library/` | Built, tested with repositories and stand-ins for Git servers, on SQLite and PostgreSQL ([ADR 0036](adr/0036-what-a-project-knows.md)). It reads texts, code, and web pages in `docs`, with what a person kept for the project. It finds by words and by relations, not yet by meaning, and reads no Word, Excel, PDF or picture. While the built-in Git server starts, it waits for the event that it stands |
@@ -98,6 +99,8 @@ keeps it. The same person again gets the new token; another one is one more acco
 account that it was opened with. Everything that is done for it goes with that account: clone, fetch and push, the name on the commits, the
 Board. A second account opens the same repository in a clone of its own. When an account is removed, its projects take no other one by
 themselves. New work always has a project; a new one is a repository that `POST /api/v1/repositories` makes on the account.
+A repository has one project: new work for one that a project works on already is a message to its lead (`agentsOn` in `web/src/lib/git.js`
+for the page, `leadOf` in `internal/runtimehttp/itself.go` for Agenity itself), and a second project on it begins only when a person has said so.
 Where the installation brings its Git server, that one is chosen already, and each person connects their own account there: with a token,
 or with a sign-in at the server when the entry names a client (`client_id` or `client_id_file`, `client_secret_file`; Gitea and GitLab) and
 Agenity knows its own address (`--public-url`). Such a token ends after an hour or two. `Fresh` in `internal/runtime/git_signin.go` renews
@@ -152,7 +155,8 @@ at once as far as it stays inside what the person has set: helpers at the same t
 (`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
 their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
 smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
-`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes.
+`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes. Agenity itself puts a plan that waits before the person, as a question like every other
+one (`internal/runtime/plan_asks.go`), and a yes or a no under it counts at once.
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
 "Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
@@ -177,7 +181,7 @@ time. A box has nothing of the computer and no network: its line ([ADR 0007](adr
 what its programs fetch goes out over it to a few hosts (`gate.go`). The main branch alone fills the store of tools and packages (`stock.go`). The result
 goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). It is green, red, or `broke`: nobody knows, because podman, the cluster, the computer, the network or a server
 stood in the way. That one is tried again by itself, and the lead and the person hear what helps. `agenity.write_ticket` asks `MayClose` before an agent closes a
-ticket: red, waiting and `broke` hold it. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
+ticket: red, waiting and `broke` hold it. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`). Nobody has asked for it, so the log has `ticket.own` for it and it counts apart (`delivery.Line`, `Runtime.PutThere`). And `agenity commands` writes the commands (`line.go`).
 
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
@@ -269,7 +273,8 @@ silent computer for 60 seconds, and not for the 300 of the cluster (`silent` in 
 disk of that computer: no other computer could take it, and it goes on when that one is back. That it is silent the program knows from the
 Pods of the same account that cannot end there (`waitsLocked`). The scheduler only says that some computers have a taint. At a program that a
 signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
-agent there again, it reads the same.
+agent there again, it reads the same. An agent whose move into the cluster has not worked for a minute yet gets no new container either: it
+goes back to where it was (`onTrial` in `moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)).
 
 A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
 last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
@@ -293,7 +298,7 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
   With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
   - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
     OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
-    names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
+    names no other folder, and one of a person only with the address of a repository: when the Pod fails, what is not pushed goes with it. Agenity itself and Codex stay beside the daemon.
   - **What a Pod keeps** (`internal/pods/room.go`): a request of 500m and 1024 MiB (`elsewhere.kubernetes.ask`), with a limit of 2 processors and
     4096 MiB. A quota counts both. A node whose Pods all use their limit at once can run out of memory, and the cluster then ends one of them.
     The lead reads both numbers in the answer of `agenity.spawn`.
@@ -403,7 +408,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
 | Keys and the other accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
 | Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, mail address, date), `.claude/` belongs to Claude Code | Yes |
-| How full each subscription is, what it is for, how long the last hand-overs took, and whether agents hand over by themselves | `shifts.json` | Yes |
+| How full each subscription is, what it is for, how long the last hand-overs took, whether agents hand over and move by themselves, and which projects know of it | `shifts.json` | Yes |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
@@ -425,6 +430,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
 | The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| What an agent in a container of its own had in no commit when its last container ended, and the record of its conversation. Only Agenity reads them. Files that no agent needs any more are removed | `luggage/` | Yes |
 | What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
@@ -598,6 +604,12 @@ and nobody proves a ticket by them.
 - `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
   with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
   (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.
+- How big a ticket is say agents that have no part in it (the same record, points 13 to 19). `internal/poker` has the rules of a hand and all its words, without a clock, a network or a model.
+  `internal/board/deal.go` finds the tickets without a size, deals, and writes what came out; `cmd/run.go` starts it. `internal/runtime/seat.go` is a seat: an agent on the subscription of a helper that has no
+  tool, is in no list, and answers with the last words of its turn. `internal/memory/code.go` names the files where the code of a ticket is. The person's own card goes to `POST /api/v1/kanban/size`.
+- A sprint is a stretch of the clock, and no ticket moves because of it (the same record, points 20 to 26). `internal/ledger/sprint.go` says from the log when one begins and ends, what it promises and what it brought.
+  `internal/board/sprints.go` looks at the clock every 20 seconds and writes the beginning and the end into the log. Whoever leads says with `agenity.sprint` what one promises, and what is done in another way after it. The person
+  chooses how long they are, or that there are none, with `POST /api/v1/teams/{name}/flow`. The page gets them with the course, after news only when they are others.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
@@ -634,8 +646,9 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
 - **In a Pod of its own an agent gets the folder of its account from a disk of the cluster** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). By default each account has a
-  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`). Somebody signs in once, in the terminal of the first agent of the account (`farStart` in
-  `internal/runtime/elsewhere.go`), all its Pods run on one node, and Agenity has nothing of it: an agent on that account beside Agenity needs a sign-in of its own.
+  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`), all its Pods run on one node, and Agenity has nothing of what is on it. Somebody signs in there once for each account, in a small container that the page
+  opens (`StartLoginThere` in `internal/runtime/signs_in_there.go`). Until then the agents of the account start and stay beside Agenity (`StartsIn`), so none waits for a person. That it was done Agenity knows from
+  `claude auth status` in a container, and keeps as a time for each account (`signed-in-there.json`).
 - **With `signIns.volume: shared` it gets the same folder as an agent here.** `claude-accounts/` is then a volume
   of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
   nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use
@@ -708,6 +721,12 @@ When a subscription is nearly used up, other agents on the person's next one go 
 - **When what a person chose does not start,** no other one is tried. The row of the new agent keeps on what the one before ran (`took.back`), its
   conversation too, until its model has answered, or until it has run for a minute where the program has a sign-in of its own. When it ends before that, or the source refuses it
   (`RefusedModel`), one change of the row puts that back, the one before goes on in its conversation, and the person reads why. The old lead leads until the next one has taken over.
+- **The target can be a place** (`moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)): `POST .../continue` with `{place}`, which is `here` or the cluster. The same agent goes on there; as with every hand-over its row is a new one.
+  `movesByItself` gives that target to one agent after the other when it has nothing in work, unless `PUT /api/v1/setup` with `{"moves": false}` turned it off. Its computer is ordered first and waits with `shift.run`; when it has called home, the
+  agent's work goes to the Git server (`saves`), one change of its row says the new place, and the start there finds the computer ready. Claude Code goes on with its conversation (`sendsTalk`, and `fetchesRecord` on the way
+  back). `moves` in the row of an agent says whether it is to stay, how often it could not move, and on which branch its work is. A lead in the cluster hands over in its place and not beside itself, because its work is on a disk that goes away with it.
+- **No container of an agent ends with something that lies only in it** (`keeps_work.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md), point 4). A stop, a restart, a hand-over and a program that ends by itself save the commits, the files and the conversation first,
+  and the next container begins with them. When that does not work nothing ends, and the answer is 409 with `anyway`: `POST .../stop`, `.../restart`, `.../start`, `.../start-fresh` and `DELETE` take `?anyway=true` after a person has read why. `DELETE` also says before what lies nowhere else.
 
 ## 7. Ports, outside connections, settings
 

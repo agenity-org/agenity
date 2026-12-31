@@ -93,6 +93,7 @@ type desired struct {
 	rests  *time.Time // it waits until its subscription is fresh again
 	chosen *chosen    // a person chose on what it runs, see continue_with.go
 	volume string     // the one that it works in, "" for its own
+	moves  moves      // from one place to another, see moves.go
 
 	others  []string // these people have written to it, and it does not work for them, see sharedLocked
 	through []string // these people wrote to it last through Agenity itself, so that one hears the answers too
@@ -174,6 +175,7 @@ type savedSpec struct {
 	Below         *Spent          `json:"below,omitempty"`
 	WorthSaid     float64         `json:"worth_said,omitempty"`
 	Shift         *shift          `json:"shift,omitempty"`
+	Move          *shift          `json:"move,omitempty"` // the same to another place: 0.36.0 would take it for a hand-over to the next subscription
 	Took          *took           `json:"took,omitempty"`
 	Before        []earlier       `json:"before,omitempty"`
 	Led           string          `json:"led,omitempty"`
@@ -189,6 +191,7 @@ type savedSpec struct {
 	ClaudeHome    string          `json:"claude_home,omitempty"`
 	Method        *method         `json:"method,omitempty"`
 	Wish          *wish           `json:"wish,omitempty"`
+	Moves         *moves          `json:"moves,omitempty"`
 	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 }
 
@@ -262,6 +265,12 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	if d.wish != (wish{}) {
 		s.Wish = new(d.wish)
 	}
+	if d.moves != (moves{}) {
+		s.Moves = new(d.moves)
+	}
+	if s.Shift != nil && s.Shift.To.moves() {
+		s.Shift, s.Move = nil, s.Shift
+	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
 	}
@@ -334,7 +343,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
-		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
+		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
@@ -345,6 +354,9 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			For: s.For, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
+	}
+	if s.Moves != nil {
+		d.moves = *s.Moves
 	}
 	d.limitsOfBefore()
 	return d, nil
@@ -399,7 +411,7 @@ func (r *Runtime) changeLocked(c changed) error {
 		c.agents = append(c.agents, r.withoutLeadLocked(gone)...)
 	}
 	for _, d := range c.agents {
-		if d.id != itselfID { // the daemon starts it anew each time
+		if !d.spec.itself { // the daemon starts it anew each time
 			r.unsaved.agents[d.id] = true
 		}
 	}
@@ -408,7 +420,7 @@ func (r *Runtime) changeLocked(c changed) error {
 		if r.wantedLocked(gone.spec.Name) == nil {
 			gone.memberships = r.takeMembershipsLocked(gone.spec.Name)
 		}
-		if gone.id != itselfID {
+		if !gone.spec.itself {
 			r.unsaved.agents[gone.id] = true
 		}
 	}
@@ -654,8 +666,8 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			}
 			instead = old
 		}
-		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead}
-		if spec.itself {
+		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead, moves: moves{Stays: spec.Stays}}
+		if spec.itself && spec.seat == nil {
 			d.id = itselfID
 		}
 		if instead != nil && !slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.home == instead.home }) {

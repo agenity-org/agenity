@@ -45,18 +45,41 @@ export default {
 
   // What a person can do with it
   does: { restart: 'Restart', start: 'Start', fresh: 'Start fresh', stop: 'Stop', delete: 'Delete' },
+  files: {
+    stay: 'Its files stay.',
+    goAlong: 'Its files stay, also those in no commit. Only what programs make again, as node_modules, is not there any more.', // in a container of its own
+  },
   asks: {
-    fresh: (name) => ({ title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' }),
-    delete: (name, folder, ends) => ({
+    fresh: (name, files) => ({ title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. ${files}`, yes: 'Start fresh' }),
+    delete: (name, stays, ends) => ({
       title: `Delete ${name}?`,
-      text: `${name} goes out of the list and its conversation ends for good. ${folder ? `The files it made stay in ${folder}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.` : 'The files it worked on stay.'}${ends ? '' : ' To go on later, use Stop instead.'}`,
+      text: `${name} goes out of the list and its conversation ends for good. ${stays}${ends ? '' : ' To go on later, use Stop instead.'}`,
       yes: 'Delete',
     }),
-    restart: (name) => ({ title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. Its files stay.`, yes: 'Restart' }),
-    stop: (name) => ({ title: `Stop ${name}?`, text: `${name} cannot go on with its conversation. When you start it again, it begins a new one. Its files stay.`, yes: 'Stop' }),
-    anyway: (name) => ({ title: `Start ${name} anyway?`, yes: 'Start it anyway' }),
+    restart: (name, files) => ({ title: `Restart ${name}?`, text: `${name} cannot go on with its conversation, it begins a new one. ${files}`, yes: 'Restart' }),
+    stop: (name, files) => ({ title: `Stop ${name}?`, text: `${name} cannot go on with its conversation. When you start it again, it begins a new one. ${files}`, yes: 'Stop' }),
+    // When a person has read the reason against it
+    anyway: {
+      start: (name) => ({ title: `Start ${name} anyway?`, yes: 'Start it anyway' }),
+      fresh: (name) => ({ title: `Start ${name} anyway?`, yes: 'Start it anyway' }),
+      restart: (name) => ({ title: `Restart ${name} anyway?`, yes: 'Restart it anyway' }),
+      stop: (name) => ({ title: `Stop ${name} anyway?`, yes: 'Stop it anyway' }),
+      delete: (name) => ({ title: `Delete ${name} anyway?`, yes: 'Delete it anyway' }),
+    },
   },
-  notStarted: (name) => `${name} has not started.`,
+  // What stays of an agent that somebody deletes
+  kept: {
+    there: 'Its commits stay at the Git server. Its container goes away with all else, and you read first when that is something that lies nowhere else.',
+    folder: (folder) => `The files it made stay in ${folder}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.`,
+    files: 'The files it worked on stay.',
+  },
+  notDone: {
+    start: (name) => `${name} has not started.`,
+    fresh: (name) => `${name} has not started.`,
+    restart: (name) => `${name} was not restarted.`,
+    stop: (name) => `${name} was not stopped.`,
+    delete: (name) => `${name} was not deleted.`,
+  },
   doing: {
     start: (name) => `Starting ${name} …`,
     restart: (name) => `Restarting ${name} …`,
@@ -102,7 +125,19 @@ export default {
     noNote: (name, model) => `${name} cannot write a note now. So it goes on as ${model} from its tickets and its commits.`,
     leads: (name, model) => `${name} writes down where everything stands. ${model} reads that, and then leads in its place, with the same name, plan and helpers.`,
     helps: (name, model) => `${name} finishes what it is doing, writes down where it is, and goes on as ${model} on the same branch with the same tickets.`,
-    elsewhere: 'It gets a new computer there, with what it has pushed.',
+    elsewhere: 'It gets a new container there. Its files come along, also those in no commit, and only what programs make again, as node_modules, does not.',
+    // The same model in another place
+    places: 'The same model, somewhere else',
+    ranHere: 'it ran here',
+    runsHere: 'it runs here now',
+    staysThere: (name) => `${name} stays where it is and goes on with its work.`,
+    goesThere: (name, stopped, stays) => `${stopped ? `${name} starts there` : `${name} finishes what it is doing and goes on there`}, with the same model, tickets and chat. ${stays ? stays + ' ' : ''}If it does not start there, it goes on where it is.`,
+    saidThere: (name) => `${name} stays where it is.`,
+    saidMoves: (name) => `${name} moves soon.`,
+    yesThere: 'Stay there',
+    yesMove: 'Move it there',
+    comesBack: { note: 'Writes its note, then comes back into this installation', starts: 'Comes back into this installation now', soon: 'Comes back into this installation when it has nothing to do' },
+    moves: { note: 'Writes its note, then moves into a container of its own', starts: 'Moves into a container of its own now', soon: 'Gets a container of its own when it has nothing to do' },
     ifNot: (name, model) => `If ${model} does not start, ${name} stays as it is.`,
     saidStays: (name, model) => `${name} stays on ${model}.`,
     saidStarts: (name, model) => `${name} starts on ${model}.`,

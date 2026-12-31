@@ -16,8 +16,21 @@ export default {
     example: 'For example: a website for my coffee shop, with the menu and the opening hours',
     send: 'Send',
     starting: 'Your lead is starting…',
+    sending: 'Sending…',
+    // The project has a lead already. `name` is empty where nobody gave it one.
+    goesTo: (name, team) => `It goes to ${name ? `${name}, the lead` : 'the Tech Lead'} of ${team}, who works on this project already.`,
+    startsAgain: (name) => `${name || 'The Tech Lead'} does not run. It starts again when you send this.`,
+    readsLater: (name) => `${name || 'The Tech Lead'} does not run at this moment. It reads this as soon as it runs again.`,
+    second: (team) => `A second project begins beside ${team}, with a lead of its own.`,
+    changeWho: 'Change who does it',
+    doneWho: 'Done with who does it',
+    who: 'Who does it?',
+    leadOf: (name, team) => `${name ? `${name}, the lead` : 'Tech Lead'} of ${team}`,
+    asSecond: 'A new lead, in a second project on the same code',
+    whatSecond: (team) => `It has a conversation and a plan of its own, and the code and the tickets are the same as in ${team}. Neither lead hears what you say to the other one.`,
+    gone: (name) => `${name || 'The Tech Lead'} is not there any more. Look once more at who does it, then send it again.`,
     orGoOn: 'Or go on with a lead that is there',
-    goOn: (name) => `Go on with ${name}`,
+    goOn: (name, team) => (name ? `Go on with ${name} in ${team}` : `Go on with the Tech Lead of ${team}`),
     speak: 'Speak instead of typing',
     stopListening: 'Stop listening',
     hears: 'You are speaking.',
@@ -29,7 +42,7 @@ export default {
     newProject: 'A new project',
     onAccount: (account) => `on ${within(account)}`,
     project: 'Project',
-    leadOf: (team) => `the lead of ${team}`,
+    leadSpoken: (team) => `the lead of ${team}`,
     doneProject: 'Done with the project',
     nameFault: 'The name of a project has 3 to 40 letters, digits or hyphens.',
     isTaken: (name) => `There is a project ${name} already. Choose it in the list, or take another name.`,
@@ -80,9 +93,9 @@ export default {
 
   // The window of a sign-in to a subscription
   signIn: {
-    title: (maker, again) => `Sign in to ${maker}${again ? ' again' : ''}`,
+    title: (maker, again, there) => `Sign in to ${maker}${there ? ' in your cluster' : again ? ' again' : ''}`,
     same: (who) => `Sign in to the same account: ${who}`,
-    how: (program, how, first) => [`This is ${program} itself.`, how, 'Agenity keeps no copy of your sign-in.', first].filter(Boolean).join(' '),
+    how: (program, how, first, there) => [`This is ${program} itself.`, how, 'Agenity keeps no copy of your sign-in.', first, there && 'This window runs in a small container of your cluster and opens in a moment. The first time that can take some minutes.'].filter(Boolean).join(' '),
     starting: (program) => `Starting ${program}…`,
     fails: (why) => `The sign-in does not start: ${why}`,
     nobody: 'Nobody is signed in. The window says why.',
@@ -90,6 +103,10 @@ export default {
     name: 'Name (optional)',
     example: 'for example Work',
     paste: 'Paste the code',
+    // For an account that nobody has signed in to in the cluster; its name stands between the two.
+    onceMore: ['Sign in once more for', ', then its agents get containers of their own.'],
+    here: 'Sign in',
+    hereFor: (who) => `Sign in for ${who}`,
   },
 
   // The first steps

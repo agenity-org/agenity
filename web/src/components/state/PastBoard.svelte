@@ -38,7 +38,7 @@
     {#each columns as c (c.name)}
       <section class="col" aria-label={c.name}>
         <h3>{c.name}</h3>
-        <p class="many">{w.sum(c.cards.reduce((sum, t) => sum + (t.guessed ? 0 : t.points), 0), c.cards.filter((t) => t.guessed).length)}</p>
+        <p class="many">{w.sum(c.cards.reduce((sum, t) => sum + (t.guessed || t.own ? 0 : t.points), 0), c.cards.filter((t) => t.guessed && !t.own).length)}</p>
         <div class="cards">
           {#each shown(c.cards) as t (t.number)}
             <article class="card" class:meant={t.number === meant} data-ticket={t.number}>

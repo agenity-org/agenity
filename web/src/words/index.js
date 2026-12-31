@@ -22,12 +22,13 @@ import roles from './roles.js';
 import room from './room.js';
 import settings from './settings.js';
 import setup from './setup.js';
+import sprint from './sprint.js';
 import state from './state.js';
 import voice from './voice.js';
 import works from './works.js';
 
 export { dir, lang } from './lang.js';
-export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, more, others, parts, people, plan, roles, room, settings, setup, state, voice, works };
+export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, more, others, parts, people, plan, roles, room, settings, setup, sprint, state, voice, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

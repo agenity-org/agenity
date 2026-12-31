@@ -38,8 +38,8 @@ type books struct {
 	open    map[use]ledger.Tokens
 	written time.Time
 
-	reading sync.Mutex // held while conversations are read
-	talks   map[string]*talkRead
+	reading sync.Mutex           // held while conversations are read
+	talks   map[string]*talkRead // by the conversation, and not by its file: that one moves with its agent
 }
 
 // worksAt is the ticket at which an agent works. Again: it was handed in before.
@@ -116,7 +116,7 @@ func (r *Runtime) logs(events ...ledger.Event) error {
 		return nil
 	}
 	for i := range events {
-		events[i].ID, events[i].At, events[i].From = ledger.NewID(), time.Now(), ledger.Own
+		events[i].ID, events[i].At, events[i].From = cmp.Or(events[i].ID, ledger.NewID()), time.Now(), ledger.Own
 	}
 	events = slices.DeleteFunc(events, func(e ledger.Event) bool { return e.Project == "" }) // it works in no repository
 	if len(events) == 0 {
@@ -147,15 +147,20 @@ func byOf(d *desired) ledger.By {
 
 // ─── who goes on ─────────────────────────────────────────────────
 
-// reason is why an agent hands over to the one that a person chose, nil for the next one with room.
+// reason is why an agent hands over to the one that a person chose, nil for the next one with room. An
+// agent that only moves goes on itself: nobody hands anything over, and there is no reason.
 func reason(to *wanted) string {
+	if to.moves() {
+		return ""
+	}
 	if to != nil {
 		return ledger.Chosen
 	}
 	return ledger.Limit
 }
 
-// handsOver notes that now goes on in the place of was, under the same name.
+// handsOver notes that now goes on in the place of was, under the same name. Without a reason the log says
+// nothing of it, and what it works at goes along.
 func (r *Runtime) handsOver(was, now *desired, why string) {
 	if !r.keepsLog() {
 		return
@@ -178,6 +183,9 @@ func (r *Runtime) handsOver(was, now *desired, why string) {
 	}
 	b.mu.Unlock()
 	r.mu.Unlock()
+	if why == "" {
+		return
+	}
 	by.Agent = to.Agent // the last lead has another name by now
 	var events []ledger.Event
 	for _, n := range numbers {
@@ -242,6 +250,11 @@ func (r *Runtime) Checked(name, repo string, ticket int, step string) {
 		e.Kind, e.Data.How = ledger.RoundRed, step
 	}
 	_ = r.logs(e)
+}
+
+// PutThere notes that Agenity itself has made a ticket, for which nobody asked. It can be said again: it stands there once.
+func (r *Runtime) PutThere(repo string, ticket int) {
+	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn})
 }
 
 // limit notes that agents wait for their subscription, or go on after that.
@@ -310,6 +323,12 @@ func (r *Runtime) goesTo(name string, to func(is worksAt, known bool) (worksAt, 
 
 // usesLocked counts what an agent has used just now. The caller holds mu.
 func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
+	if s := d.spec.seat; s != nil { // whoever has asked it books that
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.used = ledger.Tokens{Calls: s.used.Calls + more.Calls, In: s.used.In + more.In, Cached: s.used.Cached + more.Cached, Out: s.used.Out + more.Out}
+		return
+	}
 	is, _ := r.standingLocked(d.spec.Name)
 	b := &r.books
 	b.mu.Lock()
@@ -453,7 +472,7 @@ func (r *Runtime) hearsUse(d *desired) {
 	b := &r.books
 	r.mu.Lock()
 	info := r.info[r.byName[d.spec.Name]]
-	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself {
+	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself && d.spec.seat == nil {
 		r.mu.Unlock()
 		return
 	}
@@ -463,9 +482,10 @@ func (r *Runtime) hearsUse(d *desired) {
 	if path == "" {
 		return
 	}
-	files := []string{path}
-	inside := filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents")
-	more, _ := r.ReadDir(inside)
+	in, talk := filepath.Split(path)
+	files := []string{talk}
+	inside := filepath.Join(strings.TrimSuffix(talk, ".jsonl"), "subagents")
+	more, _ := r.ReadDir(filepath.Join(in, inside))
 	for _, f := range more {
 		if strings.HasSuffix(f.Name(), ".jsonl") {
 			files = append(files, filepath.Join(inside, f.Name()))
@@ -474,7 +494,7 @@ func (r *Runtime) hearsUse(d *desired) {
 	b.reading.Lock()
 	defer b.reading.Unlock()
 	for _, file := range files {
-		for model, used := range r.readUse(file) {
+		for model, used := range r.readUse(in, file) {
 			r.mu.Lock()
 			r.usesLocked(d, model, used)
 			r.mu.Unlock()
@@ -482,10 +502,10 @@ func (r *Runtime) hearsUse(d *desired) {
 	}
 }
 
-// readUse returns what the new lines of a conversation say, by the model. A line that is not
+// readUse returns what the new lines of a conversation in a folder say, by the model. A line that is not
 // whole yet is read the next time. The caller holds books.reading.
-func (r *Runtime) readUse(path string) map[string]ledger.Tokens {
-	f, err := r.Open(path)
+func (r *Runtime) readUse(in, name string) map[string]ledger.Tokens {
+	f, err := r.Open(filepath.Join(in, name))
 	if err != nil {
 		return nil
 	}
@@ -494,10 +514,10 @@ func (r *Runtime) readUse(path string) map[string]ledger.Tokens {
 	if err != nil {
 		return nil
 	}
-	talk := r.books.talks[path]
+	talk := r.books.talks[name]
 	if talk == nil {
 		talk = &talkRead{at: max(0, is.Size()-mostOfUse)}
-		r.books.talks[path] = talk
+		r.books.talks[name] = talk
 	}
 	if is.Size() < talk.at {
 		talk.at = 0
