@@ -198,6 +198,9 @@ func (s *Server) readSent(ctx context.Context) sent {
 		if author == "" {
 			author = "?"
 		}
+		if author == runtime.Itself {
+			body = strings.TrimSuffix(body, endsHere) // that is for the agent alone
+		}
 		m.row = transcriptRow{ID: "task:" + t.ID, Author: author, Body: body, Recipients: []string{d.to}, CreatedAt: t.CreatedAt, Kind: "message", person: msg.Person, private: msg.Private}
 		m.row.became(d)
 		all.own = append(all.own, m)

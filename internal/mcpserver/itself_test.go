@@ -190,4 +190,21 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	if a, err := itself("said", map[string]any{"text": "He sleeps."}); err != nil || a.IsError || hears() {
 		t.Errorf("the turn is not over after its last words: %+v %v", a, err)
 	}
+
+	// It answers each message of an agent, so an agent that never stops is not heard any more.
+	var before, after int
+	for range mostToItself + 2 { // one was sent above
+		a, err := ann("send_to_session", map[string]any{"name": runtime.Itself, "body": "I have a project of my own, and I go on with it as you said."})
+		if err != nil || a.IsError {
+			t.Fatalf("ann writes to Agenity itself: %+v %v", a, err)
+		}
+		if strings.Contains(a.Text, "Not sent: ") && strings.Contains(a.Text, `"delivered":false`) {
+			after++
+		} else if after == 0 {
+			before++
+		}
+	}
+	if before != mostToItself-1 || after != 3 {
+		t.Errorf("%d messages were sent, and %d were not", before, after)
+	}
 }
