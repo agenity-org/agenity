@@ -103,7 +103,7 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 		return err
 	}
 	defer os.Remove(part.Name()) // it is not there any more when all went well
-	code, said, err := c.call(ctx, nil, &upTo{part, mostStock}, boxPack)
+	code, said, err := c.call(ctx, nil, &upTo{to: part, left: mostStock}, boxPack)
 	if err == nil && code != 0 {
 		_, err = readEnding(code, said)
 		if err == nil {
@@ -124,7 +124,7 @@ type upTo struct {
 
 func (u *upTo) Write(b []byte) (int, error) {
 	if u.left -= int64(len(b)); u.left < 0 {
-		return 0, errors.New("the tools and packages of the main branch are too much to keep")
+		return 0, errors.New("that is too much to keep")
 	}
 	return u.to.Write(b)
 }

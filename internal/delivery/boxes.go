@@ -51,8 +51,10 @@ type Settings struct {
 	Limits
 	// Minutes are how long a round may take, 0 for the usual time.
 	Minutes int `json:"minutes,omitempty"`
-	// Hosts are those that a box reaches besides the usual ones.
-	Hosts []string `json:"hosts,omitempty"`
+	// Hosts are those that each box reaches besides the usual ones, and HostsOf those that only the
+	// boxes of one project reach, by the address of its repository.
+	Hosts   []string            `json:"hosts,omitempty"`
+	HostsOf map[string][]string `json:"hosts_of,omitempty"`
 }
 
 // The kinds of Where.
@@ -89,6 +91,18 @@ func (w Where) within() map[string]int {
 		all[limitMemory], all[limitDisk] = w.MemoryMiB, w.DiskMiB
 	}
 	return all
+}
+
+// hits is what came out of a round that came to a limit that a person can raise. Where a check of this
+// project has passed with no more than that, the change needs too much. Else the box can be too small for
+// the project, and Agenity has chosen its size by the size of this computer.
+func (w Where) hits(step, limit string, had int, words string) did {
+	d := did{state: Red, step: step, words: capital(words) + ".", first: words, limit: limit, most: had, help: helpRaise}
+	if passed := w.passed[limit]; passed == 0 || passed > had {
+		d.state, d.first = Broke, ""
+		d.words = capital(words) + ". No check of this project has passed within that yet, so nobody knows whether this change needs too much or the project needs more."
+	}
+	return d
 }
 
 // size says what a round may use, for the log.
@@ -525,8 +539,12 @@ func (c *container) net() (refused, failed []string) {
 	return refused, failed
 }
 
-// bundle writes the commit and the main branch into a file, each with its history and nothing else.
-func (r *Rounds) bundle(ctx context.Context, w workplace, main string) (file, commit string, err error) {
+// errTooMuch: the commits have more than a box may write.
+var errTooMuch = errors.New("the commits of this branch and of the main one take too much")
+
+// bundle writes the commit and the main branch into a file, each with its history and nothing else. The
+// history can have what the newest commit has no more, so it has a limit of its own.
+func (r *Rounds) bundle(ctx context.Context, w workplace, main string, most int) (file, commit string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTakes)
 	defer cancel()
 	commit, err = r.git(ctx, w.tree, "rev-parse", "HEAD")
@@ -534,11 +552,18 @@ func (r *Rounds) bundle(ctx context.Context, w workplace, main string) (file, co
 		return "", "", err
 	}
 	file = filepath.Join(w.tmp, "commit.bundle")
-	args := []string{"bundle", "create", "-q", file, "HEAD"}
+	args := []string{"bundle", "create", "-q", "-", "HEAD"}
 	if ref := "refs/remotes/origin/" + main; r.is(ctx, w.tree, ref) {
 		args = append(args, ref)
 	}
-	_, err = r.git(ctx, w.tree, args...)
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", "", err
+	}
+	to := &upTo{to: f, left: int64(most) << 20}
+	if err = errors.Join(r.gitTo(ctx, w.tree, to, args...), f.Close()); to.left < 0 {
+		err = errTooMuch
+	}
 	return file, strings.TrimSpace(commit), err
 }
 

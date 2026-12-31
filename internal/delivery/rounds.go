@@ -3,6 +3,7 @@ package delivery
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -233,6 +234,7 @@ type Rounds struct {
 	waits   map[string]time.Time
 	why     map[string]waitsFor // a round waits for a reason of its own
 	full    waitsFor            // why no other round begins now
+	beside  int                 // so many run beside Agenity now
 	pause   time.Duration       // before what nobody could run is tried again, see tryAgain. Tests change it
 	patient time.Duration       // so long a round waits before somebody hears of it, see tellWaiting. The same
 
@@ -689,6 +691,9 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	p.Heads = maps.Clone(p.Heads)
 	_ = r.keepLocked()
 	job := *one
+	if where.Place == Beside {
+		r.beside++
+	}
 	where.whole, where.passed = one.Small, maps.Clone(p.Passed)
 	return func() {
 		defer stop(nil)
@@ -703,17 +708,20 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		}
 		did := r.runs(own, &job, p, where, at)
 		at("")
-		r.ends(ctx, own, one, job, did)
+		r.ends(ctx, own, one, job, did, where.Place == Beside)
 	}
 }
 
 // ends notes what came out of a round.
-func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) {
+func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, beside bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	defer func() { _ = r.keepLocked() }()
 	delete(r.running, one.ID)
 	delete(r.waits, one.ID)
+	if beside {
+		r.beside--
+	}
 	one.Onto = job.Onto
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
 	one.Limit, one.Most, one.Refused, one.Help = did.limit, did.most, did.refused, did.help
@@ -856,13 +864,29 @@ func (r *Rounds) wayOut() bool {
 	return r.Agents.Contained() && !(walls.Files && walls.Sockets)
 }
 
-// boxed remembers that a box has worked here, also for the next start of Agenity.
+// boxed remembers that a box has worked here, also for the next start of Agenity. What rounds beside
+// Agenity have fetched is of no use then, and nobody removed it: it can be some GB for each project.
 func (r *Rounds) boxed() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.kept.Boxed {
 		r.kept.Boxed = true
 		_ = r.keepLocked()
+	}
+	if r.beside > 0 {
+		return
+	}
+	var old []string
+	for _, name := range []string{"cache", "tools"} {
+		found, _ := filepath.Glob(filepath.Join(r.Dir, "*", name))
+		for _, dir := range found { // under another name at once: a round beside Agenity could begin again
+			if to := filepath.Join(filepath.Dir(dir), atWork+name+"-"+rand.Text()[:8]); os.Rename(dir, to) == nil {
+				old = append(old, to)
+			}
+		}
+	}
+	if len(old) > 0 {
+		go sweep(old...)
 	}
 }
 
@@ -892,20 +916,21 @@ func (r *Rounds) Set(s Settings) error {
 	if s.AtOnce < 0 || s.AtOnce > mostBoxes {
 		return fmt.Errorf("Between 1 and %d checks can run at once.", mostBoxes)
 	}
-	var hosts []string
-	for _, typed := range s.Hosts {
-		host, err := asHost(typed)
+	var err error
+	if s.Hosts, err = asHosts(s.Hosts, nil); err != nil {
+		return err
+	}
+	of := map[string][]string{}
+	for repo, typed := range s.HostsOf {
+		hosts, err := asHosts(typed, s.Hosts)
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(hosts, host) && !slices.Contains(usualHosts, host) {
-			hosts = append(hosts, host)
+		if len(hosts) > 0 {
+			of[repo] = hosts
 		}
 	}
-	if len(hosts) > mostHosts {
-		return fmt.Errorf("A box reaches at most %d hosts besides the usual ones.", mostHosts)
-	}
-	s.Hosts = hosts
+	s.HostsOf = of
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.kept.Settings, r.placed = s, time.Time{} // the sizes are part of where
@@ -915,6 +940,23 @@ func (r *Rounds) Set(s Settings) error {
 	r.raisedLocked(map[string]int{limitMemory: s.MemoryMiB, limitDisk: s.DiskMiB, limitTime: s.Minutes * 60})
 	r.wake()
 	return nil
+}
+
+// asHosts are the hosts that a person typed, once each, without those that a box reaches anyway.
+func asHosts(typed, anyway []string) (hosts []string, err error) {
+	for _, one := range typed {
+		host, err := asHost(one)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(hosts, host) && !slices.Contains(usualHosts, host) && !slices.Contains(anyway, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	if len(hosts) > mostHosts {
+		return nil, fmt.Errorf("A box reaches at most %d hosts besides the usual ones.", mostHosts)
+	}
+	return hosts, nil
 }
 
 // raisedLocked runs what a limit has ended once more, where there is more of it now and nobody has

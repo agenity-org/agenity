@@ -59,6 +59,7 @@ const (
 func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, at func(step string)) did {
 	dir := r.folderOf(job.Repo)
 	own := filepath.Join(dir, atWork+job.ID)
+	inBox := where.Place == InBox
 	w := workplace{r.mirrorOf(job.Repo), filepath.Join(own, "tree"), filepath.Join(own, "home"), filepath.Join(own, "tmp"),
 		filepath.Join(dir, "cache"), filepath.Join(dir, "tools"), r.logOf(job)}
 	broke := func(step, words, help string, err error) did {
@@ -68,6 +69,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	sweep(own)
 	defer sweep(own)
 	for _, d := range []string{w.home, w.tmp, w.cache, w.tools, filepath.Dir(w.log)} {
+		if inBox && (d == w.cache || d == w.tools) { // a box has its own
+			continue
+		}
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return broke(stepMerge, "Agenity cannot make the folder of the round.", helpFolder, err)
 		}
@@ -92,13 +96,19 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 	job.Tickets = r.ticketsOf(ctx, w.mirror, job, main)
 	job.Onto = ""
+	if d := r.fitsHere(ctx, w.mirror, job.Commit, where); d != nil {
+		return *d
+	}
 	fits, err := r.merge(ctx, w, job, main)
 	if job.Onto != "" {
 		_, _ = fmt.Fprintf(log, "Commit %s of %s, joined with %s at %s.\n", job.Commit, job.Branch, main, job.Onto)
 	} else {
 		_, _ = fmt.Fprintf(log, "Commit %s of %s.\n", job.Commit, job.Branch)
 	}
-	if err != nil {
+	if name := (noFile{}); errors.As(err, &name) {
+		_, _ = fmt.Fprintf(log, "== %s ==\n%s\n", stepMerge, name.said)
+		return did{state: Red, step: stepMerge, words: "The files of this commit cannot be laid out: " + name.said, first: name.said}
+	} else if err != nil {
 		return broke(stepMerge, "The files of the commit could not be laid out.", helpFolder, err)
 	} else if fits != "" {
 		_, _ = fmt.Fprintf(log, "== %s ==\n%s\n", stepMerge, fits)
@@ -120,6 +130,8 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	b, err := r.open(opens, job, w, where, main, r.stockOf(job.Repo), log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
 		return did{state: Waits, words: wait.words, help: wait.help}
+	} else if errors.Is(err, errTooMuch) {
+		return where.hits(stepMerge, limitDisk, where.DiskMiB, "the commits of this branch take more than the "+places.GB(where.DiskMiB)+" that a box may write")
 	} else if errors.Is(err, errNoStart) {
 		return broke(stepTools, capital(err.Error())+".", helpPodman, err)
 	} else if err != nil {
@@ -215,12 +227,12 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 		}
 		return beside{r: r, w: w, mise: mise, log: log, locked: locked}, nil
 	}
-	bundle, commit, err := r.bundle(ctx, w, main)
+	bundle, commit, err := r.bundle(ctx, w, main, where.DiskMiB)
 	if err != nil {
 		return nil, fmt.Errorf("the files of the commit could not be packed: %w", err)
 	}
 	r.mu.Lock()
-	hosts := slices.Clone(r.kept.Settings.Hosts)
+	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[job.Repo])
 	r.mu.Unlock()
 	c, err := r.boxes.open(ctx, r.Computer, job.ID, where, hosts, log)
 	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later { // it does not answer now
@@ -256,18 +268,10 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		d.help = help
 		return d
 	}
-	// hits is for a limit that a person can raise. Where a check of this project has passed with no more
-	// than that, the change needs too much. Else the box can be too small for the project, and Agenity
-	// has chosen its size by the size of this computer.
 	hits := func(limit, words string) *did {
-		e.Limit = limit
-		had := where.within()[limit]
-		d := over(Red, words, words)
-		if passed := where.passed[limit]; passed == 0 || passed > had {
-			d = over(Broke, words+". No check of this project has passed within that yet, so nobody knows whether this change needs too much or the project needs more", "")
-		}
-		d.most, d.help = had, helpRaise
-		return d
+		d := where.hits(step, limit, where.within()[limit], words)
+		d.last, d.refused = last, refused
+		return &d
 	}
 	if e.Limit == limitComputer && where.Place != InBox && e.Code != 128+int(syscall.SIGKILL) && !killed.MatchString(said) {
 		e.Limit = "" // it was some other program of this computer
@@ -445,6 +449,108 @@ var languages = strings.Fields(".ts .tsx .mts .cts .js .jsx .mjs .cjs .astro .sv
 
 var notOurs = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist)/|\.config\.\w+$|\.d\.ts$`)
 
+// ─── how much is laid out ────────────────────────────────────────
+
+// freeHere is how many bytes the disk under a folder has free, false where nobody says it. Tests change it.
+var freeHere = func(folder string) (int64, bool) {
+	free, err := freeOn(folder)
+	return free, err == nil
+}
+
+// fitsHere says why the files of a commit are not laid out here, nil when they are: they may take as much
+// as a box may write, and what the disk has free.
+func (r *Rounds) fitsHere(ctx context.Context, mirror, commit string, where Where) *did {
+	r.mu.Lock()
+	most := cmp.Or(where.DiskMiB, r.kept.Settings.DiskMiB, usualDisk)
+	r.mu.Unlock()
+	mib, err := r.weighs(ctx, mirror, commit, most)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "delivery: nobody knows how large the files of %s are: %v\n", short(commit), err)
+		return &did{state: Broke, step: stepMerge, words: "The files of the commit could not be read.", help: helpLog}
+	}
+	if mib > most {
+		d := where.hits(stepMerge, limitDisk, most, "the files of this commit take more than the "+places.GB(most)+" that a check may write")
+		return &d
+	}
+	if free, known := freeHere(mirror); known && int(free>>20) < mib+diskLeft {
+		return &did{state: Waits, step: stepMerge, help: helpDisk, words: fmt.Sprintf("The disk of this computer has %s free, and the files of this commit take %s. %s more stay free for all else.",
+			places.GB(int(free>>20)), places.GB(mib), places.GB(diskLeft))}
+	}
+	return nil
+}
+
+// weighs is how many MB the files of a commit take on a disk. It stops counting above most.
+func (r *Rounds) weighs(ctx context.Context, mirror, commit string, most int) (mib int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTakes)
+	defer cancel()
+	to := &sizes{most: int64(most) << 20}
+	err = r.gitTo(ctx, mirror, to, "ls-tree", "-r", "-l", "-z", commit)
+	if to.bytes > to.most {
+		return most + 1, nil
+	}
+	return int((to.bytes + 1<<20 - 1) >> 20), err
+}
+
+// sizes adds up what `git ls-tree -l -z` writes: "mode type object size<tab>name", with a zero behind each.
+type sizes struct {
+	bytes, most int64
+	line        []byte // up to its tab: a name can be long
+	named       bool
+}
+
+func (s *sizes) Write(b []byte) (int, error) {
+	for _, c := range b {
+		switch {
+		case c == 0:
+			fields := strings.Fields(string(s.line))
+			if size, err := strconv.ParseInt(fields[max(len(fields)-1, 0)], 10, 64); err == nil {
+				const block = 4 << 10
+				s.bytes += (size/block + 1) * block
+			}
+			s.line, s.named = s.line[:0], false
+		case c == '\t':
+			s.named = true
+		case !s.named:
+			s.line = append(s.line, c)
+		}
+	}
+	if s.bytes > s.most {
+		return 0, errTooMuch
+	}
+	return len(b), nil
+}
+
+// noFile is a file of a commit that cannot be laid out, and why.
+type noFile struct{ said string }
+
+func (n noFile) Error() string { return n.said }
+
+// What git says of a file whose name is too long for a disk, and of one that it lays out nowhere.
+var (
+	longName = regexp.MustCompile(`(?m)(?:'([^'\n]*)'|file (.*)): File name too long`)
+	noPath   = regexp.MustCompile(`invalid path '([^'\n]*)'`)
+)
+
+// layout is err of a git that has laid files out, and a noFile where the commit itself is to blame.
+func layout(err error) error {
+	if err == nil {
+		return nil
+	}
+	short := func(name string) string {
+		if all := []rune(name); len(all) > 60 {
+			name = string(all[:60]) + "…"
+		}
+		return seen(name)
+	}
+	if m := longName.FindStringSubmatch(err.Error()); m != nil {
+		return noFile{"the name of a file is longer than a disk takes: " + short(m[1]+m[2])}
+	}
+	if m := noPath.FindStringSubmatch(err.Error()); m != nil {
+		return noFile{"git lays out no file with this name: " + short(m[1])}
+	}
+	return err
+}
+
 // breakAll writes nonsense into source files. The code of the round has run in this folder, so
 // what lies there now can be a link to somewhere else: each file is made anew, and never outside. It
 // can have shut its folders too. They belong to the same user, so they are opened again.
@@ -532,18 +638,24 @@ func saysNothing(text string) bool {
 // git runs it in a repository of Agenity's own. No setting and no program of the person or of the
 // repository is in force. It never runs in the tree after code of the round has run there.
 func (r *Rounds) git(ctx context.Context, dir string, args ...string) (string, error) {
+	var out bytes.Buffer
+	err := r.gitTo(ctx, dir, &out, args...)
+	return out.String(), err
+}
+
+func (r *Rounds) gitTo(ctx context.Context, dir string, out io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"-c", "advice.detachedHead=false", "-c", "core.fsmonitor=false", "-c", "safe.directory=*", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.Dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
 		"GIT_AUTHOR_NAME=Agenity", "GIT_AUTHOR_EMAIL=agenity@localhost", "GIT_COMMITTER_NAME=Agenity", "GIT_COMMITTER_EMAIL=agenity@localhost"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel, cmd.WaitDelay = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }, 5*time.Second
-	var out, said bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &said
+	var said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = out, &said
 	if err := cmd.Run(); err != nil {
-		return out.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
 	}
-	return out.String(), nil
+	return nil
 }
 
 const gitTakes = 3 * time.Minute
@@ -583,7 +695,9 @@ func (r *Rounds) merge(ctx context.Context, w workplace, job *Round, main string
 	if main == job.Branch {
 		from = job.Commit
 	}
-	if _, err := r.git(ctx, w.tree, "checkout", "-q", "--detach", from); err != nil || main == job.Branch {
+	if _, err := r.git(ctx, w.tree, "checkout", "-q", "--detach", from); main == job.Branch {
+		return "", layout(err)
+	} else if err != nil {
 		return "", err
 	}
 	onto, err := r.git(ctx, w.tree, "rev-parse", "HEAD") // before the merge, and not what the server has by then
@@ -604,7 +718,7 @@ func (r *Rounds) merge(ctx context.Context, w workplace, job *Round, main string
 		if strings.Contains(merged.Error(), "unrelated histories") {
 			return "the branch has no commit in common with " + main, nil
 		}
-		return "", merged
+		return "", layout(merged)
 	}
 	more := ""
 	if len(names) > 5 {

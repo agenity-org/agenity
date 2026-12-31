@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -339,6 +340,127 @@ func TestALimitThatAPersonCanRaise(t *testing.T) {
 	}
 }
 
+// A commit is laid out on this computer before a box gets it, so its size is looked at before that: the
+// files, and all that the commits of its branch have ever had.
+func TestACommitThatIsTooLarge(t *testing.T) {
+	noise := make([]byte, 45<<20)
+	for i := range noise {
+		noise[i] = byte(rand.Uint32()) // git makes it no smaller
+	}
+	for name, c := range map[string]struct {
+		file   string
+		gone   bool
+		passed bool
+		state  string
+		words  string
+	}{
+		"its files":                   {strings.Repeat("0", 60<<20), false, true, Red, "The files of this commit take more than the "},
+		"its files, in a new project": {strings.Repeat("0", 60<<20), false, false, Broke, "The files of this commit take more than the "},
+		"what it has removed":         {string(noise), true, true, Red, "The commits of this branch take more than the "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.standIn()
+			b.run()
+			b.rounds.mu.Lock()
+			b.rounds.kept.Settings.DiskMiB = 40
+			b.rounds.mu.Unlock()
+			if c.passed {
+				b.passed()
+			}
+			commit := b.push("feat/x", "big (#7)", map[string]string{"big": c.file})
+			if c.gone {
+				b.ends(commit, Red)
+				commit = b.push("feat/x", "small again (#7)", map[string]string{"big": ""})
+			}
+			one := b.ends(commit, c.state)
+			if !strings.HasPrefix(one.Words, c.words) || one.Limit != limitDisk || one.Most != 40 || one.Help != helpRaise || one.Tries != 1 {
+				t.Errorf("%+v", one)
+			}
+			if !c.gone && one.Step != stepMerge {
+				t.Errorf("it was laid out: %+v", one)
+			}
+		})
+	}
+}
+
+func TestTheDiskHasNoRoomForTheFiles(t *testing.T) {
+	was := freeHere
+	t.Cleanup(func() { freeHere = was })
+	var free atomic.Int64
+	free.Store(1 << 30)
+	freeHere = func(string) (int64, bool) { return free.Load(), true }
+	b := newBench(t)
+	b.standIn()
+	r := b.open()
+	r.pause = 100 * time.Millisecond
+	b.goOn()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Help == helpDisk })
+	if !strings.HasPrefix(one.Waiting.Why, "The disk of this computer has 1 GB free, and the files of this commit take ") || one.Tries != 0 {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	free.Store(64 << 30)
+	b.ends(commit, Green)
+}
+
+// No disk takes a name with 300 letters. That is the fault of the commit, and no other try helps.
+func TestANameThatIsTooLong(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	b.run()
+	blob := gitIn(t, b.clone, "hash-object", "-w", "main.go")
+	gitIn(t, b.clone, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+strings.Repeat("a", 300))
+	one := b.ends(b.push("feat/x", "long (#7)", nil), Red)
+	if one.Step != stepMerge || one.Tries != 1 || one.First != "the name of a file is longer than a disk takes: "+strings.Repeat("a", 60)+"…" {
+		t.Errorf("%+v", one)
+	}
+	for said, want := range map[string]string{
+		"git merge: exit status 1: error: unable to create file a/b c: File name too long": "the name of a file is longer than a disk takes: a/b c",
+		"git checkout: exit status 128: error: invalid path '.git/config'":                 "git lays out no file with this name: .git/config",
+		"git merge: exit status 1: error: unable to write file x: No space left on device": "",
+	} {
+		is := noFile{}
+		if errors.As(layout(errors.New(said)), &is); is.said != want {
+			t.Errorf("%s: %q", said, is.said)
+		}
+	}
+}
+
+// What rounds beside Agenity have fetched is of no use to a box, and nobody else removes it.
+func TestTheFoldersOfRoundsBesideAgenityGo(t *testing.T) {
+	b := newBench(t)
+	b.standIn()
+	r := b.open()
+	of := r.folderOf(b.repo)
+	put(t, of, map[string]string{"cache/npm/pack": "p\n", "tools/node/node": "n\n"})
+	put(t, r.folderOf("https://git.example.org/ada/other"), map[string]string{"tools/go/go": "g\n"})
+	if err := os.Chmod(filepath.Join(of, "tools", "node"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	r.beside = 1
+	r.boxed()
+	if _, err := os.Stat(filepath.Join(of, "tools", "node", "node")); err != nil {
+		t.Errorf("one runs beside Agenity and needs them: %v", err)
+	}
+	r.beside = 0
+	b.goOn()
+	b.ends(b.push("feat/x", "x (#7)", nil), Green)
+	var left []string
+	for range 500 {
+		left = nil
+		for _, name := range []string{"cache", "tools", atWork + "*"} {
+			found, _ := filepath.Glob(filepath.Join(r.Dir, "*", name))
+			left = append(left, found...)
+		}
+		if len(left) == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("there is still %q", left)
+}
+
 // The system ends programs also when the whole computer has no memory left. A box takes the first
 // blow then, and has done nothing.
 func TestTheComputerHasNoMemory(t *testing.T) {
@@ -457,11 +579,20 @@ func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
 	if err := b.rounds.Again("r99"); !errors.Is(err, ErrNoRound) {
 		t.Errorf("%v", err)
 	}
-	if err := b.rounds.Set(Settings{Hosts: []string{"https://Registry.example.org/", "github.com"}}); err != nil {
+	// A host is allowed for the project that asked for it, and for no other.
+	other := "https://git.example.org/ada/other"
+	if err := b.rounds.Set(Settings{HostsOf: map[string][]string{other: {"registry.example.org"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.rounds.Show("").Settings.Hosts; !slices.Equal(got, []string{"registry.example.org"}) {
-		t.Errorf("the hosts: %q", got)
+	if err := b.rounds.Again(red.ID); err != nil {
+		t.Fatal(err)
+	}
+	red = b.until(red.Commit, func(r Round) bool { return r.ID != red.ID && r.State == Red })
+	if err := b.rounds.Set(Settings{Hosts: []string{"https://Npm.example.org/", "github.com"}, HostsOf: map[string][]string{b.repo: {"https://Registry.example.org/", "github.com", "npm.example.org"}, other: {}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.rounds.Show("").Settings; !slices.Equal(got.Hosts, []string{"npm.example.org"}) || len(got.HostsOf) != 1 || !slices.Equal(got.HostsOf[b.repo], []string{"registry.example.org"}) {
+		t.Errorf("the hosts: %+v", got)
 	}
 	if err := b.rounds.Again(red.ID); err != nil {
 		t.Fatal(err)
@@ -952,6 +1083,7 @@ func TestSettingsThatCannotBe(t *testing.T) {
 	r := b.open()
 	for _, s := range []Settings{
 		{Limits: Limits{MemoryMiB: 10}}, {Limits: Limits{DiskMiB: 1 << 30}}, {Limits: Limits{AtOnce: -1}}, {Limits: Limits{AtOnce: 99}}, {Hosts: []string{"x/y"}},
+		{HostsOf: map[string][]string{"a": {"x/y"}}}, {Minutes: -1}, {Minutes: 1000},
 	} {
 		if err := r.Set(s); err == nil {
 			t.Errorf("%+v is taken", s)
