@@ -138,10 +138,10 @@ export default {
   right: (first, done, shown) => {
     if (!done) return 'Nothing is proven yet.';
     const all = first === done, squares = `Each square is ${done > shown ? `one of the last ${say(shown)}` : 'one of them'}${all ? '' : ', and a hollow one came back'}.`;
-    return `${all ? (done === 1 ? 'The one ticket that is proven was' : `All ${say(done)} proven tickets were`) : `${say(first)} of ${say(done)} proven tickets were`} right at the first try. ${squares}`;
+    return `${all ? (done === 1 ? 'The one ticket that is proven was' : `All ${say(done)} proven tickets were`) : `${say(first)} of ${say(done)} proven tickets ${first === 1 ? 'was' : 'were'}`} right at the first try. ${squares}`;
   },
   provenLabel: 'The proven tickets, the newest last',
-  pushes: (right, tries) => `Agenity checks what the agents push: ${say(right)} of ${say(tries)} were right at the first try.`,
+  pushes: (right, tries) => `Agenity checks what the agents push: ${say(right)} of ${say(tries)} ${right === 1 ? 'was' : 'were'} right at the first try.`,
   stopped: 'Where a check stopped a push:',
   stoppedLabel: 'How often each step stopped a push',
   step: (name) => STEPS[name] ?? name,
@@ -188,12 +188,13 @@ export default {
   lanes: 'Which agent had which ticket in work, and when',
   hadIt: (b, time) => `${named(b, b.number)}, ${time}${b.open ? ', still in work' : ''}`,
   handed: (all) => {
+    const times = (n) => (n === 1 ? 'once' : `${say(n)} times`), because = (why) => HANDED[why] ?? 'for another reason';
     const n = all.reduce((sum, [, n]) => sum + n, 0);
-    return `${n === 1 ? 'A ticket' : 'Tickets'} went over to another agent ${n === 1 ? 'once' : `${say(n)} times`}: ${listed(all.map(([why, n]) => `${n === 1 ? 'once' : `${say(n)} times`} ${HANDED[why] ?? 'for another reason'}`))}.`;
+    return `${n === 1 ? 'A ticket' : 'Tickets'} went over to another agent ${times(n)}${all.length === 1 ? `, ${because(all[0][0])}` : `: ${listed(all.map(([why, n]) => `${times(n)} ${because(why)}`))}`}.`;
   },
 
   howLong: 'How long does a ticket take?',
-  tookSays: (n, done) => `From the moment somebody began until its last proof, counted from ${n === done ? `all ${say(n)}` : `${say(n)} of ${say(done)}`} proven tickets${n < done ? '. Of the others nobody saw the beginning' : ''}.`,
+  tookSays: (n, done) => `From the moment somebody began until its last proof, counted from ${done === 1 ? 'the one proven ticket' : `${n === done ? `all ${say(n)}` : `${say(n)} of ${say(done)}`} proven tickets`}${n < done ? '. Of the others nobody saw the beginning' : ''}.`,
   tookLabel: 'How many tickets took how long',
   spans: [[3600, 'Up to 1 hour'], [14_400, '1 to 4 hours'], [28_800, '4 to 8 hours'], [86_400, '8 to 24 hours'], [172_800, '1 to 2 days'], [259_200, '2 to 3 days'], [604_800, '3 to 7 days'], [0, 'More than 7 days']],
   sizesSay: (right) => `${right ? 'Bigger tickets take longer here, so their sizes say something about the time.' : 'A bigger ticket does not always take longer here, so the sizes say little about the time.'} Half of each size was proven within this time:`,

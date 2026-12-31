@@ -65,13 +65,30 @@ test('each question has its answer, and its numbers are those of the example, co
   await expect(q(page, 'daily')).toContainText('34 points proven in 10 days.');
   await expect(q(page, 'pile')).toContainText('Nothing is begun and not proven.');
   await expect(q(page, 'pile').getByRole('listitem')).toHaveText(['Proven 34', 'Waits for proof 0', 'In work 0', 'Not begun 0']);
-  await expect(q(page, 'who')).toContainText('A ticket went over to another agent once: once because a subscription was used up.');
+  await expect(q(page, 'who')).toContainText('A ticket went over to another agent once, because a subscription was used up.');
   await expect(q(page, 'long')).toContainText('counted from all 11 proven tickets.');
   await expect(q(page, 'long').getByRole('list', { name: /how long/ }).getByRole('listitem')).toHaveText([/Up to 1 hour\s*1/, /1 to 4 hours\s*1/, /4 to 8 hours\s*1/, /8 to 24 hours\s*0/, /1 to 2 days\s*5/, /2 to 3 days\s*2/, /3 to 7 days\s*1/]);
   await expect(q(page, 'long')).toContainText('Bigger tickets take longer here');
   await expect(q(page, 'long').getByRole('list', { name: /each size/ }).getByRole('listitem')).toHaveText([/2 points\s*25 hours\s*3 tickets/, /5 points\s*2 days\s*4 tickets/]); // of the sizes 1 and 3 there are only two
   await q(page, 'good').getByRole('button').first().click(); // and each leads to its ticket
   await expect(page).toHaveURL(/#\/ticket\/3$/);
+});
+
+test('where the hand rests the answers are those of that moment, and the picture has not moved under it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  project(courseOf('shop'));
+  await open(page);
+  const picture = page.getByTestId('hero').getByRole('img').first(), box = (await picture.boundingBox())!;
+  const answers = async () => (await q(page, 'daily').locator('p').first().innerText()) + (await q(page, 'long').innerText());
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 60);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + box.width * (0.6 - i * 0.03), box.y + 60);
+  await expect(q(page, 'daily')).toContainText('10 points proven in 5 days'); // the hand rests, and it still has the point
+  expect(await picture.boundingBox()).toEqual(box);
+  const rests = await answers();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/[?&]at=/);
+  expect(await answers()).toBe(rests);
 });
 
 test('at an earlier moment the page answers as it did when that was now', async ({ page }) => {

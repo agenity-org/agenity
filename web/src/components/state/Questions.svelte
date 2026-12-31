@@ -36,10 +36,11 @@
   // While a hand draws through the past these answers follow ten times a second, and the picture above with every movement.
   let at = $state(untrack(seen)), followed = 0;
   $effect(() => {
-    const to = seen();
-    if (moves() && performance.now() - followed < 100) return;
-    followed = performance.now();
-    at = to;
+    const to = seen(), early = moves() ? followed + 100 - performance.now() : 0;
+    const follows = () => { followed = performance.now(); at = to; };
+    if (early <= 0) { follows(); return; }
+    const later = setTimeout(follows, early); // where the hand rests is reached too
+    return () => clearTimeout(later);
   });
   const place = $derived(course ? momentAt(course, at) : -1), t = $derived(at || now);
   const lines = $derived(course ? linesAt(course, place) : null), unit = $derived(course ? unitOf(course) : 'ticket');
