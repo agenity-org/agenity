@@ -326,8 +326,8 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	}
 	h.r.mu.Unlock()
 	h.asks("ada", "Try it with a tenth.")
-	if text := h.reads(4); !strings.Contains(text, "> Try it with a tenth.") {
-		t.Errorf("ada reads %s", text)
+	if text := h.reads(4); !strings.Contains(text, "do it once") || strings.Contains(text, "> Try it with a tenth.") || !strings.Contains(text, "> Measure how much memory the page needs.") {
+		t.Errorf("ada has heard that already, and reads %s", text)
 	}
 }
 

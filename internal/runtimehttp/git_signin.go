@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // A person connects a Git account by signing in at the server that the installation brings.
@@ -90,7 +91,7 @@ func (s *Server) beginGitSignIn(w http.ResponseWriter, r *http.Request) {
 	client, err := runtime.GitClient(servers[i], s.PublicURL+gitSignInBack)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtimehttp: the client at %s: %v\n", servers[i].Address, err)
-		refuse(http.StatusInternalServerError, "The sign-in at this server is not set up right. The log of Agenity says why. Until then, use a token.")
+		refuse(http.StatusInternalServerError, "The sign-in at this server is not set up right. "+trouble.InTheLog+" Until then, use a token.")
 		return
 	}
 	browser, one := rand.Text(), gitSignIn{servers[i], rand.Text(), discovery.NewVerifier(), req.From, s.me(r.Context()), time.Now().Add(gitSignInLasts)}

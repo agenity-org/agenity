@@ -21,6 +21,7 @@
   import { clock } from '../../lib/agentHalt.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
   import Field from '../../parts/Field.svelte';
   import w from '../../words/setup.js';
 
@@ -200,7 +201,7 @@
   {#if error}
     <p class="bad" role="alert">{error} <Button quiet onclick={load}>{w.again}</Button></p>
   {:else if !known}
-    <p role="status">{w.loading}</p>
+    <Waiting what={w.models.waits} rows={2} />
   {/if}
 
   {#if rows.length}

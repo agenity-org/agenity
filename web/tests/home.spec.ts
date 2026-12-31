@@ -251,9 +251,10 @@ test.describe('with the conversation beside Home', () => {
     await expect(card).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#/talk/ann'; });
     await expect(card.getByRole('button')).toHaveText(four);
-    // Home cannot be read: then there is no other card.
+    // Home cannot be read, and the page knows nothing of it: then there is no other card.
     await page.route('**/api/v1/home?*', (r) => r.abort());
     await open(page, '/app/?project=shop#/');
+    await page.reload();
     await expect(home(page).getByRole('alert')).toBeVisible();
     await card.getByRole('button', { name: 'A new one' }).click();
     await expect.poll(() => api.sent).toMatchObject([{ text: 'A new one' }]);

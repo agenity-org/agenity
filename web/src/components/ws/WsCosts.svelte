@@ -3,10 +3,14 @@
   carries the role of the Finance Manager (GET /api/v1/economy).
 -->
 <script>
+  import AsOf from '../../parts/AsOf.svelte';
   import Bar from '../../parts/Bar.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { onMount } from 'svelte';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { cameAt, known } from '../../lib/kept.svelte.js';
+  import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { roleName } from '../../lib/register.js';
   import more from '../../words/more.js';
@@ -16,15 +20,15 @@
   // `only` are the names of the agents that are shown; without it all of them.
   let { only = null } = $props();
 
-  let e = $state(null);
+  let e = $state(known('/economy')?.value ?? null);
   let error = $state('');
   async function read() {
     try { e = await ask('/economy'); error = ''; } catch (why) { error = why?.message || String(why); }
   }
   onMount(() => {
     read();
-    const again = setInterval(read, 30_000);
-    return () => clearInterval(again);
+    const again = setInterval(read, 30_000), quiet = onBack(read);
+    return () => { clearInterval(again); quiet(); };
   });
 
   const usd = (n) => `$${(n ?? 0).toFixed(2)}`;
@@ -35,8 +39,9 @@
 </script>
 
 <h2>{more.places.costs}</h2>
-{#if error}<p class="bad" role="alert">{error}</p>{/if}
+{#if error}<Trouble title={w.failed} why={error} onagain={read} />{/if}
 {#if e}
+  <AsOf of="/economy" at={cameAt('/economy')} />
   <h3>{w.subscriptions}</h3>
   {#each e.subscriptions as s (s.id)}
     <section class="sub" aria-label={s.name}>
@@ -82,7 +87,6 @@
 <style>
   h3 { margin: var(--s5) 0 var(--s2); font-size: 1.0625rem; }
   h3:first-of-type { margin-top: var(--s4); }
-  .bad { color: var(--red); font-weight: var(--w-strong); }
   .hint { margin: var(--s2) 0; color: var(--soft); font-size: var(--small); }
   .sub { max-width: 40rem; padding: var(--s3) 0; border-top: 1px solid var(--line); }
   .name { overflow-wrap: anywhere; }

@@ -83,8 +83,8 @@ func TestWhatGitSaysInPlainWords(t *testing.T) {
 		"fatal: unable to access 'https://git.example.org/o/r.git/': Empty reply from server":                               {false, "broke off", false},
 		"fatal: unable to access 'https://x/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to git.example.org:443": {true, "broke off", false},
 		"fatal: unable to access 'https://git.example.org/o/r.git/': The requested URL returned error: 503":                 {true, "broke off", false},
-		"fatal: write error: No space left on device":                                                                       {true, "disk is full", false},
-		"fatal: /home/someone/secret-place: something else":                                                                 {true, "The log of Agenity says why", false},
+		"fatal: write error: No space left on device":                                                                       {true, "disk of this Agenity takes nothing more", false},
+		"fatal: /home/someone/secret-place: something else":                                                                 {true, "finds the reason in its log", false},
 	} {
 		err := gitRefusal(address, said, errors.New("exit status 128"), c.account)
 		if !strings.Contains(err.Words, c.contains) || err.Private != c.private {

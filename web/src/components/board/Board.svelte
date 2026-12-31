@@ -11,6 +11,7 @@
 -->
 <script>
   import { tick, untrack } from 'svelte';
+  import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Menu from '../../parts/Menu.svelte';
@@ -128,7 +129,8 @@
 
   {#if refused}<div class="says"><Trouble title={refused.title} why={refused.why} /></div>{/if}
   {#if table && is.failed}<p class="says old" role="status">{w.notFresh(is.at)}</p>
-  {:else if table?.error}<p class="says old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of))} {table.error}</p>{/if}
+  {:else if table?.error}<p class="says old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of))} {table.error}</p>
+  {:else if table}<div class="says"><AsOf of={path} at={is.at} /></div>{/if}
 
   {#if !table && is?.failed}
     <div class="says"><Trouble title={w.failed} why={is.failed} onagain={again} /></div>

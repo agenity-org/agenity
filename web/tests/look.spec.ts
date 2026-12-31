@@ -295,6 +295,12 @@ test('no text stands in a component: each is in src/words', async () => {
   expect(found).toEqual([]);
 });
 
+test('what is only for who listens to the page is not the name of something to read', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const drawn = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.svelte') && /\.heard\b/.test(readFileSync(src + f, 'utf8').split('<style')[1] ?? ''));
+  expect(drawn, 'base.css makes .heard one pixel large').toEqual([]);
+});
+
 test('no view uses a name that the look does not have', () => {
   const src = fileURLToPath(new URL('../src/', import.meta.url));
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(svelte|css|astro)$/.test(f)).map((f) => [f, readFileSync(src + f, 'utf8')]);

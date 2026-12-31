@@ -21,6 +21,7 @@
   import { ticketLink } from '../../frame/does.svelte.js';
   import { forWhat } from '../../lib/agent.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { ask } from '../../lib/setup.js';
   import { crewOf, followCrew } from '../../lib/crew.svelte.js';
   import { hostOf, pathOf } from '../../lib/git.js';
   import { canOpen } from '../../lib/work.svelte.js';
@@ -29,7 +30,6 @@
   let { boundSession = null, sessions = [], named = true } = $props();
   const a = w.agent;
 
-  const API = '/api/v1';
   let busy = $state('');
   let actionError = $state('');
   let handoffOpen = $state(false);
@@ -69,14 +69,9 @@
     if (!s || !handoffTarget) return;
     busy = 'handoff'; actionError = '';
     try {
-      const r = await fetch(`${API}/sessions/${s.name}/handoff`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: handoffTarget }),
-      });
-      const e = await r.json().catch(() => ({}));
-      if (!r.ok) { actionError = e.error || `HTTP ${r.status}`; }
-      else { handoffOpen = false; handoffTarget = ''; actionError = e.note || ''; } // the source may still run
-    } catch (e) { actionError = String(e); }
+      const e = await ask(`/sessions/${encodeURIComponent(s.name)}/handoff`, 'POST', { target: handoffTarget });
+      handoffOpen = false; handoffTarget = ''; actionError = e.note || ''; // the source may still run
+    } catch (e) { actionError = e.message; }
     busy = '';
   }
 

@@ -371,6 +371,7 @@ func (s *Server) renameTalk(ctx context.Context, team, name string) {
 type postMessageRequest struct {
 	Author string `json:"author"` // optional; defaults to "operator" for human posts
 	Body   string `json:"body"`
+	fromPage
 }
 
 // transcriptRow is what the GET endpoint returns per row.
@@ -434,7 +435,7 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		ch, err := ensureTeamChannel(r.Context(), s.ChannelStore, s.rt, team)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + plain(err)})
 			return
 		}
 		s.teamTranscriptPost(w, r, ch, team)
@@ -446,6 +447,11 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 // tell writes a message of the person to one agent into the transcript of its team and
 // delivers it, as if it came from the page. It says whether it has arrived.
 func (s *Server) tell(ctx context.Context, team, name, body string) (delivered bool, err error) {
+	return s.tellOnce(ctx, "", team, name, body)
+}
+
+// tellOnce is tell for a message that has an ID already, "" when it has none.
+func (s *Server) tellOnce(ctx context.Context, id, team, name, body string) (delivered bool, err error) {
 	if s.ChannelStore == nil {
 		return false, errors.New("messages are not kept here")
 	}
@@ -453,7 +459,7 @@ func (s *Server) tell(ctx context.Context, team, name, body string) (delivered b
 	if err != nil {
 		return false, err
 	}
-	said, err := s.post(ctx, ch, team, "operator", "@"+name+" "+body)
+	said, err := s.post(ctx, id, ch, team, "operator", "@"+name+" "+body)
 	if err != nil {
 		return false, err
 	}
@@ -653,21 +659,35 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 	if peer := s.registeredPeerByName(strings.TrimSpace(req.Author)); peer != nil && (s.People == nil || askedBy(r.Context()).first) {
 		author = peer.Name
 	}
-	resp, err := s.post(r.Context(), ch, team, author, body)
+	if err := s.canBe(r.Context(), req.fromPage); err != nil {
+		notSaid(w, err)
+		return
+	}
+	ctx := r.Context()
+	if req.ID != "" {
+		ctx = context.WithoutCancel(ctx) // as in chatWrite
+	}
+	resp, err := s.once(ctx, req.ID, func() (any, error) {
+		if was, err := s.saidAlready(ctx, req.ID); err != nil || was != nil {
+			return map[string]any{"id": req.ID}, err
+		}
+		return s.post(ctx, req.ID, ch, team, author, body)
+	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		notSaid(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, resp)
 }
 
 // post keeps a message in the transcript of the team, delivers it, and says whom it reached.
-func (s *Server) post(ctx context.Context, ch *persistence.Channel, team, author, body string) (map[string]any, error) {
-	return s.postTo(ctx, ch, team, author, body, "")
+// id is that of the message, "" when it has none yet.
+func (s *Server) post(ctx context.Context, id string, ch *persistence.Channel, team, author, body string) (map[string]any, error) {
+	return s.postTo(ctx, id, ch, team, author, body, "")
 }
 
 // postTo does so for one agent alone, whoever is named in the text. "" reads that in the text.
-func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, author, body, only string) (map[string]any, error) {
+func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel, team, author, body, only string) (map[string]any, error) {
 	// Parse @-mentions and resolve to concrete recipients.
 	mentions := mentionsIn(body, s.allAgents())
 	teamMembers := s.teamMembersOf(team)
@@ -695,7 +715,7 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 	// Persist the message in the channel transcript first (single source of truth).
 	person := s.who(ctx)
 	msg := &persistence.ChannelMessage{
-		ID:        uuid.NewString(),
+		ID:        cmp.Or(id, uuid.NewString()),
 		ChannelID: ch.ID,
 		Author:    author,
 		Person:    person,

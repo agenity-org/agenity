@@ -91,6 +91,21 @@ func TestWhatNobodyAskedForIsNoPointOfTheProject(t *testing.T) {
 		if got := h.home(h.firstPage(), "?project=shop"); got.Says != want || got.Proven != proven || got.Of != of {
 			t.Errorf("%s: %q, %d of %d", when, got.Says, got.Proven, got.Of)
 		}
+		// Agenity itself says the same when they ask it.
+		var itself struct {
+			Projects []struct{ Tickets itsBoard }
+		}
+		all, err := above{h.person}.Projects(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(all)
+		if err := json.Unmarshal(b, &itself); err != nil || len(itself.Projects) != 1 {
+			t.Fatalf("%v: %s", err, b)
+		}
+		if n := itself.Projects[0].Tickets; n.PointsOfDone != proven || n.Points != of || n.Open+n.Doing+n.Done != min(of, 1) {
+			t.Errorf("%s: Agenity itself says %+v", when, n)
+		}
 	}
 	says("a new project", "Nothing is planned yet, and nobody is at work now.", 0, 0)
 	git.Add(boardtest.Issue{Title: "Order bread", Labels: []string{"points/3", "type/story"}})

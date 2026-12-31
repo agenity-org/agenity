@@ -18,14 +18,13 @@
   import Sheet from '../../parts/Sheet.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import { w } from '../../words/index.js';
-  import { free, leadFor, startLead, there, trustFolder } from '../../lib/lead.js';
-  import { ask as askSetup, onSetupChanged } from '../../lib/setup.js';
+  import { AT_ONCE, free, leadFor, startLead, there, trustFolder } from '../../lib/lead.js';
+  import { ask as asks, onSetupChanged } from '../../lib/setup.js';
   import WsProject from './WsProject.svelte';
 
   const id = $props.id(), o = w.others;
   let { open = $bindable(false), sessions = [], teams = [], onstarted = () => {} } = $props();
 
-  const API = '/api/v1/projects';
   let projects = $state([]);
   let hub = $state('');
   let step = $state('');        // '' the list, 'start', 'join', 'lead': joined, and the lead did not start
@@ -45,12 +44,7 @@
   let form = $state(nothing());
   let invited = $state(null);   // what an invitation is for
 
-  async function ask(method, path, body) {
-    const r = await fetch(API + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-    const answer = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(answer.error || `HTTP ${r.status}`), { status: r.status });
-    return answer;
-  }
+  const ask = (method, path, body) => asks('/projects' + path, method, body);
 
   let asked = 0, newest = 0;
   async function read() {
@@ -98,7 +92,7 @@
     if (!invitation || isSet) return;
     let first = true;
     const see = async () => {
-      const now = await askSetup('/setup').catch(() => null);
+      const now = await asks('/setup').catch(() => null);
       if (now?.done && (first || now.finished)) isSet = true; // done at the first look: nobody is in the setup
       if (now) first = false;
     };
@@ -122,7 +116,7 @@
     let team = form.team;
     lead = null;
     if (team === NEW) { // first what can be missing: nobody is in a project without an agent then
-      const [who, { names: taken, used }] = await Promise.all([leadFor(invited.repo), there()]);
+      const [who, { names: taken, used }] = await Promise.all([leadFor(invited.repo), there(AT_ONCE)]);
       team = free(invited.name, (n) => used(n));
       lead = { ...who, team, name: free('lead', (n) => taken.includes(n)), goal: o.goal(invited.name, invited.lead) };
     }

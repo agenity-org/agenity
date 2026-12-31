@@ -3,6 +3,7 @@ import { within } from './lang.js';
 
 export default {
   /** One button does two things after another, or the page waits for one. */
+  whatIsThere: 'what is there',
   notSaid: (why) => `Agenity did not say what is there: ${why}`,
   trust: 'Trust this folder and start',
   anyway: 'Start it anyway',
@@ -17,6 +18,8 @@ export default {
     send: 'Send',
     starting: 'Your lead is starting…',
     sending: 'Sending…',
+    held: 'There is no line to Agenity. This goes out by itself when there is one again, as long as you stay here. Your words are kept in any case.',
+    notYet: 'Do not send it yet',
     // The project has a lead already. `name` is empty where nobody gave it one.
     goesTo: (name, team) => `It goes to ${name ? `${name}, the lead` : 'the Tech Lead'} of ${team}, who works on this project already.`,
     startsAgain: (name) => `${name || 'The Tech Lead'} does not run. It starts again when you send this.`,
