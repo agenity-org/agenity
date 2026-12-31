@@ -118,9 +118,10 @@ test('when it is done has its picture, and at an earlier moment the answers are 
 
 test('what the project does not know is said so, and an Agenity that does not know who was asked takes nothing else away', async ({ app, agenity, page }) => {
   const course = openOf('shop');
-  agenity.state.courses.bookshop = { ...course, cost: undefined, checks: undefined, took: undefined, when: { no: 'quiet', at: time(0, 0).toISOString() } };
+  agenity.state.courses.bookshop = { ...course, cards: [], cost: undefined, checks: undefined, took: undefined, when: { no: 'quiet', at: time(0, 0).toISOString() } };
   await app('/state');
   await expect(q(page, 'cost')).toContainText(words.noTokens);
+  await expect(q(page, 'still').getByRole('listitem').first(), 'a ticket whose title nobody has read').toContainText(/^Ticket \d+/);
   await expect(q(page, 'good')).not.toContainText('Agenity checks what the agents push');
   await expect(q(page, 'pile')).toBeVisible();
   for (const id of ['when', 'long', 'me']) await expect(q(page, id), id).toHaveCount(0);

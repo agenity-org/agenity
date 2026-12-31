@@ -6,6 +6,7 @@ import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } 
 import { Pressable, View } from 'react-native';
 import { daysAt, lanesOf, linesAt, momentAt, provenOf, tallyAt, ticketsAt, unitOf } from '../../../../web/src/lib/course.js';
 import { costOf, named, provedOf, stillOf, tookOf } from '../../../../web/src/lib/questions.js';
+import board from '../../../../web/src/words/board.js';
 import home from '../../../../web/src/words/home.js';
 import t from '../../../../web/src/words/state.js';
 import { useCourse, type Course } from '../course';
@@ -52,7 +53,7 @@ function One({ id, title, children }: { id: string; title: string; children: Rea
 
 const Answers = memo(function Answers({ team, course, at, now, waited }: { team: string; course: Course; at: number; now: number; waited: Waited | null }) {
   const s = useStyles(), router = useRouter(), [all, showAll] = useState(false), until = at || now;
-  const onticket = (number: number) => router.push({ pathname: '/ticket', params: { team, number } }), title = (k: { title: string; number: number }) => k.title || `Ticket ${k.number}`;
+  const onticket = (number: number) => router.push({ pathname: '/ticket', params: { team, number } }), title = (k: { title: string; number: number }) => k.title || board.ticket(k.number);
   const is = useMemo(() => {
     const place = momentAt(course, at), there = ticketsAt(course, place), since = Math.max(course.at[0], until - WEEK);
     return {
