@@ -538,7 +538,8 @@ func TestABoxWithLessDiskThanTheSettingsSay(t *testing.T) {
 	}
 }
 
-// Two boxes at once lie on one disk. What the first may still take is not promised to the second.
+// Two boxes at once lie on one disk. What the first may take is not promised to the second, also when
+// the first has written nothing yet.
 func TestTwoBoxesOnOneDisk(t *testing.T) {
 	b := newBench(t)
 	engine := b.standIn()
@@ -546,13 +547,13 @@ func TestTwoBoxesOnOneDisk(t *testing.T) {
 	r := b.open()
 	r.pause = 250 * time.Millisecond
 	b.goOn()
-	big := map[string]string{"tasks/check": "truncate -s 4G big\nsleep 3\nrm big\n" + honest}
+	big := map[string]string{"tasks/check": "sleep 4\ntruncate -s 4G big\nsleep 1\nrm big\n" + honest}
 	first := b.push("feat/x", "x (#7)", big)
 	b.until(first, func(r Round) bool { return r.State == Runs && r.Step == stepCheck })
 	gitIn(t, b.clone, "checkout", "-q", "main")
 	second := b.push("feat/y", "y (#8)", big)
 	b.until(second, func(r Round) bool {
-		return r.Waiting != nil && strings.Contains(r.Waiting.Why, "of which the checks that run may still take 7 GB, and a box needs at least 3 GB.")
+		return r.Waiting != nil && strings.Contains(r.Waiting.Why, "has 9 GB free, the checks that run may take up to 7 GB, and a box needs at least 3 GB.")
 	})
 	b.ends(first, Green)
 	b.ends(second, Green)

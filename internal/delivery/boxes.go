@@ -477,7 +477,8 @@ func (c *container) fill(ctx context.Context, bundle, commit, main string) error
 }
 
 // reserves takes what this box may write out of what the disk has free. All boxes lie on one disk, and
-// those that run may still take what they were promised.
+// those that run may take what they were promised. What they have written of it counts twice then: it is
+// not known here, and a round that waits a little longer is better than a full disk.
 func (c *container) reserves(free int) error {
 	c.of.mu.Lock()
 	defer c.of.mu.Unlock()
@@ -493,7 +494,7 @@ func (c *container) reserves(free int) error {
 	if has < least {
 		wait := waitsFor{words: "The disk of this computer has " + places.GB(free) + " free", help: helpDisk}
 		if others > 0 { // it will have more when they are over
-			wait.words, wait.help = wait.words+", of which the checks that run may still take "+places.GB(others), ""
+			wait.words, wait.help = wait.words+", the checks that run may take up to "+places.GB(others), ""
 		}
 		wait.words += fmt.Sprintf(", and "+needs+". %s more stay free for all else.", places.GB(least), places.GB(diskLeft))
 		return wait
