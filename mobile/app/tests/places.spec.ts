@@ -1,6 +1,7 @@
 // The five places: Home, State, Talk, Board, Library. Every number on them is one that the daemon has counted.
 import type { Page } from '@playwright/test';
 import { unpack } from '../../../web/src/lib/course.js';
+import libraryWords from '../../../web/src/words/library.js';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
 import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN } from './projects';
@@ -262,10 +263,10 @@ test('a picture that is gone, and words that the Git server does not say, are na
 });
 
 test('the library answers with the places that say it, and says when nothing speaks of it', async ({ app, agenity, page }) => {
-  const known = agenity.state.memory = memoryOf(), { paid, near, nothing } = known.places;
+  const known = agenity.state.memory = memoryOf(), { paid, near, nothing } = known.places, { count } = known.library.sources[0];
   await page.clock.setFixedTime(THEN);
   await app('/library');
-  await expect(page.getByText('4 decisions, 4 documents, 6 commits')).toBeVisible();
+  await expect(page.getByText(`${count.decision} decisions, ${count.text} documents, ${count.commit} commits`)).toBeVisible();
   await expect(page.getByRole('listitem').filter({ hasText: 'Repository' })).toContainText('Read 20 minutes ago');
   const asks = async (q: string) => { await page.getByRole('textbox', { name: 'Ask the library' }).fill(q); await page.getByRole('button', { name: 'Send' }).click(); };
   await asks(paid);
@@ -287,6 +288,22 @@ test('the library answers with the places that say it, and says when nothing spe
   await expect(page.getByRole('button', { name: 'Show what comes near' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'State' }).click();
   await expect(page.getByTestId('burn')).toBeVisible();
+});
+
+test('what the library could not read is said, and nobody reads that something stands nowhere', async ({ app, agenity, page }) => {
+  const known = agenity.state.memory = memoryOf(), { nothing } = known.places, why = 'GitHub does not answer.';
+  await page.clock.setFixedTime(THEN);
+  known.library.sources.find((s: { source: string }) => s.source === 'tickets').said = why;
+  known.search[nothing].not_asked = [{ source: 'tickets', why }];
+  await app('/library');
+  const source = (name: string) => page.getByRole('listitem').filter({ hasText: name });
+  await expect(source('Tickets'), 'what was read before, and why there is nothing newer').toContainText(/Read 20 minutes ago\s*GitHub does not answer\./);
+  await expect(source('Repository')).not.toContainText(why);
+  await page.getByRole('textbox', { name: 'Ask the library' }).fill(nothing);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('heading', { name: 'I find nothing about this in what I could read' })).toBeVisible();
+  await expect(page.getByText('Not everything was looked through: the tickets. GitHub does not answer.')).toBeVisible();
+  await expect(page.getByText(/stand nowhere/)).toHaveCount(0);
 });
 
 test('the library does not go back in time, and says so', async ({ app, agenity, page }) => {
@@ -334,7 +351,7 @@ test('in a long text the place that was asked for is in sight', async ({ app, ag
     agenity.state.memory.open[id] = { id: `file:${name}`, title: name, kind: 'text', when: THEN.toISOString(), there: true, text, place: 'L601-L602', from: 1, state: 'current' };
     await app('/source?team=bookshop&id=' + encodeURIComponent(id));
     await expect(page.getByTestId('place'), name).toBeInViewport();
-    await expect(page.getByText('This is the part around the place.')).toBeAttached();
+    await expect(page.getByText(libraryWords.partOf)).toBeAttached();
   }
 });
 

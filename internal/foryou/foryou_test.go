@@ -2,6 +2,8 @@ package foryou
 
 import (
 	"fmt"
+	"math"
+	"math/rand/v2"
 	"testing"
 	"time"
 )
@@ -133,10 +135,40 @@ func TestHowLongThePersonWasNeeded(t *testing.T) {
 		want string
 	}{
 		{&shop, "[{2026-12-29 0 0} {2026-12-30 1 12} {2026-12-31 1 5}]"},
-		{nil, "[{2026-12-29 0 0} {2026-12-30 1 12} {2026-12-31 2 6}]"},
+		{nil, "[{2026-12-29 0 0} {2026-12-30 1 12} {2026-12-31 2 5}]"}, // the last two waited side by side
 	} {
 		if got := fmt.Sprint(l.Days(func(i Item) bool { return one.team == nil || i.Team == *one.team }, noon, 3)); got != one.want {
 			t.Errorf("%s, want %s", got, one.want)
+		}
+	}
+}
+
+// Whatever is asked and answered when, no day has more hours than went by, and they are those in which something waited.
+func TestNoDayWaitsLongerThanItIs(t *testing.T) {
+	for seed := range uint64(40) {
+		l, r := In(t.TempDir()), rand.New(rand.NewPCG(seed, 1))
+		waited := map[string]map[int]bool{} // of each day the minutes, one by one
+		for n := range 12 {
+			from := noon.Add(-time.Duration(r.IntN(4*24*60)) * time.Minute)
+			until := from.Add(time.Duration(r.IntN(40*60)) * time.Minute)
+			l.Ask(asks(fmt.Sprint(n), "shop", fmt.Sprint("Which one, ", n, "?"), from))
+			if until.Before(noon) {
+				l.End(fmt.Sprint(n), Answered, "This", until)
+			} else {
+				until = noon
+			}
+			for at := from; at.Before(until); at = at.Add(time.Minute) {
+				day := at.Format(time.DateOnly)
+				if waited[day] == nil {
+					waited[day] = map[int]bool{}
+				}
+				waited[day][at.Hour()*60+at.Minute()] = true
+			}
+		}
+		for _, d := range l.Days(func(Item) bool { return true }, noon, 5) {
+			if want := float64(len(waited[d.Day])) / 60; math.Abs(d.Hours-want) > 0.001 {
+				t.Errorf("seed %d, %s: %.2f hours, and something waited %.2f", seed, d.Day, d.Hours, want)
+			}
 		}
 	}
 }

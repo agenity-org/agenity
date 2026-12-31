@@ -63,7 +63,7 @@ function Of({ team }: { team: string }) {
         {asked ? <Text of="name" role="heading">{`“${asked}”`}</Text> : null}
         {!asked || answer || refused ? null : <Waiting what={t.looking} rows={3} />}
         {refused ? <Trouble title={t.failed} why={refused} onagain={() => find(asked, most)} /> : null}
-        {answer && !found.length ? <Empty title={t.nothing}>{answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty> : null}
+        {answer && !found.length ? <Empty title={answer.not_asked?.length ? t.nothingInRest : t.nothing}>{answer.not_asked?.length ? t.nothingInRestWhy : answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty> : null}
         {answer && !found.length && close.length && !near ? <View style={s.more}><Button onPress={() => showNear(true)}>{t.near}</Button></View> : null}
         {answer?.not_asked?.map((x) => <Text key={x.source} of="small" soft>{t.notAsked(x.source, x.why)}</Text>)}
       </View>

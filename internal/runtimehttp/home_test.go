@@ -86,6 +86,8 @@ func TestTheFirstPage(t *testing.T) {
 	h.tells("ann", "decision", "Prices are shown with tax.")
 	h.tells("ann", "finished", "The menu is online.")
 	h.tells("bob", "progress", "The page is there, and I check it on a small phone.")
+	h.rt.HumanInbox("bob", "[shift] Agenity was interrupted at 2026-12-31T00:01:00Z and came back at 2026-12-31T00:02:00Z. The work goes on where it was.")
+	h.rt.HumanInbox("bob", "[passed] Your message went to ann.")
 	h.rt.AsksPerson("ann", foryou.Item{Text: "Until when?", Ticket: 1, Repo: git.Repo()})
 	h.rt.TicketClosed(git.Repo(), 1)
 

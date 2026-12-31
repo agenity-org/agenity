@@ -377,7 +377,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	}
 	said := map[string]foryou.Step{} // the newest that each has written to anybody
 	for _, row := range s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks) {
-		if row.CreatedAt.After(said[row.Author].At) {
+		if !ofAgenity[row.Kind] && row.CreatedAt.After(said[row.Author].At) {
 			said[row.Author] = foryou.Step{Text: row.Body, At: row.CreatedAt}
 		}
 	}
