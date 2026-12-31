@@ -437,11 +437,11 @@ func TestAProgramWithoutAHookIsToldInItsTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sess, _ := r.Get("lead") // programs show something when they start, and nobody has asked for that
-	_, err := sess.Inject([]byte("welcome "))
-	ok(t, err)
 	settles()
 	works("index.html")
+	sess, _ := r.Get("lead") // programs show something by themselves, and nobody has asked for that
+	_, err := sess.Inject([]byte("welcome "))
+	ok(t, err)
 	settles()
 	if strings.Contains(shows(), "This is Agenity") {
 		t.Fatalf("nobody has written to it, and it is told: %s", shows())
