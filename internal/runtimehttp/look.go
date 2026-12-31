@@ -18,6 +18,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/memory"
 )
 
 // What agents show the person (docs/adr/0031): they look at it, and keep it for the project, for
@@ -25,7 +26,7 @@ import (
 // which ticket. The agent hears nothing of it: that would be one more turn, and nothing follows from it.
 
 // keptIn is the folder of the repository.
-const keptIn = "docs/kept/"
+const keptIn = memory.KeptIn
 
 func (s *Server) lookRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/for-you/{id}/files/{n}", s.shownFile)
@@ -119,7 +120,9 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch how {
 	case foryou.Kept:
-		where, link, err = s.keepsForProject(r.Context(), is)
+		if where, link, err = s.keepsForProject(r.Context(), is); err == nil && s.Memory != nil {
+			s.Memory.Soon()
+		}
 	case foryou.KeptForMe:
 		is.Person = s.who(r.Context()) // who that was then can have another ID by now
 		if err = list.KeepForMe(is, time.Now()); err == nil && is.Person == "" {
@@ -164,10 +167,11 @@ func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, li
 		return "", "", err
 	}
 	put := func(path string, content []byte) error {
-		message := "docs: keep " + strings.TrimPrefix(path, keptIn) + "\n\nThe person has kept this for the project.\n\nMade-by: " + is.From
+		message := "docs: keep " + strings.TrimPrefix(path, keptIn) + "\n\n" + is.From + " has shown this, and the person has kept it for the project: “" + short(strings.Join(strings.Fields(is.Text), " "), 500) + "”\n\nMade-by: " + is.From
 		if is.Ticket > 0 {
 			message += fmt.Sprintf("\nTicket: #%d", is.Ticket)
 		}
+		message += "\n" + memory.ShownIn + is.ID
 		at, to, err := b.Keep(ctx, path, content, message+"\n")
 		if err == nil && where == "" {
 			where, link = at, to
