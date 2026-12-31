@@ -300,7 +300,11 @@ func TestTheDiskHasNoRoom(t *testing.T) {
 		return false
 	}
 	go func() { _, err := k.Playwright(t.Context(), "1.62.8", "amd64"); first <- err }()
-	<-begun
+	select {
+	case <-begun:
+	case err := <-first:
+		t.Fatalf("the first at once did not begin: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	_, err := k.Playwright(ctx, "1.62.9", "amd64")
