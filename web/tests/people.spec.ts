@@ -2,7 +2,7 @@
 // how somebody goes. The way in and out with the real program (program.ts), the rest with a stand-in for the daemon.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { go, more, openSettings, settings, show } from './page';
+import { go, more, openSettings, settings, show, theRed } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent, sheet } from './start';
@@ -311,9 +311,9 @@ test.describe('what each of them sees', () => {
     for (const n of [1, 2]) api.sheets[n] = { asked: { to: 'person', by, at: at(5), words } };
     await page.goto(api.url + '/app/#/board');
     const card = (n: number) => page.locator(`[data-ticket="${n}"]`);
-    const red = (n: number) => card(n).evaluate((e) => /rgb\(2\d\d, \d\d?, \d\d?\)/.test(getComputedStyle(e).boxShadow));
     await expect(card(1)).toContainText('Waits for you');
     await expect(card(2)).toContainText('Waits for Grace');
+    const is = await theRed(page), red = (n: number) => card(n).evaluate((e, is) => getComputedStyle(e).boxShadow.includes(is), is);
     expect([await red(1), await red(2)]).toEqual([true, false]);
 
     await card(2).click();
