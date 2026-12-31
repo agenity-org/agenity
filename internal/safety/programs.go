@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sync"
@@ -254,13 +256,36 @@ func get(ctx context.Context, address, known string) (*http.Response, error) {
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, NotReached(err)
 	}
 	if res.StatusCode != http.StatusOK && (known == "" || res.StatusCode != http.StatusNotModified) {
 		_ = res.Body.Close()
 		return nil, fmt.Errorf("the server said %s", res.Status)
 	}
 	return res, nil
+}
+
+// NotReached is an error of net/http with the host and the reason alone. It has the whole address otherwise, and the one that a
+// release page sends on to is signed: over 600 letters, and good for whoever reads them, for a while.
+func NotReached(err error) error {
+	if asked := (*url.Error)(nil); errors.As(err, &asked) {
+		return &notReached{asked}
+	}
+	return err
+}
+
+type notReached struct{ asked *url.Error }
+
+func (e *notReached) Unwrap() error { return e.asked.Err }
+
+var query = regexp.MustCompile(`\?[^\s"]+`)
+
+func (e *notReached) Error() string {
+	why := query.ReplaceAllString(e.asked.Err.Error(), "")
+	if at, err := url.Parse(e.asked.URL); err == nil && at.Host != "" {
+		return at.Host + ": " + why
+	}
+	return why
 }
 
 // wholly writes a file that is there only when all of it is right.

@@ -14,6 +14,18 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
+// Its release page sends on to a signed address. Where that does not answer, the log says the host and the reason.
+func TestWhereMiseCannotBeFetchedItSaysNoSignedAddress(t *testing.T) {
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	page := httptest.NewServer(http.RedirectHandler(gone.URL+"/a/file?sp=r&sig=a-signature&jwt=a-token", http.StatusFound))
+	defer page.Close()
+	_, err := (&Mise{Dir: t.TempDir(), from: page.URL}).Program(t.Context())
+	if err == nil || strings.Contains(err.Error(), "sig") || !strings.Contains(err.Error(), "github.com: "+strings.TrimPrefix(gone.URL, "http://")+": ") || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("it says %v", err)
+	}
+}
+
 func TestMiseComesOnlyWithItsChecksum(t *testing.T) {
 	var packed bytes.Buffer
 	z, err := zstd.NewWriter(&packed)
