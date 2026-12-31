@@ -127,9 +127,10 @@ func TestABoxThatStartsSlowly(t *testing.T) {
 	}
 }
 
+// It is set once and before any test: who waits for a box can still read it when the round and its test are over.
+func init() { asksPlace = 50 * time.Millisecond }
+
 func TestABoxThatDoesNotStart(t *testing.T) {
-	was := asksPlace
-	t.Cleanup(func() { asksPlace = was })
 	b := newBench(t)
 	b.limit = 3 * time.Second
 	dir := b.slowed()
@@ -147,7 +148,7 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	}
 	// Podman does not answer at all any more: nobody waits for the box until its time is up.
 	b.stop()
-	b.limit, asksPlace = time.Hour, 50*time.Millisecond
+	b.limit = time.Hour
 	put(t, dir, map[string]string{"info": "echo 'Error: the lock is held' >&2; exit 125\n"})
 	b.open()
 	b.goesOn()
