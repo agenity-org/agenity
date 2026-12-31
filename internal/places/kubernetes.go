@@ -60,7 +60,9 @@ func (k *Kubernetes) Facts(ctx context.Context) (is Facts, err error) {
 		return is, &Refusal{Code: NotPossible, Message: "Agenity cannot start Pods here. Whoever runs it can switch that on in the Helm chart (elsewhere.kubernetes.enabled)."}
 	}
 	err = k.askAt(ctx, http.MethodGet, "/v1/most", nil, &is)
-	if CodeOf(err) == NotThere {
+	if CodeOf(err) == NotThere && k.called != "" {
+		err = &Refusal{Code: NotPossible, Message: "What Agenity has installed in the cluster " + k.called + " is of an older version. A new command under More, Clusters brings it up to date."}
+	} else if CodeOf(err) == NotThere {
 		err = &Refusal{Code: NotPossible, Message: "The program that starts Pods here is from before Agenity had boxes. It needs the version of Agenity itself."}
 	}
 	return is, err

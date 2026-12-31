@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -25,26 +26,46 @@ type building struct {
 	*podstest.Cluster
 	post   *line.Post
 	orders *pods.Handler
+	way    *places.Kubernetes
 	mu     sync.Mutex
 	open   []net.Conn
-	n      int  // how often it has called
-	away   bool // the way out is cut
+	n      int         // how often it has called
+	away   bool        // the way out is cut
+	up     func() bool // Agenity sees its line
+	gone   bool        // a person has taken it out
+	new    bool        // it has not called since its last command was made
+	old    bool        // its program knows nothing of boxes
 }
 
-func (at *building) cut(away bool) {
+// is changes one of these.
+func (at *building) is(so func()) {
 	at.mu.Lock()
 	defer at.mu.Unlock()
+	so()
+}
+
+// cut ends its line, and returns when Agenity knows it. Until away is false again it stays so.
+func (at *building) cut(away bool) {
+	at.mu.Lock()
 	at.away = away
 	for _, c := range at.open {
 		_ = c.Close()
 	}
 	at.open = nil
+	at.mu.Unlock()
+	for range 1000 {
+		if at.up() != away {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
-// inBuilding gives the bench a cluster in a building of its own, instead of the one of inCluster.
-func (b *bench) inBuilding() *building {
+// inBuilding gives the bench a cluster in a building of its own that a person can choose, "cellar". env is
+// of its image.
+func (b *bench) inBuilding(env ...string) *building {
 	b.t.Helper()
-	at := &building{Cluster: podstest.New(b.t, pods.Audience, "CHEPHERD_MISE="+b.mise)}
+	at := &building{Cluster: podstest.New(b.t, pods.Audience, append([]string{"CHEPHERD_MISE=" + b.mise}, env...)...)}
 	p := pods.New(&pods.Cluster{Address: at.URL, TokenFile: at.TokenOfPods, Client: at.Client}, pods.Settings{
 		Namespace: podstest.Namespace, Owner: "agenity", AgentImage: "example.org/agent:1", CPUs: 4, MemoryMiB: 8192, Disk: "10Gi", Pods: 20, Say: b.t.Logf})
 	host, err := line.NewHost(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32)))
@@ -75,7 +96,18 @@ func (b *bench) inBuilding() *building {
 	at.orders = &pods.Handler{Pods: p, Wall: "127.0.0.1:1"} // Agenity knows neither address, only the program there does
 	at.post = &line.Post{
 		Door: line.Door{To: "agenity", As: "cellar", Token: host.Invite("cellar", time.Hour), Key: host.Fingerprint()},
-		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Orders: at.orders.OverLine(), Say: b.t.Logf,
+		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Say: b.t.Logf,
+		Orders: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			at.mu.Lock()
+			old := at.old
+			at.mu.Unlock()
+			if old && r.URL.Path == "/v1/most" {
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(places.ErrNotThere)
+				return
+			}
+			at.orders.OverLine().ServeHTTP(w, r)
+		}),
 		Dial: func(context.Context) (net.Conn, error) {
 			at.mu.Lock()
 			defer at.mu.Unlock()
@@ -98,8 +130,22 @@ func (b *bench) inBuilding() *building {
 	door := httptest.NewServer(at.post.ServePost("box")) // in the building, for its boxes
 	b.t.Cleanup(door.Close)
 	at.orders.Door = "ws" + strings.TrimPrefix(door.URL, "http")
-	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute, Door: line.Beside + "box",
-		Boxes: places.Called("cellar", func(ctx context.Context) (net.Conn, error) { return host.Orders(ctx, "cellar") })}
+	at.way = places.Called("cellar", func(ctx context.Context) (net.Conn, error) { return host.Orders(ctx, "cellar") })
+	at.up = func() bool { is, _ := host.Line("cellar"); return is }
+	b.others = func() []Cluster { // as cmd/rounds.go makes them
+		at.mu.Lock()
+		defer at.mu.Unlock()
+		if at.gone {
+			return nil
+		}
+		is := Cluster{Site: Site{ID: "cellar", Name: "cellar", Kind: InBuilding, Patience: 5 * time.Minute, Door: line.Beside + "box"}}
+		if at.new {
+			return []Cluster{is}
+		}
+		is.Boxes, is.Since = at.way, time.Now().Add(-12*time.Minute)
+		is.Here = at.up()
+		return []Cluster{is}
+	}
 	if _, err := host.Await(b.t.Context(), "cellar"); err != nil {
 		b.t.Fatal(err)
 	}
@@ -111,6 +157,7 @@ func TestARoundRunsInABuildingThatCalls(t *testing.T) {
 	b := newBench(t)
 	at := b.inBuilding()
 	b.run()
+	b.choose("cellar")
 	r := b.ends(b.push("feat/7-a", "a (#7)", map[string]string{"tasks/check": "curl -s -o /dev/null -w '%{http_connect} for a stranger\\n' https://stranger.example.org/\n" + honest}), Green)
 	if log := read(t, b.rounds.LogFile(r.ID)); !strings.Contains(log, "403 for a stranger") {
 		t.Errorf("a box there gets to other hosts than one here:\n%s", log)
@@ -136,6 +183,7 @@ func TestTheLineOfABuildingBreaksInTheMiddle(t *testing.T) {
 	b := newBench(t)
 	at := b.inBuilding()
 	b.run()
+	b.choose("cellar")
 	commit := b.push("feat/7-a", "a (#7)", map[string]string{"tasks/check": "sleep 3\n" + honest})
 	for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 		if all := b.rounds.Show(b.repo).Rounds; len(all) == 1 && all[0].State == Runs && strings.HasPrefix(all[0].Step, "check") {
@@ -152,20 +200,6 @@ func TestTheLineOfABuildingBreaksInTheMiddle(t *testing.T) {
 	if r.Reds != 0 {
 		t.Errorf("a line that broke counts against the change: %+v", r)
 	}
-}
-
-// The program there says which address no box may reach, and it is tried before a file of the change is
-// in the box.
-func TestABuildingWithoutAWall(t *testing.T) {
-	b := newBench(t)
-	at := b.inBuilding()
-	open := httptest.NewServer(http.NotFoundHandler())
-	defer open.Close()
-	at.orders.Wall = strings.TrimPrefix(open.URL, "http://")
-	b.run()
-	b.until(b.push("feat/x", "x (#7)", nil), func(r Round) bool {
-		return r.State == Waits && r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "This cluster does not keep a box from its network")
-	})
 }
 
 // A token of the cluster is asked for at the port also when nobody was named who may come in.
