@@ -10,6 +10,8 @@
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
   import WsAloud from './WsAloud.svelte';
+  import Door from '../../frame/Door.svelte';
+  import Button from '../../parts/Button.svelte';
   import WsClosed from './WsClosed.svelte';
   import WsComeIn from './WsComeIn.svelte';
   import WsPlan from './WsPlan.svelte';
@@ -32,7 +34,7 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { calledOf, forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
+  import { calledOf, forYou, goesWith, itself, oneNeedsYou, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
   import { overThePage } from '../../parts/over.svelte.js';
@@ -51,6 +53,9 @@
   const nobody = $derived(live.none), begins = $derived(nobody && !itself());
   // What was said aloud and did not go out waits in the conversation too.
   const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
+
+  // What Team shows in red.
+  const calls = $derived(oneNeedsYou());
 
   const ofProject = ['state', 'board', 'room', 'library'];
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
@@ -126,20 +131,18 @@
 {:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
 {:else if live.closed}<WsClosed {...live.closed} />
 {:else if live.needLogin}
-  <main class="alone login">
+  <Door title={f.welcome} class="login">
     <form onsubmit={(e) => { e.preventDefault(); enter(); }}>
-      {@render brand()}
-      <h1>{f.welcome}</h1>
       <p>{f.pasteToken[0]} <code>auth.printed</code>{f.pasteToken[1]}</p>
       <textarea bind:value={token} rows="3" aria-label={f.token} placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
       {#if live.loginError}<p class="wrong" role="alert">{live.loginError}</p>{/if}
-      <button class="full">{f.enter}</button>
+      <Button full type="submit">{f.enter}</Button>
     </form>
-  </main>
+  </Door>
 {:else}
   <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
-    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
+    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
       <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
@@ -161,7 +164,7 @@
       <WsAloud />
     </div>
     {#if beside()}<Beside />{/if}
-    {#if !size.rail}<Names phone forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
+    {#if !size.rail}<Names phone forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
   </div>
   <p class="heard" aria-live="polite">{where}</p>
 
@@ -191,7 +194,7 @@
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: var(--s2); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */
-  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip)) { display: none; }
+  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip, .offers)) { display: none; }
   .frame:not(.rail) :global(.xterm-helper-textarea) { font-size: 16px; }
 
   .toast { position: fixed; z-index: 1400; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }
@@ -200,10 +203,8 @@
   .alone { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: var(--s4); background: var(--ground); color: var(--ink); overflow-y: auto; }
   .alone p { margin: 0; color: var(--soft); }
   .brand { font-size: 1.375rem; font-weight: var(--w-head); }
-  form { display: grid; gap: var(--s3); width: min(30rem, 100%); }
-  h1 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
+  form { display: grid; gap: var(--s3); width: 100%; }
   textarea { box-sizing: border-box; width: 100%; padding: var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: var(--small) var(--code); resize: vertical; }
-  .alone .wrong { color: var(--red); font-weight: var(--w-strong); }
+  form .wrong { color: var(--red); font-weight: var(--w-strong); }
   :is(.alone, .toast) button { min-height: var(--size-tap); padding: 0 var(--s4); border: 2px solid currentColor; background: none; color: inherit; font: inherit; font-weight: var(--w-strong); cursor: pointer; }
-  .alone .full { border-color: var(--ink); background: var(--ink); color: var(--ground); }
 </style>

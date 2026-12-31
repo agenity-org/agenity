@@ -8,14 +8,11 @@ export function agentHalt(s) {
   return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : s.halt.kind === 'model' ? 'Its model is not there' : s.halt.kind === 'plan' ? 'Its subscription is refused' : 'Sign-in ended';
 }
 
-/** Only this person can end that: they sign in again, pay, or connect another one. */
-export const needsYou = (s) => !!agentHalt(s) && ['sign_in', 'plan'].includes(s.halt.kind) || s?.far?.state === 'sign_in' && !s.exited;
-
 // What that means for the person who looks at the agent.
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
   if (s.halt.kind === 'model') return `Its account has no model "${s.stat_sheet?.model_tier ?? ''}". Its lead was told. An agent on another model can take its place.`;
-  if (s.halt.kind === 'plan') return `${makerOf(s)} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under Settings, Accounts.`;
+  if (s.halt.kind === 'plan') return `${makerOf(s)} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under More, Accounts.`;
   return s.halt.kind === 'limit'
     ? `${agentHalt(s)}. The agent goes on by itself then.`
     : `Its ${makerOf(s)} sign-in has ended. The agent goes on after you sign in again.`;

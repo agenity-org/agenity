@@ -72,7 +72,7 @@ func TestE2E_466_EPIC453_DiscoveryToRunnerWalk(t *testing.T) {
 
 	// ── Boot a runner registered against the daemon ──────────────
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "w466-runner"
 	const runnerName = "w466-runner-handle"
 

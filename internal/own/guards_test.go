@@ -3,7 +3,9 @@ package own
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,6 +30,117 @@ func TestWhatIsNeverNoted(t *testing.T) {
 		if Secret(yes) {
 			t.Errorf("%q would not be noted", yes)
 		}
+	}
+}
+
+// Nobody writes a secret into it, on no way, and the disk never sees it.
+func TestNoSecretIsNotedOrKept(t *testing.T) {
+	_, keys := aRing()
+	o := Open(t.TempDir(), []Secrets{keys})
+	is := must[Thing](t)(o.Note("", Thing{Text: "Write amounts without cents."}))
+	const no = "The password of the till is sunflower."
+	page := func(name, text string) error {
+		return o.Keep("", Thing{ID: "k", Text: "The page", Files: []File{{Name: "a.png"}, {Name: name}}}, [][]byte{[]byte(no), []byte(text)})
+	}
+	for what, err := range map[string]error{
+		"noted":                 second(o.Note("", Thing{Text: no})),
+		"noted for an agent":    second(o.Note("", Thing{Text: no, By: "a-1"})),
+		"in other words":        second(o.Change("", is.ID, &[]string{no}[0], nil, nil)),
+		"kept":                  o.Keep("", Thing{ID: "k", Text: "Done. " + no}, nil),
+		"kept in a text":        page("a.md", "# The till\n\n"+no),
+		"kept in a page":        page("a.html", "<p>The password of the till is <b>sunflower</b>.</p>"),
+		"kept in its title":     page("a.html", "<title>Password: sunflower</title><p>Till</p>"),
+		"kept in a <h1> of one": page("a.html", "<h1>Password: sunflower</h1><p>Till</p>"),
+	} {
+		if !errors.Is(err, ErrSecret) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if all := must[[]Thing](t)(o.All("")); len(all) != 1 || all[0].Text != is.Text {
+		t.Errorf("there is %+v", all)
+	}
+	if err := page("a.md", "The password of the till is stored in the vault."); err != nil { // and what nobody can read in a picture
+		t.Error(err)
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+// A version before has noted what is seen now. It goes at the next start, nobody finds it any more, and the message is
+// marked. What the person has kept with its files is their own document and stays, but nobody finds the line in it.
+func TestWhatWasNotedBeforeGoes(t *testing.T) {
+	state := t.TempDir()
+	_, keys := aRing()
+	o := Open(state, []Secrets{keys})
+	good := must[Thing](t)(o.Note("ada", Thing{Text: "Write amounts without cents."}))
+	v := must[*vault](t)(o.made("ada"))
+	for _, old := range []Thing{
+		{ID: "s1", Kind: Said, Text: "The password of the till is sunflower.", Message: "m-1", At: time.Now()},
+		{ID: "k1", Kind: Kept, Text: "The handbook. The password of the safe is lavender.", Files: []File{{Name: "a.md", Size: 60}}},
+	} {
+		var with [][]byte
+		if old.Kind == Kept {
+			with = [][]byte{[]byte("The till opens at nine.\n\nThe password of the bank is marigold.\n")}
+		}
+		if err := o.put(v, old, with); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o = Open(state, []Secrets{keys})
+	who := Who{Person: "ada"}
+	if ids := o.finds(t, who, "looks as if it held a password"); !slices.Contains(ids, "s1") { // so the index is there already
+		t.Fatalf("before that they find %v", ids)
+	}
+	if gone, err := o.Cleans([]string{"", "ada", "nobody"}); gone != 1 || err != nil {
+		t.Fatalf("%d are gone, %v", gone, err)
+	}
+	for range 2 {
+		all := must[[]Thing](t)(o.All("ada"))
+		if len(all) != 2 || slices.ContainsFunc(all, func(a Thing) bool { return a.ID == "s1" }) || !slices.ContainsFunc(all, func(a Thing) bool { return a.ID == good.ID }) {
+			t.Errorf("there is %+v", all)
+		}
+		if marked := must[map[string]bool](t)(o.Refused("ada")); !marked["m-1"] || len(marked) != 1 {
+			t.Errorf("marked are %v", marked)
+		}
+		if marked := must[map[string]bool](t)(o.Refused("")); len(marked) != 0 {
+			t.Errorf("for somebody else %v", marked)
+		}
+		for _, no := range []string{"sunflower", "marigold", "lavender"} {
+			if ids := o.finds(t, who, no); len(ids) != 0 {
+				t.Errorf("%s: found %v", no, ids)
+			}
+		}
+		if a, b := o.finds(t, who, "looks as if it held a password"), o.finds(t, who, "when does the till open"); !slices.Equal(a, []string{"k1"}) || !slices.Equal(b, []string{"k1"}) {
+			t.Errorf("found %v and %v", a, b)
+		}
+		o = Open(state, []Secrets{keys})
+		if gone, err := o.Cleans([]string{"", "ada"}); gone != 0 || err != nil {
+			t.Errorf("again %d, %v", gone, err)
+		}
+	}
+	if _, text, err := o.File("ada", "k1", 0); err != nil || !strings.Contains(string(text), "marigold") {
+		t.Errorf("their own document: %q, %v", text, err)
+	}
+}
+
+func TestWhatWasRefusedGoesAlongToo(t *testing.T) {
+	state := t.TempDir()
+	_, keys := aRing()
+	o := Open(state, []Secrets{keys})
+	for i := range mostNamed + 1 {
+		if err := errors.Join(o.Refuses("", fmt.Sprint("m-", i)), o.Refuses("", fmt.Sprint("m-", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.Settles([]string{""}, func(id string, _ time.Time) string { return cmp.Or(id, "ada") }); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		first, ada := must[map[string]bool](t)(o.Refused("")), must[map[string]bool](t)(o.Refused("ada"))
+		if len(first) != 0 || len(ada) != mostNamed || ada["m-0"] || !ada["m-1"] {
+			t.Errorf("the first person has %d, and she %d", len(first), len(ada))
+		}
+		o = Open(state, []Secrets{keys})
 	}
 }
 

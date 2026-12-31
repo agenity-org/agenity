@@ -45,7 +45,7 @@ type server struct {
 	trouble func() string
 }
 
-const whereAccounts = "in the settings, under “Accounts”"
+const whereAccounts = "under More, Accounts"
 
 // known are the servers whose kind their address tells. A repository there can be public,
 // so it may be seen without an account.

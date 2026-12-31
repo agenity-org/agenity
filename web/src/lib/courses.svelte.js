@@ -1,6 +1,6 @@
 // The courses of the projects that the page shows (course.js), kept in memory and up to date. The
-// daemon says in the stream of events that there is news, and the page asks again; an answer that is
-// the same as before costs nothing. What was known stays when an answer does not come. That there is no line at all is said
+// daemon says in the stream of events that there is news, and the page asks for what is new behind what it
+// has; when that is nothing, the answer is empty. What was known stays when an answer does not come. That there is no line at all is said
 // once above the page (WsTopLine), so it is no trouble here.
 import { unpack } from './course.js';
 import { NO_ANSWER } from './answer.js';
@@ -45,14 +45,15 @@ async function read(team, f) {
   f.reads = true;
   f.again = f.news = false;
   try {
-    const r = await fetch(`/api/v1/teams/${encodeURIComponent(team)}/course?zone=${encodeURIComponent(zone)}`).catch(() => null);
-    const tag = r?.headers.get('etag') ?? '';
-    if (r?.ok && tag && tag === f.tag) { r.body?.cancel(); put(team, { at: Date.now(), failed: '' }); }
-    else if (r?.ok) { put(team, { course: unpack(await r.json()), at: Date.now(), failed: '' }); f.tag = tag; }
+    const had = f.whole ? null : all[team]?.course, asks = new URLSearchParams({ zone, ...(had?.mark && { since: had.mark }) });
+    const r = await fetch(`/api/v1/teams/${encodeURIComponent(team)}/course?${asks}`, had && f.tag ? { headers: { 'If-None-Match': f.tag } } : undefined).catch(() => null);
+    if (r?.status === 304) put(team, { at: Date.now(), failed: '' });
+    else if (r?.ok) { put(team, { course: unpack(await r.json(), had), at: Date.now(), failed: '' }); f.tag = r.headers.get('etag') ?? ''; f.whole = false; }
     else throw new Error((await r?.json().catch(() => null))?.error || NO_ANSWER);
     f.tries = 0;
     f.came = performance.now();
   } catch (e) {
+    if (e instanceof RangeError) { f.whole = f.again = true; return; } // it goes on from something else than what the page has
     f.tries++;
     const why = e instanceof TypeError || e instanceof SyntaxError ? NO_ANSWER : e.message;
     if (why !== NO_ANSWER || !(await isCut())) put(team, { failed: why });

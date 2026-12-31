@@ -41,6 +41,9 @@ export function usual() {
     waited: null as null | { open: number; days: { day: string; asked: number; hours: number }[] }, // the same
     sheets: {} as Record<string, object>, // none: this Agenity cannot tell more of a ticket than its way
     pictures: true, // whether the ones that somebody has shown are still there
+    mine: [] as any[], // what the person has said and kept (docs/adr/0042), the newest first
+    mineIs: { place: 'folder', off: false, shared: [] as string[], several: false }, mineFinds: {} as Record<string, any>, mineSent: [] as [string, string, any][],
+    sent: [] as { to: string; body: string; place?: object }[], // what the person has written, and where they were (docs/adr/0019)
     answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
     asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
@@ -141,6 +144,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
         if (what === 'chats' && q.method === 'POST') {
           if (state.refuses) return json(r, 409, { error: state.refuses });
           const m = { id: `p${++count}`, by_person: true, body: given.body, at: new Date().toISOString() };
+          state.sent.push({ to: name, body: given.body, place: given.place });
           (state.said[name] ??= []).push(m); news();
           return json(r, 201, m);
         }
@@ -156,7 +160,23 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           state.answered.push({ id: name, what: part, ...given });
           for (const h of Object.values(state.homes)) for (const list of ['questions', 'look']) h[list] = h[list].filter((x: any) => x.id !== name);
           news();
-          return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me', where: 'in your folder' } } : { id: `p${++count}` });
+          return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me' } } : { id: `p${++count}` });
+        }
+        if (what === 'mine' && !state.old) {
+          const it = state.mine.find((x) => x.id === name), away = { error: 'There is nothing at this place that you can read.' };
+          if (q.method !== 'GET') state.mineSent.push([q.method!, name ?? '', given]);
+          if (state.refuses) return json(r, 422, { error: state.refuses });
+          if (name === 'along' || (!name && q.method === 'DELETE')) return json(r, 404, { error: 'A phone cannot ask for this.' });
+          if (name === 'search') return json(r, 200, state.mineFinds[url.searchParams.get('q')!] ?? { results: [], near: [] });
+          if (name === 'off-the-record') { state.mineIs.off = given.off; news(); return json(r, 200, { off: given.off }); }
+          const holds = given.team ? { project: `https://git.example/ada/${given.team}`, team: given.team } : { project: undefined, team: undefined };
+          if (!name && q.method === 'GET') return json(r, 200, { things: state.mine, ...state.mineIs });
+          if (!name) { const one = { id: `own-${++count}`, kind: 'said', text: given.text, ...holds, at: new Date().toISOString() }; state.mine.unshift(one); return json(r, 201, one); }
+          if (!it) return json(r, 404, away);
+          for (const m of Object.values(state.said).flat()) if (m.noted) m.noted = m.noted.filter((n: any) => n.id !== name || q.method !== 'DELETE').map((n: any) => (n.id === name && 'team' in given ? { ...n, ...holds } : n));
+          if (q.method === 'DELETE') { state.mine = state.mine.filter((x) => x !== it); news(); return json(r, 200, { things: 1, files: it.files?.length ?? 0, stays: [...(it.message ? ['conversation'] : []), 'maker', 'copies'] }); }
+          Object.assign(it, 'team' in given ? holds : {}, given.text ? { text: given.text } : {}, { changed: new Date().toISOString() });
+          return json(r, 200, it);
         }
         if (what === 'teams' && part === 'course' && !state.old) return json(r, 200, state.courses[name] ?? { cards: [], days: [] });
         if (what === 'teams' && part === 'waited' && state.waited) return json(r, 200, state.waited);

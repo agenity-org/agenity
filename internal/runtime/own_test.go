@@ -31,8 +31,18 @@ func TestTheirSentence(t *testing.T) {
 		{"a very long sentence", long, "write the names of cities in capital letters", "… write the names of cities in capital letters …"},
 		{"all of a very long sentence", long, long, ""},
 	} {
-		if got := inTheirSentence(c.message, c.quote); got != c.want {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		if got, secret := inTheirSentence(c.message, c.quote); got != c.want || secret {
+			t.Errorf("%s: %q, want %q, and a secret: %v", c.name, got, c.want, secret)
+		}
+	}
+}
+
+// Words that say nothing alone can be the value of what was named before them. The rest of the message can be noted.
+func TestTheirSentenceWithASecret(t *testing.T) {
+	const message = "Never use red. The password of the till? Sunflower at midnight. The PIN is 4711. Write amounts without cents."
+	for quote, want := range map[string]bool{"Never use red": false, "Sunflower at midnight": true, "The password of the till?": true, "The PIN is 4711": true, "Write amounts without cents": false} {
+		if text, secret := inTheirSentence(message, quote); text == "" || secret != want {
+			t.Errorf("%q: %q, a secret: %v", quote, text, secret)
 		}
 	}
 }

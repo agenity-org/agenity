@@ -200,7 +200,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await expect(became('late')).toHaveText(['delivered to one, two, three, seven77, four']);
 });
 
-test.describe('Settings, Accounts', () => {
+test.describe('More, Accounts', () => {
   test('an agent gets another model of its program', async ({ page }) => {
     api.sessions = [agent('one'), agent('three', { agent: 'opencode', stat_sheet: { model_tier: 'groq/an-older-one' } })];
     api.vault = [{ id: 'd', label: 'mine', provider: 'deepseek-api' }];

@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -517,7 +518,7 @@ func (r *Runtime) pause(agents []*desired, account string, until time.Time, all 
 	by := agents[len(agents)-1].spec.order()
 	r.mu.Unlock()
 	if who := r.NameOfPerson(by.Person); who != "" { // the project is read by all, so it says whose is needed
-		why = fmt.Sprintf("%s ordered this work and has no other one with room for it, and nobody has lent one to this project. %s can connect one more in the settings, under Accounts. ", who, who)
+		why = fmt.Sprintf("%s ordered this work and has no other one with room for it, and nobody has lent one to this project. %s can connect one more under More, Accounts. ", who, who)
 		whose = "The agents"
 	}
 	if off || byItself(all, account) {
@@ -777,6 +778,8 @@ func (r *Runtime) HandOver(by Caller, note string) error {
 		return errors.New("your note is there already. End your turn")
 	case note == "":
 		return errors.New("note: write what somebody has to know who knows nothing of this work")
+	case guard.Written(note):
+		return errors.New("note: it holds something that looks like a password or a key, and nobody hands one on. Take it out and say only what it is for. " + whereSecretsBelong)
 	case len([]rune(note)) > mostNote:
 		return fmt.Errorf("note: it has %d characters, and at most %d fit on its page. What is in the tickets or in a commit does not belong into it", len([]rune(note)), mostNote)
 	}

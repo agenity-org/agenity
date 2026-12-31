@@ -36,6 +36,7 @@
   import { projectName } from '../../lib/project.svelte.js';
   import { say, w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
+  import Small from '../state/Small.svelte';
   import Kept from './Kept.svelte';
   import Look from './Look.svelte';
   import Question from './Question.svelte';
@@ -81,8 +82,8 @@
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
   const calm = $derived(!home?.questions.length && !look.length && !home?.kept); // nothing waits: what is new stands under the sentence that says so
-  // What went wrong is not one of forty lines of news: it comes right after what waits for the person, in short. Where questions stand before it,
-  // a line at the top leads there. Where there is room it stands beside them.
+  // What went wrong is not one of forty lines of news: it comes right after what waits for the person, in short, and beside the name of the project
+  // stands that there is something. Where there is room it stands beside the questions.
   const SOME = 3;
   const wrong = $derived((home?.news || []).filter((n) => n.kind === 'problem')), fresh = $derived((home?.news || []).filter((n) => n.kind !== 'problem'));
   let width = $state(0), wentTo = $state();
@@ -115,6 +116,7 @@
   <header data-on="sun">
     <div class="in" class:headed class:cornered={!!corner}>
       {@render corner?.()}
+      <div class="first">
       {#if home?.names?.length > 1}
         <h1 class="heard">{home.all ? t.all : projectName(home.name)}</h1>
         <select data-leads aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
@@ -122,6 +124,9 @@
           {#each home.names as name (name)}<option value={name}>{projectName(name)}</option>{/each}
         </select>
       {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : projectName(home.name)}</h1>{/if}
+      <!-- Beside the name it is in sight on every screen, covers nothing, and the picture below does not move when it comes. -->
+      {#if wrong.length && !aside && !waits}<Button quiet onclick={() => { wentTo?.scrollIntoView({ block: 'start' }); wentTo?.focus({ preventScroll: true }); }} data-leads data-testid="home-went-wrong">{t.wentWrong(wrong.length)}</Button>{/if}
+      </div>
       {#if home && !headed}
         <div class:waits inert={waits}>
           {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
@@ -146,9 +151,6 @@
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
       <div class="columns" class:calm class:waits inert={waits}>
         {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(whenWas(home.since, now, true))}</p>{/if}
-        {#if wrong.length && home.questions.length && !aside}
-          <p class="below"><Button quiet sign="down" onclick={() => { wentTo?.scrollIntoView({ block: 'start' }); wentTo?.focus({ preventScroll: true }); }} data-leads data-testid="home-went-wrong">{t.wentWrong(wrong.length)}</Button></p>
-        {/if}
         <div class="left">
           <section class="you" aria-labelledby="home-you">
             <h2 id="home-you">{past ? t.forYouThen : t.forYou} {#if !past}<Badge count={home.for_you} />{:else if home.for_you}<span class="n">{home.for_you}</span>{/if}</h2>
@@ -177,7 +179,7 @@
                 {#each home.projects as p (p.name)}
                   <Row title={projectName(p.name)} more={p.says} onclick={() => { onproject(p.name); top?.scrollTo(0, 0); }} data-testid="home-project">
                     {#snippet lead()}<Face chat={{ name: projectName(p.name), team: p.name, lead: projectName(p.name) === p.name }} size={44} />{/snippet}
-                    {#snippet tail()}<Badge count={past ? 0 : p.for_you} />{/snippet}
+                    {#snippet tail()}{#if p.left}<Small left={p.left} />{/if}<Badge count={past ? 0 : p.for_you} />{/snippet}
                   </Row>
                 {/each}
               </Rows>
@@ -246,7 +248,10 @@
   header .in { padding-block: var(--s2) var(--s4); }
   header .headed { padding-bottom: 0; }
   header .cornered { position: relative; }
-  .cornered :is(h1, select) { max-width: calc(100% - var(--size-tap)); }
+  .first { display: flex; align-items: center; gap: var(--s4); }
+  .cornered .first { margin-inline-end: var(--size-tap); }
+  .first :is(h1, select) { min-width: 0; }
+  .first > :global(.button) { flex: none; font-size: var(--small); }
   h2 { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
   .n { font-size: var(--name); font-weight: var(--w-text); color: var(--soft); }
   .soft { font-size: var(--small); color: var(--soft); }
@@ -258,7 +263,6 @@
   .comes { position: absolute; }
   .left, .right { display: contents; }
   /* On a phone the state stands above who is at work. */
-  .below { order: 0; margin-bottom: calc(-1 * var(--s4)); }
   .you, .wrong { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
   #home-wrong { scroll-margin-top: var(--s4); }
@@ -270,7 +274,6 @@
     .in { padding-inline: var(--size-sideWide); }
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
     .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
-    .below { grid-column: 1 / -1; margin-bottom: var(--s2); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
     /* What waits needs the room for a question with its answers and for a picture with what one does about it: it has the
        whole width, and all else stands beside each other under it. */

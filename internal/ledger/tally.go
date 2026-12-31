@@ -13,8 +13,9 @@ import (
 // cost, and how long tickets took. They have times of their own, so that tokens are no moment to which somebody can go. Each row is
 // what one event changed, so they can be looked up at any time (docs/adr/0037).
 type Tally struct {
-	At []time.Time // in order: when it counted, as Moment.At
-	By []map[string]int64
+	At   []time.Time // in order: when it counted, as Moment.At
+	By   []map[string]int64
+	from int // the first row that is written, see State.Since
 }
 
 func (s *Tally) add(at time.Time, by map[string]int64) {
@@ -24,7 +25,7 @@ func (s *Tally) add(at time.Time, by map[string]int64) {
 	}
 }
 
-func (s Tally) clip() Tally { return Tally{slices.Clip(s.At), slices.Clip(s.By)} }
+func (s Tally) clip() Tally { return Tally{At: slices.Clip(s.At), By: slices.Clip(s.By)} }
 
 // Until is each sum as it stood at a time.
 func (s Tally) Until(t time.Time) map[string]int64 {
@@ -40,12 +41,15 @@ func (s Tally) Until(t time.Time) map[string]int64 {
 // MarshalJSON writes them for web/src/lib/course.js: the names, and for each row the seconds since the one
 // before it, and then in pairs a name by its place and how much it changed.
 func (s Tally) MarshalJSON() ([]byte, error) {
-	names, rows, last := listed[string](), make([][]int64, len(s.At)), int64(0)
-	for i, at := range s.At {
+	names, rows, last := listed[string](), make([][]int64, len(s.At)-s.from), int64(0)
+	if s.from > 0 {
+		last = seconds(s.At[s.from-1])
+	}
+	for i, at := range s.At[s.from:] {
 		row := []int64{seconds(at) - last}
 		last = seconds(at)
-		for _, name := range slices.Sorted(maps.Keys(s.By[i])) {
-			row = append(row, int64(names.of(name)), s.By[i][name])
+		for _, name := range slices.Sorted(maps.Keys(s.By[s.from+i])) {
+			row = append(row, int64(names.of(name)), s.By[s.from+i][name])
 		}
 		rows[i] = row
 	}

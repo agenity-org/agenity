@@ -16,6 +16,7 @@ export default {
   roomWhy: 'What your agents write each other',
   conversation: 'Conversation',
   fresh: 'Something new',
+  calls: 'An agent needs you',
   allTalks: 'All conversations',
   allTalksNew: 'All conversations, something new',
   newWork: 'New work',
@@ -27,6 +28,8 @@ export default {
   welcome: 'Welcome back',
   pasteToken: ['Paste the sign-in token. It is in the file', '; Agenity says at each start where that is. Did somebody let you in? Then ask them for a new link.'],
   token: 'Sign-in token',
+  tokenFirst: 'Paste the sign-in token first.',
+  tokenWrong: 'This is not the token of this Agenity, or it holds no more. Copy the whole of it again.',
   enter: 'Enter',
 
   toState: 'How far it is',

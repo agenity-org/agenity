@@ -8,21 +8,27 @@ import { liked } from './liked';
 import { line, type State } from './line/line';
 import { memory } from './memory';
 import { safe } from './safe';
+import { inFront, type Where } from './where';
 import { w } from './words';
 
 export type Chat = {
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
-  state?: 'starts' | 'works' | 'off' | 'stopped'; why?: string;
+  state?: 'starts' | 'works' | 'off' | 'stopped' | 'ended'; why?: string; program?: string; model?: string; // these two of Agenity itself
+  needs?: 'sign_in' | 'plan'; // it stands still until the person signs in again or pays, as Agenity says it
   last?: { by_person?: boolean; text: string; at: string };
   calls?: { at: string }; // the last time that it called the person
 };
+/** A sentence of the person that holds longer (docs/adr/0042): where, '' for all their projects. */
+export type Noted = { id: string; text: string; project?: string; team?: string };
 export type Message = {
   id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; later?: boolean; repo?: string;
   answers?: string; // the message that this one belongs to
   item?: Item & { ended?: string; said?: string }; // what Agenity knows about a question, a decision and something to look at
   at_once?: { text: string; by?: string; at: string }; // the first word, because the agent was at work
+  noted?: Noted[];
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
   says?: boolean; // the person is still saying it
+  place?: Where; // where they were when they began to say it: a message can wait for the line longer than they stay there
 };
 export type Raci = { team: string; lead?: string; goal?: string; who: { name: string; program?: string; model?: string; model_name?: string; leads?: boolean }[]; rows: { role: string; name: string; what?: string; parts: Record<string, string> }[] };
 export type Ticket = { number: number; title: string; url?: string; points?: number; column: string; created: string; closed_at?: string; dropped?: boolean };
@@ -238,7 +244,7 @@ function read(name: string) {
 
 let n = 0;
 const put = (name: string, what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
-const written = (name: string, body: string): Message => ({ id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), before: new Set(now.said[name]?.map((r) => r.id)) });
+const written = (name: string, body: string): Message => ({ id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), before: new Set(now.said[name]?.map((r) => r.id)), place: inFront(name) });
 /** What the person says stands in the chat from its first word on. send() makes the message of the same bubble. */
 export function saying(name: string, body: string, bubble?: Message): Message {
   const m = bubble ? { ...bubble, body } : { ...written(name, body), says: true };
@@ -252,10 +258,10 @@ const NEVER = 'It waits for the line';
 export async function send(name: string, body: string, instead?: Message) {
   body = body.trim();
   if (!body) return;
-  const m: Message = { ...(instead?.says ? { ...instead, body, says: undefined } : written(name, body)), waits: true };
+  const m: Message = { ...(instead?.says ? { ...instead, body, says: undefined } : { ...written(name, body), ...(instead && { place: instead.place }) }), waits: true };
   put(name, (all) => (all.some((x) => x.id === m.id) ? all.map((x) => (x.id === m.id ? m : x)) : [...all.filter((x) => x !== instead), m]));
   try {
-    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body, zone: -new Date().getTimezoneOffset() }); // its clock is so many minutes ahead of UTC
+    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body, zone: -new Date().getTimezoneOffset(), place: m.place }); // its clock is so many minutes ahead of UTC
     put(name, (all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
     loadChat(name);
     return a;
@@ -324,12 +330,13 @@ export const wake = () => line.wake();
 
 const MOST = 60; // messages of a chat that are there before the line is
 let later: ReturnType<typeof setTimeout> | undefined;
-/** What the phone shows at its next start, before Agenity has answered. */
+/** What the phone shows at its next start, before Agenity has answered. What was noted of the person is not in it: that lies
+    locked at Agenity, and nowhere else (./mine.ts). */
 function keep() {
   clearTimeout(later);
   later = setTimeout(() => {
     if (now.phase !== 'ready') return;
-    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST)]));
+    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST).map((m) => ({ ...m, noted: undefined }))]));
     memory.write('chats', { chats: now.chats, said, forYou: now.forYou });
   }, 1000);
 }

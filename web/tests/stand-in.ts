@@ -45,6 +45,7 @@ export async function standIn() {
     logins: [] as any[], // the windows in which a person signs in to one
     handOver: true, // agents hand over to the next subscription by themselves
     accountInUse: '', // why the daemon does not remove a Claude account
+    refused: [] as string[], // the messages of which something was not noted
     messages: [] as any[], // of the team, in the Team room, and with one agent in the Chat
     seen: {} as Record<string, string>, // until when the person has read, by agent
     talks: 0, // the number of the last conversation aloud, on whatever device
@@ -130,7 +131,7 @@ export async function standIn() {
     roundLogs: {} as Record<string, string>, // of the checks after each push
     rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
-    course: {} as Record<string, any>, // how it stood at each moment
+    course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
@@ -164,7 +165,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by, not_noted: s.refused.includes(m.id) || undefined, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {
@@ -452,7 +453,8 @@ export async function standIn() {
     if (path === '/api/v1/chats') {
       return json({ talks: s.talks, for_you: s.openOnes('question').length, to_look_at: s.openOnes('look').length, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift' && m.kind !== 'theirs'), last = all.at(-1);
-        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, by: last.by, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
+        const is = x as any, needs = is.exited ? undefined : is.far?.state === 'sign_in' ? 'sign_in' : ['sign_in', 'plan'].includes(is.halt?.kind) ? is.halt.kind : undefined; // as needsOf in needs.go
+        return { needs, ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : is.chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, by: last.by, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });
     }
     if (path === '/api/v1/home/visit') { s.visits.push(body.project); return json({ ok: true }); }
@@ -524,7 +526,7 @@ export async function standIn() {
       const name = decodeURIComponent(talker);
       if (!s.sessions.some((x) => x.name === name) && !(s.itself && name === 'Agenity')) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
       if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
-      if (method === 'GET') return json({ messages: s.chat(name) });
+      if (method === 'GET') return json({ messages: s.chat(name), off: s.mineOff });
       s.sent.push(body);
       const ended = s.openOnes('question').filter((q) => body.answers?.includes(q.id));
       if (ended.length) for (const q of ended) s.answered(q.id, body.body);
@@ -542,7 +544,12 @@ export async function standIn() {
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
     const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
     if (waits) return json(s.waited(query.get('at')));
-    if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
+    if (run) {
+      const is = s.course[run], answer = (typeof is === 'function' ? is(query.get('since') ?? '') : is) ?? { cards: [], course: { at: [], lines: {}, ways: [] } }, tag = `"${answer.mark}"`;
+      if (answer.mark) res.setHeader('etag', tag);
+      if (answer.mark && res.req.headers['if-none-match'] === tag) { res.writeHead(304); res.end(); return; }
+      return json(answer);
+    }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
@@ -551,8 +558,8 @@ export async function standIn() {
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
       if (bad) return json({ error: `"${bad}" is no name of a host. Write it like registry.example.org, without a path` }, 400);
       const { hosts, ...sizes } = body;
-      s.rounds.settings = body;
-      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2 });
+      s.rounds.settings = { ...body, ...(body.hosts_of && { hosts_of: Object.fromEntries(Object.entries(body.hosts_of as Record<string, string[]>).filter(([, its]) => its.length)) }) };
+      Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
       return json({ ...s.rounds, rounds: [] });
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];

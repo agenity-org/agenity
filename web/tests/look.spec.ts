@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { BADGE, LOOKS, NAMES, ON_SUN, on } from '../src/lib/look.js';
+import { css as theLook } from '../src/styles/look.js';
 import { paleTexts } from './contrast';
 import { standIn, type StandIn } from './stand-in';
 
@@ -27,7 +28,7 @@ test('every colour can be read on every ground it stands on', () => {
   const pale: string[] = [];
   const least = (n: number, what: string, a: string, b: string) => { if (ratio(a, b) < n) pale.push(`${what}: ${ratio(a, b).toFixed(2)} instead of ${n}`); };
   for (const look of ['light', 'dark'] as const) {
-    for (const surface of ['ground', 'ink', 'sun']) {
+    for (const surface of ['ground', 'ink', 'sun', 'night']) {
       const c = on(surface, look) as Record<string, string>;
       for (const ground of ['ground', 'tint']) {
         for (const text of ['ink', 'soft', 'red', 'sea']) least(4.5, `${text} on ${ground}, ${surface}, ${look}`, c[text], c[ground]);
@@ -210,6 +211,11 @@ test('who listens hears names, numbers and what is going on', async ({ page }) =
   await expect(again).toHaveText('Try again');
 });
 
+test('a link has the colour of the words around it, never the blue of the browser', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => { const p = document.body.appendChild(document.createElement('p')); p.style.color = 'rgb(1, 2, 3)'; p.innerHTML = '<a href="#x">there</a>'; return getComputedStyle(p.firstElementChild!).color; })).toBe('rgb(1, 2, 3)');
+});
+
 test('who wants less motion gets none', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
@@ -225,4 +231,32 @@ test('the parts name their sides after the way one reads, and take each value fr
     for (const found of css.match(/(?:margin|padding|border)-(?:left|right)|text-align: ?(?:left|right)|[; {](?:left|right):|float:|#[0-9a-f]{3,8}\b|var\(--calm-[a-z-]+/gi) ?? []) wrong.push(`${file}: ${found.trim()}`);
   }
   expect(wrong).toEqual([]);
+});
+
+test('the pages that the daemon draws by itself have the colours of the look', () => {
+  const page = readFileSync(fileURLToPath(new URL('../../internal/rooms/page.go', import.meta.url)), 'utf8'), [light, dark] = [...page.matchAll(/:root \{([^}]*)\}/g)].map((m) => m[1]);
+  const colours = (text: string) => Object.fromEntries([...text.matchAll(/--(\w+): (#\w{6})/g)].map((m) => [m[1], m[2]]));
+  const of = (look: 'light' | 'dark') => Object.fromEntries((['ground', 'ink', 'soft', 'sun'] as const).map((n) => [n, LOOKS[look][n]]));
+  expect(colours(light)).toEqual(of('light'));
+  expect(colours(dark)).toEqual(of('dark'));
+});
+
+test('a sentence that sends somebody to a place calls it as the page does', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url)), wrong: string[] = [];
+  let read = 0;
+  for (const folder of ['web/src', 'internal', 'mobile/app/src', 'mobile/core']) for (const file of readdirSync(root + folder, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(js|ts|tsx|svelte|astro|go)$/.test(f) && !f.includes('node_modules'))) {
+    read++;
+    for (const found of readFileSync(`${root}${folder}/${file}`, 'utf8').match(/(?:in the settings,? under|\bSettings(?:,| ▸|, then)) [“"]?(?:Accounts|Voice|Phones|All agents|Roles|Skills)/g) ?? []) wrong.push(`${file}: ${found}`);
+  }
+  expect(read, 'it reads the files').toBeGreaterThan(500);
+  expect(wrong).toEqual([]); // the place is called "More" since docs/adr/0034
+});
+
+test('no view uses a name that the look does not have', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(svelte|css|astro)$/.test(f)).map((f) => [f, readFileSync(src + f, 'utf8')]);
+  expect(files.length, 'it reads the views').toBeGreaterThan(80);
+  const known = new Set([theLook({ latin: 'a', more: 'b' }), ...files.map(([, text]) => text)].flatMap((text) => text.match(/--[\w-]+(?=[:=}'"])/g) ?? []));
+  const unknown = files.flatMap(([f, text]) => [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((name) => !known.has(name)).map((name) => `${f}: ${name}`));
+  expect(unknown).toEqual([]);
 });

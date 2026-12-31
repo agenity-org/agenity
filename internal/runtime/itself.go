@@ -53,6 +53,8 @@ type Heard struct {
 	Of   string // the message that its answer belongs to: of the person, or the open question of an agent
 	Text string
 	At   time.Time // when, see PersonsClock. Only Agenity gets it, beside the text
+	// Place is what the person had in front of them on the page, as one line of JSON, "" where nobody knows it.
+	Place string
 	// Person is the ID of who says it, or of whom it was told to. "" is the first one, see people.go.
 	Person string
 	// On is on whose subscription it is answered: that person's, and for an agent that of who ordered its work.
@@ -66,7 +68,7 @@ func (h Heard) forPerson() bool { return h.From == "" || h.Told || h.first != ni
 
 // sameTurn says whether Agenity hears both at once.
 func (h Heard) sameTurn(o Heard) bool {
-	return h.From == o.From && h.Told == o.Told && h.Person == o.Person && h.On == o.On && h.first == nil && o.first == nil
+	return h.From == o.From && h.Told == o.Told && h.Person == o.Person && h.On == o.On && h.Place == o.Place && h.first == nil && o.first == nil
 }
 
 // ItselfHooks is what Agenity itself needs of the rest of the program. person is the one whose conversation it
@@ -431,7 +433,7 @@ func OnTheClock(at time.Time) string {
 
 // aroundText is what stands before and behind the words of a message, see turnText. A model can repeat
 // it, or put the like around its own words, and that is not for the person.
-var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *|(?m:^(?:PROJECTS|FACTS) \{.*$)`)
+var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *|(?m:^(?:PLACE|PROJECTS|FACTS) \{.*$)`)
 
 // HearsItself gives Agenity a message. What the person says comes before what agents say.
 func (r *Runtime) HearsItself(h Heard) {
@@ -530,7 +532,7 @@ func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task
 	task := d.workingTask(msg)
 	task.Status.State = a2a.TaskStateCompleted
 	d.persistTask(ctx, msg, task, "message/send")
-	h := Heard{Text: text, At: d.rt.PersonsClock(msg.Person), Person: msg.Person, Of: msg.Talk}
+	h := Heard{Text: text, At: d.rt.PersonsClock(msg.Person), Person: msg.Person, Of: msg.Talk, Place: msg.Place}
 	if !IsPerson(msg.From) {
 		is, _ := d.rt.Standing(msg.From)
 		h.From, h.Team, h.Lead = msg.From, is.Team, is.Leads()
@@ -692,8 +694,8 @@ func (t *itself) nextTurnLocked(projects string) string {
 // turnText is what is typed. It always begins with who says it: so it is never a command of the
 // program that reads it, and Agenity can tell the person from an agent. Then comes when that was, for
 // Agenity has no clock; of several messages it is when the first and the last one were said. projects
-// is one line of JSON behind the words, or "". That it is there stands before the words, where nobody
-// but the daemon writes.
+// is one line of JSON behind the words, or "", and so is the place that the person had in front of them. That
+// they are there stands before the words, where nobody but the daemon writes.
 func turnText(all []Heard, projects string) string {
 	if all[0].first != nil {
 		return firstText(all[0])
@@ -722,7 +724,14 @@ func turnText(all []Heard, projects string) string {
 	for _, one := range all {
 		text = append(text, one.Text)
 	}
-	if projects != "" {
+	switch place := h.Place != ""; {
+	case place && projects != "":
+		who += ", PLACE and PROJECTS in the last lines"
+		text = append(text, "PLACE "+h.Place+"\nPROJECTS "+projects)
+	case place:
+		who += ", PLACE in the last line"
+		text = append(text, "PLACE "+h.Place)
+	case projects != "":
 		who += ", PROJECTS in the last line"
 		text = append(text, "PROJECTS "+projects)
 	}
@@ -917,7 +926,7 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 		name, says := cmp.Or(a.Label, a.of.Name), "Under Agents you can change my model."
 		switch reason {
 		case "authentication_failed":
-			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under Settings, Accounts.", ""
+			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under More, Accounts.", ""
 		case "rate_limit":
 			return fmt.Sprintf("On %s there is no room left.", name), says, ""
 		case "model_not_found":
@@ -927,11 +936,11 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	}
 	switch reason {
 	case "authentication_failed":
-		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
+		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under More, Accounts.", ""
 	case "rate_limit":
 		return fmt.Sprintf("On %s there is no room left.", name), "", ""
 	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
-		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under Settings, Accounts.", ""
+		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under More, Accounts.", ""
 	}
 	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
 }

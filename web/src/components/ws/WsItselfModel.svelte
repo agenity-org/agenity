@@ -39,6 +39,6 @@
   none="Nothing is connected that Agenity could answer on."
   notes={[
     ...(options?.some((o) => o.untried) ? ['“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.'] : []),
-    'To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.',
+    'To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.',
   ]}
   yes="Use this model" ready={picked >= 0 && !waits} onyes={choose} />

@@ -78,7 +78,7 @@ export default {
 
   // What agents say that did not work, since the person was here. It asks nothing of them.
   wrong: 'What went wrong',
-  wentWrong: (n) => (n === 1 ? 'One thing went wrong' : `${n} things went wrong`),
+  wentWrong: (n) => `${n} went wrong`,
   moreWrong: (n) => `And ${n} more`,
 
   // The rest of the page.

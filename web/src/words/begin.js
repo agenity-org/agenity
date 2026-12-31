@@ -29,7 +29,7 @@ export default {
     whatSecond: (team) => `It has a conversation and a plan of its own, and the code and the tickets are the same as in ${team}. Neither lead hears what you say to the other one.`,
     gone: (name) => `${name || 'The Tech Lead'} is not there any more. Look once more at who does it, then send it again.`,
     orGoOn: 'Or go on with a lead that is there',
-    goOn: (name, team) => (name ? `Go on with ${name} in ${team}` : `Go on with the Tech Lead of ${team}`),
+    goOn: (name) => `Go on with ${name}`,
     speak: 'Speak instead of typing',
     stopListening: 'Stop listening',
     hears: 'You are speaking.',
@@ -102,7 +102,7 @@ export default {
   // The first steps
   first: {
     title: 'Set up Agenity',
-    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later in the settings.',
+    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later under More.',
     toDo: 'to do',
     back: 'Back',
     next: 'Next',

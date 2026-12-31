@@ -13,6 +13,7 @@ import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } fro
 import { setupChanged } from './setup.js';
 import { theseAreHere } from './work.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
+import { w } from '../words/index.js';
 
 const API = '/api/v1';
 const SIGN_IN_AGAIN = 'You have to sign in again. Load this page again.';
@@ -230,9 +231,9 @@ const takes = (auth) => auth !== 'none' && auth !== 'oidc';
 // Keeps a token when the daemon takes it. Otherwise it returns what is wrong.
 async function keepIfTaken(limit, t) {
   let headers;
-  try { headers = new Headers({ Authorization: 'Bearer ' + t }); } catch { return 'token rejected'; } // no header can hold it
+  try { headers = new Headers({ Authorization: 'Bearer ' + t }); } catch { return w.frame.tokenWrong; } // no header can hold it
   try { await readWithin(limit, `${API}/sessions`, headers); } catch (e) {
-    if (e?.status === 401) return 'token rejected';
+    if (e?.status === 401) return w.frame.tokenWrong;
     throw e;
   }
   keepToken(t);
@@ -241,7 +242,7 @@ async function keepIfTaken(limit, t) {
 
 /** Signs in with the token that the person pasted. true when it worked. */
 export async function signIn(t) {
-  if (!t) { loginError = 'paste the sign-in token'; return false; }
+  if (!t) { loginError = w.frame.tokenFirst; return false; }
   try {
     takesToken = takes(await askAuth(30_000)); // it can run in another mode by now
     loginError = takesToken ? await keepIfTaken(30_000, t) : '';

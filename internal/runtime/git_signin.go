@@ -81,7 +81,7 @@ func (p *GitProvider) Fresh(stateDir string) error {
 	_, host, _ := strings.Cut(discovery.Home(discovery.Kind(p.Kind), p.RepoURL), "://")
 	switch {
 	case p.SignIn.Ended:
-		return &GitRefusal{Private: true, Words: "Your sign-in at " + host + " has ended. Sign in there again, in the settings, under “Accounts”."}
+		return &GitRefusal{Private: true, Words: "Your sign-in at " + host + " has ended. Sign in there again, under More, Accounts."}
 	case err == nil:
 		return nil
 	}

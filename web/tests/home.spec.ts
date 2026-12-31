@@ -573,7 +573,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       const went = ['A card was charged twice.', 'The mail did not go out.', 'The copy of the night is missing.', 'A page was slow.'].map((text) => ({ ...api.tells('ann', 'problem', text), by: 'ann' }));
       api.home.shop.news = [...went, ...Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, kind: 'finished', team: 'shop', by: 'bob', text: `Piece ${i}`, at: ago(9) }))];
       await open(page);
-      const wrong = part(page, 'What went wrong'), first = wrong.getByRole('listitem').first(), asked = cards(page).first(), leads = home(page).getByRole('button', { name: '4 things went wrong' });
+      const wrong = part(page, 'What went wrong'), first = wrong.getByRole('listitem').first(), asked = cards(page).first(), leads = home(page).getByRole('button', { name: '4 went wrong' });
       await expect(first).toContainText('A card was charged twice.');
       await expect(asked, 'what is asked begins on the first screen').toBeInViewport();
       const heads = await home(page).getByRole('heading', { level: 2 }).allTextContents();
@@ -602,6 +602,41 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       expect(await wrong.evaluate((e) => { const red = getComputedStyle(document.documentElement).getPropertyValue('--red').trim(); const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: `color:${red}` })); const is = getComputedStyle(probe).color; probe.remove(); return [e, ...e.querySelectorAll('*')].filter((x) => getComputedStyle(x).color === is).length; }), 'nothing of it is red').toBe(0);
       await first.getByRole('button').click();
       await expect(page.getByTestId('conversation')).toContainText('A card was charged twice.');
+    });
+
+    if (screen === 'phone') test('that something went wrong stands on the first screen of every phone, whatever else is there', async ({ page }) => {
+      test.setTimeout(90_000);
+      const went = ['A card was charged twice.', 'The mail did not go out.'].map((text) => ({ ...api.tells('ann', 'problem', text), by: 'ann' }));
+      api.home.shop.news = went;
+      const plan = { goal: 'Make the page fast', state: 'approved', at: ago(3), how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code' }] };
+      const lead = api.sessions[0], leads = home(page).getByRole('button', { name: '2 went wrong' });
+      for (const asked of [0, 4]) {
+        for (let i = 0; i < asked; i++) api.tells('ann', 'question', `Question ${i}: which one is it, and what does a name have to be that is as long as this one?`, { choices: ['This one', 'That one'] });
+        for (const has of [{ goal: 'x' }, plan, { ...plan, state: 'waits', before: undefined }]) {
+          lead.plan = has;
+          for (const [width, height] of [[390, 844], [360, 640]]) for (const past of [false, true]) {
+            const what = `${asked} questions, plan ${(has as any).state ?? 'none'}, ${width}x${height}${past ? ', an earlier moment' : ''}`;
+            await page.setViewportSize({ width, height });
+            await page.goto(`${api.url}/app/?project=shop&load=${what.length}${past ? `&at=${encodeURIComponent(ago(1).replace(/\.\d+/, ''))}` : ''}#/`);
+            await page.reload();
+            await expect(leads, what).toBeInViewport({ ratio: 1 });
+            const at = (await leads.boundingBox())!, below = (await bar(page).boundingBox())!;
+            expect(at.y + at.height, `${what}: above the bar`).toBeLessThanOrEqual(below.y);
+            expect(at.height, `${what}: a finger hits it`).toBeGreaterThanOrEqual(43.5);
+            await fits(page);
+            await leads.click();
+            await expect(part(page, 'What went wrong').getByRole('listitem').first(), what).toBeInViewport({ ratio: 1 });
+          }
+        }
+      }
+      // A long name gives way, and the point under the picture does not move when it comes.
+      const name = 'a-shop-with-a-name-that-nobody-can-read-on-a-phone';
+      api.sessions = [agent('ann', { team: name, plan: { goal: 'x' } }), agent('bob', { team: 'blog' })];
+      api.home[name] = { ...api.home.shop, news: went.map((n) => ({ ...n, team: name })) };
+      await page.goto(`${api.url}/app/?project=${name}&load=long#/`);
+      await expect(leads).toBeInViewport({ ratio: 1 });
+      await fits(page);
+      expect((await home(page).getByRole('combobox', { name: 'Project' }).boundingBox())!.width, 'enough of it can be read').toBeGreaterThan(120);
     });
 
     test('a message without a kind stands in the chat and raises no number', async ({ page }) => {

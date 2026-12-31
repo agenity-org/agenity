@@ -13,7 +13,8 @@
   import Face from '../chat/Face.svelte';
   import { calledOf, chatOf, modelOf } from '../../lib/chats.svelte.js';
   import { comingBack } from '../../lib/comingBack.js';
-  import { agentHalt, haltAdvice, needsYou } from '../../lib/agentHalt.js';
+  import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
+  import { needsYou } from '../../lib/chats.svelte.js';
   import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';

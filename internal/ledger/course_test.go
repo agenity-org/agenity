@@ -104,6 +104,32 @@ func TestEachMomentIsAsItWas(t *testing.T) {
 	}
 }
 
+// The small line of a project goes through the same moments as the big one, and ends where one looks.
+func TestTheSmallLineIsTheBigOne(t *testing.T) {
+	for seed := range uint64(20) {
+		c := Fold(anything(seed, 80), noon.Add(14*day)).Course
+		first := c.Moments[0].At
+		for _, end := range []time.Time{first.Add(time.Minute), first.Add(5 * day), noon.Add(14 * day)} {
+			got := c.LeftUntil(end, 40)
+			if len(got) != 40 || got[0] != c.Moments[c.At(first)].Left || got[39] != c.Moments[c.At(end)].Left {
+				t.Fatalf("seed %d, until %s: %v", seed, end, got)
+			}
+			for i, n := range got {
+				near := end.Sub(first) * time.Duration(i) / 39 // to the nanosecond, so the moment before it is right too
+				if a, b := c.Moments[c.At(first.Add(near))].Left, c.Moments[max(0, c.At(first.Add(near-time.Microsecond)))].Left; n != a && n != b {
+					t.Fatalf("seed %d, until %s: %d were left at step %d, and it says %d", seed, end, a, i, n)
+				}
+			}
+		}
+		if before := c.LeftUntil(first, 40); before != nil {
+			t.Errorf("before there was anything: %v", before)
+		}
+	}
+	if none := (Course{}).LeftUntil(noon, 40); none != nil {
+		t.Errorf("a project without tickets: %v", none)
+	}
+}
+
 // A day is what its last moment says, and what moved in it is what moved in its moments.
 func TestTheMomentsOfADayAreThatDay(t *testing.T) {
 	for seed := range uint64(20) {

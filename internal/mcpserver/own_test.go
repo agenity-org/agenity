@@ -95,14 +95,15 @@ func TestWhatThePersonWantsGoesAlong(t *testing.T) {
 	refused(ada, "never", "stand in no message")
 	refused(ada, "", "quote:")
 	refused(ada, "I do not want amounts without cents in the bank", "stand in no message") // they said it to bob
-	refused(ada, "The key is ghp_abcdefghij0123456789", "looks like a key")
+	refused(ada, "The key is ghp_abcdefghij0123456789", "looks like a password, a key")
 	refused(lost, "Call me Leyla", "no repository at a Git server")
 	if got, err := overPOST(base+"/mcp", "the-token-of-the-person", "ada")("remember", map[string]any{"quote": "Please write amounts without cents."}); err != nil || !strings.Contains(got.Text, "the caller is no agent") {
 		t.Errorf("a script of the person: %+v, %v", got, err)
 	}
-	if all, err := mine.All(""); len(all) != 0 || err != nil || news != 0 {
+	if all, err := mine.All(""); len(all) != 0 || err != nil || news != 1 { // the page shows that the key was not noted
 		t.Fatalf("something was noted: %v, %v, %d", all, err, news)
 	}
+	news = 0
 
 	// Whole sentences of theirs, however the model writes them.
 	answer, card := ada("remember", map[string]any{"quote": "WRITE amounts, without cents"})
@@ -207,6 +208,67 @@ func TestWhatThePersonWantsGoesAlong(t *testing.T) {
 	}
 	if _, card = ada("list", nil); card != "" {
 		t.Errorf("and once more: %q", card)
+	}
+}
+
+// The person says a password to one agent, with and without its name beside it. It is not noted, no other agent gets it,
+// the agent hears where it belongs, and the message is marked.
+func TestAPasswordGoesToNobody(t *testing.T) {
+	rt := newRuntime(t)
+	s := New(rt)
+	base := serve(t, s)
+	const shop = "https://git.example.org/ada/shop"
+	ada, eve := told(t, rt, base, "ada", "tech-lead", inRepo(t, shop)), told(t, rt, base, "eve", "worker", inRepo(t, shop))
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret))
+	rt.KeepOwn(mine)
+	news := 0
+	said := []runtime.SaidByPerson{
+		{ID: "m-1", Text: "The password of the shop is Tulip-Garden-4711xy.", At: time.Now()},
+		{ID: "m-2", Text: "The password for the test account is sunflower. Write amounts without cents.", At: time.Now()},
+		{ID: "m-3", Text: "The password of the till? Marigold and hyacinth.", At: time.Now()},
+		{ID: "m-4", Asked: "I need to sign in. What is the password of the bank?", Text: "Forget-me-not", At: time.Now()},
+		{ID: "m-5", Asked: "Which colour?", Text: "Cornflower blue", At: time.Now()},
+	}
+	rt.OnOwn(runtime.OwnHooks{Said: func(agent string) []runtime.SaidByPerson {
+		if agent != "ada" {
+			return nil
+		}
+		return said
+	}, Noted: func() { news++ }})
+	for i, quote := range []string{"The password of the shop is Tulip-Garden-4711xy.", "The password for the test account is sunflower.", "Marigold and hyacinth.", "Forget-me-not"} {
+		answer, card := ada("remember", map[string]any{"quote": quote})
+		for _, want := range []string{`"error"`, "nothing was noted", "into no file, no ticket", "Keys of this installation"} {
+			if !strings.Contains(answer, want) {
+				t.Errorf("%q: %s\nwant %q", quote, answer, want)
+			}
+		}
+		if strings.Contains(answer, quote) || card != "" || news != i+1 {
+			t.Errorf("%q: %s, %q, %d", quote, answer, card, news)
+		}
+	}
+	// What stands beside it is noted, and an answer about something else too.
+	for _, quote := range []string{"Write amounts without cents.", "Cornflower blue"} {
+		if answer, _ := ada("remember", map[string]any{"quote": quote}); !strings.Contains(answer, `"noted":"`+quote) {
+			t.Errorf("%q: %s", quote, answer)
+		}
+	}
+	marked, err := mine.Refused("")
+	if err != nil || len(marked) != 4 || marked["m-5"] {
+		t.Errorf("marked are %v, %v", marked, err)
+	}
+	_, card := eve("list", nil)
+	found, _ := eve("search", map[string]any{"query": "password of the shop, the till, the bank and the test account", "where": "person"})
+	if !strings.Contains(card, "without cents") || !strings.Contains(card, "Cornflower") {
+		t.Errorf("she reads %q", card)
+	}
+	for _, no := range []string{"Tulip", "sunflower", "Marigold", "Forget-me-not", "password of"} {
+		if strings.Contains(card, no) || strings.Contains(found, `"text":"`+no) {
+			t.Errorf("she gets %q: %s\n%s", no, card, found)
+		}
 	}
 }
 

@@ -227,6 +227,7 @@ test.describe('with a stand-in for the daemon', () => {
     const age = (name: string, second: number) => agent(name, { agent_created_at: `2026-01-01T00:00:0${second}Z` });
     api.sessions = [age('first', 1), age('second', 2), age('third', 3)];
     api.startTakes = 3500; // so long that the page asks for the list meanwhile
+    await page.setViewportSize({ width: 1920, height: 1080 }); // room for three that one can read
     await open(page);
     await expect(page.locator('.term-pane .xterm')).toHaveCount(3);
     const places = () => page.locator('.term-pane').evaluateAll((all) => all.map((x) => {

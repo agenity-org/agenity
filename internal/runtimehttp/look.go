@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
@@ -137,6 +138,18 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	}
 	where, link := "", ""
 	var err error
+	if how != foryou.NotKept {
+		in, err := s.secretIn(is)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[for-you] whether a password is in something to look at could not be read: %v\n", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
+			return
+		}
+		if in != "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "This was not kept: something in " + in + " looks like a password, a key or the number of a card. Ask " + is.From + " to take it out and to show it again.", "secret": true})
+			return
+		}
+	}
 	switch how {
 	case foryou.Kept:
 		if where, link, err = s.keepsForProject(r.Context(), is); err == nil && s.Memory != nil {
@@ -227,6 +240,28 @@ func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, li
 		}
 	}
 	return where, link, nil
+}
+
+// secretIn is where in it a password or a key stands, "" when there is none. What is kept is read again by agents, and a
+// repository forgets nothing.
+func (s *Server) secretIn(is foryou.Item) (string, error) {
+	if credential.Written(is.Text) {
+		return "the message", nil
+	}
+	for n, name := range foryou.Names(is.Files) {
+		f, err := s.rt.ForYou().Shown(is, n)
+		if err != nil {
+			return "", err
+		}
+		content, err := io.ReadAll(f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
+		if memory.HasSecret(name, content) {
+			return name, nil
+		}
+	}
+	return "", nil
 }
 
 // keptForMe lists what the person has kept for themselves.

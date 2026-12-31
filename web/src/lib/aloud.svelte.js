@@ -21,6 +21,7 @@ export const aloud = $state({
   level: 0, // how loud it is at the microphone, 0 to 1
   speaks: false, // an answer is read out, or will be in a moment
   says: "", // what happens, in few words: the empty message box shows it
+  does: "rests", // the same for the wave: listens, thinks, speaks or rests
   lines: [], // what the person has to know: { text, close }
   // What was said and the chat does not have yet, a bubble for each: { id, to, body, at, says, waits, unsent, untried }.
   // It says while the person still speaks, it waits until it has arrived, and unsent is why it did not. untried: it was never sent.

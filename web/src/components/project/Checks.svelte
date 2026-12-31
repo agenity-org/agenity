@@ -24,15 +24,18 @@
   async function log(id) {
     try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
   }
+  /** It had its turn and still waits: a cluster has no computer for its box. */
+  const held = (r) => r.state === 'runs' && r.waiting?.why;
   const waited = (r) => (Date.now() - new Date(r.asked).getTime()) / 1000;
 
   let at = $state(''); // the round that is asked for again now
   let trouble = $state({});
-  /** Checks the same commit again, and lets the boxes reach some hosts before that. */
+  /** Checks the same commit again, and lets the boxes of its project reach some hosts before that. */
   async function again(r, hosts = []) {
     at = r.id; trouble = {};
     try {
-      if (hosts.length) await ask('/rounds/settings', 'PUT', { ...checks.settings, hosts: [...(checks.settings?.hosts || []), ...hosts] });
+      const of = checks.settings?.hosts_of || {};
+      if (hosts.length) await ask('/rounds/settings', 'PUT', { ...checks.settings, hosts_of: { ...of, [r.repo]: [...(of[r.repo] || []), ...hosts] } });
       await ask(`/rounds/${r.id}/again`, 'POST');
       await onchange();
     } catch (e) { trouble = { [r.id]: e?.message || String(e) }; }
@@ -44,19 +47,20 @@
   <h3>{t.title}</h3>
   {#if checks.off}<p class="hint">{checks.off}</p>{:else if checks.where?.words}<p class="hint">{checks.where.words}</p>{/if}
   {#if mute}<p class="hint">{t.mute(mute)}</p>{/if}
-  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open) : t.open(checks.open)}</p>{/if}
+  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open, checks.where.kind === 'cluster') : t.open(checks.open)}</p>{/if}
   <ul data-testid="checks">
     {#each rows as r (r.id)}
       <li>
-        <b class={r.state}>{t.state[r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>
-        {#if r.state === 'waits'}
-          <div class="hint">{[r.waiting?.why, r.waiting && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
+        <b class={held(r) ? 'waits' : r.state}>{t.state[held(r) ? 'waits' : r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>
+        {#if r.state === 'waits' || held(r)}
+          <div class="hint">{[r.waiting?.why, r.waiting?.help, r.waiting && !held(r) && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
         {:else if r.state === 'runs'}
           <div class="hint">{r.step}</div>
         {:else if r.state === 'green'}
           <div class="hint">{r.words || t.passed(r.no_walk)}</div>
         {:else}
           {#if r.state === 'red' && !(r.limit || r.refused?.length)}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div>{r.words}</div>{/if}
+          {#if r.help || r.next}<div class="hint">{[r.help, r.next && t.next((new Date(r.next).getTime() - Date.now()) / 1000)].filter(Boolean).join(' ')}</div>{/if}
           <div class="acts">
             {#if r.refused?.length}<Button busy={at === r.id} onclick={() => again(r, r.refused)}>{t.allow(r.refused)}</Button>
             {:else if r.state === 'broke'}<Button busy={at === r.id} onclick={() => again(r)}>{t.again}</Button>{/if}
@@ -65,6 +69,7 @@
         {/if}
         {#if !['waits', 'runs'].includes(r.state)}
           {#if r.where && r.where !== checks.where?.ran}<div class="hint">{r.where}</div>{/if}
+          {#if r.onto}<div class="hint">{t.onto(r.onto.slice(0, 8))}</div>{/if}
           <details ontoggle={(e) => e.currentTarget.open && !logs[r.id] && log(r.id)}><summary>{t.log}</summary><pre>{logs[r.id] ?? t.loading}</pre></details>
         {/if}
       </li>

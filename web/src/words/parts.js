@@ -3,6 +3,7 @@ export default {
   close: 'Close',
   cancel: 'Cancel',
   send: 'Send',
+  offers: 'What you could say',
   stop: 'Stop',
   tryAgain: 'Try again',
   trying: 'Trying …',
