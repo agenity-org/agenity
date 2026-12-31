@@ -71,6 +71,16 @@ go: who has asked an agent for what, and what it has not answered yet, stands at
 **11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
 view it fetches them, so a change of place waits for nothing.
 
+**12. What stands beside a place is about the same project.** The conversation at the right is the one with the lead of the project on the page, and changes with it (`goesWith` in `web/src/lib/chats.svelte.js`).
+Two conversations stay: the one with Agenity itself, which is about all projects, and one that the person opened while the page was about this project. What was begun to write is kept for each agent.
+
+**13. An agent and a project have one name.** `agent` and `called` in `web/src/words/home.js` say it, for the page and the phone app, and `calledOf` in `web/src/lib/chats.svelte.js` is how a view asks. "lead", "lead-2" and "shop-lead" are
+handles that nobody chose, so such a lead is called what it is, "Tech Lead", and "Tech Lead of shop" where nothing beside it says of which project. A name that a person gave wins everywhere. The handle stands where one needs it: under About and in the Team room.
+The agents without a project are in one that the daemon calls "default"; no person reads that word.
+
+**14. A late answer moves up under its question** when the person has written something in between, and one line stays where it came in. When nothing of the person stands between, it stays where it is and names the question.
+Moving always would let the newest line jump away from whoever reads at the end.
+
 ## What we decided against
 
 | Instead | Why not |
@@ -85,6 +95,8 @@ view it fetches them, so a change of place waits for nothing.
 | Real paths, `/app/board` | The page is one file inside the program, and visitors' pages lie beside it. The server would have to answer each path, and a sign-in gate in front would have to know them |
 | The place in "?" too | A link with another "?" loads the whole page again |
 | Talk as a window over the page, as the bubbles of shops | It covers what one speaks about |
+| The conversation that one had last beside every project | Two leads are called the same, and whoever writes "stop that" tells the wrong one |
+| The handle of a lead as its name on all pages | "lead-2" says nothing to a person, and nobody chose it |
 | Home, State and Library in panes as well, so that all can be combined | Every view would need a head and a way to be too small. The one who wants terminals beside the board has `#/watch` |
 
 ## What follows
