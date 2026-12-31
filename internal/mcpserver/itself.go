@@ -17,8 +17,8 @@ type Above interface {
 	// Projects are all projects, with who works on them and what each lead told the person last.
 	Projects(ctx context.Context) (any, error)
 	// PassOn gives an agent a message: that of the person, with what they said about it, or of the
-	// agent that wrote to Agenity.
-	PassOn(ctx context.Context, to, text string, quote *string, now bool) (any, error)
+	// agent that wrote to Agenity. answers are the questions that it answers, as in Answers, which ends them after it.
+	PassOn(ctx context.Context, to, text string, quote *string, answers *[]string, now bool) (any, error)
 	// NewProject starts a lead on a new repository, or on the one that is named.
 	NewProject(ctx context.Context, wanted runtime.NewProject) (any, error)
 	// Connect opens the chat with this agent on the page of the person.
@@ -111,7 +111,7 @@ func (s *Server) itselfDoes(tool string, args json.RawMessage) (any, *rpcErr) {
 		out, err = s.above.Projects(ctx)
 	case "pass_on":
 		to, said := strings.TrimPrefix(clean(a.To), "@"), clean(a.Text)
-		if out, err = s.above.PassOn(ctx, to, said, a.Quote, a.Now); err == nil {
+		if out, err = s.above.PassOn(ctx, to, said, a.Quote, a.Answers, a.Now); err == nil {
 			if a.Quote != nil {
 				said = cmp.Or(clean(*a.Quote), said)
 			}

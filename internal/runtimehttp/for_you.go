@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -80,12 +79,6 @@ func (s *Server) asksNow(ctx context.Context, name string) []foryou.Item {
 // itsAnswer is what the agent reads before the words of the person, so that it knows what they are
 // about. The chat shows the question over them instead.
 var itsAnswer = regexp.MustCompile(`^(?:\((?:Answers your question|Takes back your decision) “[^”]*”[^\n]*\)\n)+\n`)
-
-// isAnAnswer says whether a message to an agent is one of those.
-func isAnAnswer(m a2a.Message) bool {
-	text, err := a2a.ExtractText(m)
-	return err == nil && itsAnswer.MatchString(text)
-}
 
 func about(what, text, more string) string {
 	text = strings.ReplaceAll(strings.Join(strings.Fields(text), " "), "”", "\"")
@@ -230,14 +223,14 @@ func over(i foryou.Item) string {
 	return cmp.Or(i.Said, "This is over already.")
 }
 
-// toAgent is a message of the person to this agent alone.
+// toAgent is a message of the person to this agent alone, about something that only they were asked.
 func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any, error) {
 	is, _ := s.chatPartner(ctx, name)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
 		return nil, err
 	}
-	return s.postTo(ctx, ch, is.Team, "operator", body, name)
+	return s.postTo(ctx, ch, is.Team, "operator", body, name, anAnswer)
 }
 
 // ─── what ends by itself ─────────────────────────────────────────

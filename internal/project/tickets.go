@@ -546,7 +546,7 @@ func (l *led) sayLocked(w Writer, to *member, text string) {
 	if to == nil || strings.TrimSpace(text) == "" {
 		return
 	}
-	m := Message{From: l.Me, To: to.Name, By: w.Agent, Text: text, At: time.Now().UTC()}
+	m := Message{From: l.Me, To: to.Name, By: w.Agent, Person: w.Person, Text: text, At: time.Now().UTC()}
 	to.put(m)
 	m.Mine = true
 	l.In.add(m)

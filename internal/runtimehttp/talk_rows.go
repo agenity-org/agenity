@@ -197,7 +197,7 @@ func (s *Server) readSent(ctx context.Context) sent {
 		if author == "" {
 			author = "?"
 		}
-		m.row = transcriptRow{ID: "task:" + t.ID, Author: author, Body: body, Recipients: []string{d.to}, CreatedAt: t.CreatedAt, Kind: "message"}
+		m.row = transcriptRow{ID: "task:" + t.ID, Author: author, Body: body, Recipients: []string{d.to}, CreatedAt: t.CreatedAt, Kind: "message", person: msg.Person, private: msg.Private}
 		m.row.became(d)
 		all.own = append(all.own, m)
 	}
@@ -253,7 +253,7 @@ func (s *Server) became(ctx context.Context, msg a2a.Message, state a2a.TaskStat
 		return
 	}
 	id := uuid.Must(uuid.NewV7()).String()
-	in, _ := json.Marshal(a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person})
+	in, _ := json.Marshal(a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Private: msg.Private})
 	out, _ := json.Marshal(a2a.Task{ID: id, ContextID: msg.ContextID, Kind: "task", Status: a2a.TaskStatus{State: state}})
 	if err := s.TaskStore.Save(ctx, &persistence.Task{ID: id, RunnerSID: "daemon", State: string(state), Method: "message/send", InputBlob: in, OutputBlob: out}); err != nil {
 		fmt.Fprintf(os.Stderr, "[talk] what became of a message to %q could not be stored: %v\n", msg.ContextID, err)

@@ -635,9 +635,11 @@ func TestAQuestionToSomebodyWhoLeft(t *testing.T) {
 		tasks, err := h.store.Tasks().List(t.Context(), persistence.TaskListOpts{})
 		h.works("the messages", err)
 		return slices.ContainsFunc(tasks, func(task *persistence.Task) bool {
-			return strings.Contains(string(task.InputBlob), "Grace, whom you asked “How sweet is the bread?”, is not here any more")
+			return strings.Contains(string(task.InputBlob), "Grace, whom you asked something at ") && !strings.Contains(string(task.InputBlob), "sweet")
 		})
 	})
+	h.nobodyElse("Ada, who was not asked,", h.ada(), "sweet")
+	h.askEverything(h.ada, "sweet")
 	again := h.agent("cat", "question", "How sweet is the bread?", "why=You eat it.")
 	if questions, _ := h.forYouOf(h.ada()); len(questions) != 1 || questions[0].ID != again {
 		t.Errorf("for Ada, who is here: %+v", questions)

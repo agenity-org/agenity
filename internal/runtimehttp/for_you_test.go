@@ -347,7 +347,7 @@ func TestAQuestionIsAnsweredByVoice(t *testing.T) {
 	h.hears(`"waits_for_the_person":[{"id":"` + first + `"`)
 	passes := func(text string, ids *[]string) {
 		t.Helper()
-		_, err := h.above.PassOn(t.Context(), "ann", text, nil, true)
+		_, err := h.above.PassOn(t.Context(), "ann", text, nil, nil, true)
 		h.works("the word of the person", err)
 		h.above.Answers("ann", ids, text)
 	}
@@ -387,7 +387,7 @@ func TestAgenityDoesNotCallTwiceForOneQuestion(t *testing.T) {
 	h.asked("ann", "shop", "tech-lead")
 	h.writesTo(runtime.Itself, "Build me a shop.")
 	h.hears("Build me a shop.")
-	_, err := h.above.PassOn(t.Context(), "ann", "Build a shop.", nil, true)
+	_, err := h.above.PassOn(t.Context(), "ann", "Build a shop.", nil, nil, true)
 	h.works("the word of the person", err)
 	_, info := h.rt.Get("ann")
 	h.rt.HeardPerson(runtime.Caller{ID: info.AgentID, Name: "ann"})

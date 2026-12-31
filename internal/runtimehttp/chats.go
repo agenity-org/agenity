@@ -223,7 +223,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	if a.Zone != nil {
 		s.rt.PersonIsAt(s.who(r.Context()), *a.Zone)
 	}
-	body := strings.TrimSpace(a.Body)
+	body, private := strings.TrimSpace(a.Body), s.isAnAnswer(r.Context(), name, a.Answers)
 	ended := s.answers(r.Context(), name, a.Answers, body)
 	answered, over := []string{}, ""
 	for _, q := range ended {
@@ -237,7 +237,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
-		said, err = s.postTo(r.Context(), ch, team, "operator", body, name)
+		said, err = s.postTo(r.Context(), ch, team, "operator", body, name, private)
 	}
 	id, _ := said["id"].(string)
 	s.belongs(id, ended, err)
@@ -327,7 +327,9 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
 			m.Body = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule), answerRule)
-			m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			if row.private == anAnswer || row.private == "" && row.By == "" { // else a person has written that line
+				m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			}
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind
