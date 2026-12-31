@@ -78,9 +78,9 @@ func TestOnlyWhatAgenityMadeOfItGoesToAProject(t *testing.T) {
 
 // What waits for an agent was taken down while Ada was alone. By the time that it goes out Grace is here, and reads it.
 func TestWordsFromBeforeOthersCameStayWithTheirPerson(t *testing.T) {
-	h := &twoPeople{aboveAll: newAboveAll(t)}
+	var comesIn func(name string) (token, id string)
+	h := &twoPeople{aboveAll: newAboveAll(t, func(s *Server) { comesIn = onAPC(t, s) })}
 	h.can.Store(true)
-	comesIn := onAPC(t, h.person)
 	h.ada = func() string { return firstToken }
 	h.asked("ann", "shop", "tech-lead")
 	h.person.steps = func() map[string]bool { return map[string]bool{"ann": true} }
@@ -97,9 +97,8 @@ func TestWordsFromBeforeOthersCameStayWithTheirPerson(t *testing.T) {
 
 // One person alone keeps what they had: their own words go along, and no line says so.
 func TestTheWordsOfOnePersonGoAlong(t *testing.T) {
-	h := &twoPeople{aboveAll: newAboveAll(t)}
+	h := &twoPeople{aboveAll: newAboveAll(t, func(s *Server) { onAPC(t, s) })}
 	h.can.Store(true)
-	onAPC(t, h.person)
 	h.ada = func() string { return firstToken }
 	h.asked("ann", "shop", "tech-lead")
 	h.tells(h.ada(), "make it blue")
@@ -154,11 +153,13 @@ func TestNobodyWritesAsSomebodyElse(t *testing.T) {
 // ─── a phone lives as long as its person ─────────────────────────
 
 func TestAPhoneWaitsForASignInOfTheCompany(t *testing.T) {
-	h := &twoPeople{aboveAll: newAboveAll(t)}
+	var comes func(subject string) string
+	h := &twoPeople{aboveAll: newAboveAll(t, func(s *Server) {
+		_, comes = atACompany(t, s, "ada")
+		s.PhoneLasts = 4 * time.Second
+	})}
 	h.can.Store(true)
 	h.asked("ann", "shop", "tech-lead")
-	_, comes := atACompany(t, h.person, "ada")
-	h.person.PhoneLasts = 4 * time.Second
 	hub := httptest.NewServer(rooms.NewHub())
 	defer hub.Close()
 	h.person.Phones = phonesOf(t, hub.URL)

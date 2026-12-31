@@ -75,11 +75,11 @@ test('a day that is not over ends at the moment that is shown', async ({ page })
   await open(page, { to: `?at=${new Date(at(13, 15)).toISOString()}` });
   await page.getByText('The numbers as a table').click();
   const row = (name: RegExp) => page.getByRole('row', { name }).getByRole('cell');
-  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23']); // counted by hand for its evening, see the method
-  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23']); // in the evening it is 10
+  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23', '2']); // counted by hand for its evening, see the method
+  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23', '2']); // in the evening it is 10
   await expect(page.getByRole('row')).toHaveCount(5);
   await page.getByRole('button', { name: 'Back to now' }).click();
-  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18']);
+  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18', '3']);
 });
 
 for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year', 1360]] as const)
@@ -213,7 +213,7 @@ test('the point goes back in time with a hand, and all of the page with it', asy
   await expect(title(page)).not.toHaveText(now);
   expect(new URL(page.url()).searchParams.get('at')).toMatch(/^2027-01-1\dT\d\d:\d\d:\d\dZ$/);
   await expect(pastBar(page)).toContainText('Nothing changes in it.');
-  await expect(page.getByRole('heading', { name: 'In work then' })).toBeVisible();
+  await expect(page.getByTestId('q-still')).toBeVisible();
   await expect(page.getByTestId('raci')).toHaveCount(0); // who does what is only known of now
   const then = await title(page).textContent(), place = page.url();
   await page.screenshot({ path: info.outputPath('past.png') });
@@ -569,8 +569,7 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       await show(page, 'Board');
       await shoot('board-then', '.frame');
       await show(page, 'State');
-      await expect(page.getByRole('region', { name: 'Charts' })).toBeVisible();
-      await shoot('charts-then', '.frame');
+      await expect(page.getByTestId('q-daily')).toBeVisible();
     });
   }
 }
