@@ -40,6 +40,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv("AGENITY_TEST_PODMAN") != "" { // some have two boxes at once, and the disk is small there
 		usualDisk = leastDisk
 	}
+	// A program with the race detector sleeps a second before it ends. Each call of the stand-in is one.
+	if err := os.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0")); err != nil {
+		panic(err)
+	}
 	os.Exit(m.Run())
 }
 

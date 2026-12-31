@@ -277,6 +277,9 @@ func run(dir string, args []string) (int, error) {
 	cmd := exec.Command(me, rest[1:]...)
 	cmd.Dir = home
 	cmd.Env = append([]string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + home}, strings.Fields(read(dir, "env"))...)
+	if race := os.Getenv("GORACE"); race != "" { // the first process of a container is this program too
+		cmd.Env = append(cmd.Env, "GORACE="+race)
+	}
 	for _, name := range got["--env"] {
 		if strings.Contains(name, "=") {
 			return 125, errors.New("a value stands in the arguments, where everybody reads it")
