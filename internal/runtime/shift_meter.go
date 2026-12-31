@@ -326,9 +326,6 @@ type shiftBook struct {
 	// person heard that they do. See moves.go.
 	StayHere  bool                 `json:"stay_here,omitempty"`
 	MovesSaid map[string]time.Time `json:"moves_said,omitempty"`
-	// Later is who does not want to be asked above the page for a sign-in in the cluster, by the account ("" is the first
-	// person). See SignInLater.
-	Later map[string]string `json:"later,omitempty"`
 	// Lent are the projects whose work may run on a subscription, whoever ordered it: its owner lets them.
 	Lent map[string][]string `json:"lent,omitempty"`
 }
@@ -365,7 +362,7 @@ func (r *Runtime) changeShiftBook(change func(b *shiftBook)) error {
 	defer r.shifts.says()
 	was := r.shifts.shiftBook
 	was.Use, was.Told, was.Took = maps.Clone(was.Use), maps.Clone(was.Told), slices.Clone(was.Took)
-	was.Bad, was.Barred, was.Lent, was.Later = maps.Clone(was.Bad), maps.Clone(was.Barred), maps.Clone(was.Lent), maps.Clone(was.Later)
+	was.Bad, was.Barred, was.Lent = maps.Clone(was.Bad), maps.Clone(was.Barred), maps.Clone(was.Lent)
 	change(&r.shifts.shiftBook)
 	if err := r.shifts.write(r.stateDir); err != nil {
 		was.Meters = r.shifts.Meters
