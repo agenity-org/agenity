@@ -44,6 +44,9 @@ question that is open, something that goes on to an agent after its step, a yes 
 starts with the new setting. When two people match it, whoever is the first person already stays it. A new address at the issuer takes nothing away from somebody who was
 found by an earlier one: they are known by the name that the issuer has for them.
 
+As long as whom the setting names has not come, the log and the events say of everybody new that they do not see what is from before, and what to set if they are meant. When it is their address and
+only the issuer does not say that it has checked it, they say that. So nobody has to guess why the owner sees an empty Agenity.
+
 Without the setting it depends on whether there is something from before: an agent, a message, a finished setup, a subscription or a phone. When there is nothing, the
 first one who signs in is the first person, and the page tells them so until they have read it. When there is something, **nobody becomes the first person by being
 first.** Nobody comes in, the start says which setting is missing, and the page says the same to whoever opens it and shows nothing else. The first to come would
@@ -124,8 +127,14 @@ at the one place where rows and items are read, not in each view.
 **6d. Whose words a message has in it is a mark, and no text.** The daemon sets it when it sends the message, for only then it is known: an answer to what one person was asked alone, or their own
 words to Agenity. It stands in a column of the message (`private`) and in its task, no request can set it, and one function (`withoutWords` in `internal/runtimehttp/whose_words.go`) decides by it what
 everybody else reads. So nobody hides an order from the others by writing it like an answer. While an agent waits for an answer of somebody and they do not say whether this is it, it counts as
-one: the others then read that there was an answer, and see less, never more. A message from before the mark is the first person's, who reads it in full; the others do not read one that the daemon has noted as an answer,
-nor one that looks like it, and of what went through Agenity before they read only that it was there.
+one: the others then read that there was an answer, and see less, never more.
+
+- **What is from before belongs to the first person.** Until then there was one person, who did not know that others would come, and no message says who reads it. So what they and an agent have said to
+  each other before this version is theirs alone: whoever comes later does not see that it is there. What they wrote into the room of a project, to nobody by name or to everyone, and what agents wrote
+  each other, is for everybody. A message in the room that names one agent counts as said to that agent. No time is compared: this version marks each message that a person writes or gets, so one without a mark is from before.
+- **What Agenity itself tells an agent** when it goes on after a restart has the last orders of that agent in it. It is for the agent, and no person reads it, not even whoever gave the order. The lead of
+  that agent reads its orders there too, but not an answer that is between it and somebody else.
+- **An event says that there is an answer to a plan**, and none of its words.
 
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for

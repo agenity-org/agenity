@@ -14,7 +14,7 @@ import (
 
 // Who else reads what a person has written to an agent (docs/adr/0029, 6d). The daemon knows it at the moment at which it
 // sends the message, and writes it down with the message and with its task. No text says it: whoever writes one that looks like
-// an answer hides nothing with it. "" is a message of an earlier version, see keptAs.
+// an answer hides nothing with it. "" is a message of an earlier version, see ofBefore.
 const (
 	forEverybody = a2a.ForEverybody
 	anAnswer     = "answer" // to what somebody was asked alone: nobody else reads a word of it
@@ -40,8 +40,9 @@ func (s *Server) isAnAnswer(ctx context.Context, agent string, ids *[]string) st
 	return forEverybody
 }
 
-// theirs is the kind of a line about something that was for somebody else alone. Its words are not there.
-const theirs = "theirs"
+// theirs is the kind of a line about something that was for somebody else alone. Its words are not there. Of what is gone there
+// is not even a line.
+const theirs, gone = "theirs", "gone"
 
 // withoutWords leaves out of a row what whoever asks may not read, and says whether that was anything. All that shows a message
 // to a person asks this: the room of a project, the chats, the lists of tasks, the inbox.
@@ -53,23 +54,20 @@ func (s *Server) withoutWords(ctx context.Context, row *transcriptRow) (left boo
 	asks := strings.HasPrefix(row.Kind, "alert:") && foryou.OfOne(kind)
 	said := row.Kind == "message" && (row.Author == "" || runtime.IsPerson(row.Author))
 	name := s.notMeThen(ctx, row.person, row.CreatedAt)
-	if name == "" || !asks && !said {
+	if name != "" && ofBefore(row) {
+		row.Kind, row.Body = gone, ""
+		return true
+	}
+	if name == "" || !asks && (!said || row.private == forEverybody || row.private == "") {
 		return false
 	}
-	as := ""
-	if said {
-		if as = s.keptAs(ctx, row); as == forEverybody {
-			return false
-		}
-	}
 	if at := strings.LastIndex(row.Body, passedOn); row.private == ownWords && at >= 0 {
-		// The daemon writes this behind their words, so the last one is not theirs. It is what goes out when others are here. Of a
-		// message without a mark nobody can say that it was no answer, so not even this is shown.
+		// The daemon writes this behind their words, so the last one is not theirs. It is what goes out when others are here.
 		row.Body = strings.TrimSuffix(row.Body[at:], viaRule) + answerRule
 		return true
 	}
 	switch {
-	case as == ownWords:
+	case row.private == ownWords:
 		row.Body = "What " + name + " has told Agenity. Nobody else reads it."
 	case said:
 		row.Body = "An answer to a question. Only " + name + " and the agent read it."
@@ -84,24 +82,15 @@ func (s *Server) withoutWords(ctx context.Context, row *transcriptRow) (left boo
 	return true
 }
 
-// keptAs is the mark of a message. An earlier version has set none. Where it has noted which question a message answers, it is an
-// answer. Else nothing but the text says it, and that anybody can write: so the first person reads what others wrote in full, and
-// to everybody else it is what it looks like. What the first person of that time wrote themselves (nobody is noted there) hides
-// nothing from an owner, so whoever is the first one now reads no more of it than the others.
-func (s *Server) keptAs(ctx context.Context, row *transcriptRow) string {
-	switch {
-	case row.private != "":
-		return row.private
-	case s.rt != nil && s.rt.ForYou().To(row.ID) != "":
-		return anAnswer
-	case askedBy(ctx).first && row.person != "":
-		return forEverybody
-	case itsAnswer.MatchString(row.Body):
-		return anAnswer
-	case strings.Contains(row.Body, passedOn):
-		return ownWords
+// ofBefore says whether an earlier version has kept this between a person and an agent. There was one person then, who did not
+// know that others would come, and that version has noted nothing about who reads it: so it is theirs alone. What they wrote into
+// the room of a project to nobody by name or to everyone, and what agents write each other is for everybody. The first name says
+// it, for with the one of the agent Agenity has begun what it wrote in their name.
+func ofBefore(row *transcriptRow) bool {
+	if row.private != "" || len(row.Recipients) == 0 || row.Recipients[0] == "everyone" {
+		return false
 	}
-	return forEverybody
+	return row.Author == "" || runtime.IsPerson(row.Author) || runtime.IsPerson(row.Recipients[0])
 }
 
 // isTheirs says whether t carries what another person has said to Agenity itself, or what withoutWords leaves out. Nobody else
@@ -122,7 +111,7 @@ func (s *Server) isTheirs(ctx context.Context, t *persistence.Task) bool {
 		return true
 	}
 	text, _ := a2a.ExtractText(saved.Message)
-	return s.withoutWords(ctx, &transcriptRow{ID: saved.Talk, Author: saved.From, Body: text, CreatedAt: t.CreatedAt, Kind: "message", person: saved.Person, private: saved.Private})
+	return s.withoutWords(ctx, &transcriptRow{ID: saved.Talk, Author: saved.From, Body: text, Recipients: []string{saved.ContextID}, CreatedAt: t.CreatedAt, Kind: "message", person: saved.Person, private: saved.Private})
 }
 
 // privateOf is the mark of several things that go out as one message: one that is an answer makes all of it one. A version

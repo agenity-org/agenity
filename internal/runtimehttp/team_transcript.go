@@ -489,7 +489,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	for _, m := range msgs {
 		if m.AuthorID != "" {
 			row := answerRow(m.ID, names[m.AuthorID], m.Body, m.CreatedAt)
-			row.Team, row.TeamGitHubURL, row.person = team, teamURL, m.Person
+			row.Team, row.TeamGitHubURL, row.person, row.private = team, teamURL, m.Person, m.Private
 			s.withoutWords(ctx, &row)
 			rows = append(rows, row)
 			continue
@@ -556,6 +556,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		}
 	}
 
+	rows = slices.DeleteFunc(rows, func(row transcriptRow) bool { return row.Kind == gone })
 	// Sort newest-first by CreatedAt for consistent display.
 	sort.SliceStable(rows, func(i, j int) bool {
 		return rows[i].CreatedAt.After(rows[j].CreatedAt)

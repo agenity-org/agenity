@@ -157,8 +157,8 @@ func TestEachPersonSpeaksWithAgenityAlone(t *testing.T) {
 	}
 }
 
-// askEverything asks for all that a GET can give, as one person, and looks for a word of the other one.
-func (h *twoPeople) askEverything(who func() string, secret string) {
+// askEverything asks for all that a GET can give, as one person, and looks for words of the other one.
+func (h *twoPeople) askEverything(who func() string, secrets ...string) {
 	h.t.Helper()
 	paths := []string{
 		"/api/v1/teams/Agenity/messages", "/api/v1/teams/Agenity%2F" + h.graceID + "/messages", "/api/v1/teams/Agenity/ticket-mentions",
@@ -189,8 +189,10 @@ func (h *twoPeople) askEverything(who func() string, secret string) {
 		w := httptest.NewRecorder()
 		h.person.Handler().ServeHTTP(w, r)
 		stop()
-		if strings.Contains(w.Body.String(), secret) {
-			h.t.Errorf("%s shows a word that somebody else has said to Agenity: %.300s", path, w.Body)
+		for _, secret := range secrets {
+			if at := strings.Index(w.Body.String(), secret); at >= 0 {
+				h.t.Errorf("%s shows %q, which is for somebody else alone: %.300s", path, secret, w.Body.String()[max(0, at-150):])
+			}
 		}
 	}
 }
