@@ -15,6 +15,8 @@ import { want } from '../lib/work.svelte.js';
 import { notArrived } from '../lib/written.svelte.js';
 import { w } from '../words/index.js';
 
+const a = w.agent;
+
 let menu = $state.raw(null); // { label, x, y, items }
 let asking = $state.raw(null); // { title, text, yes, danger?, onyes }: a question that stands open
 let agent = $state.raw(null); // whose settings are open
@@ -61,7 +63,7 @@ export function leave() {
 
 export function agentSettings(name) {
   const s = live.sessions.find((x) => x.name === name);
-  if (!s) { flash(`No session “${name}”`); return; }
+  if (!s) { flash(a.gone(name)); return; }
   closeAll();
   agent = s;
 }
@@ -87,10 +89,10 @@ async function lifecycleOf(name, kind, anyway = false) {
 export function agentMenu(name, x, y) {
   if (isItself(name)) { // It cannot be stopped or deleted here: the person would have nobody to speak with.
     showMenu(name, x, y, [
-      { label: 'Open the terminal', onpick: () => showAgent(ITSELF) },
-      { label: 'Open the chat', onpick: () => page.showsChat(ITSELF) },
-      { label: 'Change the model', onpick: () => askModel() },
-      { label: 'Start again', disabled: seenItself()?.paid, onpick: () => lifecycleOf(ITSELF, 'restart') },
+      { label: a.openTerminal, onpick: () => showAgent(ITSELF) },
+      { label: a.openChat, onpick: () => page.showsChat(ITSELF) },
+      { label: a.changeModel, onpick: () => askModel() },
+      { label: a.again, disabled: seenItself()?.paid, onpick: () => lifecycleOf(ITSELF, 'restart') },
     ]);
     return;
   }
@@ -102,17 +104,17 @@ export function agentMenu(name, x, y) {
   };
   showMenu(name, x, y, [
     ...(here.under.place === 'team' ? [{ label: w.frame.watch, onpick: () => showAgent(name) }] : []), // elsewhere its terminal is in front already
-    { label: 'Continue with …', disabled: !canContinue(s), onpick: () => askOnto(name) },
+    { label: a.goOnWith, disabled: !canContinue(s), onpick: () => askOnto(name) },
     ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
-    { label: 'Agent settings', onpick: () => agentSettings(name) },
-    ...(s?.team ? [{ label: 'Team settings', onpick: () => teamSettings(s.team) }] : []),
+    { label: a.settings, onpick: () => agentSettings(name) },
+    ...(s?.team ? [{ label: a.teamSettings, onpick: () => teamSettings(s.team) }] : []),
   ]);
 }
 export function teamMenu(name, x, y) {
   showMenu(name, x, y, [
-    { label: 'Add an agent', onpick: () => addAgent(name) },
-    { label: 'Team settings', onpick: () => teamSettings(name) },
-    ...(name !== 'default' && live.teams.some((t) => (t.name || t) === name) ? [{ label: 'Delete team', danger: true, onpick: () => teamSettings(name, true) }] : []),
+    { label: a.addAgent, onpick: () => addAgent(name) },
+    { label: a.teamSettings, onpick: () => teamSettings(name) },
+    ...(name !== 'default' && live.teams.some((t) => (t.name || t) === name) ? [{ label: a.deleteTeam, danger: true, onpick: () => teamSettings(name, true) }] : []),
   ]);
 }
 /** Under a button, or where the pointer was. */

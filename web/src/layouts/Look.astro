@@ -9,7 +9,9 @@ import { LOOKS } from '../lib/look.js';
 const { title } = Astro.props;
 ---
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- The page has the whole screen, also beside a notch and under the line at the bottom of a phone. What one reads or taps keeps clear of them:
+     whatever stands at an edge of the screen adds --in-top, --in-bottom, --in-left or --in-right (styles/base.css). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>{title}</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <meta name="theme-color" media="(prefers-color-scheme: light)" content={LOOKS.light.ground} />

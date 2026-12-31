@@ -90,6 +90,8 @@ Ctrl+M and Enter are the same byte, so no program can miss it. VS Code has the s
 
 **17. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
 reads from top to bottom. The two pages that the daemon draws by itself (`internal/rooms/page.go`) may load nothing, so they carry the values with them, and `web/tests/look.spec.ts` compares those with `look.js`.
+Their words are in `web/src/words/visitors.js` and promise nothing: what is planned does not stand there, and what stands there about another product can be read at its own page, with the day on which somebody read it. The pictures in
+`web/src/pictures` are the page itself, taken by `web/tests/pictures.spec.ts`, which turns red when the colours change and the pictures do not. `/brand` and the mark in the tab are made from `look.js` too (`web/src/lib/brand.js`).
 
 **18. What somebody wants goes to whoever has it already.** Before anything new begins, the form says in one sentence who gets it, and the usual answer is the one that keeps
 one repository in one project: its lead gets a message. The other way, a second project on the same code, is one step deeper (progressive disclosure) and says what it means. Agenity itself has the same rule.
@@ -109,6 +111,10 @@ Agenity itself and where one is, red is only what needs the person. A scheme als
 ground of its own, because a whole head in a strong colour is loud, and was the first thing that a person asked to change. `web/tests/look.spec.ts` measures every pair of colours in every scheme, so a
 seventh is a few lines and a green test. The choice stands under More, Appearance, holds in that browser as light and dark do, and is there before the first thing is
 drawn. Who has chosen nothing sees `SCHEME`, which is Ocean. The phone app shows that one too; choosing there comes with its next version.
+
+**22. The page has the whole screen of a phone, and keeps clear of what the phone takes of it.** `viewport-fit=cover` stands in `Look.astro`, and `base.css` calls the notch and the line at the bottom `--in-top`, `--in-bottom`, `--in-left`
+and `--in-right`. The frame adds them once for all places; a sheet, a menu, the way in and the pages for visitors, which lie at the edge by themselves, add their own. `web/tests/notch.spec.ts` gives the browser the numbers of an iPhone and
+looks at each word and each button.
 
 ## What we decided against
 
@@ -133,4 +139,4 @@ drawn. Who has chosen nothing sees `SCHEME`, which is Ocean. The phone app shows
 ## What follows
 
 - A new dependency: none. The font lies in `web/src/fonts` with its licence, and a release names it in `THIRD_PARTY_NOTICES`.
-- The pages for visitors (`/`, `/docs`, `/brand` and others) keep their words and get this look as the last step.
+- Whoever changes the first colours takes the pictures for visitors anew: `PICTURES=1 npx playwright test -c playwright.page.config.ts pictures` in `web/`.

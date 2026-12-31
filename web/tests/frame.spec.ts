@@ -1,12 +1,11 @@
 // The frame of the page (docs/adr/0034): the places and their addresses, on a computer and on a phone, the arrangements side by side, More with the
 // settings. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
-import { paleTexts } from './contrast';
+import { paleTexts, rgb } from './contrast';
 import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { ticket } from './tickets';
-import { rgb } from './contrast';
 import { on } from '../src/lib/look.js';
 
 let api: StandIn;

@@ -66,10 +66,10 @@
   header > :global(.button) { flex: 0 0 auto; margin-inline-end: -10px; }
   h2 { font-size: 1.5625rem; outline: 0; overflow-wrap: anywhere; }
   .kicker { font-size: var(--small); color: var(--soft); margin-bottom: 2px; }
-  .in { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--size-side) var(--s5); overflow-wrap: anywhere; }
-  footer { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--size-side) max(var(--s4), env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .in { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--size-side) max(var(--s5), var(--in-bottom)); overflow-wrap: anywhere; }
+  footer { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--size-side) max(var(--s4), var(--in-bottom)); border-top: 1px solid var(--line); }
   .small { width: min(28rem, 100%); }
-  @media (min-width: 760px) { dialog { margin: auto; } dialog[open] { animation-name: come; } header, .in, footer { padding-inline: var(--s5); } }
+  @media (min-width: 760px) { dialog { margin: auto; max-height: min(calc(90dvh - var(--keyboard, 0px)), calc(100dvh - 2 * max(var(--in-top), var(--in-bottom))), 820px); } dialog[open] { animation-name: come; } header, .in, footer { padding-inline: var(--s5); } }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
   @keyframes come { from { opacity: 0; } }
 </style>

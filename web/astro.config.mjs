@@ -43,6 +43,8 @@ export default defineConfig({
   integrations: [svelte()],
   output: 'static',
   site: 'https://agenity.org',
+  // Each was a page of its own until 0.37, and somebody has saved its address.
+  redirects: { '/vs/claude-code': '/vs/#claude-code', '/vs/openrouter': '/vs/#openrouter', '/vs/tmux': '/vs/#tmux' },
   devToolbar: { enabled: false },
   vite: {
     plugins: [listPackages],

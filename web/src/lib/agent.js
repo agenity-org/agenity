@@ -35,7 +35,7 @@ export function statusLabel(s) {
 export function doesNow(s, w) {
   const halt = agentHalt(s);
   if (halt) return { says: halt, needs: needsYou(s) };
-  if (s.far?.state === 'sign_in' && !s.exited) return { says: 'Sign in to Claude', needs: needsYou(s) };
+  if (s.far?.state === 'sign_in' && !s.exited) return { says: w.signInThere, needs: needsYou(s) };
   if (stepOf(s)) return { says: stepOf(s) };
   const is = statusLabel(s);
   if (is !== 'live') return { says: { exited: w.ended, stopped: w.stopped, offline: w.offline, unknown: w.unknown }[is] };
