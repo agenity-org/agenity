@@ -442,7 +442,7 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
 
-Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not.
+Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not. For an agent that is spoken with (OpenCode) it is a message of the chat, and is kept.
 
 | An agent is not started again when | Then |
 |---|---|
