@@ -20,7 +20,7 @@ func TestAStoppedAgentIsNotUnknown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := rt.StopAndKeep("tester", "a"); err != nil {
+	if err := rt.StopAndKeep(runtime.Doer{Actor: "tester"}, "a"); err != nil {
 		t.Fatal(err)
 	}
 	for tool, args := range map[string]map[string]any{

@@ -37,7 +37,7 @@ var whoMay = map[string]string{
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
 	"tickets": everybody, "ticket": everybody, "prove": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
-	"search": everybody, "fetch": everybody, "related": everybody,
+	"search": everybody, "fetch": everybody, "related": everybody, "remember": everybody,
 	"hand_over": everybody, "take_over": everybody, "look_back": everybody, // see TestOnlyOneLeads for who may do nothing else
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
 	"project_ticket":  "orchestrator",
@@ -322,7 +322,7 @@ func TestAnAgentStopsTheOnesItStarted(t *testing.T) {
 	check("hand", hand, "pause", paused("kid1", true), true)
 	check("hand", hand, "pause", paused("kid1", false), true)
 	check("hand", hand, "pause", paused("eve", true), false)
-	if err := rt.Rename("hand", "palm"); err != nil {
+	if err := rt.Rename(runtime.Doer{}, "hand", "palm"); err != nil {
 		t.Fatal(err)
 	}
 	check("with a new name", hand, "stop_session", map[string]any{"name": "kid1"}, true)

@@ -1,13 +1,14 @@
 // What the board and the sheet of a ticket say. A sentence with a number or a name in it is a function (see
 // the folder's index).
-import state from './state.js';
+import state, { tokens } from './state.js';
 
 const { number: say, when } = state;
 const many = (n, one, more = `${one}s`) => `${say(n)} ${n === 1 ? one : more}`;
 const list = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 const points = (n) => many(n, 'point');
-/** So many tokens as a person reads them: "930 thousand". */
-const tokens = (n) => (n < 1000 ? say(n) : n < 999_500 ? `${say(Math.round(n / 1000))} thousand` : `${say(Math.round(n / 100_000) / 10)} million`);
+
+/** The log says of a person only that it was one, so with several people nobody reads "you" there. */
+const you = (several) => (several ? 'one of you' : 'you');
 
 const TYPES = {
   story: 'Story', bug: 'Bug', task: 'Task', chore: 'Chore', spike: 'Question', test: 'Test', document: 'Document', review: 'Review',
@@ -33,6 +34,7 @@ export default {
   drop: 'Put it here',
   setAside: 'Set it aside: it does not count until somebody takes it up',
   waitsForYou: 'Waits for you',
+  waitsFor: (name) => `Waits for ${name}`,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
   handedIn: 'Handed in',
@@ -112,7 +114,7 @@ export default {
   },
   provenBy: (at, by) => `${when(at)}, by ${by}`,
   provenClosed: (at) => `${when(at)}, because it was closed: that was before Agenity asked for a proof`,
-  you: 'you',
+  you,
   somebody: 'somebody who did not build it',
   steps: 'Each step with its time',
   mark: (m) => {
@@ -123,7 +125,7 @@ export default {
       returned: m.how === 'ticket.reopened' ? 'It was opened again' : m.how === 'review.returned' ? 'It came back from its review' : 'It did not work, and came back', parked: 'It was set aside',
     })[m.step] ?? m.step;
   },
-  by: (b, model) => (b.person ? 'you' : b.agent ? (model ? `${b.agent}, ${model}` : b.agent) : ''),
+  by: (b, model, several) => (b.person ? you(several) : b.agent ? (model ? `${b.agent}, ${model}` : b.agent) : ''),
 
   proofs: 'What was seen',
   passed: 'It worked',

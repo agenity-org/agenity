@@ -46,8 +46,8 @@ type Note struct {
 	Choices  string // one on each line, the best first
 }
 
-// With is the text on a phone that has room for so many choices as buttons: it names the others.
-func (n *Note) With(buttons int) string {
+// Says is the text on a phone that has room for so many choices as buttons: it names the others.
+func (n *Note) Says(buttons int) string {
 	all := strings.Split(n.Choices, "\n")
 	if n.Choices == "" || len(all) <= buttons {
 		return n.Text
@@ -412,12 +412,19 @@ func (is *shown) meets(now []thing, clock time.Time) (say []Note, gone []string)
 		}
 	}
 	// What is answered, read or asked once more leaves its note.
-	is.Notes = slices.DeleteFunc(is.Notes, func(n noted) bool { return len(n.Of) == 0 })
-	for i := range is.Notes {
-		n, before := &is.Notes[i], len(is.Notes[i].Of)
-		n.Of = slices.DeleteFunc(n.Of, func(key string) bool { _, there := things[key]; return !there || slices.Contains(news, key) })
+	left := is.Notes[:0]
+	for _, n := range is.Notes {
+		before := len(n.Of)
+		n.Of = slices.DeleteFunc(n.Of, func(key string) bool { _, there := things[key]; return !there })
+		if len(n.Of) == 0 { // the person is done with it, so what comes now rings anew
+			gone = append(gone, n.Place)
+			continue
+		}
+		n.Of = slices.DeleteFunc(n.Of, func(key string) bool { return slices.Contains(news, key) })
 		changed[n.Place] = len(n.Of) != before
+		left = append(left, n)
 	}
+	is.Notes = left
 	rings := ""
 	if len(news) > 0 {
 		last := len(is.Notes) - 1

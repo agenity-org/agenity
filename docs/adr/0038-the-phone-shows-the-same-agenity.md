@@ -69,8 +69,8 @@ at its place, because the Git server of a project is often not to be reached fro
 
 **11. What rings is what the daemon calls a call** ([0031](0031-each-kind-of-message-has-its-own-way.md)): an open question, and an answer that the person
 waits for. The first one rings at once. What comes within the minute after it goes into the same note without a sound, which then says "2 questions for you".
-When one of them is answered elsewhere, the note is about the other one again; when none is left, it goes. This is worked out in `mobile/core/waiting.go`, once
-for both phones, and the phone only draws it.
+When one of them is answered elsewhere, the note is about the other one again; when none is left, it goes, and what comes after that rings anew. This is
+worked out in `mobile/core/waiting.go`, once for both phones, and the phone only draws it.
 
 **12. An answer is given in the note.** The choices of the question are its buttons, the one that the agent names first is the first, "You decide" is always
 among them, and there is room for own words. It goes to `/for-you/{id}/answer` with the ID of the question, so it cannot end up at another one, and of two
@@ -104,13 +104,18 @@ shown, because it would name as coming what has passed. When the answer comes, t
 lies in the folder of the app, closed by the phone until it was unlocked once, and goes with "Disconnect this phone". When iOS starts the app only for an
 answer or to look, no screen is drawn and nothing is asked for that nobody sees.
 
+**16. State answers the same questions as the page** ([0037](0037-every-moment-of-a-project.md)), and what it shows is chosen once: `web/src/lib/questions.js` says which bars there are and in
+which order, for both, and `web/src/words/state.js` has every sentence. Only the drawing is the phone's own. Two things are different, because a finger is not a
+pointer: a bar in "Who worked on what?" can be 3 px wide, so an agent opens as a whole and names its tickets in rows; and with larger letters the name of a bar
+stands above it. The list "In work now" is gone, "What stands still?" says the same and more. The rounds of the checks and the money stay on the page.
+
 ## What we decided against
 
 | Instead | Why not |
 |---|---|
 | A web page inside the app | It cannot be there without a network, does not follow the letters of the system, and feels like a foreign thing in the hand |
 | A library of parts (React Native Paper, Tamagui) | It brings its own look. Twelve small parts are less than the code to talk it out of that |
-| A library for charts (Victory Native, react-native-gifted-charts) | One line, one band and one point, which have to say the same as on the page. They are 150 lines on `react-native-svg`, which the signs use already |
+| A library for charts (Victory Native, react-native-gifted-charts) | They have to say the same as on the page, and all of them are 300 lines on `react-native-svg`, which the signs use already |
 | The board of the page's route `/kanban` on the phone | It takes the address of any repository, see 6 |
 | The library `expo-network` | One question, "is there a network", is ten lines in our own module, which is there already |
 | To ask whether dictation is on | iOS has no public way to ask. The recognizer's own no says it, and only that no is believed |

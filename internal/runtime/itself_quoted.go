@@ -23,12 +23,20 @@ type NewProject struct {
 // An empty quote is on purpose: nothing belongs to the matter. Without one, nil, the model has
 // forgotten it, and that must not take the person's own words away from the lead: their newest message
 // of this turn goes along as it is, because it made the model act.
+//
+// With several people there is none: what somebody says to Agenity is theirs, and the project everybody reads.
 func (r *Runtime) Quoted(quote *string) []string {
 	t := &r.itself
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.people != nil && t.people.Several() {
+		return nil
+	}
 	if quote != nil {
-		return belonging(t.words, *quote)
+		if is := t.said[t.nowLocked()]; is != nil {
+			return belonging(is.words, *quote)
+		}
+		return nil
 	}
 	for _, h := range slices.Backward(t.now) {
 		if h.From == "" {

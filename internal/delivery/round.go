@@ -126,7 +126,10 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 
 	at(stepTools)
-	opens, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
+	opens, end := ctx, context.CancelFunc(func() {})
+	if r.Site.Door == "" { // a cluster may let a box wait, and says what for
+		opens, end = context.WithTimeoutCause(ctx, where.limit, errLimit)
+	}
 	defer end()
 	b, err := r.open(opens, job, w, where, main, r.stockOf(job.Repo), log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
@@ -134,7 +137,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	} else if errors.Is(err, errTooMuch) {
 		return where.hits(stepMerge, limitDisk, where.DiskMiB, "the commits of this branch take more than the "+places.GB(where.DiskMiB)+" that a box may write")
 	} else if errors.Is(err, errNoStart) {
-		d := broke(stepTools, capital(err.Error())+".", helpPodman, err)
+		d := broke(stepTools, capital(err.Error())+".", ofKind[where.Kind].help, err)
 		d.noBox = seen(strings.TrimPrefix(err.Error(), errNoStart.Error()+": "))
 		return d
 	} else if err != nil {
@@ -207,7 +210,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return *r.came(ctx, job, where, b, stepCheck, e, "", err)
 	case err != nil:
 		d.words = "Whether the check notices a fault was not seen in time."
-	case e.Limit == limitFull || e.Limit == limitComputer && where.Place == InBox:
+	case e.Limit == limitFull || e.Limit == limitUnclear || e.Limit == limitComputer && where.Place == InBox:
 		return *r.came(ctx, job, where, b, stepCheck, e, "", nil)
 	case e.Limit != "": // it was within them before, and it can have been one of them that stopped it
 		d.words = "Whether the check notices a fault was not seen: with broken files it came to a limit of its box."
@@ -224,6 +227,8 @@ const atWork = "at-"
 func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main, stock string, log io.Writer) (box, error) {
 	locked := r.has(ctx, w.tree, lockFile)
 	if where.Place != InBox {
+		ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
+		defer end()
 		mise, err := r.Mise.Program(ctx)
 		if err != nil {
 			return nil, err
@@ -237,13 +242,18 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	r.mu.Lock()
 	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[job.Repo])
 	r.mu.Unlock()
-	c, err := r.boxes.open(ctx, r.Computer, job.ID, where, hosts, log)
-	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later { // it does not answer now
-		return nil, waitsFor{words: no.Message, help: helpPodman}
+	c, err := r.boxes.open(ctx, r.Site, job.ID, where, hosts, log, func(what waitsFor) { r.says(job.ID, what) })
+	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later {
+		if no.Code == places.NotReached { // it does not answer now
+			return nil, waitsFor{words: no.Message, help: ofKind[r.Site.Kind].help}
+		}
+		return nil, waitsFor{words: no.Message, help: helpGoesOn} // it is full, and its words say what helps
 	} else if err != nil {
 		return nil, err
 	}
 	r.boxed()
+	ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit) // it can have waited for its box for longer than a round lasts
+	defer end()
 	c.locked = locked
 	if err := c.fill(ctx, bundle, commit, main); err != nil {
 		c.close()
@@ -299,19 +309,24 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		return unknown(step+" could not be run", helpLog)
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
-		return unknown("the box broke in the middle of "+step, helpBox)
+		return unknown("the box broke in the middle of "+step, cmp.Or(ofKind[where.Kind].box, helpBox))
 	case e.Limit == limitMemory:
 		return hits(limitMemory, fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB)))
 	case e.Limit == limitComputer:
+		if where.Kind == InCluster {
+			return unknown(ofKind[where.Kind].computer+" had no memory left in the middle of "+step, helpNode)
+		}
 		return unknown("the computer on which Agenity runs had no memory left in the middle of "+step, helpMemory)
+	case e.Limit == limitUnclear:
+		return unknown(fmt.Sprintf("there was no memory left in the middle of %s: the box had used its %s, or the computer had none, and nobody can tell which", step, places.GB(where.MemoryMiB)), helpUnclear)
 	case e.Limit == limitDisk && where.wanted > 0: // by the settings it would have had more
-		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on this computer", step, places.GB(where.DiskMiB)), "")
-		d.small, d.help = true, helpDisk
+		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on %s", step, places.GB(where.DiskMiB), ofKind[where.Kind].computer), "")
+		d.small, d.help = true, ofKind[where.Kind].disk
 		return d
 	case e.Limit == limitDisk:
 		return hits(limitDisk, fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB)))
 	case e.Limit == limitFull:
-		return unknown("the disk of this computer ran full", helpDisk)
+		return unknown("the disk of "+cmp.Or(ofKind[where.Kind].computer, "this computer")+" ran full", cmp.Or(ofKind[where.Kind].disk, helpDisk))
 	case e.Code < 0:
 		words := step + " ended the program that runs it, so nobody knows how it went"
 		return over(Red, words, words)
@@ -666,6 +681,7 @@ const gitTakes = 3 * time.Minute
 func (r *Rounds) fetch(ctx context.Context, mirror string, job *Round, main string) error {
 	r.fetches.Lock()
 	defer r.fetches.Unlock()
+	unlock(mirror)
 	if _, err := os.Stat(filepath.Join(mirror, "HEAD")); err != nil {
 		sweep(mirror)
 		if err := os.MkdirAll(mirror, 0o700); err != nil {
@@ -684,6 +700,27 @@ func (r *Rounds) fetch(ctx context.Context, mirror string, job *Round, main stri
 	}
 	_, err := r.git(ctx, mirror, "symbolic-ref", "HEAD", "refs/heads/"+main)
 	return err
+}
+
+// unlock takes away what a git has left in the mirror that was ended in the middle of its work: by a newer
+// push, with its Agenity, or with the whole computer. Its lock would let no other git write there ever
+// again, so no commit of the project could be checked any more; and nobody else removes its half of a
+// pack. Whoever calls it holds fetches, so no git writes there now.
+func unlock(mirror string) {
+	left, _ := filepath.Glob(filepath.Join(mirror, "*.lock"))
+	packs, _ := filepath.Glob(filepath.Join(mirror, "objects", "pack", "tmp_*"))
+	left = append(left, packs...)
+	_ = filepath.WalkDir(filepath.Join(mirror, "refs"), func(at string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && strings.HasSuffix(at, ".lock") { // no branch may be called that
+			left = append(left, at)
+		}
+		return nil
+	})
+	for _, one := range left {
+		if err := os.Remove(one); err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: what an ended git has left stays there: %v\n", err)
+		}
+	}
 }
 
 // merge lays out the files of the commit, merged with the main branch, and notes in job with which

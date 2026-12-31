@@ -18,6 +18,8 @@ export const PLACES = {
   watch: { bar: 'team', what: true }, // terminals and other panes side by side, in the arrangement of this name
   library: { bar: 'library', what: true, parts: 'any' }, // what was asked, and what stands in the middle of the map; the second one also without the first
   document: { bar: 'library', what: 'must', over: 'library' }, // a source of the library, with the place in it
+  mine: { bar: 'library', what: true }, // what Agenity knows about the person who looks, and what they looked for in it
+  own: { bar: 'library', what: 'must', over: 'mine' }, // one of these things
   projects: { bar: 'projects' },
   more: { bar: 'more' },
   settings: { bar: 'more', what: 'must' },
@@ -37,6 +39,14 @@ export function read(hash) {
 
 /** The hash of a place: write('agent', 'tester', 'files') is "#/agent/tester/files". */
 export const write = (place, what = '', part = '') => `#/${place === 'home' ? '' : [place, ...(part ? [what, part] : what ? [what] : [])].map(encodeURIComponent).join('/')}`;
+
+/** What a link that lets somebody in ends with, and one that signs in one more browser of a person. */
+export const LINK = { isNew: 'come-in', mine: 'sign-in' };
+/** Such a link: { code, isNew }, or null. It is no place: the page asks what to do with it before it shows any. */
+export function linkIn(hash) {
+  const [, what, code] = hash.match(/^#(come-in|sign-in)=([\w-]+)$/) ?? [];
+  return code ? { code, isNew: what === LINK.isNew } : null;
+}
 
 // The names that views had until 0.38, and where the same stands now. A view that a person has made has the address of its own name.
 const BEFORE = {

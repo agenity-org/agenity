@@ -29,12 +29,14 @@ type bench struct {
 	log    *events
 	limit  time.Duration
 	rounds *Rounds
-	// computer gives each round a container, nil for the way beside Agenity.
-	computer Computer
-	mise     string
-	away     atomic.Bool // the Git server gives no commits
-	noWalls  bool        // this computer closes nothing beside Agenity, as a Mac
-	stop     func()
+	// site gives each round a container, none is the way beside Agenity.
+	site    Site
+	door    string // where the boxes of a cluster call, see inCluster
+	shut    func()
+	mise    string
+	away    atomic.Bool // the Git server gives no commits
+	noWalls bool        // this computer closes nothing beside Agenity, as a Mac
+	stop    func()
 }
 
 type crew struct {
@@ -207,7 +209,7 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Computer: b.computer})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site})
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -215,6 +217,9 @@ func (b *bench) open() *Rounds {
 		r.walls = func() Walls { return Walls{} }
 	}
 	b.rounds = r
+	if b.door != "" {
+		b.serves()
+	}
 	return r
 }
 

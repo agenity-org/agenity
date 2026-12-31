@@ -111,19 +111,32 @@ func (b *macosBackend) Available() bool {
 	_, err := exec.LookPath("security")
 	return err == nil
 }
+
+// mostOfALine is what "security -i" reads of one command. What is longer it would cut off.
+const mostOfALine = 4000
+
+// Set gives the value to "security" over its standard input: every program of this computer can read
+// the line of a command that runs.
 func (b *macosBackend) Set(key, value string) error {
-	// security add-generic-password -U -a chepherd -s <key> -w <value>
-	cmd := exec.Command("security", "add-generic-password", "-U", "-a", serviceName, "-s", key, "-w", value)
+	quoted := func(s string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"` }
+	line := "add-generic-password -U -a " + serviceName + " -s " + quoted(key) + " -w " + quoted(value) + "\n"
+	if strings.ContainsAny(key+value, "\n\r\x00") || len(line) > mostOfALine {
+		return errors.New("security add: the keyring takes one line of at most 4,000 letters")
+	}
+	cmd := exec.Command("security", "-i")
+	cmd.Stdin = strings.NewReader(line)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("security add: %w: %s", err, strings.TrimSpace(string(out)))
+	// A command that it reads there can fail without an exit code.
+	if back, wrong := b.Get(key); wrong != nil || back != value {
+		said := strings.ReplaceAll(strings.TrimSpace(string(out)), value, "...")
+		return fmt.Errorf("security add: the keyring did not keep it: %s", strings.TrimSpace(fmt.Sprint(said, " ", errors.Join(err, wrong))))
 	}
 	return nil
 }
 func (b *macosBackend) Get(key string) (string, error) {
 	out, err := exec.Command("security", "find-generic-password", "-a", serviceName, "-s", key, "-w").Output()
 	if err != nil {
-		if strings.Contains(err.Error(), "could not be found") {
+		if exit := new(exec.ExitError); errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "could not be found") {
 			return "", ErrNotFound
 		}
 		return "", err

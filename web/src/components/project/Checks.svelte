@@ -24,6 +24,8 @@
   async function log(id) {
     try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
   }
+  /** It had its turn and still waits: a cluster has no computer for its box. */
+  const held = (r) => r.state === 'runs' && r.waiting?.why;
   const waited = (r) => (Date.now() - new Date(r.asked).getTime()) / 1000;
 
   let at = $state(''); // the round that is asked for again now
@@ -45,13 +47,13 @@
   <h3>{t.title}</h3>
   {#if checks.off}<p class="hint">{checks.off}</p>{:else if checks.where?.words}<p class="hint">{checks.where.words}</p>{/if}
   {#if mute}<p class="hint">{t.mute(mute)}</p>{/if}
-  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open) : t.open(checks.open)}</p>{/if}
+  {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open, checks.where.kind === 'cluster') : t.open(checks.open)}</p>{/if}
   <ul data-testid="checks">
     {#each rows as r (r.id)}
       <li>
-        <b class={r.state}>{t.state[r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>
-        {#if r.state === 'waits'}
-          <div class="hint">{[r.waiting?.why, r.waiting?.help, r.waiting && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
+        <b class={held(r) ? 'waits' : r.state}>{t.state[held(r) ? 'waits' : r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>
+        {#if r.state === 'waits' || held(r)}
+          <div class="hint">{[r.waiting?.why, r.waiting?.help, r.waiting && !held(r) && t.before(r.waiting.before), r.waiting?.soon ? t.soon(r.waiting.soon) : waited(r) > 60 ? t.waited(waited(r)) : ''].filter(Boolean).join(' ')}</div>
         {:else if r.state === 'runs'}
           <div class="hint">{r.step}</div>
         {:else if r.state === 'green'}

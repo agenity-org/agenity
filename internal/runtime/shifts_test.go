@@ -21,8 +21,9 @@ import (
 // on. The clock of the hand-overs is the test's own.
 type shiftHouse struct {
 	*place
-	r   *Runtime
-	now time.Time
+	r      *Runtime
+	now    time.Time
+	before func() // act calls it when it knows what to do, and has not done it
 }
 
 const leadNote = "Ann wants the page to load in one second. We agreed to keep the old addresses, because others link to them. #7 is with helper. Next: measure again."
@@ -150,6 +151,9 @@ func (h *shiftHouse) act() string {
 		}
 	}
 	h.r.mu.Unlock()
+	if h.before != nil {
+		h.before()
+	}
 	switch {
 	case hands.ID != "":
 		if err := h.r.HandOver(hands, note); err != nil {

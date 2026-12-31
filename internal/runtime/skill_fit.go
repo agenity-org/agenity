@@ -37,7 +37,7 @@ func isPractice(one skills.Skill) bool {
 // modelNow is the name of the model that an agent runs on, "" when nobody knows it.
 func (r *Runtime) modelNow(spec SpawnSpec) string {
 	program, _ := register.Current().Program(spec.AgentSlug)
-	if choice := cmp.Or(r.modelOf(program, spec), r.firstModel(program)); choice != "" {
+	if choice := cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order())); choice != "" {
 		return choice
 	}
 	for _, s := range register.Current().Providers { // a program with a sign-in of its own
@@ -138,6 +138,7 @@ func (r *Runtime) SkillFit() SkillFit {
 
 type usedModel struct {
 	program, model, account string
+	by                      Order    // who ordered the work of an agent that uses it, and pays for the measuring
 	skills                  []string // of the agents that work on it
 }
 
@@ -154,7 +155,7 @@ func (r *Runtime) modelsInUse() (all []usedModel) {
 	}
 	r.mu.Unlock()
 	for _, spec := range specs {
-		one := usedModel{spec.AgentSlug, r.modelNow(spec), cmp.Or(spec.ClaudeTokenID, spec.ClaudeAccount), slices.Clone(spec.Skills)}
+		one := usedModel{spec.AgentSlug, r.modelNow(spec), cmp.Or(spec.ClaudeTokenID, spec.ClaudeAccount), spec.order(), slices.Clone(spec.Skills)}
 		if one.model == "" {
 			continue
 		}
@@ -189,18 +190,22 @@ type ErrTrial string
 func (e ErrTrial) Error() string { return string(e) }
 
 // MeasureSkills measures a model that an agent here uses. Without all it measures only what
-// nobody knows yet, or what is old. It returns at once; SkillFit says how far it is.
-func (r *Runtime) MeasureSkills(program, model string, all bool) error {
+// nobody knows yet, or what is old. It returns at once; SkillFit says how far it is. It runs on a subscription
+// of the person who asks for it.
+func (r *Runtime) MeasureSkills(program, model string, all bool, person string) error {
 	used := r.modelsInUse()
 	i := slices.IndexFunc(used, func(m usedModel) bool { return m.program == program && fit.Name(m.model) == fit.Name(model) })
 	if i < 0 {
 		return ErrTrial("No agent here uses this model with this program.")
 	}
-	todo := r.unmeasured(used[i], all)
+	todo, m := r.unmeasured(used[i], all), used[i]
 	if len(todo) == 0 {
 		return ErrTrial("All of it is measured.")
 	}
-	return r.begin(used[i], todo)
+	if m.by = (Order{person, trialTeam}); !r.MayRunOn(m.account, m.by) {
+		m.account = "" // the start takes one of theirs, or says that there is none
+	}
+	return r.begin(m, todo)
 }
 
 func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
@@ -310,7 +315,7 @@ func (r *Runtime) tryOnce(m usedModel, e fit.Exercise, level fit.Level, dir stri
 	name := "check-" + e.Skill + "-" + string(level)
 	info, _, err := r.Spawn(SpawnSpec{
 		Name: name, AgentSlug: m.program, Team: trialTeam, Role: RoleWorker, Cwd: dir, Skills: []string{e.Skill}, trial: level,
-		ClaudeTokenID: m.account, StatSheet: AgentStatSheet{ModelTier: m.model, TokenBudgetUSD: trialUSD}, DisableGraphify: true,
+		For: m.by.Person, ClaudeTokenID: m.account, StatSheet: AgentStatSheet{ModelTier: m.model, TokenBudgetUSD: trialUSD}, DisableGraphify: true,
 	})
 	if err != nil {
 		return c, err
@@ -443,10 +448,10 @@ func (r *Runtime) cheapNow(m usedModel) bool {
 		p := source.model.Price
 		return p != nil && (p.In*trialIn+p.Out*trialOut)/1e6 <= cheapUSD
 	}
-	i := slices.IndexFunc(r.Economy(Everybody()).Subscriptions, func(s SubscriptionLeft) bool { return s.ID == m.account })
+	i := slices.IndexFunc(r.Economy(Everybody(), nil).Subscriptions, func(s SubscriptionLeft) bool { return s.ID == m.account })
 	if i < 0 {
 		return false
 	}
-	s := r.Economy(Everybody()).Subscriptions[i]
+	s := r.Economy(Everybody(), nil).Subscriptions[i]
 	return !s.Ended && s.Five != nil && s.Five.Used <= quietFive && s.Week != nil && s.Week.Used <= quietWeek
 }

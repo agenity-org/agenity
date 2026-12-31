@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/places/podmantest"
+	"github.com/agenity-org/agenity/internal/pods/podstest"
 )
 
 // The test program is the box too, as Agenity is.
@@ -32,6 +33,9 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) > 1 && os.Args[1] == podmantest.Command {
 		os.Exit(podmantest.Main(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == podstest.Command {
+		os.Exit(podstest.Main(os.Args[2:]))
 	}
 	if os.Getenv("AGENITY_TEST_PODMAN") != "" { // some have two boxes at once, and the disk is small there
 		usualDisk = leastDisk
@@ -68,15 +72,17 @@ func TestWhoHadNoMemory(t *testing.T) {
 		spec  Spec
 		want  string
 	}{
-		"nobody was ended":                  {nil, noMemory{}, in, ""},
-		"another program of this computer":  {nil, noMemory{computer: 1}, in, ""},
-		"the limit of the box":              {nil, noMemory{own: 1, killed: 1, computer: 1}, in, limitMemory},
-		"it was short of it and got over":   {nil, noMemory{own: 1}, in, limitMemory}, // its last program ended with a fault
-		"the computer had none":             {map[string]string{"memory.max": "1000\n", "memory.peak": "990\n"}, noMemory{killed: 1, computer: 1}, in, limitComputer},
-		"a limit that nobody sees, its own": {map[string]string{"memory.max": "max\n", "memory.peak": "990\n"}, noMemory{killed: 1, computer: 1}, in, limitMemory},
-		"a limit that nobody sees, another": {map[string]string{"memory.max": "max\n", "memory.peak": "300\n"}, noMemory{killed: 1, computer: 1}, in, limitComputer},
-		"beside Agenity":                    {nil, noMemory{computer: 1}, beside, limitComputer},
-		"beside Agenity, and nobody was":    {nil, noMemory{own: 1, killed: 1}, beside, ""},
+		"nobody was ended":                   {nil, noMemory{}, in, ""},
+		"another program of this computer":   {nil, noMemory{computer: 1}, in, ""},
+		"the limit of the box":               {nil, noMemory{own: 1, killed: 1, computer: 1}, in, limitMemory},
+		"it was short of it and got over":    {nil, noMemory{own: 1}, in, limitMemory}, // its last program ended with a fault
+		"the computer had none":              {map[string]string{"memory.max": "1000\n", "memory.peak": "300\n"}, noMemory{killed: 1, computer: 1}, in, limitComputer},
+		"a group around it, or the computer": {map[string]string{"memory.max": "1000\n", "memory.peak": "990\n"}, noMemory{killed: 1, computer: 1}, in, limitUnclear},
+		"a limit that nobody sees":           {map[string]string{"memory.max": "max\n", "memory.peak": "990\n"}, noMemory{killed: 1, computer: 1}, in, limitUnclear},
+		"a limit that nobody sees, another":  {map[string]string{"memory.max": "max\n", "memory.peak": "300\n"}, noMemory{killed: 1, computer: 1}, in, limitComputer},
+		"a kernel that keeps no peak":        {map[string]string{"memory.max": "1000\n"}, noMemory{killed: 1, computer: 1}, in, limitUnclear},
+		"beside Agenity":                     {nil, noMemory{computer: 1}, beside, limitComputer},
+		"beside Agenity, and nobody was":     {nil, noMemory{own: 1, killed: 1}, beside, ""},
 	} {
 		ofContainer = t.TempDir()
 		put(t, ofContainer, c.files)

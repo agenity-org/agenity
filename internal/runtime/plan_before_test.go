@@ -287,7 +287,7 @@ func TestAPlanOfAStoppedLeadIsLeftAlone(t *testing.T) {
 		p.State = PlanWaits
 		d.plan = &p
 	})
-	ok(t, h.r.StopAndKeep("operator", "lead"))
+	ok(t, h.r.StopAndKeep(Doer{Actor: "operator"}, "lead"))
 	h.toTheNextVersion()
 	_, err := h.r.Start("lead")
 	ok(t, err)

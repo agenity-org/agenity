@@ -74,7 +74,7 @@
     <h3 id="checks-where">{t.where}</h3>
     <p data-testid="checks-where">{is.where.words}</p>
     {#if count('runs') + count('waits')}<p class="says">{t.now(count('runs'), count('waits'))}</p>{/if}
-    {#if is.open?.length}<p class="says">{box ? t.notLimited(is.open) : t.open(is.open)}</p>{/if}
+    {#if is.open?.length}<p class="says">{box ? t.notLimited(is.open, is.where.kind === 'cluster') : t.open(is.open)}</p>{/if}
   </section>
   {#if is.where.minutes}
     {#if !box}
@@ -85,8 +85,8 @@
         <p>{t.sizes(is.where.cores)}</p>
         <div class="fields">
           {@render field('minutes', t.minutes, 1, t.minutesSay)}
-          {@render field('memory_mib', t.memory, GB, is.where.most_mib ? t.memoryOf(Math.round(is.where.most_mib / GB)) : '')}
-          {@render field('disk_mib', t.disk, GB, t.diskSays)}
+          {@render field('memory_mib', t.memory, GB, is.where.most_mib ? t.memoryOf(Math.round(is.where.most_mib / GB), is.where.kind === 'cluster') : '')}
+          {@render field('disk_mib', t.disk, GB, t.diskSays(Math.round((is.where.most_disk_mib || 0) / GB)))}
           {@render field('at_once', t.atOnce, 1, t.atOnceSays)}
         </div>
         {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0 }))}>{t.choose}</Button>{/if}

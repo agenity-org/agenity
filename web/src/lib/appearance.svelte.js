@@ -1,13 +1,14 @@
 // Light or dark, and how large the letters are: what the person has chosen in this browser, else what the device says.
 import { LOOKS } from './look.js';
 
-let theme = $state('dark');
+let theme = $state('dark'), picked = $state('');
 let fontSize = $state(14); // of the terminals, in pixels
 let letters = $state(100); // of the page, in percent
-export const appearance = { get theme() { return theme; }, get size() { return fontSize; }, get letters() { return letters; } };
+export const appearance = { get theme() { return theme; }, /** What the person has chosen, '' for what the device says. */ get chosen() { return picked; }, get size() { return fontSize; }, get letters() { return letters; } };
 
 const deviceLight = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
 function showTheme(chosen) {
+  picked = chosen;
   theme = chosen || (deviceLight?.matches ? 'light' : 'dark');
   document.documentElement.dataset.theme = theme;
   for (const bar of document.querySelectorAll('meta[name="theme-color"]')) bar.content = LOOKS[theme].ground; // the bars of the browser of a phone

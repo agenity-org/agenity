@@ -315,7 +315,7 @@ func TestWorkGoesOnAfterARestart(t *testing.T) {
 			for _, name := range []string{"dan", "eve", "fay"} {
 				h.says("lead", name, "Do something else.", true)
 			}
-			ok(t, h.r.StopAndKeep("operator", "dan"), h.r.Pause("eve", true))
+			ok(t, h.r.StopAndKeep(Doer{Actor: "operator"}, "dan"), h.r.Pause("eve", true))
 			h.change("fay", func(d *desired) { d.spec.StatSheet.TokenBudgetUSD, d.spent.USD = 1, 2 })
 			ok(t, os.Remove(filepath.Join(h.folder, "a.txt")))
 			write(t, filepath.Join(h.folder, "c.txt"), "new\n")

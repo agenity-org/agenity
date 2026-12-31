@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 func proveTool() map[string]any {
 	text := map[string]any{"type": "string"}
-	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test or the watch that holds it from now on). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
+	return map[string]any{"name": "agenity.prove", "description": "The last step of a ticket: somebody who did not build it has seen it work where people use it. Only then does it count as done. Two ways. (1) You have looked yourself: number, passed (true or false), seen (what you did and what you saw, so that others can do the same) and something to show: picture (a PNG, JPEG, GIF or WebP file in your folder), link, or output (what the program printed); for a bug or an incident also check (the name of the test or the watch that holds it from now on). With passed true the ticket is closed as proven, with false it goes back into work and whoever built it hears what you saw. Whoever built a ticket, or a part of it, cannot prove it. (2) Ask somebody else to look: number and by (the name of an agent that did not build it, or 'operator' for the person, with why: what only they can see there, and where they look; it stands in the ticket too, where others read it). The agent gets a message with all that it needs, so send it none. What the ticket has to show stands in its line \"Proven when\".", "inputSchema": map[string]any{
 		"type": "object", "required": []string{"number"},
 		"properties": map[string]any{
 			"number": map[string]any{"type": "integer"}, "passed": map[string]any{"type": "boolean"},
@@ -101,11 +102,12 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 		if holder.Agent != "" {
 			s.rt.HandedIn(holder.Agent, a.Number, true)
 		}
-		s.rt.TicketClosed(runtime.RepoAddress(repo), a.Number)
+		s.noAnswer(w, s.rt.TicketClosed(runtime.RepoAddress(repo), a.Number), fmt.Sprintf("Ticket #%d “%s” works, I have looked. Nobody answers any more what you asked about it.", a.Number, did.Issue.Title))
 		s.changed(w, "ticket_changed", "proven: ticket #%d in %s", a.Number, repo)
 		return answer, nil
 	}
 	answer["did"] = "it is back in work, with what you saw as a comment"
+	s.noAnswer(w, s.rt.NoProof(runtime.RepoAddress(repo), a.Number), fmt.Sprintf("Ticket #%d “%s” does not work yet, I have looked. So nobody says now whether it works: ask again when it is repaired.", a.Number, did.Issue.Title))
 	s.changed(w, "ticket_changed", "did not work: ticket #%d in %s", a.Number, repo)
 	if to := s.rt.Repairs(did.Builders, holder.Agent, w.Name); to != "" {
 		s.rt.WorksAt(to, a.Number, true)
@@ -117,6 +119,19 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 	}
 	answer["note"] = "Nobody who built it is there to repair it. Tell the one who leads."
 	return answer, nil
+}
+
+// noAnswer lets everybody who had asked the person one of these hear why no answer comes, but for whoever has ended them.
+func (s *Server) noAnswer(w who, ended []foryou.Item, why string) {
+	heard := map[string]bool{"": true, w.Name: true}
+	for _, q := range ended {
+		if to := s.rt.NameNow(q.By); !heard[to] {
+			heard[to] = true
+			if no := s.tells(w, to, why); no != nil {
+				fmt.Fprintf(os.Stderr, "[board] %s does not hear that nobody answers about ticket #%d: %s\n", to, q.Ticket, no.Message)
+			}
+		}
+	}
 }
 
 // tells writes to somebody as agenity.send_to_session does, with the same rules.

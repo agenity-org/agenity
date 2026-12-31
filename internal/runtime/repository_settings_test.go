@@ -474,7 +474,7 @@ func TestAnAgentThatGoesOnNamesWhatIsNew(t *testing.T) {
 	}
 	started("a")
 	const says = "something new that no person has trusted"
-	if _, err := r.Restart("a"); err != nil {
+	if _, err := r.Restart(Doer{}, "a"); err != nil {
 		t.Fatal(err)
 	}
 	started("a")
@@ -483,7 +483,7 @@ func TestAnAgentThatGoesOnNamesWhatIsNew(t *testing.T) {
 	}
 	file := filepath.Join(repo, ".claude", "settings.json")
 	write(t, file, `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}`)
-	if _, err := r.Restart("a"); err != nil {
+	if _, err := r.Restart(Doer{}, "a"); err != nil {
 		t.Fatalf("it does not go on: %v", err)
 	}
 	started("a")

@@ -62,7 +62,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 		return ModelCall{}, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
 	r.planGoesOnLocked(d)
-	program, choice, picked, above, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, d.above(), r.spentLocked(d)
+	program, choice, picked, order, above, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, d.spec.order(), d.above(), r.spentLocked(d)
 	r.mu.Unlock()
 	if err != nil {
 		return ModelCall{}, err
@@ -72,9 +72,9 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 	if !ok || s.provider.ID != provider {
 		return ModelCall{}, fmt.Errorf("%q was started with the model %q and with no other", by.Name, choice)
 	}
-	key := r.gateKey(s, picked)
+	key := r.gateKey(s, picked, order)
 	if key == "" {
-		return ModelCall{}, fmt.Errorf("%w for %s any more. Add one under Accounts", ErrNoKey, s.provider.Name)
+		return ModelCall{}, r.noKey(order, fmt.Errorf("%w for %s any more", ErrNoKey, s.provider.Name))
 	}
 	if err := r.today.spent(s.provider); err != nil {
 		return ModelCall{}, err
@@ -85,8 +85,8 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 
 // gateKey is the key that the daemon has for a source: a stored one, else that of its own
 // variables when an agent would get it too.
-func (r *Runtime) gateKey(s modelSource, picked string) string {
-	if key := r.keyFor(s.provider.Account, picked); key != "" || !inherits(s.env, nil, !r.sharedHome()) {
+func (r *Runtime) gateKey(s modelSource, picked string, by Order) string {
+	if key := r.keyFor(s.provider.Account, picked, by); key != "" || !inherits(s.env, nil, !r.sharedHome()) {
 		return key
 	}
 	return strings.TrimSpace(os.Getenv(s.env))
@@ -96,7 +96,7 @@ func (r *Runtime) gateKey(s modelSource, picked string) string {
 // that knows only the maker's own address, and with a key that came with the start and that
 // the daemon does not have.
 func (r *Runtime) gated(p register.Program, s modelSource, spec SpawnSpec) bool {
-	return p.AnySource && r.gateKey(s, spec.ClaudeTokenID) != ""
+	return p.AnySource && r.gateKey(s, spec.ClaudeTokenID, spec.order()) != ""
 }
 
 // spentLocked is an error when d or an agent above it has used its money. The caller holds mu.

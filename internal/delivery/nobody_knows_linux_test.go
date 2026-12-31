@@ -1,6 +1,8 @@
 package delivery
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -151,7 +153,7 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	b.goesOn()
 	b.goOn()
 	b.until(commit, func(r Round) bool { return r.State == Runs && r.Step == stepTools })
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	one = b.until(commit, func(r Round) bool { return r.State == Waits && r.Waiting.Why != "" })
 	if one.Waiting.Why != "Podman does not answer: the lock is held" {
 		t.Errorf("%+v", one.Waiting)
@@ -161,7 +163,7 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.goesOn()
 	b.becomes(commit, Green)
 }
@@ -219,8 +221,8 @@ func TestPodmanAnswersLateAfterARestart(t *testing.T) {
 			b.stop()
 
 			put(t, dir, map[string]string{"info": "echo 'Error: unable to connect to Podman socket' >&2; exit 125\n"})
-			was := b.computer.(*places.Podman)
-			b.computer = &places.Podman{Command: was.Command, Image: was.Image, Owner: owner} // another process, which knows nothing
+			was := b.site.Boxes.(*places.Podman)
+			b.site.Boxes = &places.Podman{Command: was.Command, Image: was.Image, Owner: owner} // another process, which knows nothing
 			b.open()
 			b.goOn()
 			gitIn(t, b.clone, "checkout", "-q", "main")
@@ -240,13 +242,35 @@ func TestPodmanAnswersLateAfterARestart(t *testing.T) {
 			if err := os.Remove(filepath.Join(dir, "info")); err != nil {
 				t.Fatal(err)
 			}
-			b.computer.(*places.Podman).Forget()
+			b.site.Boxes.(*places.Podman).Forget()
 			for _, commit := range []string{waits, new} {
 				if one := b.ends(commit, Red); one.Where != "It ran in a box of its own on this computer, because podman is here." {
 					t.Errorf("%q", one.Where)
 				}
 			}
 		})
+	}
+}
+
+// Agenity, or the whole computer, ends while git writes into Agenity's own copy of the repository. What
+// git has locked then stays locked, and no commit of the project could be fetched ever again.
+func TestAGitThatWasEndedInTheMiddle(t *testing.T) {
+	b := newBench(t)
+	b.run()
+	b.ends(b.push("feat/x", "x (#7)", nil), Green)
+	b.stop()
+	mirror := b.rounds.mirrorOf(b.repo)
+	left := []string{"HEAD.lock", "packed-refs.lock", "refs/heads/feat/x.lock", "refs/heads/main.lock", "objects/pack/tmp_pack_x7Yq2a"}
+	for _, name := range left {
+		put(t, mirror, map[string]string{name: "half of it"})
+	}
+	b.open()
+	b.goOn()
+	b.ends(b.push("feat/x", "once more (#7)", map[string]string{"more": "x\n"}), Green)
+	for _, name := range left {
+		if _, err := os.Stat(filepath.Join(mirror, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is there: %v", name, err)
+		}
 	}
 }
 
@@ -257,7 +281,7 @@ func TestTheImageCannotBeLookedAt(t *testing.T) {
 	r := b.open()
 	r.look(t.Context(), b.repo)
 	engine.Put("locked", "database is locked")
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.goOn()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" || r.State != Waits })
@@ -265,7 +289,7 @@ func TestTheImageCannotBeLookedAt(t *testing.T) {
 		t.Errorf("%+v %+v", one, one.Waiting)
 	}
 	engine.Put("locked", "")
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.ends(commit, Green)
 }
 
@@ -286,7 +310,7 @@ func TestWhatIsPushedWhileNothingRuns(t *testing.T) {
 				b.ends(b.push("feat/a", "a (#7)", nil), Green)
 				gitIn(t, b.clone, "checkout", "-q", "main")
 				engine.Put("image", "sha256:ab")
-				b.computer.(*places.Podman).Forget()
+				b.site.Boxes.(*places.Podman).Forget()
 			}
 			bad := b.push("feat/x", "x (#8)", map[string]string{"main.go": "say Bye\n"})
 			if worked {
@@ -310,7 +334,7 @@ func TestWhatIsPushedWhileNothingRuns(t *testing.T) {
 				}
 			}
 			engine.Put("image", good)
-			b.computer.(*places.Podman).Forget()
+			b.site.Boxes.(*places.Podman).Forget()
 			b.rounds.findPlace(t.Context())
 			b.ends(bad, Red)
 		})

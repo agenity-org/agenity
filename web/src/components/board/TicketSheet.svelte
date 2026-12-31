@@ -19,7 +19,7 @@
   import Words from '../chat/Words.svelte';
   import Proof from './Proof.svelte';
   import { askSheet, followSheet, nameOf, put, sheetAt, sheetOf, wayOf } from '../../lib/board.svelte.js';
-  import { page } from '../../lib/chats.svelte.js';
+  import { calledOf, page } from '../../lib/chats.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { isHere } from '../../lib/work.svelte.js';
@@ -31,13 +31,13 @@
   $effect(() => followSheet(path));
   const is = $derived(sheetOf(path)), sheet = $derived(is?.value), card = $derived(sheet?.card);
   const model = (id) => sheet.models?.[id] ?? id ?? '';
-  const by = (b) => w.by(b, model(b.model));
+  const by = (b) => w.by({ ...b, agent: calledOf(b.agent) }, model(b.model), sheet.several);
 
   const way = $derived(sheet ? wayOf(sheet) : []);
   const here = $derived(card?.column === 'proven' ? way.length - 1 : way.findIndex((s) => s.now));
   const next = $derived(here >= 0 ? way[here + 1]?.step : undefined);
   const of = $derived(sheet || project !== 'default' ? nameOf(sheet?.repo ?? '', project) : '');
-  const mine = $derived(sheet?.asked?.to === 'person');
+  const mine = $derived(sheet?.asked?.to === 'person' && !card.waits_for);
   const last = $derived.by(() => {
     if (card?.column !== 'proven') return '';
     const mark = sheet.way.findLast((m) => m.step === 'proven');
@@ -118,8 +118,8 @@
     <p class="soft">{w.rule(card.type, sheet.rule)}</p>
 
     {#if mine}
-      <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(sheet.asked.by.agent)}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
-    {:else if sheet.asked}<p class="gap-top">{w.asksOther(sheet.asked.to, sheet.asked.by.agent)}</p>{/if}
+      <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(calledOf(sheet.asked.by.agent))}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
+    {:else if sheet.asked}<p class="gap-top">{w.asksOther(calledOf(card.waits_for || sheet.asked.to), calledOf(sheet.asked.by.agent))}</p>{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}{/if}
 
     <h3>{w.way}</h3>
     <div class="way" style:--many={way.length} aria-hidden="true">
@@ -128,7 +128,7 @@
       {#if here >= 0}<p style:--here={here}><b>{way[here].now ? w.isAt(way[here].step) : w.step('proven')}</b>{#if next}<span class="soft">{w.then(next)}</span>{/if}</p>{/if}
     </div>
     <p class="heard">{w.wayHeard(way.filter((s) => s.seen).map((s) => w.step(s.step)), way[here]?.now && w.isAt(way[here].step), next && w.step(next))}</p>
-    <p>{w.stands(card, last, card.agent, sheet.steps.includes('read'))}</p>
+    <p>{w.stands(card, last, calledOf(card.agent), sheet.steps.includes('read'))}</p>
     <details>
       <summary>{w.steps}</summary>
       <ol>{#each sheet.way as m, i (i)}<li><time datetime={m.at}>{at(m.at)}</time><span>{w.mark(m)}{#if by(m.by)}<span class="soft">, {by(m.by)}</span>{/if}</span></li>{/each}</ol>
@@ -146,7 +146,7 @@
 
     <h3>{w.work}</h3>
     {#if hands.length}
-      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you : h.agent} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
+      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : calledOf(h.agent)} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
     {:else}<p class="soft">{w.noHands}</p>{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}
@@ -162,7 +162,7 @@
     {#if sheet.talk.length || sheet.older}
       <h3>{w.talk}</h3>
       {#if sheet.older}<p class="soft">{w.olderWords(sheet.older, sheet.server)}</p>{/if}
-      <ul class="talk" role="list">{#each sheet.talk as r (r.id)}<li><p class="soft"><b>{r.agent || r.author}</b>, <time datetime={r.at}>{at(r.at)}</time></p><Words text={r.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={r.agent || agent || card.agent} /></li>{/each}</ul>
+      <ul class="talk" role="list">{#each sheet.talk as r (r.id)}<li><p class="soft"><b>{r.agent ? calledOf(r.agent) : r.author}</b>, <time datetime={r.at}>{at(r.at)}</time></p><Words text={r.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={r.agent || agent || card.agent} /></li>{/each}</ul>
     {/if}
 
     {#if named || card.labels?.length || (card.url && !isHere(card.url))}

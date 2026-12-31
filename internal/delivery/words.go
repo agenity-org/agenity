@@ -16,6 +16,7 @@ const (
 	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
 	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
 	helpMemory  = "Let fewer checks run at once, or let each take less memory, under More, Checks, or close a program that needs much of it."
+	helpUnclear = "If it ends there each time, let a check take more memory under More, Checks. If not, let fewer run at once."
 	helpRaise   = "If the project really needs more, the person can raise it under More, Checks. Then it is checked again by itself."
 	helpGoesOn  = "Then the checks go on by themselves."
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
@@ -24,6 +25,13 @@ const (
 	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under State, Checks after each push."
 	helpOff     = "Once the way for them is open again, they are checked by themselves."
 	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
+
+	// The same in a cluster. Whoever runs it is often somebody else than the person.
+	helpCluster  = "Whoever runs the cluster looks at the program that starts Pods, beside Agenity, and at the events of its namespace."
+	helpImage    = "Whoever runs the cluster looks at the name of the image, its registry and the sign-in there. Then the checks go on by themselves."
+	helpNode     = "Whoever runs the cluster makes room there, or let a check take less of it under More, Checks."
+	helpBoxThere = "If it always breaks at the same place, the check itself ends it, or the cluster does: its log says how far it came, under State, Checks after each push."
+	helpMost     = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it in the chart of Agenity (elsewhere.kubernetes.most), and then the person under More, Checks."
 )
 
 // tellAll says what came out of each round that is over and that nobody has heard of.
@@ -106,12 +114,12 @@ func (r *Rounds) tellWaiting() {
 	r.mu.Lock()
 	known, changed := map[string]bool{}, false // the leads that have heard of one that still waits
 	for _, one := range r.kept.Rounds {
-		if one.State == Waits && one.Heard {
+		if (one.State == Waits || r.heldLocked(one)) && one.Heard {
 			known[cmp.Or(r.Agents.Lead(one.Agent), one.Agent)] = true
 		}
 	}
 	for _, one := range r.kept.Rounds {
-		if one.State != Waits {
+		if one.State != Waits && !r.heldLocked(one) {
 			continue
 		}
 		its := cmp.Or(r.why[one.ID], r.full)

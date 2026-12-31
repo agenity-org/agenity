@@ -73,6 +73,8 @@ test('the list has every agent by project, the lead first, and says what is new'
   await open(page);
   const list = page.getByRole('navigation', { name: 'Your conversations' });
   await expect(list.getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']); // the newest message first
+  await expect(list.getByRole('list', { name: 'shop', exact: true }).getByTestId('chat-row'), 'whoever hears the page knows which Tech Lead it is').toHaveText([/Tech Lead/, /tester/, /writer/]);
+  await expect(list.getByRole('list', { name: 'blog', exact: true }).getByTestId('chat-row')).toHaveText([/Tech Lead/]);
   await expect(page.getByTestId('chat-row')).toHaveText([/Tech Lead.*working on it/s, /Tech Lead/, /tester.*Two tests are red/s, /writer.*No messages yet/s]);
   await expect(row(page, 'tester').getByLabel('1 new')).toBeVisible();
   await expect(row(page, 'blog').getByLabel('1 new').or(page.getByTestId('chat-row').first().getByLabel('1 new'))).toBeVisible();
@@ -84,10 +86,10 @@ test('the list has every agent by project, the lead first, and says what is new'
   await page.reload();
   await expect(page.getByRole('heading', { name: 'tester' })).toBeVisible(); // it stays where the person was
   // Something new in another conversation shows at once, at the tab too.
-  api.messages.push(from('writer', 'The text is ready.'));
+  api.messages.push(from('writer', '**The text** for #4 is ready, in order_form.'));
   api.news();
   await expect(row(page, 'writer').getByLabel('1 new')).toBeVisible();
-  await expect(row(page, 'writer')).toContainText('The text is ready.');
+  await expect(row(page, 'writer')).toContainText('The text for #4 is ready, in order_form.');
 });
 
 test('a message goes to this one agent, and what was begun is not lost', async ({ page }) => {
@@ -303,7 +305,7 @@ test('the page opens on Agenity itself, which stands above the projects', async 
   await expect(page.getByText('Agenity writes')).toHaveCount(0);
   await expect(page.getByTestId('at-work')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('agenity-itself.png') });
-  await page.getByRole('button', { name: 'Start a new project:' }).click();
+  await page.getByRole('button', { name: 'Start a new project', exact: true }).click();
   await expect(box(page)).toHaveValue('Start a new project: ');
   await box(page).pressSequentially('a shop for socks');
   await box(page).press('Enter');

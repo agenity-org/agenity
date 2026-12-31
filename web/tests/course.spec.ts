@@ -75,11 +75,11 @@ test('a day that is not over ends at the moment that is shown', async ({ page })
   await open(page, { to: `?at=${new Date(at(13, 15)).toISOString()}` });
   await page.getByText('The numbers as a table').click();
   const row = (name: RegExp) => page.getByRole('row', { name }).getByRole('cell');
-  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23']); // counted by hand for its evening, see the method
-  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23']); // in the evening it is 10
+  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23', '2']); // counted by hand for its evening, see the method
+  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23', '2']); // in the evening it is 10
   await expect(page.getByRole('row')).toHaveCount(5);
   await page.getByRole('button', { name: 'Back to now' }).click();
-  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18']);
+  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18', '3']);
 });
 
 for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year', 1360]] as const)
@@ -129,6 +129,27 @@ for (const wide of [320, 390, 720, 1360])
       });
       expect(lies, `${name}, ${new Date(now).toISOString()}`).toEqual([]);
       if (now === NOW) await page.screenshot({ path: info.outputPath('words.png') });
+    }
+  });
+
+// A project of which nothing is proven for long: what is left and all there is are one line, and both have words.
+const YOUNG = small(at(16, 9), [[0, 'ticket.created', 1, 'ready', 2], [40, 'ticket.created', 2, 'built', 4], [1, 'work.started', 3, 'work', 5], [90, 'proof.passed', 2, 'proven', 4], [20, 'work.started', 1, 'work', 2]]);
+for (const wide of [320, 390, 1360])
+  test(`no words of the picture lie on others, at no moment, ${wide} wide`, async ({ page }) => {
+    await page.setViewportSize({ width: wide, height: 860 });
+    for (const [name, course, begin, now] of [['young', YOUNG, at(16, 9), at(16, 13)], ['shop', courseOf('shop'), at(10, 20), NOW], ['year', courseOf('year'), +courseOf('year').course.from * 1000, nowOf('year')]] as const) {
+      project(course);
+      await open(page, { now });
+      await page.evaluate(() => document.fonts.ready);
+      for (let n = 1; n < 48; n++) {
+        await go(page, Math.round(begin + ((now - begin) * n) / 48));
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // what is measured then has its place
+        const on = await hero(page).getByRole('img').evaluate((svg) => {
+          const all = [...svg.querySelectorAll('text')].map((e) => ({ says: e.textContent, ...e.getBoundingClientRect().toJSON() }));
+          return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 4 && b.top < a.bottom - 4).map((b) => `"${a.says}" and "${b.says}"`));
+        });
+        expect.soft(on, `${name}, ${n} of 48`).toEqual([]);
+      }
     }
   });
 
@@ -213,7 +234,7 @@ test('the point goes back in time with a hand, and all of the page with it', asy
   await expect(title(page)).not.toHaveText(now);
   expect(new URL(page.url()).searchParams.get('at')).toMatch(/^2027-01-1\dT\d\d:\d\d:\d\dZ$/);
   await expect(pastBar(page)).toContainText('Nothing changes in it.');
-  await expect(page.getByRole('heading', { name: 'In work then' })).toBeVisible();
+  await expect(page.getByTestId('q-still')).toBeVisible();
   await expect(page.getByTestId('raci')).toHaveCount(0); // who does what is only known of now
   const then = await title(page).textContent(), place = page.url();
   await page.screenshot({ path: info.outputPath('past.png') });
@@ -569,8 +590,7 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       await show(page, 'Board');
       await shoot('board-then', '.frame');
       await show(page, 'State');
-      await expect(page.getByRole('region', { name: 'Charts' })).toBeVisible();
-      await shoot('charts-then', '.frame');
+      await expect(page.getByTestId('q-daily')).toBeVisible();
     });
   }
 }

@@ -144,11 +144,11 @@
   .split-side { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 
   /* One line. What one takes hold of is wider than it, over both panes. */
-  .divider { flex: 0 0 1px; position: relative; background: var(--calm-border); z-index: 4; }
+  .divider { flex: 0 0 1px; position: relative; background: var(--edge); z-index: 4; }
   .grip { position: absolute; transition: background 0.15s ease; }
   .divider-h .grip { inset: 0 -4px; cursor: col-resize; }
   .divider-v .grip { inset: -4px 0; cursor: row-resize; }
-  .divider:hover .grip, .divider.is-dragging .grip { background: color-mix(in srgb, var(--calm-accent) 45%, transparent); }
+  .divider:hover .grip, .divider.is-dragging .grip { background: color-mix(in srgb, var(--ink) 45%, transparent); }
 
   /* A phone is too narrow for two panes side by side: they stand one above the
      other, and the side rails leave most of the height to the rest (#770). */

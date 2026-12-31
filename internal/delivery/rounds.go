@@ -79,7 +79,8 @@ type Round struct {
 	// Took are its steps, in their order.
 	Took []Took `json:"took,omitempty"`
 	// Limit ended it: "time", "memory", "disk", or "full" and "computer" for the disk and the memory of
-	// the whole computer. Most is what it had of one of the first three: seconds, or MB.
+	// the whole computer, or "unclear" for one of both memories. Most is what it had of one of the first
+	// three: seconds, or MB.
 	Limit string `json:"limit,omitempty"`
 	Most  int    `json:"most,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.
@@ -211,10 +212,10 @@ type Options struct {
 	Limit time.Duration
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
-	// Computer gives each round a container of its own, nil where nothing can.
-	Computer Computer
-	// NoComputer says why there is none, after "because".
-	NoComputer string
+	// Site gives each round a container of its own. It has no Boxes where nothing can, and NoSite says
+	// why, after "because".
+	Site   Site
+	NoSite string
 }
 
 // Rounds are those of an installation: a queue, and some of them run.
@@ -268,7 +269,7 @@ func New(o Options) (*Rounds, error) {
 	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]waitsFor{}, pause: 5 * time.Minute, patient: 10 * time.Minute, walls: WallsHere,
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]bool{}}
 	r.kept.Projects = map[string]*project{}
-	if r.Computer != nil {
+	if r.Site.Boxes != nil {
 		var err error
 		if r.boxes, err = newBoxes(); err != nil {
 			return nil, err
@@ -425,8 +426,8 @@ func (r *Rounds) Run(ctx context.Context) {
 func (r *Rounds) clean(ctx context.Context) {
 	left, _ := filepath.Glob(filepath.Join(r.Dir, "*", atWork+"*"))
 	sweep(left...)
-	if r.Computer != nil {
-		if err := r.Computer.Sweep(ctx); err != nil && ctx.Err() == nil {
+	if r.Site.Boxes != nil {
+		if err := r.Site.Sweep(ctx); err != nil && ctx.Err() == nil {
 			fmt.Fprintf(os.Stderr, "delivery: the boxes of an earlier run are not removed: %v\n", err)
 		}
 	}
@@ -704,6 +705,9 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if step != "" {
+				if one.Began.After(began) {
+					began = *one.Began // it waited for its box
+				}
 				one.Took = append(one.Took, Took{Step: step, Seconds: time.Since(began).Round(time.Second / 10).Seconds()})
 			}
 			step, began, one.Step = next, time.Now(), next
@@ -714,6 +718,27 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	}
 }
 
+// heldLocked: this round has begun, and its box is not there yet: a cluster lets it wait.
+func (r *Rounds) heldLocked(one *Round) bool { return one.State == Runs && r.why[one.ID].words != "" }
+
+// says notes what a round that has begun waits for, nothing when the wait is over. Then it begins anew:
+// how long a round takes tells the next ones how long they wait.
+func (r *Rounds) says(id string, what waitsFor) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running[id] == nil { // a stock, which nobody waits for
+		return
+	}
+	if what.words != "" {
+		r.why[id] = what
+	} else if r.why[id].words != "" {
+		delete(r.why, id)
+		now := time.Now()
+		one := r.kept.Rounds[slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.ID == id })]
+		one.Began, one.Lacks, one.Heard = &now, nil, false
+	}
+}
+
 // ends notes what came out of a round.
 func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, beside bool) {
 	r.mu.Lock()
@@ -721,6 +746,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 	defer func() { _ = r.keepLocked() }()
 	delete(r.running, one.ID)
 	delete(r.waits, one.ID)
+	delete(r.why, one.ID)
 	if beside {
 		r.beside--
 	}
@@ -735,7 +761,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 		r.noBox, r.noBoxAt, r.placed = did.noBox, time.Now(), time.Time{}
 	}
 	if did.state != Waits { // also after one that was not green: a slow network makes none without a stock
-		r.due[one.Repo] = r.Computer != nil
+		r.due[one.Repo] = r.Site.Boxes != nil
 	}
 	switch {
 	case ctx.Err() != nil: // it stays at Runs, and goes on after the next start
@@ -915,6 +941,15 @@ func (r *Rounds) Set(s Settings) error {
 			return fmt.Errorf("A box gets between %s and %s of %s.", places.GB(leastBox), places.GB(mostBox), one.what)
 		}
 	}
+	r.mu.Lock()
+	most := map[string]int{"memory": r.place.Most, "disk": r.place.MostDisk}
+	whose := map[string]string{OnComputer: "This computer has", InCluster: "The cluster gives a box at most"}[r.place.Kind]
+	r.mu.Unlock()
+	for what, mib := range map[string]int{"memory": s.MemoryMiB, "disk": s.DiskMiB} {
+		if whose != "" && most[what] > 0 && mib > most[what] {
+			return fmt.Errorf("%s %s of %s.", whose, places.GB(most[what]), what)
+		}
+	}
 	if s.Minutes < 0 || s.Minutes > mostMinutes {
 		return fmt.Errorf("A check may take between 1 and %d minutes.", mostMinutes)
 	}
@@ -1060,6 +1095,10 @@ func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
 	}
 	for _, one := range r.kept.Rounds {
 		if one.State == Runs && one.Began != nil {
+			if why := r.why[one.ID]; why.words != "" { // it has its turn, and waits for its box: nobody knows how long
+				all[one.ID] = &Waiting{Why: why.words, Help: why.help}
+				known = false
+			}
 			add(one.Repo, time.Since(*one.Began))
 		}
 	}
@@ -1154,7 +1193,7 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 		}
 		about := fmt.Sprintf("Ticket #%d is not done: the round of %s (%s)", ticket, one.Branch, short(one.Commit))
 		switch {
-		case one.State == Waits && one.Lacks != nil:
+		case (one.State == Waits || r.heldLocked(one)) && one.Lacks != nil:
 			return about + " waits since " + one.Lacks.Format("15:04") + " and cannot begin: " + cmp.Or(r.why[one.ID], r.full).words + " Agenity tells " + one.Agent + " what came out, so end your turn and do not wait."
 		case !one.over():
 			return about + " is not over. Agenity tells " + one.Agent + " when it is, so end your turn and do not wait."

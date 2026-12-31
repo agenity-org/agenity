@@ -32,7 +32,7 @@ func KeepAnswers(rt *runtime.Runtime, channels persistence.ChannelRepository) fu
 		}
 		if err == nil {
 			err = channels.SaveMessage(ctx, &persistence.ChannelMessage{
-				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Body: e.Body, CreatedAt: e.At.UTC()})
+				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Person: e.Person, Body: e.Body, CreatedAt: e.At.UTC()})
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[talk] what %s told the person is there only until the daemon ends: %v\n", e.From, err)
@@ -64,7 +64,7 @@ func ToldPerson(channels persistence.ChannelRepository) func(agentID, team strin
 			fmt.Fprintf(os.Stderr, "[talk] what %s told the person cannot be read: %v\n", agentID, err)
 		}
 		for _, m := range slices.Backward(rows) {
-			if m.AuthorID == agentID && !strings.HasPrefix(m.Body, "[shift] ") {
+			if m.AuthorID == agentID && !strings.HasPrefix(m.Body, "[shift] ") && !strings.HasPrefix(m.Body, "[passed] ") {
 				all = append(all, runtime.SentMessage{From: m.Author, To: "operator", Text: m.Body, At: m.CreatedAt})
 			}
 		}
@@ -110,6 +110,9 @@ func (s *Server) authors(messages []*persistence.ChannelMessage) map[string]stri
 	}
 	return names
 }
+
+// ofAgenity are the kinds of lines that stand in the name of an agent, but that Agenity wrote.
+var ofAgenity = map[string]bool{"alert:shift": true, "alert:passed": true, theirs: true}
 
 // answerRow is the row of something that an agent told the person.
 func answerRow(id, author, body string, at time.Time) transcriptRow {

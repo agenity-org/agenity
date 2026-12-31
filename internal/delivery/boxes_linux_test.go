@@ -30,7 +30,8 @@ import (
 // In these tests a stand-in takes the place of podman (internal/places/podmantest): the order, the
 // line, the proxy and what is believed are the real ones, the walls of a container are not. With
 // AGENITY_TEST_PODMAN, the name of an image, they run with the real podman and that image, and the
-// tests of real_boxes_linux_test.go too: scripts/boxes-real-podman.sh.
+// tests of real_boxes_linux_test.go too: scripts/boxes-real-podman.sh. Some of them also run in a
+// real cluster, see cluster_linux_test.go.
 
 // engine is a podman, the real one or the stand-in.
 type engine interface {
@@ -58,7 +59,7 @@ func podman(t *testing.T, mise string) (engine, *places.Podman) {
 func (b *bench) boxed() engine {
 	b.t.Helper()
 	e, p := podman(b.t, b.mise)
-	b.computer = p
+	b.site = Site{Boxes: p, Kind: OnComputer}
 	was := freeMemory
 	freeMemory = func() (int, bool) { return 64 << 10, true }
 	b.t.Cleanup(func() { freeMemory = was })
@@ -81,13 +82,13 @@ func (b *bench) standIn() *podmantest.Engine {
 func (b *bench) slowed() string {
 	b.t.Helper()
 	b.boxed()
-	p, dir := b.computer.(*places.Podman), b.t.TempDir()
+	p, dir := b.site.Boxes.(*places.Podman), b.t.TempDir()
 	at := filepath.Join(dir, "podman")
 	text := fmt.Sprintf("#!/bin/sh\n[ ! -f %s/$1 ] || . %s/$1\nexec %s \"$@\"\n", dir, dir, strings.Join(p.Command, " "))
 	if err := os.WriteFile(at, []byte(text), 0o755); err != nil {
 		b.t.Fatal(err)
 	}
-	b.computer = &places.Podman{Command: []string{at}, Image: p.Image, Owner: owner}
+	b.site.Boxes = &places.Podman{Command: []string{at}, Image: p.Image, Owner: owner}
 	return dir
 }
 
@@ -132,9 +133,9 @@ const tellsSize = "for f in cpu.max memory.max memory.swap.max pids.max; do echo
 
 func sizeInside(t *testing.T, log string) (words string, pids int) {
 	t.Helper()
-	is := map[string][]int{}
+	is, ours := map[string][]int{}, []string{"cpu.max", "memory.max", "memory.swap.max", "pids.max"}
 	for line := range strings.Lines(log) {
-		if f := strings.Fields(line); len(f) > 2 && f[0] == "LIMIT" {
+		if f := strings.Fields(line); len(f) > 2 && f[0] == "LIMIT" && slices.Contains(ours, f[1]) {
 			is[f[1]] = nil
 			for _, number := range f[2:] {
 				n, err := strconv.Atoi(number)
@@ -219,9 +220,17 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 	}
 }
 
+// ours is what a check writes to find the program of ours that runs it, as $p: mise and its shell are
+// between the two, and they are on the side of the change.
+const ours = "p=$PPID\nwhile case $(cat /proc/$p/comm) in mise | sh | bash) true ;; *) false ;; esac; do p=$(cut -d' ' -f4 /proc/$p/stat); done\n"
+
 // What the code of a change does to be believed. None of it makes a round green, and none of it lets
 // anybody close its ticket.
 func TestNobodyBelievesTheChange(t *testing.T) {
+	nobodyBelieves(t, (*bench).boxed)
+}
+
+func nobodyBelieves(t *testing.T, place func(*bench) engine) {
 	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
 	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
 	// cannot end what runs it, and its check goes on and says what is so.
@@ -241,10 +250,10 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 			files: map[string]string{"tasks/check": "echo green >result; echo 0 >../home/code; echo '{\"state\":\"green\"}' >../tmp/result.json; false\n"}, step: "check"},
 		"it says that it is a fault of the box": {files: map[string]string{"tasks/check": "echo 'the box: no such device' >&2; exit 125\n"}, step: "check", first: "the box: no such device"},
 		"it ends the program that runs it": {
-			files: map[string]string{"tasks/check": "kill -9 $PPID && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "check ended the program that runs it", stays: stays},
+			files: map[string]string{"tasks/check": ours + "kill -9 $p && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "check ended the program that runs it", stays: stays},
 		// The stand-in dies of it. The kernel keeps the first process of a real container.
 		"it ends the box": {
-			files: map[string]string{"tasks/check": "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
+			files: map[string]string{"tasks/check": ours + "kill -9 $(cut -d' ' -f4 /proc/$p/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
 			first: "The box broke in the middle of check", unknown: true, stays: stays || real},
 		"setup ends well and leaves something running": {
 			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
@@ -256,7 +265,7 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			engine := b.boxed()
+			engine := place(b)
 			b.limit = 8 * time.Second
 			b.run()
 			b.passed()
@@ -288,7 +297,7 @@ func TestTheChangeReadsNothingOfOurPrograms(t *testing.T) {
 	b := newBench(t)
 	b.boxed()
 	b.run()
-	look := "first=$(cut -d' ' -f4 /proc/$PPID/stat)\nfor p in $PPID $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; ls /proc/$p/fd/ && echo READ fd; done\n" +
+	look := ours + "first=$(cut -d' ' -f4 /proc/$p/stat)\nfor p in $p $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; ls /proc/$p/fd/ && echo READ fd; done\n" +
 		"env | sort\n[ -r /proc/$first/stat ] || exit 1\n" + honest
 	one := b.ends(b.push("feat/x", "curious (#7)", map[string]string{"tasks/check": look}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
@@ -471,17 +480,20 @@ func TestTheFoldersOfRoundsBesideAgenityGo(t *testing.T) {
 // The system ends programs also when the whole computer has no memory left. A box takes the first
 // blow then, and has done nothing.
 func TestTheComputerHasNoMemory(t *testing.T) {
-	for name, c := range map[string]struct{ events, state, limit string }{
-		"the computer": {"oom 0\\noom_kill 1\\n", Broke, limitComputer}, "the box": {"oom 1\\noom_kill 1\\n", Red, limitMemory},
+	for name, c := range map[string]struct{ events, peak, state, limit, words, help string }{
+		"the computer": {"oom 0\\noom_kill 1\\n", "1000000000", Broke, limitComputer, "The computer on which Agenity runs had no memory left in the middle of check.", helpMemory},
+		"the box":      {"oom 1\\noom_kill 1\\n", "4294967296", Red, limitMemory, "", ""},
+		"one of both": {"oom 0\\noom_kill 1\\n", "4294901760", Broke, limitUnclear,
+			"There was no memory left in the middle of check: the box had used its 4 GB, or the computer had none, and nobody can tell which.", helpUnclear},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			b.standIn()
 			b.run()
 			b.passed()
-			one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"kernel/memory.max": "4294967296\n", "kernel/memory.events": "oom 0\noom_kill 0\n",
+			one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"kernel/memory.max": "4294967296\n", "kernel/memory.events": "oom 0\noom_kill 0\n", "kernel/memory.peak": c.peak + "\n",
 				"tasks/check": "printf '" + c.events + "' >kernel/memory.events\nkill -9 $$\n"}), c.state)
-			if one.Limit != c.limit || c.state == Broke && (one.Help != helpMemory || one.Words != "The computer on which Agenity runs had no memory left in the middle of check.") {
+			if one.Limit != c.limit || c.state == Broke && (one.Help != c.help || one.Words != c.words || one.Reds != 0) {
 				t.Errorf("%+v", one)
 			}
 		})
@@ -700,6 +712,11 @@ func TestHowLongARoundWaits(t *testing.T) {
 	if got["r3"].Soon != nil || soon("r4") != 60 {
 		t.Errorf("with two at once: %+v, %d", got["r3"], soon("r4"))
 	}
+	r.why["r2"] = waitsFor{words: "No computer of the cluster has room."} // so nobody knows when the others begin
+	got = r.waitingLocked(Where{Limits: Limits{AtOnce: 1}})
+	if soon("r3") != -1 || soon("r4") != -1 || got["r2"].Why == "" {
+		t.Errorf("behind one that waits for its box: %d %d %+v", soon("r3"), soon("r4"), got["r2"])
+	}
 }
 
 // Podman went away for a while. A round waits for it, and does not run beside Agenity in secret.
@@ -712,7 +729,7 @@ func TestARoundWaitsForPodman(t *testing.T) {
 		t.Fatalf("%+v", w)
 	}
 	engine.Put("fault", "it is restarted")
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.goOn()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
@@ -720,7 +737,7 @@ func TestARoundWaitsForPodman(t *testing.T) {
 		t.Errorf("%+v", one.Waiting)
 	}
 	engine.Put("fault", "")
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.ends(commit, Green)
 }
 

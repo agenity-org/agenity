@@ -48,17 +48,28 @@ func tookLocked(d *desired) {
 	}
 }
 
-// AsksItselfFirst lets Agenity itself answer what the person has just asked an agent that is at work.
+// AsksItselfFirst lets Agenity itself answer what a person has just asked an agent that is at work.
 // facts is all that it may say, in one line. said gets its words, or "-" when it has nothing to say. It
 // gets none when Agenity ends, or comes to the question only after the time that it has. The words stand
-// in no chat by themselves. false when there is nobody to ask.
-func (r *Runtime) AsksItselfFirst(agent, question, facts string, within time.Duration, said func(words string)) bool {
-	if on, runs, _ := r.ItselfState(); !on || !runs {
+// in no chat by themselves. false when there is nobody to ask. That is so, too, while it speaks with somebody else: it
+// would have to begin a conversation of this person's, and that takes longer than they wait.
+func (r *Runtime) AsksItselfFirst(person, agent, question, facts string, within time.Duration, said func(words string)) bool {
+	if on, runs, _ := r.ItselfState(person); !on || !runs || !r.itselfIsWith(person) {
 		return false
 	}
 	is, _ := r.Standing(agent)
-	r.HearsItself(Heard{From: agent, Lead: is.Leads(), Team: is.Team, Text: question, At: r.PersonsClock(), first: &first{facts, time.Now().Add(within), said}})
+	r.HearsItself(Heard{From: agent, Lead: is.Leads(), Team: is.Team, Text: question, At: r.PersonsClock(person), Person: person, first: &first{facts, time.Now().Add(within), said}})
 	return true
+}
+
+func (r *Runtime) itselfIsWith(person string) bool {
+	if !r.several() || r.onInstead() {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.desired[itselfID]
+	return d != nil && d.spec.with == person && d.spec.For == person
 }
 
 // first is what belongs to a question that Agenity answers in place of an agent.

@@ -1,5 +1,5 @@
 // What the page Library says (docs/adr/0036).
-const KINDS = { decision: 'Decision', lesson: 'Lesson', rule: 'Rule for agents', text: 'Document', code: 'Code', commit: 'Commit', ticket: 'Ticket', change: 'Pull request' };
+const KINDS = { decision: 'Decision', lesson: 'Lesson', rule: 'Rule for agents', text: 'Document', code: 'Code', commit: 'Commit', ticket: 'Ticket', change: 'Pull request', message: 'Message' };
 // Two forms each: one, and more than one.
 const MANY = { decision: ['decision', 'decisions'], lesson: ['lesson', 'lessons'], rule: ['rule for agents', 'rules for agents'], text: ['document', 'documents'], code: ['file of code', 'files of code'], commit: ['commit', 'commits'], ticket: ['ticket', 'tickets'], change: ['pull request', 'pull requests'] };
 
@@ -19,7 +19,14 @@ export default {
   nearIs: 'This does not answer it, but it comes near',
   more: 'Show more',
   failed: 'The library could not answer',
-  notAsked: (source, why) => `Not looked in: ${source === 'tickets' ? 'the tickets' : 'the repository'}. ${why}`,
+  nothingInRest: 'I find nothing about this in what I could read',
+  nothingInRestWhy: 'Not all of the project could be read, so it may still stand somewhere.',
+  soon: 'The answer comes in a moment',
+  soonStarts: 'Agenity is still starting. Your question is asked again by itself.',
+  soonReads: 'Agenity still reads the project. Your question is asked again by itself.',
+  asOf: (when) => `From what was read ${when}.`,
+  other: 'This answer is new.',
+  notAsked: (source, why) => `Not everything was looked through: ${source === 'tickets' ? 'the tickets' : 'the repository'}. ${why}`,
 
   replaced: 'Does not hold any more.',
   replacedBy: 'Replaced by',
@@ -41,29 +48,33 @@ export default {
   sentence: 'Open the sentence',
   line: (word, quote) => `${word}: “${quote}”`,
   // From the one in the middle to the other one: what the middle one says itself, and what others say about it.
-  says: { replaces: 'replaces', 'replaced-by': 'is replaced by', repeals: 'takes back', 'based-on': 'rests on', implements: 'carries out', refers: 'names', changes: 'changed' },
-  isSaid: { replaces: 'is replaced by', 'replaced-by': 'replaces', repeals: 'is taken back by', 'based-on': 'is the ground for', implements: 'is carried out by', refers: 'is named in', changes: 'was changed by' },
+  says: { replaces: 'replaces', 'replaced-by': 'is replaced by', repeals: 'takes back', 'based-on': 'rests on', implements: 'carries out', refers: 'names', changes: 'changed', 'shown-in': 'was shown in' },
+  isSaid: { replaces: 'is replaced by', 'replaced-by': 'replaces', repeals: 'is taken back by', 'based-on': 'is the ground for', implements: 'is carried out by', refers: 'is named in', changes: 'was changed by', 'shown-in': 'was kept by' },
 
   sources: 'Sources',
   from: { repository: 'Repository', tickets: 'Tickets' },
   read: (when) => `Read ${when}`,
   notRead: 'Not read yet',
-  failedToRead: (why) => `The last try failed. ${why}`,
   empty: 'nothing in it yet',
   noRepository: 'This project has no library yet',
   noRepositoryWhy: 'The library reads the repository and the tickets of a project. This one has no repository at a Git server.',
+  starts: 'Agenity is starting',
+  startsWhy: 'Its Git server is not there yet. What the project knows stands here in a moment, by itself.',
+  startsBefore: 'Its Git server is not there yet. Here stands what was read before. What is new comes by itself.',
   first: 'Agenity reads the repository',
   firstWhy: 'What is found stands here in a moment. A large repository takes a few minutes, once.',
   failedAll: 'The library could not be shown',
 
   open: (server) => `Open at ${server}`,
+  toTicket: 'Open the ticket',
   opened: 'the text',
   openFailed: 'This could not be opened',
   belongs: 'How it belongs together',
   older: 'This is how it stood then. It has changed since.',
   now: 'Show it as it is now',
   cut: 'Only the beginning stands here. All of it is at the Git server.',
-  partOf: 'These are the lines around the place.',
+  partOf: 'This is the part around the place.',
   whole: 'Show all of it',
+  toMessage: 'Go to the message',
   comment: (when) => `Comment, ${when}`,
 };

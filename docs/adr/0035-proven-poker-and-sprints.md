@@ -26,7 +26,8 @@ our own 4,047 of 4,988 points were merged and 16 had been seen to work: what is 
 `ledger.Ticket.Place` says that for each moment, out of the events alone. The board, its sums, the sheet of a ticket and the charts ask it, and nobody else decides it.
 
 **2. The daemon refuses the word of the one who built it.** Who built a ticket stands in the log: who began it, had it, handed it in, or used tokens to build it, by its
-lasting ID and by its name, so another name helps nobody. The ways past that are closed:
+lasting ID and by its name, so another name helps nobody. A lead that puts a ticket into work and gives it to somebody within two minutes has placed it and not built it; it can look whether it
+works. The log follows who has a ticket: when it is in work and is given to another agent, by whomever and in whatever order, that stands there as "handed over". The ways past the rule are closed:
 
 | Way | What happens |
 |---|---|

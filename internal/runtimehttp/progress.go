@@ -39,7 +39,7 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		Undone  []string            `json:"undone,omitempty"` // see runtime.Undone
 		Checks  *checks.Shown       `json:"checks,omitempty"` // of the repository, after each push
 	}{Repo: repo, Tickets: []progressTicket{}, Agents: []runtime.AgentCost{}, Undone: s.rt.Undone(r.Context(), names)}
-	for _, a := range s.rt.Economy(runtime.Everybody()).Agents {
+	for _, a := range s.rt.Economy(runtime.Everybody(), nil).Agents {
 		if in[a.Name] {
 			answer.Agents = append(answer.Agents, a)
 		}

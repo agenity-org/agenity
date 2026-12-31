@@ -178,6 +178,25 @@ test('the keyboard alone moves a ticket, opens it and comes back to it', async (
   await expect(card(page, 9)).toBeFocused();
 });
 
+test('no short word is parted on a card, however narrow it is', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(20, 'Look after the order after a week, or after two', 'ready'));
+  await open(page);
+  for (const width of [761, 800, 860, 940, 1020, 1100, 1240, 1300, 1360]) {
+    await page.setViewportSize({ width, height: 860 });
+    const parted = await card(page, 20).evaluate((e) => {
+      const all: string[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const m of n.textContent!.matchAll(/[A-Za-z]+/g)) {
+        const r = document.createRange();
+        r.setStart(n, m.index!); r.setEnd(n, m.index! + m[0].length);
+        if (r.getClientRects().length > 1) all.push(m[0]);
+      }
+      return all;
+    });
+    expect(parted, `${width} wide`).toEqual([]);
+  }
+});
+
 test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   bakery();
   await open(page);
@@ -186,14 +205,14 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await expect(it).toContainText('Ticket 7 of bakery, story, 8 points');
   await expect(it).toContainText('Proven when: A guest orders a bread on their phone, and the bakery sees the order with its time.');
   await expect(it).toContainText('What proves a story: Somebody has used it as the one it is made for, and it worked.');
-  await expect(it.getByTestId('ticket-ask')).toContainText('lead asks you to look whether it works.');
+  await expect(it.getByTestId('ticket-ask')).toContainText('Tech Lead asks you to look whether it works.');
   await expect(it.getByTestId('ticket-ask').locator('strong, b').filter({ hasText: 'on your phone' })).toBeVisible();
   await expect(it).toContainText('It is in. Nobody who did not build it has seen it work yet, so its points do not count. It came back once.');
   // What is drawn is also said, for who does not see it.
   await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Waits for proof.');
   await it.getByText('Each step with its time').click();
   await expect(it.getByRole('listitem').filter({ hasText: 'It came back from its review' })).toContainText('28 Dec');
-  await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('lead, Some Model');
+  await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('Tech Lead, Some Model');
   await expect(it).toContainText('GPT 5.5, 930 thousand tokens, begun Mon 28 Dec, 13:00');
   await expect(it).toContainText('building: 730 thousand, repairing: 200 thousand');
   await expect(it).toContainText('Some Model, 61 thousand tokens, looked at it Mon 28 Dec, 19:30');
@@ -292,6 +311,20 @@ test('the person says that it works, or what they saw when it does not', async (
   await it.getByRole('button', { name: 'Send it back' }).click();
   await expect(it.getByRole('alert')).toContainText('GitHub does not answer now.');
   await expect(it.getByLabel('What did you see?')).toHaveValue('No mail came.');
+});
+
+test('what a person has seen is "you" only where there is one', async ({ page }) => {
+  bakery();
+  api.sheets[3] = { proofs: [{ id: 'own:3:a', at: at(28, 9), by: { person: true }, passed: true, how: 'person', words: 'I stood at the door.' }], way: [{ step: 'proven', at: at(28, 9), by: { person: true }, how: 'person' }], hands: [{ person: true, built: true, since: at(28, 8), until: at(28, 9) }] };
+  await open(page, { where: '?project=bakery#/ticket/3' });
+  const it = sheet(page, 'The door says when it is open');
+  await expect(it).toContainText('by you');
+  await expect(it).not.toContainText('one of you');
+  api.sheets[3].several = true; // the log says only that it was a person
+  await page.reload();
+  await expect(it).toContainText('by one of you');
+  await expect(it).not.toContainText('by you');
+  await expect(it.getByRole('listitem').filter({ hasText: 'begun Mon 28 Dec' })).toContainText('one of you');
 });
 
 test('a ticket has an address: it opens there, and the way back leads to where one was', async ({ page }) => {
@@ -432,6 +465,40 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
     });
   }
 }
+
+// What waits for the person, and what is proven, is never out of sight.
+test('all five columns stand side by side from a tablet on', async ({ page }) => {
+  bakery();
+  for (const width of [720, 960, 1100, 1240, 1280, 1360, 1600]) {
+    await page.setViewportSize({ width, height: 860 });
+    await open(page);
+    await expect(column(page, 'proven').getByTestId('ticket-card').first()).toBeVisible();
+    const cut = await page.getByTestId('board').evaluate((all) => {
+      const room = all.getBoundingClientRect();
+      const out = [...all.querySelectorAll('[data-column]')].filter((c) => { const b = c.getBoundingClientRect(); return b.left < room.left || b.right > room.right + 0.5; }).map((c) => (c as HTMLElement).dataset.column);
+      const words = [...all.querySelectorAll('[data-column] .head h3, .card, .card .line')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+      return [...out, ...words];
+    });
+    expect(cut, `${width} wide`).toEqual([]);
+  }
+});
+
+test('a phone opens the board where something waits for the person, and stays where they go', async ({ page }) => {
+  bakery();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await expect(card(page, 7)).toBeInViewport({ ratio: 1 });
+  await board(page).locator('.board').evaluate((b) => { b.scrollLeft = 0; });
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+  Object.assign(api.board.cards.find((c: any) => c.number === 8), { column: 'built', asked: 'person' }); // one more, while they read
+  api.courseNews();
+  await expect(column(page, 'built').locator('[data-ticket="8"]')).toBeAttached();
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+
+  for (const c of api.board.cards) if (c.asked === 'person') delete c.asked; // nothing waits
+  await open(page);
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+});
 
 test('500 tickets: how fast they stand, and how many pictures while a card is dragged', async ({ browser }, info) => {
   bakery();

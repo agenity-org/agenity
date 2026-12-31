@@ -55,6 +55,9 @@ func TestStandInGitea(t *testing.T) {
 		fmt.Println(err)
 		os.Exit(1)
 	}
+	for is("slow") {
+		time.Sleep(10 * time.Millisecond)
+	}
 	err = http.ListenAndServe(strings.TrimPrefix(address, "http://"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, word, _ := r.BasicAuth(); user != giteaOwner || word != standInToken {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -223,4 +226,86 @@ func TestTheAccountForNewProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	is("embedded")
+}
+
+// While it starts nobody has to ask it, and whoever would have asked hears when it stands. Its own
+// address is in no sentence for a person.
+func TestBuiltInGitTellsWhenItStands(t *testing.T) {
+	r := withStandInGitea(t)
+	stands := make(chan struct{}, 10)
+	OnBuiltInGit(func() { stands <- struct{}{} })
+	t.Cleanup(func() { OnBuiltInGit(func() {}) })
+	hears := func(when string) {
+		t.Helper()
+		select {
+		case <-stands:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("nobody hears that it stands %s", when)
+		}
+	}
+	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	hears("after its first start")
+	project, dir := info.CloneURLForRepo("shop"), filepath.Join(r.stateDir, "built-in-git")
+	refused := func() string {
+		return gitRefusal(project, "Connection refused", fmt.Errorf("exit status 128"), true).Words
+	}
+	if BuiltInGitStarts(project) || !IsBuiltInGit(project) || IsBuiltInGit("https://git.example.org/ann/shop") {
+		t.Error("it stands, and it is this one alone")
+	}
+	if says := refused(); says != "The built-in Git server does not answer now. Try again in a minute." {
+		t.Errorf("a person reads %q", says)
+	}
+
+	r.endBuiltInGit()
+	slow := filepath.Join(dir, "slow")
+	if err := os.WriteFile(slow, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.StartBuiltInGit(false)
+	if !BuiltInGitStarts(project) || BuiltInGitStarts("https://git.example.org/ann/shop") {
+		t.Error("it starts, and nobody knows it")
+	}
+	if says := refused(); says != "The built-in Git server is starting. This takes a moment." {
+		t.Errorf("a person reads %q", says)
+	}
+	if _, _, err := r.Mirror(t.Context(), project); err == nil || strings.Contains(err.Error(), "127.0.0.1") {
+		t.Errorf("the memory says %v", err)
+	}
+	select {
+	case <-stands:
+		t.Fatal("it does not answer, and they hear that it stands")
+	case <-time.After(700 * time.Millisecond): // longer than from one look to the next
+	}
+	if err := os.Remove(slow); err != nil {
+		t.Fatal(err)
+	}
+	hears("after a slow start")
+	if BuiltInGitStarts(project) || BuiltInGitSilent("https://git.example.org/ann/shop") != "" {
+		t.Error("it stands, and they say that it starts")
+	}
+	must1(EnsureEmbeddedGitea(r.stateDir, "blog"))(t) // it stands already
+	if len(stands) != 0 {
+		t.Error("they hear it again without a start")
+	}
+
+	// It ends by itself. It starts again, and everybody knows it.
+	giteaMu.Lock()
+	pid := giteaRun.cmd.Process.Pid
+	giteaMu.Unlock()
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	for end := time.Now().Add(giteaFirstPause / 2); !BuiltInGitStarts(project); time.Sleep(10 * time.Millisecond) { // before the next one is started
+		if time.Now().After(end) {
+			t.Fatal("it has ended, and nobody knows it")
+		}
+	}
+	hears("after it has ended")
+
+	// It cannot start: that is a reason, and no "in a moment".
+	r.endBuiltInGit()
+	giteaTrouble.Store("The built-in Git server does not run: the disk is full.")
+	t.Cleanup(func() { giteaTrouble.Store("") })
+	giteaComes.Store(true)
+	if BuiltInGitStarts(project) || refused() != "The built-in Git server does not run: the disk is full." {
+		t.Errorf("a person reads %q", refused())
+	}
 }

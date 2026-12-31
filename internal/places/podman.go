@@ -44,16 +44,6 @@ type Podman struct {
 	works  bool // it has answered once
 }
 
-// Facts are what this podman has and can do.
-type Facts struct {
-	Cores     int
-	MemoryMiB int
-	// NotLimited are the limits that it cannot set here: without root it has only those that the
-	// system hands on to a person.
-	NotLimited []string
-	image      string // by its content
-}
-
 // BoxLabel is on an image that can hold a job: its agenity knows how, and mise is in it.
 const BoxLabel = "org.agenity.box"
 
@@ -66,6 +56,8 @@ const (
 	// JobFolder is the only one in which a job can write, besides /tmp and the other folders in its
 	// memory. It is a volume without a name, which goes away with the container.
 	JobFolder = "/home/agent"
+	// JobTmp is how much of its memory a job can have as /tmp, in MB.
+	JobTmp    = 512
 	factsHold = 30 * time.Second
 	askPodman = 30 * time.Second
 )
@@ -141,7 +133,7 @@ func (p *Podman) ask(ctx context.Context) (is Facts, err error) {
 	is.Cores, _ = strconv.Atoi(f[0])
 	bytes, _ := strconv.ParseInt(f[1], 10, 64)
 	is.MemoryMiB = int(bytes >> 20)
-	can := strings.Fields(strings.Trim(f[2], "[] "))
+	can := strings.Fields(strings.Trim(f[2], "[] ")) // without root only what the system hands on to a person
 	for _, what := range []string{"cpu", "memory", "pids"} {
 		if !slices.Contains(can, what) {
 			is.NotLimited = append(is.NotLimited, what)
@@ -216,13 +208,17 @@ func (p *Podman) arguments(is Facts, o Order) []string {
 		"--pull", "never", "--log-driver", "none", "--network", "none", "--hostname", "box",
 		"--http-proxy=false", // else podman puts those of Agenity in, and a password can be in them
 		"--cap-drop", "all", "--security-opt", "no-new-privileges",
-		"--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m", "--volume", JobFolder, "--workdir", JobFolder,
+		"--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=" + strconv.Itoa(JobTmp) + "m", "--volume", JobFolder, "--workdir", JobFolder,
 		"--stop-signal", "KILL", // the first process asks for no other one
 		"--timeout", strconv.Itoa(max(int(o.EndsAfter/time.Second), 1)), // also when nobody is there any more who ends it
 		"--entrypoint", JobProgram,
 	}
 	if limited("memory") {
 		m := strconv.Itoa(o.MemoryMiB) + "m"
+		// crun puts a container into a group below the one that systemd makes, with the same limit for both. Then
+		// the outer one comes to it first, and in the box it looks as if the computer had no memory
+		// left (box_linux.go). runc makes no such group and does not know this word.
+		args = append(args, "--annotation", "run.oci.systemd.subgroup=")
 		args = append(args, "--memory", m, "--memory-swap", m, "--shm-size", strconv.Itoa(max(o.MemoryMiB/4, 64))+"m") // the last one counts as memory
 	}
 	if limited("cpu") {

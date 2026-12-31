@@ -121,9 +121,9 @@ test('it can be chosen in a terminal like every agent', async ({ page }) => {
   await open(page);
   await show(page, 'Terminal');
   await pane(page, 'tester').locator('.agent-pill').click();
-  const list = page.locator('.agent-menu');
-  await expect(list.getByRole('button').first()).toContainText('Agenity');
-  await list.getByRole('button', { name: /Agenity/ }).click();
+  const list = page.getByRole('menu', { name: /^Choose which agent this/ });
+  await expect(list.getByRole('menuitemcheckbox').first()).toContainText('Agenity');
+  await list.getByRole('menuitemcheckbox', { name: /Agenity/ }).click();
   await expect(work(page)).toContainText('I am Agenity');
   await expect.poll(() => panes(page)).toEqual(['lead', 'Agenity']);
   await show(page, 'Changes'); // it changes no files

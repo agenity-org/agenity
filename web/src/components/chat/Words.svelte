@@ -55,22 +55,22 @@
 
 <style>
   .words { overflow-wrap: anywhere; }
-  .words :global(p), .words :global(ul), .words :global(ol), .words :global(pre), .words :global(blockquote), .words :global(.wide) { margin: 0 0 0.7em; }
+  .words :global(:is(p, ul, ol, pre, blockquote, .wide)) { margin-bottom: 0.7em; }
   .words > :global(:last-child), li > :global(:last-child), blockquote > :global(:last-child) { margin-bottom: 0; }
-  .head { font-weight: 650; margin-top: 1.1em; }
-  .head.big { font-size: 1.1em; }
+  .head { margin-top: 1.1em; font-weight: var(--w-head); line-height: var(--l-head); }
+  .head.big { font-size: 1.15em; }
   .words > .head:first-child { margin-top: 0; }
-  ul, ol { padding-left: 1.4em; }
+  ul, ol { padding-inline-start: 1.4em; }
   li { margin: 0.25em 0; }
-  li.task { list-style: none; margin-left: -1.2em; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; padding: 0.1em 0.35em; border-radius: 5px; background: var(--calm-chip); }
-  pre { max-width: 100%; box-sizing: border-box; overflow-x: auto; padding: 0.75rem 0.9rem; border-radius: 10px; background: var(--calm-surface-2); border: 1px solid var(--calm-border); line-height: 1.5; }
+  li.task { list-style: none; margin-inline-start: -1.2em; }
+  code { padding: 0.1em 0.3em; background: color-mix(in srgb, currentColor 9%, transparent); font-size: 0.9em; }
+  pre { max-width: 100%; overflow-x: auto; padding: var(--s3); border: 1px solid var(--line); background: var(--tint); line-height: 1.5; }
   pre code { padding: 0; background: none; overflow-wrap: normal; }
-  a { color: var(--calm-accent-2-text); text-underline-offset: 2px; }
-  blockquote { padding-left: 0.9em; border-left: 3px solid var(--calm-border-strong); color: var(--calm-fg-muted); }
-  hr { border: 0; border-top: 1px solid var(--calm-border); margin: 1em 0; }
+  a { color: inherit; font-weight: var(--w-strong); text-underline-offset: 3px; }
+  blockquote { padding-inline-start: 0.9em; border-inline-start: 4px solid var(--line); }
+  hr { height: 1px; margin: 1em 0; border: 0; background: var(--line); }
   .wide { overflow-x: auto; }
-  table { border-collapse: collapse; font-size: 0.93em; }
-  th, td { padding: 0.4em 0.8em 0.4em 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--calm-border); overflow-wrap: normal; }
-  th { font-weight: 600; color: var(--calm-fg-muted); }
+  table { border-collapse: collapse; }
+  th, td { padding: 0.4em 0; padding-inline-end: 0.8em; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: normal; }
+  th { font-weight: var(--w-strong); }
 </style>

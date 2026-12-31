@@ -68,7 +68,43 @@ var (
 	giteaCached   *EmbeddedGiteaInfo
 	giteaStateDir string
 	giteaTrouble  atomic.Value // the string of BuiltInGitTrouble; giteaMu can be held for minutes
+	giteaAt       atomic.Value // its address, as GitServer has it, since somebody has used it
+	giteaComes    atomic.Bool  // somebody starts it, or it has ended and is started again
+	giteaStands   atomic.Pointer[func()]
 )
+
+// OnBuiltInGit has do called each time that the built-in Git server stands after a start. It must not
+// wait for anybody.
+func OnBuiltInGit(do func()) { giteaStands.Store(&do) }
+
+// IsBuiltInGit says whether an address is of the built-in Git server. Only Agenity and its agents reach
+// it, so its address says nothing to a person.
+func IsBuiltInGit(address string) bool {
+	at, _ := giteaAt.Load().(string)
+	return at != "" && GitServer(address) == at
+}
+
+// BuiltInGitStarts says whether an address is of the built-in Git server while that one starts. Nobody
+// has to ask it before OnBuiltInGit.
+func BuiltInGitStarts(address string) bool {
+	trouble, _ := giteaTrouble.Load().(string)
+	return trouble == "" && giteaComes.Load() && IsBuiltInGit(address)
+}
+
+// BuiltInGitSilent says to a person why the built-in Git server does not answer, "" for the address of
+// another server.
+func BuiltInGitSilent(address string) string {
+	trouble, _ := giteaTrouble.Load().(string)
+	switch {
+	case !IsBuiltInGit(address):
+		return ""
+	case trouble != "":
+		return trouble
+	case giteaComes.Load():
+		return "The built-in Git server is starting. This takes a moment."
+	}
+	return "The built-in Git server does not answer now. Try again in a minute."
+}
 
 // BuiltInGitTrouble says to a person why the built-in Git server does not run. It is "" when it
 // runs, when nobody has needed it, and for the address of another server.
@@ -91,6 +127,12 @@ func noteGitea(stateDir string, err error) error {
 		err = errors.New(words)
 	}
 	giteaTrouble.Store(words)
+	if login := giteaLogin(stateDir); login.address != "" {
+		giteaAt.Store(GitServer(login.address))
+	}
+	if do := giteaStands.Load(); err == nil && giteaComes.Swap(false) && do != nil {
+		(*do)()
+	}
 	return err
 }
 
@@ -234,6 +276,7 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 // first, and an earlier version does not come back: the new one changes the tables of the folder.
 func startGiteaContainer(stateDir string, podArgs []string) error {
 	giteaCached = nil
+	giteaComes.Store(true)
 	if giteaContainerExists(podArgs) {
 		if said := removeGiteaContainer(podArgs); giteaContainerExists(podArgs) {
 			return fmt.Errorf("the container of the earlier one cannot be removed: %s", said)

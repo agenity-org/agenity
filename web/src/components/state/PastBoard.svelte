@@ -5,6 +5,7 @@
     team   "" for agents without a project
 -->
 <script>
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { seen } from '../../lib/moment.svelte.js';
@@ -43,7 +44,7 @@
             <article class="card" class:meant={t.number === meant} data-ticket={t.number}>
               <h4>{t.title || `Ticket ${t.number}`}</h4>
               <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'review'}<span class="strong">{w.handedIn}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
-              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? (t.model ? `${t.name}, ${t.model}` : t.name) : '', seen() - sinceWhen(course, t, place))}</p>{/if}
+              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? [calledOf(t.name), t.model].filter(Boolean).join(', ') : '', seen() - sinceWhen(course, t, place))}</p>{/if}
             </article>
           {:else}<p class="none">{w.nothingHere}</p>{/each}
           {#if c.cards.length > MOST}<p class="none">{w.others(c.cards.length - shown(c.cards).length)}</p>{/if}
@@ -54,7 +55,7 @@
 </section>
 
 <style>
-  .then { height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
+  .then { container: past / inline-size; height: 100%; min-height: 0; background: var(--ground); color: var(--ink); }
   .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 10px; height: 100%; padding: 14px 18px; overflow-x: auto; }
   .col { display: flex; flex-direction: column; min-height: 0; padding: 12px; background: var(--tint); }
   .cards { min-height: 0; overflow-y: auto; }
@@ -67,5 +68,6 @@
   .none { margin-top: 12px; }
   .alone { padding: 18px; }
   .hides { display: none; }
-  @media (max-width: 719px) { .board { grid-auto-columns: 78vw; scroll-snap-type: x proximity; } .col { scroll-snap-align: center; } }
+  @container past (max-width: 1019px) { .board { grid-auto-columns: minmax(110px, 1fr); gap: 4px; padding-inline: 16px; } .col { padding: 10px 6px; } .card { padding: 9px 8px; } h4 { font-size: .9375rem; hyphens: auto; hyphenate-limit-chars: 11 4 4; -webkit-hyphenate-limit-before: 5; -webkit-hyphenate-limit-after: 5; -webkit-line-clamp: 5; line-clamp: 5; } }
+  @container past (max-width: 639px) { .board { grid-auto-columns: 78vw; gap: 10px; padding-inline: 18px; scroll-snap-type: x proximity; } .col { padding: 12px; scroll-snap-align: center; } }
 </style>

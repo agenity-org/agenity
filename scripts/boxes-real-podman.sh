@@ -18,7 +18,7 @@ if [ -n "$(podman volume ls --quiet)" ]; then
   echo "there are volumes of podman already, and the tests count what is left" >&2
   exit 1
 fi
-podman info --format 'podman {{.Version.Version}}, cgroups {{.Host.CgroupsVersion}}, it can limit {{.Host.CgroupControllers}}'
+podman info --format 'podman {{.Version.Version}}, {{.Host.OCIRuntime.Name}}, groups by {{.Host.CgroupManager}}, cgroups {{.Host.CgroupsVersion}}, it can limit {{.Host.CgroupControllers}}'
 
 work=$(mktemp -d)
 service=
@@ -53,16 +53,23 @@ export AGENITY_TEST_PODMAN=$image
 cd internal/delivery # where go test runs them
 
 # all TITLE "TESTS" CALL...: runs these tests, and wants each of them to pass. One that is skipped
-# proves nothing.
+# proves nothing. The other ways are tried also when one is red, and the end says which were.
+red=()
 all() {
   local title=$1 tests=$2
   shift 2
   echo "=== $title"
-  "$@" "$work/delivery.test" -test.v -test.count=1 -test.timeout 20m -test.run "^($(tr ' ' '|' <<<"$tests"))\$" | tee "$work/log"
-  if grep -q -- '^ *--- SKIP' "$work/log" || [ "$(grep -c -- '^--- PASS' "$work/log")" != "$(wc -w <<<"$tests")" ]; then
+  if ! "$@" "$work/delivery.test" -test.v -test.count=1 -test.timeout 20m -test.run "^($(tr ' ' '|' <<<"$tests"))\$" | tee "$work/log"; then
+    red+=("$title")
+  elif grep -q -- '^ *--- SKIP' "$work/log" || [ "$(grep -c -- '^--- PASS' "$work/log")" != "$(wc -w <<<"$tests")" ]; then
     echo "$title: not all of these tests ran: $tests" >&2
-    exit 1
+    red+=("$title")
   fi
+}
+# over says what was red, and ends this script.
+over() {
+  [ ${#red[@]} = 0 ] || printf '=== red: %s\n' "${red[@]}"
+  exit $((${#red[@]} > 0))
 }
 
 each="TestTwoRoundsSideBySide TestNobodyBelievesTheChange TestABoxIsShut TestABoxHasLimits TestABoxEndsWithAgenity TestAnImageThatIsNotThere"
@@ -74,11 +81,19 @@ service=$!
 for _ in $(seq 100); do [ ! -S "$work/podman.sock" ] || break; sleep 0.1; done
 all "the service of podman, as from a container" "$each" env AGENITY_TEST_PODMAN_CALL="podman --remote --url unix://$work/podman.sock"
 
+# What starts the container is another program on some computers, and it makes other groups for the limits.
+if command -v runc >/dev/null; then
+  all "podman with runc" "TestABoxHasLimits" env AGENITY_TEST_PODMAN_CALL="podman --runtime $(command -v runc)"
+else
+  echo "=== podman with runc: not run, there is no runc here"
+fi
+
 if ! sudo -n true 2>/dev/null; then
   echo "=== podman as root: not run, sudo asks for a password here"
-  [ -z "${CI:-}" ] || exit 1
-  exit 0
+  [ -z "${CI:-}" ] || red+=("podman as root")
+  over
 fi
 podman save "$image" | sudo -n podman load >/dev/null
 all "podman as root" "$each" sudo -n env HOME=/root PATH="$PATH" AGENITY_TEST_PODMAN="$image"
 sudo -n podman image rm --force "$image" >/dev/null
+over

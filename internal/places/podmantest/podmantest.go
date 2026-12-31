@@ -39,7 +39,7 @@ type Engine struct {
 // New makes one that has an image. env is the environment of that image.
 func New(t testing.TB, env ...string) *Engine {
 	t.Helper()
-	e := &Engine{t, folder(t)}
+	e := &Engine{t, Folder(t)}
 	t.Setenv(stateVariable, e.Dir)
 	e.Put("facts", "8 17179869184 [cpu io memory pids]")
 	e.Put("image", "sha256:0123456789ab 1")
@@ -50,10 +50,10 @@ func New(t testing.TB, env ...string) *Engine {
 	return e
 }
 
-// folder is where the containers lie. A job may write in /tmp, which a real container has for itself.
+// Folder is where the containers lie. A job may write in /tmp, which a real container has for itself.
 // These have it in common, so none of them may lie there: the others could reach it. t.TempDir is
 // there on most computers.
-func folder(t testing.TB) string {
+func Folder(t testing.TB) string {
 	t.Helper()
 	home, err := os.UserCacheDir()
 	if err != nil {
@@ -229,7 +229,7 @@ var ofRun = map[string]bool{
 	"--interactive": false, "--rm": false, "--read-only": false, "--no-healthcheck": false, "--http-proxy": false,
 	"--name": true, "--label": true, "--pull": true, "--log-driver": true, "--network": true, "--hostname": true, "--cap-drop": true, "--security-opt": true,
 	"--tmpfs": true, "--volume": true, "--workdir": true, "--stop-signal": true, "--timeout": true, "--entrypoint": true, "--env": true,
-	"--memory": true, "--memory-swap": true, "--shm-size": true, "--cpus": true, "--cpu-shares": true, "--pids-limit": true,
+	"--annotation": true, "--memory": true, "--memory-swap": true, "--shm-size": true, "--cpus": true, "--cpu-shares": true, "--pids-limit": true,
 }
 
 func run(dir string, args []string) (int, error) {
@@ -270,10 +270,6 @@ func run(dir string, args []string) (int, error) {
 	if err := os.WriteFile(filepath.Join(at, "label"), []byte(strings.Join(got["--label"], "\n")), 0o644); err != nil {
 		return 125, err
 	}
-	// All that it starts ends with it, as with its first process in a container.
-	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return 125, err
-	}
 	me, err := os.Executable()
 	if err != nil {
 		return 125, err
@@ -293,19 +289,32 @@ func run(dir string, args []string) (int, error) {
 		}
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return Contain(cmd, time.Duration(seconds)*time.Second, func() error {
+		return os.WriteFile(filepath.Join(at, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+	})
+}
+
+// Contain runs the first process of a container. All that it starts ends with it, and it ends when
+// this program is asked to, or after lasts. began can be nil.
+func Contain(cmd *exec.Cmd, lasts time.Duration, began func() error) (int, error) {
+	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
+		return 125, err
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 127, err
 	}
-	if err := os.WriteFile(filepath.Join(at, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
-		return 125, err
+	if began != nil {
+		if err := began(); err != nil {
+			return 125, err
+		}
 	}
 	ends := make(chan os.Signal, 1)
 	signal.Notify(ends, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		select {
 		case <-ends:
-		case <-time.After(time.Duration(seconds) * time.Second):
+		case <-time.After(lasts):
 		}
 		_ = cmd.Process.Kill()
 	}()

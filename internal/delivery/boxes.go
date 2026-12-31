@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/line"
@@ -27,16 +28,55 @@ import (
 // Where a round runs: in a container of its own when a place takes it, else beside Agenity behind the
 // walls of box.go. docs/adr/0039-each-round-has-a-box-of-its-own.md.
 
-// Computer is the place where a round gets a container on the computer of Agenity (places.Podman).
-type Computer interface {
+// Boxes is a place that gives each round a container: the podman of this computer (places.Podman) or
+// the cluster of Agenity (places.Kubernetes).
+type Boxes interface {
 	places.Place
 	// Facts are what the place has and can limit. The error is a *places.Refusal: with Later the
 	// place only does not answer now, and else a round cannot have a container there.
 	Facts(ctx context.Context) (places.Facts, error)
-	// Line is the way to the program in the container of a job.
-	Line(id string) (net.Conn, error)
 	// Sweep removes what an earlier Agenity has left.
 	Sweep(ctx context.Context) error
+}
+
+// hands is a place whose containers call nobody: it hands over their line itself.
+type hands interface {
+	Line(id string) (net.Conn, error)
+}
+
+// Site is such a place as a person knows it.
+type Site struct {
+	Boxes
+	Kind string // OnComputer or InCluster
+	// Door is where a box there calls its Agenity: a WebSocket (Rounds.Door answers it). "" where the
+	// place hands over the line.
+	Door string
+	// Wall is an address that no box there may reach, and an open door for whoever can. "" where a
+	// container has no network at all. What a cluster does not hold back, it says to nobody.
+	Wall string
+	// Patience is how long a box may wait for a computer, or for an image that cannot be fetched, until
+	// another round has its turn. 0 is a minute.
+	Patience time.Duration
+}
+
+// The kinds of Site.
+const (
+	OnComputer = "computer" // that of Agenity
+	InCluster  = "cluster"  // that of Agenity
+)
+
+// ofKind is what a person reads of each kind: where it is and why there, why there is no box yet, which
+// computer has too little of something, and what helps when it does not answer, when that computer has no
+// room on its disk or in its memory, when a box breaks, and when a box needs more than the most there.
+var ofKind = map[string]struct{ here, noBox, computer, help, disk, memory, box, most string }{
+	OnComputer: {
+		here: "on this computer, because podman is here", noBox: "podman is here, but it has started no box yet", computer: "this computer",
+		help: helpPodman, disk: helpDisk, memory: helpMemory, box: helpBox, most: helpRaise,
+	},
+	InCluster: {
+		here: "in the cluster, because Agenity itself runs there", noBox: "no box has started in the cluster yet", computer: "the computer of the cluster that the box is on",
+		help: helpCluster, disk: helpNode, memory: helpNode, box: helpBoxThere, most: helpMost,
+	},
 }
 
 // Limits are how much a box may use and how many there are at once. 0 is what Agenity chooses.
@@ -59,20 +99,23 @@ type Settings struct {
 
 // The kinds of Where.
 const (
-	InBox  = "box"    // a container of its own on this computer
+	InBox  = "box"    // a container of its own
 	Beside = "beside" // beside Agenity, behind the walls of box.go
 )
 
 // Where is where rounds run now, and why there.
 type Where struct {
 	Place string `json:"place"`
-	Words string `json:"words"`         // one sentence with the reason, for a person
-	Ran   string `json:"ran,omitempty"` // the same of a round that is over
+	Words string `json:"words"`          // one sentence with the reason, for a person
+	Ran   string `json:"ran,omitempty"`  // the same of a round that is over
+	Kind  string `json:"kind,omitempty"` // of its Site
 	Cores int    `json:"cores,omitempty"`
 	Limits
 	Minutes int `json:"minutes"`
-	// Most is the memory of this computer.
-	Most int `json:"most_mib,omitempty"`
+	// Most is the memory of this computer, or what a cluster gives one box. MostDisk is the same for the
+	// disk, where somebody says it.
+	Most     int `json:"most_mib,omitempty"`
+	MostDisk int `json:"most_disk_mib,omitempty"`
 
 	limit time.Duration // Minutes
 	waits waitsFor      // why no round can begin now
@@ -98,6 +141,9 @@ func (w Where) within() map[string]int {
 // the project, and Agenity has chosen its size by the size of this computer.
 func (w Where) hits(step, limit string, had int, words string) did {
 	d := did{state: Red, step: step, words: capital(words) + ".", first: words, limit: limit, most: had, help: helpRaise}
+	if most := map[string]int{limitMemory: w.Most, limitDisk: w.MostDisk}[limit]; most > 0 && had >= most && w.Kind != "" {
+		d.help = ofKind[w.Kind].most
+	}
 	if passed := w.passed[limit]; passed == 0 || passed > had {
 		d.state, d.first = Broke, ""
 		d.words = capital(words) + ". No check of this project has passed within that yet, so nobody knows whether this change needs too much or the project needs more."
@@ -117,6 +163,7 @@ var usualDisk = 10 << 10 // MB. Tests with a real podman take less
 
 const (
 	leastMemory, mostMemory = 2 << 10, 8 << 10 // MB, that Agenity chooses
+	inCluster               = 4 << 10          // the same there
 	leastDisk               = 3 << 10
 	diskLeft                = 2 << 10 // MB, which the disk of the computer keeps
 	mostAtOnce              = 4       // that Agenity chooses
@@ -133,9 +180,10 @@ func (r *Rounds) where(ctx context.Context) Where {
 	r.mu.Unlock()
 	lasts = cmp.Or(lasts, r.Limit)
 	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(lasts / time.Minute), limit: lasts, open: r.walls().Open()}
-	why := cmp.Or(r.NoComputer, "there is no podman on this computer")
-	if r.Computer != nil {
-		is, err := r.Computer.Facts(ctx)
+	why := cmp.Or(r.NoSite, "there is no podman on this computer")
+	if r.Site.Boxes != nil {
+		its := ofKind[r.Site.Kind]
+		is, err := r.Site.Facts(ctx)
 		no, later := (*places.Refusal)(nil), false
 		if errors.As(err, &no) {
 			// Where boxes have worked, podman comes back: this Agenity only began before it. And what
@@ -143,16 +191,18 @@ func (r *Rounds) where(ctx context.Context) Where {
 			later = no.Later || boxed && (no.Code == places.NotReached || r.wayOut())
 		}
 		if err != nil && (no == nil || later) {
-			w.Place, w.waits, w.open = InBox, waitsFor{words: err.Error(), help: helpPodman}, nil
+			w.Place, w.Kind, w.waits, w.open = InBox, r.Site.Kind, waitsFor{words: err.Error(), help: its.help}, nil
 			if no != nil && no.Code == places.NotPossible { // its words say what helps
 				w.waits.help = helpGoesOn
 			}
 			w.Words = "The checks wait. " + err.Error()
 			return w
+		} else if err == nil && r.boxes.leaks.Load() {
+			why = "this cluster does not keep a box from its network: it needs a network that holds a NetworkPolicy"
 		} else if err != nil {
 			why = lower(strings.TrimSuffix(err.Error(), "."))
 		} else if noBox != "" && !r.wayOut() {
-			why = "podman is here, but it has started no box yet: " + noBox
+			why = its.noBox + ": " + noBox
 		} else {
 			in := r.inBox(is, limits)
 			in.Minutes, in.limit = w.Minutes, w.limit
@@ -172,23 +222,29 @@ const noBoxHolds = time.Hour
 var foreign = runtime.GOOS != "linux"
 
 func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
-	memory := min(max(is.MemoryMiB/4, leastMemory), mostMemory)
+	memory, disk, cores := min(max(is.MemoryMiB/4, leastMemory), mostMemory), usualDisk, max(is.Cores/2, 1)
+	atOnce := func() int { return min(max(is.MemoryMiB/2/limits.MemoryMiB, 1), mostAtOnce) }
+	if is.Each { // it is what one box can have, and what all have together the cluster says at each
+		memory, cores, atOnce = inCluster, max(is.Cores, 1), func() int { return 2 }
+	}
 	if is.MemoryMiB > 0 {
 		memory = min(memory, is.MemoryMiB)
 	}
-	limits.MemoryMiB = cmp.Or(limits.MemoryMiB, memory)
-	limits.DiskMiB = cmp.Or(limits.DiskMiB, usualDisk)
-	limits.AtOnce = cmp.Or(limits.AtOnce, min(max(is.MemoryMiB/2/limits.MemoryMiB, 1), mostAtOnce))
-	w := Where{Place: InBox, Limits: limits, Cores: max(is.Cores/2, 1), Most: is.MemoryMiB,
-		Words: "Each check runs in a box of its own on this computer, because podman is here.",
-		Ran:   "It ran in a box of its own on this computer, because podman is here."}
-	if foreign {
+	if is.DiskMiB > 0 {
+		disk = min(disk, is.DiskMiB)
+	}
+	limits.MemoryMiB, limits.DiskMiB = cmp.Or(limits.MemoryMiB, memory), cmp.Or(limits.DiskMiB, disk)
+	limits.AtOnce = cmp.Or(limits.AtOnce, atOnce())
+	here := ofKind[r.Site.Kind].here
+	w := Where{Place: InBox, Kind: r.Site.Kind, Limits: limits, Cores: cores, Most: is.MemoryMiB, MostDisk: is.DiskMiB,
+		Words: "Each check runs in a box of its own " + here + ".", Ran: "It ran in a box of its own " + here + "."}
+	if foreign && r.Site.Kind == OnComputer {
 		w.Words = "Each check runs in a box of its own, in the Linux computer that podman keeps on this one. It has " + places.GB(is.MemoryMiB) +
 			" of memory. How much of that is free nobody sees from here, so no check waits for it; `podman machine set --memory` gives it more."
 		w.Ran = "It ran in a box of its own, in the Linux computer that podman keeps on this one."
 	}
 	for _, what := range is.NotLimited {
-		w.open = append(w.open, map[string]string{"cpu": "how much of the processor it uses", "memory": "how much memory it uses", "pids": "how many processes it starts"}[what])
+		w.open = append(w.open, map[string]string{"cpu": "how much of the processor a check uses", "memory": "how much memory a check uses", "pids": "how many processes a check starts"}[what])
 	}
 	return w
 }
@@ -228,7 +284,7 @@ func (w Where) room(running int) waitsFor {
 		return waitsFor{words: "Another check runs, and here they run one after the other."}
 	case running >= w.AtOnce:
 		return waitsFor{words: fmt.Sprintf("%d checks run, and no more run at once.", running)}
-	case w.Place == InBox:
+	case w.Place == InBox && w.Kind == OnComputer: // a cluster knows itself what is free, see comes
 		// What runs may still take all that it is allowed to.
 		if free, known := freeMemory(); known && free-running*w.MemoryMiB < w.MemoryMiB {
 			beside, help := "", helpMemory
@@ -272,11 +328,13 @@ const (
 	boxStep  = "step"  // a Spec
 	boxBreak = "break" // the source files, see breakAll
 	boxFree  = "free"  // how much room the disk has
+	boxWall  = "wall"  // whether it reaches an address, see Site.Wall
 )
 
 // boxes are those that have a container.
 type boxes struct {
-	host *line.Host
+	host  *line.Host
+	leaks atomic.Bool // one of them has reached Site.Wall
 
 	mu    sync.Mutex
 	gates map[string]*gate // by the ID of the order
@@ -321,8 +379,9 @@ type container struct {
 	where  Where
 	log    io.Writer
 	locked bool
+	wall   string // Site.Wall
 	gate   *gate
-	over   chan struct{} // the line has ended
+	over   chan struct{} // the line that the place has handed over has ended
 }
 
 // asksPlace is how often somebody looks whether the place still answers, while a box does not come.
@@ -330,18 +389,21 @@ var asksPlace = 30 * time.Second
 
 // open starts a container and waits until its first process calls. A place can take minutes for that,
 // when its disk is slow or it copies an image. So nobody counts to some number: it goes on until the
-// container ends, the place does not answer any more, or ctx ends, which is the time of a round.
-func (b *boxes) open(ctx context.Context, at Computer, job string, w Where, hosts []string, log io.Writer) (*container, error) {
+// container ends, the place does not answer any more, or ctx ends. says is told what a box in a cluster
+// waits for.
+func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []string, log io.Writer, says func(waitsFor)) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
-	c := &container{of: b, at: at, id: id, where: w, log: log, gate: &gate{own: hosts, dialer: b.dial}, over: make(chan struct{})}
+	c := &container{of: b, at: at, id: id, where: w, log: log, wall: at.Wall, gate: &gate{own: hosts, dialer: b.dial}, over: make(chan struct{})}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()
-	lasts := time.Hour
+	patience, ends := cmp.Or(at.Patience, time.Minute), (2*mostFetches+1)*time.Duration(w.Minutes+1)*time.Minute
+	lasts := patience + ends
 	if end, is := ctx.Deadline(); is {
 		lasts = time.Until(end)
 	}
-	door := line.Door{To: "stdio", As: id, Token: b.host.Invite(id, lasts), Key: b.host.Fingerprint()}
+	// The pass counts once, and as long as the box can still come. close takes it back.
+	door := line.Door{To: cmp.Or(at.Door, "stdio"), As: id, Token: b.host.Invite(id, lasts), Key: b.host.Fingerprint()}
 	fail := func(err error) (*container, error) {
 		said, _ := at.Log(context.WithoutCancel(ctx), id)
 		c.close()
@@ -351,44 +413,23 @@ func (b *boxes) open(ctx context.Context, at Computer, job string, w Where, host
 		return nil, err
 	}
 	close(c.over) // until there is one
-	_, err := at.Start(ctx, places.Order{
-		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: (2*mostFetches + 1) * time.Duration(w.Minutes+1) * time.Minute,
+	began, err := at.Start(ctx, places.Order{
+		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: ends,
 		Arguments: []string{BoxCommand, boxFirst}, Settings: map[string]string{line.Variable: door.String()},
 	})
 	if err != nil {
 		return fail(err)
 	}
-	conn, err := at.Line(id)
-	if err != nil {
-		return fail(err)
-	}
-	c.over = make(chan struct{})
-	go func() { defer close(c.over); _ = b.host.Serve(onceItSpeaks(conn)) }()
-	near, cancel := context.WithCancel(ctx)
-	defer cancel()
-	came := make(chan error, 1)
-	go func() { _, err := b.host.Await(near, id); came <- err }()
-	silent := make(chan error, 1)
-	go func() {
-		for {
-			select {
-			case <-near.Done():
-				return
-			case <-time.After(asksPlace):
-			}
-			if _, err := at.Facts(near); err != nil && near.Err() == nil {
-				silent <- err
-				return
-			}
+	if place, is := at.Boxes.(hands); is {
+		conn, no := place.Line(id)
+		if no != nil {
+			return fail(no)
 		}
-	}()
-	select {
-	case err = <-came:
-	case <-c.over: // it ended before it came
-		err = errNoStart
-	case err = <-silent:
-		_, _ = fail(err)
-		return nil, waitsFor{words: err.Error(), help: helpPodman}
+		c.over = make(chan struct{})
+		go func() { defer close(c.over); _ = b.host.Serve(onceItSpeaks(conn)) }()
+		err = b.calls(ctx, at, id, c.over)
+	} else {
+		err = b.comes(ctx, at, id, patience, began, says)
 	}
 	if ctx.Err() != nil {
 		if err = context.Cause(ctx); errors.Is(err, errLimit) {
@@ -412,6 +453,126 @@ func onceItSpeaks(conn net.Conn) net.Conn {
 	_, _ = from.Peek(1) // what went wrong the next one who reads finds too
 	return begun{conn, from}
 }
+
+// calls waits for the call of a box whose line the place has handed over. over is the end of that line.
+func (b *boxes) calls(ctx context.Context, at Site, id string, over <-chan struct{}) error {
+	near, cancel := context.WithCancel(ctx)
+	defer cancel()
+	came := make(chan error, 1)
+	go func() { _, err := b.host.Await(near, id); came <- err }()
+	silent := make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-near.Done():
+				return
+			case <-time.After(asksPlace):
+			}
+			if _, err := at.Facts(near); err != nil && near.Err() == nil {
+				silent <- err
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-came:
+		return err
+	case <-over: // it ended before it came
+		return errNoStart
+	case err := <-silent:
+		return waitsFor{words: err.Error(), help: ofKind[at.Kind].help}
+	}
+}
+
+// callsIn is how long a box that runs may take until it calls. Its first process gives up a little
+// earlier and says why.
+const callsIn = 2 * time.Minute
+
+// comes waits for the call of a box in a cluster. Its place says meanwhile how it stands. Nothing of the
+// change has run yet, so what a cluster does to a box until then is a reason to wait and nobody's fault:
+// it has no room, the image is slow or cannot be fetched, the computer goes away.
+func (b *boxes) comes(ctx context.Context, at Site, id string, patience time.Duration, is places.Status, says func(waitsFor)) error {
+	near, cancel := context.WithCancel(ctx)
+	defer cancel()
+	came := make(chan error, 1)
+	go func() { _, err := b.host.Await(near, id); came <- err }()
+	news, lost := make(chan places.Status), make(chan error, 1)
+	go func() {
+		for now := is; !now.State.Over(); {
+			var err error
+			if now, err = at.State(near, id, now); err != nil {
+				lost <- err
+				return
+			}
+			select {
+			case news <- now:
+			case <-near.Done():
+			}
+		}
+	}()
+	enough := time.NewTimer(patience)
+	defer enough.Stop()
+	var silent <-chan time.Time
+	tired, wait := false, waitsFor{}
+	for {
+		switch is.State {
+		case places.Waiting, places.Fetching:
+			// What the cluster gives a reason for does not end by itself, and the reason says what helps.
+			wait = waitsFor{words: is.Reason, help: helpGoesOn}
+			if is.Reason == "" {
+				wait = waitsFor{words: map[places.State]string{places.Waiting: "The box waits for a computer.", places.Fetching: "The computer of the cluster fetches the image of the box."}[is.State]}
+			} else if is.State == places.Fetching {
+				wait.help = helpImage
+			}
+			// Whoever stops an image that is on its way begins it anew, and it is never there.
+			if tired && (is.State == places.Waiting || is.Reason != "") {
+				return wait // the others may get what it cannot have
+			}
+			says(wait)
+		case places.Stopping: // its cluster says next why
+		default:
+			says(waitsFor{})
+			if silent == nil {
+				silent = time.After(min(patience, callsIn))
+			}
+		}
+		select {
+		case err := <-came:
+			return err
+		case <-enough.C:
+			tired = true
+		case is = <-news:
+			switch {
+			case is.State == places.Gone:
+				return waitsFor{words: is.Reason + " The check begins again."}
+			case is.State == places.Stopped && wait.words != "": // the longest that it may be there is over
+				return wait
+			case is.State.Over():
+				return fmt.Errorf("%w: %s", errNoStart, cmp.Or(is.Reason, string(is.State)))
+			}
+		case err := <-lost:
+			if places.CodeOf(err) == places.NotThere && ctx.Err() == nil {
+				return waitsFor{words: "Somebody took the box away. The check begins again."}
+			}
+			return fmt.Errorf("%w: %w", errNoStart, err)
+		case <-silent:
+			return fmt.Errorf("%w: it runs and does not reach Agenity, as when a rule of the network is in the way", errNoStart)
+		}
+	}
+}
+
+// Door is where the boxes of a cluster call. It is for a port of its own: the code of a change can
+// call there too, so nothing else is behind it.
+func (r *Rounds) Door() http.Handler {
+	mux := http.NewServeMux()
+	if r.boxes != nil {
+		mux.Handle("GET "+DoorPath, r.boxes.host)
+	}
+	return mux
+}
+
+// DoorPath is the one address behind Door.
+const DoorPath = "/box"
 
 func (c *container) close() {
 	c.of.host.Drop(c.id)
@@ -443,6 +604,21 @@ func (c *container) call(ctx context.Context, in io.Reader, out io.Writer, verb 
 	return 0, "", nil
 }
 
+// ended is what the place says of a box that is gone, the zero Status when it says nothing.
+func (c *container) ended(ctx context.Context) places.Status {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var is places.Status
+	for !is.State.Over() {
+		now, err := c.at.State(ctx, c.id, is)
+		if err != nil {
+			return places.Status{}
+		}
+		is = now
+	}
+	return is
+}
+
 // asks is call for the verbs that answer something, or do something that has to work.
 func (c *container) asks(ctx context.Context, in io.Reader, verb string, args ...string) (string, error) {
 	var out strings.Builder
@@ -454,8 +630,26 @@ func (c *container) asks(ctx context.Context, in io.Reader, verb string, args ..
 	return out.String(), err
 }
 
+// holds tries the wall of the network, before a file of the change is in the box.
+func (c *container) holds(ctx context.Context) error {
+	if c.wall == "" {
+		return nil
+	}
+	is, err := c.asks(ctx, nil, boxWall, c.wall)
+	if err == nil && is != wallHolds {
+		c.of.leaks.Store(true)
+		return waitsFor{words: "This cluster does not keep a box from its network, so the check runs beside Agenity."}
+	}
+	return err
+}
+
+const wallHolds = "closed"
+
 // fill hands the commit in.
 func (c *container) fill(ctx context.Context, bundle, commit, main string) error {
+	if err := c.holds(ctx); err != nil {
+		return err
+	}
 	free, err := c.asks(ctx, nil, boxFree)
 	if err != nil {
 		return err
@@ -482,9 +676,11 @@ func (c *container) fill(ctx context.Context, bundle, commit, main string) error
 func (c *container) reserves(free int) error {
 	c.of.mu.Lock()
 	defer c.of.mu.Unlock()
-	others := 0
-	for _, mib := range c.of.disk {
-		others += mib
+	its, others := ofKind[c.where.Kind], 0
+	if c.where.Kind == OnComputer { // a cluster keeps for each box what it may write
+		for _, mib := range c.of.disk {
+			others += mib
+		}
 	}
 	least, needs := min(leastDisk, c.where.DiskMiB), "a box needs at least %s"
 	if c.where.whole {
@@ -492,7 +688,7 @@ func (c *container) reserves(free int) error {
 	}
 	has := free - diskLeft - others
 	if has < least {
-		wait := waitsFor{words: "The disk of this computer has " + places.GB(free) + " free", help: helpDisk}
+		wait := waitsFor{words: "The disk of " + its.computer + " has " + places.GB(free) + " free", help: its.disk}
 		if others > 0 { // it will have more when they are over
 			wait.words, wait.help = wait.words+", the checks that run may take up to "+places.GB(others), ""
 		}
@@ -532,6 +728,17 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 	go func() { _, _ = stays.Write(append(text, '\n')) }()
 	defer in.Close()
 	code, said, err := c.call(ctx, in, out, boxStep)
+	if errors.Is(err, errBoxGone) {
+		// Some places end the whole container over a limit, and with it our program, which else says it.
+		switch is := c.ended(ctx); {
+		case is.Memory:
+			return ending{Limit: limitMemory}, out.String(), nil
+		case is.Disk:
+			return ending{Limit: limitDisk}, out.String(), nil
+		case is.State == places.Gone: // a change that fills the disk of its computer can do that too
+			err = fmt.Errorf("%w: %s", errBoxGone, is.Reason)
+		}
+	}
 	if err != nil {
 		return ending{Code: code}, out.String(), err
 	}

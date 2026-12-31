@@ -94,6 +94,21 @@ test('a host comes in, a wrong one is refused in words, and one goes', async ({ 
   expect(api.rounds.settings).toEqual({ hosts: [] });
 });
 
+for (const theme of ['light', 'dark']) {
+  test(`in a cluster the numbers are what the cluster gives (${theme})`, async ({ page }, info) => {
+    const place = 'in the cluster, because Agenity itself runs there';
+    api.rounds.where = { place: 'box', kind: 'cluster', words: `Each check runs in a box of its own ${place}.`, cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 };
+    api.rounds.open = ['how many processes a check starts'];
+    const settings = await opened(page, theme);
+    await expect(settings.getByTestId('checks-where')).toHaveText(`Each check runs in a box of its own ${place}.`);
+    await expect(settings).toContainText('The cluster gives a box at most 8 GB. A check waits until a computer there has so much free.');
+    await expect(settings).toContainText('A check that writes more is ended. The cluster gives a box at most 20 GB.');
+    await expect(settings).toContainText('Agenity cannot limit in a cluster how many processes a check starts. Whoever runs the cluster can (podPidsLimit).');
+    await expect(settings).not.toContainText('This computer');
+    expect(await paleTexts(page, '.settings-body')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`checks-cluster-${theme}.png`) });
+  });
+}
 test('a host that one project was allowed stands with that project, and goes alone', async ({ page }) => {
   const [shop, blog] = ['https://git.example.org/ada/shop', 'https://git.example.org/ada/blog'];
   api.rounds.settings = { hosts: ['npm.example.org'], hosts_of: { [shop]: ['registry.example.org'], [blog]: ['registry.example.org'] } };

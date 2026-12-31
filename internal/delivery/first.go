@@ -19,8 +19,9 @@ type Server interface {
 	Say(ctx context.Context, repo, commit, state, sentence string) error
 }
 
-// LineTitle is the first ticket of a new project.
-const LineTitle = "The line stands"
+// LineTitle is the first ticket of a new project. The person has not asked for it, so it says what they
+// have of it.
+const LineTitle = "Each change is tried out by itself before it counts"
 
 const linePoints = 2
 
@@ -44,7 +45,11 @@ func lineText(gitlab bool) string {
 	if gitlab {
 		command, file = "agenity commands --gitlab web", labWorkflow
 	}
-	return fmt.Sprintf(`**What:** the project has its seven commands before its first feature: setup, check:fast, check, walk, build, deploy and undo. From then on Agenity runs setup and check by itself after each push, on the merge with the main branch.
+	return fmt.Sprintf(`**Why this comes first:** nobody has asked for it, and all that you did ask for rests on it. From here on Agenity tries out each change by itself, and says no when something that worked is broken by it. Later on that costs days, and now it takes minutes.
+
+**Proven when:** a change that breaks something on purpose gets a red “Agenity: check”, and the next one that is right gets a green one.
+
+**What:** the project has its seven commands before its first feature: setup, check:fast, check, walk, build, deploy and undo. From then on Agenity runs setup and check by itself after each push, on the merge with the main branch.
 
 **Where:** %[1]s and %[2]s, which run them; %[3]s, for the pipeline of the Git server.
 
