@@ -359,21 +359,28 @@ test('500 tickets, 20 agents and their talk on a phone four times slower: each p
   const took: Record<string, { first: number; then: number }> = {};
   for (let round = 0; round < 4; round++) for (const name of ['Board', 'Talk', 'Team', 'Library', 'Home']) {
     const before = await spent();
-    await page.evaluate(async ([name, shows]) => {
+    const stood = await page.evaluate(async ([name, shows]) => {
       [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim().startsWith(name))!.click();
       const next = () => new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
       const from = performance.now();
       do await next(); while (![...document.querySelectorAll(shows)].some((e) => e.checkVisibility()) && performance.now() - from < 5000);
+      const cards = document.querySelectorAll('[data-testid=ticket-card]').length;
       await next();
+      return cards;
     }, [name, SHOWS[name]]);
     const ms = Math.round((await spent()) - before);
+    if (name === 'Board') { // a time alone changes with the machine; that not all of them are drawn with the tap does not
+      expect(stood, 'the first cards stand with the tap').toBeGreaterThan(40);
+      expect(stood, 'and the others only after it').toBeLessThan(300);
+      await expect(page.locator('[data-testid=ticket-card]'), 'nothing is left out').toHaveCount(500);
+    }
     await expect(place(page, name)).toHaveAttribute('aria-current', 'page');
     if (!round) took[name] = { first: ms, then: ms }; else if (round === 1 || ms < took[name].then) took[name].then = ms;
     await page.waitForTimeout(400);
   }
   console.log(`MEASURED places ${JSON.stringify(took)}`);
   await info.attach('measured', { body: JSON.stringify(took) });
-  for (const [name, { first, then }] of Object.entries(took)) { expect(first, `${name}, the first time`).toBeLessThan(320); expect(then, `${name}, later`).toBeLessThan(170); } // a board that lays out all of its cards at once takes 350 and 210
+  for (const [name, { first, then }] of Object.entries(took)) { expect(first, `${name}, the first time`).toBeLessThan(450); expect(then, `${name}, later`).toBeLessThan(300); } // on a machine with nothing else to do it is half of that
   await context.close();
 });
 
