@@ -306,6 +306,61 @@ func TestABoxThatWritesTooMuch(t *testing.T) {
 	}
 }
 
+// A disk with 6 GB gives a box of 4, though the settings say 10. That this was not enough is not the
+// fault of the change, and nobody says that it had 10.
+func TestABoxWithLessDiskThanTheSettingsSay(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("disk", "6144")
+	r := b.open()
+	r.pause = 50 * time.Millisecond
+	b.goOn()
+	commit := b.push("feat/x", "big (#7)", map[string]string{"tasks/check": "truncate -s 5G big\nsleep 2\nrm big\n" + honest})
+	one := b.until(commit, func(r Round) bool { return r.Small && r.Waiting != nil && r.Waiting.Why != "" })
+	b.until(commit, func(r Round) bool {
+		return r.Waiting != nil && r.Waiting.Why == "The disk of this computer has 6 GB free, and this check needs a box that may write 10 GB, because less was not enough. 2 GB more stay free for all else."
+	})
+	if one.State != Waits || one.Tries != 0 {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	if heard := b.agents.heard("ben"); len(heard) != 0 {
+		t.Errorf("the agent heard %q", heard)
+	}
+	engine.Put("disk", "20480")
+	b.ends(commit, Green)
+
+	// One that has got all that the settings say is red with the true number.
+	if err := b.rounds.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}}); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	two := b.ends(b.push("feat/y", "too big (#8)", map[string]string{"tasks/check": "truncate -s 5G big\nsleep 60\n"}), Red)
+	if two.First != "check wrote more than the 4 GB that a box may write" || two.Limit != limitDisk {
+		t.Errorf("%+v", two)
+	}
+}
+
+// Two boxes at once lie on one disk. What the first may still take is not promised to the second.
+func TestTwoBoxesOnOneDisk(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("disk", "9216")
+	r := b.open()
+	r.pause = 250 * time.Millisecond
+	b.goOn()
+	big := map[string]string{"tasks/check": "truncate -s 4G big\nsleep 3\nrm big\n" + honest}
+	first := b.push("feat/x", "x (#7)", big)
+	b.until(first, func(r Round) bool { return r.State == Runs && r.Step == stepCheck })
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	second := b.push("feat/y", "y (#8)", big)
+	b.until(second, func(r Round) bool {
+		return r.Waiting != nil && strings.Contains(r.Waiting.Why, "of which the checks that run may still take 7 GB, and a box needs at least 3 GB.")
+	})
+	b.ends(first, Green)
+	b.ends(second, Green)
+	b.nothingLeft(engine)
+}
+
 func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
 	there := someServer(t)
 	b := newBench(t)

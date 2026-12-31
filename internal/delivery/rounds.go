@@ -78,6 +78,9 @@ type Round struct {
 	Limit string `json:"limit,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.
 	Refused []string `json:"refused,omitempty"`
+	// Small: its box had less disk than the settings say, because no more was free, and that was not
+	// enough. It waits for one that has all of it.
+	Small bool `json:"small,omitempty"`
 
 	// Waiting is there while it waits, and is not kept.
 	Waiting *Waiting `json:"waiting,omitempty"`
@@ -667,6 +670,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	p.Heads = maps.Clone(p.Heads)
 	_ = r.keepLocked()
 	job := *one
+	where.whole = one.Small
 	return func() {
 		defer stop(nil)
 		step, began := "", time.Now()
@@ -704,7 +708,8 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 		r.overLocked(one, Ended, "A newer push took its place.")
 	case did.state == Waits: // it had no room after all
 		one.Tries--
-		wait(time.Minute)
+		one.Small = one.Small || did.small
+		wait(r.pause / 5)
 		r.why[one.ID] = did.words
 		return
 	case did.state == Broke && one.Tries < 2: // once more, in a while

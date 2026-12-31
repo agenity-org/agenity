@@ -14,6 +14,7 @@ import (
 // the way. Each is said to the person once in a while and not at each round, see person.
 const (
 	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
+	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: State, Checks after each push."

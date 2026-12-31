@@ -21,6 +21,7 @@ import (
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
+		diskOfTests()
 		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == holdsABox {
@@ -30,6 +31,20 @@ func TestMain(m *testing.M) {
 		os.Exit(podmantest.Main(os.Args[2:]))
 	}
 	os.Exit(m.Run())
+}
+
+// diskOfTests makes the disk of a box of the stand-in so large as its file "disk" says, in MB. All
+// boxes lie on it, and a file with holes takes as much of it as if it had none.
+func diskOfTests() {
+	about, err := os.ReadFile("../../../disk") // from the home of a container
+	if err != nil {
+		return
+	}
+	takesOf = func(is *syscall.Stat_t) int64 { return max(is.Size, is.Blocks*512) }
+	freeOn = func(folder string) (int64, error) {
+		mib, err := strconv.ParseInt(strings.TrimSpace(string(about)), 10, 64)
+		return mib<<20 - sizeOf(filepath.Join(folder, "../..")), err
+	}
 }
 
 func self(t *testing.T) []string {

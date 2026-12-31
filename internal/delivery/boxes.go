@@ -72,6 +72,10 @@ type Where struct {
 
 	waits string   // why no round can begin now
 	open  []string // what the code of a round reaches here, for a person
+	// whole: a box with less disk than the settings say was not enough for this round, so it waits for
+	// one that has all of it. wanted is what the settings say, where a box has got less.
+	whole  bool
+	wanted int
 }
 
 // size says what a round may use, for the log.
@@ -223,6 +227,7 @@ type boxes struct {
 
 	mu    sync.Mutex
 	gates map[string]*gate // by the ID of the order
+	disk  map[string]int   // MB that each may still write, by the same
 	dial  dialers          // tests change it
 }
 
@@ -236,7 +241,7 @@ func newBoxes() (*boxes, error) {
 		return nil, err
 	}
 	host.Most = 256
-	b := &boxes{host: host, gates: map[string]*gate{}}
+	b := &boxes{host: host, gates: map[string]*gate{}, disk: map[string]int{}}
 	go host.ServeHome(b)
 	return b, nil
 }
@@ -365,6 +370,7 @@ func (c *container) close() {
 	<-c.over
 	c.of.mu.Lock()
 	delete(c.of.gates, c.id)
+	delete(c.of.disk, c.id)
 	c.of.mu.Unlock()
 }
 
@@ -405,11 +411,8 @@ func (c *container) fill(ctx context.Context, bundle, commit, main string) error
 	if err != nil {
 		return err
 	}
-	if has := int(bytes>>20) - diskLeft; has < c.where.DiskMiB {
-		if has < min(leastDisk, c.where.DiskMiB) {
-			return waitsFor{words: fmt.Sprintf("The disk of this computer has %s free, and a box needs at least %s.", places.GB(int(bytes>>20)), places.GB(min(leastDisk, c.where.DiskMiB)+diskLeft))}
-		}
-		c.where.DiskMiB = has
+	if err := c.reserves(int(bytes >> 20)); err != nil {
+		return err
 	}
 	f, err := os.Open(bundle)
 	if err != nil {
@@ -418,6 +421,36 @@ func (c *container) fill(ctx context.Context, bundle, commit, main string) error
 	defer f.Close()
 	_, err = c.asks(ctx, f, boxTakes, commit, main)
 	return err
+}
+
+// reserves takes what this box may write out of what the disk has free. All boxes lie on one disk, and
+// those that run may still take what they were promised.
+func (c *container) reserves(free int) error {
+	c.of.mu.Lock()
+	defer c.of.mu.Unlock()
+	others := 0
+	for _, mib := range c.of.disk {
+		others += mib
+	}
+	least, needs := min(leastDisk, c.where.DiskMiB), "a box needs at least %s"
+	if c.where.whole {
+		least, needs = c.where.DiskMiB, "this check needs a box that may write %s, because less was not enough"
+	}
+	has := free - diskLeft - others
+	if has < least {
+		wait := waitsFor{words: "The disk of this computer has " + places.GB(free) + " free", help: helpDisk}
+		if others > 0 { // it will have more when they are over
+			wait.words, wait.help = wait.words+", of which the checks that run may still take "+places.GB(others), ""
+		}
+		wait.words += fmt.Sprintf(", and "+needs+". %s more stay free for all else.", places.GB(least), places.GB(diskLeft))
+		return wait
+	}
+	if has < c.where.DiskMiB {
+		c.where.wanted, c.where.DiskMiB = c.where.DiskMiB, has
+		_, _ = fmt.Fprintf(c.log, "[no more than %s of disk are free for it now]\n", places.GB(has))
+	}
+	c.of.disk[c.id] = c.where.DiskMiB
+	return nil
 }
 
 func (c *container) run(ctx context.Context, step string, args ...string) (ending, string, error) {

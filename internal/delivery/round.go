@@ -29,6 +29,7 @@ type did struct {
 	last                      []string
 	noWalk                    bool
 	limit                     string   // that ended it
+	small                     bool     // its box had less disk than the settings say, see Round.Small
 	refused                   []string // hosts that it wanted and does not reach
 }
 
@@ -117,6 +118,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", helpLog, err)
 	}
 	defer b.close()
+	if its, is := b.(*container); is {
+		where = its.where // it can have less disk than the settings say
+	}
 	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit) // what the box needed to begin is not its fault
 	defer end()
 	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
@@ -179,6 +183,10 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return *r.came(ctx, job, where, b, stepCheck, e, "", err)
 	case err != nil:
 		d.words = "Whether the check notices a fault was not seen in time."
+	case e.Limit == limitFull:
+		return *r.came(ctx, job, where, b, stepCheck, e, "", nil)
+	case e.Limit != "": // it was within them before, and it can have been one of them that stopped it
+		d.words = "Whether the check notices a fault was not seen: with broken files it came to a limit of its box."
 	case e.Code == 0:
 		return did{state: Red, step: stepCheck, words: hollow, first: strings.TrimSuffix(hollow, "."), noWalk: d.noWalk}
 	}
@@ -259,11 +267,15 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	case e.Limit == limitMemory:
 		words := fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB))
 		return over(Red, words, words)
+	case e.Limit == limitDisk && where.wanted > 0: // by the settings it would have had more
+		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on this computer", step, places.GB(where.DiskMiB)), "")
+		d.small, d.help = true, helpDisk
+		return d
 	case e.Limit == limitDisk:
 		words := fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB))
 		return over(Red, words, words)
 	case e.Limit == limitFull:
-		return unknown("the disk of this computer ran full", helpFolder)
+		return unknown("the disk of this computer ran full", helpDisk)
 	case e.Code < 0:
 		words := step + " ended the program that runs it, so nobody knows how it went"
 		return over(Red, words, words)
