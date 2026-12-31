@@ -516,6 +516,7 @@ export async function standIn() {
     if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
     if (path === '/api/v1/rounds') return json(s.rounds);
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));

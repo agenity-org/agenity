@@ -8,6 +8,8 @@
   import Button from './Button.svelte';
   import Card from './Card.svelte';
   import Empty from './Empty.svelte';
+  import Field from './Field.svelte';
+  import Fold from './Fold.svelte';
   import Menu from './Menu.svelte';
   import Row from './Row.svelte';
   import Rows from './Rows.svelte';
@@ -18,7 +20,7 @@
   import Waiting from './Waiting.svelte';
   import { LOOKS } from '../lib/look.js';
 
-  let look = $state(''), place = $state('b');
+  let look = $state(''), place = $state('b'), open = $state('one');
   let sheet = $state(''), menu = $state(null);
   let text = $state(''), said = $state([]), pressed = $state(0), reads = $state(true);
   let picked = $state('');
@@ -57,7 +59,9 @@
         <Button full onclick={() => (pressed += 1)}>Main thing</Button><Button onclick={() => (pressed += 1)}>Another one</Button><Button full sun>Agenity’s own</Button>
         <Button sign="plus">With a sign</Button><Button aria-pressed="true">Pressed</Button><Button disabled>Not now</Button><Button full disabled>Not now</Button>
         <Button full busy onclick={() => (pressed += 100)}>Saving …</Button><Button href="#there">Goes somewhere</Button><Button sign="close" label="Close" />
+        <Button quiet>Quiet</Button><Button quiet disabled>Quiet, not now</Button><Button danger>Takes away</Button>
       </div>
+      <p>The Git server does not answer. <Button quiet>Try again</Button> It stands in a sentence.</p>
       <p><small data-testid="pressed">Pressed {pressed} times</small></p>
       <div data-on="ink" class="on some"><Button full sun>18:00</Button><Button>20:00</Button><Button disabled>Later</Button></div>
     </section>
@@ -80,6 +84,18 @@
         <Card title="Pay by card" needs onclick={() => {}}>Waits for you</Card>
         <Card title={LONG}>Only to read</Card>
       </div>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <Fold title="Its model and its limits" says="Opus 5.6" open={open === 'one'} onopen={(on) => (open = on ? 'one' : '')}>
+        <Field label="Model" why="Another model counts from the next start."><select><option>Opus 5.6</option><option>{LONG}</option></select></Field>
+        <Field label="What one session may cost" trouble="Write a number."><input value="much" /></Field>
+        <Field label="Address" code><input placeholder="https://models.example.com/v1" /></Field>
+        <Field label="Its rules"><textarea rows="2" placeholder="For example: write tests first."></textarea></Field>
+      </Fold>
+      <Fold mark="2" title="What it was told" says={LONG} open={open === 'two'} onopen={(on) => (open = on ? 'two' : '')}>Build the shop.</Fold>
+      <Fold title="Keys of this installation" says="None" open={open === 'three'} onopen={(on) => (open = on ? 'three' : '')}>Nothing yet.</Fold>
     </section>
 
     <section>

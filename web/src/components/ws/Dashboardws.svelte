@@ -22,7 +22,6 @@
   import Later from '../../frame/Later.svelte';
   import Library from '../../frame/Library.svelte';
   import Names from '../../frame/Names.svelte';
-  import Over from '../../frame/Over.svelte';
   import Projects from '../../frame/Projects.svelte';
   import Room from '../../frame/Room.svelte';
   import State from '../../frame/State.svelte';
@@ -35,6 +34,8 @@
   import { appear } from '../../lib/appearance.svelte.js';
   import { forYou, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
+  import Sheet from '../../parts/Sheet.svelte';
+  import { overThePage } from '../../parts/over.svelte.js';
   import { cameIn, live, refresh, signedIn, signIn, startLive, stays } from '../../lib/live.svelte.js';
   import { choose, project } from '../../lib/project.svelte.js';
   import { says } from '../../lib/says.svelte.js';
@@ -88,6 +89,7 @@
   }
 
   onMount(() => {
+    overThePage.words = toast;
     const ends = [appear(), startLive(() => {
       nowhere = !location.hash;
       ends.push(followAddress(), follow(), fetchAll());
@@ -132,7 +134,7 @@
     </form>
   </main>
 {:else}
-  <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField} inert={here.place === 'new' || !!does.addTo}>
+  <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
     {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
     <div class="middle">
@@ -162,7 +164,11 @@
 
   <Dialogs />
   {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
-  {#if here.place === 'new'}<Over label={f.newWork}><Later is="begin" sessions={live.sessions} onstarted={onLeadStarted} onclose={away} /></Over>{/if}
+  {#if here.place === 'new'}<Sheet title={f.newWork} fixed onclose={away}><Later is="begin" inside sessions={live.sessions} onstarted={onLeadStarted} /></Sheet>{/if}
+  {#if overThePage.nothing}{@render toast()}{/if}
+{/if}
+
+{#snippet toast()}
   {#if live.refused || says.now}
     <div class="toast" role="status">
       <span>{live.refused || says.now}</span>
@@ -170,7 +176,7 @@
       {#if live.refused}<button onclick={() => location.reload()}>{f.loadAgain}</button>{/if}
     </div>
   {/if}
-{/if}
+{/snippet}
 
 <style>
   .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: hidden; }

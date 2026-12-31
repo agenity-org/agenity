@@ -5,6 +5,7 @@
 -->
 <script>
   import * as T from './layoutWs.js';
+  import { w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
   import { chatOf } from '../../lib/chats.svelte.js';
 
@@ -40,7 +41,7 @@
 </script>
 
 {#if tabs.length > 1}
-<div class="phone-tabs" role="tablist" aria-label="Panes" bind:this={strip} data-testid="phone-tabs">
+<div class="phone-tabs" role="tablist" aria-label={w.agent.panes} bind:this={strip} data-testid="phone-tabs">
   {#each tabs as t (t.key)}
     {@const on = !!t.leaf && t.leaf === activeLeafId}
     <button class="ptab" class:on role="tab" aria-selected={on} onclick={() => (t.leaf ? onpane(t.leaf) : onagent(t.name))}>
@@ -52,9 +53,10 @@
 {/if}
 
 <style>
-  .phone-tabs { flex: 0 0 auto; display: flex; gap: 0.25rem; overflow-x: auto; padding: 0.25rem 0.35rem; scrollbar-width: none; background: var(--calm-surface); border-bottom: 1px solid var(--calm-border); }
+  .phone-tabs { flex: 0 0 auto; display: flex; gap: var(--s1); overflow-x: auto; padding: 0 var(--s2); scrollbar-width: none; border-bottom: 1px solid var(--line); }
   .phone-tabs::-webkit-scrollbar { display: none; }
-  .ptab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35rem; min-width: 44px; max-width: 45vw; height: 44px; padding: 0 0.7rem; border: 0; border-radius: 10px; background: transparent; color: var(--calm-fg-muted); font: inherit; font-size: 0.85rem; cursor: pointer; }
-  .ptab.on { background: color-mix(in srgb, var(--calm-accent) 14%, transparent); color: var(--calm-fg); font-weight: 600; }
+  .ptab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--s2); min-width: var(--size-tap); max-width: 45vw; height: 48px; padding: 0 var(--s3); border: 0; border-bottom: 4px solid transparent; background: none; color: var(--soft); cursor: pointer; }
+  .ptab.on { border-color: var(--ink); color: var(--ink); font-weight: var(--w-strong); }
+  .ptab:focus-visible { outline-offset: -4px; }
   .plabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

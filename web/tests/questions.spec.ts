@@ -60,7 +60,7 @@ test('each question has its answer, and its numbers are those of the example, co
   await expect(q(page, 'cost').getByRole('list', { name: /by the model/ }).getByRole('listitem')).toHaveText([/GLM 5.2\s*200 thousand\s*12 points/, /Opus 5.5\s*343 thousand\s*7 points/, /Kimi K2.5\s*367 thousand\s*6 points/, /Several models together\s*600 thousand\s*5 points/]);
   await expect(q(page, 'cost')).toContainText('In all it took 10.4 million tokens. Of these, 360 thousand into planning and talking. Of 100 tokens, 80 were only read again');
   await expect(q(page, 'cost').getByRole('list', { name: /used for/ }).getByRole('listitem')).toHaveText([/Building\s*7 million/, /Repairing\s*3 million/, /Planning and talking\s*360 thousand/]);
-  await expect(q(page, 'me')).toContainText('One question waits for you. In the last 7 days you were asked 2 times, and that waited 4.5 hours in all.');
+  await expect(q(page, 'me')).toContainText('One question waits for you. In the last 7 days you were asked 2 times. Something waited for you for 4.5 hours.');
   await expect(q(page, 'me').getByRole('listitem').nth(5)).toHaveText(/Mon 18\s*3 hours/);
   await expect(q(page, 'daily')).toContainText('34 points proven in 10 days.');
   await expect(q(page, 'pile')).toContainText('Nothing is begun and not proven.');
@@ -72,6 +72,23 @@ test('each question has its answer, and its numbers are those of the example, co
   await expect(q(page, 'long').getByRole('list', { name: /each size/ }).getByRole('listitem')).toHaveText([/2 points\s*25 hours\s*3 tickets/, /5 points\s*2 days\s*4 tickets/]); // of the sizes 1 and 3 there are only two
   await q(page, 'good').getByRole('button').first().click(); // and each leads to its ticket
   await expect(page).toHaveURL(/#\/ticket\/3$/);
+});
+
+test('what waited is not said of another moment while the answer is on its way', async ({ page }) => {
+  project(courseOf('shop'));
+  api.waited = (when) => ({ open: when ? 0 : 1, days: [{ day: '2027-01-19', asked: 1, hours: 2 }] });
+  await open(page);
+  await expect(q(page, 'me')).toContainText('One question waits for you.');
+  let comes = () => {};
+  const held = new Promise<void>((done) => (comes = done));
+  await page.route('**/teams/shop/waited?at=*', async (r) => { await held; await r.fallback(); });
+  const asks = page.waitForRequest('**/teams/shop/waited?at=*');
+  await page.getByRole('slider').fill(String(at(13, 15)));
+  await expect(q(page, 'daily')).toContainText('in 4 days');
+  await asks;
+  await expect(q(page, 'me')).toHaveCount(0);
+  comes();
+  await expect(q(page, 'me')).toContainText('Nothing waited for you.');
 });
 
 test('where the hand rests the answers are those of that moment, and the picture has not moved under it', async ({ page }) => {

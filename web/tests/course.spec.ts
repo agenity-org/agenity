@@ -132,6 +132,27 @@ for (const wide of [320, 390, 720, 1360])
     }
   });
 
+// A project of which nothing is proven for long: what is left and all there is are one line, and both have words.
+const YOUNG = small(at(16, 9), [[0, 'ticket.created', 1, 'ready', 2], [40, 'ticket.created', 2, 'built', 4], [1, 'work.started', 3, 'work', 5], [90, 'proof.passed', 2, 'proven', 4], [20, 'work.started', 1, 'work', 2]]);
+for (const wide of [320, 390, 1360])
+  test(`no words of the picture lie on others, at no moment, ${wide} wide`, async ({ page }) => {
+    await page.setViewportSize({ width: wide, height: 860 });
+    for (const [name, course, begin, now] of [['young', YOUNG, at(16, 9), at(16, 13)], ['shop', courseOf('shop'), at(10, 20), NOW], ['year', courseOf('year'), +courseOf('year').course.from * 1000, nowOf('year')]] as const) {
+      project(course);
+      await open(page, { now });
+      await page.evaluate(() => document.fonts.ready);
+      for (let n = 1; n < 48; n++) {
+        await go(page, Math.round(begin + ((now - begin) * n) / 48));
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // what is measured then has its place
+        const on = await hero(page).getByRole('img').evaluate((svg) => {
+          const all = [...svg.querySelectorAll('text')].map((e) => ({ says: e.textContent, ...e.getBoundingClientRect().toJSON() }));
+          return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 4 && b.top < a.bottom - 4).map((b) => `"${a.says}" and "${b.says}"`));
+        });
+        expect.soft(on, `${name}, ${n} of 48`).toEqual([]);
+      }
+    }
+  });
+
 test('the axis has dates, however long the project is and whenever it began', () => {
   const HOUR = 3_600_000;
   for (const span of [2, 5, 9, 26, 50, 110, 144, 150, 190, 24 * 12, 24 * 20, 24 * 45, 24 * 100, 24 * 400, 24 * 1500])
