@@ -601,6 +601,9 @@ and nobody proves a ticket by them.
 - How big a ticket is say agents that have no part in it (the same record, points 13 to 19). `internal/poker` has the rules of a hand and all its words, without a clock, a network or a model.
   `internal/board/deal.go` finds the tickets without a size, deals, and writes what came out; `cmd/run.go` starts it. `internal/runtime/seat.go` is a seat: an agent on the subscription of a helper that has no
   tool, is in no list, and answers with the last words of its turn. `internal/memory/code.go` names the files where the code of a ticket is. The person's own card goes to `POST /api/v1/kanban/size`.
+- A sprint is a stretch of the clock, and no ticket moves because of it (the same record, points 20 to 26). `internal/ledger/sprint.go` says from the log when one begins and ends, what it promises and what it brought.
+  `internal/board/sprints.go` looks at the clock every 20 seconds and writes the beginning and the end into the log. Whoever leads says with `agenity.sprint` what one promises, and what is done in another way after it. The person
+  chooses how long they are, or that there are none, with `POST /api/v1/teams/{name}/flow`. The page gets them with the course, after news only when they are others.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of

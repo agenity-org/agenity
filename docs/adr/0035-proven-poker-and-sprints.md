@@ -128,19 +128,19 @@ promises at the end promises what is there already.
 
 **23. The goal of a sprint is one of its tickets.** Its title is the sentence, and its "proven when" says whether the goal is reached. A goal in words of its own would be one more text that nobody can check, and a program would call it reached.
 
-**24. A sprint counts five things**, all in the points of the board: *promised*, and *kept* of it; *added*, that is a ticket on which somebody worked or that was proven, and that nobody had promised; *returned*, what was proven before and
-does not work; and what it brought, by the four kinds of the lines (new, keep, repair, learn), with and without what came back. Half a ticket counts nothing. An urgent ticket needs nobody's yes: it is worked on at once and stands there as added. What comes back counts in the sprint in which it
-comes back, and the one before keeps what it had.
+**24. A sprint counts five things**, all in the points of the board: *promised*, and *kept* of it; *added*, that is a ticket on which somebody worked or that was proven, and that nobody had promised; *returned*, what was
+proven before and does not work; and what it brought, by the four kinds of the lines (new, keep, repair, learn), with and without what came back. Half a ticket counts nothing. An urgent ticket needs nobody's yes: it is
+worked on at once and stands there as added. What comes back counts in the sprint in which it comes back, and the one before keeps what it had.
 
 **25. The end asks six questions, and Agenity answers five of them.** Is the goal reached? What was promised, and what was kept? What came in between? What came back? What held up most? That is where its tickets lay for the most hours without
 anybody working at them: not begun, in review, or waiting for their proof. The sixth is for the one who leads: what do we do in another way? They are asked only when less was kept than promised or something came back, once, at the end of a step that they
 end anyway. The answer is one ticket at most, best for a check that a program can run, else for a skill, last for a sentence in `AGENTS.md`. Agenity does not take a second one for the same sprint.
 
-**26. The length can be chosen, and each project can do without.** Two hours, four, or a day; or no sprints. That is the word of the person, and stands in the log as `flow.chosen` with the time zone of their page. Until they have said something, the clock is that of whoever looks at the
-project when its first sprint begins, and it stays so. It holds from then on: a sprint that
-runs ends at once when they are switched off, and by its own clock when the length changes. Burn-down, points and the date of the end know nothing of sprints. After three sprints and twenty proven tickets of which it is known how long they took, the
-page says which length fits what was measured here: the shortest one in which 85 of 100 tickets come from their beginning to their proof. A shorter one could not keep its promises. We do not compare what an hour brings with one length or the other: that
-would need weeks of each, and the work is never the same.
+**26. The length can be chosen, and each project can do without.** Two hours, four, or a day; or no sprints. That is the word of the person, and stands in the log as `flow.chosen` with the time zone of their page. Until
+they have said something, the clock is that of whoever looks at the project when its first sprint begins, and it stays so. It holds from then on: a sprint that runs ends at once when they are switched off, and by its own
+clock when the length changes. Burn-down, points and the date of the end know nothing of sprints. After three sprints and twenty proven tickets of which it is known how long they took, the page says which length fits
+what was measured here: the shortest one in which 85 of 100 tickets come from their beginning to their proof. A shorter one could not keep its promises. We do not compare what an hour brings with one length or the other:
+that would need weeks of each, and the work is never the same.
 
 ## What we did not take
 
