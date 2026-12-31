@@ -88,6 +88,21 @@ func (c Course) At(t time.Time) int {
 	return sort.Search(len(c.Moments), func(i int) bool { return c.Moments[i].At.After(t) }) - 1
 }
 
+// LeftUntil is what was left from the first moment until a time, looked at so many times at even distances, the last time
+// at that time: enough for a line of a few pixels. It is empty while there was nothing.
+func (c Course) LeftUntil(t time.Time, times int) []int {
+	if len(c.Moments) == 0 || !c.Moments[0].At.Before(t) {
+		return nil
+	}
+	from, left := c.Moments[0].At, make([]int, times)
+	step := t.Sub(from) / time.Duration(times-1)
+	for i := range left {
+		left[i] = c.Moments[c.At(from.Add(step*time.Duration(i)))].Left
+	}
+	left[times-1] = c.Moments[c.At(t)].Left
+	return left
+}
+
 // At is how the ticket stood at a moment, by its place in Course.Moments.
 func (w *Way) At(moment int) Step {
 	n := sort.Search(len(w.Steps), func(i int) bool { return w.Steps[i].From > moment })

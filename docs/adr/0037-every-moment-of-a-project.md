@@ -115,7 +115,8 @@ log knows beside what each agent does at this moment, and gives for each such ti
 
 An agent that is still because it lets a helper do the work is not on this list while a helper works. A ticket that is handed in, or that waits for its proof, is not "in work". `needs`
 says that nothing goes on before the person does something: a question, a subscription, or nobody in the whole project who works. Only that is red. It is said for now and never for an
-earlier moment: what an agent did then is not known.
+earlier moment: what an agent did then is not known. Above all projects each says it in its own sentence, beside a small line of what is left (`Course.LeftUntil`). `GET /api/v1/home` counts
+both from the course that the page of that project has, so they cannot differ.
 
 **12. What moves no line has times of its own** (`internal/ledger/tally.go`): how the checks of each push ended (`checks`), what the work cost (`cost`), and how long tickets took (`took`). They are no moments, or the point
 would stop at each token. A push is a first try unless the one before it, of the same agent for the same ticket, was red. Tokens are what went in and out, as on the sheet of a ticket; what was
