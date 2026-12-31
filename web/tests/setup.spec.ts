@@ -50,6 +50,33 @@ async function connectGit(where: Locator, kind: string, token = 'good') {
   await where.getByRole('button', { name: 'Save + Connect' }).click();
 }
 
+// A click of a test scrolls by itself also where a person cannot. So the hand does it here, with the wheel.
+for (const [width, height] of [[390, 480], [1280, 480]]) {
+  test(`a hand reaches the end of the first steps and of new work, ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const reaches = async (what: Locator, where: string) => {
+      await expect(what, where).toBeVisible();
+      await expect(what, `${where}: it lies below the screen, else this shows nothing`).not.toBeInViewport({ ratio: 1 });
+      await page.mouse.move(width / 2, height / 2);
+      await expect(async () => { await page.mouse.wheel(0, 400); await expect(what, where).toBeInViewport({ ratio: 1, timeout: 200 }); }).toPass({ timeout: 5000 });
+    };
+    isNew();
+    await open(page);
+    for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
+      await page.goto(`${api.url}/app/${at}`);
+      await page.reload();
+      await reaches(setup(page).getByRole('button', { name: /^Voice/ }), `the first steps at ${at}`);
+    }
+    api.isNew = false;
+    api.providers = [ada];
+    for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
+      await page.goto(`${api.url}/app/${at}`);
+      await page.reload();
+      await reaches(lead(page).getByRole('button', { name: 'Send' }), `new work at ${at}`);
+    }
+  });
+}
+
 for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
   test(`a new installation, from the first page to the lead, ${size.width} wide`, async ({ page }, info) => {
     await page.setViewportSize(size);

@@ -820,7 +820,7 @@ test('Home fills the page: what waits has the room it needs, and nothing stands 
   for (const width of [390, 720, 1100, 1360, 1700]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 390) await open(page);
-    await expect(home(page).getByTestId('home-waited')).toHaveText('Today you were asked once. Something waited for you for 1 minute.');
+    await expect(home(page).getByTestId('home-waited')).toHaveText('Today you were asked once. Something waited for you for less than a minute.');
     const now = await laid();
     await page.screenshot({ path: info.outputPath(`home-fills-${width}.png`) });
     expect(now.columns, `${width}: columns`).toBe(width < 720 ? 1 : 2);
