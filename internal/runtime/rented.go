@@ -120,6 +120,7 @@ func (g rented) start(ctx context.Context, program string, o register.ProgramOrd
 		return nil, err
 	}
 
+	id := now.ID // the watcher below writes now
 	var mu sync.Mutex
 	is := func() places.Status { mu.Lock(); defer mu.Unlock(); return now }
 	why, ended := "", make(chan struct{})
@@ -127,7 +128,7 @@ func (g rented) start(ctx context.Context, program string, o register.ProgramOrd
 	go func() {
 		defer close(ended)
 		for !is().State.Over() {
-			next, err := at.State(watch, now.ID, is())
+			next, err := at.State(watch, id, is())
 			if err != nil {
 				why = strings.TrimRight(err.Error(), ".") + "."
 				return
@@ -142,13 +143,13 @@ func (g rented) start(ctx context.Context, program string, o register.ProgramOrd
 	}()
 	return &RunningProgram{
 		// Only ioGrid's own line leads to the program, for whoever shows the key. It keeps the key.
-		Address: strings.TrimRight(o.From, "/") + "/v1/programs/" + now.ID + "/http", Key: key, Ended: ended,
+		Address: strings.TrimRight(o.From, "/") + "/v1/programs/" + id + "/http", Key: key, Ended: ended,
 		Why:   func() string { <-ended; return why },
 		Waits: func() string { return rentedWords(is()) },
 		Stop: sync.OnceFunc(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), stopTime)
 			defer cancel()
-			for pause := 200 * time.Millisecond; at.Stop(ctx, now.ID) != nil && ctx.Err() == nil; pause *= 2 {
+			for pause := 200 * time.Millisecond; at.Stop(ctx, id) != nil && ctx.Err() == nil; pause *= 2 {
 				select {
 				case <-time.After(pause):
 				case <-ctx.Done():

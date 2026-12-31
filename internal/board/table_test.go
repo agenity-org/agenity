@@ -237,7 +237,7 @@ func TestABoardWithManyTickets(t *testing.T) {
 }
 
 // The bar of the page: 300 ms with 500 tickets and 50,000 events. It takes a tenth of that, and many
-// times as long while the tests look for races.
+// times as long while the tests look for races (tableMayTake).
 func TestTheTableIsFast(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
@@ -274,7 +274,7 @@ func TestTheTableIsFast(t *testing.T) {
 		began := time.Now()
 		table, err := s.Table(context.Background(), h.Repo(), false)
 		took := time.Since(began)
-		if t.Logf("%s: %d cards in %v", what, len(table.Cards), took); err != nil || len(table.Cards) != 500 || took > 1500*time.Millisecond {
+		if t.Logf("%s: %d cards in %v", what, len(table.Cards), took); err != nil || len(table.Cards) != 500 || took > tableMayTake {
 			t.Errorf("%s: %d cards in %v, %v", what, len(table.Cards), took, err)
 		}
 	}

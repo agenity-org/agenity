@@ -359,6 +359,9 @@ func TestARedRoundIsToldOnce(t *testing.T) {
 	if got := b.rounds.MayClose(t.Context(), b.repo, 8); got != "" {
 		t.Errorf("another ticket may not: %q", got)
 	}
+	if !b.rounds.Checking(t.Context(), b.repo, 7) || b.rounds.Checking(t.Context(), b.repo, 8) {
+		t.Error("somebody is asked whether a ticket works whose check is red, or nobody about another one")
+	}
 	b.ends(red(2), Red)
 	b.ends(red(3), Red)
 	time.Sleep(100 * time.Millisecond)
@@ -373,6 +376,9 @@ func TestARedRoundIsToldOnce(t *testing.T) {
 	if got := b.rounds.MayClose(t.Context(), b.repo, 7); got != "" {
 		t.Errorf("after a green one it may be closed: %q", got)
 	}
+	if b.rounds.Checking(t.Context(), b.repo, 7) {
+		t.Error("after a green one nobody is asked whether it works")
+	}
 	if n := len(b.agents.heard("ben")); n != 4 {
 		t.Errorf("four rounds, and it heard %d times", n)
 	}
@@ -384,6 +390,9 @@ func TestNobodyClosesBeforeTheRoundIsOver(t *testing.T) {
 	r := b.open()
 	r.look(t.Context(), b.repo)
 	b.push("feat/x", "quick (#7)", map[string]string{"main.go": "say Bye\n"})
+	if !r.Checking(t.Context(), b.repo, 7) {
+		t.Error("nobody has looked for the push of a moment ago")
+	}
 	if got := r.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "is not over") {
 		t.Errorf("it may be closed: %q", got)
 	}
@@ -392,6 +401,9 @@ func TestNobodyClosesBeforeTheRoundIsOver(t *testing.T) {
 	gitIn(t, b.clone, "push", "-q", "origin", ":feat/x") // the branch goes away, and the red round with it?
 	if got := r.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "that branch is gone") {
 		t.Errorf("without its branch it may be closed: %q", got)
+	}
+	if !r.Checking(t.Context(), b.repo, 7) {
+		t.Error("the red one is forgotten with its branch")
 	}
 	gitIn(t, b.clone, "checkout", "-q", "main")
 	b.push("main", "in another way (#7)", map[string]string{"main.go": "say Hello\n", "more": "x\n"})
@@ -568,6 +580,9 @@ func TestARestartRunsARoundAgainOnce(t *testing.T) {
 	}
 	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "nobody knows whether it works") {
 		t.Errorf("nobody has seen it work, and its ticket may be closed: %q", got)
+	}
+	if b.rounds.Checking(t.Context(), b.repo, 7) { // then all the more
+		t.Error("nobody is asked whether it works, because its check could not be run")
 	}
 }
 

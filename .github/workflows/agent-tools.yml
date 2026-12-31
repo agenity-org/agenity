@@ -1,0 +1,67 @@
+name: agent-tools
+
+# The tools in the image of the agents are an image of their own (docs/adr/0055). Its name has the month in it. This makes
+# the one of a new month, so that the system in it gets its repairs, and a new one whenever somebody asks for it.
+#
+# What that costs: the first version of Agenity after it brings all of the tools to each computer again, minutes in place
+# of seconds. And between two of them a repair of the system is up to a month old. When one cannot wait, start this
+# by hand and release a version after it. A release of a new month makes the tools itself when this did not run.
+
+on:
+  schedule:
+    - cron: '23 3 1 * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Dockerfile.agent
+      - scripts/agent-image.sh
+      - scripts/agent-image-real-registry.sh
+      - .github/workflows/agent-tools.yml
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, machine: ubuntu-latest}
+          - {arch: arm64, machine: ubuntu-24.04-arm}
+    name: tools (${{ matrix.arch }})
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # to sign them
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf %s "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.1'
+      - name: Make them
+        shell: bash # with pipefail, or tee hides what is red
+        env:
+          SIGNED: 'yes'
+          HOW: ${{ github.event_name == 'schedule' && 'tools' || 'anew' }}
+        run: scripts/agent-image.sh "$HOW" "ghcr.io/${GITHUB_REPOSITORY,,}-agent" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  proof:
+    # A change of the recipe, with a registry on the machine of this check: nothing of ours is touched.
+    name: the tools are made once
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: scripts/agent-image-real-registry.sh

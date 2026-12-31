@@ -73,6 +73,7 @@ type chatRow struct {
 
 	Answers  string        `json:"answers,omitempty"`   // the message that this one belongs to: of a chat, or the question of an agent
 	Item     *foryou.Item  `json:"item,omitempty"`      // what the daemon knows about a question, a decision and so on
+	More     []foryou.Item `json:"more,omitempty"`      // the questions that stand on the same card and have no message of their own
 	Noted    []own.Thing   `json:"noted,omitempty"`     // what of it holds longer (docs/adr/0042)
 	NotNoted bool          `json:"not_noted,omitempty"` // something of it looks like a password or a key, and nobody notes one
 	First    *foryou.First `json:"at_once,omitempty"`   // what the person read at once, because the agent was at work
@@ -162,6 +163,9 @@ func (s *Server) chatList(ctx context.Context) []chat {
 			}
 		}
 		for _, q := range c.Open {
+			if q.With != "" { // the one before it on its card has called them
+				continue
+			}
 			if c.Calls == nil || !q.Asked.Before(c.Calls.At) {
 				c.Calls = &calling{beginning(q.Text), q.Asked, true, q.Choices}
 			}
@@ -406,7 +410,10 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 // linked adds what the daemon knows about the messages of a chat: which one answers which, and what
 // became of a question. The first answer to a message is for whoever has written it, and an item for whom it is.
 func (s *Server) linked(ctx context.Context, all []chatRow) []chatRow {
-	list := s.rt.ForYou()
+	list, there := s.rt.ForYou(), map[string]bool{}
+	for _, m := range all {
+		there[strings.TrimPrefix(m.ID, "alert:")] = true
+	}
 	for i := range all {
 		id := strings.TrimPrefix(all[i].ID, "alert:")
 		if all[i].Answers = list.To(id); all[i].Kind == theirs {
@@ -418,6 +425,11 @@ func (s *Server) linked(ctx context.Context, all []chatRow) []chatRow {
 		if is, known := list.One(id); known && s.isFor(ctx, is) {
 			is = s.asItIsNow(is)
 			all[i].Item = &is
+			if is.Proof {
+				for _, q := range list.All(func(q foryou.Item) bool { return q.With == is.ID && !there[q.ID] && s.isFor(ctx, q) }) {
+					all[i].More = append(all[i].More, s.asItIsNow(q))
+				}
+			}
 		}
 	}
 	return all

@@ -322,6 +322,11 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 With its own settings the chart starts no agent. `compose.yaml` gives the daemon neither the machine's podman nor the agents' programs.
 
+**The image of the agents has two parts** ([ADR 0055](adr/0055-the-tools-of-the-agents-are-an-image-of-their-own.md)). The system and the
+programs of others are an image of their own at the registry, `tools-<month>-<sum of their text in Dockerfile.agent>-<processor>`, which a
+release makes only when it is not there. Agenity's program and its scripts, about 18 MB, lie on top of it, by its digest. So a computer that has
+one version fetches only those for the next. `scripts/agent-image.sh` does that; `Dockerfile.agent` alone gives the same image without it.
+
 ## 4. How a message travels
 
 ```mermaid
@@ -618,6 +623,9 @@ and nobody proves a ticket by them.
 - Whoever built a ticket cannot prove it: `agenity.prove` takes the word of another agent or of the person, with what they saw
   ([adr/0035](adr/0035-proven-poker-and-sprints.md)). What each type of ticket needs stands in `internal/ledger/proof.go`, and `internal/board/prove.go` looks up what a program can:
   whether a check with that name stands in the code of the main branch, whether the tickets exist that a review names, whether another change went through a pipeline since then.
+- A ticket that waits for its proof always has somebody who is asked ([adr/0057](adr/0057-somebody-is-asked-whether-it-works.md)). When the one who leads has let its step or ten quiet minutes pass, `internal/runtimehttp/asks_in_place.go`
+  asks in its place, each minute and without a model: another agent that did not build it (`internal/runtime/proofs.go`), else the person, with the question that `agenity.prove` makes. Several questions of a project are one card and one call
+  (`with` in `internal/foryou`, `components/home/Proofs.svelte`). `proofs` of `GET /api/v1/home` says who looks at what waits.
 - `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
   with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
   (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.

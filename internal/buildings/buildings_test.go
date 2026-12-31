@@ -155,8 +155,15 @@ func TestAClusterSomewhereElse(t *testing.T) {
 		}
 	}
 	b.becomes(t, one.ID, Here)
-	if is, err := at.Facts(t.Context()); err != nil || is.Version != "0.9.0" {
-		t.Errorf("the old one is still there: %+v, %v", is, err)
+	// The command is used up before its line stands: for a moment the old one still answers.
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		is, err := at.Facts(t.Context())
+		if err == nil && is.Version == "0.9.0" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the old one is still there: %+v, %v", is, err)
+		}
 	}
 
 	if _, err := b.Remove(one.ID); err != nil {

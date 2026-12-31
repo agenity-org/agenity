@@ -309,6 +309,7 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
+	s.asksInPlace(ctx, time.Now())
 }
 
 // endsAbout asks the Git server about the tickets of these questions, and ends those that are over. Whoever asked hears
@@ -327,17 +328,19 @@ func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 		}
 		asks, cancel := context.WithTimeout(ctx, 10*time.Second)
 		issue, err := b.Read(asks, q.Ticket)
-		again := false
-		if err == nil && !issue.Closed && s.Scribe != nil {
+		over := false
+		if err == nil && s.Scribe != nil {
 			is, _, err := s.Scribe.Standing(asks, q.Repo, issue)
-			again = err == nil && is.Looks() != ledger.Person
+			over = err == nil && is.Looks() != ledger.Person
 		}
 		cancel()
-		switch {
-		case err != nil || s.hand.has(q.Repo, q.Ticket): // the person says it now, and then they hear that
-		case issue.Closed:
-			s.noAnswer(ctx, s.rt.TicketClosed(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” is closed now, so nobody answers what you asked about it. Go on with what comes next.", q.Ticket, issue.Title))
-		case again:
+		if err != nil || s.hand.has(q.Repo, q.Ticket) { // the person says it now, and then they hear that
+			continue
+		}
+		if issue.Closed {
+			s.noAnswer(ctx, s.rt.TicketShut(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” is closed now, so nobody answers what you asked about it. Go on with what comes next.", q.Ticket, issue.Title))
+		}
+		if over {
 			s.noAnswer(ctx, s.rt.NoProof(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” does not wait for its proof any more, so nobody says now whether it works. Look at how it stands, and ask again when it is built.", q.Ticket, issue.Title))
 		}
 	}

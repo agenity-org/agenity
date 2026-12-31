@@ -1,7 +1,7 @@
 // The first page (GET /api/v1/home, docs/adr/0031): how the projects stand, what waits for the person
 // and what is new. And what the person does there: an answer, and a decision that they take back.
 import { NO_ANSWER } from "./answer.js";
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import { loadChats, onNews } from "./chats.svelte.js";
 import { known } from "./kept.svelte.js";
 import { ask } from "./setup.js";
@@ -74,7 +74,7 @@ export function watchHome(project, tells, at = 0) {
 
 // What stands on Home now with its buttons, by ID. The conversation beside Home does not show the same card a second
 // time, it leads there. null while Home still reads, and nothing where there is no Home.
-let cards = $state.raw([]);
+let cards = $state.raw([]), sought = $state("");
 // What the person has said to a question, or for whom they have kept something. Each place that shows it says so at once.
 let done = $state.raw({});
 const does = (id, what) => { done = { ...done, [id]: what }; };
@@ -84,7 +84,9 @@ export const onHome = {
   has: (id) => !!cards?.includes(id),
   /** What is done with stays, until the conversation has read it too. */
   shows(ids) { const were = untrack(() => cards || []).filter((id) => untrack(() => doneWith(id))); cards = ids && [...new Set([...ids, ...were])]; },
-  leadsTo(id) { const card = document.getElementById(`card-${id}`); card?.scrollIntoView({ block: "center" }); card?.focus({ preventScroll: true }); },
+  /** Where something led last. A card that shows only some of its lines shows that one too. */
+  get sought() { return sought; },
+  async leadsTo(id) { sought = id; await tick(); const card = document.getElementById(`card-${id}`); card?.scrollIntoView({ block: "center" }); card?.focus({ preventScroll: true }); },
 };
 
 async function post(id, what, body) {
@@ -131,6 +133,13 @@ export function whenWas(at, now = Date.now(), since = false) {
 export function thenWas(at, now = Date.now()) {
   const when = whenWas(at, now, true);
   return new Date(at).toDateString() === new Date(now).toDateString() ? w.home.at(when) : when;
+}
+
+/** The questions as they stand on cards, each with its ID: those whether tickets of a project work are one (docs/adr/0057), every other one stands alone. */
+export function cardsOf(questions) {
+  const all = new Map();
+  for (const q of questions) { const card = (q.proof && q.with) || q.id; all.set(card, [...(all.get(card) || []), q]); }
+  return [...all];
 }
 
 /** A text without the signs of Markdown, for a line that has room for little. */
