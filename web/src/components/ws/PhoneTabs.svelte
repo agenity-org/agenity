@@ -7,7 +7,7 @@
   import * as T from './layoutWs.js';
   import { w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
-  import { chatOf } from '../../lib/chats.svelte.js';
+  import { calledOf, chatOf } from '../../lib/chats.svelte.js';
 
   let {
     layout = null,
@@ -24,12 +24,12 @@
       const name = l.widget === 'terminal' ? l.config?.agent || '' : '';
       const meta = T.paneMeta(l.widget);
       return { key: l.id, leaf: l.id, terminal: l.widget === 'terminal', name,
-        label: name || meta.label };
+        label: name ? calledOf(name, true) : meta.label };
     });
     const last = all.map((t) => t.terminal).lastIndexOf(true);
     if (last < 0) return all;
     const others = roster.filter((n) => !all.some((t) => t.name === n))
-      .map((n) => ({ key: 'agent ' + n, leaf: '', terminal: true, name: n, label: n }));
+      .map((n) => ({ key: 'agent ' + n, leaf: '', terminal: true, name: n, label: calledOf(n, true) }));
     return [...all.slice(0, last + 1), ...others, ...all.slice(last + 1)];
   });
 

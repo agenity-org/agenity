@@ -12,7 +12,7 @@
 <script>
   import Icon from '../components/Icon.svelte';
   import { here } from '../lib/here.svelte.js';
-  import { choose, project } from '../lib/project.svelte.js';
+  import { choose, project, projectName } from '../lib/project.svelte.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
   import Pick from '../parts/Pick.svelte';
@@ -29,9 +29,9 @@
   {#if about && project.all.length > 1}
     <span class="project"><Pick data-leads label={w.frame.project} value={now} onchange={(name) => choose(name)}>
       {#if all}<option value="">{w.frame.allProjects}</option>{/if}
-      {#each project.all as p (p)}<option value={p}>{p}</option>{/each}
+      {#each project.all as p (p)}<option value={p}>{projectName(p)}</option>{/each}
     </Pick></span>
-  {:else if about && now}<span class="only">{now}</span>{/if}
+  {:else if about && now}<span class="only">{projectName(now)}</span>{/if}
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
   {#if more}<More />{/if}
 </header>

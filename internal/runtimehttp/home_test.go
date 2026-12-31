@@ -137,7 +137,7 @@ func TestTheFirstPage(t *testing.T) {
 }
 
 func TestTheFirstPageOfAllProjects(t *testing.T) {
-	h, git, log := aShop(t)
+	h, _, _ := aShop(t)
 	h.asked("cem", "blog", "tech-lead")
 	h.person.steps = func() map[string]bool { return map[string]bool{"bob": true} }
 	h.tells("cem", "question", "Who may write?", "why=These are people that you know.")
@@ -155,14 +155,58 @@ func TestTheFirstPageOfAllProjects(t *testing.T) {
 		t.Errorf("the shop: %+v", one.homeInShort)
 	}
 
-	// Both are in one repository: on what nobody works there, nobody works in either, and that is still one ticket.
+	// An agent without a project makes no third project of it, and where it works too, it is not said that all work in them.
+	h.asked("max", "", "backend-developer")
+	if got := h.home(h.firstPage(), ""); len(got.Projects) != 3 || got.Says != "One agent is at work in your 2 projects, and one question waits for you." {
+		t.Errorf("with an agent beside the projects: %q, %+v", got.Says, got.Projects)
+	}
+	h.person.steps = func() map[string]bool { return map[string]bool{"bob": true, "max": true} }
+	if got := h.home(h.firstPage(), ""); got.Says != "2 agents are at work, and one question waits for you." {
+		t.Errorf("one of them works beside the projects: %q", got.Says)
+	}
+}
+
+// After a night with many finished tickets, what went wrong would be the first to fall off the end of the list.
+func TestWhatWentWrongIsNeverCutOff(t *testing.T) {
+	list := func(kinds string) (all []news) {
+		for i, k := range kinds {
+			all = append(all, news{ID: fmt.Sprint(i), Kind: map[rune]string{'f': "finished", 'p': "problem"}[k]})
+		}
+		return all
+	}
+	for _, one := range []struct {
+		kinds, want string
+		most, more  int
+	}{
+		{"fffpfp", "0 3 5", 3, 3},
+		{"ffp", "0 1 2", 3, 0},
+		{"pppp", "0 1", 2, 2},
+		{"", "", 3, 0},
+	} {
+		some, more := theNewest(list(one.kinds), one.most)
+		ids := []string{}
+		for _, n := range some {
+			ids = append(ids, n.ID)
+		}
+		if got := strings.Join(ids, " "); got != one.want || more != one.more {
+			t.Errorf("%s: %q and %d more, want %q and %d", one.kinds, got, more, one.want, one.more)
+		}
+	}
+}
+
+// Two projects in one repository: on what nobody works there, nobody works in either, and above them that is still one ticket.
+func TestHomeSaysOnWhatNobodyWorks(t *testing.T) {
+	h, git, log := aShop(t)
+	h.asked("cem", "blog", "tech-lead")
+	h.person.steps = func() map[string]bool { return map[string]bool{"bob": true} }
+	h.tells("cem", "question", "Who may write?", "why=These are people that you know.")
 	then := time.Now()
 	if err := log.Append(t.Context(), ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: 3, Kind: ledger.WorkStarted, By: ledger.By{Agent: "eve"}, At: then, From: ledger.Own}); err != nil {
 		t.Fatal(err)
 	}
 	const nobody = " Nobody works on one ticket that is in work."
 	eventually(t, "Home says that nobody works on it", func() bool { return strings.HasSuffix(h.home(h.firstPage(), "").Says, nobody) })
-	got = h.home(h.firstPage(), "")
+	got := h.home(h.firstPage(), "")
 	if want := "One agent is at work in your 2 projects, and one question waits for you." + nobody; got.Says != want {
 		t.Errorf("all of them: %q, want %q", got.Says, want)
 	}
@@ -491,14 +535,16 @@ func TestHowAProjectStands(t *testing.T) {
 		"24 of 32 points are proven, and nobody is at work: one question waits for you. ":        howItStands(with(24, 32, nil), 1, []string{"Ada"}, now) + " ",
 		"All 32 points are proven, and nobody is at work: it has asked Ada something.":           howItStands(with(32, 32, nil), 0, []string{"Ada"}, now),
 
-		"Nobody is at work now in your 3 projects, and nothing waits for you.":                                         howAllStand(3, nil, 0, 0, false),
-		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":              howAllStand(2, []string{"shop"}, 1, 1, false),
-		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and nothing waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, 0, false),
-		"3 of your 5 projects are finished. 2 agents are at work in your 2 other projects, and nothing waits for you.": howAllStand(5, []string{"a", "b", "c"}, 2, 0, false),
-		"Your 2 projects are finished.": howAllStand(2, []string{"shop", "blog"}, 0, 0, false),
-		"“shop” is finished.":           howAllStand(1, []string{"shop"}, 0, 0, false),
-		"4 agents are at work in your 3 projects, and one question waits for you.":              howAllStand(3, nil, 4, 1, false),
-		"One ticket was in work in your 3 projects, and 2 questions waited for you.":            howAllStand(3, nil, 1, 2, true),
+		"Nobody is at work now in your 3 projects, and nothing waits for you.":                                         howAllStand(3, nil, 0, 0, false, false),
+		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":              howAllStand(2, []string{"shop"}, 1, 1, false, false),
+		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and nothing waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, 0, false, false),
+		"3 of your 5 projects are finished. 2 agents are at work in your 2 other projects, and nothing waits for you.": howAllStand(5, []string{"a", "b", "c"}, 2, 0, false, false),
+		"Your 2 projects are finished.":                                                         howAllStand(2, []string{"shop", "blog"}, 0, 0, false, false),
+		"“shop” is finished.":                                                                   howAllStand(1, []string{"shop"}, 0, 0, false, false),
+		"2 agents are at work, and nothing waits for you.":                                      howAllStand(3, nil, 2, 0, false, true),
+		"“shop” is finished. One agent is at work, and nothing waits for you.":                  howAllStand(1, []string{"shop"}, 1, 0, false, true),
+		"4 agents are at work in your 3 projects, and one question waits for you.":              howAllStand(3, nil, 4, 1, false, false),
+		"One ticket was in work in your 3 projects, and 2 questions waited for you.":            howAllStand(3, nil, 1, 2, true, false),
 		"24 of 32 points were proven, 0 tickets were in work, and one question waited for you.": howItStood(with(24, 32, nil), 1),
 	} {
 		if got != want {

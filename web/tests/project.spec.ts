@@ -93,7 +93,7 @@ for (const theme of ['light', 'dark']) {
     expect(works.length).toBeGreaterThan(0);
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
-    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
+    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /Tech Lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
     await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
     await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
     expect(await paleTexts(page, '.project')).toEqual([]);
@@ -236,7 +236,7 @@ test('the state, the costs and the board of a project, on two of them', async ({
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
   await page.getByLabel('Project', { exact: true }).selectOption('shop');
-  await expect(project(page).getByRole('row', { name: /^lead/ })).toContainText('$9.60');
+  await expect(project(page).getByRole('row', { name: /^Tech Lead/ }).filter({ hasText: '$' })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
   await show(page, 'Board');
   await expect(page.getByTestId('board')).toContainText('The first issue');

@@ -12,7 +12,7 @@ const REST = 3000; // an agent at work is news many times a second
 export function projectsOf(sessions) {
   const by = new Map();
   for (const s of sessions) if (s.team && s.team !== "skill-check" && s.role !== "shepherd") by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
-  return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  return [...by].sort((a, b) => (a[0] === "default") - (b[0] === "default") || b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }
 
 const watches = new Set();
@@ -113,10 +113,10 @@ export const keptForMe = () => said(fetch("/api/v1/kept"));
 export const dropKept = async (id) => (await said(fetch(`/api/v1/kept/${encodeURIComponent(id)}`, { method: "DELETE" }))).error || "";
 
 /** A time as somebody says it, on the clock of this device. */
-export function whenWas(at, now = Date.now()) {
+export function whenWas(at, now = Date.now(), since = false) {
   const t = new Date(at), minutes = Math.round((now - t) / 60_000);
-  if (minutes < 1) return w.home.now;
-  if (minutes < 60) return w.home.minutesAgo(minutes);
+  if (!since && minutes < 1) return w.home.now;
+  if (!since && minutes < 60) return w.home.minutesAgo(minutes);
   const clock = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
   return days === 0 ? clock : days === 1 ? w.home.yesterday(clock) : w.home.day(t.toLocaleDateString(lang, days < 7 ? { weekday: "long" } : { day: "numeric", month: "long" }), clock);

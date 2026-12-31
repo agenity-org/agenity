@@ -21,16 +21,17 @@
 </script>
 
 <button bind:this={button} type="button" class="mic" class:wave class:off style:--level={ring} aria-label={label} title={label} aria-pressed={pressed} {disabled} {onclick} {...more}>
-  <Icon name={wave ? "wave" : off ? "muted" : "mic"} size={22} />
+  <Icon name={wave ? "wave" : off ? "muted" : "mic"} size={24} />
 </button>
 
 <style>
-  .mic { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-fg); background: transparent; cursor: pointer; box-shadow: 0 0 0 calc(var(--level) * 5px) color-mix(in srgb, var(--calm-accent) 45%, transparent); }
-  .mic:hover { background: color-mix(in srgb, var(--calm-fg) 10%, transparent); }
-  .mic[aria-pressed="true"] { color: var(--calm-on-primary); background: var(--calm-primary); }
-  .mic.off { color: var(--calm-danger-text); background: var(--red-wash); }
-  .mic[data-hold] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border: 2px solid var(--calm-accent); }
-  .mic:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
+  .mic { flex: 0 0 auto; display: inline-grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; box-shadow: 0 0 0 calc(var(--level) * 5px) color-mix(in srgb, var(--ink) 35%, transparent); }
+  @media (hover: hover) { .mic:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); } }
+  /* The wave is Agenity itself. */
+  .wave { background: var(--sun); color: var(--on-sun); }
+  @media (hover: hover) { .wave:hover { background: color-mix(in srgb, var(--sun) 88%, var(--on-sun)); } }
+  .mic[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+  .mic.off { background: var(--tint); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+  .mic[data-hold] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border: 2px solid var(--ink); }
   .mic:disabled { opacity: 0.5; cursor: not-allowed; }
-  @media (max-width: 719px) { .mic { width: 44px; height: 44px; } }
 </style>
