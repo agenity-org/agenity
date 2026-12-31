@@ -58,7 +58,7 @@
     const a = k.alone;
     return {
       id: k.number, name: title(k), value: k.age, says: w.long(k.age), needs: a?.needs, show: a && !['waits', 'gone', 'nobody'].includes(a.why) ? a.who : '', onclick: () => onticket(k.number),
-      more: [a ? w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now) : w.hasIt(calledOf(k.name), w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
+      more: [a ? w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for), of: a.halt === 'money' ? calledOf(a.of) : a.of }, now) : w.hasIt(calledOf(k.name), w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
     };
   }));
 

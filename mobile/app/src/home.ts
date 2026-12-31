@@ -13,10 +13,11 @@ export type Item = {
 };
 export type Short = { name: string; lead?: string; says: string; for_you: number; at_work: number; to_look_at: number; proven: number; of: number; unit: 'points' | 'tickets'; /** What was left from the first moment until this one, at even distances. */ left?: number[] };
 export type Works = { name: string; team: string; lead?: boolean; model?: string; ticket?: Ticket; since?: string; step?: string; at?: string };
+export type Rests = { who: string; team: string; why: string; halt?: string; of?: string; most?: number; until?: string };
 export type News = { id: string; kind: string; team: string; by?: string; text: string; said?: string; at: string; ticket?: Ticket };
 export type Home = Short & {
   all?: boolean; past?: boolean; names: string[]; questions: Item[]; look: Item[]; work: Works[]; news: News[]; more_news: number;
-  since: string; first: boolean; decided: Item[]; projects: Short[]; tickets: string; tickets_read?: string; now: string; guessed: number; kept: number;
+  rest?: Rests[]; all_rest?: boolean; since: string; first: boolean; decided: Item[]; projects: Short[]; tickets: string; tickets_read?: string; now: string; guessed: number; kept: number;
 };
 /**
  * at: when it came. then: the moment that it shows, 0 for now. old: this Agenity has no Home yet. kept: it is from before

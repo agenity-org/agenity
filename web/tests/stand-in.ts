@@ -24,6 +24,13 @@ export function agent(name: string, extra: object = {}) {
   return { id: name + '-1', name, agent: 'claude-code', agent_slug: 'claude-code', team: 'default', role: 'worker', live: true, exited: false, created_at: '2026-01-01T00:00:0' + name.length + 'Z', cwd: '/work', ...extra };
 }
 
+/** Why an agent cannot go on, as the daemon says it with each one (runtimehttp/alone.go). */
+export function restOf(a: any) {
+  if (!a.halt || a.exited || a.paused || a.continues || a.coming_back || a.live === false) return undefined;
+  const { kind, until, of, most } = a.halt;
+  return kind === 'limit' ? { why: 'rests', until } : { why: kind === 'day' ? 'rests' : 'halted', halt: kind, of, most, until };
+}
+
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
 
 /** Where the checks run, as the daemon says it (delivery.Where): on the computer of Agenity, or in a cluster that a person has chosen. */
@@ -523,9 +530,10 @@ export async function standIn() {
       const then = query.has('at') ? { past: true, now: query.get('at'), for_you: 0, questions: [], look: [], kept: 0, decided: [], ...s.homeThen?.(Date.parse(query.get('at')!)) } : {};
       const line = (name: string) => ({ name, says: 'Nobody is at work now.', proven: 0, of: 0, ...s.home[name], for_you: s.openOnes('question', name).length, at_work: s.home[name]?.work?.length ?? 0, to_look_at: s.openOnes('look', name).length });
       const work = all ? names.flatMap((t) => s.home[t]?.work ?? []) : s.home[of]?.work ?? [];
+      const here = s.sessions.filter((a) => all || a.team === of), rest = here.flatMap((a) => (restOf(a) ? [{ team: a.team, who: a.name, lead: a.name === leadOf(a.team) || undefined, ...restOf(a) }] : [])).sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
       return json({
         all: all || undefined, names, waited: [], kept: s.kept.length, news: [], more_news: 0, since: new Date(Date.now() - 864e5).toISOString(), first: false, tickets: '', now: new Date().toISOString(), ...line(all ? '' : of),
-        work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}), ...then,
+        work, at_work: work.length, rest, all_rest: rest.length > 0 && rest.length === here.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}), ...then,
       });
     }
     const [, shown, which] = path.match(/^\/api\/v1\/(?:for-you|kept)\/([^/]+)\/files\/(\d+)$/) ?? [];
@@ -653,7 +661,7 @@ export async function standIn() {
       return json(s.messages.find((m) => m.id === body.id), 201);
     }
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: called(s.sessions), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: called(s.sessions.map((a) => ({ rest: restOf(a), ...a }))), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': called(s.economy),
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

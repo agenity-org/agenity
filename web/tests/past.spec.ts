@@ -30,6 +30,7 @@ async function shop(page: Page, others = false) {
   const [lead, bob] = api.sessions = [agent('ann', { team: 'shop', repo_url, plan: { goal: 'x' } }), agent('bob', { team: 'shop', repo_url })];
   Object.assign(lead, { idle_seconds: 1, bytes_5m: 4000 });
   Object.assign(bob, { idle_seconds: 1, bytes_5m: 4000 });
+  api.sessions.push(agent('cem', { team: 'shop', repo_url, halt: { kind: 'day', of: 'Models TODAY', most: 5, until: iso(NOW + DAY) } }));
   if (others) api.sessions.push(agent('eve', { team: 'bakery', plan: { goal: 'y' } }));
   api.home[''] = { says: 'Says TODAY', tickets: 'old', tickets_read: iso(NOW - 3 * 3_600_000), waited: [{ day: '2027-01-16', asked: 2, hours: 3 }], news: [{ id: 'n', kind: 'finished', team: 'shop', by: 'bob', text: 'Finished TODAY', at: iso(NOW - 600_000) }] };
   api.home.shop = {
@@ -96,7 +97,7 @@ const HERO = {
 const HOME = {
   'home-you': 'Waited for you then 1 Only what nobody else can answer.',
   question: `ann · 21:00 Question of ${T} Why then`,
-  'home-waited': null, 'home-old': null,
+  'home-waited': null, 'home-old': null, rests: null,
   'home-look': 'To look at 1',
   look: `Drawing of ${T} · 21:00 bob`,
   'home-work': 'In work then 1',
@@ -128,7 +129,7 @@ const PAGES: Record<string, { place: string; others?: boolean; says: Record<stri
       'q-pile': /^Where does work pile up\? 10 points are begun and not proven: 7 in work and 3 wait for their proof\. .* Proven 15 Waits for proof 3 In work 7 Not begun 5 Thu 14 Jan, 22:00$/,
       'q-who': /^Who worked on what\? .* “Piece 10”, 3\.5 hours, still in work .* “Piece 5”, 6 hours /,
       'q-long': /^How long does a ticket take\? .* counted from all 4 proven tickets\. /,
-      'q-when': null, checks: null, who: null, raci: null, Costs: null, 'Subscription TODAY': null,
+      rests: null, 'q-when': null, checks: null, who: null, raci: null, Costs: null, 'Subscription TODAY': null,
     },
     leads: ['Go to a moment of the project', 'Replay', 'What was proven on each day, in points. The arrow keys go from one day to the next.', 'The numbers as a table', 'Piece 5 9 hours', 'Piece 4 7.5 hours', 'Piece 10 3.5 hours', 'Piece 3', 'Piece 2', 'Piece 8',
       'Piece 1, came back once', '“Piece 2”, 8.5 hours', '“Piece 8”, 7 hours', '“Piece 10”, 3.5 hours, still in work', '“Piece 1”, 28 hours', '“Piece 4”, 7.5 hours, still in work', '“Piece 3”, 2.5 hours', '“Piece 1”, 24 hours', '“Piece 5”, 6 hours'],

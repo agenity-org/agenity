@@ -55,6 +55,8 @@ export default {
   sideBySide: 'Side by side',
   watch: 'Watch',
   continueWith: 'Continue with …',
+  otherModels: 'Choose other models', // for several agents, in Team
+  giveMore: 'Give more money',
   moreFor: (name) => `More for ${name}`,
   moreForTeam: (team) => (team && team !== 'default' ? `More for team ${team}` : 'More for the agents without a project'),
   works: 'Works now',

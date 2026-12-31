@@ -547,7 +547,19 @@ func TestTheFirstPageOfALongProject(t *testing.T) {
 }
 
 func TestHowAProjectStands(t *testing.T) {
-	now := time.Now()
+	now := time.Date(2026, 12, 31, 20, 0, 0, 0, time.FixedZone("", 4*3600))
+	rests := func(until ...time.Duration) func(*aProject) {
+		return func(p *aProject) {
+			p.agents = len(until)
+			for _, d := range until {
+				a := alone{Why: isHalted}
+				if d > 0 {
+					a = alone{Why: isResting, Until: new(now.Add(d).UTC())}
+				}
+				p.rest = append(p.rest, restsNow{alone: a})
+			}
+		}
+	}
 	read := aProject{repo: "r", read: now, agents: 2}
 	with := func(proven, scope int, change func(*aProject)) aProject {
 		p := read
@@ -568,6 +580,10 @@ func TestHowAProjectStands(t *testing.T) {
 		"24 of 32 points are proven, and its agents are stopped.":                         {with(24, 32, func(p *aProject) { p.agents = 0 }), 0},
 		"24 of 32 points are proven, and nobody has been at work for 3 hours.":            {with(24, 32, func(p *aProject) { p.last = now.Add(-3*time.Hour - time.Minute) }), 0},
 		"0 of 1 point is proven, and nobody is at work now.":                              {with(0, 1, nil), 0},
+		"24 of 32 points are proven, and its agent rests until tomorrow, 04:00.":          {with(24, 32, rests(8*time.Hour)), 0},
+		"24 of 32 points are proven, and its agents rest until 21:30.":                    {with(24, 32, rests(8*time.Hour, 90*time.Minute)), 0},
+		"24 of 32 points are proven, and its agent rests until Sunday, 10:00.":            {with(24, 32, rests(62*time.Hour)), 0},
+		"24 of 32 points are proven, and its agent rests.":                                {with(24, 32, rests(0)), 0},
 		"Finished: all 32 points are proven.":                                             {with(32, 32, nil), 0},
 		"Finished: 1 of 1 point is proven.":                                               {with(1, 1, func(p *aProject) { p.agents = 0 }), 0},
 		"All 32 points are proven, and one agent is at work.":                             {with(32, 32, work(1)), 0},

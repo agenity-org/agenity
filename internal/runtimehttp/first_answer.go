@@ -71,7 +71,7 @@ func (s *Server) answersFirst(ctx context.Context, agent, message, question stri
 // isBusy is whether an agent is in the middle of a step: its screen moves, or its program has said so. It
 // is asked before the agent gets the message, for that one begins a step too.
 func (s *Server) isBusy(agent string) bool {
-	return agent != runtime.Itself && (s.inAStep()[agent] || !s.rt.PaceOf(agent).Since.IsZero() && s.rt.WhyNot(agent) == nil && !s.rt.IsStopped(agent))
+	return agent != runtime.Itself && (s.inAStep()[agent] || !s.rt.PaceOf(agent).Since.IsZero() && s.rt.WhyNot(agent) == nil && !s.rt.IsStopped(agent)) && !s.doing(time.Now())(agent).rests()
 }
 
 // answeredSince is whether the agent has told the person something after this message.
@@ -88,7 +88,7 @@ func (s *Server) answeredSince(ctx context.Context, agent, message string) bool 
 // stateOf is all that the daemon knows of what an agent does now. It asks no model and not the agent.
 func (s *Server) stateOf(ctx context.Context, agent string) itsState {
 	standing, _ := s.rt.Standing(agent)
-	p := s.aProject(ctx, standing.Team, []anAgent{{agent, standing}}, map[string]bool{agent: true}, s.readSent(ctx), nil)
+	p := s.aProject(ctx, standing.Team, []anAgent{{agent, standing}}, map[string]bool{agent: true}, func(string) alone { return alone{} }, s.readSent(ctx), nil)
 	is := itsState{Agent: agent, Project: standing.Team}
 	if p.lead == agent {
 		is.Agent = agent + ", the lead"

@@ -65,7 +65,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 	program, choice, picked, order, above, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, d.spec.order(), d.above(), r.spentLocked(d)
 	r.mu.Unlock()
 	if err != nil {
-		return ModelCall{}, err
+		return ModelCall{}, r.isRefused(by, err)
 	}
 	p, _ := register.Current().Program(program)
 	s, ok := sourceOf(p, choice)
@@ -77,7 +77,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 		return ModelCall{}, r.noKey(order, fmt.Errorf("%w for %s any more", ErrNoKey, s.provider.Name))
 	}
 	if err := r.today.spent(s.provider); err != nil {
-		return ModelCall{}, err
+		return ModelCall{}, r.isRefused(by, err)
 	}
 	_, address := s.kit()
 	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, source: provider, agent: by.ID, above: above}, nil
@@ -99,13 +99,13 @@ func (r *Runtime) gated(p register.Program, s modelSource, spec SpawnSpec) bool 
 	return p.AnySource && r.gateKey(s, spec.ClaudeTokenID, spec.order()) != ""
 }
 
-// spentLocked is an error when d or an agent above it has used its money. The caller holds mu.
-func (r *Runtime) spentLocked(d *desired) error {
+// spentLocked is an ErrSpent when d or an agent above it has used its money, else nil. The caller holds mu.
+func (r *Runtime) spentLocked(d *desired) *noMoney {
 	for _, id := range append([]string{d.id}, d.above()...) {
 		if a := r.desired[id]; a != nil {
 			most, used := a.spec.StatSheet.TokenBudgetUSD, a.spent.USD+a.below.USD
 			if most > 0 && used >= most {
-				return fmt.Errorf("%w: %q and its helpers have used $%.2f of $%.2f. A person can give it more on the page", ErrSpent, a.spec.Name, used, most)
+				return &noMoney{Halt{Kind: HaltMoney, Of: a.spec.Name, Most: most}, fmt.Sprintf("%q and its helpers have used $%.2f of $%.2f. A person can give it more on the page", a.spec.Name, used, most)}
 			}
 		}
 	}
@@ -138,7 +138,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	defer r.mu.Unlock()
 	var rows []*desired
 	if d := r.desired[c.agent]; d != nil {
-		d.spent, d.answered = d.spent.plus(used), true
+		d.spent, d.answered, d.last, d.refusedMoney = d.spent.plus(used), true, time.Now().UTC(), false
 		r.usesLocked(d, c.Model.ID, ledger.Tokens{Calls: 1, In: used.In, Cached: used.Cached, Out: used.Out})
 		rows = append(rows, d)
 	}

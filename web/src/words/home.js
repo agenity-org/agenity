@@ -1,6 +1,7 @@
 // What Home says, and the questions and the things to look at that stand in the chat too.
 import { long } from './state.js';
 const times = (n) => (n === 1 ? 'once' : `${n} times`);
+const NOTHING = 'Nothing waits for you.', GOES_ON = `${NOTHING} The team goes on.`;
 
 export default {
   title: 'Home',
@@ -40,8 +41,13 @@ export default {
   forYou: 'For you',
   forYouThen: 'Waited for you then',
   only: 'Only what nobody else can answer.',
-  nothing: 'Nothing waits for you.',
-  goesOn: 'Nothing waits for you. The team goes on.',
+  /** What stands there while nobody asks them anything. Who rests, and why, stands under it.
+   *  @param {{ at_work?: number, all_rest?: boolean, rest?: { why: string }[] }} home */
+  quiet: ({ at_work: works = 0, all_rest: all = false, rest = [] }) => {
+    const needs = rest.some((r) => r.why === 'halted'); // it goes on when they do something
+    if (all) return needs ? 'The team rests.' : `${NOTHING} The team rests.`;
+    return needs ? '' : works ? GOES_ON : NOTHING;
+  },
   nothingThen: 'Nothing.',
   waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
   youDecide: 'You decide',
