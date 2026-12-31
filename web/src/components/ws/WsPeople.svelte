@@ -40,11 +40,12 @@
   const who = (id) => all.people.find((p) => p.id === id);
 
   async function load() {
+    const had = link?.id; // an answer that was on its way before a link was made knows nothing of it
     try {
       await loadPeople();
       if (name === known) name = me?.name ?? '';
       known = me?.name ?? '';
-      if (link && !all.links.some((l) => l.id === link.id)) link = null; // somebody has used it
+      if (link && link.id === had && !all.links.some((l) => l.id === link.id)) link = null; // somebody has used it
     } catch (e) { error = e?.message || String(e); }
     loading = false;
   }
