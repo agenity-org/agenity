@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
@@ -181,6 +184,77 @@ func TestAnAgentWhoseContainerEndsGoesOn(t *testing.T) {
 	h.back(3)
 	if text := h.reads(2); !strings.Contains(text, "“Its program was ended from outside, as the system does when the memory of the container is used up.”") || !strings.Contains(text, "> Once more, with half of it.") {
 		t.Errorf("ada reads %s", text)
+	}
+}
+
+// The cluster gives a computer up that is only cut off, so the old container goes on beside the new one
+// of the same agent. When its network is back, Agenity does not let it in: it pushes nothing, says
+// nothing in the name of the agent, and ends by itself.
+func TestTheOldContainerOfAnAgentIsNotLetIn(t *testing.T) {
+	h := newPodHouse(t)
+	run, _ := h.begin(h.r, SpawnSpec{RepoURL: h.git, startedBy: h.boss.AgentID})
+	h.asks("ada", "Measure how much memory the page needs.")
+	lives, dies := context.WithCancel(t.Context()) // whatever runs in the old container
+	defer dies()
+	// calls asks Agenity from inside of a container, 0 when nobody answers.
+	calls := func(from, path string) int {
+		req, err := http.NewRequestWithContext(lives, http.MethodGet, from+path, nil)
+		ok(t, err)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	ways := []string{farRepository + "/info/refs?service=git-receive-pack", "/mcp"}
+	old := farAddress
+	for _, way := range ways {
+		if got := calls(old, way); got != http.StatusOK {
+			t.Fatalf("while it is her container, %s answers %d", way, got)
+		}
+	}
+	for len(h.calls) > 0 {
+		<-h.calls
+	}
+
+	ends := make(chan error, 1)
+	h.there.mu.Lock()
+	h.there.cut = map[string]chan error{run.At: ends}
+	h.there.mu.Unlock()
+	time.Sleep(100 * time.Millisecond)      // longer than steady, so it is no start that failed
+	farAddress = "http://" + freeAddress(t) // of the next container: the old one still has its own
+	h.moves()
+	h.there.set(places.Status{ID: run.At, State: places.Gone, Reason: "The computer of the cluster went away with it.", Runs: 1})
+	until(t, "Agenity gives it up", func() bool { up, _ := h.host.Load().Line(run.ID); return !up })
+	began, got := time.Now(), make(chan int, len(ways))
+	for _, way := range ways {
+		go func() { got <- calls(old, way) }()
+	}
+	_, s := h.back(2)
+	h.shows(s, "I am ada")
+	select {
+	case err := <-ends:
+		if !errors.Is(err, line.ErrRefused) {
+			t.Errorf("the old one ends with %v", err)
+		}
+		t.Logf("the old one ended %s after Agenity had given it up", time.Since(began).Round(time.Second))
+	case <-time.After(time.Minute):
+		t.Fatal("the old one goes on beside the new one")
+	}
+	dies()
+	for range ways {
+		if status := <-got; status != 0 {
+			t.Errorf("Agenity answers the old one with %d", status)
+		}
+	}
+	if n := len(h.calls); n > 0 {
+		t.Errorf("%d calls of the old one came to the tools", n)
+	}
+	res, err := http.Get(farAddress + ways[0])
+	ok(t, err)
+	if _ = res.Body.Close(); res.StatusCode != http.StatusOK {
+		t.Errorf("the new one gets %d for its repository", res.StatusCode)
 	}
 }
 

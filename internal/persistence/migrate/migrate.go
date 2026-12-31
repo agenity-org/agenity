@@ -127,16 +127,24 @@ func applyOne(ctx context.Context, db *sql.DB, filename, body string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, body); err != nil {
-		return fmt.Errorf("exec migration: %w", err)
-	}
+	// The row comes first: whoever writes it holds the database, and another program that opens it at the
+	// same moment waits here, and then finds that it is done. Two of them would else change it twice.
 	// $1 placeholder works on both modernc.org/sqlite and pgx (sqlite
 	// accepts $NNN as numbered placeholder per its bound-parameter spec).
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO chepherd_schema_migrations (filename) VALUES ($1)`,
+	done, err := tx.ExecContext(ctx,
+		`INSERT INTO chepherd_schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING`,
 		filename,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("record applied: %w", err)
+	}
+	if n, err := done.RowsAffected(); err != nil {
+		return fmt.Errorf("record applied: %w", err)
+	} else if n == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, body); err != nil {
+		return fmt.Errorf("exec migration: %w", err)
 	}
 	return tx.Commit()
 }
