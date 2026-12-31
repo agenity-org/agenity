@@ -220,7 +220,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			change.Title = &a.Title
 		}
 		if w.agent && s.Scribe != nil {
-			keep, no := s.beforeItIsProven(ctx, repo, issue, w, a.ProvenWhen, a.Type, a.Text != "", a.Closed != nil && *a.Closed || a.Column == board.Done.ID)
+			keep, no := s.beforeItIsProven(ctx, repo, issue, w, a.Title, a.ProvenWhen, a.Type, a.Text != "", a.Closed != nil && *a.Closed || a.Column == board.Done.ID)
 			if no != nil {
 				return nil, no
 			}
@@ -440,12 +440,17 @@ func (s *Server) isAWish(repo, text string, sized bool) []string {
 	return []string{"It does not say yet how big it is, and nobody else has room now to say it: give it points (1, 2, 3, 5 or 8, measured against the other tickets; what is bigger, split)."}
 }
 
-// beforeItIsProven is why an agent may not close a ticket, or change what proves it. keep is the
-// line about the proof that a new text has to have.
-func (s *Server) beforeItIsProven(ctx context.Context, repo string, issue board.Issue, w who, names *string, kind string, newText, closes bool) (keep string, no *rpcErr) {
+// beforeItIsProven is why an agent may not close a ticket, or change what it is about or what proves it. keep is
+// the line about the proof that a new text has to have.
+func (s *Server) beforeItIsProven(ctx context.Context, repo string, issue board.Issue, w who, title string, names *string, kind string, newText, closes bool) (keep string, no *rpcErr) {
 	is, log, err := s.Scribe.Standing(ctx, repo, issue)
 	if err != nil {
 		return "", &rpcErr{Code: -32000, Message: err.Error()}
+	}
+	// It counts apart. An agent that made it the ticket of what the person had asked for hid that from every count.
+	if is.Own && (newText || names != nil || title != "" && title != issue.Title) {
+		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("Ticket #%d (“%s”) is Agenity's own for this project, so its title and its text stay, and nothing was changed. "+
+			"For what the person has asked for make a ticket of its own: call this once more without number.", issue.Number, issue.Title)}
 	}
 	if closes && !is.Proven {
 		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("Ticket #%d is not proven, so nobody calls it done yet: somebody who did not build it has to see it work. Hand it in with the column uat. When it is in, ask somebody with agenity.prove (number, by), and when they have seen it work it is closed by itself. If nobody wants it any more, say why with dropped. Nothing was changed.", issue.Number)}
