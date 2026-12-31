@@ -82,7 +82,7 @@ func markOf(text string, heading bool) (marker, bool) {
 	if m := namedClause.FindStringSubmatch(line); m != nil {
 		return namedMark(m, heading, below != "")
 	}
-	if m := decimals.FindStringSubmatch(line); m != nil {
+	if m := decimals.FindStringSubmatch(line); m != nil && (strings.ContainsFunc(m[2], unicode.IsLetter) || heading && m[2] == "") { // and not two numbers
 		return marker{level: articleLevel, ids: strings.Split(m[1], "."), form: "1.1", rest: m[2]}, true
 	}
 	if m := numberedAs.FindStringSubmatch(line); m != nil {
@@ -275,6 +275,7 @@ type step struct {
 	level    int
 	id, form string
 	place    string // the whole one down to here
+	depth    int    // when a heading has the number, else 0; -1 until that is known
 }
 
 // placer goes through the paragraphs of a document and knows in which clause it is.
@@ -301,19 +302,38 @@ func clauses(blocks []block) (places []string, marks []marker) {
 	places = make([]string, len(blocks))
 	tables := map[string]int{}
 	for i, m := range marks {
-		if m.level > 0 {
+		switch b := blocks[i]; {
+		case m.level > 0:
 			p.enter(m)
+			for k := range p.path {
+				if p.path[k].depth < 0 {
+					p.path[k].depth = b.depth
+				}
+			}
+		case b.depth > 0 && !(i > 0 && marks[i-1].level > 0 && marks[i-1].rest == "" && isTitle(b, m)):
+			p.leave(b.depth)
 		}
 		places[i] = p.place()
 		if blocks[i].table {
 			tables[places[i]]++
 			places[i] = strings.TrimPrefix(fmt.Sprintf("%s__table_%d", places[i], tables[places[i]]), "__")
 		}
-		if places[i] == "" { // above the first clause
+		if places[i] == "" { // in no clause
 			places[i] = counted(i+1, i+1)
 		}
 	}
 	return places, marks
+}
+
+// leave ends what a heading without a number ends: "Signatures" is no part of the last clause.
+func (p *placer) leave(depth int) {
+	for n := len(p.path); n > 0; n-- {
+		s := p.path[n-1]
+		if s.depth == 0 && s.form == "" || s.depth > 0 && (s.depth < depth || s.depth == depth && s.level < articleLevel) {
+			return
+		}
+		p.path = p.path[:n-1]
+	}
 }
 
 func (p *placer) place() string {
@@ -405,7 +425,7 @@ func (p *placer) to(level int, id, form string, stands bool) {
 			}
 		}
 	}
-	p.path = append(p.path, step{level, id, form, place})
+	p.path = append(p.path, step{level, id, form, place, -1})
 }
 
 // sectionsUnder says whether the sections of this document are parts of its articles.

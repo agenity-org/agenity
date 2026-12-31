@@ -130,7 +130,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "7"
+const rulesNow = "8"
 
 // Where sources come from.
 const (

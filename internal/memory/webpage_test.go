@@ -86,6 +86,40 @@ func TestATableThatOnlySetsNumbersIsNoTable(t *testing.T) {
 	}
 }
 
+// "Signatures" is no part of the last clause, and two numbers beside each other are none.
+func TestWhatEndsAClause(t *testing.T) {
+	_, pieces := webpage(`<h1>Supply</h1><h2>Part I Bread</h2><h3>1. Goods</h3><p>1.1 Bread is fresh.</p><h4>Only for rye</h4><p>It is dark.</p><p>1.2 Bread is whole.</p>
+<p>86.6 86.3</p><h3>Note</h3><p>It holds for all bread.</p><h3>2. Price</h3><p>2.1 It is low.</p><h3>Article 3</h3><h3>Delivery</h3><p>It comes at seven.</p><h2>Signatures</h2><p>For the bakery</p><h1>Request</h1><p>Please send bread.</p>`)
+	var is []string
+	for _, p := range byPart(pieces) {
+		is = append(is, p.place+" "+strings.TrimLeft(p.body, "# "))
+	}
+	want := strings.Join([]string{
+		"p_1 Supply",
+		"part_1 Part I Bread",
+		"art_1 1. Goods",
+		"art_1__para_1 1.1 Bread is fresh.",
+		"art_1 Only for rye",
+		"art_1 It is dark.",
+		"art_1__para_2 1.2 Bread is whole.",
+		"art_1__para_2 86.6 86.3",
+		"part_1 Note",
+		"part_1 It holds for all bread.",
+		"art_2 2. Price",
+		"art_2__para_1 2.1 It is low.",
+		"art_3 Article 3",
+		"art_3 Delivery", // the title of the article, and no end of it
+		"art_3 It comes at seven.",
+		"part_1 Signatures", // it is as large as the part, and nobody knows whether it ends it
+		"part_1 For the bakery",
+		"p_18 Request",
+		"p_19 Please send bread.",
+	}, "\n")
+	if got := strings.Join(is, "\n"); got != want {
+		t.Errorf("it is read as\n%s\nand not as\n%s", got, want)
+	}
+}
+
 // A list of contents says again what comes. The address belongs to the clause and not to its line in the list.
 func TestAListOfContentsHasNoAddress(t *testing.T) {
 	clause := func(n, title string) string {
