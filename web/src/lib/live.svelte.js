@@ -54,6 +54,9 @@ export const live = {
 };
 let noneKnown = $state(false);
 
+/** Who is there and can work, as one text. */
+const canWork = (all) => all.map((s) => [s.name, !!s.exited, !!s.paused, s.coming_back?.state, s.halt?.kind, s.rests].join()).sort().join('|');
+
 const heard = new Set();
 /** Calls it after each answer: ({ renamed, itself }), renamed is a Map of the old names to the new. Returns what ends that. */
 export function onAgents(call) { heard.add(call); return () => heard.delete(call); }
@@ -89,6 +92,7 @@ export async function refresh() {
     // from reintroducing a tight reconnect loop.
     evRetries = 0;
     const renamed = newNames(sessions, s.sessions);
+    if (sessions.length && canWork(sessions) !== canWork(s.sessions || [])) courseNews(); // it says which tickets nobody works on
     const first = noneSince === null;
     setItself(s.itself);
     registerRoster([...(s.sessions || [])].sort(byAge).map((x) => x.name));

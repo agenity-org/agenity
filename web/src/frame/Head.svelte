@@ -27,7 +27,7 @@
   {#if back}<a class="back" href={back.to}><Icon name="back" size={20} /><span>{back.name}</span></a>{/if}
   {#if name}{@render name()}{:else}<h1>{title}</h1>{/if}
   {#if about && project.all.length > 1}
-    <span class="project"><Pick label={w.frame.project} value={now} onchange={(name) => choose(name)}>
+    <span class="project"><Pick data-leads label={w.frame.project} value={now} onchange={(name) => choose(name)}>
       {#if all}<option value="">{w.frame.allProjects}</option>{/if}
       {#each project.all as p (p)}<option value={p}>{p}</option>{/each}
     </Pick></span>

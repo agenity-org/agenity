@@ -16,7 +16,7 @@
 
 <li class="row" class:current>
   <div class="line">
-    <svelte:element this={href ? 'a' : onclick ? 'button' : 'div'} role={href || !onclick ? undefined : 'button'} class="body" class:opens={href || onclick} {href} type={onclick && !href ? 'button' : undefined} aria-current={current ? 'true' : undefined} {onclick} {...rest}>
+    <svelte:element this={href ? 'a' : onclick ? 'button' : 'div'} role={href || !onclick ? undefined : 'button'} class="body" class:opens={href || onclick} {href} type={onclick && !href ? 'button' : undefined} aria-current={current ? 'true' : undefined} data-leads={href || onclick ? '' : undefined} {onclick} {...rest}>
       {#if lead}<span class="lead">{@render lead()}</span>{/if}
       <span class="words"><b>{title}</b>{#if more}<span class="more" class:clip>{more}</span>{/if}</span>
     </svelte:element>

@@ -10,6 +10,7 @@
 <script>
   import HomeView from '../components/home/HomeView.svelte';
   import Hero from '../components/state/Hero.svelte';
+  import OneMoment from '../components/state/OneMoment.svelte';
   import Button from '../parts/Button.svelte';
   import { itself } from '../lib/chats.svelte.js';
   import { here, to } from '../lib/here.svelte.js';
@@ -30,5 +31,7 @@
 {#snippet onward(team)}<Button href={to('state')} onclick={() => choose(team, { replace: true })}>{f.toState}</Button>{/snippet}
 {#snippet more()}<More />{/snippet}
 
+<OneMoment>
 {#if nobody && !itself()}<Later is="begin" sessions={live.sessions} {onstarted} bind:asks />
 {:else}<HomeView {pane} project={here.project || undefined} onproject={(name) => choose(name || '')} {onwork} sheetOf={ticketLink} {hero} state={bare ? null : onward} corner={bare ? null : more} />{/if}
+</OneMoment>

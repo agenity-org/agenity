@@ -47,7 +47,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <h2 bind:this={heading} id="{id}-title" tabindex="-1" autofocus>{title}</h2>
       </div>
-      <Button sign="close" label={w.parts.close} onclick={onclose} />
+      <Button sign="close" label={w.parts.close} onclick={onclose} data-leads />
     </header>
     <div class="in">{@render children?.()}</div>
     {#if actions}<footer>{@render actions()}</footer>{/if}

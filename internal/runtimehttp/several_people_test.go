@@ -30,13 +30,20 @@ type twoPeople struct {
 // theTwo lets both in: "link" is a PC, "company" an installation behind the sign-in of one.
 func theTwo(t *testing.T, how string) *twoPeople {
 	t.Helper()
-	h := &twoPeople{aboveAll: newAboveAll(t)}
+	var comes func(subject string) string
+	var comesIn func(name string) (token, id string)
+	h := &twoPeople{aboveAll: newAboveAll(t, func(s *Server) { // before Agenity itself starts, as in cmd/run.go
+		if how == "company" {
+			_, comes = atACompany(t, s, "ada")
+		} else {
+			comesIn = onAPC(t, s)
+		}
+	})}
 	if how == "company" {
-		_, comes := atACompany(t, h.person, "ada")
 		h.ada, h.grace = func() string { return comes("ada") }, func() string { return comes("grace") }
 		answer(t, h.person, h.ada(), "GET", "/api/v1/people", "", 200, nil) // she is the first who comes
 	} else {
-		token, _ := onAPC(t, h.person)("Grace")
+		token, _ := comesIn("Grace")
 		h.ada, h.grace = func() string { return firstToken }, func() string { return token }
 		answer(t, h.person, h.ada(), "PATCH", "/api/v1/people/me", `{"name":"Ada"}`, 200, nil)
 	}
