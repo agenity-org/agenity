@@ -449,6 +449,7 @@ type ChannelMessage struct {
 	TaskID    string   // FK to A2A Task spawned by fan-out (per recipient)
 	CreatedAt time.Time
 	AuthorID  string // the lasting ID of the agent that wrote it, "" for a person
+	Person    string // the ID of the person who wrote it, "" for the first one (docs/adr/0029)
 }
 
 type ChannelRepository interface {

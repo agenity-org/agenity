@@ -86,11 +86,11 @@ func TestAModelIsMeasured(t *testing.T) {
 			finds(t, dir, e, l, found[l])
 		}
 	}
-	if err := r.MeasureSkills("coder", "small", false); err != nil {
+	if err := r.MeasureSkills("coder", "small", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	var says ErrTrial
-	if err := r.MeasureSkills("coder", "small", true); !errors.As(err, &says) || !strings.Contains(err.Error(), "One after the other") {
+	if err := r.MeasureSkills("coder", "small", true, ""); !errors.As(err, &says) || !strings.Contains(err.Error(), "One after the other") {
 		t.Errorf("a second one at the same time: %v", err)
 	}
 	f := measured(t, r)
@@ -113,10 +113,10 @@ func TestAModelIsMeasured(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(r.stateDir, "workspaces", trialFolder+"*")); len(left) > 0 {
 		t.Errorf("left over: %v", left)
 	}
-	if err := r.MeasureSkills("coder", "small", false); !errors.As(err, &says) {
+	if err := r.MeasureSkills("coder", "small", false, ""); !errors.As(err, &says) {
 		t.Errorf("what is known is measured again: %v", err)
 	}
-	if err := r.MeasureSkills("coder", "big", true); !errors.As(err, &says) {
+	if err := r.MeasureSkills("coder", "big", true, ""); !errors.As(err, &says) {
 		t.Errorf("a model that nobody uses is measured: %v", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestAMeasurementWithoutAnAnswerChangesNothing(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = r.Stop("one") })
 	finds(t, dir, fit.Exercises()[0], fit.None, 9) // the other two say nothing
-	if err := r.MeasureSkills("coder", "small", true); err != nil {
+	if err := r.MeasureSkills("coder", "small", true, ""); err != nil {
 		t.Fatal(err)
 	}
 	f := measured(t, r)

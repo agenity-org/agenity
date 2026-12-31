@@ -76,6 +76,8 @@
     const days = home?.waited || [], asked = days.reduce((n, d) => n + d.asked, 0), hours = days.reduce((n, d) => n + d.hours, 0);
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
+  // Nothing waits: who is at work stands where that would, unless the other column had nothing then.
+  const calm = $derived(!home?.questions.length && !look.length && !home?.kept && !!(charts && !home?.all || home?.news.length || older.length));
   const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
@@ -83,6 +85,24 @@
 {#snippet undoes(id)}
   {#if back[id]?.says}<p class="soft" role="status">{back[id].says}</p>
   {:else}<Button busy={!!back[id]} onclick={() => undo(id)}>{back[id] ? t.takesBack : t.takeBack}</Button>{/if}
+{/snippet}
+
+{#snippet work()}
+  <section class="work" aria-labelledby="home-work">
+    <h2 id="home-work">{past ? t.workThen : t.work} {#if home.work.length}<span class="n">{home.work.length}</span>{/if}</h2>
+    <Rows>
+      {#each home.work as one (one.name)}
+        <Row title={whoIs(one.name, one.team)} more={one.model} onclick={() => onwork(one.name)} data-testid="home-works">
+          {#snippet lead()}<Face chat={faceOf(one)} size={44} />{/snippet}
+          <div class="does" data-testid="home-does">
+            {#if one.ticket}{@const link = linkOf(one.ticket, one.team, one.name)}<p>{#if link}<a {...link}>{numberOf(one.ticket)} {one.ticket.title}</a>{:else}{numberOf(one.ticket)} {one.ticket.title}{/if}</p>{/if}
+            {#if past && one.since}<p class="soft">{t.since(when(one.since))}</p>
+            {:else if one.step}<p class="soft">{inLine(inOneLine(one.step, 160), when(one.at))}</p>{/if}
+          </div>
+        </Row>
+      {:else}<li class="soft">{past ? t.nothingThen : t.nobody}</li>{/each}
+    </Rows>
+  </section>
 {/snippet}
 
 <div class="home" bind:this={top} {@attach stays('home')} data-testid="home">
@@ -135,6 +155,8 @@
             </section>
           {/if}
 
+          {#if calm}{@render work()}{/if}
+
           {#if home.all && home.projects.length}
             <section class="projects" aria-labelledby="home-projects">
               <h2 id="home-projects">{t.projects}</h2>
@@ -152,21 +174,7 @@
 
         <div class="right">
           {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
-          <section class="work" aria-labelledby="home-work">
-            <h2 id="home-work">{past ? t.workThen : t.work} {#if home.work.length}<span class="n">{home.work.length}</span>{/if}</h2>
-            <Rows>
-              {#each home.work as one (one.name)}
-                <Row title={whoIs(one.name, one.team)} more={one.model} onclick={() => onwork(one.name)} data-testid="home-works">
-                  {#snippet lead()}<Face chat={faceOf(one)} size={44} />{/snippet}
-                  <div class="does" data-testid="home-does">
-                    {#if one.ticket}{@const link = linkOf(one.ticket, one.team, one.name)}<p>{#if link}<a {...link}>{numberOf(one.ticket)} {one.ticket.title}</a>{:else}{numberOf(one.ticket)} {one.ticket.title}{/if}</p>{/if}
-                    {#if past && one.since}<p class="soft">{t.since(when(one.since))}</p>
-                    {:else if one.step}<p class="soft">{inLine(inOneLine(one.step, 160), when(one.at))}</p>{/if}
-                  </div>
-                </Row>
-              {:else}<li class="soft">{past ? t.nothingThen : t.nobody}</li>{/each}
-            </Rows>
-          </section>
+          {#if !calm}{@render work()}{/if}
           {#if home.news.length || older.length}<section class="news" aria-label={home.news.length ? isNew : t.decided(older.length)}>
             {#if home.news.length}
             <h2>{isNew}</h2>
@@ -226,8 +234,9 @@
   .does a { display: inline-block; padding-block: 11px; margin-block: -11px; color: inherit; text-underline-offset: 3px; }
   summary { min-height: var(--size-tap); line-height: var(--size-tap); font-size: var(--small); font-weight: var(--w-strong); color: var(--soft); cursor: pointer; }
   details { margin-top: var(--s2); }
-  @container (min-width: 700px) {
-    .in { padding-inline: var(--size-sideWide); }
+  @container (min-width: 700px) { .in { padding-inline: var(--size-sideWide); } }
+  /* Two columns only where each has the room for a question with its answers, or a picture with what one does about it. */
+  @container (min-width: 960px) {
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
     .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }

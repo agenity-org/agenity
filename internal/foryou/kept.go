@@ -34,9 +34,10 @@ const (
 	about   = "about.json"
 )
 
-// Mine is something that the person has kept for themselves.
+// Mine is something that a person has kept for themselves.
 type Mine struct {
 	ID     string    `json:"id"`
+	Person string    `json:"person,omitempty"` // who has kept it, "" for the first person. Nobody else sees it
 	Text   string    `json:"text"`
 	From   string    `json:"from"` // the agent that showed it
 	Team   string    `json:"team,omitempty"`
@@ -88,7 +89,7 @@ func (l *List) KeepForMe(i Item, now time.Time) error {
 	if _, err := os.Stat(filepath.Join(to, about)); err == nil {
 		return nil
 	}
-	is := Mine{ID: i.ID, Text: i.Text, From: i.From, Team: i.Team, Ticket: i.Ticket, Repo: i.Repo, At: i.At, Kept: now.UTC(), Files: []File{}}
+	is := Mine{ID: i.ID, Person: i.Person, Text: i.Text, From: i.From, Team: i.Team, Ticket: i.Ticket, Repo: i.Repo, At: i.At, Kept: now.UTC(), Files: []File{}}
 	part := to + ".part" // so that a half one is never taken for a whole
 	if err := errors.Join(os.RemoveAll(part), os.MkdirAll(part, 0o700)); err != nil {
 		return err

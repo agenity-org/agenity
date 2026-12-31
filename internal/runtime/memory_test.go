@@ -185,7 +185,7 @@ func TestAStoppedAgentWaitsForMemory(t *testing.T) {
 	for _, name := range []string{"stays", "stopped", "crashed"} {
 		p.start(r, SpawnSpec{Name: name})
 	}
-	if err := r.StopAndKeep("operator", "stopped"); err != nil {
+	if err := r.StopAndKeep(Doer{Actor: "operator"}, "stopped"); err != nil {
 		t.Fatal(err)
 	}
 	types(t, r, "crashed", "crash")
@@ -202,12 +202,12 @@ func TestAStoppedAgentWaitsForMemory(t *testing.T) {
 	if a := waiting(r, "stopped"); a == nil || a.State != stateStopped || !r.IsStopped("stopped") {
 		t.Errorf("the stopped one is %+v", a)
 	}
-	if _, err := r.Restart("stays"); err != nil {
+	if _, err := r.Restart(Doer{}, "stays"); err != nil {
 		t.Errorf("a restart: %v", err)
 	}
 	grown(t, r)
 	l.swap.Store(oneMore)
-	if _, err := r.StartNow("stopped", true, true); err != nil {
+	if _, err := r.StartNow(Doer{}, "stopped", true, true); err != nil {
 		t.Error(err)
 	}
 	l.free.Store(oneMore + 2*ofClaude)

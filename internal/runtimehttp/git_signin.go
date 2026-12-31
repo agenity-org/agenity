@@ -37,6 +37,7 @@ type gitSignIn struct {
 	at              register.Git
 	state, verifier string
 	from            string // where on the page
+	person          string // who began, see me
 	ends            time.Time
 }
 
@@ -92,7 +93,7 @@ func (s *Server) beginGitSignIn(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusInternalServerError, "The sign-in at this server is not set up right. The log of Agenity says why. Until then, use a token.")
 		return
 	}
-	browser, one := rand.Text(), gitSignIn{servers[i], rand.Text(), discovery.NewVerifier(), req.From, time.Now().Add(gitSignInLasts)}
+	browser, one := rand.Text(), gitSignIn{servers[i], rand.Text(), discovery.NewVerifier(), req.From, s.me(r.Context()), time.Now().Add(gitSignInLasts)}
 	s.gitSignInsMu.Lock()
 	if s.gitSignIns == nil {
 		s.gitSignIns = map[string]gitSignIn{}
@@ -167,7 +168,7 @@ func (s *Server) connectSignedIn(r *http.Request, one gitSignIn, code string) er
 	}
 	s.discovery.Forget(p.ID)
 	s.rt.RecordEvent(runtime.Event{
-		Kind: "git_provider_registered", Actor: "operator",
+		Kind: "git_provider_registered", Actor: "operator", Person: one.person,
 		Body: fmt.Sprintf("signed in at git provider %q (%s)", p.Name(), p.Kind),
 	})
 	return nil

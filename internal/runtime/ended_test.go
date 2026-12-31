@@ -89,7 +89,7 @@ func TestWhatThePersonWroteIsHeardByTheProgramThatStays(t *testing.T) {
 			}
 
 			// Whoever stops an agent knows that it hears nothing meanwhile.
-			if err := r.StopAndKeep("operator", "lead"); err != nil {
+			if err := r.StopAndKeep(Doer{Actor: "operator"}, "lead"); err != nil {
 				t.Fatal(err)
 			}
 			stopped := writes("while it was stopped")

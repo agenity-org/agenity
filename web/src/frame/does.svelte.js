@@ -6,7 +6,7 @@ import { askOnto, canContinue } from '../lib/continue.svelte.js';
 import { go, here, open, plain, to } from '../lib/here.svelte.js';
 import { ITSELF, askModel, isItself, seenItself } from '../lib/itself.svelte.js';
 import { callAgent, doing, done, keyboardTo, lifecycle, question } from '../lib/lifecycle.js';
-import { live, refresh } from '../lib/live.svelte.js';
+import { hasSession, live, refresh, signOut } from '../lib/live.svelte.js';
 import { isPast } from '../lib/moment.svelte.js';
 import { choose as chooseProject } from '../lib/project.svelte.js';
 import { flash } from '../lib/says.svelte.js';
@@ -49,6 +49,12 @@ export function ticketLink({ number, title = '' }, team, agent = '') {
   if (!team && !agent) return null;
   const project = team || 'default', of = team ? '' : agent;
   return { href: ticketAt({ project, number, agent: of }), onclick: (e) => { if (!plain(e)) return; e.preventDefault(); showTicket(project, number, { title, agent: of }); } };
+}
+
+/** Signs out. Who came in with a link hears before that they need another one. The next person here begins at Home, and not at what the last one asked. */
+export function leave() {
+  const out = () => { asking = null; go(to('home'), { replace: true }); signOut(); };
+  if (hasSession()) asking = { ...w.people.leaves, onyes: out }; else out();
 }
 
 export function agentSettings(name) {

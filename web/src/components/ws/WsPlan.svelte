@@ -16,6 +16,9 @@
   import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import { w } from '../../words/index.js';
+  import { ask } from '../../lib/setup.js';
+  import { to } from '../../lib/here.svelte.js';
+  import { loadPeople, people } from '../../lib/people.svelte.js';
 
   const p = w.plan;
   let { sessions = [], onchanged } = $props();
@@ -51,6 +54,13 @@
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
   }
 
+  // The daemon says it until they have read it, on whatever device.
+  async function hasReadIt() { try { await ask('/people/me', 'PATCH', { read: true }); } finally { await loadPeople().catch(() => {}); } }
+
+  // Another browser has come in as them. Each of their own says so, until it is read there.
+  const came = $derived((people().browsers ?? []).filter((b) => b.new));
+  async function itWasMe() { try { await ask('/people/me', 'PATCH', { browsers: true }); } finally { await loadPeople().catch(() => {}); } }
+
   function open(s) {
     lead = s.name;
     shown = $state.snapshot(s.plan);
@@ -70,6 +80,20 @@
     else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
   });
 </script>
+
+{#if people().found}
+  <Notice needs data-testid="found-line">
+    {w.people.found}
+    {#snippet actions()}<Button onclick={hasReadIt}>{w.people.haveRead}</Button>{/snippet}
+  </Notice>
+{/if}
+
+{#if came.length}
+  <Notice needs data-testid="browser-line">
+    {w.people.came(came)} <a href={to('settings', 'people')}>{w.people.cameWhere}</a>.
+    {#snippet actions()}<Button onclick={itWasMe}>{w.people.wasMe}</Button>{/snippet}
+  </Notice>
+{/if}
 
 {#each waiting as s (s.name)}
   <Notice needs data-testid="plan-line">
@@ -114,6 +138,7 @@
   p { margin-top: var(--s3); white-space: pre-wrap; }
   h3 { margin: var(--s5) 0 var(--s1); font-size: 1.0625rem; }
   blockquote { margin: 0; max-height: 9rem; padding-inline-start: var(--s3); border-inline-start: 4px solid var(--line); color: var(--soft); white-space: pre-wrap; overflow-y: auto; }
+  a { color: inherit; }
   .soft { color: var(--soft); font-size: var(--small); }
   label { display: flex; align-items: center; gap: var(--s2); }
   input { width: 6rem; min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); }

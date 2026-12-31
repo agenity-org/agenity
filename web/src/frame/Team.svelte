@@ -45,12 +45,12 @@
   });
 
   // How full the subscriptions are, where agents may run, and which programs from elsewhere have announced themselves.
-  let accounts = $state.raw(null), handOver = $state(true), places = $state.raw([]), peers = $state.raw([]);
+  let accounts = $state.raw(null), owners = $state.raw({}), lent = $state.raw({}), handOver = $state(true), places = $state.raw([]), peers = $state.raw([]);
   onMount(() => {
     const look = async () => {
       if (document.hidden) return;
       const [a, s, p] = await Promise.allSettled([ask('/claude-accounts'), ask('/setup'), ask('/peers')]);
-      if (a.value) { accounts = a.value.accounts || []; handOver = a.value.hand_over !== false; } else accounts ??= [];
+      if (a.value) { accounts = a.value.accounts || []; owners = a.value.owners || {}; lent = a.value.lent || {}; handOver = a.value.hand_over !== false; } else accounts ??= [];
       if (s.value) places = (s.value.places?.all || []).filter((x) => x.chosen);
       if (p.value) peers = p.value.peers || [];
     };
@@ -58,6 +58,7 @@
     const every = setInterval(look, 30_000);
     return () => clearInterval(every);
   });
+  const mine = $derived((accounts || []).filter((a) => !owners[a.id])), theirs = $derived((accounts || []).filter((a) => owners[a.id]));
   const fuller = (a) => ((a.week?.used ?? -1) > (a.five_hours?.used ?? -1) ? { ...a.week, of: f.week } : a.five_hours ? { ...a.five_hours, of: f.full } : null);
   const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.join(', ')) : ''].filter(Boolean).join(' · ');
 </script>
@@ -111,10 +112,11 @@
     <div class="means">
       <section aria-labelledby="team-subs">
         <h2 id="team-subs">{f.subscriptions}</h2>
-        {#if accounts?.length}
-          <p>{handOver && accounts.length > 1 ? f.subscriptionsWhy : f.subscriptionsAlone}</p>
-          {#each accounts as a (a.id)}{@const q = fuller(a)}<Bar label={a.label} part={(q?.used ?? 0) / 100} says={q ? f.used(Math.round(q.used)) : f.notKnown} more={saysOf(a, q)} needs={!!(a.ended || a.barred)} />{/each}
-        {:else if accounts}<p>{f.noSubscription}</p>{/if}
+        {#if mine.length}
+          <p>{handOver && mine.length > 1 ? f.subscriptionsWhy : f.subscriptionsAlone}</p>
+          {#each mine as a (a.id)}{@const q = fuller(a)}<Bar label={a.label} part={(q?.used ?? 0) / 100} says={q ? f.used(Math.round(q.used)) : f.notKnown} more={saysOf(a, q)} needs={!!(a.ended || a.barred)} />{/each}
+        {:else if accounts}<p>{theirs.length ? w.people.noneOfYours : f.noSubscription}</p>{/if}
+        {#if theirs.length}<Rows label={w.people.ofOthers}>{#each theirs as a (a.id)}<Row title={a.label} more={w.people.connectedBy(owners[a.id], lent[a.id])} />{/each}</Rows>{/if}
         <Button href={to('settings', 'accounts')}>{f.accounts}</Button>
       </section>
       {#if places.length}

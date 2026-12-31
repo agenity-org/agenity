@@ -82,7 +82,7 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await opens(page, a);
   await page.getByLabel('More for team solo').click();
   await picks(page, 'Team settings');
-  await page.getByRole('button', { name: '+ Add agent to this team' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Add an agent' }).click();
   await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent to solo');
   await expect(sheet(page).getByRole('checkbox', { name: 'Finance Manager' })).toBeVisible(); // what the daemon says
   await sheet(page).getByLabel('close').click();

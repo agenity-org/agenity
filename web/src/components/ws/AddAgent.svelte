@@ -29,7 +29,7 @@
   let roles = $state(null);
   let taken = $state([]); // the names of all agents, the ones that do not run too
   let broken = $state(''); // what there is could not be read
-  async function readRegister() { register = await loadRegister(); }
+  async function readRegister() { register = await loadRegister(undefined, team); }
   async function read() {
     broken = '';
     try {

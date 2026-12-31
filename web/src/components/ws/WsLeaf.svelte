@@ -179,7 +179,7 @@
   let eventFeed = $derived.by(() => {
     const f = (evQuery || '').trim().toLowerCase();
     return (events || [])
-      .filter((e) => !f || [e.kind, e.actor, e.body].filter(Boolean).join(' ').toLowerCase().includes(f))
+      .filter((e) => !f || [e.kind, e.actor, e.by, e.body].filter(Boolean).join(' ').toLowerCase().includes(f))
       .slice(-300)
       .reverse();
   });
@@ -328,7 +328,7 @@
             <div class="ev-row">
               <span class="ev-time">{fmtTime(e.at)}</span>
               <span class="ev-kind">{e.kind || 'event'}</span>
-              <span class="ev-actor">{e.actor || ''}</span>
+              <span class="ev-actor">{(e.actor === 'operator' && e.by) || e.actor || ''}</span>
               <span class="ev-body">{e.body || ''}</span>
             </div>
           {/each}

@@ -31,13 +31,13 @@
   $effect(() => followSheet(path));
   const is = $derived(sheetOf(path)), sheet = $derived(is?.value), card = $derived(sheet?.card);
   const model = (id) => sheet.models?.[id] ?? id ?? '';
-  const by = (b) => w.by(b, model(b.model));
+  const by = (b) => w.by(b, model(b.model), sheet.several);
 
   const way = $derived(sheet ? wayOf(sheet) : []);
   const here = $derived(card?.column === 'proven' ? way.length - 1 : way.findIndex((s) => s.now));
   const next = $derived(here >= 0 ? way[here + 1]?.step : undefined);
   const of = $derived(sheet || project !== 'default' ? nameOf(sheet?.repo ?? '', project) : '');
-  const mine = $derived(sheet?.asked?.to === 'person');
+  const mine = $derived(sheet?.asked?.to === 'person' && !card.waits_for);
   const last = $derived.by(() => {
     if (card?.column !== 'proven') return '';
     const mark = sheet.way.findLast((m) => m.step === 'proven');
@@ -119,7 +119,7 @@
 
     {#if mine}
       <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(sheet.asked.by.agent)}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
-    {:else if sheet.asked}<p class="gap-top">{w.asksOther(sheet.asked.to, sheet.asked.by.agent)}</p>{/if}
+    {:else if sheet.asked}<p class="gap-top">{w.asksOther(card.waits_for || sheet.asked.to, sheet.asked.by.agent)}</p>{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}{/if}
 
     <h3>{w.way}</h3>
     <div class="way" style:--many={way.length} aria-hidden="true">
@@ -146,7 +146,7 @@
 
     <h3>{w.work}</h3>
     {#if hands.length}
-      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you : h.agent} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
+      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : h.agent} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
     {:else}<p class="soft">{w.noHands}</p>{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}

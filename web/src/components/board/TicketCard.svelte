@@ -9,12 +9,14 @@
 -->
 <script>
   import Card from '../../parts/Card.svelte';
+  import { waitsForMe } from '../../lib/board.svelte.js';
   import w from '../../words/board.js';
   let { card, href, meant = false, onopen = () => {}, ...rest } = $props();
 
-  const mine = $derived(card.asked === 'person');
+  const mine = $derived(waitsForMe(card));
   const more = $derived.by(() => {
     if (card.moves) return w.beingMoved;
+    if (card.waits_for) return w.waitsFor(card.waits_for);
     if (card.column === 'built' && card.asked && !mine) return w.looksAt(card.asked);
     if (card.column !== 'work') return '';
     return card.agent ? w.worksAt(card.agent) : card.handed ? w.handedIn : '';

@@ -5,8 +5,9 @@ import { SIGN_INS } from './signIn.js';
 
 export const EMPTY = { programs: [], providers: [], places: [] };
 
-export async function loadRegister(api = '/api/v1') {
-  const r = await fetch(`${api}/register`);
+/** With a project it has the subscriptions too that somebody has lent to it. */
+export async function loadRegister(api = '/api/v1', team = '') {
+  const r = await fetch(`${api}/register${team ? `?team=${encodeURIComponent(team)}` : ''}`);
   if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
   return { ...EMPTY, ...(await r.json()) };
 }

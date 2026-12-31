@@ -10,7 +10,7 @@ import (
 )
 
 // How much of a skill each model gets (docs/adr/0016), for the page with the skills.
-func (s *Server) skillFitRoutes(mux *http.ServeMux) {
+func (s *Server) skillFitRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/skill-fit", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, s.rt.SkillFit())
 	})
@@ -36,7 +36,7 @@ func (s *Server) skillFitRoutes(mux *http.ServeMux) {
 		var req struct{ Program, Model string }
 		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req)
 		if err == nil {
-			err = s.rt.MeasureSkills(req.Program, req.Model, true)
+			err = s.rt.MeasureSkills(req.Program, req.Model, true, s.who(r.Context()))
 		}
 		s.skillFitAnswer(w, err)
 	})

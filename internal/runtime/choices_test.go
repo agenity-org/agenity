@@ -16,7 +16,7 @@ import (
 func TestThePagesRegister(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	r.containerRuntime = &PodmanRuntime{} // whose image has every program
-	b, err := json.MarshalIndent(r.Choices(), "", " ")
+	b, err := json.MarshalIndent(r.Choices(Order{}), "", " ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,14 +41,14 @@ func TestWhatAnAgentCanChoose(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	if c := r.Choices().ForAgents(); len(c.Programs)+len(c.Providers) > 0 || len(c.Places) != 1 {
+	if c := r.Choices(Order{}).ForAgents(); len(c.Programs)+len(c.Providers) > 0 || len(c.Places) != 1 {
 		t.Errorf("without an account: %+v", c)
 	}
 	r.SetVault(&fakeVault{creds: map[string]fakeCred{
 		"k1": {meta: VaultCredMeta{ID: "k1", Provider: "deepseek-api", Label: "mine"}, value: "the-key"},
 		"k2": {meta: VaultCredMeta{ID: "k2", Provider: "iogrid-api", Label: "grid"}, value: "the-key"},
 	}})
-	c := r.Choices().ForAgents()
+	c := r.Choices(Order{}).ForAgents()
 	if len(c.Programs) != 1 || c.Programs[0].ID != "opencode" || len(c.Providers) != 1 || c.Providers[0].Accounts[0].Label != "mine" || c.Providers[0].Models[0].Price == nil {
 		t.Errorf("with a key for DeepSeek: %+v", c)
 	}

@@ -114,7 +114,7 @@ func TestTheLibraryOfAProject(t *testing.T) {
 
 	// A phone reads the same, by the name of a project that is here, and nothing by the address of a repository.
 	s.Phones = phonesOf(t, "")
-	h := s.ForPhones()
+	h := aPhoneOf(s)
 	phone := func(method, path string) (int, string) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(method, "/api/v1/teams/"+path, nil))
