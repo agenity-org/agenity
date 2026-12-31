@@ -44,7 +44,7 @@ func (s *Server) answersFirst(ctx context.Context, agent, message, question stri
 	words := make(chan string, 1)
 	facts, _ := json.Marshal(is)
 	by := ""
-	if s.rt.AsksItselfFirst(agent, question, string(facts), firstWithin, func(said string) {
+	if s.rt.AsksItselfFirst(s.who(ctx), agent, question, string(facts), firstWithin, func(said string) {
 		select {
 		case words <- said:
 		default: // it says more than once what it has to say
@@ -76,13 +76,13 @@ func (s *Server) isBusy(agent string) bool {
 
 // answeredSince is whether the agent has told the person something after this message.
 func (s *Server) answeredSince(ctx context.Context, agent, message string) bool {
-	is, known := s.chatPartner(agent)
+	is, known := s.chatPartner(ctx, agent)
 	if !known {
 		return true
 	}
 	rows := s.chatRows(ctx, agent, is.Team)
 	at := slices.IndexFunc(rows, func(m chatRow) bool { return m.ID == message })
-	return at >= 0 && slices.ContainsFunc(rows[at+1:], func(m chatRow) bool { return !m.ByPerson && m.Kind != "shift" })
+	return at >= 0 && slices.ContainsFunc(rows[at+1:], func(m chatRow) bool { return !m.ByPerson && !ofTheProgram(m) })
 }
 
 // stateOf is all that the daemon knows of what an agent does now. It asks no model and not the agent.
@@ -109,7 +109,7 @@ func (s *Server) stateOf(ctx context.Context, agent string) itsState {
 	if pace.Takes > 0 {
 		is.Takes = fmt.Sprintf("about %s, measured at its last %d", aboutLong(pace.Takes), pace.Of)
 	}
-	clock := s.rt.PersonsClock().Location()
+	clock := s.rt.PersonsClock(s.who(ctx)).Location()
 	for _, i := range p.issues {
 		state := "waits"
 		switch {
@@ -126,7 +126,7 @@ func (s *Server) stateOf(ctx context.Context, agent string) itsState {
 			break
 		}
 	}
-	told := slices.DeleteFunc(s.chatRows(ctx, agent, standing.Team), func(m chatRow) bool { return m.ByPerson || m.Kind == "shift" })
+	told := slices.DeleteFunc(s.chatRows(ctx, agent, standing.Team), func(m chatRow) bool { return m.ByPerson || ofTheProgram(m) })
 	for _, m := range told[max(len(told)-3, 0):] {
 		is.Reports = append(is.Reports, ago(m.At)+": "+short(strings.Join(strings.Fields(m.Body), " "), 400))
 	}

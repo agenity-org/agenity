@@ -289,7 +289,7 @@ function news(name: string, said: Message[]) {
   if (!known) { known = new Set(all.map((m) => m.id)); return; } // what was there before
   const heard = known, fresh = all.filter((m) => !heard.has(m.id));
   for (const m of fresh) heard.add(m.id);
-  line.push(...fresh.filter((m) => !m.by_person && m.kind !== 'shift').flatMap((m) => pieces(m.body).map((text) => ({ text, answer: m.id }))));
+  line.push(...fresh.filter((m) => !m.by_person && !['shift', 'passed', 'theirs'].includes(m.kind || '')).flatMap((m) => pieces(m.body).map((text) => ({ text, answer: m.id }))));
   read();
 }
 async function read() {

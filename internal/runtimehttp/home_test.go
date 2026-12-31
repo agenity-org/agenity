@@ -89,7 +89,7 @@ func TestTheFirstPage(t *testing.T) {
 	h.rt.AsksPerson("ann", foryou.Item{Text: "Until when?", Ticket: 1, Repo: git.Repo()})
 	h.rt.TicketClosed(git.Repo(), 1)
 
-	for name, way := range map[string]http.Handler{"page": h.firstPage(), "phone": h.person.ForPhones()} {
+	for name, way := range map[string]http.Handler{"page": h.firstPage(), "phone": h.phone()} {
 		got := h.home(way, "")
 		if got.All || got.Name != "shop" || got.Lead != "ann" || fmt.Sprint(got.Names) != "[shop]" {
 			t.Errorf("%s: with one project the page is that of it: %+v", name, got.homeInShort)
@@ -164,7 +164,7 @@ func TestWhatIsNewOnTheFirstPage(t *testing.T) {
 	if got := h.home(h.firstPage(), ""); len(got.News) != 1 {
 		t.Errorf("what they look at goes away: %+v", got.News)
 	}
-	h.rt.ForYou().Visits("shop", time.Now().Add(2*time.Hour)) // they come again later
+	h.rt.ForYou().Visits("", "shop", time.Now().Add(2*time.Hour)) // they come again later
 	if got := h.home(h.firstPage(), ""); len(got.News) != 0 || got.First {
 		t.Errorf("what they have seen is new again: %+v", got.News)
 	}
@@ -449,11 +449,15 @@ func TestHowAProjectStands(t *testing.T) {
 		"The tickets are not counted yet, and nobody is at work now.":                     {aProject{repo: "r", agents: 1, read: now, issues: []board.Issue{{Number: 1}}}, 0},
 		"0 of 1 ticket is proven, and nobody is at work now.":                             {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
 	} {
-		if got := howItStands(one.p, one.forYou, now); got != want {
+		if got := howItStands(one.p, one.forYou, nil, now); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
 	for want, got := range map[string]string{
+		"24 of 32 points are proven, and nobody is at work: it has asked Ada and Eve something.": howItStands(with(24, 32, nil), 0, []string{"Ada", "Eve"}, now),
+		"24 of 32 points are proven, and nobody is at work: one question waits for you. ":        howItStands(with(24, 32, nil), 1, []string{"Ada"}, now) + " ",
+		"All 32 points are proven, and nobody is at work: it has asked Ada something.":           howItStands(with(32, 32, nil), 0, []string{"Ada"}, now),
+
 		"Nobody is at work now in your 3 projects, and nothing waits for you.":                                         howAllStand(3, nil, 0, 0, false),
 		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":              howAllStand(2, []string{"shop"}, 1, 1, false),
 		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and nothing waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, 0, false),

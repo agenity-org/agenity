@@ -92,7 +92,7 @@ type desired struct {
 	chosen *chosen    // a person chose on what it runs, see continue_with.go
 	volume string     // the one that it works in, "" for its own
 
-	through bool // the person wrote to it last through Agenity itself, so that one hears the answers too
+	through []string // these people wrote to it last through Agenity itself, so that one hears the answers too
 
 	wish wish // of the person, see last_words.go
 
@@ -149,6 +149,7 @@ type savedSpec struct {
 	Args          []string        `json:"args,omitempty"`
 	ArgsLost      bool            `json:"args_lost,omitempty"`
 	NoGraphify    bool            `json:"no_graphify,omitempty"`
+	For           string          `json:"for,omitempty"` // see SpawnSpec.For, "" in a row of a version before
 	ClaudeTokenID string          `json:"claude_token_id,omitempty"`
 	ClaudeAccount string          `json:"claude_account,omitempty"`
 	Icon          string          `json:"icon,omitempty"`
@@ -162,7 +163,8 @@ type savedSpec struct {
 	Further       []string        `json:"further,omitempty"`    // those above that one
 	Plan          *Plan           `json:"plan,omitempty"`
 	LeadGone      string          `json:"lead_gone,omitempty"`
-	Through       bool            `json:"through,omitempty"`
+	Through       bool            `json:"through,omitempty"`    // the first person
+	ThroughOf     []string        `json:"through_of,omitempty"` // the others
 	Missing       time.Time       `json:"missing,omitzero"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
@@ -239,13 +241,14 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
-		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
+		For: d.spec.For, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
+		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
 		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
 		Work: new(d.work),
 	}
+	s.Through, s.ThroughOf = d.savedThrough()
 	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
 	}
@@ -324,7 +327,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	}
 	d := &desired{
 		work: *s.Work, older: older,
-		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
+		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
 		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
@@ -335,7 +338,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
-			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
+			For: s.For, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
 	}

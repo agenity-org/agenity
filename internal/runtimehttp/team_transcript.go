@@ -48,6 +48,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/google/uuid"
@@ -163,7 +164,7 @@ func (s *Server) registeredPeerByName(name string) *runtime.PeerInfo {
 		return nil
 	}
 	p, ok := s.rt.Peers().Get(name)
-	if !ok {
+	if _, isAgent := s.rt.Standing(name); !ok || isAgent { // under the name of an agent nobody gets what is for it
 		return nil
 	}
 	return &p
@@ -338,6 +339,9 @@ func (s *Server) teamChannel(ctx context.Context, team string) *persistence.Chan
 
 // isTeam says whether there is a team of this name now.
 func (s *Server) isTeam(team string) bool {
+	if _, private := runtime.ItselfTalkOf(team); private {
+		return true // also before anything is said there
+	}
 	return s.rt == nil || len(s.teamMembersOf(team)) > 0 ||
 		slices.ContainsFunc(s.rt.ListTeams(), func(t *runtime.Team) bool { return t.Name == team })
 }
@@ -389,6 +393,7 @@ type postMessageRequest struct {
 type transcriptRow struct {
 	ID              string    `json:"id"`
 	Author          string    `json:"author"`
+	By              string    `json:"by,omitempty"` // the name of the person, when somebody else than the reader wrote it
 	Body            string    `json:"body"`
 	Mentions        []string  `json:"mentions"`
 	Recipients      []string  `json:"recipients"`
@@ -463,6 +468,11 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	if ch == nil { // no such team
 		return []transcriptRow{}
 	}
+	// What a person and Agenity itself say to each other nobody else reads, on whatever way they ask.
+	person, private := runtime.ItselfTalkOf(team)
+	if private && !s.isMine(ctx, person, time.Time{}) {
+		return []transcriptRow{}
+	}
 	teamURL := s.teamGitHubURL(team)
 	lead := s.resolveTeamLead(team)
 	rows := make([]transcriptRow, 0, 64)
@@ -470,18 +480,23 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	// 1. ChannelMessage rows (operator-initiated via POST /api/v1/teams/.../messages),
 	//    and what agents told the person (see KeepAnswers).
 	msgs, _ := s.ChannelStore.Messages(ctx, ch.ID, howManyRows)
+	if private {
+		msgs = s.onlyMine(ctx, person, msgs)
+	}
 	msgs = append(msgs, s.answersOfNoTeam(ctx)...)
 	names := s.authors(msgs)
 	for _, m := range msgs {
 		if m.AuthorID != "" {
 			row := answerRow(m.ID, names[m.AuthorID], m.Body, m.CreatedAt)
 			row.Team, row.TeamGitHubURL = team, teamURL
+			s.withoutWords(ctx, &row, m.Person)
 			rows = append(rows, row)
 			continue
 		}
 		row := transcriptRow{
 			ID:            m.ID,
 			Author:        m.Author,
+			By:            s.notMeThen(ctx, m.Person, m.CreatedAt),
 			Body:          m.Body,
 			Mentions:      m.Mentions,
 			Recipients:    m.Mentions, // for v1, recipients == resolved mentions; #661 will refine
@@ -490,6 +505,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			Team:          team,
 			TeamGitHubURL: teamURL,
 		}
+		s.withoutWords(ctx, &row, m.Person)
 		tasks.state(&row, m)
 		// #662 — operator-authored row with no explicit @-mentions was
 		// auto-routed to the team lead at POST time. Mirror that in the
@@ -531,6 +547,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			}
 			row := answerRow(e.ID, e.From, e.Body, e.At)
 			row.Team, row.TeamGitHubURL = team, teamURL
+			s.withoutWords(ctx, &row, e.Person)
 			rows = append(rows, row)
 		}
 	}
@@ -540,6 +557,55 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		return rows[i].CreatedAt.After(rows[j].CreatedAt)
 	})
 	return rows
+}
+
+// theirs is the kind of a line about something that was for somebody else alone. Its words are not there.
+const theirs = "theirs"
+
+// withoutWords leaves out of the room of a project what is for one person, when somebody else reads it: a question of an
+// agent, a decision that they can take back and what there is to look at (foryou.OfOne), and what they have answered to
+// it. The line says for whom it was, so that everybody sees why a project waits.
+func (s *Server) withoutWords(ctx context.Context, row *transcriptRow, person string) {
+	kind, _ := foryou.KindOf(strings.TrimPrefix(row.Kind, "alert:"))
+	answer := row.Kind == "message" && itsAnswer.MatchString(row.Body)
+	if !answer && !(strings.HasPrefix(row.Kind, "alert:") && foryou.OfOne(kind)) {
+		return
+	}
+	name := s.notMeThen(ctx, person, row.CreatedAt)
+	switch {
+	case name == "":
+		return
+	case answer:
+		row.Body = "An answer to a question. Only " + name + " and the agent read it."
+	case kind == foryou.Question:
+		row.Body = "A question to " + name + ". Nobody else reads it."
+	case kind == foryou.Decision:
+		row.Body = "A decision for " + name + ". Nobody else reads it."
+	default:
+		row.Body = "Something for " + name + " to look at. Nobody else sees it."
+	}
+	row.Kind = theirs
+}
+
+// onlyMine is all that who asks and Agenity itself have said to each other: of what stands in the Talk of this person what is
+// theirs, and what stands in others because they had another ID then, or were the first person for a time.
+func (s *Server) onlyMine(ctx context.Context, person string, msgs []*persistence.ChannelMessage) []*persistence.ChannelMessage {
+	if s.People == nil {
+		return msgs
+	}
+	var all []*persistence.ChannelMessage
+	for _, id := range s.People.IDsOf(s.me(ctx)) {
+		theirs := msgs
+		if id != person {
+			theirs, _ = s.ChannelStore.Messages(ctx, s.teamChannel(ctx, runtime.ItselfTeam(id)).ID, howManyRows)
+		}
+		for _, m := range theirs {
+			if s.isMine(ctx, id, m.CreatedAt) {
+				all = append(all, m)
+			}
+		}
+	}
+	return all
 }
 
 func (s *Server) teamTranscriptGet(w http.ResponseWriter, r *http.Request, ch *persistence.Channel, team string) {
@@ -581,7 +647,13 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "body required"})
 		return
 	}
-	resp, err := s.post(r.Context(), ch, team, cmp.Or(strings.TrimSpace(req.Author), "operator"), body)
+	// Who writes is who asks, whatever the request says. A program from outside that is registered here speaks under its own
+	// name: it comes with the token of the installation, which nobody has who came in later.
+	author := "operator"
+	if peer := s.registeredPeerByName(strings.TrimSpace(req.Author)); peer != nil && (s.People == nil || askedBy(r.Context()).first) {
+		author = peer.Name
+	}
+	resp, err := s.post(r.Context(), ch, team, author, body)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -621,10 +693,12 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 	}
 
 	// Persist the message in the channel transcript first (single source of truth).
+	person := s.who(ctx)
 	msg := &persistence.ChannelMessage{
 		ID:        uuid.NewString(),
 		ChannelID: ch.ID,
 		Author:    author,
+		Person:    person,
 		Body:      body,
 		Mentions:  mentions,
 		CreatedAt: time.Now().UTC(),
@@ -652,6 +726,8 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 		Parts: []a2a.Part{{Kind: "text", Text: body}},
 		From:  author,
 		Talk:  msg.ID,
+
+		Person: person,
 	}
 	delivered := []string{}
 	undelivered := []string{}
@@ -663,7 +739,7 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 			continue
 		}
 		if author == "operator" {
-			s.rt.PersonSaid(rcpt) // before it hears it: it may answer at once
+			s.rt.PersonSaid(rcpt, person) // before it hears it: it may answer at once
 		}
 		out := out
 		out.ContextID = rcpt

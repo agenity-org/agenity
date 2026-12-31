@@ -67,7 +67,7 @@ func TestAnswersWhileTheLeadIsRenamed(t *testing.T) {
 	wg.Go(func() {
 		for range 30 {
 			h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/money", map[string]any{"usd": 5})
-			h.rt.PersonSaid("ada")
+			h.rt.PersonSaid("ada", "")
 		}
 	})
 	wg.Go(func() {

@@ -9,6 +9,7 @@
     onticket(number)  show this ticket
 -->
 <script>
+  import Lent from './Lent.svelte';
   import Raci from './Raci.svelte';
   import Checks from './Checks.svelte';
   import Hero from '../state/Hero.svelte';
@@ -17,6 +18,7 @@
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
   import { atWork } from '../../lib/lifecycle.js';
+  import { calledBy, several } from '../../lib/people.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { w as words } from '../../words/index.js';
 
@@ -44,6 +46,7 @@
     return () => clearInterval(again);
   });
 
+  const plan = $derived(sessions.find((s) => s.name === who?.lead)?.plan);
   const undone = $derived((data?.undone || []).map((u) => UNDONE[u]).filter(Boolean).join(' · '));
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
 </script>
@@ -59,6 +62,8 @@
       <section data-testid="who">
         <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>Show {who.lead}</Button>{/if}</div>
         {#if who.goal}<p class="goal">{who.goal}</p>{/if}
+        {#if several() && plan?.state === 'approved' && plan.yes}<p class="hint yes" data-testid="whose-yes">{words.people.saidYes(calledBy(plan.by), plan.at)}</p>{/if}
+        {#if several()}<Lent {team} />{/if}
         <p>{words.state.atWork(busy, who.who.length - 1)}</p>
         {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
       </section>

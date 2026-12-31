@@ -144,7 +144,7 @@ func TestOnlyTheOwnPageUsesTheAPI(t *testing.T) {
 			for _, who := range askers {
 				for _, sent := range []string{"", token} {
 					want := c.answer
-					if local && sent == "" && strings.Contains(c.ask, " /api") {
+					if local && sent == "" && (strings.Contains(c.ask, " /api") || strings.Contains(c.ask, " /webrtc")) {
 						want = http.StatusUnauthorized
 					}
 					if who.refusedIn(mode) && !c.open {

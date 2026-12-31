@@ -21,11 +21,12 @@ type Card struct {
 	Column    string    `json:"column"` // see ledger.Columns
 	Type      string    `json:"type,omitempty"`
 	Points    int       `json:"points"`
-	Guessed   bool      `json:"guessed,omitempty"` // nobody has said how big it is
-	Named     bool      `json:"named,omitempty"`   // its text says when it is proven
-	Handed    bool      `json:"handed,omitempty"`  // whoever built it says that it is done
-	Asked     string    `json:"asked,omitempty"`   // who is to look whether it works, see ledger.Ticket
-	Back      int       `json:"back,omitempty"`    // how often it came back
+	Guessed   bool      `json:"guessed,omitempty"`   // nobody has said how big it is
+	Named     bool      `json:"named,omitempty"`     // its text says when it is proven
+	Handed    bool      `json:"handed,omitempty"`    // whoever built it says that it is done
+	Asked     string    `json:"asked,omitempty"`     // who is to look whether it works, see ledger.Ticket
+	WaitsFor  string    `json:"waits_for,omitempty"` // of several people whom it waits for, when that is not who reads this. The log knows no names
+	Back      int       `json:"back,omitempty"`      // how often it came back
 	Closed    bool      `json:"closed,omitempty"`
 	Free      bool      `json:"free,omitempty"`
 	Labels    []Label   `json:"labels,omitempty"` // without those that stand in the fields above

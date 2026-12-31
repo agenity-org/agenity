@@ -91,10 +91,11 @@ test('at an earlier moment the page answers as it did when that was now', async 
 
 const REASONS: [string, object, string, boolean][] = [
   ['it asked the person', { who: 'ben', why: 'waits', since: iso(ALONE - 3 * 3_600_000), needs: true }, 'ben asked you 3 hours ago and waits for your answer.', false],
+  ['it asked somebody else', { who: 'ben', why: 'waits', for: 'Grace', since: iso(ALONE - 3 * 3_600_000) }, 'ben asked Grace 3 hours ago and waits for the answer.', false],
   ['nobody has it', { why: 'nobody' }, 'No agent has it.', false],
   ['whoever had it is gone', { who: 'eve', why: 'gone' }, 'eve had it and is not here any more.', false],
   ['its agent is stopped', { who: 'ben', why: 'stopped' }, 'ben is stopped.', true],
-  ['the person has paused it', { who: 'ben', why: 'paused' }, 'You have paused ben.', true],
+  ['it is paused', { who: 'ben', why: 'paused' }, 'ben is paused.', true],
   ['its sign-in has ended', { who: 'ben', why: 'halted', halt: 'sign_in', needs: true }, 'The sign-in of ben has ended.', true],
   ['its model is not there', { who: 'ben', why: 'halted', halt: 'model', needs: true }, 'The model of ben is not there.', true],
   ['its subscription is refused', { who: 'ben', why: 'halted', halt: 'plan', needs: true }, 'The subscription of ben is refused.', true],

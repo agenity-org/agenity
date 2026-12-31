@@ -61,7 +61,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 			answer.Server = b.Server
 		}
 		end := s.Scribe.End(repo, is, now)
-		answer.When, answer.Alone = &end, s.leftAlone(runtime.RepoAddress(repo), names, is.State, now)
+		answer.When, answer.Alone = &end, s.leftAlone(r.Context(), runtime.RepoAddress(repo), names, is.State, now)
 		if answer.Error, answer.State = is.Said, &is.State; is.Said != "" && !is.AsOf.IsZero() {
 			answer.AsOf = &is.AsOf
 		}
@@ -77,19 +77,19 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 	writePacked(w, r, answer)
 }
 
-// teamWaited answers GET /api/v1/teams/{name}/waited: how many questions wait for the person, and for each of
-// the last days how many came and how long they waited, as Home counts them. ?at= is a moment that is over. It is not
+// teamWaited answers GET /api/v1/teams/{name}/waited: how many questions wait for whoever asks, and for each of
+// the last days how many came for them and how long they waited, as Home counts them. What the others were asked is not in it. ?at= is a moment that is over. It is not
 // in the course, because it changes with every minute while a question waits.
 func (s *Server) teamWaited(w http.ResponseWriter, r *http.Request, team string) {
 	at, past, ok := s.momentOf(w, r)
 	if !ok {
 		return
 	}
-	open := s.waiting(foryou.Question, &team)
+	open := s.waiting(r.Context(), foryou.Question, &team)
 	if past {
-		open = s.waitedThen(foryou.Question, &team, at)
+		open = s.waitedThen(r.Context(), foryou.Question, &team, at)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"open": len(open), "days": s.rt.ForYou().Days(&team, at, waitedDays)})
+	writeJSON(w, http.StatusOK, map[string]any{"open": len(open), "days": s.wasNeeded(r.Context(), &team, at)})
 }
 
 // writePacked answers with JSON that can be long: packed where the asker can read that, and with

@@ -100,13 +100,13 @@ export default {
   still: 'What stands still?',
   alone: (n) => `Nobody works on ${many(n, 'ticket')} that ${n === 1 ? 'is' : 'are'} in work.`,
   /** Why nobody works on a ticket (internal/runtimehttp/alone.go). `now` is the clock of now. */
-  why: ({ why, who, halt, since, until }, now) => {
+  why: ({ why, who, for: other, halt, since, until }, now) => {
     const ago = long(Math.max(0, now - since)), it = who || 'An agent';
     switch (why) {
-      case 'waits': return `${it} asked you ${ago} ago and waits for your answer.`;
+      case 'waits': return other ? `${it} asked ${other} ${ago} ago and waits for the answer.` : `${it} asked you ${ago} ago and waits for your answer.`;
       case 'gone': return `${it} had it and is not here any more.`;
       case 'stopped': return `${it} is stopped.`;
-      case 'paused': return `You have paused ${it}.`;
+      case 'paused': return `${it} is paused.`;
       case 'halted': return halt === 'model' ? `The model of ${it} is not there.` : halt === 'plan' ? `The subscription of ${it} is refused.` : `The sign-in of ${it} has ended.`;
       case 'rests': return `The subscription of ${it} is used up${until ? ` until ${soon(until, now)}` : ''}. It goes on by itself then.`;
       case 'again': return `${it} did not start.${until ? ` Agenity tries again ${soon(until, now)}.` : ''}`;
