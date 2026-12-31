@@ -225,7 +225,16 @@ test('a message that is not there any more says so', async ({ page }) => {
   await answer(page).locator('.text').first().click();
   await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
   await expect(sheet(page)).toBeHidden();
-  await expect(page.getByTestId('conversation')).toContainText('This message does not stand here any more.');
+  const talk = page.getByTestId('conversation'), says = talk.getByText('This message does not stand here any more.');
+  await expect(says).toBeVisible();
+  // It stays when something new comes, and goes with the next step of the person.
+  api.messages.push({ id: 'new', author: 'lead', body: 'Something new.', created_at: NOW });
+  api.news();
+  await expect(talk).toContainText('Something new.');
+  await expect(says).toBeVisible();
+  await talk.getByRole('textbox').fill('Then show it again.');
+  await talk.getByRole('textbox').press('Enter');
+  await expect(says).toHaveCount(0);
 });
 
 test('what somebody kept whose message this browser may not see has its sentence, and no button', async ({ page }) => {

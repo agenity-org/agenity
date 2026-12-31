@@ -13,6 +13,7 @@ type Course struct {
 	Moments []Moment // in their order
 	Ways    []*Way   // by the numbers of the tickets
 	Begun   int      // the moment at which the first work began, by its place, -1 while none has
+	from    int      // the first moment that is written, see State.Since
 }
 
 // Moment is one at which something happened.
@@ -30,6 +31,8 @@ type Way struct {
 	Type   string // as it is now
 	Begun  int    // the moment at which the work at it began, by its place, -1 while nobody saw that
 	Steps  []Step
+
+	touched int // so many moments there were before the last event of it, which can be none itself
 }
 
 // Step is how a ticket stood from a moment on.
@@ -88,6 +91,21 @@ func (c Course) At(t time.Time) int {
 	return sort.Search(len(c.Moments), func(i int) bool { return c.Moments[i].At.After(t) }) - 1
 }
 
+// LeftUntil is what was left from the first moment until a time, looked at so many times at even distances, the last time
+// at that time: enough for a line of a few pixels. It is empty while there was nothing.
+func (c Course) LeftUntil(t time.Time, times int) []int {
+	if len(c.Moments) == 0 || !c.Moments[0].At.Before(t) {
+		return nil
+	}
+	from, left := c.Moments[0].At, make([]int, times)
+	step := t.Sub(from) / time.Duration(times-1)
+	for i := range left {
+		left[i] = c.Moments[c.At(from.Add(step*time.Duration(i)))].Left
+	}
+	left[times-1] = c.Moments[c.At(t)].Left
+	return left
+}
+
 // At is how the ticket stood at a moment, by its place in Course.Moments.
 func (w *Way) At(moment int) Step {
 	n := sort.Search(len(w.Steps), func(i int) bool { return w.Steps[i].From > moment })
@@ -99,11 +117,12 @@ func (w *Way) At(moment int) Step {
 
 // written is a Course as it goes to the page. A project of a year has 50,000 moments, so each
 // line is a list of its own, and each number the difference to the one before it: most of them are 0.
-// web/src/lib/course.js reads it.
+// web/src/lib/course.js reads it. For somebody who has the moments before Course.from it holds those behind them, and the ways
+// of the tickets to which something has happened since.
 type written struct {
-	From   int64            `json:"from"`           // the first moment, in seconds since 1970
+	From   int64            `json:"from"`           // the first of these moments, in seconds since 1970
 	At     []int64          `json:"at"`             // seconds since the one before
-	Late   []int64          `json:"late,omitempty"` // in pairs: a moment, and how many seconds before it that happened
+	Late   []int64          `json:"late,omitempty"` // in pairs: a moment, by its place in these lists, and how many seconds before it that happened
 	Ticket []int            `json:"ticket"`         // 0 when it is about none
 	Kind   []int            `json:"kind"`           // by its place in Kinds
 	By     []int            `json:"by"`             // by its place in Names
@@ -160,21 +179,24 @@ func (c Course) MarshalJSON() ([]byte, error) {
 	kinds, types := listed[Kind](), listed("")
 	names := listed([2]string{}, [2]string{thePerson})
 	places := listed("", Wishes, Ready, InWork, InReview, Unproven, Proven, Parked)
-	n := len(c.Moments)
+	moments := c.Moments[c.from:]
+	n := len(moments)
 	w := written{
-		At: make([]int64, n), Ticket: make([]int, n), Kind: make([]int, n), By: make([]int, n), Ways: make([][]int, len(c.Ways)),
-		Begun: make([]int, len(c.Ways)), First: c.Begun,
+		At: make([]int64, n), Ticket: make([]int, n), Kind: make([]int, n), By: make([]int, n), Ways: [][]int{}, Begun: []int{}, First: c.Begun,
 		Lines: make(map[string][]int, len(lineNames)),
 	}
 	var lines [len(lineNames)][]int
 	var before [len(lineNames)]int
+	if c.from > 0 {
+		before = c.Moments[c.from-1].each()
+	}
 	last := int64(0)
 	for l, name := range lineNames {
 		lines[l] = make([]int, n)
 		w.Lines[name] = lines[l]
 	}
-	for i := range c.Moments {
-		m := &c.Moments[i]
+	for i := range moments {
+		m := &moments[i]
 		at := seconds(m.At)
 		if i == 0 {
 			w.From, last = at, at
@@ -195,7 +217,10 @@ func (c Course) MarshalJSON() ([]byte, error) {
 		}
 		before = is
 	}
-	for i, way := range c.Ways {
+	for _, way := range c.Ways {
+		if way.touched < c.from {
+			continue
+		}
 		line, from := []int{way.Number, types.of(way.Type)}, 0
 		for _, s := range way.Steps {
 			guessed := 0
@@ -205,7 +230,7 @@ func (c Course) MarshalJSON() ([]byte, error) {
 			line = append(line, s.From-from, places.of(s.Place), s.Points, guessed, s.Back, names.of([2]string{s.Who, s.Model}))
 			from = s.From
 		}
-		w.Ways[i], w.Begun[i] = line, way.Begun
+		w.Ways, w.Begun = append(w.Ways, line), append(w.Begun, way.Begun)
 	}
 	names.list[1] = [2]string{}
 	w.Kinds, w.Names, w.Types, w.Places = kinds.list, names.list, types.list, places.list

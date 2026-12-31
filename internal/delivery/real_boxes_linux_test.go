@@ -3,10 +3,12 @@ package delivery
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +82,7 @@ func TestABoxHasLimits(t *testing.T) {
 	b := newBench(t)
 	b.limit = 3 * time.Minute
 	engine := b.boxed()
-	if is, err := b.computer.(*places.Podman).Facts(t.Context()); err != nil || strings.Contains(strings.Join(is.NotLimited, " "), "memory") || strings.Contains(strings.Join(is.NotLimited, " "), "pids") {
+	if is, err := b.site.Facts(t.Context()); err != nil || strings.Contains(strings.Join(is.NotLimited, " "), "memory") || strings.Contains(strings.Join(is.NotLimited, " "), "pids") {
 		t.Fatalf("this podman cannot limit, so nothing is proven here: %+v, %v", is, err)
 	}
 	b.run()
@@ -97,6 +99,17 @@ func TestABoxHasLimits(t *testing.T) {
 	// And it has that from Agenity: one that nobody limits says so.
 	if bare := engine.(realPodman).ask("run", "--rm", "--network", "none", os.Getenv("AGENITY_TEST_PODMAN"), "cat", "/sys/fs/cgroup/memory.max"); strings.TrimSpace(bare) != "max" {
 		t.Errorf("a container without a limit has %q of memory, so the numbers above prove nothing", bare)
+	}
+	// Why podman.go starts a box in one group and not in two, seen here and not only read: the kernel counts a
+	// limit at the group whose limit it was.
+	const goesOver = "head -c 300000000 /dev/zero | tail | wc -c; cd /sys/fs/cgroup; echo; grep -H . memory.events memory.max memory.peak || true"
+	for _, more := range [][]string{nil, {"--annotation", "run.oci.systemd.subgroup="}} {
+		said := engine.(realPodman).ask(slices.Concat([]string{"run", "--rm", "--network", "none", "--memory", "128m", "--memory-swap", "128m"}, more,
+			[]string{os.Getenv("AGENITY_TEST_PODMAN"), "sh", "-c", goesOver})...)
+		t.Logf("a container that goes over its limit, with %q:\n%s", more, said)
+		if more != nil && (!strings.Contains(said, "memory.events:oom_kill 1") || strings.Contains(said, "memory.events:oom 0")) {
+			t.Error("it does not see that it was its own limit")
+		}
 	}
 	for name, c := range map[string]struct{ script, limit, first string }{
 		// tail keeps all of a line that does not end.
@@ -151,6 +164,17 @@ func TestTheToolsOfEachStackComeIntoABox(t *testing.T) {
 	}
 }
 
+// What podman answers when an image is not there differs from one to the next. Its code does not.
+func TestAnImageThatIsNotThere(t *testing.T) {
+	needsPodman(t)
+	_, p := podman(t, "")
+	_, err := (&places.Podman{Command: p.Command, Image: "localhost/agenity-is-not-there:now", Owner: owner}).Facts(t.Context())
+	no := (*places.Refusal)(nil)
+	if !errors.As(err, &no) || no.Code != places.NotPossible || no.Later {
+		t.Errorf("%v", err)
+	}
+}
+
 // ─── Agenity is killed ───────────────────────────────────────────
 
 const holdsABox = "holds-a-box"
@@ -160,7 +184,7 @@ func holdABox() int {
 	b, err := newBoxes()
 	if err == nil {
 		p := &places.Podman{Command: strings.Split(os.Getenv("THE_PODMAN"), " "), Image: os.Getenv("THE_IMAGE"), Owner: owner}
-		_, err = b.open(context.Background(), p, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard)
+		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard, func(waitsFor) {})
 	}
 	if err != nil {
 		fmt.Println("no box:", err)
@@ -187,6 +211,11 @@ func TestABoxEndsWithAgenity(t *testing.T) {
 	}
 	_ = cmd.Process.Kill() // as the system does it: nothing is tidied up
 	_ = cmd.Wait()
+	if slices.Contains(p.Command, "--remote") { // podman is a service then, and goes on. The next Agenity tidies up
+		if err := p.Sweep(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
 	for range 300 {
 		if len(engine.Left()) == 0 {
 			return

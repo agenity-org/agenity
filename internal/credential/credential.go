@@ -250,6 +250,10 @@ func isFew(next string, said bool) bool {
 func (s segment) gives(said bool) (gives, open bool) {
 	ends := strings.TrimRight(s.text, " \t\n\"'*_`”“»")
 	asks := strings.HasSuffix(ends, ":") || strings.HasSuffix(ends, "?") || strings.HasSuffix(ends, "؟") || strings.HasSuffix(ends, "=")
+	near, named := 200, 0 // bytes on each side of a name, and names
+	if said {
+		near = 800
+	}
 	for _, kind := range []struct {
 		names *regexp.Regexp
 		sure  bool
@@ -259,6 +263,10 @@ func (s segment) gives(said bool) (gives, open bool) {
 		}
 		for _, m := range kind.names.FindAllStringSubmatchIndex(s.text, -1) {
 			n := name{before: s.text[:m[2]], is: s.text[m[2]:m[3]], after: s.text[m[3]:], sure: kind.sure}
+			if named++; said && named > mostNames {
+				return true, false
+			}
+			n.cut(near)
 			if n.isOther() || kind.names == codes && !n.isNumber() {
 				continue
 			}
@@ -276,6 +284,27 @@ func (s segment) gives(said bool) (gives, open bool) {
 type name struct {
 	before, is, after string
 	sure              bool // it means nothing else, as "password" does and "key" does not
+}
+
+// mostNames is how many a sentence of a person can have. One with more is no sentence, and nobody notes it.
+const mostNames = 50
+
+// cut leaves only so many bytes on each side, in whole words. A file can be one line of a megabyte with thousands of names
+// in it.
+func (n *name) cut(around int) {
+	if from := len(n.before) - around; from > 0 {
+		if at := strings.IndexFunc(n.before[from:], unicode.IsSpace); at >= 0 {
+			from += at
+		}
+		n.before = strings.ToValidUTF8(n.before[from:], "")
+	}
+	if len(n.after) > around {
+		to := around
+		if at := strings.LastIndexFunc(n.after[:to], unicode.IsSpace); at > 0 {
+			to = at
+		}
+		n.after = strings.ToValidUTF8(n.after[:to], "")
+	}
 }
 
 // isOther says that this is something else: a password manager, the key point.
@@ -408,7 +437,8 @@ func (n name) isWrittenAs(words []token, sign bool) bool {
 		return false
 	}
 	x, rest := words[0], words[1:]
-	ends := sign || len(rest) == 0 || strings.ContainsAny(x.after, ".,;:!?)|"+quotes)
+	ends := sign || len(rest) == 0 || strings.ContainsAny(x.after, ".,;:!?)|"+quotes) ||
+		n.sure && mixed.MatchString(x.word) && !isCalled.MatchString(x.word) // "the password is hunter2 and the user is ada"
 	switch {
 	case x.isOpen(), x.counts(rest), strings.ContainsAny(x.word, "/:"), !ends, len(x.word) < 4 && strings.Trim(x.word, "0123456789") == "":
 		return false
@@ -471,7 +501,7 @@ func (n name) isSaid() bool {
 		if strings.ContainsAny(t.after, ",،") {
 			skips = false
 		}
-		if sets && !skips && i < 5 && (to.has(t.word) || toFr.has(t.word) && isFr.MatchString(n.is)) && t.after == "" && n.isValue(after[i+1:min(len(after), i+2)], false) {
+		if sets && !skips && i < 5 && (to.has(t.word) || toFr.has(t.word) && isFr.MatchString(n.is)) && t.after == "" && i+1 < len(after) && !after[i+1].counts(after[i+2:]) && n.isValue(after[i+1:min(len(after), i+2)], false) {
 			return true
 		}
 		if n.sure && (t.isCode() || strings.ContainsAny(t.before, quotes) && !harmless(t.word)) && !t.counts(after[i+1:]) {
@@ -624,7 +654,18 @@ func (n name) isRule() bool {
 	if n.verbLast() {
 		return rulesThere.MatchString(padded(text))
 	}
-	return rules.MatchString(padded(text))
+	return n.isLong() || rules.MatchString(padded(text))
+}
+
+// isLong says whether a sentence only tells how long the secret is: "The password has four digits."
+func (n name) isLong() bool {
+	_, after := n.behind()
+	for i := max(1, len(after)-3); i < len(after)-1; i++ {
+		if after[i].counts(after[i+1:]) && units.has(after[len(after)-1].word) {
+			return true
+		}
+	}
+	return false
 }
 
 // padded has two spaces between its words, so that a pattern can take one of them on each side.

@@ -13,7 +13,7 @@ export const newsForAll = () => { for (const news of all) news(); };
 /** A kind of answers, each by its address. */
 export function followed() {
   let known = $state.raw({});
-  const at = new Map(); // by address: { by, tag, timer, reads, tries }
+  const at = new Map(); // by address: { by, tag, timer, reads, tries, next }
   const put = (path, now) => { known = { ...known, [path]: { ...known[path], ...now } }; };
 
   async function read(path, f) {
@@ -30,6 +30,7 @@ export function followed() {
         f.tag = tag;
         f.tries = 0;
         put(path, { value, at: Date.now(), failed: '', status: r.status });
+        for (const goes of f.next.splice(0)) goes();
       } catch (e) {
         f.tries++;
         put(path, { failed: e.message, status: 0 });
@@ -48,11 +49,13 @@ export function followed() {
     /** Keeps an answer up to date until the returned function is called. */
     follow(path) {
       if (!path) return () => {};
-      const f = at.get(path) ?? { by: 0, tag: '', timer: 0, reads: null, tries: 0 };
+      const f = at.get(path) ?? { by: 0, tag: '', timer: 0, reads: null, tries: 0, next: [] };
       at.set(path, f);
       if (f.by++ === 0) read(path, f);
       return () => { if (--f.by === 0) clearTimeout(f.timer); }; // what is known stays for the next time
     },
+    /** Waits until the last answer is a good one: at once when it is. */
+    good: (path) => (known[path]?.failed && at.has(path) ? new Promise((goes) => at.get(path).next.push(goes)) : Promise.resolve()),
     /** Asks now. Whoever waits for it has an answer that was asked for after this moment. */
     async again(path) {
       const f = at.get(path);

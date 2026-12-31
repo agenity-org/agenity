@@ -70,27 +70,31 @@ password for the test account is sunflower" passed, was noted, and went to every
 | "Keep for me", "Keep for the project": the message, texts and web pages in it | wide | Nothing is kept, for nobody. The person reads in which file it stands, and whom to ask to take it out. A repository would never forget it |
 | The Library reads a text, a web page, a commit, a ticket, a comment; a file is opened out of it | wide | That line is left out, in its place stands that it was. All other lines keep their numbers |
 | The note for the next agent | wide | It is refused, and the agent writes another one |
-| A plan and what others have said, when they are handed on; a look back into the conversation of the one before | wide | That line is left out |
+| The goal of the work, a plan and what others have said, when they are handed on; a look back into the conversation of the one before | wide | That line is left out |
 
 *It is a rule about sentences.* It looks for the name of a secret (password, passphrase, PIN, code of a door, key, token, recovery words, number of a card, and what they are called in German, French, Spanish, Turkish, Arabic, Hindi and
 Urdu), and then for what is said to be its value, before it or behind it and however plain. In the **strict** measure a sentence with "password" in it is refused also when no value is seen, unless it is plainly a rule, a wish
 or a complaint: "Never write a password into a repository" is noted. The value can stand in the next sentence ("The password of the till? Sunflower."), or be the answer to an agent that asked for it. In the
-**wide** measure only a value counts that stands where values stand and looks like one. A page about passwords has to stay a page: of 741 public documents about running a platform, with 78,642 lines, it leaves out 18 lines, twelve of them rightly.
+**wide** measure only a value counts that stands where values stand and looks like one. A page about passwords has to stay a page: of 741 public documents about running a platform, with 78,642 lines, it leaves something out in 22 places, eleven of them rightly.
 
 *A name of a secret that means many things* (key, token, code) counts only with a value. Keys of known makers, a private key, an address with a password in it and the number of a card (by its check digit) need no name.
 
 *What it does not see:* a secret that nobody calls one ("The safe opens with 22-14-08"), one in a picture, and in the wide measure a pass phrase of several plain words. So the message is never the only wall: the agent is told to write it nowhere.
 The message itself stays in the conversation, and the maker of the model has read it.
 
-*How well it sees* was measured with three sets of sentences in eight languages. Each was written before the rules had been tried on it, and the rules were made better by it only after that:
+*How well it sees* was measured with four sets of sentences in eight languages. Each was written before the rules had been tried on it, and the rules were made better by it only after that:
 
 | At the first try | Sentences with a secret that were seen | Rules and wishes that were let through |
 |---|---|---|
 | First set | 91 of 99 | 50 of 57 |
 | Second set | 55 of 56 | 30 of 33 |
 | Third set | 43 of 49 | 37 of 41 |
+| Fourth set | 46 of 46 | 55 of 57 |
 
-So of sentences that nobody had in mind about one in fourteen can still pass. All of them but the one about the safe are tests now, with 187 others.
+So a sentence that nobody had in mind can still pass, and now and then an ordinary one is held back: "Le code PIN a quatre chiffres" was, the first time. The person reads it under their message then, and can write it on the page in
+other words. All of these sentences but the one about the safe are tests now, with 196 others.
+
+*What it costs:* it looks at 800 letters on each side of a name, 200 in the wide measure, so that a file of one line cannot hold it up: a megabyte full of these names takes less than ten seconds.
 
 *Under their message* the person reads that it was not noted, and where such a thing belongs: under "Keys of this installation" in the settings of an agent, where it is encrypted (`internal/vault`) and agents get it as a variable.
 For that the number of the message is kept, encrypted as the rest, and not the words.
@@ -127,6 +131,7 @@ with what they had. It lies there, locked, and is there when they come back.
 **6. Forgetting is one step**: the file, the index in memory, the card, and the copy of what was shown that waits under "To look at". Then a receipt says what went, and what could not be reached: the
 message in the conversation, what the maker of a model has received and the program of an agent has written into its log, and copies of the state that somebody made. "Forget all about me" destroys
 the secret and the locked key first and the files after them. Who spoke off the record goes on doing so.
+A phone reads, notes, changes and forgets one thing at a time. "Forget all about me" and "Take it along" are on the page only: whoever finds an open phone can neither destroy all of it nor carry it away.
 
 **7. What was kept before** ("for me" of 0031, in the clear in `<state>/kept-for-me/`) moves in when Agenity starts. The old folder of a thing goes only after the new one was read back and is the same. A version
 before does not find it any more; so "Take it along" writes all of it into one file that opens without Agenity.

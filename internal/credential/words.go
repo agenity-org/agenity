@@ -182,7 +182,7 @@ var follows = words(
 	`como del para en es son debe deben no y o al con sin por cuando nunca siempre caduca cambia bajo tiene tienen puede sea se`)
 
 // verbs come right after the name in German: "bevor du ein Passwort änderst".
-var verbs = regexp.MustCompile(`^(?:ein|aus|ab|an|be|ver|weiter|mit|auf)?(?:ge)?(?:ander|schreib|speicher|brauch|geb|gib|zeig|schick|send|nutz|wend|setz|losch|teil|notig|frag|kenn|leg|les|sag|nenn|tipp|merk|gess|rat|druck|sehe|sieh|kopier|erneuer|wechsel)\w{0,4}$`)
+var verbs = regexp.MustCompile(`^(?:ein|aus|ab|an|be|ver|weiter|mit|auf)?(?:ge)?(?:ander|schreib|speicher|brauch|geb|gib|zeig|schick|send|nutz|wend|setz|losch|teil|notig|frag|kenn|leg|les|sag|nenn|tipp|merk|gess|giss|lier|rat|druck|sehe|sieh|kopier|erneuer|wechsel)\w{0,4}$`)
 
 // subjects are words before "is the password" and "as a password" that name none.
 var subjects = words(`it this that what which who here there everything nothing something anything these those one thing things they he she same name security word es das dies was wer hier da alles nichts

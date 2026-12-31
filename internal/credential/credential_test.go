@@ -3,6 +3,7 @@ package credential
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -46,6 +47,12 @@ var gives = []string{
 	"दुकान का पासवर्ड सूरजमुखी है", "पासवर्ड: सूरजमुखी", "अलार्म का पिन 4711 है", "अलार्म का पिन ४७११ है", "दुकान का पासवर्ड सूरजमुखी है और किसी को मत बताना", "गुप्त कोड सूरजमुखी है",
 	"دکان کا پاس ورڈ سورج مکھی ہے", "پاس ورڈ: سورج مکھی", "الارم کا پن ۴۷۱۱ ہے", "دکان کا پاس ورڈ سورج مکھی ہے اور کسی کو مت بتانا", "خفیہ کوڈ سورج مکھی ہے", "رسائی کوڈ 4711 ہے",
 }
+
+// A sentence that says how long a secret is ends there. More behind it can be the secret.
+var long = []string{"The password has four digits.", "The passphrase has six short words.", "Das Passwort hat acht Zeichen.", "Le mot de passe a huit caractères.", "La contraseña tiene ocho letras."}
+var longAndMore = []string{"The password has eight letters and begins with sun.", "The password has 9 letters, sunflower.", "The password has four digits: 4711.", "The password has a flower in it."}
+
+func TestHowLongASecretIs(t *testing.T) { sees(t, longAndMore, long) }
 
 // Rules about secrets, and what only sounds like one.
 var rulesOnly = []string{
@@ -136,6 +143,30 @@ func TestTheRestOfAMessageCanBeNoted(t *testing.T) {
 		text := "Write amounts without cents. " + secret + "Never use red."
 		if at := In(text); len(at) != 1 || text[at[0][0]:at[0][1]] != secret {
 			t.Errorf("the places in %q: %v", text, at)
+		}
+	}
+}
+
+// A program writes files of one line, and a person can paste one. That line takes seconds and not hours, and what stands
+// far away in it changes nothing about a sentence.
+func TestALineOfAMegabyte(t *testing.T) {
+	for _, one := range []string{`{"token":"the name of it","password":"read from the file"},`, "the token and the password and ", "रहस्य पासवर्ड की कुंजी "} {
+		line := strings.Repeat(one, 1<<20/len(one))
+		for name, look := range map[string]func(string) bool{"said": Said, "written": Written} {
+			begin := time.Now()
+			look(line)
+			if took := time.Since(begin); took > 20*time.Second {
+				t.Errorf("%s, %.20q: %s", name, one, took)
+			} else {
+				t.Logf("%s, %.20q: %s", name, one, took)
+			}
+		}
+	}
+	far := strings.Repeat("and so on ", 200)
+	for text, seen := range map[string]bool{far + "the password is hunter2": Written(far + "the password is hunter2"), "the password is hunter2 " + far: Written("the password is hunter2 " + far),
+		far + "Password: sunflower " + far: Said(far + "Password: sunflower " + far)} {
+		if !seen {
+			t.Errorf("in a long line it is not seen: %.40q", text)
 		}
 	}
 }

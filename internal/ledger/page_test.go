@@ -136,12 +136,58 @@ func TestThePagesCourses(t *testing.T) {
 		}
 		courses[name] = is
 	}
-	says, err := json.Marshal(courses)
+	isOnFile(t, "courses.json", courses)
+}
+
+// The page puts a course together from one answer after the other, and has to have the same then as with all of it at
+// once. This is the example as a page gets it that asks after every few events; one of them was learned late, so
+// there it gets all of it again.
+func TestThePartsOfACourse(t *testing.T) {
+	type part struct {
+		Mark  string `json:"mark"`
+		After string `json:"after,omitempty"`
+		State
+	}
+	events := asLearned(withItsCost(t, repairShop(t)))
+	var parts []part
+	var c Counting
+	names := map[string]string{}
+	mark, again := Bookmark{}, 0
+	for n := 0; n < len(events); {
+		n = min(n+4+n%3, len(events))
+		until := events[n-1].Learned
+		if n == len(events) {
+			until = events[n-1].At.Add(3 * time.Hour).Truncate(time.Hour) // as in courses.json
+		}
+		is := c.Show(events[:n:n], until.In(time.FixedZone("", 4*60*60)))
+		if names[is.Of] == "" {
+			names[is.Of] = fmt.Sprint("counting-", len(names)+1) // each time the same
+		}
+		says := func(m Bookmark) string { m.Of = names[m.Of]; return m.String() }
+		news, goesOn := is.Since(mark)
+		one := part{Mark: says(is.Bookmark()), State: news}
+		if goesOn {
+			one.After = says(mark)
+		} else {
+			again++
+		}
+		parts, mark = append(parts, one), is.Bookmark()
+	}
+	if again < 2 || len(parts) < 4*again {
+		t.Errorf("of %d answers %d were all of it", len(parts), again)
+	}
+	isOnFile(t, "course-in-parts.json", parts)
+}
+
+// isOnFile compares with a file of the tests of the page, and writes it with -update.
+func isOnFile(t *testing.T, name string, is any) {
+	t.Helper()
+	says, err := json.Marshal(is)
 	if err != nil {
 		t.Fatal(err)
 	}
 	says = append(says, '\n')
-	path := filepath.Join("..", "..", "web", "tests", "courses.json")
+	path := filepath.Join("..", "..", "web", "tests", name)
 	if *update {
 		if err := os.WriteFile(path, says, 0o644); err != nil {
 			t.Fatal(err)

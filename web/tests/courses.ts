@@ -32,6 +32,17 @@ export function courseOf(name: 'shop' | 'year', until = COURSES[name].now) {
     course: { ...c, at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late, lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways, begun },
   };
 }
+/** The example as a page gets it that asks after every few events: what is new each time, and all of it where that does not go on (internal/ledger/page_test.go). */
+export function partsOfShop() {
+  const parts: any[] = JSON.parse(readFileSync(new URL('./course-in-parts.json', import.meta.url), 'utf8'));
+  const known = new Set<number>();
+  return parts.map((part) => {
+    if (!part.after) known.clear();
+    const news = part.course.ways.map(([number]: number[]) => number).filter((n: number) => !known.has(n));
+    for (const n of news) known.add(n);
+    return { repo: REPO, server: 'GitHub', alone: [], models: {}, cards: news.map((number: number) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })), ...part };
+  });
+}
 export const nowOf = (name: 'shop' | 'year') => COURSES[name].now;
 /** The course at the first or the last of its moments that had a date for its end, as the daemon gave it then, and that moment. */
 export function datedOf(name: 'shop' | 'year', which: 0 | -1) {
@@ -61,6 +72,15 @@ export function small(from: number, steps: [number, string, number, string, numb
     repo: REPO, server: 'GitHub', cards: [...ways.keys()].map((number) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })), days: [],
     course: { from: from / 1000, at: steps.map((s, i) => (i ? s[0] * 60 : 0)), ticket: steps.map((s) => s[2]), kind: steps.map((s) => kinds.indexOf(s[1])), by: steps.map(() => 0), lines, ways: [...ways.values()], kinds, names: [['', ''], ['', '']], types: [''], places },
     ...extra,
+  };
+}
+
+/** The last moment of a course as the news behind all that was before it. */
+export function lastOf(answer: any, after: string) {
+  const c = answer.course, n = c.at.length - 1, end = (list: number[]) => list.slice(n);
+  return {
+    ...answer, after, cards: [],
+    course: { ...c, from: c.from + c.at.reduce((a: number, b: number) => a + b, 0), at: [0], ticket: end(c.ticket), kind: end(c.kind), by: end(c.by), lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, end(l)])), ways: c.ways.filter((w: number[]) => w[0] === c.ticket[n]) },
   };
 }
 

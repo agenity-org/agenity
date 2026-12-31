@@ -3,13 +3,13 @@ import type { Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Agenity } from './agenity';
-import { memoryOf, openOf, sheetOf } from './projects';
+import { memoryOf, openOf, ownOf, sheetOf } from './projects';
 
 const SRC = join(__dirname, '../src'), WEB = join(__dirname, '../../../web/src');
 const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(join(SRC, f), 'utf8')] as const);
-const SCREENS = ['/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/parts', '/chats', '/chat/ada', '/chat/Agenity', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
+const SCREENS = ['/', '/state', '/talk', '/board', '/team', '/library', '/library?whose=mine', '/own?id=own-b', '/sentence', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/parts', '/chats', '/chat/ada', '/chat/Agenity', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
 /** Everything that a screen can show is there. */
-const full = ({ state }: Agenity) => { state.memory = memoryOf(); state.sheets = { 2: sheetOf() }; state.courses.bookshop = openOf('shop'); };
+const full = ({ state }: Agenity) => { state.memory = memoryOf(); state.sheets = { 2: sheetOf() }; state.courses.bookshop = openOf('shop'); state.mine = ownOf(); state.mineIs = { place: 'beside', off: true, shared: ['bookshop'], several: true }; Object.assign(state.chats[2], { needs: 'sign_in' }); state.said.ada[3].noted = [{ id: 'own-a', text: 'Write prices without cents.', project: 'x', team: 'bookshop' }]; };
 /** The screen stands there, in its letters: an empty page has no fault. */
 async function rests(page: Page) {
   await expect(page.getByRole('heading').first()).toBeVisible();

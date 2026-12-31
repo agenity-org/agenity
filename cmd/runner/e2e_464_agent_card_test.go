@@ -36,7 +36,7 @@ func TestE2E_464_RunnerAgentCard_AtWellKnownURI(t *testing.T) {
 	}
 
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "e2e-r3-sid"
 	const runnerName = "e2e-r3-runner"
 

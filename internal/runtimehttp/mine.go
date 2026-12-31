@@ -26,11 +26,15 @@ func (s *Server) mineRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/mine", s.mineAll)
 	mux.HandleFunc("GET /api/v1/mine/search", s.mineSearch)
 	mux.HandleFunc("GET /api/v1/mine/open", s.mineOpen)
-	mux.HandleFunc("GET /api/v1/mine/along", s.mineAlong)
 	mux.HandleFunc("POST /api/v1/mine", s.mineAdd)
 	mux.HandleFunc("PUT /api/v1/mine/off-the-record", s.mineOff)
 	mux.HandleFunc("PATCH /api/v1/mine/{id}", s.mineChange)
 	mux.HandleFunc("DELETE /api/v1/mine/{id}", s.mineForget)
+}
+
+// allOfMineRoutes take all of it along or destroy it at once. Only the page has them: whoever finds an open phone can do neither.
+func (s *Server) allOfMineRoutes(mux router) {
+	mux.HandleFunc("GET /api/v1/mine/along", s.mineAlong)
 	mux.HandleFunc("DELETE /api/v1/mine", s.mineForgetAll)
 }
 

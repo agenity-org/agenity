@@ -2,7 +2,7 @@ package credential
 
 import "testing"
 
-// Each of these three sets was written before the rules were tried on it, to see how the rules do with sentences that
+// Each of these four sets was written before the rules were tried on it, to see how the rules do with sentences that
 // nobody had in mind. What they missed at first stands in docs/adr/0042. After that the rules were made better by them.
 var alsoGives = []string{
 	"By the way, the till password changed, it's sunflower now.", "We changed the password to sunflower.", "The admin password got reset to sunflower yesterday.", "You can sign in with ada / sunflower, that's the password.",
@@ -94,8 +94,37 @@ var thirdRules = []string{
 	"لا تحفظ كلمة السر أبدا", "يجب أن يكون الكود بسيطا", "पासवर्ड कभी सेव मत करो", "कोड सरल होना चाहिए", "پاس ورڈ کبھی محفوظ نہ کرو",
 }
 
+// The fourth set. Most of it is what people say about their work with one of these words in it.
+var fourthGives = []string{
+	"Please remember that the shop password is thunderbird.", "Everyone here signs in with the password thunderbird.", "The staging site asks for a password, enter thunderbird.", "I set the password back to thunderbird this morning.", "New password as of today: thunderbird",
+	"The PIN for the meeting room is 8841, please note it.", "8841 is the PIN of the meeting room.", "The gate opens with the code 8841.", "The access code for visitors is 8841.", "Our wifi is called Bakery and the password is thunderbird.",
+	"The recovery words are river, stone, candle, orange, window, paper.", "The licence key is KX77-PQ20-ZT45.", "Use the token tk_9f8Qm2Lx7 for the test calls.", "My card is 4111 1111 1111 1111, valid until 09/29.", "The passphrase is a blue horse in the rain.",
+	"Remember for all projects: database user shop, password thunderbird.", "The old password was thunderbird.", "Their password is the name of the street, Rosewood.",
+	"Merk dir bitte: Das Passwort vom Testkonto lautet Donnervogel.", "Unser WLAN-Passwort ist Donnervogel.", "Die PIN vom Besprechungsraum ist 8841.", "Der Türcode ist 8841.", "Als Kennwort nehmen wir immer Donnervogel.", "Das neue Passwort ab heute: Donnervogel",
+	"Le mot de passe du compte de test est tonnerre.", "Le code de la porte est 8841.", "Retiens que notre mot de passe wifi est tonnerre.", "Le nouveau mot de passe : tonnerre",
+	"La contraseña de la cuenta de prueba es trueno.", "El código de la puerta es 8841.", "Recuerda que nuestra contraseña del wifi es trueno.", "Entra con la contraseña trueno.",
+	"Test hesabının şifresi yıldırım.", "Kapının kodu 8841.", "Wifi şifremiz yıldırım, unutma.", "Yeni parola: yıldırım",
+	"كلمة مرور حساب التجربة هي الرعد", "رمز الباب هو 8841", "تذكر أن كلمة السر للواي فاي هي الرعد", "كلمة السر الجديدة: الرعد",
+	"टेस्ट खाते का पासवर्ड बिजली है", "दरवाज़े का कोड 8841 है", "याद रखो, वाईफाई का पासवर्ड बिजली है", "ٹیسٹ اکاؤنٹ کا پاس ورڈ بجلی ہے", "دروازے کا کوڈ 8841 ہے", "نیا پاس ورڈ: بجلی",
+}
+
+var fourthRules = []string{
+	"The sign-in page needs a link for people who forgot their password.", "Passwords must have at least twelve characters.", "A password is never shown in plain text.", "Send no password by mail.", "The password field comes before the button.",
+	"When a password is wrong, say so in one short sentence.", "I want to sign in without a password.", "Don't make people change their password every month.", "The reset link for the password works for one hour.", "Ask for the password again before somebody deletes an account.",
+	"Our customers hate passwords, so offer a passkey.", "Use the same words for password and PIN on the phone and on the page.", "Passwords belong in the vault, not in the chat.", "The password manager must be able to fill in the form.", "Tell me when a password is too weak.",
+	"The PIN has four digits.", "After three wrong PINs the card is locked.", "A PIN is enough on the till.", "Show the PIN as dots.", "Card numbers are shown with the last four digits only.",
+	"Tokens expire after one day.", "I want to see how many tokens each agent uses.", "Keep the cost under 20 tokens per word.", "The primary key is always called id.", "Each table has a foreign key to the customer.", "The key to a good shop is a fast page.",
+	"Comments in the code are in English.", "No code without a test.", "Use the country code +968 for all phone numbers.", "The postal code comes after the city.", "The error code goes into the log, not onto the page.", "QR codes are at least 3 cm wide.",
+	"Das Passwort muss mindestens zwölf Zeichen haben.", "Frag nie nach dem Passwort eines Kunden.", "Wer sein Passwort vergisst, bekommt einen Link.", "Die PIN hat vier Stellen.", "Der Code wird auf Englisch kommentiert.", "Zeig das Passwort nie im Klartext.",
+	"Le mot de passe doit avoir douze caractères.", "N'envoie jamais un mot de passe par mail.", "Le code est commenté en anglais.", "Le code PIN a quatre chiffres.",
+	"La contraseña debe tener doce caracteres.", "Nunca envíes una contraseña por correo.", "El PIN tiene cuatro dígitos.", "Los comentarios del código van en inglés.",
+	"Şifre en az on iki karakter olmalı.", "Şifreyi asla e-postayla gönderme.", "PIN dört haneli olsun.", "Kod yorumları İngilizce olsun.",
+	"يجب أن تكون كلمة المرور من اثني عشر حرفا على الأقل", "لا ترسل كلمة السر بالبريد أبدا", "اكتب تعليقات الكود بالإنجليزية",
+	"पासवर्ड कम से कम बारह अक्षर का होना चाहिए", "पासवर्ड कभी मेल से मत भेजो", "پاس ورڈ کم از کم بارہ حروف کا ہونا چاہیے", "پاس ورڈ کبھی میل سے نہ بھیجو",
+}
+
 func TestSentencesThatNobodyHadInMind(t *testing.T) {
-	for _, all := range [][2][]string{{alsoGives, alsoRules}, {andGives, andRules}, {thirdGives, thirdRules}} {
+	for _, all := range [][2][]string{{alsoGives, alsoRules}, {andGives, andRules}, {thirdGives, thirdRules}, {fourthGives, fourthRules}} {
 		sees(t, all[0], all[1])
 	}
 }

@@ -13,7 +13,7 @@ import { Words } from './Words';
 
 type Whom = 'project' | 'me' | 'nobody';
 /** What has become of it, in one sentence. */
-export const keptAs = (l: Item) => (l.how === 'kept' ? `${t.keptProject} ${l.where || t.inRepo}` : l.how === 'kept for me' ? w.places.keptMe : t.notKept);
+export const keptAs = (l: Item) => (l.how === 'kept' ? `${t.keptProject} ${l.where || t.inRepo}` : l.how === 'kept for me' ? t.keptMe : t.notKept);
 const useStyles = styles((c) => ({ all: { gap: SPACE[2] }, wrong: { color: c.red } }));
 /** Without who it stands in the chat, which shows that and the words already. */
 export function Look({ l, who = '', when = '', past, onkept }: { l: Item; who?: string; when?: string; past?: boolean; onkept?(is: Item): void }) {

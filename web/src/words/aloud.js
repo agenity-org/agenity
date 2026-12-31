@@ -29,4 +29,5 @@ export default {
   stop: (who) => `Stop speaking with ${who}`,
   live: 'Talk with Agenity live',
   endLive: 'End the live conversation',
+  end: 'End',
 };

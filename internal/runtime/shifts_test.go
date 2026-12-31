@@ -695,8 +695,9 @@ func TestNoSecretIsHandedOver(t *testing.T) {
 	}
 
 	is := h.one("lead")
-	is.plan.How = "First the page.\nThe password of the till is sunflower.\nThen the import."
 	h.r.mu.Lock()
+	is.plan.How = "First the page.\nThe password of the till is sunflower.\nThen the import."
+	is.plan.Goal = "A shop for bread.\nThe password of the bank is marigold.\nIt opens in May."
 	stands := h.r.leadStands(&is)
 	h.r.mu.Unlock()
 	if strings.Contains(stands, "sunflower") || !strings.Contains(stands, "Then the import.") {
@@ -711,6 +712,10 @@ func TestNoSecretIsHandedOver(t *testing.T) {
 	write(t, filepath.Join(talkDirs(info.AgentHomeDir, info.Cwd, info.folder)[0], info.ClaudeUUID+".jsonl"), string(line)+"\n")
 	h.uses("lead", 97, 3*time.Hour)
 	until(t, "the next lead is there", func() bool { h.look(aLook); h.act2("lead-next"); return !h.starting("lead-next") })
+	if first, next := h.r.asItIs(SpawnSpec{Name: "lead", AgentSlug: "claude-code"}).Goal, h.r.asItIs(SpawnSpec{Name: "lead-next", AgentSlug: "claude-code"}); !strings.Contains(first, "marigold") ||
+		strings.Contains(next.Goal+next.tookOver, "marigold") || !strings.Contains(next.Goal, "It opens in May.") {
+		t.Errorf("the first one leads to %q, and the next one to %q", first, next.Goal)
+	}
 	for words, want := range map[string]int{"password shop": 1, "opens nine": 1} {
 		if found, err := h.r.LookBack(h.caller("lead-next"), words); err != nil || len(found) != want || strings.Contains(strings.Join(found, ""), "Tulip") {
 			t.Errorf("%s: %q, %v", words, found, err)

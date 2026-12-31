@@ -16,6 +16,7 @@ export default {
   roomWhy: 'What your agents write each other',
   conversation: 'Conversation',
   fresh: 'Something new',
+  calls: 'An agent needs you',
   allTalks: 'All conversations',
   allTalksNew: 'All conversations, something new',
   newWork: 'New work',

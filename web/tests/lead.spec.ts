@@ -101,11 +101,19 @@ test('small work begins at once, and a plan for more holds at once', async ({ pa
   await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('at most 5', soon); // and nobody has said yes
   expect(await helpers()).toHaveLength(5);
   await expect(page.getByTestId('plan-line')).toHaveCount(0);
-  await expect(page.getByTestId('plan-begun')).toContainText('Tech Lead works by a plan, at most 5 helpers at the same time', soon);
+  await show(page, 'Home');
+  await expect(page.getByTestId('plan-begun')).toContainText('works by a plan.', soon);
+  await page.getByTestId('plan-begun').getByRole('button', { name: 'Read it' }).click();
+  await expect(page.getByRole('dialog')).toContainText('At most 5 helpers at the same time', soon);
+  await page.reload(); // it is not read before it is closed
+  await expect(page.getByTestId('plan-begun')).toHaveCount(1, soon);
+  await show(page, 'Chat');
 
   await writes(page, 'Only three');
   await expect(says(page, 'I have your word.')).toContainText('allows 3 at the same time now, and 5 work', soon);
+  await show(page, 'Home');
   await expect(page.getByTestId('plan-begun')).toHaveCount(0, soon);
+  await show(page, 'Chat');
   await expect(says(page, 'No more:').last()).toContainText('at most 3 may work', soon);
   expect(await helpers()).toEqual(['helper-1', 'helper-2', 'helper-3']);
 });

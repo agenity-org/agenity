@@ -264,8 +264,7 @@ test('a message that Agenity refuses says why, and goes out again by hand', asyn
 test('a project: how far it is, its tickets, who does what, and the way to its agents', async ({ app, agenity }) => {
   agenity.state.old = true; // a newer one says on State and Board how far it is
   const page = await app('/');
-  await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('button', { name: /^Team · bookshop/ }).click();
+  await page.getByTestId('project-card').filter({ hasText: 'bookshop' }).click();
   await expect(page.getByText('A small shop for used books')).toBeVisible();
   await expect(page.getByText(/^23 of 40 points done$/).last()).toBeVisible();
   await expect(page.getByTestId('ticket')).toHaveCount(2); // those in work come first
@@ -755,7 +754,7 @@ for (const width of [320, 390]) {
   test(`nothing is wider than a phone of ${width}`, async ({ app, agenity, page }) => {
     agenity.state.memory = memoryOf(); agenity.state.sheets = { 2: sheetOf() };
     await page.setViewportSize({ width, height: 700 });
-    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
+    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/team', '/library', '/library?whose=mine', '/sentence', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
       await app(path);
       await page.waitForTimeout(400);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
