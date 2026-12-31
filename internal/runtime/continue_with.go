@@ -168,6 +168,16 @@ func modelName(program, model string) string {
 	return Choice{program, model}.shown()
 }
 
+// ShownModel is that name where nobody knows which program ran it: the log has only the model.
+func ShownModel(model string) string {
+	for _, p := range register.Current().Programs {
+		if name := modelName(p.ID, model); name != model {
+			return name
+		}
+	}
+	return model
+}
+
 // ─── what there is to choose from ────────────────────────────────
 
 // ContinueOptions are the models that an agent can go on with: those of each subscription, and those
@@ -179,7 +189,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 		r.mu.Unlock()
 		return ContinueOptions{}, fmt.Errorf("unknown agent %q", name)
 	}
-	is, past, choice, lead, where, far, runsOn := d.runsOnto(), d.took, d.chosen, r.leadsNowLocked(d), d.spec.Where, d.spec.Where != "", d.runsOn
+	is, past, choice, lead, where, far, runsOn, by := d.runsOnto(), d.took, d.chosen, r.leadsNowLocked(d), d.spec.Where, d.spec.Where != "", d.runsOn, d.spec.order()
 	var info *SessionInfo
 	if at := r.info[r.byName[name]]; at != nil {
 		info = copyOf(at)
@@ -196,7 +206,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 	if hasNoModel(is.Program) {
 		return ContinueOptions{Now: r.optionOf(is, nil, nil), Options: []AgentOption{}}, nil
 	}
-	c, rooms, table, now := r.Choices(), r.rooms(time.Now()), r.fitTable(), time.Now()
+	c, rooms, table, now := r.Choices(by), forOrder(r.rooms(time.Now()), by), r.fitTable(), time.Now()
 	c.Programs = slices.DeleteFunc(c.Programs, func(p ProgramChoice) bool { return p.Hidden })
 	all := ContinueOptions{Options: []AgentOption{}}
 	for _, p := range c.Programs {
@@ -216,7 +226,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 						whose = append(whose, AgentOption{Onto: Onto{Account: one.id}, From: one.name, Why: r.whyNotOn(one, is, rooms, past, now)})
 					}
 				}
-			} else if source := (modelSource{provider: s.Provider, via: via, env: cmp.Or(s.Env, "AGENITY_MODEL_KEY")}); len(s.Accounts) > 0 || via != register.Own && r.gateKey(source, "") != "" {
+			} else if source := (modelSource{provider: s.Provider, via: via, env: cmp.Or(s.Env, "AGENITY_MODEL_KEY")}); len(s.Accounts) > 0 || via != register.Own && r.gateKey(source, "", by) != "" {
 				one := AgentOption{From: cmp.Or(s.Name, s.ID), Paid: via != register.Own}
 				if err := r.today.spent(s.Provider); err != nil {
 					one.Why = "All that it may cost today is used up."

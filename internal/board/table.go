@@ -1,0 +1,214 @@
+package board
+
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// Card is a ticket on the board. Where it lies and what it counts says the log.
+type Card struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	URL       string    `json:"url,omitempty"`
+	Column    string    `json:"column"` // see ledger.Columns
+	Type      string    `json:"type,omitempty"`
+	Points    int       `json:"points"`
+	Guessed   bool      `json:"guessed,omitempty"`   // nobody has said how big it is
+	Named     bool      `json:"named,omitempty"`     // its text says when it is proven
+	Handed    bool      `json:"handed,omitempty"`    // whoever built it says that it is done
+	Asked     string    `json:"asked,omitempty"`     // who is to look whether it works, see ledger.Ticket
+	WaitsFor  string    `json:"waits_for,omitempty"` // of several people whom it waits for, when that is not who reads this. The log knows no names
+	Back      int       `json:"back,omitempty"`      // how often it came back
+	Closed    bool      `json:"closed,omitempty"`
+	Free      bool      `json:"free,omitempty"`
+	Labels    []Label   `json:"labels,omitempty"` // without those that stand in the fields above
+	Assignees []string  `json:"assignees,omitempty"`
+	Comments  int       `json:"comments,omitempty"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
+	Agent     string    `json:"agent,omitempty"` // who has it
+}
+
+// Table is the board of a project.
+type Table struct {
+	Repo    string       `json:"repo"`
+	Server  string       `json:"server"`
+	AsOf    time.Time    `json:"as_of,omitzero"`  // when its Git server showed the tickets last
+	Said    string       `json:"error,omitempty"` // why it did not since then
+	Columns []ledger.Sum `json:"columns"`
+	Cards   []Card       `json:"cards"`    // the newest first
+	Left    int          `json:"left_out"` // so many proven ones are not among them
+}
+
+var noLog = Refusal{http.StatusConflict, "This Agenity keeps no log, so it has no board."}
+
+// MostProven is how many proven cards a page gets, unless it asks for all of them.
+const MostProven = 100
+
+// Table is the board as it is known at this moment, see Known. Its sums are those of the charts.
+func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error) {
+	if s == nil {
+		return Table{}, noLog
+	}
+	b, err := Open(s.stateDir, repo)
+	if err != nil {
+		return Table{}, err
+	}
+	is, err := s.Known(ctx, repo, true, time.Now())
+	switch {
+	case err != nil:
+		return Table{}, err
+	case is.AsOf.IsZero() && is.Said != "":
+		return Table{}, Refusal{http.StatusUnprocessableEntity, is.Said}
+	}
+	t := Table{Repo: runtime.RepoAddress(repo), Server: b.Server, AsOf: is.AsOf, Said: is.Said, Cards: []Card{}}
+	known, holders := s.standing(repo), s.holders(runtime.RepoAddress(repo))
+	tickets := make([]ledger.Ticket, 0, len(is.Issues))
+	for _, i := range is.Issues {
+		if ticket := known.now(i); ticket.Column() != "" {
+			tickets = append(tickets, ticket)
+			t.Cards = append(t.Cards, i.card(ticket, holders[i.Number].Agent))
+		}
+	}
+	t.Columns = ledger.Sums(tickets)
+	if !all {
+		t.Cards, t.Left = fewer(t.Cards)
+	}
+	return t, nil
+}
+
+// fewer leaves out the proven cards that nobody has touched for the longest time.
+func fewer(cards []Card) (some []Card, left int) {
+	var proven []Card
+	for _, c := range cards {
+		if c.Column == ledger.Proven {
+			proven = append(proven, c)
+		}
+	}
+	if left = len(proven) - MostProven; left <= 0 {
+		return cards, 0
+	}
+	slices.SortStableFunc(proven, func(a, b Card) int { return b.Updated.Compare(a.Updated) })
+	old := map[int]bool{}
+	for _, c := range proven[MostProven:] {
+		old[c.Number] = true
+	}
+	return slices.DeleteFunc(cards, func(c Card) bool { return old[c.Number] }), left
+}
+
+func (i Issue) card(is ledger.Ticket, agent string) Card {
+	size, guessed := is.Size()
+	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named,
+		Handed: is.Handed, Asked: is.Looks(), Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
+		Assignees: i.Assignees, Comments: i.Comments, Created: i.Created, Updated: i.Updated, Agent: agent}
+	for _, l := range i.Labels {
+		if columnOf([]Label{l}) == Columns[0].ID && typeOf(l.Name) == "" && !saysPoints.MatchString(l.Name) && !strings.EqualFold(l.Name, Free) {
+			c.Labels = append(c.Labels, l)
+		}
+	}
+	return c
+}
+
+// standing is what the log says of all tickets.
+type standing struct {
+	events  []ledger.Event
+	tickets map[int]ledger.Ticket
+	last    map[int]time.Time // when the server did something to a ticket itself
+}
+
+// standing counts the log again when there is more in it than the last time.
+func (s *Scribe) standing(repo string) *standing {
+	k, now := s.of(runtime.RepoAddress(repo)), time.Now()
+	k.book.Lock()
+	defer k.book.Unlock()
+	if k.stood != nil && len(k.stood.events) == len(k.events) {
+		return k.stood
+	}
+	is := &standing{events: k.events, tickets: k.fold(k.events, now).Tickets, last: map[int]time.Time{}}
+	for _, e := range is.events {
+		if e.From != ledger.Own && e.Data.Pull == 0 {
+			is.last[e.Ticket] = later(is.last[e.Ticket], e.At)
+		}
+	}
+	k.stood = is
+	return is
+}
+
+// now is a ticket as the log has it, and with what the server says since then: that comes into the
+// log a moment later, see settles.
+func (s *standing) now(i Issue) ledger.Ticket {
+	is := s.tickets[i.Number]
+	if !is.Come {
+		is = is.After(ledger.Event{Ticket: i.Number, At: i.Created, Kind: ledger.TicketCreated, By: ledger.By{Person: true}})
+		is.Number = i.Number
+	} else if s.last[i.Number].After(i.Updated) {
+		return is // the list is older than the log
+	}
+	return is.After(i.differs(is)...)
+}
+
+// Look takes one ticket from the server at once, after somebody has changed it here.
+func (s *Scribe) Look(ctx context.Context, repo string, number int) {
+	if s == nil {
+		return
+	}
+	project := runtime.RepoAddress(repo)
+	b, err := Open(s.stateDir, project)
+	if err != nil {
+		return
+	}
+	i, err := b.read(ctx, number)
+	if err != nil {
+		return // the next reading has it
+	}
+	i.Text = ""
+	k := s.of(project)
+	k.book.Lock()
+	known := !k.asOf.IsZero()
+	if known {
+		k.tickets[number] = i
+	}
+	k.book.Unlock()
+	if known {
+		s.tells(project)
+	}
+}
+
+// Standing is a ticket as it is now, and all events of its project.
+func (s *Scribe) Standing(ctx context.Context, repo string, of Issue) (ledger.Ticket, []ledger.Event, error) {
+	project := runtime.RepoAddress(repo)
+	if _, err := s.events(ctx, project, s.of(project)); err != nil {
+		return ledger.Ticket{}, nil, err
+	}
+	is := s.standing(project)
+	return is.now(of), is.events, nil
+}
+
+// Says writes events of our own about one ticket into the log. They stand after all that the log
+// has of the ticket: the clock of a server can be before ours.
+func (s *Scribe) Says(ctx context.Context, repo string, events ...ledger.Event) error {
+	project := runtime.RepoAddress(repo)
+	log, err := s.events(ctx, project, s.of(project))
+	if err != nil {
+		return err
+	}
+	at := time.Now()
+	for _, e := range log {
+		if len(events) > 0 && e.Ticket == events[0].Ticket && !e.At.Before(at) {
+			at = e.At.Add(time.Millisecond)
+		}
+	}
+	for i := range events {
+		e := &events[i]
+		e.ID, e.Project, e.From, e.At = cmp.Or(e.ID, ledger.NewID()), project, ledger.Own, at
+		at = at.Add(time.Millisecond)
+	}
+	return s.Log().Append(ctx, events...)
+}

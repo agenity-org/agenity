@@ -134,6 +134,9 @@ func (g *Guest) Run(ctx context.Context) error {
 				}
 				return ErrRefused
 			}
+			if no == 1 { // however long it was away: it says no more, or it is an end
+				pause = firstPause
+			}
 			g.say("%v", err)
 		default:
 			no = 0

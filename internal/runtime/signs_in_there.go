@@ -141,16 +141,29 @@ type SignInThere struct {
 	Agents  []string `json:"agents,omitempty"` // who gets a container of its own after it
 }
 
-// SignInsThere are the questions that are open: one for each Claude account that is connected here,
-// and for one that agents in the cluster wait for.
-func (r *Runtime) SignInsThere() []SignInThere {
+// WhoseThere is whose an account in the cluster is: only they are asked to sign in to it there, and only
+// they see that window. here is false when they were taken out.
+func (r *Runtime) WhoseThere(account string) (person string, here bool) {
+	if who, is := strings.CutPrefix(account, firstAccount+"-"); is && !r.hasAccount(account) {
+		return who, true // firstAccountOf them
+	}
+	return r.ownerOf(account)
+}
+
+// SignInsThere are the questions that are open for one person: one for each Claude account of theirs that is
+// connected here, and for one that agents in the cluster wait for.
+func (r *Runtime) SignInsThere(person string) []SignInThere {
 	where, _, is := r.clusterApart()
 	if !is {
 		return nil
 	}
+	theirs := func(account string) bool {
+		who, here := r.WhoseThere(account)
+		return here && who == person
+	}
 	var all []SignInThere
 	for _, a := range r.ClaudeAccounts() {
-		if a.ID != hostAccount && places.IsSignIn(a.ID) && !a.Ended && !r.signedInThere(a.ID) {
+		if a.ID != hostAccount && theirs(a.ID) && places.IsSignIn(a.ID) && !a.Ended && !r.signedInThere(a.ID) {
 			all = append(all, SignInThere{Account: a.ID, Label: a.Label, Place: where})
 		}
 	}
@@ -166,7 +179,7 @@ func (r *Runtime) SignInsThere() []SignInThere {
 			on = d.far.SignIn
 		}
 		i := slices.IndexFunc(all, func(s SignInThere) bool { return s.Account == on })
-		if i < 0 && waits {
+		if i < 0 && waits && theirs(on) {
 			i, all = len(all), append(all, SignInThere{Account: on, Label: "Claude", Place: where})
 		}
 		if i >= 0 {
@@ -212,14 +225,14 @@ exit 1
 
 var errNoClusterApart = SetupRefusal("Agents of this installation do not run in a cluster that has a sign-in of its own.")
 
-// StartLoginThere opens the window for an account in the cluster of this installation. A second one
-// for the same account ends the first.
-func (r *Runtime) StartLoginThere(account string) (*ClaudeLogin, error) {
+// StartLoginThere opens the window for an account of one person in the cluster of this installation. A
+// second one for the same account ends the first.
+func (r *Runtime) StartLoginThere(person, account string) (*ClaudeLogin, error) {
 	_, place, is := r.clusterApart()
 	if !is {
 		return nil, errNoClusterApart
 	}
-	if account == hostAccount || !places.IsSignIn(account) || account != firstAccount && !(r.hasAccount(account) && signerOf(account) == claudeSigns) {
+	if account == hostAccount || !places.IsSignIn(account) || account != firstAccountOf(person) && !(r.hasAccount(account) && signerOf(account) == claudeSigns) {
 		return nil, ErrNoSuchAccount
 	}
 	defer r.claude.window(account)()
@@ -251,7 +264,7 @@ func (r *Runtime) StartLoginThere(account string) (*ClaudeLogin, error) {
 		Env: []string{agentTerm, agentColorTerm, "HOME=" + farHome, "DISABLE_AUTOUPDATER=1", "AGENITY_HOME=" + farAddress, "AGENITY_ACCOUNT=" + r.accountName(account), signInFolderEnv + "=" + farClaude},
 	})
 	terminal.Say("The window opens in a small container of the cluster.")
-	l := &ClaudeLogin{Session: session.Of(newSessionID("claude-login"), terminal, session.Spec{}), Account: account, stop: make(chan struct{}), over: make(chan struct{})}
+	l := &ClaudeLogin{Session: session.Of(newSessionID("claude-login"), terminal, session.Spec{}), Account: account, There: true, stop: make(chan struct{}), over: make(chan struct{})}
 	r.claude.mu.Lock()
 	if r.claude.logins == nil {
 		r.claude.logins = map[string]*ClaudeLogin{}

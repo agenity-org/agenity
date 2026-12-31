@@ -22,7 +22,11 @@ const stateIs = "what is done, what comes next, what was decided and why, what y
 
 // askText tells an agent to hand over. takes is the time that is kept free for it, and with the
 // model that a person chose, "" when it is because of the subscription.
-func askText(lead bool, takes time.Duration, with string) string {
+func askText(lead bool, takes time.Duration, with string, several bool) string {
+	alone := ""
+	if several {
+		alone = "Several people use this Agenity. What one of them has told you alone, as an answer to a question of yours, stands in the note with their name, and in no ticket, commit or file: everybody here reads those. "
+	}
 	minutes := max(int(takes.Minutes()/2), 1)
 	why := "The subscription that you work on is nearly used up. An agent on another one "
 	if with != "" {
@@ -31,12 +35,12 @@ func askText(lead bool, takes time.Duration, with string) string {
 	if lead {
 		return why + "becomes the lead in your place, and it knows nothing of this conversation. " +
 			"Start nothing new and give out no more pieces. Write into the tickets what is not in them yet. " +
-			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) +
+			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) + alone +
 			"Then end your turn. Until the next one leads, you still answer the person, and it may ask you something."
 	}
 	return why + "goes on with your work, in the same folder and on the same branch, and it knows nothing of this conversation. " +
 		fmt.Sprintf("When you can finish your piece within %d minutes, finish it and hand it in as always. Else stop at the next good point: commit what you have, also when it is not finished, and write into your ticket with `agenity.write_ticket` %s. ", minutes, stateIs) +
-		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. Then end your turn, and start nothing new."
+		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. " + alone + "Then end your turn, and start nothing new."
 }
 
 const (
@@ -130,7 +134,7 @@ func (r *Runtime) helperText(n *desired) string {
 }
 
 // tellFirst is for an agent that a person chose: they want to see that it knows the work.
-const tellFirst = " Then tell the person with `agenity.send_to_session` and the name `operator`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
+const tellFirst = " Then tell the person with `agenity.send_to_session`, the name `operator` and the kind `finished`, in one or two short sentences, what is done and what is next. After that go on; when nothing is open, wait."
 
 // againText is what the briefing says of an agent that goes on with its own work, because the one
 // after it did not start.

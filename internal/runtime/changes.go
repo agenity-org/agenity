@@ -272,7 +272,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 			}
 		}
 		failed := "git could not be asked"
-		if what == "take" {
+		if what == "take" || what == "show" {
 			failed = "the files could not be packed"
 		}
 		return fmt.Errorf("%s: %w (%s)", failed, err, visible(strings.TrimSpace(string(words.kept))))

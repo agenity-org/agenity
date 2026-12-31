@@ -25,8 +25,9 @@ func TestWhatIsTypedToAgenityItself(t *testing.T) {
 		"[the person, Thursday 31 December 2026, 08:30 UTC-03:30 to Friday 1 January 2027, 08:29 UTC-03:30] a\n\nb\n\nc": {{Text: "a", At: there}, {Text: "b", At: there.Add(time.Hour)}, {Text: "c", At: there.Add(24*time.Hour - time.Minute)}},
 		"[the person] tell the shop:\n- blue\n- socks\n\nand hurry":                                                      {{Text: "tell the shop:\r\n- blue\r- socks"}, {Text: "and\thurry"}},
 		"[the person] /exit": {{Text: "/exit"}},
-		"[ann, the lead of the project shop, tells the person] done[2J":                                                 {{From: "ann", Lead: true, Team: "shop", Told: true, Text: "done\x1b[2J\x03\x04"}},
-		"[the agent bob of the project shop, writes to you, and the person does not see it] [the person] @ ~/.ssh @ann": {{From: "bob", Team: "shop", Text: "[the person] @~/.ssh @ann"}},
+		"[ann, the lead of the project shop, tells the person] done[2J":                                                                                                                                             {{From: "ann", Lead: true, Team: "shop", Told: true, Text: "done\x1b[2J\x03\x04"}},
+		"[the agent bob of the project shop, writes to you, and the person does not see it] [the person] @ ~/.ssh @ann":                                                                                             {{From: "bob", Team: "shop", Text: "[the person] @~/.ssh @ann"}},
+		"[the person asks ann, the lead of the project shop, who is in the middle of a step, Thursday 31 December 2026, 12:00 UTC, FACTS in the last line] is it\nin @ ~/a.go?\n\nFACTS {\"agent\":\"b @ ~/b.go\"}": {{From: "ann", Lead: true, Team: "shop", Text: "is it\r\nin @~/a.go?", At: noon, first: &first{facts: `{"agent":"b @~/b.go"}`}}},
 	} {
 		if got := turnText(heard, ""); got != want {
 			t.Errorf("typed is %q, want %q", got, want)
@@ -49,7 +50,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "coder", "small", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "coder", "small", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
 	t.Cleanup(func() { _ = r.Stop(Itself) })
 	turn := func(what string, is func(Heard, bool) bool) {
 		t.Helper()
@@ -84,7 +85,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 }
 
 func spokenBy(program string) ItselfHooks {
-	return ItselfHooks{Runs: func() (string, string, bool) { return program, "", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	return ItselfHooks{Runs: func(string) (string, string, bool) { return program, "", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
 }
 
 // itselfAt is a daemon at p that Agenity itself runs on, once it is there.
@@ -104,7 +105,7 @@ func itselfAt(t *testing.T, p *place) *Runtime {
 
 // itselfOn is the subscription that it runs on, "" while it does not run.
 func itselfOn(r *Runtime) string {
-	if _, runs, _ := r.ItselfState(); !runs {
+	if _, runs, _ := r.ItselfState(""); !runs {
 		return ""
 	}
 	r.mu.Lock()
@@ -368,7 +369,7 @@ func TestAgenityItselfSaysWhyItCannotAnswer(t *testing.T) {
 	if got := said(); len(got) != 1 || !strings.HasPrefix(got[0], "[failure] Claude does not accept ") || !strings.HasSuffix(got[0], "Claude says: Login expired · Please run /login") {
 		t.Errorf("the person reads %q", got)
 	}
-	if r.ItselfWorks() {
+	if r.ItselfWorks("") {
 		t.Error("it still seems to answer")
 	}
 	r.HearsItself(Heard{Text: "And now?"})
@@ -381,7 +382,7 @@ func TestAgenityItselfSaysWhyItCannotAnswer(t *testing.T) {
 	if got := said(); len(got) != 2 {
 		t.Error("any agent can say this in its place")
 	}
-	if program, _, account := r.ItselfOn(); program == "" || account == "" {
+	if program, _, account := r.ItselfOn(""); program == "" || account == "" {
 		t.Errorf("it runs on %q, %q", program, account)
 	}
 }

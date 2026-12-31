@@ -5,6 +5,7 @@ import type { ServerResponse } from "node:http";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, withVoice } from "./browser-voice";
 import { headOf, louder, rateChange, restOf } from "../src/lib/arriving.js";
+import { show } from './page';
 
 const TONE = 440, LOUD = 0.03; // so quiet that the page plays it more than four times louder
 const secondsFor = (text: string) => text.length / 16; // as fast as the natural voice speaks
@@ -85,8 +86,8 @@ async function opens(page: Page) {
       return connect.call(this, to, ...more);
     };
   });
-  await page.goto(api.url + "/app/");
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await page.goto(api.url + "/app/#chat");
+  await show(page, 'Chat');
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);
   await expect.poll(() => page.evaluate(() => (window as any).tapes.some((t: any) => t.parts.length > 3))).toBe(true);

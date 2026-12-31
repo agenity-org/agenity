@@ -1,6 +1,5 @@
-// What the charts of a project show, from the tickets at its Git server (GET
-// /api/v1/teams/{name}/progress). Nothing is stored: the points are a label at each ticket,
-// and the times are when it was made and closed.
+// What the phone app shows of a project whose Agenity gives no course yet (lib/course.js), from the
+// tickets at its Git server (GET /api/v1/teams/{name}/progress); and for both, round numbers and costs.
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 

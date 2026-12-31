@@ -27,6 +27,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,7 +39,10 @@ import (
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -257,6 +261,17 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)
 	}
+	// Who the people are is settled before anything listens too: with an empty list the next one
+	// who comes would get all that belongs to the first person.
+	known, err := people.Open(stateDir, os.Getenv("CHEPHERD_FIRST_PERSON"))
+	if err != nil {
+		return fmt.Errorf("the people who use this Agenity: %w", err)
+	}
+	rt.KnowPeople(known)
+	phoneLasts, err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"))
+	if err != nil {
+		return err
+	}
 	if runFlagCwd != "" {
 		if err := rt.AllowFolder(runFlagCwd); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
@@ -276,6 +291,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "warn: %s\n", msg)
 		rt.RecordEvent(runtime.Event{Kind: "agent_not_saved", Actor: "runtime", Body: msg})
 	}
+	for _, was := range known.IDsOf(known.First()) { // also when the program ended while they became it
+		rt.IsFirstNow(was)
+	}
+	known.Hears(func(c people.Change) {
+		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
+		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
+		rt.IsFirstNow(c.Was)
+	})
 	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions
 		if err := rt.TrustFolder(cwd); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: --trust-cwd: %v\n", err)
@@ -414,6 +437,16 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, runFlagListen, mcpListen, runFlagDirectListen)
+	if rounds != nil {
+		mcpSrv.Rounds = rounds
+	}
+	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
+	rt.KeepLog(scribe.Log()) // before anybody works
+	mcpSrv.Scribe = scribe
+	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
+	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
 			return fmt.Errorf("--invitation: %w", err)
@@ -459,6 +492,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "shepherd Run: %v\n", err)
 		}
 	}()
+	go rt.FollowUse(shepCtx)
+	go librarian.Work(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -481,7 +516,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
-		rs.Deliverer = daemonDeliverer     // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
+		rs.Scribe = scribe
+		rs.Memory = knows
+		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
 		// GrantCheck that consults it. The mint endpoint (#468 Wave D2)
 		// goes from "stub allow-all" to "real grant-gated" the moment
@@ -502,13 +539,26 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
-		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
+		if rounds != nil {
+			rs.Rounds = rounds
+			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
+		}
+		rs.People = known
+		rs.Company, _ = authProvider.(*auth.OIDCProvider)
+		rs.PhoneLasts = phoneLasts
+		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
-			rs.Phones = known
-			defer known.Close()
-			go known.Serve(rs.ForPhones())
+			rs.Phones = connected
+			defer connected.Close()
+			go connected.Serve(rs.ForPhones())
 			go rs.RingPhones(shepCtx)
+		}
+		if missing := rs.NobodyFirst(); missing != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+missing)
+		}
+		if loadErr == nil { // else all agents would look as if they were gone
+			go rs.KeepsForYou(shepCtx)
 		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
@@ -686,7 +736,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	signal.Notify(stop, ends...)
 	rt.StartVoice()
 	rt.KeepSkillsMeasured()
+	// These two ask the Git servers. The built-in one tells when it stands, and until then nobody asks it.
+	runtime.OnBuiltInGit(func() {
+		for _, repo := range rt.TicketRepos() {
+			if runtime.IsBuiltInGit(repo) {
+				scribe.Soon(repo)
+			}
+		}
+		knows.Soon()
+	})
 	rt.StartBuiltInGit(false)
+	go scribe.Follow(shepCtx, rt.TicketRepos)
+	go knows.Follow(shepCtx, rt.TicketRepos)
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}
@@ -732,7 +793,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
+	rt.KeepProofs(scribe.Unproven)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
+	if rounds != nil {
+		go rounds.Run(shepCtx)
+	}
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}
@@ -752,6 +817,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			projects.Close()
 		}
 		mcpSrv.Stop()
+		rt.BookUse()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
 		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
 		// would go on if this left before. scripts/stop.sh waits for 20.
@@ -789,7 +855,8 @@ func defaultStateDir() string {
 
 // setUpAuth returns the sign-in of the mode and the token to ask for. An error
 // must end the start: a daemon that cannot check its callers does not serve.
-// The token is empty only in the mode "none".
+// The token is empty in the mode "none", and in "oidc", where only the sign-in of the
+// company counts.
 func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	_, err := os.Stat(filepath.Join(stateDir, "auth.secret"))
 	first := errors.Is(err, os.ErrNotExist) // each version writes it at its first start
@@ -800,7 +867,11 @@ func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	switch p := ap.(type) {
 	case auth.NoneProvider:
 		fmt.Fprintln(os.Stderr, "warning: CHEPHERD_AUTH_MODE=none: Agenity checks nobody who comes to the dashboard. Whoever reaches its port "+
-			"controls the agents and everything they can reach. Keep it behind a sign-in gate. An agent can reach that port behind the gate.")
+			"controls the agents and everything they can reach, and all of them are one and the same person. Keep it to yourself, or behind a sign-in gate. "+
+			"With AGENITY_AUTH_MODE=oidc Agenity checks what the gate says and tells people apart. An agent can reach that port behind the gate.")
+		return p, "", nil
+	case *auth.OIDCProvider:
+		fmt.Printf("✓ People sign in with their company, and Agenity checks each sign-in itself\n")
 		return p, "", nil
 	case *auth.LocalProvider:
 		token, err := operatorToken(p, filepath.Join(stateDir, "auth.printed"), first)
@@ -916,6 +987,18 @@ func (a *runtimeVaultAdapter) GetValue(id string) (string, error) { return a.v.G
 
 func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }
 
+// phoneDays reads for how many days a phone counts after the last sign-in of its person with the company.
+func phoneDays(set string) (time.Duration, error) {
+	if set == "" {
+		return runtimehttp.DefaultPhoneLasts, nil
+	}
+	days, err := strconv.Atoi(set)
+	if err != nil || days < 1 || days > 90 {
+		return 0, fmt.Errorf("AGENITY_PHONE_DAYS is %q. It has to be a number of days from 1 to 90: for so long a phone goes on after its person has signed in with the company", set)
+	}
+	return time.Duration(days) * 24 * time.Hour, nil
+}
+
 // bootstrapShepherd brings a freshly-spawned shepherd session into its
 // watch cycle: answer the first questions of claude-code + send a mission
 // prompt + then poke it on every spawn event AND on a regular tick so
@@ -952,7 +1035,7 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 			if live == nil || live != sess {
 				return
 			}
-			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
+			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human with kind=progress.")
 		}(name)
 	})
 

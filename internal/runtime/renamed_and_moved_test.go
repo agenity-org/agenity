@@ -24,7 +24,7 @@ func TestAnAgentThatIsRenamedAndMoved(t *testing.T) {
 	write(t, filepath.Join(inner, ".claude", "settings.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}`)
 	by := Caller{Name: "boss", ID: p.start(r, SpawnSpec{Name: "boss", Team: "crew", Role: "tech-lead", Cwd: work}).AgentID}
 	join(t, r, "boss", "others", "reviewer", "")
-	ok(t, r.Rename("boss", "chief"))
+	ok(t, r.Rename(Doer{}, "boss", "chief"))
 	if !r.LeaveTeam("chief", "crew") {
 		t.Fatal("it was not in its first team")
 	}
@@ -102,9 +102,9 @@ esac
 	first := start("worker")
 	write(t, filepath.Join(first.AgentHomeDir, "notes"), "of the first")
 	before := own("worker")
-	ok(t, r.Rename("worker", "frontend"))
+	ok(t, r.Rename(Doer{}, "worker", "frontend"))
 	second := start("worker")
-	ok(t, r.Rename("worker", "backend"))
+	ok(t, r.Rename(Doer{}, "worker", "backend"))
 	third := start("worker")
 	if first.AgentHomeDir == second.AgentHomeDir || second.AgentHomeDir == third.AgentHomeDir || first.AgentHomeDir == third.AgentHomeDir {
 		t.Errorf("two have the same home: %s, %s, %s", first.AgentHomeDir, second.AgentHomeDir, third.AgentHomeDir)
@@ -134,7 +134,7 @@ esac
 		t.Errorf("the home of one that is gone goes to the next of its name: %s", again.AgentHomeDir)
 	}
 	ok(t, r.Stop("backend")) // it had worker-2
-	ok(t, r.Rename("worker", "other"))
+	ok(t, r.Rename(Doer{}, "worker", "other"))
 	fifth := start("worker")
 	home := func(place string) string { return filepath.Join(r.stateDir, "agents", place, "home") }
 	if fifth.AgentHomeDir == home("worker-2") {
@@ -161,7 +161,7 @@ func TestAgenityEndsWhileANewAgentWithAnOldNameStarts(t *testing.T) {
 	spec := SpawnSpec{Name: "worker", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir(), ByPerson: true}
 	_, _, err = r.Spawn(spec)
 	ok(t, err)
-	ok(t, r.Rename("worker", "frontend"))
+	ok(t, r.Rename(Doer{}, "worker", "frontend"))
 	r.mu.Lock()
 	r.gitAccess = func(string) []string { // asked in the middle of a start
 		r.mu.Lock()

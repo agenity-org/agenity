@@ -37,7 +37,7 @@ func (a *afar) helps(r *Runtime, by Caller, name string) *SessionInfo {
 // signsIn answers the question for an account, and types this into the window.
 func (a *afar) signsIn(r *Runtime, account, types string) *ClaudeLogin {
 	a.t.Helper()
-	l, err := r.StartLoginThere(account)
+	l, err := r.StartLoginThere("", account)
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestNobodyWaitsForASignInInTheCluster(t *testing.T) {
 		t.Fatalf("%d containers were ordered, and wait for a person", n)
 	}
 	asks := func() (all []string) {
-		for _, one := range r.SignInsThere() {
+		for _, one := range r.SignInsThere("") {
 			all = append(all, one.Account+": "+strings.Join(one.Agents, " "))
 		}
 		return all
@@ -156,28 +156,28 @@ func TestASignInInTheClusterThatDoesNotCount(t *testing.T) {
 			t.Errorf("%s: a sign-in is on the disk", types)
 		}
 	}
-	l, err := r.StartLoginThere("work")
+	l, err := r.StartLoginThere("", "work")
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.shows(l.Session, "Paste code")
 	l.End()
-	if left := a.there.runs(); len(left) != 0 || r.signedInThere("work") || len(r.SignInsThere()) != 2 {
-		t.Errorf("after the window was closed: %q run, signed in %v, %+v", left, r.signedInThere("work"), r.SignInsThere())
+	if left := a.there.runs(); len(left) != 0 || r.signedInThere("work") || len(r.SignInsThere("")) != 2 {
+		t.Errorf("after the window was closed: %q run, signed in %v, %+v", left, r.signedInThere("work"), r.SignInsThere(""))
 	}
 	for _, no := range []string{"gone", "host", "", "../x"} {
-		if _, err := r.StartLoginThere(no); err == nil {
+		if _, err := r.StartLoginThere("", no); err == nil {
 			t.Errorf("a window for %q", no)
 		}
 	}
 	a.there.full.Store(true)
-	if _, err := r.StartLoginThere("work"); err == nil || !strings.Contains(err.Error(), "The cluster is full.") {
+	if _, err := r.StartLoginThere("", "work"); err == nil || !strings.Contains(err.Error(), "The cluster is full.") {
 		t.Errorf("a full cluster says %v", err)
 	}
 	if err := r.ChangeSetup(&[]string{"here"}, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.SignInsThere(); len(got) != 0 {
+	if got := r.SignInsThere(""); len(got) != 0 {
 		t.Errorf("no agent may run there, and the page asks %+v", got)
 	}
 }
@@ -187,7 +187,7 @@ func TestAWindowThatAgenityLeftIsTakenAway(t *testing.T) {
 	a := newAfar(t)
 	r := a.daemon()
 	a.hasFoldersOfItsOwn(r)
-	l, err := r.StartLoginThere("work")
+	l, err := r.StartLoginThere("", "work")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestAnAgentThatCanOnlyRunInTheCluster(t *testing.T) {
 	s, _ := r.Get("ada")
 	a.shows(s, "Paste code")
 	waits := func() bool {
-		asks := r.SignInsThere()
+		asks := r.SignInsThere("")
 		return len(asks) == 2 && asks[0].Account == "work" && slices.Equal(asks[0].Agents, []string{"ada"})
 	}
 	until(t, "the page asks for the account that it waits for", waits)
@@ -231,7 +231,7 @@ func TestAnAgentThatCanOnlyRunInTheCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.shows(s, "I am ada")
-	until(t, "nobody is asked any more", func() bool { return r.signedInThere("work") && len(r.SignInsThere()) == 1 })
+	until(t, "nobody is asked any more", func() bool { return r.signedInThere("work") && len(r.SignInsThere("")) == 1 })
 	if err := r.Stop("ada"); err != nil {
 		t.Fatal(err)
 	}

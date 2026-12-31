@@ -59,6 +59,8 @@ type EmbeddedGiteaInfo struct {
 	// (e.g. ["--root","/var/lib/chepherd-agents/storage","--runroot",...])
 	// — same as how agent containers are spawned. Empty for dev mode.
 	PodmanArgs []string `json:"-"`
+	// Made says that the repository that was asked for is a new one.
+	Made bool `json:"-"`
 }
 
 var (
@@ -66,7 +68,43 @@ var (
 	giteaCached   *EmbeddedGiteaInfo
 	giteaStateDir string
 	giteaTrouble  atomic.Value // the string of BuiltInGitTrouble; giteaMu can be held for minutes
+	giteaAt       atomic.Value // its address, as GitServer has it, since somebody has used it
+	giteaComes    atomic.Bool  // somebody starts it, or it has ended and is started again
+	giteaStands   atomic.Pointer[func()]
 )
+
+// OnBuiltInGit has do called each time that the built-in Git server stands after a start. It must not
+// wait for anybody.
+func OnBuiltInGit(do func()) { giteaStands.Store(&do) }
+
+// IsBuiltInGit says whether an address is of the built-in Git server. Only Agenity and its agents reach
+// it, so its address says nothing to a person.
+func IsBuiltInGit(address string) bool {
+	at, _ := giteaAt.Load().(string)
+	return at != "" && GitServer(address) == at
+}
+
+// BuiltInGitStarts says whether an address is of the built-in Git server while that one starts. Nobody
+// has to ask it before OnBuiltInGit.
+func BuiltInGitStarts(address string) bool {
+	trouble, _ := giteaTrouble.Load().(string)
+	return trouble == "" && giteaComes.Load() && IsBuiltInGit(address)
+}
+
+// BuiltInGitSilent says to a person why the built-in Git server does not answer, "" for the address of
+// another server.
+func BuiltInGitSilent(address string) string {
+	trouble, _ := giteaTrouble.Load().(string)
+	switch {
+	case !IsBuiltInGit(address):
+		return ""
+	case trouble != "":
+		return trouble
+	case giteaComes.Load():
+		return "The built-in Git server is starting. This takes a moment."
+	}
+	return "The built-in Git server does not answer now. Try again in a minute."
+}
 
 // BuiltInGitTrouble says to a person why the built-in Git server does not run. It is "" when it
 // runs, when nobody has needed it, and for the address of another server.
@@ -89,6 +127,12 @@ func noteGitea(stateDir string, err error) error {
 		err = errors.New(words)
 	}
 	giteaTrouble.Store(words)
+	if login := giteaLogin(stateDir); login.address != "" {
+		giteaAt.Store(GitServer(login.address))
+	}
+	if do := giteaStands.Load(); err == nil && giteaComes.Swap(false) && do != nil {
+		(*do)()
+	}
 	return err
 }
 
@@ -123,10 +167,13 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureGiteaRepo(info, repoName); err != nil {
+	made, err := ensureGiteaRepo(info, repoName)
+	if err != nil {
 		return nil, fmt.Errorf("The built-in Git server did not make the project: %w", err)
 	}
-	return info, nil
+	this := *info
+	this.Made = made
+	return &this, nil
 }
 
 // ensureGitea is EnsureEmbeddedGitea without a repository. giteaMu is held.
@@ -229,6 +276,7 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 // first, and an earlier version does not come back: the new one changes the tables of the folder.
 func startGiteaContainer(stateDir string, podArgs []string) error {
 	giteaCached = nil
+	giteaComes.Store(true)
 	if giteaContainerExists(podArgs) {
 		if said := removeGiteaContainer(podArgs); giteaContainerExists(podArgs) {
 			return fmt.Errorf("the container of the earlier one cannot be removed: %s", said)
@@ -418,9 +466,10 @@ func waitForGitea(base string, timeout time.Duration, fell func() bool) error {
 	return errors.New("it does not answer yet")
 }
 
-func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) error {
+// ensureGiteaRepo also says whether it is a new one.
+func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) (made bool, err error) {
 	if name == "" {
-		return nil
+		return false, nil
 	}
 	body, _ := json.Marshal(map[string]any{
 		"name":           name,
@@ -433,18 +482,18 @@ func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) error {
 	req.SetBasicAuth(info.AdminUser, info.AdminPass)
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 201 {
-		return nil
+		return true, nil
 	}
 	rb, _ := io.ReadAll(resp.Body)
 	// 409 = already exists; treat as success.
 	if resp.StatusCode == 409 {
-		return nil
+		return false, nil
 	}
-	return fmt.Errorf("gitea create repo: status %d: %s", resp.StatusCode, string(rb))
+	return false, fmt.Errorf("gitea create repo: status %d: %s", resp.StatusCode, string(rb))
 }
 
 // CloneURLForRepo is the clone URL of a repository, without the password; see

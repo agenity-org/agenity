@@ -98,7 +98,9 @@ func Open(stateDir, address string) (*Board, error) {
 	}
 
 	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys, lacks: lacks}
-	s.trouble = func() string { return runtime.BuiltInGitTrouble(stateDir, home) }
+	s.trouble = func() string {
+		return cmp.Or(runtime.BuiltInGitTrouble(stateDir, home), runtime.BuiltInGitSilent(home))
+	}
 	if known[u.Host] != kind || u.Host == "codeberg.org" {
 		s.name += " at " + u.Host
 	}

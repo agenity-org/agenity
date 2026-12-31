@@ -4,15 +4,18 @@
   collapse, maximize, close), which also opens with a right click on the head.
 -->
 <script>
-  import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
+  import Board from '../board/Board.svelte';
+  import { nameOf } from '../../lib/board.svelte.js';
+  import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import Chat from '../chat/Chat.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
   import WsChanges from './WsChanges.svelte';
-  import ProjectPage from '../project/ProjectPage.svelte';
+  import Home from '../../frame/Home.svelte';
+  import State from '../../frame/State.svelte';
+  import { faceOf, isWhat, placeOf, statusLabel } from '../../lib/agent.js';
   import CalmInspector from '../calm/CalmInspector.svelte';
-  import { isStopped } from '../../lib/lifecycle.js';
   import { onDestroy } from 'svelte';
   import Icon from '../Icon.svelte';
   import Face from '../chat/Face.svelte';
@@ -21,7 +24,6 @@
   import WsAgentWork from './WsAgentWork.svelte';
   import WsItselfDetails from './WsItselfDetails.svelte';
   import { isItself, seenItself } from '../../lib/itself.svelte.js';
-  import { chatOf, modelOf } from '../../lib/chats.svelte.js';
   import { stepOf } from '../../lib/continue.svelte.js';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
@@ -29,10 +31,7 @@
     node,
     sessions = [],
     teams = [],
-    memberships = [],
     events = [],
-    peers = [],
-    tasks = [],
     focusedSession = null,
     selectedAgent = '',
     refused = '',             // why the page is, and what to do
@@ -152,9 +151,6 @@
   );
 
   // menuAt opens the menu of the right click under a "⋯" button.
-  // An agent as Face wants it, and what stands under its name.
-  const faceOf = (s) => ({ name: s.name, team: s.team, lead: !!chatOf(s.name)?.lead, itself: isItself(s.name) });
-  const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, modelOf(s)].filter(Boolean).join(' · ') || 'agent';
   function menuAt(e, open, name) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
@@ -163,16 +159,6 @@
 
   function choose(name) { onsetagent(name); pickerOpen = false; }
   function chooseWidget(w) { onsetwidget(w); widgetMenuOpen = false; }
-  function statusLabel(s) {
-    if (!s) return '';
-    if (s.itself) return { off: 'halted', starts: 'offline' }[s.state] ?? 'live';
-    if (s.exited) return 'exited';
-    if (isStopped(s)) return 'stopped';
-    if (agentHalt(s)) return 'halted';
-    if (s.live === false) return 'offline';
-    if (s.unknown) return 'unknown'; // the workspace does not answer
-    return 'live';
-  }
   // "limit reached" on a small sign; when it ends stands in its title
   // Only a source of models with a price is counted. See the daemon's model gateway.
   function costOf(s) {
@@ -180,8 +166,6 @@
     const most = s?.stat_sheet?.token_budget_usd;
     return used ? `$${used.toFixed(2)}${most ? ` of $${most.toFixed(2)}` : ''}` : '';
   }
-  // The place of an agent that runs on another computer. The daemon names it.
-  const placeOf = (s) => s?.far?.place ?? s?.where ?? '';
   const statusText = (s) => (s?.itself ? { off: 'cannot answer', starts: 'starting' }[s.state] ?? 'live' : agentHalt(s).split(',')[0] || statusLabel(s));
   function fmtTime(t) { if (!t) return ''; try { return new Date(t).toLocaleTimeString(); } catch { return String(t); } }
 
@@ -194,7 +178,7 @@
   let eventFeed = $derived.by(() => {
     const f = (evQuery || '').trim().toLowerCase();
     return (events || [])
-      .filter((e) => !f || [e.kind, e.actor, e.body].filter(Boolean).join(' ').toLowerCase().includes(f))
+      .filter((e) => !f || [e.kind, e.actor, e.by, e.body].filter(Boolean).join(' ').toLowerCase().includes(f))
       .slice(-300)
       .reverse();
   });
@@ -319,11 +303,15 @@
       {#key node.id + '|' + (boundName || '')}
         {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WsAgentWork name={boundName} session={boundSession} {sessions} {node} {refused} />{/if}
       {/key}
+    {:else if node.widget === 'home'}
+      <div class="full-host"><Home pane onwork={onpickagent} /></div>
     {:else if node.widget === 'project'}
-      <div class="full-host"><ProjectPage {sessions} {teams} {onpickagent} /></div>
+      <div class="full-host"><State /></div>
     {:else if node.widget === 'kanban'}
       {#if hasRepo(kanbanAgent)}
-        <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>
+        {@const repo = kanbanAgent.repo_url || kanbanAgent.github_url}
+        {@const of = { project: kanbanAgent.team || 'default', agent: (kanbanAgent.team || 'default') === 'default' ? kanbanAgent.name : '' }}
+        <div class="widget-host"><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></div>
       {:else}
         <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
       {/if}
@@ -338,7 +326,7 @@
             <div class="ev-row">
               <span class="ev-time">{fmtTime(e.at)}</span>
               <span class="ev-kind">{e.kind || 'event'}</span>
-              <span class="ev-actor">{e.actor || ''}</span>
+              <span class="ev-actor">{(e.actor === 'operator' && e.by) || e.actor || ''}</span>
               <span class="ev-body">{e.body || ''}</span>
             </div>
           {/each}
@@ -357,35 +345,6 @@
       <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} {sessions} onpick={onsetagent} /></div>
     {:else if node.widget === 'inspector'}
       {#if isItself(selectedAgent) && seenItself()}<WsItselfDetails />{:else}<CalmInspector boundSession={boundSession || focusedSession} {sessions} />{/if}
-    {:else if node.widget === 'mesh'}
-      <div class="feed">
-        <div class="feed-lede">Other programs that have announced themselves here. People with an Agenity of their own are under Projects.</div>
-        {#if peers.length === 0}
-          <div class="hollow sm">No peers connected.</div>
-        {:else}
-          {#each peers as p (p.sid)}
-            <div class="frow">
-              <div class="frow-main"><div class="frow-name">{p.name || p.sid}</div><div class="frow-sub">{p.card?.url || p.url || p.sid}</div></div>
-              <span class="frow-meta">{fmtTime(p.syncedAt)}</span>
-            </div>
-          {/each}
-        {/if}
-      </div>
-    {:else if node.widget === 'tasks'}
-      <div class="feed">
-        <div class="feed-lede">Inbound agent-to-agent task envelopes.</div>
-        {#if tasks.length === 0}
-          <div class="hollow sm">No tasks.</div>
-        {:else}
-          {#each tasks as t (t.id)}
-            <div class="frow">
-              <div class="frow-main"><div class="frow-name">{t.method || 'task'}</div><div class="frow-sub mono">{t.id}</div></div>
-              <span class="state-chip {t.state}">{t.state || '—'}</span>
-              <span class="frow-meta">{fmtTime(t.updatedAt)}</span>
-            </div>
-          {/each}
-        {/if}
-      </div>
     {:else if node.widget === 'mcplog'}
       <div class="widget-host"><WidgetMCPLog {events} /></div>
     {/if}
@@ -439,7 +398,7 @@
   .status { font-size: 0.74rem; padding: 0.08rem 0.45rem; border-radius: 7px; font-weight: 500; flex: 0 0 auto; }
   .status.live { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: var(--calm-ok); }
   .cost { font-size: 0.7rem; color: var(--calm-fg-muted); white-space: nowrap; flex: 0 1 auto; overflow: hidden; }
-  .status.halted { color: var(--calm-warn-text); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .status.halted { color: var(--calm-warn-text); background: var(--sun-wash); }
   .status.halted { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* longer words, the name goes first */
   .status.exited, .status.offline, .status.unknown, .status.stopped { color: var(--calm-fg-muted); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
@@ -498,18 +457,7 @@
   .team-empty { padding: 0.2rem 0.5rem; font-size: 0.72rem; color: var(--calm-fg-muted); }
   .srow-act:hover { background: var(--calm-chip); color: var(--calm-accent); }
 
-  .feed { height: 100%; overflow: auto; padding: 0.7rem; display: flex; flex-direction: column; gap: 0.4rem; color: var(--calm-fg); }
-  .feed-lede { color: var(--calm-fg-muted); font-size: 0.78rem; margin-bottom: 0.2rem; }
-  .frow { display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.7rem; background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; }
-  .frow-main { flex: 1; min-width: 0; }
-  .frow-name { font-weight: 600; font-size: 0.86rem; }
-  .frow-sub { color: var(--calm-fg-muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .frow-meta { color: var(--calm-fg-muted); font-size: 0.72rem; white-space: nowrap; }
   .mono { font-family: ui-monospace, monospace; }
-  .state-chip { font-size: 0.66rem; text-transform: uppercase; padding: 0.12rem 0.45rem; border-radius: 8px; font-weight: 700; background: var(--calm-chip); color: var(--calm-fg-muted); flex: 0 0 auto; }
-  .state-chip.completed { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 15%, transparent); }
-  .state-chip.working, .state-chip.submitted { color: var(--calm-accent-2); background: color-mix(in srgb, var(--calm-accent-2) 15%, transparent); }
-  .state-chip.failed { color: var(--calm-danger); background: color-mix(in srgb, var(--calm-danger) 15%, transparent); }
 
   /* ---- Events pane (the live runtime event stream) ---- */
   .events { display: flex; flex-direction: column; height: 100%; min-height: 0; }

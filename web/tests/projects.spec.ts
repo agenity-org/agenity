@@ -7,7 +7,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agenity, endAll, listening, notBuilt, soon, type Agenity } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
-import { bar, menu } from './page';
+import { bar, withOthers } from './page';
 
 const HUB = fileURLToPath(new URL('../../chepherd-hub', import.meta.url));
 
@@ -16,7 +16,7 @@ test.beforeEach(() => { pageErrors = []; });
 test.afterEach(async () => { await endAll(); expect(pageErrors, 'errors on the page').toEqual([]); });
 
 const projects = async (page: Page) => {
-  await menu(page, 'Projects with others');
+  await withOthers(page);
   return page.getByRole('dialog');
 };
 
@@ -297,7 +297,7 @@ test.describe('what the page shows', () => {
     await work.nth(0).getByRole('button', { name: 'Take ticket 1 back' }).click();
     await expect.poll(() => api.projectCalls).toEqual([{ method: 'POST', path: '/free', project: 'shop', number: 1 }]);
     for (const theme of ['light', 'dark']) {
-      await page.locator('[data-calm-theme]').evaluate((el, t) => el.setAttribute('data-calm-theme', t), theme);
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
       expect(await paleTexts(page, 'dialog'), theme).toEqual([]);
     }
   });
@@ -357,7 +357,7 @@ test.describe('what the page shows', () => {
     api.sessions = [agent('boss')];
     api.projects = [shop({ repo: 'https://git.example.org/' + 'a'.repeat(120), work: [{ number: 1, title: 'x'.repeat(200), who: 'cem', until: '2026-06-02T07:30:00Z' }] })];
     await open(page);
-    await menu(page, 'Projects with others');
+    await withOthers(page);
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('region', { name: 'Project shop' })).toBeVisible();
     expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);

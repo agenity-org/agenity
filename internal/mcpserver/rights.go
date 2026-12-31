@@ -18,16 +18,19 @@ import (
 // (runtime.Standing). It gives nobody more than it has, and nobody but a person makes,
 // changes or stops a shepherd or an orchestrator. A person may do everything.
 var rights = map[string]right{
-	"get_task": {}, "send_to_session": {}, "alert_human": {}, "said": {},
+	"get_task": {}, "send_to_session": {}, "alert_human": {}, "close_question": {}, "said": {},
 	"list": {}, "choices": {}, "economy": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
 	"hand_over": {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
+	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
+
 	"tickets":      {also: inATeam},
 	"ticket":       {also: inATeam},
 	"write_ticket": {also: mayWrite},
+	"prove":        {also: inATeam},
 
 	"project_ticket": {only: arranging},
 
@@ -74,6 +77,8 @@ type asked struct {
 	Free                    *bool
 	Hours                   int
 	Points                  *int
+	Type, Dropped, By       string
+	ProvenWhen              *string `json:"proven_when"`
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a

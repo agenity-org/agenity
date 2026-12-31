@@ -45,6 +45,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
+| People: who they are, the links that let somebody in, their sessions; the check of a company's sign-in; who may call which route | `internal/people/`, `internal/auth/oidc.go`, `internal/runtimehttp/who_asks.go` | Built, tried with a stand-in for the sign-in of a company, not with a real one ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) |
 | The address where phones and the Agenities of others come straight to this one | `internal/rooms/front.go`, `cmd/direct.go` | Built, tried on one machine ([ADR 0023](adr/0023-phones-come-straight-to-an-agenity-with-an-address.md), [ADR 0024](adr/0024-others-come-straight-to-a-project.md)) |
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
@@ -52,7 +53,9 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | The agents that run already move into containers of their own in the cluster, by themselves or when a person says so | `internal/runtime/moves.go`, `luggage.go`, `changes.sh` (`save`, `pack`), `lay.sh`, and the shifts | Built, tested with the stand-in for Claude Code of `internal/e2e` and made-up containers on one computer, not in a real cluster ([ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
-| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
+| Memory: what a project knows, for its agents and for the page Library | `internal/memory/`, `internal/board/librarian.go` (the tickets for it), `internal/runtime/mirror.go` (its copy of the repository), `internal/mcpserver/memory.go`, `internal/runtimehttp/memory.go`, `web/src/components/library/` | Built, tested with repositories and stand-ins for Git servers, on SQLite and PostgreSQL ([ADR 0036](adr/0036-what-a-project-knows.md)). It reads texts, code, and web pages in `docs`, with what a person kept for the project. It finds by words and by relations, not yet by meaning, and reads no Word, Excel, PDF or picture. While the built-in Git server starts, it waits for the event that it stands |
+| The commands of a project, its first ticket, and the check after each push | `internal/delivery/`, `internal/board/rounds.go`, `internal/runtime/pushed.go`, `cmd/project_line.go`, `cmd/rounds.go` | Built, tried with real tools for web, Go and Python and a stand-in for the Git server ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)) |
+| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The frame is `web/src/components/ws/Dashboardws.svelte`, each place of it a file in `web/src/frame/`, the addresses are `web/src/lib/address.js`. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs an address of its own (`--direct-address`) or a hub (`--hub-url`) |
 | Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
@@ -62,7 +65,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
 | Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
 | Phones: who may come in, what they may ask for | `internal/phones/`, `internal/runtimehttp/phones.go` | Built ([ADR 0020](adr/0020-a-phone-comes-in-through-a-room.md)). They come in over a room on the hub |
-| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet |
+| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet. Its look, its signs and the words of its parts are read from the page (`web/src/lib/look.js`, `web/src/words`), and it looks up the state of a project with the page's own code (`web/src/lib/course.js`). What rings, and what a notification says, is worked out in `mobile/core/waiting.go` once for both phones, and an answer is given in the notification. An iPhone without a push service rings at once only while the app lives, see [ADR 0038](adr/0038-the-phone-shows-the-same-agenity.md) |
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)) |
@@ -114,6 +117,8 @@ in a live conversation it sends what there is after 0.8 seconds of silence, all 
 `POST /api/v1/speech/begin` notes that a conversation aloud begins on some device, and the pages where another one goes on end that.
 `POST /api/v1/speech/say` gives the sound of a text while it is made, and the page plays a WAV of one channel while it arrives
 (`web/src/lib/arriving.js`). An mp3, and each voice at another speed than its own, is heard when a piece of it is all there.
+The app asks the same over its line (`Sound` in `mobile/core`), and its phone speaks and listens where nothing comes (`mobile/app/src/voice/service.ts`).
+An iPhone shows the words that it finds itself while somebody speaks, and finds the end of the sentence. Then the recording goes to Agenity, whose text goes out. On Android the phone listens alone.
 The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.
@@ -156,13 +161,31 @@ state folder for what was measured or chosen here), the exercises with planted f
 agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
 
 **Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
-of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
-draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
+of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`).
 
 **Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
 and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
 missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
 is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
+
+**Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
+each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` on it (`round.go`). Where podman is on the computer, each round has a container of its own
+([ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md), `boxes.go`, `internal/places/podman.go`), and as many run at once as have room; else they run beside Agenity, one at a
+time. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, the commit comes in over it, and
+what its programs fetch goes out over it to a few hosts (`gate.go`). The main branch alone fills the store of tools and packages (`stock.go`). The result
+goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). `agenity.write_ticket` asks `MayClose` before an agent closes a
+ticket. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
+
+**One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
+to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
+subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
+
+**One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
+project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
+waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. `when.go` says when it is
+done, from what the project proved in its last days and from how good such dates were, or why nobody can say. The page only looks up
+(`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app does the
+same (`mobile/app/src/course.ts`, `moment.ts`). Only with an Agenity from before that it counts from the tickets (`web/src/lib/progress.js`).
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
@@ -236,13 +259,22 @@ In the installation's own cluster nobody has to do that. When the container of a
 node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
 reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
 memory was used up (`OOMKilled`), the person and the agent read that with the size of the container, and the agent reads not to run that step
-again as it was. At a program that a signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered
-by itself; when a person starts the agent there again, it reads the same. An agent whose move into the cluster has not worked for a minute yet
-gets no new container either: it goes back to where it was (`onTrial` in `moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)).
+again as it was. When a computer dies, only that computer could say that its Pods have ended, so the cluster keeps them as `Terminating`. The
+program that creates Pods counts one as gone 15 seconds after its time to end is over (`late` in `internal/pods/pods.go`). A Pod waits for a
+silent computer for 60 seconds, and not for the 300 of the cluster (`silent` in `internal/pods/pod.go`), but not one whose sign-in lies on a
+disk of that computer: no other computer could take it, and it goes on when that one is back. At a program that a
+signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
+agent there again, it reads the same. An agent whose move into the cluster has not worked for a minute yet gets no new container either: it
+goes back to where it was (`onTrial` in `moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)).
 
 A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
 last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
-all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. When a container runs for two
+all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. It ends when Agenity has said
+three times in a row that it does not expect it, which takes some seconds: its agent was stopped, or has a new container because the cluster
+had given its computer up. What still runs in the old one reaches neither Git nor the tools nor a model, because all three go over the line.
+After a restart Agenity comes to one agent after the other. The container of one whose turn has not come hears nothing and asks again
+(`Later` in `internal/line/host.go`). So does each one while the agents, or one of them, cannot be read (`knowsAllLocked`): then nobody knows
+whose it is, and none is stopped either. When a container runs for two
 minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
 (`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
 
@@ -251,7 +283,7 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 **On Kubernetes** there are two ways.
 - **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
-  program creates the Pods, with five rights for Pods in one namespace, three for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
+  program creates the Pods, with five rights for Pods in one namespace, two for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
   With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
@@ -298,6 +330,20 @@ More about messages:
 - The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
   `internal/runtimehttp/chats.go`, `web/src/components/chat/`). It is the part of the team's transcript that the two wrote each other, and a
   message there goes to this agent alone. The stream of the events says when something is new.
+- What an agent sends the person has a kind ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md)). `internal/mcpserver/person.go` holds the rule: a question
+  says why nobody else can answer it, that of a helper goes to its lead, and the same one is there once. `internal/foryou` keeps what waits for the person and what was
+  done for them, in one file. The red number is the count of its open questions, on the page, the phone and the icon, and only they and an unread answer ring a phone
+  (`internal/runtimehttp/for_you.go`). A question ends with its answer on the page, in the chat, by voice or on the phone, when its ticket is closed, and with
+  `agenity.close_question`. A message without a kind stands in the chat and raises nothing.
+- A question to an agent in the middle of a step gets a first answer within ten seconds (`internal/runtimehttp/first_answer.go`, `internal/runtime/first_answer.go`), from
+  Agenity itself out of what the daemon knows, or from the daemon. It stands with the message of the person (`at_once`), and the agent answers later.
+- The page opens on Home ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md), `GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`): how
+  a project stands, what waits for the person, who is at work and what is new, with one such page above all projects. The points come from the log
+  (`board.Scribe.Known`), also those of an earlier moment (`?at=`): both are looked up in the same course that the chart shows. `Home.svelte` only shows what it is given;
+  `HomeView.svelte` reads it, and follows the moment of the page.
+- What an agent shows the person comes with its files. The daemon copies them from the place of the agent at once (`internal/runtime/shown.go`), and gives them out as downloads
+  only (`internal/runtimehttp/look.go`). The person keeps it for the project, which is a commit into `docs/kept/` over the API of the Git server (`internal/board/keep.go`), or
+  for themselves (`internal/foryou/kept.go`).
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
@@ -335,7 +381,7 @@ More about messages:
   arrives once.
 - `agenity.project_ticket` takes a ticket, hands the work in as a pull request, takes it over or sends it back. A ticket is lent for the time
   that it names. The person of a member decides once whether their agents may take tickets without asking.
-- The dashboard has this under "Projects" in the account menu, `/api/v1/projects` in the API.
+- The dashboard has this under "Projects", "Projects with others", `/api/v1/projects` in the API.
 
 **Other programs** with an A2A address can join a team through `/api/v1/peers/register`. They drop out after 90 seconds without a sign of
 life. Another Agenity cannot join this way, because its `/jsonrpc` answers 410.
@@ -355,16 +401,22 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
-| Until when the person has read each chat | `chats-read.json` | Yes |
+| Until when each person has read each chat | `chats-read.json` for the first person, `chats-read-<id>.json` for the others | Yes |
+| The people, whose each phone and subscription is, and the sums of their sessions and links | `people.json` | Yes, but for the sessions and links: of those only the sums |
+| What waits for each person and what was done for them: questions with their answers, decisions, things to look at; the last step of each agent; when each person was at the first page. What is over goes after 30 days | `for-you.json` | Yes |
+| The files of what there is to look at, as they were when the agent showed them. They go with their message | `to-look-at/<ID of the message>/` | Yes |
+| What each person has kept for themselves, with whose it is, who made it, when and in which project | `kept-for-me/<ID>/`: `about.json`, `files/` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | When Agenity ran last | `last-alive` | Yes |
-| The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
+| The sign-in token of the first person | `auth.printed`, signed with `auth.secret` | Yes |
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
 | Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
+| What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
+| The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | What an agent that has moved had in no commit, for the case that its container is lost. Files that no agent needs any more are removed | `luggage/` | Yes |
 | What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
@@ -442,16 +494,25 @@ the live state, such as the terminals, is in the memory of one process. A second
 
 | Who | Shows | Reaches |
 |---|---|---|
-| A person, and their own programs | The sign-in token | The API with all terminals, and the tools |
+| The first person, and their own programs | The sign-in token | The API with all terminals, and the tools |
+| Another person | A session, which a link gave their browser once. Where a company signs people in: what its service has signed | The API with all terminals, but for what is only the first person's: to let people in and take them out, and the subscriptions of others. Not the tools |
+| A phone | The key that it got when it was connected | What the app shows, as the person who has connected it |
 | An agent | Its own credential | The tools that its role has, in its own name. The API does not take it |
 | A page of another website in the person's browser | | It does not have the token. In front of the dashboard's port a check also looks at which page asks (below) |
 | A member of a project from another Agenity | The key that it had when it joined | The project: see who is in it, write, ask for a ticket, hand in, leave. No API, no tools, no files. Its messages reach only the agent that leads the team of the project |
 | Anybody else on the hub | | Nothing, and no answer that says whether there is something |
 
-- **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. There is one for all people, without users or
-  roles, and it does not expire. To replace it, delete `auth.printed` and restart. The API (`/api/v1/`) asks for it. The dashboard's files,
-  `/healthz`, the agent cards under `/a2a/` and the public signing keys need none, and the address to which a Git server sends a person back
+- **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. It is the first person's, and it does not
+  expire. To replace it, delete `auth.printed` and restart.
+- **Who may call a route** stands in one table (`whoMay` in `internal/runtimehttp/who_asks.go`): everybody, a person, or only the first
+  person. A route without a line answers nobody, and a test walks all of them. Everybody may read the dashboard's files, `/healthz`, the agent
+  cards under `/a2a/` and the public signing keys, and use a link that lets them in. The address to which a Git server sends a person back
   checks the browser that began.
+- **Each person has their own conversation with Agenity itself** ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)). No route gives it to
+  anybody else. A question, a decision, something to look at and what is kept "for me" are for one person too: the others read only that there is one and for whom. Everything
+  else is common: whoever is let in reaches all projects, terminals and files here. There are no rights for each project.
+- **Work runs on what belongs to whoever ordered it** (`internal/runtime/whose_work.go`): their subscriptions and keys, and what somebody has lent to the project. It never goes to
+  somebody else's by itself; it waits, and says whose it needs.
 - **The credential of an agent** (`internal/runtime/credentials.go`). Every start makes a new one, and it ends with the agent. The agent
   gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory.
 - **What it opens follows from the role** that the agent has at the moment of the call (`internal/runtime/standing.go`). One table,
@@ -473,6 +534,12 @@ the live state, such as the terminals, is in the memory of one process. A second
   and a shepherd, see all. Agenity itself passes messages on from one project to another; it has four tools for that and no others (`internal/mcpserver/itself.go`). `agenity.grant_channel` lets one team see another (`read`) or write to it too (`write`, `both`); only a person may.
 - Both are rules of the tools, not a wall between processes: see the next line, and `none` below.
 - **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
+  So can everybody who was let in, with the help of an agent.
+- **The check after a push runs code that an agent wrote.** With podman it has a container of its own: no file, socket, account or network of the computer, limits for
+  memory, processors, processes, disk and time, and only the hosts that the person allows. How a step ended says our own program in there, which hides itself from the code that it
+  runs, and what the code prints is believed by nobody. Without podman it runs as the user of the daemon, behind walls of a process (`internal/delivery/box_linux.go`): an environment
+  made from nothing, and by Landlock and seccomp no file but its own, no socket file, no port of Agenity. Where agents have containers of their own and the
+  computer cannot do that either, no check runs. What stays open say [ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md) and [ADR 0030](adr/0030-each-push-is-checked-in-a-round.md).
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
   address in the browser, in `Host` or `X-Forwarded-Host`.
@@ -486,13 +553,14 @@ the live state, such as the terminals, is in the memory of one process. A second
 
 | `CHEPHERD_AUTH_MODE` | What happens |
 |---|---|
-| `local` (default) | The API asks for the sign-in token |
+| `local` (default) | The API asks for the sign-in token, or for the session that somebody got with a link |
 | `none` | The API asks nobody. Only behind a sign-in gate of your own |
-| `oidc` (also the preset `enterprise`), or an unknown word | The daemon does not start and says what to do. `oidc` is not built |
+| `oidc` (also the preset `enterprise`) | The API asks for the ID token of the company's sign-in service, in `Authorization`, as a gate in front passes it on, and checks it itself. It needs `AGENITY_OIDC_ISSUER` and `AGENITY_OIDC_AUDIENCE`; `AGENITY_OIDC_KEYS_URL` is for a service that is reached at another address from here, and `AGENITY_FIRST_PERSON` names to whom everything from before belongs: without it nobody comes in where there is something from before. A phone counts for three days after the last sign-in of its person; `AGENITY_PHONE_DAYS` is another number |
+| An unknown word | The daemon does not start and says what to do |
 
 With `none`, whoever reaches the dashboard's port can do all that a person can, an agent too. So the port must be reachable only through the
 gate. The tools still ask for an agent's credential. The [README](../README.md) says at which addresses the dashboard works then. Two rules
-hold only with `none`: at an https address a terminal opens only with a sign that the connection itself came over https, which can be the
+hold only with `none` and `oidc`: at an https address a terminal opens only with a sign that the connection itself came over https, which can be the
 cookie `__Host-agenity-https` that the dashboard gets; and what asks a git host with a stored key, or reads many files, is open to
 programs ten times a minute.
 
@@ -516,7 +584,14 @@ An agent of a program that takes any source of models (`any_source` in its regis
 ### Tickets
 
 The Board and the tools `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` show the same issues. `internal/board` has one interface
-and an adapter for each kind of server; labels (`status/uat` and so on) say in which column an issue is, and a closed one stands under Done.
+and an adapter for each kind of server. In which column a ticket stands is counted from the log, in one place (`ledger.Ticket.Place`): Wishes,
+Ready, In work, Waits for proof, Proven, Set aside. The labels at the server (`status/uat` and so on) and closing it there say what somebody did,
+and nobody proves a ticket by them.
+- Whoever built a ticket cannot prove it: `agenity.prove` takes the word of another agent or of the person, with what they saw
+  ([adr/0035](adr/0035-proven-poker-and-sprints.md)).
+- `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
+  with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
+  (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
@@ -652,6 +727,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | OpenAI, for ChatGPT subscriptions | Codex: in the window of a sign-in, in the agents, and when the daemon has it asked who is signed in and how full the limits are | To sign in, model calls, limits |
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
+| `github.com` with its store of releases, `nodejs.org`, `dl.google.com`, and the registers of packages of npm, Go and Python | The checks after each push; for one in a box the daemon, which opens the connection for it, also to the hosts that the person has added | mise, the tools of the project in the versions of its `mise.lock`, and its packages |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
 | The address of an Agenity that has invited this one | The daemon | Once a person has opened the invitation |
@@ -662,8 +738,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
-`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer") and
-`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription).
+`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer"),
+`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push) and `AGENITY_MISE` (the program mise that is there already).
 
 ## 8. Departures from the engineering standards
 
@@ -675,7 +751,7 @@ Agenity is measured against the standards of the [OpenOva platform](https://gith
 | Vault file, not OpenBao | It works without a platform | Whoever reads the state folder reads the secrets |
 | Model calls go straight to the vendor | Claude Code signs in with a person's own plan | Every agent holds a sign-in or a key; nobody counts the use |
 | Agents in one Pod are not separated | It needs nothing of the cluster | **All agents of a workspace share one trust level**, also with the daemon. With `elsewhere.kubernetes.enabled` each has a Pod of its own |
-| The daemon has no company sign-in | `oidc` was started and not finished | One token, or a gate in front |
+| With a company, the daemon does not sign people in itself | A gate in front does it, and nobody has to sign in twice ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) | It checks the token of the sign-in service itself, on each request |
 | Python: `graphify`, `scripts/lean-coder.py`, `scripts/tool-coder.py` | They are older than the rule | The rule is about new code |
 | Logs are plain text; no metrics, no traces | Not done yet. `internal/ptyhost/server/metrics.go` exists and is not called | A prefix in brackets in the logs. `/healthz`: the version, the number of sessions, how the daemon is set up |
 

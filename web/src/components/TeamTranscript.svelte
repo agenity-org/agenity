@@ -15,7 +15,9 @@
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
   // Without them Talk asks for the teams itself, once.
-  let { team = '', known = null, sessions = [] } = $props();
+  // team: the one that the address of the page names, onteam: the person chose another one here. titled: its name stands above it already.
+  // only: just the messages that name this ticket, until onall().
+  let { team = '', known = null, sessions = [], titled = true, onteam = () => {}, only = 0, onall = () => {} } = $props();
 
   // The "All" aggregate scope was removed from the picker — it confused more
   // than it helped (team = the current view; recipient lives in the @mention).
@@ -55,6 +57,7 @@
 
   // Ticket-filter state (#665) — set when kanban dispatches chepherd-transcript-filter
   let ticketFilter = $state(null);   // { repo, num } or null
+  $effect(() => { ticketFilter = only ? { repo: '', num: only } : null; });
 
   const API = '/api/v1';
 
@@ -93,7 +96,9 @@
   function choose(name) {
     chosen = name;
     try { localStorage.setItem(LAST_TEAM, name); } catch {}
+    onteam(name);
   }
+  $effect(() => { if (team && team !== 'all') untrack(() => { if (team !== selectedScope) { chosen = team; selectedScope = team; } }); });
 
   async function refresh() {
     try {
@@ -206,7 +211,7 @@
     return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
   // Consecutive same-author messages within 3 min group under one chip.
-  const faceOf = (name) => (name === 'operator' ? { name: 'You' } : chatOf(name) || { name });
+  const faceOf = (name, by) => (name === 'operator' ? { name: by || 'You' } : chatOf(name) || { name }); // by: another person
 
   function isGrouped(msgs, i) {
     // #709.9 (review fix) — compute the row's POSITION within its
@@ -223,7 +228,7 @@
   function isGroupedShallow(msgs, i) {
     if (i === 0) return false;
     const prev = msgs[i - 1], cur = msgs[i];
-    return prev && prev.author === cur.author &&
+    return prev && prev.author === cur.author && prev.by === cur.by &&
       (new Date(cur.created_at) - new Date(prev.created_at)) < 180000;
   }
   // Body rendering: @-mention highlight + #-ticket auto-link.
@@ -486,6 +491,7 @@
     const onFilter = (ev) => {
       const d = ev.detail || {};
       if (!d.num) return;
+      ev.preventDefault(); // it is taken
       ticketFilter = { repo: d.repo || '', num: d.num };
     };
     window.addEventListener('chepherd-transcript-filter', onFilter);
@@ -514,10 +520,9 @@
 </script>
 
 <section class="transcript" data-testid="team-transcript">
-  {#if !team}<!-- in a project it stands under the name of the project -->
   <header class="header">
     <div class="header-row">
-      <h1>Team room</h1>
+      {#if titled}<h1>Team room</h1>{/if}
       <label>
         <select aria-label="Project"  bind:value={selectedScope} onchange={(e) => choose(e.currentTarget.value)} class="team-picker" data-testid="team-picker">
           {#each teams as t}
@@ -538,12 +543,11 @@
       </div>
     </div>
   </header>
-  {/if}
 
   {#if ticketFilter && ticketFilter.num}
     <div class="filter-chip" data-testid="transcript-filter-chip">
       Only what names <strong>#{ticketFilter.num}</strong>
-      <button class="x" onclick={() => ticketFilter = null} aria-label="Show all messages"><Icon name="close" size={14} /></button>
+      <button class="x" onclick={() => { ticketFilter = null; onall(); }} aria-label="Show all messages"><Icon name="close" size={14} /></button>
     </div>
   {/if}
 
@@ -554,15 +558,15 @@
         <!-- #695 — one-line compact rows: [identity chip | inline content | HH:MM].
              Consecutive same-author messages (3-min window) suppress the chip;
              recipient appears inline (▸ name) ONLY when not a broadcast. -->
-        {#if m.kind === 'alert:shift'}
+        {#if ['alert:shift', 'theirs'].includes(m.kind)}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
         <article class="msg compact {kindClass(m)}" class:grouped={isGrouped(msgs, mi)} data-testid="transcript-row" data-kind={m.kind || 'message'}>
-          {#if !isGrouped(msgs, mi)}<span class="face-col"><Face chat={faceOf(m.author)} size={34} /></span>{/if}
+          {#if !isGrouped(msgs, mi)}<span class="face-col"><Face chat={faceOf(m.author, m.by)} size={34} /></span>{/if}
           <span class="chip-col">
             <!-- #709.9 — chip always rendered; grouped rows reveal it on
                  hover so orphaned runs keep their author reachable. -->
-            <span class="chip from" class:ghost={isGrouped(msgs, mi)} title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}>{m.author === 'operator' ? 'You' : m.author}</span>
+            <span class="chip from" class:ghost={isGrouped(msgs, mi)} title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}>{m.author === 'operator' ? m.by || 'You' : m.author}</span>
           </span>
           <span class="content-col">
             <!-- #695 row was "<author> > <team> ▸ <recipient> <body>" — the
@@ -701,9 +705,9 @@
   .expand { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--calm-accent-text); font: inherit; font-size: 0.84rem; cursor: pointer; }
   .expand:hover { text-decoration: underline; }
   .kind-label, .badge.multi { display: inline-block; margin-right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 7px; font-size: 0.76rem; font-weight: 600; background: var(--calm-chip); color: var(--calm-fg-muted); }
-  .kind-label.kind-failure { background: color-mix(in srgb, var(--calm-danger) 13%, transparent); color: var(--calm-danger-text); }
-  .kind-label.kind-stuck, .kind-label.kind-question { background: color-mix(in srgb, var(--calm-warn) 15%, transparent); color: var(--calm-warn-text); }
-  .kind-label.kind-accomplishment { background: color-mix(in srgb, var(--calm-ok) 15%, transparent); color: var(--calm-ok-text); }
+  .kind-label.kind-failure { background: var(--red-wash); color: var(--calm-danger-text); }
+  .kind-label.kind-stuck, .kind-label.kind-question { background: var(--sun-wash); color: var(--calm-warn-text); }
+  .kind-label.kind-accomplishment { background: var(--sea-wash); color: var(--calm-ok-text); }
   .routed-sub { font-size: 0.82rem; color: var(--calm-fg-muted); margin-right: 0.3rem; }
   .became { display: block; margin-top: 0.05rem; font-size: 0.76rem; color: var(--calm-fg-muted); }
   .became.bad { color: var(--calm-danger-text); font-weight: 600; }

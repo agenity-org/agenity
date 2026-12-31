@@ -38,7 +38,9 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/register"
@@ -81,6 +83,11 @@ type Server struct {
 	// Line is where agents that run on another computer call home (internal/line), nil when
 	// none does. It asks each of them for a token of its own.
 	Line http.Handler
+	// Rounds says why a ticket is not done yet (internal/delivery), nil when nobody checks what
+	// the agents push.
+	Rounds interface {
+		MayClose(ctx context.Context, repo string, ticket int) string
+	}
 	// authToken is the person's token (#139/#153), see caller.
 	authToken string
 
@@ -98,6 +105,11 @@ type Server struct {
 
 	projects *project.Projects // with other Agenities, see SetProjects
 	above    Above             // see SetItself
+	noReason noReason          // see person.go
+
+	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
+	Scribe *board.Scribe
+	Memory *memory.Keeper // what the projects know, nil when nobody reads them
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
@@ -385,12 +397,13 @@ func (s *Server) toolList() []map[string]any {
 				"usd":      map[string]any{"type": "number"},
 			},
 		}},
-		{"name": "agenity.plan_answered", "description": "For a lead with a plan: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan, also when they want it smaller; more money needs another plan). A no or a smaller number counts at once, and the answer says which helpers to stop. A yes is refused while the person has written nothing since you proposed the plan, and a plan that holds needs none.", "inputSchema": map[string]any{
+		{"name": "agenity.plan_answered", "description": "For a lead with a plan: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan, also when they want it smaller; more money needs another plan), who (string: whose answer it is, as get_task named them; only when several people have written to you since). A no or a smaller number counts at once, and the answer says which helpers to stop. A yes is refused while the person has written nothing since you proposed the plan, and a plan that holds needs none.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"yes", "said"},
 			"properties": map[string]any{
 				"yes":      map[string]any{"type": "boolean"},
 				"said":     map[string]any{"type": "string"},
+				"who":      map[string]any{"type": "string"},
 				"together": map[string]any{"type": "integer"},
 				"usd":      map[string]any{"type": "number"},
 			},
@@ -417,7 +430,7 @@ func (s *Server) toolList() []map[string]any {
 		// or the call returns isError=true (-32004 forbidden). This
 		// prevents cross-task task-data leakage between agents
 		// hosted by the same daemon / sharing the runner's MCP.
-		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[agenity-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. Args: taskID (string, required).", "inputSchema": map[string]any{
+		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[agenity-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. When several people use this Agenity, person is the name of the one who wrote it. Args: taskID (string, required).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"taskID"},
 			"properties": map[string]any{
@@ -468,13 +481,13 @@ func (s *Server) toolList() []map[string]any {
 				"name": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.send_to_session", "description": "Send a message to another agent, or to the person with the name operator. The other one reads it as its next turn, and that costs: write what they need to know or to do, and send nothing that only thanks, greets or confirms. Args: name, body.", "inputSchema": map[string]any{
+		{"name": "agenity.send_to_session", "description": "Send a message to another agent, or to the person with the name operator. The other one reads it as its next turn, and that costs: write what they need to know or to do, and send nothing that only thanks, greets or confirms. To the person say with kind what it is: " + kindsText, "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "body"},
-			"properties": map[string]any{
+			"properties": personFields(map[string]any{
 				"name": map[string]any{"type": "string"},
 				"body": map[string]any{"type": "string"},
-			},
+			}),
 		}},
 		{"name": "agenity.pause", "description": "Pause or unpause a session that you spawned; an orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Args: name, paused (bool).", "inputSchema": map[string]any{
 			"type":     "object",
@@ -484,13 +497,17 @@ func (s *Server) toolList() []map[string]any {
 				"paused": map[string]any{"type": "boolean"},
 			},
 		}},
-		{"name": "agenity.alert_human", "description": "Surface a high-signal message in the human's inbox. ONLY for: accomplishment (major win), failure (something broke), stuck (agent blocked despite intervention), or question (operator decision needed). Routine observations go to agenity.note or agenity.record_event instead. Args: body, kind, urgency.", "inputSchema": map[string]any{
+		{"name": "agenity.alert_human", "description": "Tell the person something: the same as agenity.send_to_session with the name operator, with the same kinds. Routine observations go to agenity.note or agenity.record_event instead.", "inputSchema": map[string]any{
+			"type":       "object",
+			"required":   []string{"body", "kind"},
+			"properties": personFields(map[string]any{"body": map[string]any{"type": "string"}}),
+		}},
+		{"name": "agenity.close_question", "description": "End a question that waits for the person, because nobody needs the answer any more or you have found it. Do it at once: each open one calls them.", "inputSchema": map[string]any{
 			"type":     "object",
-			"required": []string{"body", "kind"},
+			"required": []string{"why"},
 			"properties": map[string]any{
-				"body":    map[string]any{"type": "string"},
-				"kind":    map[string]any{"type": "string", "enum": []string{"accomplishment", "failure", "stuck", "question"}},
-				"urgency": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}},
+				"id":  map[string]any{"type": "string", "description": "as the tool gave it when the question was asked. Needed only when several wait"},
+				"why": map[string]any{"type": "string", "description": "one sentence for the person: the answer that was found, or why it is not needed"},
 			},
 		}},
 		// v0.6 team / membership tools
@@ -597,7 +614,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, append(ticketTools(), shiftTools()...)...)
+	}, slices.Concat(ticketTools(), memoryTools(), shiftTools())...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -847,8 +864,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// Decode InputBlob to recover the original Message (which
 		// carries ContextID = recipient runner's sid). RecipientCheck:
 		// caller must equal that ContextID.
-		var inputMsg a2a.Message
-		_ = json.Unmarshal(rec.InputBlob, &inputMsg)
+		var saved a2a.SavedMessage
+		_ = json.Unmarshal(rec.InputBlob, &saved)
+		inputMsg := saved.Message
 		if inputMsg.ContextID != "" && caller != inputMsg.ContextID {
 			resp.Error = &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.get_task: forbidden (caller %q is not task recipient %q)", caller, inputMsg.ContextID)}
 			break
@@ -864,6 +882,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
+			s.rt.AnswersTo(w.Caller, saved.Talk, saved.Person)
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller, inputMsg.From)
 		}
@@ -877,6 +896,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{
 			"task":  taskEnv,
 			"input": inputMsg,
+		}
+		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
+			if name := s.rt.NameOfPerson(saved.Person); name != "" { // there are several
+				resp.Result.(map[string]any)["person"] = name
+			}
 		}
 	case "set_scorecard":
 		var a struct {
@@ -939,7 +963,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		status := s.rt.BuildPeerStatus(a.Name)
-		if status == nil {
+		if status == nil || s.withSomebodyElse(a.Name) {
 			resp.Error = s.noSession(a.Name)
 			return resp
 		}
@@ -954,7 +978,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			a.Lines = 50
 		}
 		sess, info := s.rt.Get(a.Name)
-		if sess == nil {
+		if sess == nil || s.withSomebodyElse(a.Name) {
 			resp.Error = s.noSession(a.Name)
 			return resp
 		}
@@ -994,8 +1018,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		//   - Inject-not-Write distinction (lastOperatorWrite bumping)
 		//     — the A2A Deliverer uses session.Write
 		var a struct {
-			Name, Body string
-			NoSubmit   bool `json:"no_submit"`
+			toPerson
+			Name     string
+			NoSubmit bool `json:"no_submit"`
 		}
 		_ = json.Unmarshal(args, &a)
 		// "operator"/"human" is the human, NOT an agent PTY session, so
@@ -1011,8 +1036,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// surface in the Talk transcript (collectTranscriptRows section 3) AND
 		// the dashboard inbox. No Deliverer/PTY session needed for this path.
 		if runtime.IsPerson(a.Name) {
-			s.rt.HumanInbox(caller, strings.TrimRight(a.Body, "\r\n"))
-			resp.Result = map[string]any{"ok": true, "routed": "operator-inbox"}
+			resp.Result, resp.Error = s.tellsPerson(caller, a.toPerson)
 			return resp
 		}
 		if result, is, no := s.sendToProject(w, a.Name, a.Body); is {
@@ -1103,17 +1127,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		resp.Result = answer
 	case "alert_human":
-		var a struct{ Body, Kind, Urgency, From string }
-		_ = json.Unmarshal(args, &a)
-		// v0.6: include kind in the inbox body so dashboard can render
-		// per-kind treatment. Default kind = "alert" for legacy callers
-		// that don't pass it.
-		body := a.Body
-		if a.Kind != "" {
-			body = "[" + a.Kind + "] " + body
+		var a struct {
+			toPerson
+			From string
 		}
-		s.rt.HumanInbox(w.as(a.From), body)
-		resp.Result = map[string]any{"ok": true}
+		_ = json.Unmarshal(args, &a)
+		resp.Result, resp.Error = s.tellsPerson(w.as(a.From), a.toPerson)
+	case "close_question":
+		resp.Result, resp.Error = s.closesQuestion(w, args)
 	case "create_team":
 		var a struct{ Name, Topology string }
 		_ = json.Unmarshal(args, &a)
@@ -1217,6 +1238,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Yes      bool
 			Said     string
+			Who      string
 			Together int
 			USD      float64
 		}
@@ -1224,21 +1246,26 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 			return resp
 		}
-		p, err := s.rt.AnswerPlan(w.Caller, a.Yes, a.Said, a.Together, a.USD)
+		p, err := s.rt.AnswerPlan(w.Caller, a.Yes, a.Said, a.Who, a.Together, a.USD)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "plan_answered: " + err.Error()}
 			return resp
 		}
+		of := ""
+		if name := s.rt.NameOfPerson(p.By); name != "" {
+			of = " of " + name
+		}
 		if a.Yes {
-			s.changed(w, "plan_answered", "has the yes to its plan, at most %d helpers at the same time: %q", p.Together, inShort(a.Said, 400))
+			s.changed(w, "plan_answered", "has the yes%s to its plan, at most %d helpers at the same time: %q", of, p.Together, inShort(a.Said, 400))
 		} else {
-			s.changed(w, "plan_answered", "has no yes to its plan: %q", inShort(a.Said, 400))
+			s.changed(w, "plan_answered", "has no yes%s to its plan: %q", of, inShort(a.Said, 400))
 		}
 		resp.Result = map[string]any{"plan": p, "next": s.rt.NextAfter(w.Caller, p)}
 	case "choices":
-		resp.Result = s.rt.Choices().ForAgents()
+		resp.Result = s.rt.Choices(s.rt.OrderOf(w.Caller)).ForAgents()
 	case "economy":
-		resp.Result = s.rt.Economy(s.reach(w))
+		by := s.rt.OrderOf(w.Caller)
+		resp.Result = s.rt.Economy(s.reach(w), &by)
 	case "read_canon":
 		var a struct{ Team string }
 		_ = json.Unmarshal(args, &a)
@@ -1288,7 +1315,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// Terminate a session.
 		var a struct{ Name string }
 		_ = json.Unmarshal(args, &a)
-		if err := s.rt.StopFor(caller, a.Name); err != nil {
+		if err := s.rt.StopFor(runtime.Doer{Actor: caller}, a.Name); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error()}
 			return resp
 		}
@@ -1337,8 +1364,12 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
+	case "search", "fetch", "related":
+		resp.Result, resp.Error = s.memoryCall(name, args, w)
 	case "tickets", "ticket", "write_ticket":
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
+	case "prove":
+		resp.Result, resp.Error = s.proveCall(args, w)
 	case "project_ticket":
 		resp.Result, resp.Error = s.projectTicket(args, w)
 	case "hand_over", "take_over", "look_back":

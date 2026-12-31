@@ -117,7 +117,7 @@ func TestWhatIsNotSavedIsSavedLater(t *testing.T) {
 			before, talk := teams(r), uuid.NewString()
 			works := store(r, diskIsFull)
 			// Each of the two gets the name that the other one had.
-			ok(t, r.UpdateTeam("crew", "new", TopologyMesh), r.Rename("a", "x"), r.Rename("b", "a"), r.Rename("x", "b"))
+			ok(t, r.UpdateTeam("crew", "new", TopologyMesh), r.Rename(Doer{}, "a", "x"), r.Rename(Doer{}, "b", "a"), r.Rename(Doer{}, "x", "b"))
 			join(t, r, "a", "guests", "guest", "")
 			p.notes(r, infos["a"], talk) // the one that is called b now
 			r.List()
@@ -158,8 +158,8 @@ func TestWhatIsNotSavedIsSavedLater(t *testing.T) {
 func TestAStopThatIsSavedLater(t *testing.T) {
 	for what, during := range map[string]func(p *place, r *Runtime, works func()){
 		"another change was saved":  func(p *place, r *Runtime, works func()) { works(); ok(p.t, r.Pause("b", true)) },
-		"a new one has the name":    func(p *place, r *Runtime, works func()) { _ = r.Rename("c", "a") }, // not saved either
-		"and that one can be saved": func(p *place, r *Runtime, works func()) { works(); ok(p.t, r.Rename("c", "a")) },
+		"a new one has the name":    func(p *place, r *Runtime, works func()) { _ = r.Rename(Doer{}, "c", "a") }, // not saved either
+		"and that one can be saved": func(p *place, r *Runtime, works func()) { works(); ok(p.t, r.Rename(Doer{}, "c", "a")) },
 	} {
 		t.Run(what, func(t *testing.T) {
 			p := newPlace(t)
@@ -581,7 +581,7 @@ func TestAnAgentStartsAsAMember(t *testing.T) {
 	if !r.LeaveTeam("a", "crew") {
 		t.Error("a was not in it")
 	}
-	again, err := r.Restart("a")
+	again, err := r.Restart(Doer{}, "a")
 	ok(t, err)
 	if got := in(r, "a", ""); got != "" || again.Role != RoleWorker {
 		t.Errorf("it left, and after a restart it is %q, %s", got, again.Role)
@@ -741,7 +741,7 @@ func TestANoteOfAnEarlierStart(t *testing.T) {
 		var now *SessionInfo
 		if name == "restarted" {
 			var err error
-			now, err = r.Restart(name)
+			now, err = r.Restart(Doer{}, name)
 			ok(t, err)
 		} else {
 			ok(t, r.Stop(name))
@@ -771,7 +771,7 @@ func TestAHandoffTakesTheLastConversation(t *testing.T) {
 				}
 			})
 		}
-		info, err := r.Handoff("from", "to")
+		info, err := r.Handoff(Doer{}, "from", "to")
 		ok(t, err)
 		want, tell := after.ClaudeUUID, 0
 		if !said {
@@ -794,7 +794,7 @@ func TestAHandoffTakesTheLastConversation(t *testing.T) {
 	after.ClaudeUUID = uuid.NewString()
 	p.talked(&after)
 	p.notes(r, from, after.ClaudeUUID)
-	info, err := r.Handoff("from", "to")
+	info, err := r.Handoff(Doer{}, "from", "to")
 	ok(t, err)
 	if info.ClaudeUUID != after.ClaudeUUID {
 		t.Errorf("it goes on with %s, want %s", info.ClaudeUUID, after.ClaudeUUID)

@@ -167,7 +167,7 @@ func (r *Runtime) clusterPlace() (id, why string) {
 	if !r.sharedHome() {
 		return "", "" // each agent has a container of its own already
 	}
-	c := r.Choices()
+	c := r.Choices(Order{})
 	for _, p := range c.Places {
 		if is, _, _ := r.ownCluster(p.ID); is && c.setup.MayRunIn(p.Place) {
 			return p.ID, p.Missing
@@ -767,31 +767,6 @@ func (r *Runtime) readyLocked(run *farRun) {
 		r.far.ready = map[string]*farRun{}
 	}
 	r.far.ready[run.ID] = run
-}
-
-// letsIn lets the containers of the agents in again that an Agenity before this one has started. It is
-// called before anything listens: a container that is refused some times ends, and the last agent of
-// many comes back much later than that.
-func (r *Runtime) letsIn() {
-	r.mu.Lock()
-	host, keys := r.far.host, map[string]string{}
-	for _, d := range r.desired {
-		if d.state != stateQueued && d.state != stateFailed {
-			continue
-		}
-		if d.far != nil {
-			keys[d.far.ID] = d.far.Key
-		}
-		if d.shift != nil && d.shift.Run != nil {
-			keys[d.shift.Run.ID] = d.shift.Run.Key
-		}
-	}
-	r.mu.Unlock()
-	for id, key := range keys {
-		if host != nil && key != "" {
-			host.Admit(id, key)
-		}
-	}
 }
 
 // findsAgain lets the computer back in that an Agenity before this one has ordered.
@@ -1517,8 +1492,8 @@ func (m *moved) begins(begin bool, came string) string {
 
 // ─── what the computer gets, and what it gives back ──────────────
 
-// talkOf is the record with which the program of an agent that has moved begins there, nil for none.
-func (r *Runtime) talkOf(d *desired) *earlier {
+// talkAlong is the record with which the program of an agent that has moved begins there, nil for none.
+func (r *Runtime) talkAlong(d *desired) *earlier {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if d.spec.Where == "" || d.took == nil || d.took.Worked || d.took.Moved == nil || d.took.Moved.Talk == nil {
@@ -1529,7 +1504,7 @@ func (r *Runtime) talkOf(d *desired) *earlier {
 }
 
 func (r *Runtime) bringsTalk(d *desired) string {
-	e := r.talkOf(d)
+	e := r.talkAlong(d)
 	if e == nil {
 		return ""
 	} else if path, size := r.recordAt(*e); path == "" || size > mostAlong {
@@ -1589,7 +1564,7 @@ func (r *Runtime) beganEmpty(d *desired) {
 
 // sendsTalk sends that record into the home of the agent there. It is not held in memory.
 func (r *Runtime) sendsTalk(w io.Writer, run *farRun) {
-	e := r.talkOf(run.agent)
+	e := r.talkAlong(run.agent)
 	if e == nil {
 		return
 	}
@@ -1749,8 +1724,8 @@ func (r *Runtime) roomsFor(d *desired, all []room) []room {
 // comes back into this installation first when nobody is signed in there to one that has room: there it
 // would stand still, and here it goes on.
 func (r *Runtime) handsOverLocked(d *desired, all []room, lead bool) *shift {
-	from := d.spec.ClaudeAccount
-	if d.spec.Where == "" || r.next(all, from, lead, d.took) == "" || r.next(r.roomsFor(d, all), from, lead, d.took) != "" {
+	from, by := d.spec.ClaudeAccount, d.spec.order()
+	if d.spec.Where == "" || r.next(all, by, from, lead, d.took) == "" || r.next(r.roomsFor(d, all), by, from, lead, d.took) != "" {
 		return &shift{}
 	}
 	return &shift{To: &wanted{Onto: d.runsOnto(), Where: here, ByItself: true}}

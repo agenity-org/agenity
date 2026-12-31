@@ -8,6 +8,7 @@ package core
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/ed25519"
@@ -411,7 +412,19 @@ func events(from io.Reader, tell func(kind, data string)) {
 // Ask asks Agenity one thing and waits for the answer. While the line is on its way it waits
 // for that too. A message that did not go out is an error in words for the person.
 func (p *Phone) Ask(method, path, body string) (*Answer, error) {
-	ctx, cancel := context.WithTimeout(p.ctx, time.Minute)
+	return p.ask(time.Minute, question{method: method, path: path, kind: "application/json", body: []byte(body)})
+}
+
+// Sound is Ask with a sound, or for one. kind is what the body is, and before are the last words
+// that the person said before it, as encodeURIComponent makes them, for who writes the sound down.
+// It is over after so many milliseconds, also in Agenity: the phone does it itself then.
+func (p *Phone) Sound(path, kind, before string, body []byte, most int) (*Answer, error) {
+	// The phone lends the body only until this returns, and a call that was given up may still read it.
+	return p.ask(time.Duration(most)*time.Millisecond, question{http.MethodPost, path, kind, before, bytes.Clone(body)})
+}
+
+func (p *Phone) ask(most time.Duration, q question) (*Answer, error) {
+	ctx, cancel := context.WithTimeout(p.ctx, most)
 	defer cancel()
 	soon := time.After(20 * time.Second)
 	for {
@@ -419,17 +432,19 @@ func (p *Phone) Ask(method, path, body string) (*Answer, error) {
 		client, change, state, why := p.client, p.change, p.state, p.why
 		p.mu.Unlock()
 		if client != nil {
-			a, err := ask(ctx, client, method, path, body)
+			a, err := q.over(ctx, client)
 			if err == nil {
 				return a, nil
 			}
 			// What has not gone out, and what only reads, is asked again on the next line.
-			if ctx.Err() != nil || method != http.MethodGet && !errors.Is(err, line.ErrBroken) {
+			if ctx.Err() != nil || q.method != http.MethodGet && !errors.Is(err, line.ErrBroken) {
 				return nil, errors.New("The line broke. Please try it again.")
 			}
 			select {
 			case <-change:
 			case <-soon:
+				return nil, errors.New("The line broke. Please try it again.")
+			case <-ctx.Done():
 				return nil, errors.New("The line broke. Please try it again.")
 			}
 			continue
@@ -448,12 +463,25 @@ func (p *Phone) Ask(method, path, body string) (*Answer, error) {
 }
 
 func ask(ctx context.Context, client *http.Client, method, path, body string) (*Answer, error) {
-	req, err := http.NewRequestWithContext(ctx, method, "http://agenity"+path, strings.NewReader(body))
+	return question{method: method, path: path, kind: "application/json", body: []byte(body)}.over(ctx, client)
+}
+
+type question struct {
+	method, path string
+	kind, before string // see Phone.Sound
+	body         []byte
+}
+
+func (q question) over(ctx context.Context, client *http.Client) (*Answer, error) {
+	req, err := http.NewRequestWithContext(ctx, q.method, "http://agenity"+q.path, bytes.NewReader(q.body))
 	if err != nil {
 		return nil, err
 	}
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
+	if len(q.body) > 0 {
+		req.Header.Set("Content-Type", q.kind)
+	}
+	if q.before != "" {
+		req.Header.Set("X-Said-Before", q.before)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

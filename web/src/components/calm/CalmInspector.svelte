@@ -12,7 +12,7 @@
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
 
-  let { boundSession = null, sessions = [] } = $props();
+  let { boundSession = null, sessions = [], named = true } = $props(); // named: false where its name stands above it
 
   const API = '/api/v1';
   let busy = $state('');
@@ -142,16 +142,16 @@
   let handoffOptions = $derived(sessions.filter((x) => x.name !== s?.name && !x.exited && x.live !== false));
 </script>
 
-<div class="inspector">
+<div class="inspector" class:named>
   {#if !s}
     <div class="empty">
       <p>Choose an agent to see more about it.</p>
     </div>
   {:else}
     <div class="ident">
-      <Face chat={chatOf(s.name) || s} size={42} />
+      {#if named}<Face chat={chatOf(s.name) || s} size={42} />{/if}
       <div class="ident-text">
-        <div class="ident-name">{s.name}</div>
+        {#if named}<div class="ident-name">{s.name}</div>{/if}
         <div class="ident-sub">
           {[chatOf(s.name)?.lead ? 'Tech Lead' : s.role === 'worker' ? '' : s.role, s.team].filter(Boolean).join(' · ') || 'agent'}
         </div>
@@ -231,14 +231,15 @@
 
 <style>
   .inspector { height: 100%; box-sizing: border-box; overflow: auto; padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 1rem; color: var(--calm-fg); }
+  .inspector:not(.named) { padding: 0 0 1rem; }
   .empty { margin: auto; text-align: center; color: var(--calm-fg-muted); font-size: 0.88rem; }
   .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
   .ident-text { min-width: 0; flex: 1; }
   .ident-name { font-weight: 700; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ident-sub { color: var(--calm-fg-muted); font-size: 0.82rem; }
   .state { flex: 0 0 auto; padding: 0.12rem 0.55rem; border-radius: 8px; font-size: 0.76rem; font-weight: 600; }
-  .state.live { color: var(--calm-ok-text); background: color-mix(in srgb, var(--calm-ok) 15%, transparent); }
-  .state.halted { color: var(--calm-warn-text); background: color-mix(in srgb, var(--calm-warn) 15%, transparent); flex: 1 0 100%; box-sizing: border-box; text-align: center; } /* longer words, on a line of their own */
+  .state.live { color: var(--calm-ok-text); background: var(--sea-wash); }
+  .state.halted { color: var(--calm-warn-text); background: var(--sun-wash); flex: 1 0 100%; box-sizing: border-box; text-align: center; } /* longer words, on a line of their own */
   .state.exited, .state.offline, .state.unknown, .state.stopped { color: var(--calm-fg-muted); background: var(--calm-chip); }
   .note { padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--calm-surface-2); font-size: 0.84rem; line-height: 1.45; overflow-wrap: anywhere; }
 
@@ -271,6 +272,6 @@
   .act.danger { color: var(--calm-danger-text); }
   .handoff { display: flex; gap: 0.5rem; }
   .handoff select { flex: 1; min-width: 0; min-height: 36px; padding: 0 0.5rem; border: 1px solid var(--calm-border); border-radius: 9px; background: var(--calm-input); color: var(--calm-fg); font: inherit; font-size: 0.86rem; }
-  .err { padding: 0.5rem 0.7rem; border-radius: 10px; color: var(--calm-danger-text); background: color-mix(in srgb, var(--calm-danger) 10%, transparent); font-size: 0.84rem; }
+  .err { padding: 0.5rem 0.7rem; border-radius: 10px; color: var(--calm-danger-text); background: var(--red-wash); font-size: 0.84rem; }
   @media (max-width: 719px) { .act, .handoff select { min-height: 44px; } }
 </style>

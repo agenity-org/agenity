@@ -1,0 +1,89 @@
+<!--
+  Source: a text of the project, open at the place that was asked for. The place stands on a pale ground and is in sight.
+
+    team, id     its address, with the place in it
+    repo         the repository that the numbers of tickets in it lead to
+    onclose
+    ongo         (id) open another one
+    onbelongs    (id) show how it belongs to the rest
+    onmessage    (chat, id) go to the message in which an agent has shown it
+-->
+<script>
+  import Words from '../chat/Words.svelte';
+  import Button from '../../parts/Button.svelte';
+  import Sheet from '../../parts/Sheet.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import { about, around, called, rows, said, server, thing, when } from '../../lib/library.js';
+  import { ask } from '../../lib/setup.js';
+  import { lang, w } from '../../words/index.js';
+
+  let { team, id, repo = '', onclose = () => {}, ongo = () => {}, onbelongs = () => {}, onmessage = () => {} } = $props();
+  const t = w.library;
+
+  let has = $state(null), trouble = $state(''), turn = 0;
+  async function read() {
+    const mine = ++turn;
+    try { const answer = await ask(about(team, 'open', { id })); if (mine === turn) { has = answer; trouble = ''; } }
+    catch (e) { if (mine === turn) trouble = e.message; }
+  }
+  $effect(() => { team; id; has = null; trouble = ''; read(); });
+
+  const file = $derived(id.startsWith('file:'));
+  const written = $derived(file && !has?.passages && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line
+  const parts = $derived(has && file && !has.passages ? around(has) : ['', '', '']);
+  const place = $derived(rows(has?.place));
+  // Only a part stands here: there is more above or below it.
+  const some = $derived(!!has?.part && (!!place || !!has.passages));
+  const message = $derived(has?.kind === 'message' ? has.id : has?.shown?.message);
+  const date = (at) => when(at, Date.now(), lang);
+  const seen = (e) => { const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; requestAnimationFrame(() => e.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })); };
+</script>
+
+<Sheet title={has ? called(has) : t.opened} kicker={has ? [t.kind(has.kind), has.when && date(has.when)].filter(Boolean).join(', ') : ''} {onclose} data-testid="library-source">
+  {#if trouble}<Trouble title={t.openFailed} why={trouble} onagain={read} />
+  {:else if !has}<Waiting what={t.opened} rows={5} />
+  {:else}
+    {#if has.newer}<p class="state">{t.older} <button onclick={() => ongo(thing(has.newer.id))}>{t.now}</button></p>{/if}
+    {#if has.state === 'replaced'}<p class="state">{#if has.by?.there}{t.replacedBy} <button onclick={() => ongo(has.by.id)}>{called(has.by)}</button>{:else}{t.replaced}{/if}</p>
+    {:else if has.state === 'source-changed'}<p class="state">{has.moved?.length ? t.movedLines(has.moved) : t.moved}</p>{/if}
+    {#if has.shown}<p class="shown">{has.shown.quote}</p>{/if}
+    {#if some}<p class="part">{t.partOf} <button onclick={() => ongo(id.replace(/#.*$/, ''))}>{t.whole}</button></p>{/if}
+    <div class="text">
+      {#if written}
+        <pre tabindex="-1">{#each parts as p, i}{#if p}{#if i === 1}<span class="place" use:seen>{p}</span>{:else}{p}{/if}{'\n'}{/if}{/each}</pre>
+      {:else if file && !has.passages}
+        {#each parts as p, i}{#if p.trim()}{#if i === 1}<div class="place" use:seen><Words text={p} {repo} /></div>{:else}<Words text={p} {repo} />{/if}{/if}{/each}
+      {:else}
+        {#each has.passages || [] as p (p.place)}
+          {@const at = said(p.place)}
+          {#snippet one()}{#if at}<p class="by">{t.comment(date(at))}</p>{/if}<Words text={p.text} {repo} />{/snippet}
+          {#if p.place === has.place}<div class="place" use:seen>{@render one()}</div>{:else}<div class="piece">{@render one()}</div>{/if}
+        {:else}<Words text={has.text} {repo} />{/each}
+      {/if}
+    </div>
+    {#if has.cut}<p class="part">{t.cut}</p>{/if}
+  {/if}
+  {#snippet actions()}
+    {#if has}
+      <Button onclick={() => onbelongs(thing(has.id))}>{t.belongs}</Button>
+      {#if message && has.chat}<Button onclick={() => onmessage(has.chat, message.replace(/^message:/, ''))}>{t.toMessage}</Button>{/if}
+      {#if has.url}<Button href={has.url} target="_blank" rel="noopener noreferrer">{t.open(server(has.url))}</Button>{/if}
+    {/if}
+  {/snippet}
+</Sheet>
+
+<style>
+  .state { margin-bottom: var(--s3); padding: var(--s2) var(--s3); background: var(--sun-wash); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+  .shown { margin-bottom: var(--s3); padding-inline-start: var(--s3); border-inline-start: 1px solid var(--edge); overflow-wrap: anywhere; }
+  .part, .by { color: var(--soft); font-size: var(--small); }
+  .part { margin-bottom: var(--s3); }
+  .by { margin-bottom: var(--s1); }
+  p button { min-height: 28px; border: 0; background: none; color: var(--ink); font-weight: var(--w-strong); text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .text > :global(* + *) { margin-top: var(--s3); }
+  .place { padding: var(--s2) var(--s3); margin-inline: calc(-1 * var(--s3)); background: var(--sun-wash); box-shadow: inset 4px 0 0 var(--sun); }
+  :global([dir='rtl']) .place { box-shadow: inset -4px 0 0 var(--sun); }
+  .piece + .piece { padding-top: var(--s3); border-top: 1px solid var(--line); }
+  pre { font-size: var(--small); line-height: 1.5; white-space: pre; overflow-x: auto; }
+  pre .place { display: block; width: max-content; min-width: 100%; margin: 0; padding: 0 var(--s2); }
+</style>

@@ -1,75 +1,67 @@
 <!--
-  Charts: how far a project is. What is left, what is done in each part of the time, and what a
-  point costs. All of it is made from the tickets at the Git server and what the agents used.
+  Charts: what a project delivered on each day, and what a point costs. The numbers come from its course
+  (lib/course.js, docs/adr/0037), as the burn-down does.
 
   Props:
-    data   the answer of GET /api/v1/teams/{name}/progress
+    team
+    agents   what each of them used, from GET /api/v1/teams/{name}/progress
 -->
 <script>
   import Chart from './Chart.svelte';
-  import { costs, progress } from '../../lib/progress.js';
+  import { courseOf, follow } from '../../lib/courses.svelte.js';
+  import { daysAt, linesAt, momentAt, unitOf } from '../../lib/course.js';
+  import { costs } from '../../lib/progress.js';
+  import { seen } from '../../lib/moment.svelte.js';
+  import { w as words } from '../../words/index.js';
 
-  let { data } = $props();
-
-  const p = $derived(progress(data.tickets));
-  const c = $derived(costs(data.agents, p.done));
+  let { team, agents } = $props();
+  const w = words.state;
+  $effect(() => follow(team));
+  const known = $derived(courseOf(team)), course = $derived(known?.course);
+  const at = $derived(seen()), place = $derived(course ? momentAt(course, at) : -1);
+  const unit = $derived(course ? unitOf(course) : 'ticket');
+  const proven = $derived(course?.many ? linesAt(course, course.many - 1).proven : 0);
+  const c = $derived(costs(agents, proven));
   const usd = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en')}`;
-  const many = (n, unit = p.unit) => `${n.toLocaleString('en', { maximumFractionDigits: 1 })} ${n === 1 ? unit.slice(0, -1) : unit}`;
-  const long = $derived(p.left.length && Date.now() - p.left[0].at > 2 * 86_400_000);
-  const time = $derived(new Intl.DateTimeFormat('en', long ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', hour12: false }));
-  const day = new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
-  // A forecast is no better than the parts of the time that it is made from.
-  const about = (at) => new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(at);
-  const EACH = { hour: 'an hour', '6 hours': 'in 6 hours', day: 'a day', week: 'a week', month: 'a month' };
-
-  const left = $derived(p.left.map((s) => ({ at: s.at, value: s.left, says: `${time.format(s.at)}: ${s.change > 0 ? `${many(s.change)} new` : s.change < 0 ? `${many(-s.change)} done` : 'as many new as done'}` })));
-  const speed = $derived(p.speed.map((s) => ({ at: s.from, to: s.to, value: s.done, says: `done from ${time.format(s.from)} to ${time.format(s.to)}` })));
-  const now = $derived(Math.max(Date.now(), p.left.at(-1)?.at ?? 0));
+  const days = $derived(course ? daysAt(course, at) : []);
+  const marks = $derived(days.map((d, i) => { const value = d.proven - (days[i - 1]?.proven ?? 0); return { at: d.at, value, says: (value < 0 ? w.lostOn : w.provenOn)(w.day(d.at)) }; }));
 </script>
 
-{#if p.left.length}
-  <section aria-labelledby="left-title">
-    <h3 id="left-title">What is left <span>(burn-down, {p.unit})</span></h3>
-    <p class="says">
-      {#if p.open}{many(p.open)} of {p.all} are open{p.ends ? `. At the present speed they are done about ${p.each === 'hour' || p.each === '6 hours' ? time.format(p.ends) : about(p.ends)}` : ''}.{:else}Everything is done: {many(p.all)}.{/if}
-    </p>
-    <Chart kind="steps" label={`What was left at each time, in ${p.unit}`} marks={left} begin={p.left[0].at} end={now} unit={p.unit === 'points' ? 'points left' : 'tickets left'} />
-  </section>
+{#if course?.many && place >= 0}
   <section aria-labelledby="speed-title">
-    <h3 id="speed-title">Speed <span>(velocity, {p.unit} {EACH[p.each]})</span></h3>
-    <p class="says">{p.pace ? `About ${many(p.pace)} ${EACH[p.each]} lately.` : `${many(p.done)} done so far.`}</p>
-    <Chart kind="columns" label={`What was done in each ${p.each}, in ${p.unit}`} marks={speed} begin={p.speed[0].from} end={p.speed.at(-1).to} unit={`${p.unit} done`} />
+    <h3 id="speed-title">{w.daily(unit)}</h3>
+    <p class="says">{w.dailySays(linesAt(course, place).proven, days.length, unit)}</p>
+    {#if marks.length}<Chart label={w.dailyLabel(unit)} {marks} unit={`${unit}s`} />{/if}
   </section>
-  <section aria-labelledby="cost-title">
-    <h3 id="cost-title">Cost of a {p.unit.slice(0, -1)}</h3>
-    <dl>
-      <div><dt>For each {p.unit.slice(0, -1)} that is done</dt><dd>{p.done && c.all ? usd(c.each) : '–'}</dd></div>
-      <div><dt>Paid so far</dt><dd>{usd(c.paid)}</dd></div>
-      <div><dt>Worth of the work on subscriptions</dt><dd>{usd(c.worth)}</dd></div>
-      {#if c.tokens}<div><dt>Tokens for each {p.unit.slice(0, -1)}, of what is paid by use</dt><dd>{p.done ? Math.round(c.tokensEach).toLocaleString('en') : '–'}</dd></div>{/if}
-    </dl>
-  </section>
+  {#if !at}
+    <section aria-labelledby="cost-title">
+      <h3 id="cost-title">Cost of a {unit}</h3>
+      <dl>
+        <div><dt>For each {unit} that is proven</dt><dd>{proven && c.all ? usd(c.each) : '–'}</dd></div>
+        <div><dt>Paid so far</dt><dd>{usd(c.paid)}</dd></div>
+        <div><dt>Worth of the work on subscriptions</dt><dd>{usd(c.worth)}</dd></div>
+        {#if c.tokens}<div><dt>Tokens for each {unit}, of what is paid by use</dt><dd>{proven ? Math.round(c.tokensEach).toLocaleString('en') : '–'}</dd></div>{/if}
+      </dl>
+    </section>
+  {/if}
   <details>
-    <summary>The numbers as a table</summary>
+    <summary>{w.table}</summary>
     <div class="wide"><table>
-      <thead><tr><th scope="col">Time</th><th scope="col">Change</th><th scope="col" class="n">Left</th></tr></thead>
-      <tbody>{#each p.left as s (s.at)}<tr><td>{day.format(s.at)}</td><td>{s.change > 0 ? `${many(s.change)} new` : s.change < 0 ? `${many(-s.change)} done` : '–'}</td><td class="n">{s.left}</td></tr>{/each}</tbody>
+      <thead><tr>{#each w.tableHead as h, i (h)}<th scope="col" class:n={i}>{h}</th>{/each}</tr></thead>
+      <tbody>{#each days as d (d.day)}<tr><th scope="row">{w.day(d.at)} {w.month(d.at)}</th><td class="n">{w.number(d.scope)}</td><td class="n">{w.number(d.proven)}</td><td class="n">{w.number(d.built)}</td><td class="n">{w.number(d.left)}</td></tr>{/each}</tbody>
     </table></div>
   </details>
-  {#if p.without}<p class="hint">{many(p.without, 'tickets')} {p.without === 1 ? 'has' : 'have'} no points yet and {p.without === 1 ? 'is' : 'are'} not in the charts. The Tech Lead estimates them.</p>{/if}
-  {#if p.parked}<p class="hint">{many(p.parked, 'tickets')} {p.parked === 1 ? 'is' : 'are'} parked and not in the charts.</p>{/if}
-  {#if data.more}<p class="hint">Older tickets than the newest 500 are not in the charts.</p>{/if}
+{:else if course}
+  <p class="empty">{place < 0 && course.many ? w.before : course.repo ? (course.error ? w.noServer(course.server, course.asOf) : w.noTickets[1]) : w.noRepo[1]}</p>
 {:else}
-  <p class="empty">{data.error || (data.repo ? 'There are no tickets yet. The Tech Lead makes them when the work begins, and the charts follow from them.' : 'This project is not on GitHub, GitLab or another Git server, so it has no tickets to draw.')}</p>
+  <p class="empty" role="status">{known?.failed || words.parts.loading(w.what)}</p>
 {/if}
 
 <style>
   section { margin: 0 0 1.6rem; }
   h3 { margin: 0; font-size: 1rem; color: var(--calm-fg); }
-  h3 span { font-weight: 400; font-size: 0.85rem; color: var(--calm-fg-muted); }
   .says { margin: 0.2rem 0 0.6rem; font-size: 0.9rem; color: var(--calm-fg); }
-  .hint { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--calm-fg-muted); }
   .empty { color: var(--calm-fg-muted); }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.7rem; margin: 0.6rem 0 0; }
   dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0.7rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-surface); }
@@ -78,6 +70,7 @@
   summary { cursor: pointer; font-size: 0.87rem; color: var(--calm-fg-muted); padding: 0.5rem 0; }
   .wide { overflow-x: auto; }
   table { border-collapse: collapse; font-size: 0.85rem; }
-  th, td { padding: 0.35rem 1.2rem 0.35rem 0; text-align: left; border-bottom: 1px solid var(--calm-border); color: var(--calm-fg); }
+  th, td { padding: 0.35rem 1.2rem 0.35rem 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--calm-border); color: var(--calm-fg); }
+  thead th { font-weight: 600; }
   .n { text-align: right; font-variant-numeric: tabular-nums; }
 </style>

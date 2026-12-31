@@ -327,7 +327,7 @@ func TestTheAgentsThatRunMoveAndKnowWhatTheyKnew(t *testing.T) {
 	if n := m.ordered(); n != 0 {
 		t.Fatalf("nobody has signed in there, and %d containers were ordered", n)
 	}
-	if asks := m.r.SignInsThere(); len(asks) != 2 || asks[0].Account != "work" || !slices.Equal(asks[0].Agents, []string{"ada", "bob", "boss"}) {
+	if asks := m.r.SignInsThere(""); len(asks) != 2 || asks[0].Account != "work" || !slices.Equal(asks[0].Agents, []string{"ada", "bob", "boss"}) {
 		t.Errorf("the page asks %+v", asks)
 	}
 	if now := m.r.MovesNow(); now == nil || !now.On || now.Share != 3 || m.counts() != 3 {
@@ -453,7 +453,7 @@ func TestAgenityEndsInTheMiddleOfAMove(t *testing.T) {
 			if step.quiet {
 				m.r.Shutdown(5 * time.Second)
 				m.starts(false)
-				if _, err := m.r.StartNow("ada", true, false); err != nil {
+				if _, err := m.r.StartNow(itDoes, "ada", true, false); err != nil {
 					t.Fatal(err)
 				}
 				s, _ := m.r.Get("ada")
@@ -616,20 +616,20 @@ func TestAMoveThatDoesNotWork(t *testing.T) {
 	}
 }
 
-// told is what the agents are told to go on with, each after the name of the agent.
-type told struct {
+// goOns is what the agents are told to go on with, each after the name of the agent.
+type goOns struct {
 	mu  sync.Mutex
 	all []string
 }
 
-func (h *told) tell(name, text string) error {
+func (h *goOns) tell(name, text string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.all = append(h.all, name+": "+text)
 	return nil
 }
 
-func (h *told) of(name string) (all []string) {
+func (h *goOns) of(name string) (all []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, text := range h.all {
@@ -648,7 +648,7 @@ func TestTheContainerEndsWhileAMoveIsTried(t *testing.T) {
 	m.lead()
 	m.works("ada", m.clones("ada"))
 	m.says("ada", "remember pear", "noted")
-	var goOn told
+	var goOn goOns
 	m.r.KeepWork(WorkHooks{Tell: goOn.tell})
 	if err := m.r.MoveTo("boss", "here"); err != nil {
 		t.Fatal(err)
@@ -686,7 +686,7 @@ func TestTheContainerOfOneThatHasMovedEnds(t *testing.T) {
 	m.works("ada", own)
 	m.says("ada", "remember pear", "noted")
 	write(t, filepath.Join(own, "late.go"), "package late\n")
-	var goOn told
+	var goOn goOns
 	m.r.KeepWork(WorkHooks{Tell: goOn.tell})
 	m.signsIn(m.r, "work", "max")
 	m.looks("it has moved", m.settled("ada", "kubernetes"))

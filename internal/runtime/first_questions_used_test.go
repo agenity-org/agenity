@@ -59,7 +59,7 @@ func TestAMessageWaitsForTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("ann") })
-	if err := r.PokePrompt("ann", "first"); err != nil {
+	if err := r.PokePrompt(Doer{}, "ann", "first"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewA2ADeliverer(r).Deliver(context.Background(), a2a.Message{
@@ -273,7 +273,7 @@ func TestAnAgentThatNobodyWritesTo(t *testing.T) {
 // The first Enter of a message only made a new line in the input.
 func TestAMessageThatWaitedIsSent(t *testing.T) {
 	for recording, send := range map[string]func(r *Runtime) error{
-		"typed-first": func(r *Runtime) error { return r.PokePrompt("ann", "first") },
+		"typed-first": func(r *Runtime) error { return r.PokePrompt(Doer{}, "ann", "first") },
 		"typed-with-enter": func(r *Runtime) error {
 			_, err := NewA2ADeliverer(r).Deliver(context.Background(), a2a.Message{
 				ContextID: "ann", From: "bob", Role: "user", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: "x"}},

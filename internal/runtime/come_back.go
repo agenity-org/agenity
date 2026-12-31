@@ -89,11 +89,11 @@ var usualPace = pace{
 // that nobody takes the name of one. When it cannot read all of it, there are none,
 // and this daemon saves nothing: that would take the place of what nobody has read.
 func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
-	defer r.letsIn() // when the lock is open again
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.comeBack = comeBack
 	if r.desiredRepo == nil {
+		r.far.read = true // nothing is saved here
 		r.trustEarlierLocked()
 		return nil
 	}
@@ -106,7 +106,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		r.desiredRepo = nil
 		return err
 	}
-	r.loaded = time.Now()
+	r.loaded, r.far.read = time.Now(), true
 	var ended time.Time
 	if r.stateDir != "" {
 		ended, r.lastEnd = howItEndedLast(r.lastAlive())
@@ -116,7 +116,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 	for _, row := range rows {
 		d, err := desiredOf(row)
 		if err != nil {
-			d = &desired{id: row.AgentID, spec: SpawnSpec{Name: row.Name}, home: row.Name, created: row.CreatedAt,
+			d = &desired{id: row.AgentID, spec: SpawnSpec{Name: row.Name}, home: row.Name, created: row.CreatedAt, unread: true,
 				attempts: maxAttempts, lastError: "what was saved of it cannot be read: " + err.Error()}
 		}
 		switch {
@@ -243,7 +243,7 @@ func (r *Runtime) BringBack(ctx context.Context) {
 			}
 			continue
 		}
-		if info, s, err := r.startAgain(d, true, false); err == nil {
+		if info, s, err := r.startAgain(itDoes, d, true, false); err == nil {
 			r.settle(ctx, info.ID, s, d)
 		}
 	}
@@ -298,11 +298,13 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 // Start starts an agent that waits or is stopped, now, because a person asks for it. It goes
 // on with its conversation. The error is NoMemory when there is none for it, and nothing has
 // changed then.
-func (r *Runtime) Start(name string) (*SessionInfo, error) { return r.StartNow(name, true, false) }
+func (r *Runtime) Start(name string) (*SessionInfo, error) {
+	return r.StartNow(itDoes, name, true, false)
+}
 
 // StartNow is Start, or StartFresh when it does not go on. With anyway it starts also where
 // memory is missing, as far as NoMemory.Anyway allows that.
-func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, error) {
+func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
 	m := r.memoryNow()
 	r.mu.Lock()
 	d := r.wantedLocked(name)
@@ -310,7 +312,7 @@ func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, erro
 		over := info.Exited
 		r.mu.Unlock()
 		if over || !goesOn { // it may still be shown, with what it printed last
-			return r.restart(name, goesOn, anyway)
+			return r.restart(by, name, goesOn, anyway)
 		}
 		return nil, fmt.Errorf("runtime.Start: %q runs already", name)
 	} else if d == nil || errors.Is(err, ErrBusy) {
@@ -330,13 +332,13 @@ func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, erro
 		d.conversation, d.start = "", "" // else a next try goes on with it
 	}
 	r.mu.Unlock()
-	info, _, err := r.startAgain(d, goesOn, true)
+	info, _, err := r.startAgain(by, d, goesOn, true)
 	return info, err
 }
 
 // startAgain starts an agent that did not run. Its state is stateStarting. asked says that a
 // person asks for it.
-func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *session.Session, error) {
+func (r *Runtime) startAgain(by Doer, d *desired, goesOn, asked bool) (*SessionInfo, *session.Session, error) {
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
 	d.wasOn = spec.storedAccount()
@@ -356,11 +358,7 @@ func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *ses
 		r.notStarted(d, err)
 		return nil, nil, err
 	}
-	r.RecordEvent(Event{
-		Kind: "agent_came_back", Actor: "runtime",
-		Body: strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)),
-		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
-	})
+	r.did(by, "agent_came_back", strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)), map[string]any{"name": spec.Name, "resumed": info.Resumed})
 	if !hears {
 		r.tellWhatIsOpen(info, spec.storedAccount())
 	}
@@ -419,7 +417,7 @@ func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
 	if !errors.Is(err, errStopping) {
 		d.lastError, d.output = strings.TrimPrefix(strings.TrimPrefix(err.Error(), "runtime.Spawn: "), "agent secrets: "), output
 	}
-	if !errors.Is(err, errNoClaudeAccount) {
+	if !waitsForOwnSignIn(err) {
 		d.halt = nil
 	}
 	pause := r.pace.pause(d.tries)

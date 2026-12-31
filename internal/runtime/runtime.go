@@ -30,6 +30,7 @@ import (
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -399,6 +400,7 @@ type Runtime struct {
 	itselfWakes chan struct{}                      // KeepItself looks again
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
+	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 
 	// How work goes on after a restart, see goes_on.go.
@@ -441,7 +443,9 @@ type Runtime struct {
 	humanInbox []HumanInboxEntry
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
+	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	covers     Covers                     // see HoldMethod
+	unproven   func(repo string) []int    // see KeepProofs
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -677,7 +681,7 @@ func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
 	program, _ := register.Current().Program(spec.AgentSlug)
 	var out []string
 	for _, k := range program.Keys {
-		if key := r.keyFor(k.From, spec.ClaudeTokenID); key != "" {
+		if key := r.keyFor(k.From, spec.ClaudeTokenID, spec.order()); key != "" {
 			out = append(out, k.Env+"="+key)
 		}
 	}
@@ -786,7 +790,9 @@ type HumanInboxEntry struct {
 	Read bool      `json:"read"`
 	Team string    `json:"team,omitempty"` // of the agent that wrote it, at that time
 	By   string    `json:"-"`              // the lasting ID of that agent, "" when no agent wrote it
-	Kept bool      `json:"-"`              // it stands in the database, see OnAnswer
+	// Person is for whom it is, when it is for one person alone. Everybody reads the others of a project.
+	Person string `json:"-"`
+	Kept   bool   `json:"-"` // it stands in the database, see OnAnswer
 }
 
 // New constructs an empty Runtime rooted at stateDir.
@@ -923,6 +929,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		otherStartTime:      8 * time.Second,
 
 		desired: make(map[string]*desired),
+		forYou:  foryou.In(stateDir),
 		wake:    make(chan struct{}, 1),
 
 		itselfWakes: make(chan struct{}, 1),
@@ -938,7 +945,9 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		r.desiredRepo = store.DesiredAgents()
 	}
 	r.cond = sync.NewCond(&r.mu)
-	if r.shifts.shiftBook, err = readShiftBook(stateDir); err != nil {
+	r.shifts.shiftBook, err = readShiftBook(stateDir)
+	r.shifts.says()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] what is known of the subscriptions cannot be read, and begins anew: %v\n", err)
 	}
 	if podman, ok := cr.(*PodmanRuntime); ok {
@@ -1062,6 +1071,10 @@ type SpawnSpec struct {
 	// RingBytes overrides ptyhost.Session default (1 MiB).
 	RingBytes int
 
+	// For is the ID of the person who ordered this work, "" for the first one. It runs on what is theirs, see
+	// whose_work.go. For an agent that another one starts it is whoever ordered that one's work.
+	For string
+
 	// ClaudeTokenID picks the account: for Claude Code one of ClaudeAccounts, for the
 	// others a key of the vault. "" takes the newest one that works.
 	ClaudeTokenID string
@@ -1092,7 +1105,8 @@ type SpawnSpec struct {
 	further   []string // the IDs of those above that one, the nearest first
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
-	itself bool // it is Agenity itself, see itself.go
+	itself bool   // it is Agenity itself, see itself.go
+	with   string // then: whose conversation it is, see people.go
 
 	// Anyway starts it also where memory is missing, as far as NoMemory.Anyway allows that.
 	Anyway bool
@@ -1210,14 +1224,14 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
 	}
 	if err := r.chooseAccount(&spec); err != nil {
-		if errors.Is(err, errNoClaudeAccount) {
+		if waitsForOwnSignIn(err) {
 			r.waitsForSignIn(d, agentHomeDir, spec)
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
 	had := spec.storedAccount()
 	if err := r.choosePlan(&spec); err != nil {
-		if errors.Is(err, errNoClaudeAccount) {
+		if waitsForOwnSignIn(err) {
 			r.waitsForSignIn(d, agentHomeDir, spec)
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
@@ -1255,12 +1269,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 
 	program, _ := register.Current().Program(spec.AgentSlug)
-	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program)) // once: the variables that it can come from go
+	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order())) // once: the variables that it can come from go
 	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
 	if spec.itself {
-		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug)...)
+		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug, spec.with)...)
 	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
@@ -1838,6 +1852,12 @@ func (r *Runtime) markExited(id string) {
 		again = left.back && !r.stopping
 		left.cutsOffLocked(d)
 	}
+	never := "" // why a program elsewhere never came to be. Its terminal says it, which nobody may look at
+	if left == nil && info.run != nil && !r.stopping {
+		if why := info.run.terminal.Why(); why != "" {
+			never = sentence(errors.New(why))
+		}
+	}
 	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
@@ -1864,12 +1884,14 @@ func (r *Runtime) markExited(id string) {
 	case goesBack:
 	case left != nil:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q ended with its container. %s", name, left.why))
+	case never != "":
+		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q did not begin. %s", name, never))
 	case code != 0:
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
 	}
 
 	if d != nil && !d.spec.itself {
-		why := r.howItEnded(was, sess, lived)
+		why := cmp.Or(never, r.howItEnded(was, sess, lived))
 		if left != nil {
 			why = left.why
 		}
@@ -2022,25 +2044,59 @@ func (r *Runtime) setRoleLocked(name, team string, role Role) {
 	}
 }
 
-// HumanInbox appends a human-inbox entry.
+// HumanInbox tells the person something that has no kind (docs/adr/0031): the last words of a turn, what
+// Agenity says, and what a model sends that has forgotten to name one. It stands in the chat and calls nobody.
+// What Agenity itself says there goes to the first person.
 func (r *Runtime) HumanInbox(from, body string) {
+	r.inbox(told{id: newMessage(time.Now()), from: from, body: body, heard: body})
+}
+
+// ItselfTells is something that Agenity itself says to one person. Nobody else gets it.
+func (r *Runtime) ItselfTells(person, body string) {
+	r.inbox(told{id: newMessage(time.Now()), from: Itself, person: person, body: body, heard: body})
+}
+
+func (r *Runtime) itselfTells(person, body string) { r.ItselfTells(person, body) }
+
+// told is a message to a person.
+type told struct {
+	id, from string
+	person   string // for whom, when it is for one person alone: what Agenity itself says, and the kinds of foryou.OfOne
+	kind     foryou.Kind
+	body     string
+	heard    string // the same for Agenity itself, which tells them of it
+}
+
+func (r *Runtime) inbox(m told) {
+	from, kind, body := m.from, m.kind, m.body
+	if kind != "" {
+		body = "[" + string(kind) + "] " + body
+	}
 	r.mu.Lock()
 	now := time.Now()
-	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
-	if d := r.desired[is.id]; d != nil {
-		if !strings.HasPrefix(body, "[shift] ") { // Agenity itself says that in its name
+	owed, of := false, ""
+	if d := r.desired[is.id]; d != nil && kind != foryou.Progress { // that is not for the person
+		if owed = d.wish.Owes; owed || kind == foryou.Answer {
+			of = d.wish.Of
+		}
+		if !strings.HasPrefix(body, "[shift] ") && !strings.HasPrefix(body, "[passed] ") { // Agenity itself says that in its name
 			w := d.wish
 			w.Owes, w.Told = false, now
 			r.wishLocked(d, w)
+		} else {
+			of = ""
 		}
 		if isQuestion(body) {
 			d.asked = now
 		}
 	}
-	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
-	if from == Itself && e.By == "" { // a model that is paid by use answers, and no program of it has ever run
-		e.By, e.Team = itselfID, Itself
+	if of != "" {
+		r.forYou.Belongs(m.id, of)
+	}
+	e := HumanInboxEntry{ID: m.id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id, Person: m.person}
+	if from == Itself { // also when a model that is paid by use answers, and no program of it has ever run
+		e.By, e.Team = itselfID, ItselfTeam(m.person)
 	}
 	if keep := r.keepAnswer; keep != nil && e.By != "" {
 		r.mu.Unlock() // it asks the runtime, and writes to the database
@@ -2053,16 +2109,25 @@ func (r *Runtime) HumanInbox(from, body string) {
 	}
 	r.cond.Broadcast()
 	told := r.told
-	var through *Heard
-	if d := r.desired[is.id]; d != nil && d.through {
-		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body, At: r.PersonsClock()}
+	var through []Heard
+	if d := r.desired[is.id]; d != nil && passesKind(kind, owed) {
+		for _, one := range d.through {
+			if foryou.OfOne(kind) && one != m.person {
+				continue
+			}
+			h := Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: m.heard, At: r.PersonsClock(one), Person: one}
+			if kind == foryou.Question { // what Agenity says about it is not a second one
+				h.Of = m.id
+			}
+			through = append(through, h)
+		}
 	}
 	r.mu.Unlock()
 	if told != nil {
 		told(e.Team)
 	}
-	if through != nil {
-		r.HearsItself(*through)
+	for _, h := range through {
+		r.HearsItself(h)
 	}
 }
 
@@ -2506,7 +2571,7 @@ func (cur AgentStatSheet) with(patch AgentStatSheet) AgentStatSheet {
 // Equivalent to typing "Your updated working instructions from the
 // operator: <body>" into the agent's REPL. Uses the same kitty-kbd-safe
 // two-write pattern as the shepherd bootstrap.
-func (r *Runtime) PokePrompt(name string, body string) error {
+func (r *Runtime) PokePrompt(by Doer, name, body string) error {
 	r.mu.Lock()
 	info, err := r.agentLocked(name)
 	if err != nil {
@@ -2523,12 +2588,7 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
 	_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
-	r.RecordEvent(Event{
-		Kind:  "prompt_poke",
-		Actor: "operator",
-		Body:  fmt.Sprintf("operator updated prompt for %q (%d chars)", name, len(body)),
-		Meta:  map[string]any{"target": name},
-	})
+	r.did(by, "prompt_poke", fmt.Sprintf("operator updated prompt for %q (%d chars)", name, len(body)), map[string]any{"target": name})
 	return nil
 }
 
@@ -2653,10 +2713,11 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // not be stopped, and the person is told. It is ErrNotSaved when the agent is
 // stopped and the next daemon starts it again: it stays in the list, so that
 // somebody can stop it once more.
-func (r *Runtime) Stop(name string) error { return r.StopFor("operator", name) }
+func (r *Runtime) Stop(name string) error { return r.StopFor(itDoes, name) }
 
-// StopFor is Stop for the caller, an agent or the person.
-func (r *Runtime) StopFor(caller, name string) error {
+// StopFor is Stop because somebody asks for it.
+func (r *Runtime) StopFor(by Doer, name string) error {
+	r.hearsLast(name)
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	_, err := r.agentLocked(name)
@@ -2672,8 +2733,11 @@ func (r *Runtime) StopFor(caller, name string) error {
 	r.mu.Unlock()
 	if !waits {
 		err = r.stop(name, "")
-	} else if err = nil; notSaved == nil {
-		r.RecordEvent(Event{Kind: "exit", Actor: caller, Body: fmt.Sprintf("agent %q was removed and does not come back", name), Meta: map[string]any{"name": name}})
+	} else {
+		err = nil
+	}
+	if d != nil && err == nil && notSaved == nil {
+		r.did(by, "agent_removed", fmt.Sprintf("agent %q was removed and does not come back", name), map[string]any{"name": name})
 	}
 	if notSaved != nil {
 		notSaved = fmt.Errorf("it comes back at the next start, because %w. Remove it once more when Agenity can write again", notSaved)
@@ -2716,6 +2780,7 @@ func (r *Runtime) stop(name, only string) error {
 	// fired the container removal. Both cases are now diagnosable from
 	// stderr.
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: enter Runtime.Stop\n", name)
+	r.hearsLast(name)
 	r.mu.Lock()
 	id := r.byName[name]
 	info, err := r.agentLocked(name)
@@ -3009,17 +3074,14 @@ type claudeExtras struct {
 // talksIn is the folder whose .claude has the conversations of a claude-code.
 func (info *SessionInfo) talksIn() string { return cmp.Or(info.claudeHome, info.AgentHomeDir) }
 
-func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
-	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
-		return claudeExtras{}
-	}
+// talkOf is the file with the conversation of a claude-code, "" when there is none.
+func (r *Runtime) talkOf(info *SessionInfo) string {
 	var bestPath string
 	var bestMod time.Time
 	for _, dir := range talkDirs(info.talksIn(), info.Cwd, info.folder) {
 		if info.ClaudeUUID != "" {
 			if path := filepath.Join(dir, info.ClaudeUUID+".jsonl"); r.isFile(path) == nil {
-				bestPath = path
-				break
+				return path
 			}
 			continue
 		}
@@ -3036,6 +3098,14 @@ func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
 			}
 		}
 	}
+	return bestPath
+}
+
+func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
+	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
+		return claudeExtras{}
+	}
+	bestPath := r.talkOf(info)
 	if bestPath == "" {
 		return claudeExtras{}
 	}
@@ -3137,7 +3207,7 @@ func contextSizeFor(model string) int {
 // Rename changes the @-address of a live session. Cascades through
 // byName index, memberships, and any in-flight scorecards / verdicts.
 // The underlying PTY process is unaffected.
-func (r *Runtime) Rename(oldName, newName string) error {
+func (r *Runtime) Rename(by Doer, oldName, newName string) error {
 	if oldName == "" || newName == "" {
 		return fmt.Errorf("runtime.Rename: oldName and newName required")
 	}
@@ -3171,10 +3241,7 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	}
 	r.keepLocked(info)
 	r.cond.Broadcast()
-	r.RecordEvent(Event{
-		Kind: "agent_renamed", Actor: "operator",
-		Body: fmt.Sprintf("agent %q renamed → %q", oldName, newName),
-	})
+	r.did(by, "agent_renamed", fmt.Sprintf("agent %q renamed → %q", oldName, newName), nil)
 	return nil
 }
 
@@ -3185,9 +3252,11 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
 // agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true, false) }
+func (r *Runtime) Restart(by Doer, name string) (*SessionInfo, error) {
+	return r.restart(by, name, true, false)
+}
 
-func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error) {
+func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %w", err)
@@ -3230,12 +3299,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 		r.notStarted(spec.desired, err)
 		return nil, err
 	}
-	r.RecordEvent(Event{
-		Kind:  "agent_restart",
-		Actor: "operator",
-		Body:  fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID),
-		Meta:  map[string]any{"target": name},
-	})
+	r.did(by, "agent_restart", fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID), map[string]any{"target": name})
 	r.giveMissed(spec.desired)
 	return newInfo, nil
 }
@@ -3252,7 +3316,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 //
 // Returns the new target SessionInfo on success. While either agent is already
 // being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
+func (r *Runtime) Handoff(by Doer, source, target string) (*SessionInfo, error) {
 	if source == target {
 		return nil, fmt.Errorf("runtime.Handoff: %q cannot take over from itself", source)
 	}
@@ -3363,12 +3427,8 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		}
 		r.mu.Unlock()
 	}
-	r.RecordEvent(Event{
-		Kind:  "agent_handoff",
-		Actor: "operator",
-		Body:  fmt.Sprintf("session handed off from %q to %q (uuid=%s)", source, target, src.ClaudeUUID),
-		Meta:  map[string]any{"source": source, "target": target, "uuid": src.ClaudeUUID},
-	})
+	r.did(by, "agent_handoff", fmt.Sprintf("session handed off from %q to %q (uuid=%s)", source, target, src.ClaudeUUID),
+		map[string]any{"source": source, "target": target, "uuid": src.ClaudeUUID})
 	return newInfo, nil
 }
 
@@ -3725,7 +3785,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: %v\n", spec.Name, err)
 			}
-			openCodeItself(cfg, r.itself.hooks.Briefing(), says)
+			openCodeItself(cfg, r.itself.hooks.Briefing(spec.with), says)
 			break
 		}
 		if !source.lowLimit() {
@@ -3746,7 +3806,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		if spec.itself {
 			r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{
 				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one),
-				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing() + codexNotes,
+				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing(spec.with) + codexNotes,
 			})
 			return
 		}
@@ -3886,7 +3946,7 @@ func opencodeMeshPrompt(name string) string {
 Available chepherd tools:
 - agenity_agenity_get_task(taskID): fetch an inbound task envelope
 - agenity_agenity_send_to_session(name, body): reply to or message a peer
-- agenity_agenity_alert_human(kind, urgency, body): escalate to the operator
+- agenity_agenity_alert_human(kind, body, why): tell the operator something; kind "question" only for what nobody else can answer
 - agenity_agenity_list: list peers
 
 KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
@@ -4026,24 +4086,23 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir string, err error
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs signInFile) {
 	var payload, src string
 	if r.vault != nil {
-		if spec.ClaudeTokenID != "" {
+		if spec.ClaudeTokenID != "" && r.MayRunOn(spec.ClaudeTokenID, spec.order()) {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
 			}
 		}
 		if payload == "" {
-			creds := r.vault.ListByProvider(fs.From)
-			if len(creds) > 0 {
-				latest := creds[len(creds)-1]
-				if v, err := r.vault.GetValue(latest.ID); err == nil {
+			if ids := r.keysFor(fs.From, spec.order()); len(ids) > 0 {
+				latest := ids[len(ids)-1]
+				if v, err := r.vault.GetValue(latest); err == nil {
 					payload = v
-					src = "vault:fallback-most-recent-" + fs.From + ":" + latest.ID
+					src = "vault:fallback-most-recent-" + fs.From + ":" + latest
 				}
 			}
 		}
 	}
-	if payload == "" {
+	if payload == "" && r.MayRunOn(hostAccount, spec.order()) { // that of this computer is the first person's
 		if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
 			b, err := r.ReadFile(hostSrc)
 			if err == nil {
@@ -4435,6 +4494,7 @@ func (r *Runtime) deleteTeam(name string) (text string, err error) {
 		}
 		return "", fmt.Errorf("runtime.DeleteTeam: the team %q stays, because %w. Delete it once more when Agenity can write again", name, err)
 	}
+	r.lentWithTeamLocked(name, "")
 	r.cond.Broadcast()
 	if r.desiredRepo == nil || r.textOfATeamLocked(t.CanonPath) { // nothing is saved: the text may be the one of a team that nobody could read
 		return "", nil
@@ -4472,6 +4532,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 		t.Name = newName
 		delete(r.teams, name)
 		r.teams[newName] = t
+		r.lentWithTeamLocked(name, newName)
 		// Cascade: rename in memberships + SessionInfo
 		for key, m := range r.memberships {
 			if m.TeamName == name {
@@ -4486,6 +4547,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 				r.humanInbox[i].Team = newName
 			}
 		}
+		r.forYou.Renamed(name, newName)
 		for _, info := range r.info {
 			if info.Team == name {
 				info.Team = newName

@@ -1,0 +1,632 @@
+package delivery
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
+)
+
+// did is what came out of a round.
+type did struct {
+	state, step, words, first string
+	last                      []string
+	noWalk                    bool
+	limit                     string   // that ended it
+	refused                   []string // hosts that it wanted and does not reach
+	// excused: nobody but the change itself says that it is not to blame. That counts once.
+	excused bool
+}
+
+// workplace is where a round works. Only cache and tools stay for the next one of the same project,
+// and only of one that runs beside Agenity: a box has those of the main branch (stock.go).
+type workplace struct {
+	mirror string // the commits: a repository of Agenity's own, which the round only reads
+	tree   string // the files, for this round alone
+	home   string // of its programs, empty at the beginning
+	tmp    string
+	cache  string // what the package managers have fetched
+	tools  string // Node, Go, Python as mise.lock names them
+	log    string
+}
+
+const (
+	stepMerge = "merge"
+	stepTools = "tools"
+	stepSetup = "setup"
+	stepCheck = "check"
+	stepWalk  = "walk"
+)
+
+// runs runs a round to its end. at is told where it is.
+func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, at func(step string)) did {
+	dir := r.folderOf(job.Repo)
+	own := filepath.Join(dir, atWork+job.ID)
+	w := workplace{r.mirrorOf(job.Repo), filepath.Join(own, "tree"), filepath.Join(own, "home"), filepath.Join(own, "tmp"),
+		filepath.Join(dir, "cache"), filepath.Join(dir, "tools"), r.logOf(job)}
+	broke := func(step, words string, err error) did {
+		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), words, err)
+		return did{state: Broke, step: step, words: words}
+	}
+	sweep(own)
+	defer sweep(own)
+	for _, d := range []string{w.home, w.tmp, w.cache, w.tools, filepath.Dir(w.log)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return broke(stepMerge, "Agenity cannot make the folder of the round.", err)
+		}
+	}
+	log, err := os.OpenFile(w.log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return broke(stepMerge, "Agenity cannot write the log of the round.", err)
+	}
+	defer log.Close()
+	_, _ = fmt.Fprintf(log, "%s\n%s\n", where.Ran, where.size())
+
+	at(stepMerge)
+	main := p.Main
+	if p.Heads[main] == "" {
+		main = job.Branch // the repository has no main branch yet
+	}
+	if err := r.fetch(ctx, w.mirror, job, main); err != nil {
+		return broke(stepMerge, "The commit could not be fetched from the Git server.", err)
+	}
+	if _, err := r.git(ctx, w.mirror, "cat-file", "-e", job.Commit+"^{commit}"); err != nil {
+		return did{state: Ended, step: stepMerge, words: "The branch has another commit by now."}
+	}
+	job.Tickets = r.ticketsOf(ctx, w.mirror, job, main)
+	fits, err := r.merge(ctx, w, job, main)
+	if err != nil {
+		return broke(stepMerge, "The files of the commit could not be laid out.", err)
+	} else if fits != "" {
+		_, _ = fmt.Fprintf(log, "== %s ==\n%s\n", stepMerge, fits)
+		return did{state: Red, step: stepMerge, words: "It does not fit onto " + main + " any more: " + fits, first: fits}
+	}
+	text, sources := r.lies(ctx, w.tree)
+	switch {
+	case !HasLine(text):
+		words := CommandsFile + " has no check any more. Without it nobody knows whether this works."
+		return did{state: Red, step: stepCheck, words: words, first: words}
+	case saysNothing(text):
+		words := "The check in " + CommandsFile + " only says yes: it runs nothing that could fail."
+		return did{state: Red, step: stepCheck, words: words, first: words}
+	}
+
+	at(stepTools)
+	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
+	defer end()
+	b, err := r.open(tools, job, w, where, main, r.stockOf(job.Repo), log)
+	if wait := (waitsFor{}); errors.As(err, &wait) {
+		return did{state: Waits, words: wait.words}
+	} else if err != nil {
+		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", err)
+	}
+	defer b.close()
+	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
+		began := time.Now()
+		_, _ = fmt.Fprintf(log, "== %s ==\n", title)
+		e, said, err := b.run(ctx, step, args...)
+		_, _ = fmt.Fprintf(log, "[%s took %s]\n", step, inWords(time.Since(began)))
+		return e, said, err
+	}
+	e, said, err := run(tools, stepTools, stepTools, "install")
+	if d := r.came(ctx, job, where, b, stepTools, e, said, err); d != nil {
+		return *d
+	}
+
+	whole, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
+	defer end()
+	d := did{state: Green, noWalk: true}
+	for _, step := range []string{stepSetup, stepCheck, stepWalk} {
+		if step != stepCheck && !hasTask(text, step) {
+			continue
+		}
+		at(step)
+		e, said, err := run(whole, step, step, "run", step)
+		if err == nil && e.Code == None && e.Limit == "" { // it says so itself, and that is no pass
+			if step == stepCheck {
+				return did{state: Red, step: step, words: "This project has no check yet.", first: "check says that there is none yet"}
+			}
+			continue
+		}
+		if d := r.came(ctx, job, where, b, step, e, said, err); d != nil {
+			return *d
+		}
+		if step == stepWalk {
+			d.noWalk = false
+		}
+	}
+
+	// Does the check notice anything? Its source files are broken in the copy, which is thrown away
+	// after that, and it runs once more. One that says yes even then checks nothing.
+	at(stepCheck + ", with broken files")
+	broken, err := b.breaks(whole, sources)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "delivery: the files could not be broken: %v\n", err)
+	}
+	if broken == 0 {
+		d.words = "Whether the check notices a fault was not tried: Agenity knows no source file here."
+		return d
+	}
+	e, _, err = run(whole, stepCheck, fmt.Sprintf("check once more, with %d broken source files: it has to say no", broken), "run", stepCheck)
+	switch {
+	case err != nil:
+		d.words = "Whether the check notices a fault was not seen in time."
+	case e.Code == 0:
+		return did{state: Red, step: stepCheck, words: hollow, first: strings.TrimSuffix(hollow, "."), noWalk: d.noWalk}
+	}
+	return d
+}
+
+// atWork is how the folder of a round that runs begins.
+const atWork = "at-"
+
+// open makes the box of a round, with the files of its commit in it, and what lies in the file stock.
+func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main, stock string, log io.Writer) (box, error) {
+	locked := r.has(ctx, w.tree, lockFile)
+	if where.Place != InBox {
+		mise, err := r.Mise.Program(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return beside{r: r, w: w, mise: mise, log: log, locked: locked}, nil
+	}
+	bundle, commit, err := r.bundle(ctx, w, main)
+	if err != nil {
+		return nil, fmt.Errorf("the files of the commit could not be packed: %w", err)
+	}
+	r.mu.Lock()
+	hosts := slices.Clone(r.kept.Settings.Hosts)
+	r.mu.Unlock()
+	c, err := r.boxes.open(ctx, r.Computer, job.ID, where, hosts, log)
+	if err != nil {
+		return nil, err
+	}
+	c.locked = locked
+	if err := c.fill(ctx, bundle, commit, main); err != nil {
+		c.close()
+		return nil, err
+	}
+	if err := c.stocks(ctx, stock); err != nil {
+		c.close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// came says what came out of a round whose step ended like this, nil when it goes on.
+func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step string, e ending, said string, err error) *did {
+	refused, failed, known := b.net()
+	first, last := firstError(said)
+	over := func(state, words, first string) *did {
+		return &did{state: state, step: step, words: capital(words) + ".", first: first, last: last, limit: e.Limit, refused: refused}
+	}
+	// unsure is for what may be the fault of nobody, and may be a trick of the change too.
+	unsure := func(words string) *did {
+		if job.Excused {
+			return over(Red, words+", and that twice", cmp.Or(first, words))
+		}
+		d := over(Broke, words, first)
+		d.excused = true
+		return d
+	}
+	fetches := step == stepTools || step == stepSetup
+	switch {
+	case errors.Is(err, errLimit):
+		e.Limit = limitTime
+		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(r.Limit))
+		if step == stepTools { // it was only fetching
+			return unsure(words)
+		}
+		return over(Red, words, words)
+	case err != nil && ctx.Err() != nil: // a newer push, or Agenity ends
+		return over(Broke, step+" was not run to its end", "")
+	case err != nil && step == stepTools && !errors.Is(err, errBoxGone): // nothing of the change has run yet
+		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
+		return over(Broke, step+" could not be run", "")
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
+		return unsure("the box broke in the middle of " + step)
+	case e.Limit == limitMemory:
+		words := fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB))
+		return over(Red, words, words)
+	case e.Limit == limitDisk:
+		words := fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB))
+		return over(Red, words, words)
+	case e.Limit == limitFull:
+		return unsure("the disk of this computer ran full")
+	case e.Code < 0:
+		words := step + " ended the program that runs it, so nobody knows how it went"
+		return over(Red, words, words)
+	case e.Code == 0:
+		return nil
+	case fetches && blames(said, refused):
+		words := fmt.Sprintf("%s wanted something from %s, and a box does not reach that", step, inOneLine(refused))
+		return over(Red, words, words)
+	case fetches && (len(failed) > 0 || noNetwork.MatchString(said) && !known && !r.reaches(ctx)):
+		if len(failed) > 0 {
+			return over(Broke, inOneLine(failed)+" could not be reached", first)
+		}
+		return over(Broke, "something could not be fetched: "+first, first)
+	case fetches && noNetwork.MatchString(said):
+		return unsure("something could not be fetched: " + first)
+	}
+	d := red(step, said)
+	d.refused = refused
+	return &d
+}
+
+// refusal is what programs write when a proxy does not let them through.
+var refusal = regexp.MustCompile(`(?i)tunnel|\b403\b|forbidden`)
+
+// blames says whether a program ended because of hosts that it did not reach. Some ask for news of
+// themselves on the way, go on without, and end for another reason.
+func blames(said string, refused []string) bool {
+	return len(refused) > 0 && (refusal.MatchString(said) || slices.ContainsFunc(refused, func(host string) bool { return strings.Contains(said, host) }))
+}
+
+func inOneLine(names []string) string {
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return strings.Join(names, "")
+}
+
+// lookOutside says whether this computer gets to the hosts from which most is fetched.
+func lookOutside(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, reachTime)
+	defer cancel()
+	for _, host := range []string{"github.com", "registry.npmjs.org"} {
+		c, err := (&gate{}).reach(ctx, net.JoinHostPort(host, "443"), false)
+		if err != nil {
+			return false
+		}
+		_ = c.Close()
+	}
+	return true
+}
+
+func red(step, said string) did {
+	first, last := firstError(said)
+	first = cmp.Or(first, "it ended with a fault and wrote nothing")
+	return did{state: Red, step: step, words: step + " is red: " + first, first: first, last: last}
+}
+
+// noNetwork is what programs write when they do not get to a server. Then the change is not to blame.
+var noNetwork = regexp.MustCompile(`(?i)could ?n[o']t resolve|temporary failure in name resolution|no such host|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|` +
+	`network is unreachable|TLS handshake timeout|i/o timeout|dns error|error sending request|failed to connect|connection (?:refused|timed out|reset)|(?:502|503|504) (?:Bad Gateway|Service Unavailable|Gateway Time-?out)`)
+
+// ─── a step beside Agenity ───────────────────────────────────────
+
+// beside is the box of a round that has no container.
+type beside struct {
+	r      *Rounds
+	w      workplace
+	mise   string
+	log    io.Writer
+	locked bool
+}
+
+func (s beside) run(ctx context.Context, step string, args ...string) (ending, string, error) {
+	said := &ends{to: s.log}
+	spec := Spec{Run: append([]string{s.mise}, args...), Dir: s.w.tree, Must: s.r.Agents.Contained(), Ports: s.r.Ports(),
+		Env:   boxEnv(s.w.home, s.w.tmp, s.w.cache, append(proxies(os.Environ()), miseEnv(s.w.tree, s.w.home, s.w.cache, s.w.tools, s.locked)...)...),
+		Write: []string{s.w.tree, s.w.home, s.w.tmp, s.w.cache}, Read: []string{s.w.mirror, s.mise}}
+	if step == stepTools { // only there: the checks do not change the tools for the next round
+		spec.Write = append(spec.Write, s.w.tools)
+	} else {
+		spec.Read = append(spec.Read, s.w.tools)
+	}
+	e, err := runBox(ctx, s.r.Self, spec, said)
+	return e, said.String(), err
+}
+
+func (s beside) breaks(_ context.Context, sources []string) (int, error) {
+	return breakAll(s.w.tree, sources)
+}
+func (s beside) net() (refused, failed []string, known bool) { return nil, nil, false }
+func (s beside) close()                                      {}
+
+// ends keeps the beginning and the end of what a program writes, and hands it on. A program that
+// does not stop writing fills no disk.
+type ends struct {
+	to    io.Writer
+	begin []byte
+	end   []byte
+	gone  int
+}
+
+const (
+	mostBegin = 1 << 20
+	mostEnd   = 64 << 10
+)
+
+func (e *ends) Write(b []byte) (int, error) {
+	all := len(b)
+	if n := min(len(b), mostBegin-len(e.begin)); n > 0 {
+		e.begin = append(e.begin, b[:n]...)
+		_, _ = e.to.Write(b[:n])
+		b = b[n:]
+	}
+	e.end = append(e.end, b...)
+	if over := len(e.end) - mostEnd; over > mostEnd {
+		e.end, e.gone = append([]byte(nil), e.end[over:]...), e.gone+over
+	}
+	return all, nil
+}
+
+// String also writes the end into the log. It is called once, when the program has ended.
+func (e *ends) String() string {
+	if e.gone > 0 {
+		e.end = append(fmt.Appendf(nil, "\n[%d bytes are left out here]\n", e.gone), e.end...)
+	}
+	_, _ = e.to.Write(e.end)
+	return string(e.begin) + string(e.end)
+}
+
+// ─── does the check notice anything? ─────────────────────────────
+
+const hollow = "The check says yes also when all source files are broken, so it checks nothing."
+
+const nonsense = ")))( broken by Agenity on purpose: the check has to say no now\n"
+
+// nonsenseIn is for files in which a line of nonsense would be text.
+var nonsenseIn = map[string]string{
+	".astro": "---\n" + nonsense + "---\n", ".vue": "<script>\n" + nonsense + "</script>\n", ".svelte": "<script>\n" + nonsense + "</script>\n", ".php": "<?php\n" + nonsense,
+}
+
+// languages are those of which one line of nonsense is no program. A shell script is left out: it
+// is often the check itself.
+var languages = strings.Fields(".ts .tsx .mts .cts .js .jsx .mjs .cjs .astro .svelte .vue .go .py .rs .java .kt .kts .swift .c .h .cc .cpp .hpp .cs .rb .php .ex .exs .scala .dart .lua .zig .hs .ml")
+
+var notOurs = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist)/|\.config\.\w+$|\.d\.ts$`)
+
+// breakAll writes nonsense into source files. The code of the round has run in this folder, so
+// what lies there now can be a link to somewhere else: each file is made anew, and never outside.
+func breakAll(tree string, sources []string) (broken int, err error) {
+	root, err := os.OpenRoot(tree)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	for _, name := range sources {
+		if is, err := root.Lstat(name); err != nil || !is.Mode().IsRegular() {
+			continue
+		}
+		if err := root.Remove(name); err != nil {
+			return broken, err
+		}
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			return broken, err
+		}
+		_, err = f.WriteString(cmp.Or(nonsenseIn[path.Ext(name)], nonsense))
+		if err := errors.Join(err, f.Close()); err != nil {
+			return broken, err
+		}
+		broken++
+	}
+	return broken, nil
+}
+
+// saysNothing is for a check like `true` or `echo ok`, which needs no try.
+func saysNothing(text string) bool {
+	_, task, found := strings.Cut(text, "[tasks.check]")
+	if !found {
+		return false
+	}
+	if end := strings.Index(task, "\n["); end >= 0 {
+		task = task[:end]
+	}
+	_, run, found := strings.Cut(task, "\nrun")
+	if !found || strings.Contains(task, "\ndepends") {
+		return false
+	}
+	words := 0
+	for _, quote := range regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'([^']*)'`).FindAllStringSubmatch(run, -1) {
+		for _, one := range regexp.MustCompile(`&&|\|\||;|\\n|\n`).Split(quote[1]+quote[2], -1) {
+			if one = strings.TrimSpace(one); one != "" && !regexp.MustCompile(`^(true|:|exit 0|(echo|printf)\b[^|>$(`+"`"+`]*)$`).MatchString(one) {
+				return false
+			}
+			words++
+		}
+	}
+	return words > 0
+}
+
+// ─── git ─────────────────────────────────────────────────────────
+
+// git runs it in a repository of Agenity's own. No setting and no program of the person or of the
+// repository is in force. It never runs in the tree after code of the round has run there.
+func (r *Rounds) git(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+		"-c", "advice.detachedHead=false", "-c", "core.fsmonitor=false", "-c", "safe.directory=*", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.Dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
+		"GIT_AUTHOR_NAME=Agenity", "GIT_AUTHOR_EMAIL=agenity@localhost", "GIT_COMMITTER_NAME=Agenity", "GIT_COMMITTER_EMAIL=agenity@localhost"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel, cmd.WaitDelay = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }, 5*time.Second
+	var out, said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &said
+	if err := cmd.Run(); err != nil {
+		return out.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
+	}
+	return out.String(), nil
+}
+
+const gitTakes = 3 * time.Minute
+
+func (r *Rounds) fetch(ctx context.Context, mirror string, job *Round, main string) error {
+	r.fetches.Lock()
+	defer r.fetches.Unlock()
+	if _, err := os.Stat(filepath.Join(mirror, "HEAD")); err != nil {
+		sweep(mirror)
+		if err := os.MkdirAll(mirror, 0o700); err != nil {
+			return err
+		}
+		if _, err := r.git(ctx, mirror, "init", "-q", "--bare"); err != nil {
+			return err
+		}
+	}
+	branches := []string{job.Branch}
+	if main != job.Branch {
+		branches = append(branches, main)
+	}
+	if err := r.Git.Fetch(ctx, job.Repo, mirror, branches...); err != nil {
+		return err
+	}
+	_, err := r.git(ctx, mirror, "symbolic-ref", "HEAD", "refs/heads/"+main)
+	return err
+}
+
+// merge lays out the files of the commit, merged with the main branch. fits names what does not
+// fit, "" when all does.
+func (r *Rounds) merge(ctx context.Context, w workplace, job *Round, main string) (fits string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTakes)
+	defer cancel()
+	if _, err := r.git(ctx, w.mirror, "clone", "-q", "--shared", "--no-checkout", "--no-tags", w.mirror, w.tree); err != nil {
+		return "", err
+	}
+	from := "refs/remotes/origin/" + main
+	if main == job.Branch {
+		from = job.Commit
+	}
+	if _, err := r.git(ctx, w.tree, "checkout", "-q", "--detach", from); err != nil || main == job.Branch {
+		return "", err
+	}
+	_, merged := r.git(ctx, w.tree, "merge", "-q", "--no-edit", job.Commit)
+	if merged == nil {
+		return "", nil
+	}
+	both, err := r.git(ctx, w.tree, "diff", "--name-only", "--diff-filter=U", "-z")
+	if ctx.Err() != nil || err != nil {
+		return "", errors.Join(merged, err)
+	}
+	names := strings.Split(strings.TrimRight(both, "\x00"), "\x00")
+	if names[0] == "" {
+		if strings.Contains(merged.Error(), "unrelated histories") {
+			return "the branch has no commit in common with " + main, nil
+		}
+		return "", merged
+	}
+	more := ""
+	if len(names) > 5 {
+		names, more = names[:5], fmt.Sprintf(" and %d more", len(names)-5)
+	}
+	return seen("both sides changed " + strings.Join(names, ", ") + more), nil
+}
+
+// lies reads what the round needs to know of the files, before code of the change runs.
+func (r *Rounds) lies(ctx context.Context, tree string) (commands string, sources []string) {
+	root, err := os.OpenRoot(tree)
+	if err != nil {
+		return "", nil
+	}
+	defer root.Close()
+	p := place{root}
+	commands = p.read(CommandsFile)
+	calls := commands
+	for _, name := range []string{"package.json", "Makefile", "makefile", "GNUmakefile", "justfile", "Justfile", ".justfile"} {
+		calls += "\n" + p.read(name)
+	}
+	names, err := r.git(ctx, tree, "ls-files", "-z")
+	if err != nil {
+		return commands, nil
+	}
+	for name := range strings.SplitSeq(names, "\x00") {
+		// A file that the commands call by its name is the check itself. If it were broken, the
+		// check would say no for that reason alone.
+		if slices.Contains(languages, path.Ext(name)) && !notOurs.MatchString(name) && !strings.Contains(calls, name) {
+			sources = append(sources, name)
+		}
+	}
+	return commands, sources
+}
+
+func (r *Rounds) has(ctx context.Context, tree, name string) bool {
+	out, err := r.git(ctx, tree, "ls-files", "--", name)
+	return err == nil && strings.TrimSpace(out) != ""
+}
+
+var (
+	inMessage = regexp.MustCompile(`(?m)(?:^|[\s(\[,:])#(\d{1,7})\b`)
+	inBranch  = regexp.MustCompile(`(?:^|[/_-])(\d{1,7})(?:$|[/_-])`)
+	ofPull    = regexp.MustCompile(`(?m)^Merge pull request #.*$`)
+)
+
+// ticketsOf are the tickets that a push is about, the one of the newest commit first: those that
+// its commits name, else the one that the name of the branch or its agent has.
+func (r *Rounds) ticketsOf(ctx context.Context, mirror string, job *Round, main string) (all []int) {
+	log := []string{"log", "--format=%B%x00", "-n", "50", job.Commit}
+	switch {
+	case main != job.Branch:
+		log = append(log, "^refs/heads/"+main)
+	case job.From != "":
+		log = append(log, "^"+job.From)
+	default:
+		log[3] = "1"
+	}
+	said, err := r.git(ctx, mirror, log...)
+	if err != nil && job.From != "" { // the commit before is gone: somebody wrote the branch anew
+		said, _ = r.git(ctx, mirror, "log", "--format=%B%x00", "-n", "1", job.Commit)
+	}
+	add := func(text string) {
+		if n, _ := strconv.Atoi(text); n > 0 && !slices.Contains(all, n) && len(all) < 20 {
+			all = append(all, n)
+		}
+	}
+	for _, m := range inMessage.FindAllStringSubmatch(ofPull.ReplaceAllString(said, ""), -1) {
+		add(m[1])
+	}
+	if len(all) > 0 || main == job.Branch {
+		return all
+	}
+	its := r.Agents.Tickets(job.Agent, job.Repo)
+	named := inBranch.FindStringSubmatch(job.Branch)
+	switch {
+	case len(its) == 1:
+		return its
+	case named != nil:
+		add(named[1])
+	}
+	return all
+}
+
+// sweep removes folders of a round. Its code can have taken the rights away that this needs.
+func sweep(dirs ...string) {
+	for _, dir := range dirs {
+		if os.RemoveAll(dir) == nil {
+			continue
+		}
+		_ = filepath.WalkDir(dir, func(at string, e fs.DirEntry, _ error) error {
+			if e != nil && e.IsDir() { // no link: it would change what lies elsewhere
+				_ = os.Chmod(at, 0o700)
+			}
+			return nil
+		})
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: %v\n", err)
+		}
+	}
+}
+
+func inWords(d time.Duration) string {
+	if d < 2*time.Minute {
+		return fmt.Sprintf("%d seconds", int(d.Round(time.Second).Seconds()))
+	}
+	return fmt.Sprintf("%d minutes", int(d.Round(time.Minute).Minutes()))
+}

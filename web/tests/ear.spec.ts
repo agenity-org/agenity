@@ -13,7 +13,7 @@ import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
 import { silence, withVoice } from "./browser-voice";
 import { wav } from "../src/lib/speech.js";
-import { openSettings } from "./page";
+import { go, openSettings, show } from "./page";
 import { endAll, notBuilt, program } from "./program";
 
 // "Think of the skiing route as of a similar hiking route." From FLEURS (Google, CC BY 4.0),
@@ -92,7 +92,7 @@ const state = (page: Page) => page.getByTestId("talk-state");
 const note = (page: Page) => page.getByTestId("talk-line");
 async function opens(page: Page, can = {}) {
   await withVoice(page, can);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
 }
 /** The device was chosen before. */
 function chosen() {
@@ -101,7 +101,7 @@ function chosen() {
   api.voice.listen = { ...DEVICE, name: v.name, languages: v.listens.languages, state: "ready", files };
 }
 async function talks(page: Page) {
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-aloud").click();
 }
 
@@ -204,7 +204,7 @@ test("another microphone in the middle of it, and only one listens", async ({ pa
   await expect(state(page)).toHaveText(LISTENS);
   await openSettings(page, "Voice");
   await page.getByTestId("voice-rows").getByLabel("Microphone", { exact: true }).selectOption("Fake Audio Input 2");
-  await page.keyboard.press("Escape"); // the settings listen too, for the bar that shows how loud it is
+  await go(page, 'Home'); // the settings listen too, for the bar that shows how loud it is
   await expect(page.getByTestId("voice-rows")).toHaveCount(0);
   await expect.poll(from).toEqual(["Fake Audio Input 2"]);
   await expect.poll(() => sent, { timeout: 15_000 }).toEqual(["Make a page for my shop."]);

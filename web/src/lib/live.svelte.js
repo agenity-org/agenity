@@ -1,0 +1,291 @@
+// What the daemon says about the agents and their projects, kept up to date for the whole page, and whether the person is
+// signed in. A view reads `live`; nobody else asks for the same again.
+import './calls.js';
+import { registerRoster } from './agentIdentity.js';
+import { forgetChats, loadChats, watchChats } from './chats.svelte.js';
+import { courseNews } from './courses.svelte.js';
+import { newsForAll } from './followed.svelte.js';
+import { ticketNews } from './home.svelte.js';
+import { setItself } from './itself.svelte.js';
+import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
+import { theseAreHere } from './work.svelte.js';
+import { byAge, newNames } from '../components/ws/layoutWs.js';
+
+const API = '/api/v1';
+const SIGN_IN_AGAIN = 'You have to sign in again. Load this page again.';
+const NO_ACCESS = 'You have no access any more. Load this page again; if that does not help, ask whoever gave you access.';
+
+let sessions = $state.raw([]), teams = $state.raw([]), memberships = $state.raw([]), events = $state.raw([]);
+let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
+let asksThere = $state.raw([]); // the accounts of agents that nobody has signed in to in the cluster
+let version = $state('');
+// Whether the daemon takes a token. It says so itself on /healthz, null until then.
+// A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
+let takesToken = $state(null);
+let waits = $state(''); // why the page has not begun yet
+let needLogin = $state(false), loginError = $state('');
+let comesIn = $state.raw(null); // the link that lets somebody in, with which the page was opened
+let closed = $state.raw(null); // { why, out }: the daemon itself does not let this person in
+let refused = $state(''); // what to do when a gate in front refuses, in the middle
+let rebuilds = $state(0); // how often it let in again: what it had cut off begins anew
+// Two questions in a row without an answer: then what the page shows is no longer known.
+// A gate in front that refuses did answer.
+let misses = $state(0);
+let answered = 0; // when the last answer came; a question from before says nothing any more
+// There are no agents: at once when the first answer says so, and later only when it lasts.
+// One that is started again can be off the list for some seconds.
+let none = $state(false);
+let noneSince = null;
+
+const silent = $derived(misses > 1 && !refused);
+const shown = $derived(silent ? sessions.map((s) => ({ ...s, unknown: true })) : sessions);
+
+export const live = {
+  /** The agents as they were told last, and the same marked unknown while the daemon does not answer. */
+  get sessions() { return sessions; }, get shown() { return shown; },
+  get teams() { return teams; }, get memberships() { return memberships; }, get events() { return events; },
+  get memoryLow() { return memoryLow; }, get asksThere() { return asksThere; }, get version() { return version; },
+  get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
+  get comesIn() { return comesIn; }, get closed() { return closed; },
+  get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
+  /** Nobody is there, and it is not only for a moment. */
+  get none() { return none; },
+  /** The first answer is there. */
+  get known() { return noneKnown; },
+};
+let noneKnown = $state(false);
+
+const heard = new Set();
+/** Calls it after each answer: ({ renamed, itself }), renamed is a Map of the old names to the new. Returns what ends that. */
+export function onAgents(call) { heard.add(call); return () => heard.delete(call); }
+
+function getToken() { try { return localStorage.getItem('chepherd-token') || ''; } catch { return ''; } }
+function keepToken(t) { try { if (t) localStorage.setItem('chepherd-token', t); else localStorage.removeItem('chepherd-token'); } catch {} }
+export const signedIn = () => takesToken === false || !!getToken();
+
+export async function refresh() {
+  const tok = getToken();
+  const began = Date.now();
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 15000);
+  try {
+    // The daemon itself sends nobody on here. A gate does it to renew the sign-in, and then
+    // the answer comes in the end, or to its sign-in page, and that is a refusal.
+    const read = async (path) => {
+      const r = await fetch(API + path, { redirect: 'manual', signal: stop.signal });
+      if (r.type === 'opaqueredirect') return fetch(API + path).then((on) => (on.ok ? on.json() : Promise.reject())).catch(() => Promise.reject({ status: 401 }));
+      return r.status === 401 || r.status === 403 || r.status >= 502 ? Promise.reject(r) : r.json(); // 502 and up: a gate in front of nothing
+    };
+    const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
+    misses = 0; answered = Date.now();
+    if (refused || closed) { // The gate lets in again. What it had cut off has given up, so it begins anew.
+      if (closed) loadPeople().catch(() => {});
+      refused = ''; closed = null;
+      rebuilds += 1;
+      startEventStream();
+    }
+    // A successful poll means the daemon + token are healthy again, so let a
+    // previously-capped SSE reconnect (transient-outage self-heal). The
+    // backoff + the needLogin/token guard in startEventStream prevent this
+    // from reintroducing a tight reconnect loop.
+    evRetries = 0;
+    const renamed = newNames(sessions, s.sessions);
+    const first = noneSince === null;
+    setItself(s.itself);
+    registerRoster([...(s.sessions || [])].sort(byAge).map((x) => x.name));
+    sessions = s.sessions || [];
+    memoryLow = s.memory_is_low || '';
+    asksThere = (s.sign_ins_there || []).filter((a) => a.agents?.length);
+    if (sessions.length) noneSince = 0;
+    else if (!noneSince) noneSince = first ? 1 : Date.now();
+    none = noneSince > 0 && Date.now() - noneSince > 15000;
+    noneKnown = true;
+    teams = t.teams || [];
+    memberships = m.memberships || [];
+    events = ev.events || [];
+    theseAreHere(sessions);
+    for (const call of heard) call({ renamed, itself: s.itself });
+  } catch (e) {
+    // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
+    // a refused git token. And a 401 for a token that is replaced by now says nothing.
+    if (![401, 403].includes(e?.status)) { if (began > answered) misses += 1; return; }
+    misses = 0;
+    if (tok !== getToken()) return;
+    if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
+    const no = e.status === 403 ? await e.json?.().catch(() => null) : null;
+    stopEventStream();
+    if (no?.closed) { // it says why, and nothing of before stays on the page
+      closed = { why: no.error, out: !!no.out };
+      forgetPeople(); forgetChats(); sessions = []; teams = []; memberships = []; events = [];
+      return;
+    }
+    refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
+  } finally { clearTimeout(timer); }
+}
+
+let evStream = null;
+let evRetries = 0;
+let evRetryTimer = null; // queued bounded-retry setTimeout id (so we can cancel it)
+let connects = () => {};
+/** Agenity leads the person to somebody else, whom they asked for: (the event). */
+export function onConnect(call) { connects = call; }
+function startEventStream() {
+  // No-op while signed out: a queued retry must NOT revive the stream after
+  // sign-out/unmount (its `if (evStream) return` guard is null then, so it
+  // would re-open and reflood). needLogin / no-token short-circuits that.
+  if (needLogin || refused || closed || !signedIn()) return;
+  if (evStream) return;
+  const tok = getToken();
+  const q = tok ? '?token=' + encodeURIComponent(tok) : '';
+  try {
+    evStream = new EventSource(`${API}/events/stream${q}`);
+    evStream.onopen = () => { evRetries = 0; loadChats(); courseNews(); }; // what came while it was not there
+    evStream.addEventListener('chats', loadChats);
+    evStream.addEventListener('connect', (e) => connects(e));
+    evStream.addEventListener('course', () => { courseNews(); ticketNews(); newsForAll(); });
+    evStream.onmessage = (e) => { // each stream begins with the last events again
+      try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
+    };
+    // BOUNDED backoff: the 2.5s poll already refreshes events, so a
+    // misbehaving/expired-token SSE endpoint must NOT infinite-reconnect —
+    // that floods the console + hammers the daemon. Cap at 4 tries, then
+    // fall back to polling only. The retry timer id is stored so
+    // stopLiveLoop() can clearTimeout it (else a queued retry fires after
+    // sign-out and re-opens the stream, reviving the flood the cap kills).
+    evStream.onerror = () => {
+      evStream?.close(); evStream = null;
+      if (evRetries < 4) { evRetries += 1; evRetryTimer = setTimeout(startEventStream, Math.min(30000, 3000 * evRetries)); }
+    };
+  } catch {}
+}
+
+// Called from BOTH the start of a page that is signed in AND doLogin success, so a first-run
+// token login starts the polling without a hard reload. Idempotent.
+let pollIv = null;
+let endChats = () => {};
+let endPeople = null;
+function startLiveLoop() {
+  if (pollIv) return;
+  refresh();
+  startEventStream();
+  endChats = watchChats();
+  loadPeople().catch(() => {}); // the settings say why
+  endPeople = setInterval(() => { if (tellsApart()) loadPeople().catch(() => {}); }, 60_000); // somebody comes, or a browser of mine
+  pollIv = setInterval(refresh, 2500);
+}
+function stopLiveLoop() {
+  if (pollIv) { clearInterval(pollIv); pollIv = null; }
+  endChats();
+  clearInterval(endPeople);
+  stopEventStream();
+}
+function stopEventStream() {
+  if (evRetryTimer) { clearTimeout(evRetryTimer); evRetryTimer = null; } // kill any queued SSE retry
+  try { evStream?.close(); } catch {}
+  evStream = null;
+}
+
+// Reads what comes in time. The address of the page can hold the token, so no call sends it along.
+async function readWithin(limit, path, headers) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), limit);
+  try {
+    const r = await fetch(path, { headers, signal: stop.signal, referrerPolicy: 'no-referrer' });
+    if (!r.ok) throw r;
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+// Asks the daemon how it checks who asks. It fails also when something in front answers in
+// its place: a gate with 401, the others without a profile.
+async function askAuth(limit) {
+  const h = await readWithin(limit, '/healthz');
+  const { auth } = h.profile;
+  version = (h.version || '').replace(/^(?=\d)/, 'v');
+  return auth;
+}
+// With "none" it asks nobody, and with "oidc" the gate in front brings what it asks for.
+const takes = (auth) => auth !== 'none' && auth !== 'oidc';
+// Keeps a token when the daemon takes it. Otherwise it returns what is wrong.
+async function keepIfTaken(limit, t) {
+  let headers;
+  try { headers = new Headers({ Authorization: 'Bearer ' + t }); } catch { return 'token rejected'; } // no header can hold it
+  try { await readWithin(limit, `${API}/sessions`, headers); } catch (e) {
+    if (e?.status === 401) return 'token rejected';
+    throw e;
+  }
+  keepToken(t);
+  return getToken() === t ? '' : 'This browser keeps no data for this page, so you cannot sign in.';
+}
+
+/** Signs in with the token that the person pasted. true when it worked. */
+export async function signIn(t) {
+  if (!t) { loginError = 'paste the sign-in token'; return false; }
+  try {
+    takesToken = takes(await askAuth(30_000)); // it can run in another mode by now
+    loginError = takesToken ? await keepIfTaken(30_000, t) : '';
+  } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. Try again.'; return false; }
+  if (loginError || !takesToken) keepToken('');
+  if (loginError) return false;
+  needLogin = false;
+  startLiveLoop();
+  return true;
+}
+/** Who came in with a link has a session, which ends when they sign out. They need another link to come back. */
+export const hasSession = () => people().how === 'link' && !people().token;
+export function signOut() {
+  if (hasSession()) fetch(`${API}/people/sign-out`, { method: 'POST' }).catch(() => {}); // it still goes out with the token
+  keepToken('');
+  stopLiveLoop();
+  forgetPeople(); forgetChats(); events = []; // the next one who signs in here can be somebody else
+  needLogin = true;
+}
+/** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */
+export function cameIn(token) {
+  keepToken(token);
+  if (getToken() !== token) return 'This browser keeps no data for this page, so you cannot sign in.';
+  clearLink();
+  location.reload();
+  return '';
+}
+/** The link is not used. */
+export function stays() { clearLink(); location.reload(); }
+const onHash = () => { if (linkHere()) location.reload(); }; // a link that is opened where the page is already
+
+/** Begins: asks the daemon how it checks who asks, as long as it takes, and then for everything. `begins` is called once,
+ *  when that is known and before the first question about an agent. Returns what ends it. */
+export function startLive(begins) {
+  let left = false;
+  let again;
+  let limit = 5000;
+  async function ask() {
+    let asks;
+    let wrong = '';
+    try {
+      asks = takes(await askAuth(limit));
+      const t = new URL(location.href).searchParams.get('token');
+      if (asks && t) wrong = await keepIfTaken(limit, t);
+    } catch (e) {
+      if (left) return;
+      waits = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. This page keeps asking. If you have to sign in first, load it again.';
+      limit = Math.min(20_000, limit * 2); // a busy one needs longer
+      again = setTimeout(ask, 2500);
+      return;
+    }
+    if (left) return;
+    // Where none is taken none is kept, also not an old one: what is stored goes into the
+    // addresses of the streams and terminals.
+    if (!asks) keepToken('');
+    const url = new URL(location.href);
+    if (url.searchParams.has('token')) { url.searchParams.delete('token'); history.replaceState(history.state, '', url.toString()); }
+    takesToken = asks;
+    if (!asks) clearLink(); // nobody has to come in here
+    begins();
+    window.addEventListener('hashchange', onHash);
+    comesIn = linkHere();
+    if (comesIn) return;
+    if (signedIn()) startLiveLoop();
+    else { needLogin = true; loginError = wrong; }
+  }
+  ask();
+  return () => { left = true; clearTimeout(again); window.removeEventListener('hashchange', onHash); stopLiveLoop(); };
+}

@@ -17,13 +17,14 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
+	"github.com/agenity-org/agenity/internal/vault"
 )
 
 // The first steps of a person: an account for the models, a Git account, the places where
 // agents run, and the voice. Nothing here is a second store of them. The setup says what is
 // there and what is missing, and keeps only what a person chose (runtime.Setup).
 
-func (s *Server) setupRoutes(mux *http.ServeMux) {
+func (s *Server) setupRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/setup", s.setup)
 	mux.HandleFunc("PUT /api/v1/setup", s.changeSetup)
 	mux.HandleFunc("POST /api/v1/setup/models", s.addModels)
@@ -105,8 +106,9 @@ type setupView struct {
 	} `json:"voice"`
 }
 
-func (s *Server) setupNow() (v setupView, err error) {
-	chosen, choices := s.rt.Setup(), s.rt.Choices()
+// setupNow is what is there for one person: the subscriptions are theirs.
+func (s *Server) setupNow(who string) (v setupView, err error) {
+	chosen, choices := s.rt.Setup(), s.rt.Choices(runtime.Order{Person: who})
 	can := choices.ForAgents()
 	v.Finished, v.Missing, v.Together, v.AskFirst, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.AskFirst, chosen.About
 	v.Installation, v.Tools = s.rt.EnvironmentOf()
@@ -155,7 +157,7 @@ func (s *Server) setupNow() (v setupView, err error) {
 		v.Places.All = append(v.Places.All, setupPlace{
 			brought{p.Brought}, p.ID, p.Name, p.About, p.Trust, p.PerHour, p.Ready, p.Account == "" || len(p.Accounts) > 0, p.Ready && chosen.MayRunIn(p.Place)})
 	}
-	v.Places.Done, v.Places.SignIns, v.Places.Moves = len(can.Places) > 0, s.rt.SignInsThere(), s.rt.MovesNow()
+	v.Places.Done, v.Places.SignIns, v.Places.Moves = len(can.Places) > 0, s.rt.SignInsThere(who), s.rt.MovesNow()
 
 	for half, now := range map[string]*runtime.VoiceNow{speech.Listens: &v.Voice.Listen, speech.Speaks: &v.Voice.Speak} {
 		voice, _, done := s.rt.Speech(half)
@@ -174,8 +176,8 @@ func (s *Server) setupNow() (v setupView, err error) {
 	return v, nil
 }
 
-func (s *Server) setup(w http.ResponseWriter, _ *http.Request) {
-	v, err := s.setupNow()
+func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
+	v, err := s.setupNow(s.who(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
@@ -275,6 +277,7 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	switch {
 	case err == nil:
 		s.discovery.Forget(p.ID)
+		s.newProject(ctx, repo.CloneURL)
 		return &repo, http.StatusCreated, nil
 	case errors.Is(err, discovery.ErrNameTaken):
 		return nil, http.StatusConflict, errors.New(p.Name() + " has a project " + name + " already. Choose it in the list, or take another name.")
@@ -284,6 +287,13 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	}
 	status, words := gitHostWords(p.Kind, p.RepoURL, err)
 	return nil, status, errors.New(words)
+}
+
+// newProject is for a repository that was made just now.
+func (s *Server) newProject(ctx context.Context, address string) {
+	if s.NewProject != nil {
+		s.NewProject(ctx, address)
+	}
 }
 
 // mostModels is how many models of an address of one's own a lead can choose from. A longer
@@ -339,20 +349,28 @@ func (s *Server) addModels(w http.ResponseWriter, r *http.Request) {
 	for _, m := range models {
 		p.Models = append(p.Models, register.Model{ID: m, Leads: m == chosen})
 	}
-	if err := s.rt.AddModels(p); err != nil {
-		refuse(http.StatusInternalServerError, plain(err))
-		return
-	}
 	old := ""
 	if have := s.Vault.ListByProvider(p.Account); len(have) > 0 {
 		old = have[0].ID
 	}
-	if _, err := s.Vault.Set(old, p.Account, name, "", cmp.Or(key, "none")); err != nil { // a server without a key takes any
+	if old != "" && !s.mayChange(r.Context(), old) {
+		notTheirs(w)
+		return
+	}
+	if err := s.rt.AddModels(p); err != nil {
+		refuse(http.StatusInternalServerError, plain(err))
+		return
+	}
+	id, err := s.Vault.Set(old, p.Account, name, "", cmp.Or(key, "none")) // a server without a key takes any
+	if err == nil && old == "" {
+		err = s.owns(r.Context(), id)
+	}
+	if err != nil {
 		_, _ = s.rt.RemoveModels(p.ID)
 		refuse(http.StatusInternalServerError, plain(err))
 		return
 	}
-	s.rt.RecordEvent(runtime.Event{Kind: "models_added", Actor: "operator", Body: fmt.Sprintf("connected the models of %s", name)})
+	s.record(r.Context(), runtime.Event{Kind: "models_added", Body: fmt.Sprintf("connected the models of %s", name)})
 	writeJSON(w, http.StatusCreated, map[string]any{"id": p.ID, "model": chosen})
 }
 
@@ -407,10 +425,20 @@ func modelWords(host string, err error) string {
 // removeModels takes a source out that addModels put there, with its key.
 func (s *Server) removeModels(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	var keys []vault.CredMeta
+	if s.Vault != nil {
+		keys = s.Vault.ListByProvider(id)
+	}
+	if slices.ContainsFunc(keys, func(c vault.CredMeta) bool { return !s.mayRemove(r.Context(), c.ID) }) {
+		notTheirs(w)
+		return
+	}
 	there, err := s.rt.RemoveModels(id)
-	if err == nil && s.Vault != nil && there {
-		for _, c := range s.Vault.ListByProvider(id) {
-			err = cmp.Or(err, s.Vault.Delete(c.ID))
+	if err == nil && there {
+		for _, c := range keys {
+			if err = cmp.Or(err, s.Vault.Delete(c.ID)); err == nil {
+				s.isGone(c.ID)
+			}
 		}
 	}
 	switch {

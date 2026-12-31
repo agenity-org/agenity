@@ -1,0 +1,8 @@
+The three files are Archivo 2.001, by The Archivo Project Authors
+(https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License 1.1, see LICENSE. They are
+the files Archivo_400Regular.ttf, Archivo_600SemiBold.ttf and Archivo_800ExtraBold.ttf of the package
+@expo-google-fonts/archivo 0.4.2, unchanged, under the names that they give themselves:
+
+sha256 36ce8e83756505d014a7353ae332abc19740448fba9a67007b54923ed2899bfd Archivo-Regular.ttf
+sha256 6e897cf60256b823bd1c69d62aab9c2950a5ad08ca4f4effd47cc911ce7b54c4 Archivo-SemiBold.ttf
+sha256 5c1ec76c6dfe0a41da6720bb0d26584cf59ee134aba61fa01e12736d2f2e94b8 Archivo-ExtraBold.ttf

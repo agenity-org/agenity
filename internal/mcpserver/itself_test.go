@@ -37,6 +37,11 @@ func quoteOf(quote *string) string {
 func (n notes) NewProject(_ context.Context, p runtime.NewProject) (any, error) {
 	return n.note("new_project", p.Name, p.Goal, quoteOf(p.Quote), p.Repository, p.Git)
 }
+func (n notes) Answers(to string, ids *[]string, words string) {
+	if ids != nil {
+		_, _ = n.note("answers", to, strings.Join(*ids, " "), words)
+	}
+}
 func (n notes) Connect(_ context.Context, agent string) (any, error) { return n.note("connect", agent) }
 
 // Agenity itself has its four tools and nothing else, and nobody else has them: by the credential
@@ -54,8 +59,8 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	go rt.KeepItself(t.Context(), runtime.ItselfHooks{
-		Runs:     func() (string, string, bool) { return "telling", "", true },
-		Briefing: func() string { return "x" }, Answer: func(string, string) {},
+		Runs:     func(string) (string, string, bool) { return "telling", "", true },
+		Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
 	})
 	asItself := credentialIn(t, filepath.Join(rt.StateDir(), "workspaces", "agenity-itself"))
 	tasks := &fakeTaskStore{tasks: map[string]*persistence.Task{}}

@@ -175,8 +175,9 @@ func (r *Runtime) settingsOf(f folder, cwd string) repositorySettings {
 	for _, dir := range above {
 		// The tool servers of the folders above count too, also of those above the
 		// repository.
-		if file := filepath.Join(dir, ".mcp.json"); !r.isOurLink(file) {
-			_, _, why := r.settingsIn(file, dir, append(slices.Clone(within), dir), nil)
+		file := filepath.Join(dir, ".mcp.json")
+		_, _, why := r.settingsIn(file, dir, append(slices.Clone(within), dir), nil)
+		if !r.isOurLink(file) { // asked afterwards: another agent that starts here may have put it there just now
 			all.reasons = append(all.reasons, why...)
 		}
 		// A plugin among the skills starts with claude-code, and no setting says so.

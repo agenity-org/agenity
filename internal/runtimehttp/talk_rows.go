@@ -253,7 +253,7 @@ func (s *Server) became(ctx context.Context, msg a2a.Message, state a2a.TaskStat
 		return
 	}
 	id := uuid.Must(uuid.NewV7()).String()
-	in, _ := json.Marshal(a2a.SavedMessage{Message: msg, Talk: msg.Talk})
+	in, _ := json.Marshal(a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person})
 	out, _ := json.Marshal(a2a.Task{ID: id, ContextID: msg.ContextID, Kind: "task", Status: a2a.TaskStatus{State: state}})
 	if err := s.TaskStore.Save(ctx, &persistence.Task{ID: id, RunnerSID: "daemon", State: string(state), Method: "message/send", InputBlob: in, OutputBlob: out}); err != nil {
 		fmt.Fprintf(os.Stderr, "[talk] what became of a message to %q could not be stored: %v\n", msg.ContextID, err)

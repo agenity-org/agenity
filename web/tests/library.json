@@ -1,0 +1,2823 @@
+{
+ "library": {
+  "repo": "https://github.com/example/bakery",
+  "sources": [
+   {
+    "source": "repository",
+    "count": {
+     "commit": 6,
+     "decision": 4,
+     "text": 4
+    },
+    "read": "2027-01-06T09:00:00Z",
+    "version": "29cd11ae00081755c59d58affe40d6e33329682e"
+   },
+   {
+    "source": "tickets",
+    "count": {
+     "ticket": 4
+    },
+    "read": "2027-01-06T09:00:00Z"
+   }
+  ],
+  "newest": [
+   {
+    "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+    "title": "0004: An order can be paid at the counter",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+    "when": "2027-01-05T09:00:00Z",
+    "there": true
+   },
+   {
+    "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+    "title": "0003: Allergens stand above the pay button",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+    "when": "2027-01-04T09:00:00Z",
+    "there": true
+   },
+   {
+    "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+    "title": "0002: Times are half hours",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+    "when": "2027-01-03T09:00:00Z",
+    "there": true
+   }
+  ],
+  "center": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d"
+ },
+ "search": {
+  "Must allergens be shown before payment?": {
+   "results": [
+    {
+     "id": "ticket:12#text",
+     "title": "Show allergens before the payment",
+     "url": "https://github.com/example/bakery/issues/12",
+     "kind": "ticket",
+     "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying.",
+     "parts": [
+      {
+       "text": "As docs/adr/0003-"
+      },
+      {
+       "text": "allergens",
+       "hit": true
+      },
+      {
+       "text": "-before-"
+      },
+      {
+       "text": "payment",
+       "hit": true
+      },
+      {
+       "text": ".md says. Proven when a customer with an allergy leaves the page without paying."
+      }
+     ],
+     "when": "2027-01-05T14:27:02Z",
+     "state": "current"
+    },
+    {
+     "id": "ticket:12#comment-20270105T141502",
+     "title": "Show allergens before the payment",
+     "url": "https://github.com/example/bakery/issues/12",
+     "kind": "ticket",
+     "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week.",
+     "parts": [
+      {
+       "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week."
+      }
+     ],
+     "when": "2027-01-05T14:27:02Z",
+     "state": "current"
+    },
+    {
+     "id": "commit:e5202b5c645d#L1",
+     "title": "docs: allergens stand before the payment",
+     "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+     "kind": "commit",
+     "text": "docs: allergens stand before the payment",
+     "parts": [
+      {
+       "text": "docs: "
+      },
+      {
+       "text": "allergens",
+       "hit": true
+      },
+      {
+       "text": " stand before the "
+      },
+      {
+       "text": "payment",
+       "hit": true
+      }
+     ],
+     "when": "2027-01-04T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L3-L5",
+     "title": "0003: Allergens stand above the pay button",
+     "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md#L3-L5",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.",
+     "parts": [
+      {
+       "text": "## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/"
+      },
+      {
+       "text": "allergens",
+       "hit": true
+      },
+      {
+       "text": ".md](../"
+      },
+      {
+       "text": "allergens",
+       "hit": true
+      },
+      {
+       "text": ".md). It is "
+      },
+      {
+       "text": "shown",
+       "hit": true
+      },
+      {
+       "text": " where ticket #12 puts it."
+      }
+     ],
+     "when": "2027-01-04T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12",
+     "title": "The order page",
+     "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+     "kind": "text",
+     "head": "Order bread › What it contains",
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.",
+     "parts": [
+      {
+       "text": "## What it contains\n\nIt stands here before you pay, as [the decision about "
+      },
+      {
+       "text": "allergens",
+       "hit": true
+      },
+      {
+       "text": "](../../adr/0003-"
+      },
+      {
+       "text": "allergens",
+       "hit": true
+      },
+      {
+       "text": "-before-"
+      },
+      {
+       "text": "payment",
+       "hit": true
+      },
+      {
+       "text": ".md) says."
+      }
+     ],
+     "when": "2027-01-07T09:00:00Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "When does the last basket leave?": {
+   "results": [
+    {
+     "id": "file:docs/kept/order/order.html@29cd11ae0008#p_7-p_8",
+     "title": "The order page",
+     "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+     "kind": "text",
+     "head": "Order bread › When do you fetch it?",
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.",
+     "parts": [
+      {
+       "text": "## When do you fetch it?\n\nWe open at eight. The "
+      },
+      {
+       "text": "last",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "basket",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "leaves",
+       "hit": true
+      },
+      {
+       "text": " at noon."
+      }
+     ],
+     "when": "2027-01-07T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L1",
+     "title": "0003: Allergens stand above the pay button",
+     "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md#L1",
+     "kind": "decision",
+     "text": "# 0003: Allergens stand above the pay button",
+     "parts": [
+      {
+       "text": "# 0003: Allergens stand above the pay button"
+      }
+     ],
+     "when": "2027-01-04T09:00:00Z",
+     "state": "current",
+     "why": "It stands here before you pay, as the decision about allergens says."
+    },
+    {
+     "id": "ticket:12#comment-20270105T141502",
+     "title": "Show allergens before the payment",
+     "url": "https://github.com/example/bakery/issues/12",
+     "kind": "ticket",
+     "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week.",
+     "parts": [
+      {
+       "text": "The baker wants the word sesame in bold letters, because two customers asked for it "
+      },
+      {
+       "text": "last",
+       "hit": true
+      },
+      {
+       "text": " week."
+      }
+     ],
+     "when": "2027-01-05T14:27:02Z",
+     "state": "current"
+    },
+    {
+     "id": "ticket:12#text",
+     "title": "Show allergens before the payment",
+     "url": "https://github.com/example/bakery/issues/12",
+     "kind": "ticket",
+     "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying.",
+     "parts": [
+      {
+       "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy "
+      },
+      {
+       "text": "leaves",
+       "hit": true
+      },
+      {
+       "text": " the page without paying."
+      }
+     ],
+     "when": "2027-01-05T14:27:02Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "Which airline flies to Lisbon?": {
+   "results": [],
+   "unknown": [
+    "airline",
+    "flies",
+    "Lisbon"
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "Who may pay by cheque in instalments?": {
+   "results": [],
+   "unknown": [
+    "cheque",
+    "instalments"
+   ],
+   "near": [
+    {
+     "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L1",
+     "title": "0003: Allergens stand above the pay button",
+     "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md#L1",
+     "kind": "decision",
+     "text": "# 0003: Allergens stand above the pay button",
+     "parts": [
+      {
+       "text": "# 0003: Allergens stand above the "
+      },
+      {
+       "text": "pay",
+       "hit": true
+      },
+      {
+       "text": " button"
+      }
+     ],
+     "when": "2027-01-04T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L3-L5",
+     "title": "0003: Allergens stand above the pay button",
+     "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md#L3-L5",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.",
+     "parts": [
+      {
+       "text": "## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it."
+      }
+     ],
+     "when": "2027-01-04T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/kept/order/order.html@29cd11ae0008#p_13-p_14",
+     "title": "The order page",
+     "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+     "kind": "text",
+     "head": "Order bread › Pay",
+     "text": "## Pay\n\nWith a card, or at the counter.",
+     "parts": [
+      {
+       "text": "## "
+      },
+      {
+       "text": "Pay",
+       "hit": true
+      },
+      {
+       "text": "\n\nWith a card, or at the counter."
+      }
+     ],
+     "when": "2027-01-07T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "ticket:17#text",
+     "title": "Pay at the counter",
+     "url": "https://github.com/example/bakery/issues/17",
+     "kind": "ticket",
+     "text": "Regular customers do not want to pay online.",
+     "parts": [
+      {
+       "text": "Regular customers do not want to "
+      },
+      {
+       "text": "pay",
+       "hit": true
+      },
+      {
+       "text": " online."
+      }
+     ],
+     "when": "2027-01-05T14:32:02Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "Why are times half hours?": {
+   "results": [
+    {
+     "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17#L1",
+     "title": "0002: Times are half hours",
+     "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md#L1",
+     "kind": "decision",
+     "text": "# 0002: Times are half hours",
+     "parts": [
+      {
+       "text": "# 0002: "
+      },
+      {
+       "text": "Times",
+       "hit": true
+      },
+      {
+       "text": " are "
+      },
+      {
+       "text": "half",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "hours",
+       "hit": true
+      }
+     ],
+     "when": "2027-01-03T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17#L3-L5",
+     "title": "0002: Times are half hours",
+     "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md#L3-L5",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nA customer fetches an order at a full or a half hour, because the counter has room for four people. The times come from `shop/times.js`.",
+     "parts": [
+      {
+       "text": "## Decision\n\nA customer fetches an order at a full or a "
+      },
+      {
+       "text": "half",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "hour",
+       "hit": true
+      },
+      {
+       "text": ", because the counter has room for four people. The "
+      },
+      {
+       "text": "times",
+       "hit": true
+      },
+      {
+       "text": " come from `shop/"
+      },
+      {
+       "text": "times",
+       "hit": true
+      },
+      {
+       "text": ".js`."
+      }
+     ],
+     "when": "2027-01-03T09:00:00Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "Why is every order paid online?": {
+   "results": [
+    {
+     "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L1-L3",
+     "title": "0004: An order can be paid at the counter",
+     "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md#L1-L3",
+     "kind": "decision",
+     "text": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).",
+     "parts": [
+      {
+       "text": "# 0004: An "
+      },
+      {
+       "text": "order",
+       "hit": true
+      },
+      {
+       "text": " can be "
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": " at the counter\n\nReplaces [0001](0001-"
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": "-"
+      },
+      {
+       "text": "online",
+       "hit": true
+      },
+      {
+       "text": ".md)."
+      }
+     ],
+     "when": "2027-01-05T09:00:00Z",
+     "state": "current",
+     "why": "Replaces 0001."
+    },
+    {
+     "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L5-L7",
+     "title": "0004: An order can be paid at the counter",
+     "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md#L5-L7",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. **Everybody else pays online**, because an order that nobody fetches costs the baker the bread.",
+     "parts": [
+      {
+       "text": "## Decision\n\nWho has fetched and "
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": " three "
+      },
+      {
+       "text": "orders",
+       "hit": true
+      },
+      {
+       "text": " may pay the next ones at the counter. **Everybody else pays "
+      },
+      {
+       "text": "online",
+       "hit": true
+      },
+      {
+       "text": "**, because an "
+      },
+      {
+       "text": "order",
+       "hit": true
+      },
+      {
+       "text": " that nobody fetches costs the baker the bread."
+      }
+     ],
+     "when": "2027-01-05T09:00:00Z",
+     "state": "current",
+     "why": "Replaces 0001."
+    },
+    {
+     "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3#L1",
+     "title": "0001: Every order is paid online",
+     "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md#L1",
+     "kind": "decision",
+     "text": "# 0001: Every order is paid online",
+     "parts": [
+      {
+       "text": "# 0001: Every "
+      },
+      {
+       "text": "order",
+       "hit": true
+      },
+      {
+       "text": " is "
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "online",
+       "hit": true
+      }
+     ],
+     "when": "2027-01-02T09:00:00Z",
+     "state": "replaced",
+     "by": {
+      "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+      "title": "0004: An order can be paid at the counter",
+      "kind": "decision",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     }
+    },
+    {
+     "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3#L3-L5",
+     "title": "0001: Every order is paid online",
+     "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md#L3-L5",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nAn order counts only when it is paid. Otherwise bread is baked that nobody fetches.",
+     "parts": [
+      {
+       "text": "## Decision\n\nAn "
+      },
+      {
+       "text": "order",
+       "hit": true
+      },
+      {
+       "text": " counts only when it is "
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": ". Otherwise bread is baked that nobody fetches."
+      }
+     ],
+     "when": "2027-01-02T09:00:00Z",
+     "state": "replaced",
+     "by": {
+      "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+      "title": "0004: An order can be paid at the counter",
+      "kind": "decision",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     }
+    },
+    {
+     "id": "file:docs/plan.md@eb82fd9a31b3#L7-L9",
+     "title": "The plan",
+     "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md#L7-L9",
+     "kind": "text",
+     "head": "Money",
+     "text": "## Money\n\nHow an order is paid stands in [docs/adr/0001-paid-online.md](adr/0001-paid-online.md).",
+     "parts": [
+      {
+       "text": "## Money\n\nHow an "
+      },
+      {
+       "text": "order",
+       "hit": true
+      },
+      {
+       "text": " is "
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": " stands in [docs/adr/0001-"
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": "-"
+      },
+      {
+       "text": "online",
+       "hit": true
+      },
+      {
+       "text": ".md](adr/0001-"
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": "-"
+      },
+      {
+       "text": "online",
+       "hit": true
+      },
+      {
+       "text": ".md)."
+      }
+     ],
+     "when": "2027-01-02T09:00:00Z",
+     "state": "current"
+    },
+    {
+     "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L3-L5",
+     "title": "0003: Allergens stand above the pay button",
+     "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md#L3-L5",
+     "kind": "decision",
+     "head": "Decision",
+     "text": "## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.",
+     "parts": [
+      {
+       "text": "## Decision\n\nA customer sees what a bread contains before the "
+      },
+      {
+       "text": "order",
+       "hit": true
+      },
+      {
+       "text": " is "
+      },
+      {
+       "text": "paid",
+       "hit": true
+      },
+      {
+       "text": ", not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it."
+      }
+     ],
+     "when": "2027-01-04T09:00:00Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  },
+  "sesame in bold letters": {
+   "results": [
+    {
+     "id": "ticket:12#comment-20270105T141502",
+     "title": "Show allergens before the payment",
+     "url": "https://github.com/example/bakery/issues/12",
+     "kind": "ticket",
+     "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week.",
+     "parts": [
+      {
+       "text": "The baker wants the word "
+      },
+      {
+       "text": "sesame",
+       "hit": true
+      },
+      {
+       "text": " in "
+      },
+      {
+       "text": "bold",
+       "hit": true
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "letters",
+       "hit": true
+      },
+      {
+       "text": ", because two customers asked for it last week."
+      }
+     ],
+     "when": "2027-01-05T14:27:02Z",
+     "state": "current"
+    }
+   ],
+   "read": "2027-01-06T09:00:00Z"
+  }
+ },
+ "open": {
+  "commit:036d241f4fe3": {
+   "id": "commit:036d241f4fe3",
+   "title": "fix: no time in the past",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/036d241f4fe3",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "fix: no time in the past",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1",
+     "text": "fix: no time in the past"
+    }
+   ]
+  },
+  "commit:29cd11ae0008": {
+   "id": "commit:29cd11ae0008",
+   "title": "docs: keep order/order.html",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+   "when": "2027-01-07T09:00:00Z",
+   "there": true,
+   "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1-L5",
+     "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7"
+    }
+   ]
+  },
+  "commit:29cd11ae0008#L5": {
+   "id": "commit:29cd11ae0008",
+   "title": "docs: keep order/order.html",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+   "when": "2027-01-07T09:00:00Z",
+   "there": true,
+   "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7",
+   "place": "L5",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1-L5",
+     "text": "docs: keep order/order.html\n\nlead has shown this, and the person has kept it for the project: “The order page for a **narrow** telephone. Look at the part with the times.”\n\nTicket: #7"
+    }
+   ]
+  },
+  "commit:cde0627c8d17": {
+   "id": "commit:cde0627c8d17",
+   "title": "feat: a customer chooses a time (#7)",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+   "when": "2027-01-03T09:00:00Z",
+   "there": true,
+   "text": "feat: a customer chooses a time (#7)",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1",
+     "text": "feat: a customer chooses a time (#7)"
+    }
+   ]
+  },
+  "commit:cde0627c8d17#L1": {
+   "id": "commit:cde0627c8d17",
+   "title": "feat: a customer chooses a time (#7)",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+   "when": "2027-01-03T09:00:00Z",
+   "there": true,
+   "text": "feat: a customer chooses a time (#7)",
+   "place": "L1",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1",
+     "text": "feat: a customer chooses a time (#7)"
+    }
+   ]
+  },
+  "commit:d44e3a98a1b1": {
+   "id": "commit:d44e3a98a1b1",
+   "title": "feat: pay at the counter too",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+   "when": "2027-01-05T09:00:00Z",
+   "there": true,
+   "text": "feat: pay at the counter too\n\nCloses #17",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1-L3",
+     "text": "feat: pay at the counter too\n\nCloses #17"
+    }
+   ]
+  },
+  "commit:d44e3a98a1b1#L3": {
+   "id": "commit:d44e3a98a1b1",
+   "title": "feat: pay at the counter too",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+   "when": "2027-01-05T09:00:00Z",
+   "there": true,
+   "text": "feat: pay at the counter too\n\nCloses #17",
+   "place": "L3",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1-L3",
+     "text": "feat: pay at the counter too\n\nCloses #17"
+    }
+   ]
+  },
+  "commit:e5202b5c645d": {
+   "id": "commit:e5202b5c645d",
+   "title": "docs: allergens stand before the payment",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "docs: allergens stand before the payment",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1",
+     "text": "docs: allergens stand before the payment"
+    }
+   ]
+  },
+  "commit:e5202b5c645d#L1": {
+   "id": "commit:e5202b5c645d",
+   "title": "docs: allergens stand before the payment",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "docs: allergens stand before the payment",
+   "place": "L1",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1",
+     "text": "docs: allergens stand before the payment"
+    }
+   ]
+  },
+  "commit:eb82fd9a31b3": {
+   "id": "commit:eb82fd9a31b3",
+   "title": "docs: what the bakery needs",
+   "kind": "commit",
+   "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "docs: what the bakery needs",
+   "state": "current",
+   "passages": [
+    {
+     "place": "L1",
+     "text": "docs: what the bakery needs"
+    }
+   ]
+  },
+  "file:README.md@eb82fd9a31b3": {
+   "id": "file:README.md@eb82fd9a31b3",
+   "title": "Bread in the morning",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# Bread in the morning\n\nCustomers order bread today and fetch it tomorrow. The plan is in [docs/plan.md](docs/plan.md).",
+   "from": 1,
+   "state": "current"
+  },
+  "file:README.md@eb82fd9a31b3#L3": {
+   "id": "file:README.md@eb82fd9a31b3",
+   "title": "Bread in the morning",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# Bread in the morning\n\nCustomers order bread today and fetch it tomorrow. The plan is in [docs/plan.md](docs/plan.md).",
+   "place": "L3",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0001-paid-online.md@eb82fd9a31b3": {
+   "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+   "title": "0001: Every order is paid online",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# 0001: Every order is paid online\n\n## Decision\n\nAn order counts only when it is paid. Otherwise bread is baked that nobody fetches.",
+   "from": 1,
+   "state": "replaced",
+   "by": {
+    "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+    "title": "0004: An order can be paid at the counter",
+    "kind": "decision",
+    "when": "2027-01-05T09:00:00Z",
+    "there": true
+   }
+  },
+  "file:docs/adr/0001-paid-online.md@eb82fd9a31b3#L1": {
+   "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+   "title": "0001: Every order is paid online",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# 0001: Every order is paid online\n\n## Decision\n\nAn order counts only when it is paid. Otherwise bread is baked that nobody fetches.",
+   "place": "L1",
+   "from": 1,
+   "state": "replaced",
+   "by": {
+    "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+    "title": "0004: An order can be paid at the counter",
+    "kind": "decision",
+    "when": "2027-01-05T09:00:00Z",
+    "there": true
+   }
+  },
+  "file:docs/adr/0001-paid-online.md@eb82fd9a31b3#L3-L5": {
+   "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+   "title": "0001: Every order is paid online",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# 0001: Every order is paid online\n\n## Decision\n\nAn order counts only when it is paid. Otherwise bread is baked that nobody fetches.",
+   "place": "L3-L5",
+   "from": 1,
+   "state": "replaced",
+   "by": {
+    "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+    "title": "0004: An order can be paid at the counter",
+    "kind": "decision",
+    "when": "2027-01-05T09:00:00Z",
+    "there": true
+   }
+  },
+  "file:docs/adr/0002-half-hours.md@cde0627c8d17": {
+   "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+   "title": "0002: Times are half hours",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+   "when": "2027-01-03T09:00:00Z",
+   "there": true,
+   "text": "# 0002: Times are half hours\n\n## Decision\n\nA customer fetches an order at a full or a half hour, because the counter has room for four people. The times come from `shop/times.js`.\n\n## Not taken\n\nTimes to the minute: the baker would have to look at a clock all morning.",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0002-half-hours.md@cde0627c8d17#L1": {
+   "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+   "title": "0002: Times are half hours",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+   "when": "2027-01-03T09:00:00Z",
+   "there": true,
+   "text": "# 0002: Times are half hours\n\n## Decision\n\nA customer fetches an order at a full or a half hour, because the counter has room for four people. The times come from `shop/times.js`.\n\n## Not taken\n\nTimes to the minute: the baker would have to look at a clock all morning.",
+   "place": "L1",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0002-half-hours.md@cde0627c8d17#L3-L5": {
+   "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+   "title": "0002: Times are half hours",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+   "when": "2027-01-03T09:00:00Z",
+   "there": true,
+   "text": "# 0002: Times are half hours\n\n## Decision\n\nA customer fetches an order at a full or a half hour, because the counter has room for four people. The times come from `shop/times.js`.\n\n## Not taken\n\nTimes to the minute: the baker would have to look at a clock all morning.",
+   "place": "L3-L5",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0002-half-hours.md@cde0627c8d17#L5": {
+   "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+   "title": "0002: Times are half hours",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+   "when": "2027-01-03T09:00:00Z",
+   "there": true,
+   "text": "# 0002: Times are half hours\n\n## Decision\n\nA customer fetches an order at a full or a half hour, because the counter has room for four people. The times come from `shop/times.js`.\n\n## Not taken\n\nTimes to the minute: the baker would have to look at a clock all morning.",
+   "place": "L5",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d": {
+   "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+   "title": "0003: Allergens stand above the pay button",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "# 0003: Allergens stand above the pay button\n\n## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.\n\n## Why\n\nSomebody with an allergy has no use for a list that comes with the receipt.",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L1": {
+   "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+   "title": "0003: Allergens stand above the pay button",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "# 0003: Allergens stand above the pay button\n\n## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.\n\n## Why\n\nSomebody with an allergy has no use for a list that comes with the receipt.",
+   "place": "L1",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L3-L5": {
+   "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+   "title": "0003: Allergens stand above the pay button",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "# 0003: Allergens stand above the pay button\n\n## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.\n\n## Why\n\nSomebody with an allergy has no use for a list that comes with the receipt.",
+   "place": "L3-L5",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L5": {
+   "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+   "title": "0003: Allergens stand above the pay button",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "# 0003: Allergens stand above the pay button\n\n## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). It is shown where ticket #12 puts it.\n\n## Why\n\nSomebody with an allergy has no use for a list that comes with the receipt.",
+   "place": "L5",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1": {
+   "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+   "title": "0004: An order can be paid at the counter",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+   "when": "2027-01-05T09:00:00Z",
+   "there": true,
+   "text": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).\n\n## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. **Everybody else pays online**, because an order that nobody fetches costs the baker the bread.",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L1-L3": {
+   "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+   "title": "0004: An order can be paid at the counter",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+   "when": "2027-01-05T09:00:00Z",
+   "there": true,
+   "text": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).\n\n## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. **Everybody else pays online**, because an order that nobody fetches costs the baker the bread.",
+   "place": "L1-L3",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L3": {
+   "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+   "title": "0004: An order can be paid at the counter",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+   "when": "2027-01-05T09:00:00Z",
+   "there": true,
+   "text": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).\n\n## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. **Everybody else pays online**, because an order that nobody fetches costs the baker the bread.",
+   "place": "L3",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L5-L7": {
+   "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+   "title": "0004: An order can be paid at the counter",
+   "kind": "decision",
+   "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+   "when": "2027-01-05T09:00:00Z",
+   "there": true,
+   "text": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).\n\n## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. **Everybody else pays online**, because an order that nobody fetches costs the baker the bread.",
+   "place": "L5-L7",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/allergens.md@e5202b5c645d": {
+   "id": "file:docs/allergens.md@e5202b5c645d",
+   "title": "Allergen list",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/allergens.md",
+   "when": "2027-01-04T09:00:00Z",
+   "there": true,
+   "text": "# Allergen list\n\nThe baker keeps this list. A recipe that changes is changed here on the same day.\n\n| Bread | Contains |\n|---|---|\n| Sourdough | wheat, traces of sesame |\n| Rye | rye |\n| Simit | wheat, sesame |",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/kept/order/order.html@29cd11ae0008": {
+   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+   "title": "The order page",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+   "when": "2027-01-07T09:00:00Z",
+   "there": true,
+   "text": "# Order bread\n\nChoose what you would like, and when you fetch it.\n\n## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.\n\n## Questions\n\nAsk at the counter.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1-p_2",
+     "text": "# Order bread\n\nChoose what you would like, and when you fetch it."
+    },
+    {
+     "place": "p_3-p_6",
+     "text": "## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame"
+    },
+    {
+     "place": "p_7-p_8",
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon."
+    },
+    {
+     "place": "p_9-p_10",
+     "text": "## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |"
+    },
+    {
+     "place": "p_11-p_12",
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says."
+    },
+    {
+     "place": "p_13-p_14",
+     "text": "## Pay\n\nWith a card, or at the counter."
+    },
+    {
+     "place": "p_15-p_16",
+     "text": "## Change it\n\nUntil six in the evening."
+    },
+    {
+     "place": "p_17-p_18",
+     "text": "## Questions\n\nAsk at the counter."
+    }
+   ],
+   "shown": {
+    "message": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+    "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
+   }
+  },
+  "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12": {
+   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+   "title": "The order page",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+   "when": "2027-01-07T09:00:00Z",
+   "there": true,
+   "text": "## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.\n\n## Questions\n\nAsk at the counter.",
+   "place": "p_11-p_12",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_3-p_6",
+     "text": "## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame"
+    },
+    {
+     "place": "p_7-p_8",
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon."
+    },
+    {
+     "place": "p_9-p_10",
+     "text": "## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |"
+    },
+    {
+     "place": "p_11-p_12",
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says."
+    },
+    {
+     "place": "p_13-p_14",
+     "text": "## Pay\n\nWith a card, or at the counter."
+    },
+    {
+     "place": "p_15-p_16",
+     "text": "## Change it\n\nUntil six in the evening."
+    },
+    {
+     "place": "p_17-p_18",
+     "text": "## Questions\n\nAsk at the counter."
+    }
+   ],
+   "shown": {
+    "message": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+    "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
+   }
+  },
+  "file:docs/kept/order/order.html@29cd11ae0008#p_13-p_14": {
+   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+   "title": "The order page",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+   "when": "2027-01-07T09:00:00Z",
+   "there": true,
+   "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.\n\n## Change it\n\nUntil six in the evening.\n\n## Questions\n\nAsk at the counter.",
+   "place": "p_13-p_14",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_7-p_8",
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon."
+    },
+    {
+     "place": "p_9-p_10",
+     "text": "## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |"
+    },
+    {
+     "place": "p_11-p_12",
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says."
+    },
+    {
+     "place": "p_13-p_14",
+     "text": "## Pay\n\nWith a card, or at the counter."
+    },
+    {
+     "place": "p_15-p_16",
+     "text": "## Change it\n\nUntil six in the evening."
+    },
+    {
+     "place": "p_17-p_18",
+     "text": "## Questions\n\nAsk at the counter."
+    }
+   ],
+   "shown": {
+    "message": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+    "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
+   }
+  },
+  "file:docs/kept/order/order.html@29cd11ae0008#p_7-p_8": {
+   "id": "file:docs/kept/order/order.html@29cd11ae0008",
+   "title": "The order page",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+   "when": "2027-01-07T09:00:00Z",
+   "there": true,
+   "text": "# Order bread\n\nChoose what you would like, and when you fetch it.\n\n## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame\n\n## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon.\n\n## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |\n\n## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says.\n\n## Pay\n\nWith a card, or at the counter.",
+   "place": "p_7-p_8",
+   "part": true,
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1-p_2",
+     "text": "# Order bread\n\nChoose what you would like, and when you fetch it."
+    },
+    {
+     "place": "p_3-p_6",
+     "text": "## Your bread\n\n- Sourdough\n\n- Rye\n\n- Simit, a ring with sesame"
+    },
+    {
+     "place": "p_7-p_8",
+     "text": "## When do you fetch it?\n\nWe open at eight. The last basket leaves at noon."
+    },
+    {
+     "place": "p_9-p_10",
+     "text": "## What it costs\n\n| Bread | Price |\n|---|---|\n| Sourdough | 4.20 |\n| Rye | 3.80 |"
+    },
+    {
+     "place": "p_11-p_12",
+     "text": "## What it contains\n\nIt stands here before you pay, as [the decision about allergens](../../adr/0003-allergens-before-payment.md) says."
+    },
+    {
+     "place": "p_13-p_14",
+     "text": "## Pay\n\nWith a card, or at the counter."
+    }
+   ],
+   "shown": {
+    "message": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+    "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”"
+   }
+  },
+  "file:docs/plan.md@eb82fd9a31b3": {
+   "id": "file:docs/plan.md@eb82fd9a31b3",
+   "title": "The plan",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# The plan\n\n## Orders\n\nA customer chooses bread, a day and a time, and gets a confirmation.\n\n## Money\n\nHow an order is paid stands in [docs/adr/0001-paid-online.md](adr/0001-paid-online.md).",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/plan.md@eb82fd9a31b3#L7-L9": {
+   "id": "file:docs/plan.md@eb82fd9a31b3",
+   "title": "The plan",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# The plan\n\n## Orders\n\nA customer chooses bread, a day and a time, and gets a confirmation.\n\n## Money\n\nHow an order is paid stands in [docs/adr/0001-paid-online.md](adr/0001-paid-online.md).",
+   "place": "L7-L9",
+   "from": 1,
+   "state": "current"
+  },
+  "file:docs/plan.md@eb82fd9a31b3#L9": {
+   "id": "file:docs/plan.md@eb82fd9a31b3",
+   "title": "The plan",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+   "when": "2027-01-02T09:00:00Z",
+   "there": true,
+   "text": "# The plan\n\n## Orders\n\nA customer chooses bread, a day and a time, and gets a confirmation.\n\n## Money\n\nHow an order is paid stands in [docs/adr/0001-paid-online.md](adr/0001-paid-online.md).",
+   "place": "L9",
+   "from": 1,
+   "state": "current"
+  },
+  "file:shop/pay.js": {
+   "id": "file:shop/pay.js",
+   "title": "shop/pay.js",
+   "kind": "code",
+   "url": "https://github.com/example/bakery/blob/HEAD/shop/pay.js",
+   "there": true,
+   "text": "// docs/adr/0004-pay-at-the-counter.md says who may pay later.\nexport const paid = (order) => order.money >= order.price;\nexport const mayPayLater = (customer) => customer.fetched >= 3;",
+   "from": 1,
+   "state": "current"
+  },
+  "file:shop/times.js": {
+   "id": "file:shop/times.js",
+   "title": "shop/times.js",
+   "kind": "code",
+   "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+   "there": true,
+   "text": "// Full and half hours, from eight to twelve, and none that is over.\nexport const times = (now) => [8, 9, 10, 11].flatMap((h) => [`${h}:00`, `${h}:30`]).filter((t) => t > now);",
+   "from": 1,
+   "state": "current"
+  },
+  "ticket:12": {
+   "id": "ticket:12",
+   "title": "Show allergens before the payment",
+   "kind": "ticket",
+   "url": "https://github.com/example/bakery/issues/12",
+   "when": "2027-01-05T14:27:02Z",
+   "there": true,
+   "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying.\n\nThe baker wants the word sesame in bold letters, because two customers asked for it last week.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "text",
+     "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying."
+    },
+    {
+     "place": "comment-20270105T141502",
+     "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week."
+    }
+   ]
+  },
+  "ticket:12#comment-20270105T141502": {
+   "id": "ticket:12",
+   "title": "Show allergens before the payment",
+   "kind": "ticket",
+   "url": "https://github.com/example/bakery/issues/12",
+   "when": "2027-01-05T14:27:02Z",
+   "there": true,
+   "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying.\n\nThe baker wants the word sesame in bold letters, because two customers asked for it last week.",
+   "place": "comment-20270105T141502",
+   "state": "current",
+   "passages": [
+    {
+     "place": "text",
+     "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying."
+    },
+    {
+     "place": "comment-20270105T141502",
+     "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week."
+    }
+   ]
+  },
+  "ticket:12#text": {
+   "id": "ticket:12",
+   "title": "Show allergens before the payment",
+   "kind": "ticket",
+   "url": "https://github.com/example/bakery/issues/12",
+   "when": "2027-01-05T14:27:02Z",
+   "there": true,
+   "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying.\n\nThe baker wants the word sesame in bold letters, because two customers asked for it last week.",
+   "place": "text",
+   "state": "current",
+   "passages": [
+    {
+     "place": "text",
+     "text": "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying."
+    },
+    {
+     "place": "comment-20270105T141502",
+     "text": "The baker wants the word sesame in bold letters, because two customers asked for it last week."
+    }
+   ]
+  },
+  "ticket:17": {
+   "id": "ticket:17",
+   "title": "Pay at the counter",
+   "kind": "ticket",
+   "url": "https://github.com/example/bakery/issues/17",
+   "when": "2027-01-05T14:32:02Z",
+   "there": true,
+   "text": "Regular customers do not want to pay online.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "text",
+     "text": "Regular customers do not want to pay online."
+    }
+   ]
+  },
+  "ticket:17#text": {
+   "id": "ticket:17",
+   "title": "Pay at the counter",
+   "kind": "ticket",
+   "url": "https://github.com/example/bakery/issues/17",
+   "when": "2027-01-05T14:32:02Z",
+   "there": true,
+   "text": "Regular customers do not want to pay online.",
+   "place": "text",
+   "state": "current",
+   "passages": [
+    {
+     "place": "text",
+     "text": "Regular customers do not want to pay online."
+    }
+   ]
+  },
+  "ticket:7": {
+   "id": "ticket:7",
+   "title": "A customer chooses a time",
+   "kind": "ticket",
+   "url": "https://github.com/example/bakery/issues/7",
+   "when": "2027-01-05T14:22:02Z",
+   "there": true,
+   "text": "Proven when a customer fetches two breads at 9:30.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "text",
+     "text": "Proven when a customer fetches two breads at 9:30."
+    }
+   ]
+  }
+ },
+ "related": {
+  "commit:036d241f4fe3": {
+   "thing": {
+    "id": "commit:036d241f4fe3",
+    "title": "fix: no time in the past",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/036d241f4fe3",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:036d241f4fe3",
+      "title": "fix: no time in the past",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/036d241f4fe3",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/times.js",
+      "title": "shop/times.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+      "there": true
+     },
+     "quote": "fix: no time in the past",
+     "place": "commit:036d241f4fe3",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "commit:29cd11ae0008": {
+   "thing": {
+    "id": "commit:29cd11ae0008",
+    "title": "docs: keep order/order.html",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+    "when": "2027-01-07T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "commit:29cd11ae0008",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:7",
+      "title": "A customer chooses a time",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/7",
+      "when": "2027-01-05T14:22:02Z",
+      "there": true
+     },
+     "quote": "7",
+     "place": "commit:29cd11ae0008#L5",
+     "state": "checked"
+    },
+    {
+     "kind": "shown-in",
+     "from": {
+      "id": "commit:29cd11ae0008",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+      "title": "Message",
+      "kind": "message",
+      "there": true
+     },
+     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”",
+     "place": "commit:29cd11ae0008",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:29cd11ae0008",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "title": "The order page",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: keep order/order.html",
+     "place": "commit:29cd11ae0008",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "commit:cde0627c8d17": {
+   "thing": {
+    "id": "commit:cde0627c8d17",
+    "title": "feat: a customer chooses a time (#7)",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+    "when": "2027-01-03T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "commit:cde0627c8d17",
+      "title": "feat: a customer chooses a time (#7)",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:7",
+      "title": "A customer chooses a time",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/7",
+      "when": "2027-01-05T14:22:02Z",
+      "there": true
+     },
+     "quote": "feat: a customer chooses a time (#7)",
+     "place": "commit:cde0627c8d17#L1",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:cde0627c8d17",
+      "title": "feat: a customer chooses a time (#7)",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+      "title": "0002: Times are half hours",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "quote": "feat: a customer chooses a time (#7)",
+     "place": "commit:cde0627c8d17",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:cde0627c8d17",
+      "title": "feat: a customer chooses a time (#7)",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/times.js",
+      "title": "shop/times.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+      "there": true
+     },
+     "quote": "feat: a customer chooses a time (#7)",
+     "place": "commit:cde0627c8d17",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "commit:d44e3a98a1b1": {
+   "thing": {
+    "id": "commit:d44e3a98a1b1",
+    "title": "feat: pay at the counter too",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+    "when": "2027-01-05T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "implements",
+     "from": {
+      "id": "commit:d44e3a98a1b1",
+      "title": "feat: pay at the counter too",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:17",
+      "title": "Pay at the counter",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/17",
+      "when": "2027-01-05T14:32:02Z",
+      "there": true
+     },
+     "quote": "Closes #17",
+     "place": "commit:d44e3a98a1b1#L3",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:d44e3a98a1b1",
+      "title": "feat: pay at the counter too",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+      "title": "0004: An order can be paid at the counter",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "quote": "feat: pay at the counter too",
+     "place": "commit:d44e3a98a1b1",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:d44e3a98a1b1",
+      "title": "feat: pay at the counter too",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/pay.js",
+      "title": "shop/pay.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/pay.js",
+      "there": true
+     },
+     "quote": "feat: pay at the counter too",
+     "place": "commit:d44e3a98a1b1",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "commit:e5202b5c645d": {
+   "thing": {
+    "id": "commit:e5202b5c645d",
+    "title": "docs: allergens stand before the payment",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+    "when": "2027-01-04T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:e5202b5c645d",
+      "title": "docs: allergens stand before the payment",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/allergens.md@e5202b5c645d",
+      "title": "Allergen list",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/allergens.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: allergens stand before the payment",
+     "place": "commit:e5202b5c645d",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:e5202b5c645d",
+      "title": "docs: allergens stand before the payment",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: allergens stand before the payment",
+     "place": "commit:e5202b5c645d",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "commit:eb82fd9a31b3": {
+   "thing": {
+    "id": "commit:eb82fd9a31b3",
+    "title": "docs: what the bakery needs",
+    "kind": "commit",
+    "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+    "when": "2027-01-02T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/plan.md@eb82fd9a31b3",
+      "title": "The plan",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+      "title": "0001: Every order is paid online",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:README.md@eb82fd9a31b3",
+      "title": "Bread in the morning",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/pay.js",
+      "title": "shop/pay.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/pay.js",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    }
+   ],
+   "down": []
+  },
+  "file:README.md": {
+   "thing": {
+    "id": "file:README.md@eb82fd9a31b3",
+    "title": "Bread in the morning",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+    "when": "2027-01-02T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:README.md@eb82fd9a31b3",
+      "title": "Bread in the morning",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/plan.md@eb82fd9a31b3",
+      "title": "The plan",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "The plan is in docs/plan.md.",
+     "place": "file:README.md@eb82fd9a31b3#L3",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:README.md@eb82fd9a31b3",
+      "title": "Bread in the morning",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/adr/0001-paid-online.md": {
+   "thing": {
+    "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+    "title": "0001: Every order is paid online",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+    "when": "2027-01-02T09:00:00Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "replaces",
+     "from": {
+      "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+      "title": "0004: An order can be paid at the counter",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+      "title": "0001: Every order is paid online",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "Replaces 0001.",
+     "place": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L3",
+     "state": "checked"
+    },
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/plan.md@eb82fd9a31b3",
+      "title": "The plan",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+      "title": "0001: Every order is paid online",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "How an order is paid stands in docs/adr/0001-paid-online.md.",
+     "place": "file:docs/plan.md@eb82fd9a31b3#L9",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+      "title": "0001: Every order is paid online",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/adr/0002-half-hours.md": {
+   "thing": {
+    "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+    "title": "0002: Times are half hours",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+    "when": "2027-01-03T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+      "title": "0002: Times are half hours",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/times.js",
+      "title": "shop/times.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+      "there": true
+     },
+     "quote": "The times come from shop/times.js.",
+     "place": "file:docs/adr/0002-half-hours.md@cde0627c8d17#L5",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:cde0627c8d17",
+      "title": "feat: a customer chooses a time (#7)",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+      "title": "0002: Times are half hours",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "quote": "feat: a customer chooses a time (#7)",
+     "place": "commit:cde0627c8d17",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/adr/0003-allergens-before-payment.md": {
+   "thing": {
+    "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+    "title": "0003: Allergens stand above the pay button",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+    "when": "2027-01-04T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:12",
+      "title": "Show allergens before the payment",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/12",
+      "when": "2027-01-05T14:27:02Z",
+      "there": true
+     },
+     "quote": "It is shown where ticket #12 puts it.",
+     "place": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L5",
+     "state": "checked"
+    },
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/allergens.md@e5202b5c645d",
+      "title": "Allergen list",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/allergens.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "The list is docs/allergens.md.",
+     "place": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L5",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "title": "The order page",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "It stands here before you pay, as the decision about allergens says.",
+     "place": "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12",
+     "state": "checked"
+    },
+    {
+     "kind": "refers",
+     "from": {
+      "id": "ticket:12",
+      "title": "Show allergens before the payment",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/12",
+      "when": "2027-01-05T14:27:02Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "As docs/adr/0003-allergens-before-payment.md says.",
+     "place": "ticket:12#text",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:e5202b5c645d",
+      "title": "docs: allergens stand before the payment",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: allergens stand before the payment",
+     "place": "commit:e5202b5c645d",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/adr/0004-pay-at-the-counter.md": {
+   "thing": {
+    "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+    "title": "0004: An order can be paid at the counter",
+    "kind": "decision",
+    "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+    "when": "2027-01-05T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "replaces",
+     "from": {
+      "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+      "title": "0004: An order can be paid at the counter",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+      "title": "0001: Every order is paid online",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "Replaces 0001.",
+     "place": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1#L3",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:d44e3a98a1b1",
+      "title": "feat: pay at the counter too",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0004-pay-at-the-counter.md@d44e3a98a1b1",
+      "title": "0004: An order can be paid at the counter",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/d44e3a98a1b1/docs/adr/0004-pay-at-the-counter.md",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "quote": "feat: pay at the counter too",
+     "place": "commit:d44e3a98a1b1",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/allergens.md": {
+   "thing": {
+    "id": "file:docs/allergens.md@e5202b5c645d",
+    "title": "Allergen list",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/allergens.md",
+    "when": "2027-01-04T09:00:00Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/allergens.md@e5202b5c645d",
+      "title": "Allergen list",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/allergens.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "The list is docs/allergens.md.",
+     "place": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L5",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:e5202b5c645d",
+      "title": "docs: allergens stand before the payment",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/e5202b5c645d",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/allergens.md@e5202b5c645d",
+      "title": "Allergen list",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/allergens.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: allergens stand before the payment",
+     "place": "commit:e5202b5c645d",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/kept/order/order.html": {
+   "thing": {
+    "id": "file:docs/kept/order/order.html@29cd11ae0008",
+    "title": "The order page",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+    "when": "2027-01-07T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "title": "The order page",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "It stands here before you pay, as the decision about allergens says.",
+     "place": "file:docs/kept/order/order.html@29cd11ae0008#p_11-p_12",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:29cd11ae0008",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/kept/order/order.html@29cd11ae0008",
+      "title": "The order page",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/29cd11ae0008/docs/kept/order/order.html",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: keep order/order.html",
+     "place": "commit:29cd11ae0008",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:docs/plan.md": {
+   "thing": {
+    "id": "file:docs/plan.md@eb82fd9a31b3",
+    "title": "The plan",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+    "when": "2027-01-02T09:00:00Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/plan.md@eb82fd9a31b3",
+      "title": "The plan",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0001-paid-online.md@eb82fd9a31b3",
+      "title": "0001: Every order is paid online",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/adr/0001-paid-online.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "How an order is paid stands in docs/adr/0001-paid-online.md.",
+     "place": "file:docs/plan.md@eb82fd9a31b3#L9",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:README.md@eb82fd9a31b3",
+      "title": "Bread in the morning",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/README.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/plan.md@eb82fd9a31b3",
+      "title": "The plan",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "The plan is in docs/plan.md.",
+     "place": "file:README.md@eb82fd9a31b3#L3",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/plan.md@eb82fd9a31b3",
+      "title": "The plan",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/eb82fd9a31b3/docs/plan.md",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:shop/pay.js": {
+   "thing": {
+    "id": "file:shop/pay.js",
+    "title": "shop/pay.js",
+    "kind": "code",
+    "url": "https://github.com/example/bakery/blob/HEAD/shop/pay.js",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:d44e3a98a1b1",
+      "title": "feat: pay at the counter too",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/pay.js",
+      "title": "shop/pay.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/pay.js",
+      "there": true
+     },
+     "quote": "feat: pay at the counter too",
+     "place": "commit:d44e3a98a1b1",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:eb82fd9a31b3",
+      "title": "docs: what the bakery needs",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/eb82fd9a31b3",
+      "when": "2027-01-02T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/pay.js",
+      "title": "shop/pay.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/pay.js",
+      "there": true
+     },
+     "quote": "docs: what the bakery needs",
+     "place": "commit:eb82fd9a31b3",
+     "state": "checked"
+    }
+   ]
+  },
+  "file:shop/times.js": {
+   "thing": {
+    "id": "file:shop/times.js",
+    "title": "shop/times.js",
+    "kind": "code",
+    "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/adr/0002-half-hours.md@cde0627c8d17",
+      "title": "0002: Times are half hours",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/cde0627c8d17/docs/adr/0002-half-hours.md",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/times.js",
+      "title": "shop/times.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+      "there": true
+     },
+     "quote": "The times come from shop/times.js.",
+     "place": "file:docs/adr/0002-half-hours.md@cde0627c8d17#L5",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:036d241f4fe3",
+      "title": "fix: no time in the past",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/036d241f4fe3",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/times.js",
+      "title": "shop/times.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+      "there": true
+     },
+     "quote": "fix: no time in the past",
+     "place": "commit:036d241f4fe3",
+     "state": "checked"
+    },
+    {
+     "kind": "changes",
+     "from": {
+      "id": "commit:cde0627c8d17",
+      "title": "feat: a customer chooses a time (#7)",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:shop/times.js",
+      "title": "shop/times.js",
+      "kind": "code",
+      "url": "https://github.com/example/bakery/blob/HEAD/shop/times.js",
+      "there": true
+     },
+     "quote": "feat: a customer chooses a time (#7)",
+     "place": "commit:cde0627c8d17",
+     "state": "checked"
+    }
+   ]
+  },
+  "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff": {
+   "thing": {
+    "id": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+    "title": "Message",
+    "kind": "message",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "shown-in",
+     "from": {
+      "id": "commit:29cd11ae0008",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff",
+      "title": "Message",
+      "kind": "message",
+      "there": true
+     },
+     "quote": "lead has shown this, and the person has kept it for the project: “The order page for a narrow telephone. Look at the part with the times.”",
+     "place": "commit:29cd11ae0008",
+     "state": "checked"
+    }
+   ]
+  },
+  "ticket:12": {
+   "thing": {
+    "id": "ticket:12",
+    "title": "Show allergens before the payment",
+    "kind": "ticket",
+    "url": "https://github.com/example/bakery/issues/12",
+    "when": "2027-01-05T14:27:02Z",
+    "there": true
+   },
+   "up": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "ticket:12",
+      "title": "Show allergens before the payment",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/12",
+      "when": "2027-01-05T14:27:02Z",
+      "there": true
+     },
+     "to": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "quote": "As docs/adr/0003-allergens-before-payment.md says.",
+     "place": "ticket:12#text",
+     "state": "checked"
+    }
+   ],
+   "down": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+      "title": "0003: Allergens stand above the pay button",
+      "kind": "decision",
+      "url": "https://github.com/example/bakery/blob/e5202b5c645d/docs/adr/0003-allergens-before-payment.md",
+      "when": "2027-01-04T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:12",
+      "title": "Show allergens before the payment",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/12",
+      "when": "2027-01-05T14:27:02Z",
+      "there": true
+     },
+     "quote": "It is shown where ticket #12 puts it.",
+     "place": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d#L5",
+     "state": "checked"
+    }
+   ]
+  },
+  "ticket:17": {
+   "thing": {
+    "id": "ticket:17",
+    "title": "Pay at the counter",
+    "kind": "ticket",
+    "url": "https://github.com/example/bakery/issues/17",
+    "when": "2027-01-05T14:32:02Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "implements",
+     "from": {
+      "id": "commit:d44e3a98a1b1",
+      "title": "feat: pay at the counter too",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/d44e3a98a1b1",
+      "when": "2027-01-05T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:17",
+      "title": "Pay at the counter",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/17",
+      "when": "2027-01-05T14:32:02Z",
+      "there": true
+     },
+     "quote": "Closes #17",
+     "place": "commit:d44e3a98a1b1#L3",
+     "state": "checked"
+    }
+   ]
+  },
+  "ticket:7": {
+   "thing": {
+    "id": "ticket:7",
+    "title": "A customer chooses a time",
+    "kind": "ticket",
+    "url": "https://github.com/example/bakery/issues/7",
+    "when": "2027-01-05T14:22:02Z",
+    "there": true
+   },
+   "up": [],
+   "down": [
+    {
+     "kind": "refers",
+     "from": {
+      "id": "commit:29cd11ae0008",
+      "title": "docs: keep order/order.html",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/29cd11ae0008",
+      "when": "2027-01-07T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:7",
+      "title": "A customer chooses a time",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/7",
+      "when": "2027-01-05T14:22:02Z",
+      "there": true
+     },
+     "quote": "7",
+     "place": "commit:29cd11ae0008#L5",
+     "state": "checked"
+    },
+    {
+     "kind": "refers",
+     "from": {
+      "id": "commit:cde0627c8d17",
+      "title": "feat: a customer chooses a time (#7)",
+      "kind": "commit",
+      "url": "https://github.com/example/bakery/commit/cde0627c8d17",
+      "when": "2027-01-03T09:00:00Z",
+      "there": true
+     },
+     "to": {
+      "id": "ticket:7",
+      "title": "A customer chooses a time",
+      "kind": "ticket",
+      "url": "https://github.com/example/bakery/issues/7",
+      "when": "2027-01-05T14:22:02Z",
+      "there": true
+     },
+     "quote": "feat: a customer chooses a time (#7)",
+     "place": "commit:cde0627c8d17#L1",
+     "state": "checked"
+    }
+   ]
+  }
+ },
+ "places": {
+  "allergens": "Must allergens be shown before payment?",
+  "kept": "When does the last basket leave?",
+  "near": "Who may pay by cheque in instalments?",
+  "nothing": "Which airline flies to Lisbon?",
+  "paid": "Why is every order paid online?",
+  "sesame": "sesame in bold letters",
+  "times": "Why are times half hours?"
+ }
+}

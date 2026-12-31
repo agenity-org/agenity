@@ -1,0 +1,119 @@
+package runtimehttp
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	checks "github.com/agenity-org/agenity/internal/delivery"
+)
+
+type someRounds struct{ dir string }
+
+func (s someRounds) Show(repo string) checks.Shown {
+	return checks.Shown{Rounds: []checks.Round{{ID: "r1", Repo: repo, State: checks.Red}}}
+}
+
+func (s someRounds) LogFile(id string) string {
+	if id != "r1" {
+		return ""
+	}
+	return filepath.Join(s.dir, "r1.log")
+}
+
+func (s someRounds) Set(want checks.Settings) error {
+	if len(want.Hosts) > 0 && want.Hosts[0] == "x/y" {
+		return errors.New("That is no name of a host.")
+	}
+	return os.WriteFile(filepath.Join(s.dir, "set"), fmt.Append(nil, want), 0o600)
+}
+
+func (s someRounds) Again(id string) error {
+	switch id {
+	case "r1":
+		return nil
+	case "r2":
+		return errors.New("There is a newer check of this branch.")
+	}
+	return checks.ErrNoRound
+}
+
+func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
+	s, _, _ := bareServer(t)
+	h := s.Handler()
+	ask := func(method, path, body string) (int, string) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+	if code, text := ask("PUT", "/api/v1/rounds/settings", "{}"); code != 409 || !strings.Contains(text, "switched off") {
+		t.Errorf("without rounds: %d %s", code, text)
+	}
+	if code, _ := ask("POST", "/api/v1/rounds/r1/again", ""); code != 404 {
+		t.Errorf("without rounds: %d", code)
+	}
+	dir := t.TempDir()
+	s.Rounds = someRounds{dir}
+	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"memory_mib":4096,"at_once":2,"hosts":["registry.example.org"]}`); code != 200 || !strings.Contains(text, `"where":`) {
+		t.Errorf("%d %s", code, text)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{{4096 0 2} [registry.example.org]}" {
+		t.Errorf("%s", got)
+	}
+	for body, want := range map[string]string{`{"hosts":["x/y"]}`: "no name of a host", `{"memory":1}`: "unknown field", `[]`: "cannot be read"} {
+		if code, text := ask("PUT", "/api/v1/rounds/settings", body); code != 400 || !strings.Contains(text, want) {
+			t.Errorf("%s: %d %s", body, code, text)
+		}
+	}
+	for id, want := range map[string]int{"r1": 200, "r2": 409, "r3": 404} {
+		if code, text := ask("POST", "/api/v1/rounds/"+id+"/again", ""); code != want {
+			t.Errorf("%s: %d %s", id, code, text)
+		}
+	}
+}
+
+func TestTheRoundsAndTheirLogs(t *testing.T) {
+	s, _, _ := bareServer(t)
+	h := s.Handler()
+	get := func(path string) (int, string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		h.ServeHTTP(w, r)
+		if kind := w.Header().Get("Content-Type"); !strings.HasPrefix(kind, "application/json") {
+			t.Errorf("%s is sent as %q", path, kind)
+		}
+		return w.Code, w.Body.String()
+	}
+	if code, text := get("/api/v1/rounds"); code != 200 || !strings.Contains(text, "switched off") {
+		t.Errorf("without rounds: %d %s", code, text)
+	}
+	if code, _ := get("/api/v1/rounds/r1/log"); code != 404 {
+		t.Errorf("a log without rounds: %d", code)
+	}
+	dir := t.TempDir()
+	s.Rounds = someRounds{dir}
+	if code, text := get("/api/v1/rounds?repo=https://git.example.org/ada/shop"); code != 200 || !strings.Contains(text, `"repo":"https://git.example.org/ada/shop"`) {
+		t.Errorf("%d %s", code, text)
+	}
+	if code, _ := get("/api/v1/rounds/r1/log"); code != 404 {
+		t.Errorf("a log that is gone: %d", code)
+	}
+	// It is what a program of an agent wrote, and as long as that liked.
+	long := "<script>alert(1)</script> the beginning\n" + strings.Repeat("x", 3*mostLog) + "\nthe end\n"
+	if err := os.WriteFile(filepath.Join(dir, "r1.log"), []byte(long), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, text := get("/api/v1/rounds/r1/log")
+	if code != 200 || strings.Contains(text, "<script>") || !strings.Contains(text, "the beginning") || !strings.Contains(text, "left out here") || !strings.Contains(text, `the end\n`) || len(text) > 3*mostLog {
+		t.Errorf("%d, %d bytes: %.200s", code, len(text), text)
+	}
+	if code, _ := get("/api/v1/rounds/..%2f..%2fauth.secret/log"); code < 400 {
+		t.Errorf("another file: %d", code)
+	}
+}

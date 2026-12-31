@@ -4,15 +4,43 @@ import { test as base, expect, type Page } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
+import { courseOf, homes, type Memory } from './projects';
 
 const DIST = join(__dirname, '../dist');
 const KINDS: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
+/** Half of a conversation aloud, as Agenity has it: nobody there does it, or its natural voice. */
+const NOBODY = { name: '', languages: [] as string[], voices: [] as string[], state: 'ready' };
+export const NATURAL = { voice: 'better', place: 'iogrid', name: 'Natural voice', languages: ['en', 'de'], voices: ['savannah', 'wyatt'], state: 'ready' };
+/** Of a WAV that the phone has sent: its seconds, those before somebody speaks in it, and those in which somebody does. */
+function measured(wav: Buffer) {
+  const loud: number[] = [];
+  for (let at = 44; at + 640 <= wav.length; at += 640) for (let i = at; i < at + 640; i += 2) if (Math.abs(wav.readInt16LE(i)) > 3000) { loud.push((at - 44) / 32000); break; } // in pieces of 20 ms
+  return { seconds: wav.readUInt32LE(40) / 32000, quiet: loud[0] ?? -1, loud: loud.length * 0.02 };
+}
+/** A quiet WAV of a tenth of a second, whose maker did not know its size when it began. The words stand in it, so that a test can read what is heard. */
+function sound(text: string) {
+  const words = Buffer.from(text), pad = words.length % 2, head = Buffer.alloc(44 + words.length + pad + 8), samples = Buffer.alloc(4800);
+  head.write('RIFF', 0); head.writeUInt32LE(0xffffffff, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(24000, 24); head.writeUInt32LE(48000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34);
+  head.write('LIST', 36); head.writeUInt32LE(words.length, 40); words.copy(head, 44); head.write('data', head.length - 8); head.writeUInt32LE(0xffffffff, head.length - 4);
+  for (let i = 0; i < 2400; i++) samples.writeInt16LE(Math.round(Math.sin(i / 10) * 900), i * 2);
+  return Buffer.concat([head, samples]);
+}
+
 export type State = ReturnType<typeof usual>;
 export function usual() {
   return {
-    up: true, refuses: '', held: null as null | (() => void)[], // the answers to a phone that comes in, while they are held back
+    up: true, slow: 0, refuses: '', held: null as null | (() => void)[], // the answers to a phone that comes in, while they are held back
+    speech: { listen: NOBODY, speak: NOBODY }, made: [] as { text: string; voice?: string }[], fails: null as null | 'busy' | 'silent', // what its voice had to say
+    sounds: [] as { language: string | null; before: string; kind?: string; seconds: number; quiet: number; loud: number; at: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
+    talks: 0, // when the last conversation aloud began, on whatever device
+    homes: homes(), courses: { bookshop: courseOf('shop').answer, 'garden-sensors': { cards: [], days: [] } } as Record<string, any>, // as Home and State get them
+    memory: null as null | Memory, // null: an Agenity in which phones cannot ask for it
+    sheets: {} as Record<string, object>, // none: this Agenity cannot tell more of a ticket than its way
+    pictures: true, // whether the ones that somebody has shown are still there
+    answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
     asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
       { name: 'Agenity', team: 'Agenity', itself: true, unread: 0, last: { text: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) } },
@@ -68,7 +96,7 @@ export function usual() {
   };
 }
 
-type Agenity = { at: string; state: State; news(kind?: string, data?: object): void; answers(to: string, body: string, more?: object): void; away(is: boolean): void };
+export type Agenity = { at: string; state: State; news(kind?: string, data?: object): void; answers(to: string, body: string, more?: object): void; away(is: boolean): void };
 let count = 0;
 
 export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Promise<Page> }>({
@@ -83,14 +111,31 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
         return r.end(readFileSync(is));
       }
       if (!state.up) return q.socket.destroy();
-      state.asked.push(`${q.method} ${path}`);
-      let body = '';
-      q.on('data', (d) => (body += d)).on('end', () => {
-        const [, , , what, name, part] = path.split('/'), given = body ? JSON.parse(body) : {};
+      state.asked.push(`${q.method} ${path}${url.search}`);
+      const got: Buffer[] = [];
+      q.on('data', (d) => got.push(d)).on('end', async () => {
+        if (state.slow) await new Promise((go) => setTimeout(go, state.slow));
+        const body = Buffer.concat(got), [, , , what, name, part] = path.split('/');
+        if (path === '/api/v1/speech/listen') {
+          state.sounds.push({ language: url.searchParams.get('language'), before: decodeURIComponent(String(q.headers['x-said-before'] ?? '')), kind: q.headers['content-type'], ...measured(body), at: Date.now() });
+          if (state.fails === 'silent') return;
+          if (state.fails) return json(r, 502, { error: `${state.speech.listen.name} does not answer.` });
+          return void Promise.resolve(state.understands.shift() ?? '').then((text) => json(r, 200, { text }));
+        }
+        const given = body.length ? JSON.parse(body.toString()) : {};
         if (path === '/api/v1/events/stream') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': hello\n\n'); ears.add(r); r.on('close', () => ears.delete(r)); return; }
         if (what === 'phone' && q.method === 'PUT' && state.held) { const answer = () => { state.named = given.name; json(r, 200, { ok: true }); }; state.held.push(answer); return; }
         if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); if (given.name) state.named = given.name; if ('rings' in given) state.rings = given.rings; return json(r, 200, { ok: true, ...(state.old ? {} : { rings: given.rings }) }); } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
-        if (what === 'chats' && !name) return json(r, 200, { chats: state.chats });
+        if (path === '/api/v1/speech') return json(r, 200, state.speech);
+        if (path === '/api/v1/speech/say') {
+          state.made.push(given);
+          if (state.fails === 'silent') return;
+          if (state.fails) return json(r, 502, { error: `${state.speech.speak.name} does not answer.` });
+          r.writeHead(200, { 'content-type': 'audio/wav' });
+          return r.end(sound(given.text));
+        }
+        if (path === '/api/v1/speech/begin' && !state.old) { state.talks++; news(); return json(r, 200, { since: state.talks }); }
+        if (what === 'chats' && !name) return json(r, 200, { chats: state.chats, ...(state.old ? {} : { talks: state.talks, for_you: state.homes.all.questions.length }) });
         if (what === 'chats' && part === 'read') { state.read[name] = given.at; const c = state.chats.find((x) => x.name === name); if (c) c.unread = 0; return json(r, 200, { ok: true }); }
         if (what === 'chats' && q.method === 'POST') {
           if (state.refuses) return json(r, 409, { error: state.refuses });
@@ -99,6 +144,27 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           return json(r, 201, m);
         }
         if (what === 'chats') return json(r, 200, { messages: state.said[name] ?? [] });
+        if (what === 'home' && !state.old) {
+          if (q.method === 'POST') return json(r, 200, { ok: true });
+          const home = state.homes[url.searchParams.get('project') ?? 'all'];
+          if (!home) return json(r, 404, { error: 'There is no such project any more.' });
+          return json(r, 200, url.searchParams.has('at') ? { ...home, past: true, now: url.searchParams.get('at'), questions: home.questions.slice(0, 1), look: [], news: [], decided: [] } : home);
+        }
+        if (what === 'for-you' && !state.old && q.method === 'POST') {
+          if (state.refuses) return json(r, 409, { error: state.refuses });
+          state.answered.push({ id: name, what: part, ...given });
+          for (const h of Object.values(state.homes)) for (const list of ['questions', 'look']) h[list] = h[list].filter((x: any) => x.id !== name);
+          news();
+          return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me', where: 'in your folder' } } : { id: `p${++count}` });
+        }
+        if (what === 'teams' && part === 'course' && !state.old) return json(r, 200, state.courses[name] ?? { cards: [], days: [] });
+        if (what === 'teams' && path.includes('/pictures/')) { const is = state.pictures; r.writeHead(is ? 200 : 404, { 'content-type': is ? 'image/png' : 'text/plain' }); return r.end(is ? readFileSync(join(__dirname, '../assets/icon.png')) : '404 page not found'); }
+        if (what === 'teams' && part === 'tickets' && state.sheets[path.split('/').at(-1)!]) return json(r, 200, state.sheets[path.split('/').at(-1)!]);
+        if (what === 'teams' && part === 'memory' && state.memory) {
+          const of = path.split('/')[6], { library, search, open, related } = state.memory, q = url.searchParams.get('q') ?? '', id = url.searchParams.get('id') ?? '';
+          const is = !of ? library : of === 'search' ? search[q] ?? { results: [], unknown: [q] } : (of === 'open' ? open : related)[id];
+          return is ? json(r, 200, is) : json(r, 404, { error: 'There is nothing at this place that you can read.' });
+        }
         if (what === 'teams' && !name) return json(r, 200, { teams: Object.keys(state.progress) });
         if (what === 'teams' && part === 'messages') return json(r, 200, { messages: state.rooms[name] ?? [] });
         if (what === 'teams' && part === 'progress') return json(r, 200, state.progress[name] ?? { tickets: [], agents: [] });
@@ -121,7 +187,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
   app: async ({ page, agenity }, use) => {
     const wrong: string[] = [];
     page.on('pageerror', (e) => wrong.push(e.message));
-    await use(async (path = '/') => {
+    await use(async (path = '/chats') => {
       await page.addInitScript(() => { if (!localStorage.getItem('left')) { localStorage.setItem('connection', '{"connected":"test"}'); if (!localStorage.getItem('liked')) localStorage.setItem('liked', '{"tells":false}'); } });
       await page.goto(agenity.at + path);
       return page;

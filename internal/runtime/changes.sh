@@ -7,8 +7,11 @@
 # done with a git folder of its own, which reads the same commits and has a copy of the index.
 #
 # $1 is "all"; "one" for what changed in the file whose name comes in, or "whole" for all of
-# its lines; "take" for that file itself, or for all files when no name comes in; "work" for
-# what was done since the time that comes in, as "touch -t" wants it, in UTC. For each
+# its lines; "take" for that file itself, or for all files when no name comes in; "show" for one
+# file by the name that the agent uses, from where it works, from the top or whole; "work" for
+# what was done since the time that comes in, as "touch -t" wants it, in UTC; "pushed" for
+# whether a commit was pushed from here, and one file of it: three lines come in, the commit,
+# the branch at the Git server and the name of the file. For each
 # answer a line goes out, "name bytes-that-follow bytes-there-were", and then the bytes. After
 # "tar 0 0" an archive follows, as long as it is.
 #
@@ -372,10 +375,43 @@ if [ "$1" = save ]; then
 	fail
 fi
 
-if [ "$1" = take ]; then
+if [ "$1" = pushed ]; then
+	{ read -r commit && read -r of && read -r file; } || exit 1
+	case $commit in '' | *[!0-9a-f]*) exit 1 ;; esac
+	: >"$own/facts"
+	if ours cat-file -e "$commit^{commit}" 2>/dev/null; then
+		[ "$commit" != "$head" ] || say newest
+		[ "$branch" != "$of" ] || say on
+		# Git notes here how each branch of the server came to be where it is: by a push from
+		# here, or by a fetch.
+		for note in "$common"/logs/refs/remotes/*/"$of"; do
+			[ -f "$note" ] || continue
+			tail -n 100 "$note" | cut -c 1-400 | grep "^[0-9a-f]* $commit " >"$own/notes" || continue
+			if grep -q 'update by push$' "$own/notes"; then say pushed; else say fetched; fi
+		done
+		ours show "$commit:$file" >"$own/file" 2>/dev/null || : >"$own/file"
+		give file 200000
+	fi
+	give facts 9000
+	exit 0
+fi
+
+if [ "$1" = take ] || [ "$1" = show ]; then
 	command -v tar >/dev/null || { echo "tar is not installed" >"$own/error" && fail; }
 	file=$(cat && echo x) file=${file%x}
-	if [ -n "$file" ]; then
+	if [ "$1" = show ]; then
+		called=${file##*/}
+		for from in "$place" "$top"; do
+			at=$(cd "$from" && cd -- "$(dirname -- "$file")" 2>/dev/null && pwd -P) && [ -f "${at%/}/$called" ] && break
+			at=
+		done
+		file=${at%/}/$called
+		case $file in
+			*/.git/*) : >"$own/names" ;;
+			"${top%/}"/*) printf '%s\0' "${file#"${top%/}"/}" >"$own/names" ;;
+			*) : >"$own/names" ;;
+		esac
+	elif [ -n "$file" ]; then
 		printf '%s\0' "$file" >"$own/names"
 	else
 		ours ls-files --cached --others --exclude-standard -z >"$own/names" 2>"$own/error" || fail

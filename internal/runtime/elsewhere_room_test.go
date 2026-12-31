@@ -27,7 +27,7 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 		return r.PlaceFor("opencode") + "," + r.PlaceFor("claude-code") + "," + r.PlaceFor("codex")
 	}
 	says := func() string {
-		for _, p := range r.Choices().ForAgents().Places {
+		for _, p := range r.Choices(Order{}).ForAgents().Places {
 			if p.ID == "kubernetes" {
 				return p.ByItself
 			}

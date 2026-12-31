@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestMain hides the container programs of the machine. An agent that a test started is stopped in the
@@ -12,6 +13,7 @@ import (
 // ran, with the home of the next test, and wrote into its folder while that was being removed. A test
 // that needs a podman puts its own in front.
 func TestMain(m *testing.M) {
+	reads = 300 * time.Millisecond // here, because whoever rings the phones of one test can still read it in the next one
 	bin, err := os.MkdirTemp("", "no-containers-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

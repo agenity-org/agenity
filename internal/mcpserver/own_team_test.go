@@ -73,7 +73,7 @@ func TestAnAgentThatIsRenamedWhileItCalls(t *testing.T) {
 	if !ok {
 		t.Fatal("it may not call")
 	}
-	if err := rt.Rename("boss", "chief"); err != nil {
+	if err := rt.Rename(runtime.Doer{}, "boss", "chief"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Stop("chief") })

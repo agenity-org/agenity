@@ -11,7 +11,7 @@
 -->
 <script>
   import { aloud } from "../../lib/aloud.svelte.js";
-  import { chatOf, choose, fullTitle, itself } from "../../lib/chats.svelte.js";
+  import { chatOf, fullTitle, itself, page } from "../../lib/chats.svelte.js";
   import MicButton from "./MicButton.svelte";
 
   let { chat = undefined, rows = null } = $props();
@@ -51,7 +51,7 @@
     if (aloud.live) return aloud.stop();
     const { name } = itself();
     aloud.start(name, null, name, { live: true });
-    choose(name);
+    page.turnsTo(name);
   }
 </script>
 

@@ -3,12 +3,16 @@
 // reads from them.
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
-/** What is sent with a message: the words, and how many minutes this clock is ahead of UTC. */
-export const asMessage = (body) => JSON.stringify({ body, zone: -new Date().getTimezoneOffset() });
+/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, and the IDs of the questions that it answers. */
+export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset() });
 
-let all = $state.raw(null), git = $state(''), talks = $state(0);
+let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */
 export const chats = () => all;
+/** How many questions wait for the person. It is the one red number: on the page, the phone and the icon. */
+export const forYou = () => asks4;
+/** How much there is to look at. */
+export const toLookAt = () => looks;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
@@ -16,6 +20,9 @@ export const gitHere = () => git;
 
 /** When the person began the last conversation aloud, on whatever device: a number that the daemon gives. */
 export const talksSince = () => talks;
+
+/** A line of the program itself in a chat: who works on, what Agenity has passed on, and what was for somebody else. */
+export const ofTheProgram = (m) => ["shift", "passed", "theirs"].includes(m.kind);
 
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
@@ -27,10 +34,20 @@ export const itselfAlways = () => (all || []).find((c) => c.itself);
 export const runsOn = (c) => [c.program, c.model, c.account && `on ${c.account}`].filter(Boolean).join(" · ");
 /** The model of an agent out of the list of the agents, for a person. The daemon knows the names (model_name). */
 export const modelOf = (s) => s?.model_name || s?.model || s?.stat_sheet?.model_tier || "";
-/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets both. */
-export const page = { showsChat: (_name) => {}, showsWork: (_work) => {} };
+/** By project: the one with the newest message first, and in it the lead does, then whoever wrote last. */
+export function byProject(list) {
+  const teams = new Map();
+  for (const c of list || []) if (!c.itself) teams.set(c.team, [...(teams.get(c.team) || []), c]);
+  return [...teams].map(([team, of]) => ({ team, of: of.sort((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0)) }));
+}
+/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets them.
+ *  turnsTo: the conversation that is in front, if one is, becomes the one with this agent. Nobody goes elsewhere for it. */
+export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, showsRoom: (_project, _ticket) => {}, turnsTo: (name) => choose(name) };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
+
+/** The person has signed out: the next one in this browser can be somebody else. */
+export const forgetChats = () => { all = null; git = ''; talks = 0; asks4 = 0; looks = 0; };
 
 const heard = new Set(), hasty = new Set();
 /** Calls it whenever something may be new. Returns what ends that. soon: before the list is read. */
@@ -56,7 +73,7 @@ export async function loadChats() {
       last = Date.now();
       const r = await fetch(API).catch(() => null);
       const got = r?.ok ? await r.json().catch(() => null) : null;
-      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; }
+      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; asks4 = got.for_you || 0; looks = got.to_look_at || 0; }
       for (const call of heard) call();
     } while (again);
   } finally { asks = false; }
@@ -81,5 +98,17 @@ export const showsOne = () => shows;
 export function choose(name = "") {
   if (name) open = name;
   shows = !!name;
-  try { localStorage.setItem(OPEN, open); sessionStorage.setItem(OPEN, shows ? "1" : ""); } catch {}
+  try { if (name) localStorage.setItem(OPEN, name); sessionStorage.setItem(OPEN, name ? "1" : ""); } catch {}
 }
+/** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
+export function nowTalking() {
+  const list = all || [], above = list.find((c) => c.itself);
+  return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;
+}
+
+// One message that the person wants to see: with whom it is, and its ID. The frame opens the conversation,
+// which goes to the message and says that it did.
+let sought = $state.raw({ name: "", id: "" });
+export const soughtMessage = () => sought;
+export function goToMessage(name, id) { sought = { name, id }; page.showsChat(name); }
+export function messageFound() { sought = { name: "", id: "" }; }

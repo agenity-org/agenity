@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { endAll, notBuilt, program, soon } from './program';
+import { restsAt, show } from './page';
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const pane = (page: Page, name: string) => page.locator('.leaf', { has: page.locator(`.term-pane[data-agent="${name}"]`) });
@@ -172,7 +173,7 @@ test.describe('with a stand-in for the daemon', () => {
     const at = (s: number) => new Date(Date.now() - 60_000 + s * 1000).toISOString();
     api.messages = [{ id: 'm1', author: 'operator', body: 'Make the cart.', created_at: at(0), delivered: ['tara'] }];
     await open(page);
-    await page.getByRole('tab', { name: 'Chat' }).click();
+    await show(page, 'Chat');
     await page.getByRole('button', { name: /tara/ }).first().click();
     const talk = page.getByTestId('conversation');
     await expect(talk).toContainText('Writes its note, then goes on as Kimi K3.1 Pro.');
@@ -185,7 +186,7 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(talk).not.toContainText('Writes its note');
     await expect(talk.locator('header')).toContainText('shop · Kimi K3.1 Pro');
     await page.screenshot({ path: info.outputPath('continue-chat.png') });
-    await page.getByRole('tab', { name: 'Agents' }).click();
+    await show(page, 'Agents');
     await row(page, 'tara').click();
     await expect(row(page, 'tara')).toContainText('Kimi K3.1 Pro');
     await expect(page.locator('.fact', { hasText: 'Model' })).toHaveText('ModelKimi K3.1 Pro');
@@ -207,8 +208,9 @@ test.describe('with a stand-in for the daemon', () => {
       await above(page, 'tara').getByRole('button').click();
       const ask = question(page, 'tara');
       await ask.getByRole('radio', { name: /Kimi/ }).check();
+      const box = await restsAt(ask);
       expect(await paleTexts(page, 'dialog'), 'in the question').toEqual([]);
-      const box = (await ask.boundingBox())!, yes = (await ask.getByRole('button', { name: /^Continue/ }).boundingBox())!;
+      const yes = (await ask.getByRole('button', { name: /^Continue/ }).boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       expect(box.y + box.height).toBeLessThanOrEqual(height);
@@ -217,7 +219,7 @@ test.describe('with a stand-in for the daemon', () => {
       if (size === 'wide') return;
       const small = await ask.locator('button, label').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).filter((b) => b.width < 40 || b.height < 40).length);
       expect(small, 'what one taps is 40 px').toBe(0);
-      expect(await ask.getByRole('button', { name: 'Cancel' }).evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }), 'the word stands in one line').toBe(1);
+      expect(await ask.getByRole('button', { name: 'Cancel' }).locator('span').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }), 'the word stands in one line').toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(390);
     });
   }
@@ -295,7 +297,7 @@ test.describe('with the real program', () => {
     await page.reload();
     await expect(pane(page, 'tara')).toContainText('I am claude-opus-5-6 on claude-2', soon);
     expect((await chat()).filter((m) => m.startsWith('Goes on as')), 'the person reads it once').toHaveLength(1);
-    await page.getByRole('tab', { name: 'Chat' }).click(); // the only conversation is open
+    await show(page, 'Chat'); // the only conversation is open
     const talk = page.getByTestId('conversation');
     await expect(talk.getByTestId('shift-line')).toHaveText('Goes on as claude-opus-5-6 now, on "Second".', soon);
     await expect(talk.locator('header')).toContainText('claude-opus-5-6');

@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +12,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
+	"github.com/agenity-org/agenity/internal/vault"
 )
 
 // The page talks with a person aloud. A voice of the register (register.Voice) does it better
@@ -39,15 +43,32 @@ func (s *Server) speechWay(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"listen": listen, "speak": speak})
 }
 
-// speechBegins notes that the person begins a conversation aloud on some device, and tells the pages: two of
-// them in one room would both read each answer, and each would take the voice of the other for the person.
-func (s *Server) speechBegins(w http.ResponseWriter, _ *http.Request) {
-	var since int64
-	for done := false; !done; {
-		before := s.talksSince.Load()
-		since = max(time.Now().UnixMilli(), before+1)
-		done = s.talksSince.CompareAndSwap(before, since)
+// talksAloud is when each person began the last conversation aloud.
+type talksAloud struct {
+	mu    sync.Mutex
+	since map[string]int64
+}
+
+func (t *talksAloud) of(person string) int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.since[person]
+}
+
+func (t *talksAloud) begin(person string) int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.since == nil {
+		t.since = map[string]int64{}
 	}
+	t.since[person] = max(time.Now().UnixMilli(), t.since[person]+1)
+	return t.since[person]
+}
+
+// speechBegins notes that a person begins a conversation aloud on some device, and tells the pages: two of
+// theirs in one room would both read each answer, and each would take the voice of the other for the person.
+func (s *Server) speechBegins(w http.ResponseWriter, r *http.Request) {
+	since := s.talks.begin(s.who(r.Context()))
 	s.transcripts.notify(allTeams)
 	writeJSON(w, http.StatusOK, map[string]any{"since": since})
 }
@@ -219,11 +240,13 @@ func (s *Server) voiceConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.rt.ConnectVoice(r.Context(), pick, func(kind, label, key string) error {
-		id := "" // or that of the newest, which counts: it is refused by now, and nobody needs it again
+		id := "" // or that of their newest: it is refused by now, and nobody needs it again. That of somebody else stays.
 		for _, before := range s.Vault.ListByProvider(kind) {
-			id = before.ID
+			if s.mayChange(r.Context(), before.ID) {
+				id = before.ID
+			}
 		}
-		_, err := s.Vault.Set(id, kind, label, "", key)
+		_, err := s.keepKey(r.Context(), id, kind, label, key)
 		return err
 	})
 	if err != nil {
@@ -261,6 +284,13 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 			c.Own.KeyID = before.KeyID
 		}
 	}
+	if body.Own != nil && before != nil && (key != "" || *c.Own != *before) && s.Vault != nil {
+		theirs := slices.ContainsFunc(s.Vault.List(), func(k vault.CredMeta) bool { return k.ID == before.KeyID })
+		if theirs && !s.mayRemove(r.Context(), before.KeyID) {
+			refuse(http.StatusForbidden, s.nameOf(s.ownerOf(people.Subscription, before.KeyID))+" has connected the own voice that is here, with a key of theirs. There is room for one, so only they can change it. When they remove their key in the settings, you can connect yours.")
+			return
+		}
+	}
 	if err := s.rt.CheckVoice(c); err != nil {
 		refuse(http.StatusBadRequest, sentence(err))
 		return
@@ -271,7 +301,7 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		at, _ := url.Parse(c.Own.Address)
-		id, err := s.Vault.Set(c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), "", key)
+		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key)
 		if err != nil {
 			refuse(http.StatusInternalServerError, "The key could not be stored: "+err.Error())
 			return
@@ -283,6 +313,20 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.rt.Voice())
+}
+
+// keepKey stores a key of who asks, in the place of their own of this ID or as a new one.
+func (s *Server) keepKey(ctx context.Context, id, kind, label, key string) (string, error) {
+	if id != "" && !s.mayChange(ctx, id) {
+		id = "" // that of somebody who was taken out: it stays theirs, and nothing uses it any more
+	}
+	is, err := s.Vault.Set(id, kind, label, "", key)
+	if err == nil && is != id {
+		if err = s.owns(ctx, is); err != nil {
+			_ = s.Vault.Delete(is) // else it would be the first person's
+		}
+	}
+	return is, err
 }
 
 // sentence writes an error as one.

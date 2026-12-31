@@ -399,4 +399,11 @@ func (t *Terminal) Killed() bool {
 	return t.how.Code == -1 && t.how.Error == ""
 }
 
+// Why is what kept the program from running, or took it away with its computer. It is "" when the
+// program ended with a code or by a signal. It waits for the end.
+func (t *Terminal) Why() string {
+	<-t.done
+	return t.how.Error
+}
+
 func (t *Terminal) Close() error { return nil }

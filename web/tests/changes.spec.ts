@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
-import { bar, menu, view } from './page';
+import { arrange, arrangements, bar, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 let api: StandIn;
@@ -38,11 +38,10 @@ const files = {
 };
 
 async function open(page: Page, theme = 'dark') {
-  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
+  await page.addInitScript((t) => { if (window !== top) return; localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/#agents');
   await bar(page).waitFor();
-  if (await view(page, 'Changes').count()) await view(page, 'Changes').click();
-  else await menu(page, 'Changes'); // a phone
+  await show(page, 'Changes');
 }
 const pane = (page: Page) => page.locator('.changes');
 const shows = (page: Page, ...texts: string[]) => Promise.all(texts.map((t) => expect(pane(page)).toContainText(t)));
@@ -171,14 +170,15 @@ test('a file that is as before when the list is made again is not shown any more
 });
 
 test('it follows the agent that the person looks at, and says what to do when that one does not run', async ({ page }) => {
-  await open(page);
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  await page.goto(api.url + '/app/#changes'); // nobody is there: then only an address leads to it
   await expect(page.getByTestId('ws-start')).toBeVisible();
   api.sessions = [agent('one'), agent('two', { live: false })];
   api.changes.one = { list: busy };
   await shows(page, '4 files changed');
-  await view(page, 'Agents').click();
+  await show(page, 'Agents');
   await page.locator('.srow', { hasText: 'two' }).click();
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await show(page, 'Changes');
   await shows(page, 'Start the agent to see its changes.');
   await expect(pane(page)).not.toContainText('4 files');
   api.changes.two = { list: { ...clean, files: [ODD] } };
@@ -209,17 +209,19 @@ test('it says when there is no answer', async ({ page }) => {
 });
 
 test('who has tabs of an earlier release gets this one once', async ({ page }) => {
+  api.sessions = [agent('one')];
   const tab = (name: string, widget: string) => ({ id: name, name, layout: { kind: 'leaf', id: widget, widget, config: {} } });
   await page.goto(api.url + '/favicon.svg');
   await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
   await page.goto(api.url + '/app/#agents');
-  const names = page.getByRole('tab').locator('.word');
-  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Changes', 'Mine']);
-  await page.getByRole('tab', { name: 'Changes' }).click({ button: 'right' });
+  // The Team room was a view of its own then: today it is a place, and only what a person arranges is left here.
+  expect(await arrangements(page)).toEqual(['Agents', 'Changes', 'Mine']);
+  await arrange(page, 'Changes');
+  await page.getByRole('button', { name: 'More for Changes' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Mine']);
+  expect(await arrangements(page)).toEqual(['Agents', 'Mine']);
   await page.reload();
-  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Mine']);
+  expect(await arrangements(page)).toEqual(['Agents', 'Mine']);
 });
 
 test('what an agent has committed can still be read and downloaded', async ({ page }) => {
@@ -229,7 +231,7 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
     [LINK.id]: { link: true, parts: [{ from: 1, lines: ['+/etc/passwd'] }] }, [BIG.id]: { binary: true },
   };
   api.sessions = [agent('one')];
-  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big' } };
+  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big', [PICTURE.id]: 'a picture' } };
   await open(page);
   await shows(page, 'Nothing changed since the last saved version.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
   const file1 = page.getByRole('region', { name: 'What stands in the file' });
@@ -253,7 +255,9 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
   await file1.getByRole('button', { name: 'Download' }).click();
   await expect(pane(page).getByRole('alert')).toHaveText('It could not be downloaded: this file is too big to download here.');
   await page.getByRole('button', { name: PICTURE.path }).click();
+  await expect(file1.locator('iframe')).toBeVisible(); // its preview is there, so only the download finds nothing
   await expect(pane(page).getByRole('alert')).toHaveCount(0);
+  delete api.changes.one.saved![PICTURE.id];
   await file1.getByRole('button', { name: 'Download' }).click();
   await expect(pane(page).getByRole('alert')).toHaveText('This file is not there any more. Refresh the list.');
   expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();
@@ -281,7 +285,7 @@ test('the real program shows what is in the folder of an agent', async ({ page }
   git('add', '.');
   git('commit', '-qm', 'the shop');
   await dashboard(page, a, `http://localhost:${a.port}`);
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await show(page, 'Changes');
   await expect(pane(page)).toContainText('Nothing changed since the last saved version.', soon);
   await shows(page, 'The saved versions are only here.', '“Download all” saves the files on your computer.');
   write('shop.txt', 'open\nfrom ten\n');

@@ -32,11 +32,12 @@ const everybody = "worker reviewer tester architect orchestrator shepherd"
 // whoMay is what each tool is for, once more, so that a change of the table is a
 // change here too. The calls below ask for nothing that needs more than the tool.
 var whoMay = map[string]string{
-	"get_task": everybody, "send_to_session": everybody, "alert_human": everybody, "list": everybody, "get_peer_card": everybody,
+	"get_task": everybody, "send_to_session": everybody, "alert_human": everybody, "close_question": everybody, "list": everybody, "get_peer_card": everybody,
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
-	"tickets": everybody, "ticket": everybody,
+	"tickets": everybody, "ticket": everybody, "prove": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
+	"search": everybody, "fetch": everybody, "related": everybody,
 	"hand_over": everybody, "take_over": everybody, "look_back": everybody, // see TestOnlyOneLeads for who may do nothing else
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
 	"project_ticket":  "orchestrator",
@@ -321,7 +322,7 @@ func TestAnAgentStopsTheOnesItStarted(t *testing.T) {
 	check("hand", hand, "pause", paused("kid1", true), true)
 	check("hand", hand, "pause", paused("kid1", false), true)
 	check("hand", hand, "pause", paused("eve", true), false)
-	if err := rt.Rename("hand", "palm"); err != nil {
+	if err := rt.Rename(runtime.Doer{}, "hand", "palm"); err != nil {
 		t.Fatal(err)
 	}
 	check("with a new name", hand, "stop_session", map[string]any{"name": "kid1"}, true)

@@ -551,7 +551,7 @@ func TestAConversationThatBeginsEmpty(t *testing.T) {
 			m.works("ada", m.clones("ada"))
 			m.says("ada", "remember pear", "noted")
 			m.signsIn(m.r, "work", "max")
-			var goOn told
+			var goOn goOns
 			hooks := WorkHooks{Tell: goOn.tell, Talked: func() []SentMessage {
 				return []SentMessage{{ID: "one", From: "operator", To: "ada", Text: "Make the chart blue.", At: time.Now().Add(-time.Hour)}}
 			}, Told: func(string, string) []SentMessage {
@@ -563,7 +563,7 @@ func TestAConversationThatBeginsEmpty(t *testing.T) {
 			if one.name == "its record is gone" { // between the change of the row and the start
 				m.r.Shutdown(5 * time.Second)
 				m.starts(false)
-				if _, err := m.r.StartNow("ada", true, false); err != nil {
+				if _, err := m.r.StartNow(itDoes, "ada", true, false); err != nil {
 					t.Fatal(err)
 				}
 				s, _ := m.r.Get("ada")

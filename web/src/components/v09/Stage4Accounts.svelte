@@ -118,15 +118,18 @@
         // Those that a person signs in to are not in the vault: only their own programs keep them.
         try {
           const c = await fetch(`${API}/claude-accounts`);
-          const signed = ((c.ok && (await c.json()).accounts) || []).filter((x) => !x.maker || x.sign_in); // the others are in the vault
+          const said = c.ok ? await c.json() : {};
+          const signed = (said.accounts || []).filter((x) => !x.maker || x.sign_in); // the others are in the vault
           entries.push(...signed.map((x) => (x.sign_in
-            ? { id: x.id, label: x.label, provider: register.providers.find((p) => p.id === x.maker)?.account, provider_label: x.plan }
-            : { id: x.id, label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude', used: Math.max(x.five_hours?.used ?? 0, x.week?.used ?? 0) + (x.use === 'itself' ? 1000 : 0) })));
+            ? { id: x.id, owner: said.owners?.[x.id], label: x.label, provider: register.providers.find((p) => p.id === x.maker)?.account, provider_label: x.plan }
+            : { id: x.id, owner: said.owners?.[x.id], label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude', used: Math.max(x.five_hours?.used ?? 0, x.week?.used ?? 0) + (x.use === 'itself' ? 1000 : 0) })));
           endedOnes = signed.filter((x) => x.ended).map((x) => x.id);
         } catch {}
       }
     } catch {}
-    vaultEntries = [...entries, ...ofInstallation(register)]; // one that a person added goes before
+    // What somebody else has connected is there only when they have lent it to this project.
+    const lent = new Set(register.providers.flatMap((p) => p.accounts.map((a) => a.id)));
+    vaultEntries = [...entries.filter((v) => !v.owner || lent.has(v.id)), ...ofInstallation(register)]; // one that a person added goes before
     settle();
   }
 

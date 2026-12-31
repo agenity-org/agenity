@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { inPane, view } from './page';
+import { inPane, restsAt, show } from './page';
 
 let api: StandIn;
 let typed: string[]; // what arrived in its terminal
@@ -119,14 +119,14 @@ test('a click shows its screen, and what a person types there goes to it as thei
 
 test('it can be chosen in a terminal like every agent', async ({ page }) => {
   await open(page);
-  await view(page, 'Terminal').click();
+  await show(page, 'Terminal');
   await pane(page, 'tester').locator('.agent-pill').click();
   const list = page.locator('.agent-menu');
   await expect(list.getByRole('button').first()).toContainText('Agenity');
   await list.getByRole('button', { name: /Agenity/ }).click();
   await expect(work(page)).toContainText('I am Agenity');
   await expect.poll(() => panes(page)).toEqual(['lead', 'Agenity']);
-  await view(page, 'Changes').click(); // it changes no files
+  await show(page, 'Changes'); // it changes no files
   await page.locator('.agent-pill').click();
   await expect(list).toContainText('lead');
   await expect(list).not.toContainText('Agenity');
@@ -192,7 +192,7 @@ test('from Claude to GPT and to Kimi: each subscription brings its program', asy
   await expect(question(page).getByRole('radio')).toHaveCount(8);
   await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
   await page.setViewportSize({ width: 390, height: 844 });
-  const box = (await question(page).boundingBox())!;
+  const box = await restsAt(question(page));
   expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
   await page.screenshot({ path: info.outputPath('itself-programs-phone.png') });
 });
@@ -230,12 +230,12 @@ test('on a model that costs per use there is no program: what it does stands the
 
 test('without any other agent its terminal is one click away too, and so is the way back', async ({ page }) => {
   api.sessions = [];
-  await open(page);
-  await expect(page.getByTestId('ws-start')).toBeVisible();
-  await card(page).click();
-  await expect(work(page)).toContainText('I am Agenity');
+  await page.goto(api.url + '/app/#/team');
   await expect(card(page)).toBeVisible();
-  await inPane(pane(page, 'Agenity'), 'Close pane');
+  await expect(page.getByTestId('ws-start')).toBeVisible();
+  await card(page).getByRole('link').first().click();
+  await expect(work(page)).toContainText('I am Agenity');
+  await page.locator('#content').getByRole('link', { name: 'Team', exact: true }).click();
   await expect(work(page)).toHaveCount(0);
   await expect(page.getByTestId('ws-start')).toBeVisible();
   // When it is not here any more, nobody looks for it.
@@ -258,7 +258,7 @@ test.describe('on a phone', () => {
     await page.screenshot({ path: info.outputPath('itself-terminal-phone.png') });
     await work(page).getByRole('button', { name: 'Change the model' }).tap();
     await expect(question(page).getByRole('radio')).toHaveCount(5);
-    const box = (await question(page).boundingBox())!;
+    const box = await restsAt(question(page));
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(box.y + box.height).toBeLessThanOrEqual(844);

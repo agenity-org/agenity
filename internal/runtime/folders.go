@@ -121,7 +121,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	me, known := r.standingLocked(name)
 	spec.startedBy = me.id
 	if d := r.desired[me.id]; d != nil {
-		spec.further = d.above()
+		spec.further, spec.For = d.above(), d.spec.For
 	}
 	r.mu.Unlock()
 	if by.ID != "" && !known {
@@ -138,7 +138,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 			}
 		}
 	}
-	if !slices.ContainsFunc(r.Choices().ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
+	if !slices.ContainsFunc(r.Choices(Order{spec.For, spec.Team}).ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
 		return nil, nil, fmt.Errorf("no agent can start in the place %q now. agenity.choices names the places", spec.Where)
 	}
 	if spec.Where = r.StartsIn(spec.Where, &spec); spec.Where != "here" {
@@ -151,7 +151,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	} else if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
 		return nil, nil, err
 	}
-	model, err := r.modelFor(spec.AgentSlug, spec.StatSheet.ModelTier)
+	model, err := r.modelFor(spec.AgentSlug, spec.StatSheet.ModelTier, Order{spec.For, cmp.Or(spec.Team, "default")})
 	if err != nil {
 		return nil, nil, err
 	}

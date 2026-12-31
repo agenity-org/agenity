@@ -3,8 +3,9 @@
 import { useSyncExternalStore } from 'react';
 import { safe } from './safe';
 
-export type Liked = { language: string; voice: string; rate: number; lock: boolean; tells?: boolean };
-const KEY = 'liked', USUAL: Liked = { language: '', voice: '', rate: 1, lock: false };
+/** voice is the one of this phone, natural that of Agenity: "" for the usual one. */
+export type Liked = { language: string; voice: string; natural: string; rate: number; lock: boolean; tells?: boolean };
+const KEY = 'liked', USUAL: Liked = { language: '', voice: '', natural: '', rate: 1, lock: false };
 let now: Liked | null = null;
 const ears = new Set<() => void>();
 export const liked = {
