@@ -9,6 +9,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/browsers"
 )
 
 // Where an agent works no model can know, so each one is told, on every model: the place, the
@@ -133,6 +135,9 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 			b.WriteString(" Git is signed in there: never ask for a password or a token.")
 		}
 		b.WriteString("\n")
+	}
+	if spec.Cwd != "" && browsers.Near(spec.Cwd) != "" {
+		b.WriteString("- Tests here drive a browser with Playwright. Install none: `agenity mise run walk`, or `agenity mise x -- <any command>`, brings the Chromium of the version in the lock file and a display that nobody sees.\n")
 	}
 	if own := r.BuiltInGit(); own != "" && GitServer(cmp.Or(spec.RepoURL, r.GitRemote(spec.Cwd))) == GitServer(own) {
 		b.WriteString("- The repository lies at Agenity's own Git server. No person can open an address there, so give them none. In a message to the person, `[the page](index.html)` opens this file of your folder in Agenity, and `#12` that ticket.\n")

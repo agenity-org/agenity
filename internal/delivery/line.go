@@ -189,6 +189,10 @@ func (w *Written) commands(p place, stack string, commands []command, tools []to
 	}
 	lock := ""
 	for _, t := range tools {
+		if t.lock == "" {
+			w.Notes = append(w.Notes, "The project names its own version of "+t.name+", "+t.version+": run `agenity mise lock` and commit "+lockFile+", so that everybody gets the same one.")
+			return nil
+		}
 		some, err := stacks.ReadFile("stacks/" + t.lock + "/mise.lock.tmpl")
 		if err != nil {
 			return err
@@ -202,13 +206,28 @@ func (w *Written) commands(p place, stack string, commands []command, tools []to
 	return w.put(p, lockFile, lock)
 }
 
-// tool is a program that the commands need, and the folder with its lock file.
+// tool is a program that the commands need, and the folder with its lock file, "" for none.
 type tool struct{ name, version, lock string }
 
 var toolsOf = map[string][]tool{
 	Web:    {{"node", "24", Web}},
 	Go:     {{"go", "1.27", Go}},
 	Python: {{"python", "3.13", Python}, {"uv", "0.11", Python}},
+}
+
+// inFiles is where a project says which version of a tool it is made for, for whoever has no mise.
+var inFiles = map[string][]string{"node": {".nvmrc", ".node-version"}, "python": {".python-version"}}
+
+var plainVersion = regexp.MustCompile(`^v?(\d+(?:\.\d+){0,2})$`)
+
+// names is that version, "" when it says none, or one that only its own program understands (lts/*).
+func (p place) names(tool string) string {
+	for _, file := range inFiles[tool] {
+		if is := plainVersion.FindStringSubmatch(strings.TrimSpace(p.read(file))); is != nil {
+			return is[1]
+		}
+	}
+	return ""
 }
 
 // command is one of the seven.
@@ -385,6 +404,11 @@ var theirs = map[string][]string{
 func (p place) commands(stack string) (all []command, tools []tool) {
 	usual := map[string]usually{Web: p.web(), Go: goCommands, Python: p.python()}[stack]
 	tools = slices.Clone(toolsOf[stack])
+	for i, t := range tools {
+		if names := p.names(t.name); names != "" && names != t.version {
+			tools[i] = tool{name: t.name, version: names}
+		}
+	}
 	runners, just := p.runners(), false
 	for _, name := range Names {
 		c := command{name: name, needs: name != "setup" && name != "deploy" && name != "undo"}

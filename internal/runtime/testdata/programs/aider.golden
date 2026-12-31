@@ -67,6 +67,7 @@ arg /usr/local/bin/aider
 arg --yes-always
 arg --no-auto-commits
 env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
 env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
@@ -102,6 +103,7 @@ arg --yes-always
 arg --no-auto-commits
 env ANTHROPIC_API_KEY=value-of-anthropic-api
 env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
 env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp

@@ -66,6 +66,8 @@ If the test program of the project can write down which lines its tests have run
 
 **Not yet:** walk, deploy and undo say in one sentence that there is none yet. That is right until there is something to use and a place to put it.
 
+**A walk through a page:** let it drive a browser with Playwright. Nobody installs that browser: agenity mise run walk brings the Chromium of the version in the lock file and a display that nobody sees, and so do the checks of Agenity.
+
 **The check:** the commit has the status “Agenity: check” in green. Agenity gives it after it has run setup and check, broken the source files on purpose in a copy, and seen that check says no then. Whoever pushed is told. Only then this ticket is closed.
 `, CommandsFile, lockFile, file, command)
 }
