@@ -478,7 +478,7 @@ func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, 
 		return issue, missing("Ticket #%d does not say when it is proven. That comes first: agenity.write_ticket with proven_when.", number)
 	case !to.Person && ledger.Built(who, to):
 		return issue, Builder{Refusal{http.StatusForbidden, fmt.Sprintf("%s has built ticket #%d, or a part of it, and cannot prove it.", to.Agent, number)}, who}
-	case to.Person && saysNothing(why):
+	case to.Person && by.Agent != runtime.Itself && saysNothing(why): // Agenity says what is known, also when that is little
 		return issue, missing("Say in why what only the person can see there, and where they look: they read that and nothing else.")
 	}
 	e := ledger.Event{Ticket: number, By: by, Kind: ledger.ProofAsked, Data: ledger.Data{To: to.Agent, ToID: to.ID}}

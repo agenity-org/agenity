@@ -70,8 +70,11 @@ for (const [screen, size] of Object.entries(SCREENS)) for (const theme of ['ligh
   });
 
   test(`several tickets are one card, ${screen}, ${theme}`, async ({ page }, info) => {
-    const first = asks(2, 'The door');
-    for (const [n, title] of [[3, 'The window'], [4, 'The roof'], [5, 'The floor'], [6, 'The lamp']] as const) asks(n, title, { with: first.id, why: `Nobody has said what to open. What was done stands in the ticket. It is proven when: somebody sees ${title.toLowerCase()}.`, opens: n === 3 ? ['https://shop.example.org/window/'] : n === 4 ? ['http://127.0.0.1:3000/'] : undefined });
+    Object.assign(api.home.shop, { says: '0 of 5 tickets proven, 5 wait for their proof, and nobody is at work: 5 questions wait for you.', of: 5 });
+    const first = asks(2, 'The door', { why: 'Open index.html. It is proven when: the door opens.' });
+    for (const [n, title, at] of [[3, 'The window', 'https://shop.example.org/window/'], [4, 'The roof', 'http://127.0.0.1:3000/'], [5, 'The floor', ''], [6, 'The lamp', '']] as const) {
+      asks(n, title, { with: first.id, opens: at ? [at] : undefined, why: `${at ? `Open ${at}.` : 'Nobody has said what to open. What was done stands in the ticket.'} It is proven when: somebody sees ${title.toLowerCase()}.` });
+    }
     await open(page, { size, theme });
     await expect(card(page)).toHaveCount(1);
     await expect(number(page), 'each ticket is a question').toHaveText('5');

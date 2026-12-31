@@ -92,7 +92,7 @@
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {/snippet}
 
-{#if line}<div class="line" id={`card-${q.id}`} tabindex="-1" data-testid="question">{@render inside()}</div>
+{#if line}<div class="line" role="group" aria-label={q.text} id={`card-${q.id}`} tabindex="-1" data-testid="question">{@render inside()}</div>
 {:else}<Card ask data-testid="question" {...(who ? { id: `card-${q.id}`, tabindex: -1 } : {})}>{@render inside()}</Card>{/if}
 
 <style>

@@ -25,6 +25,7 @@ import (
 type asking struct {
 	*talkers
 	git   *boardtest.Host
+	log   ledger.Log
 	heard *broughtTo
 	red   map[int]bool // tickets whose checks are red or still run
 }
@@ -42,7 +43,7 @@ var _ Rounds = (*checks.Rounds)(nil)
 // waitsForProof starts that project, with these helpers beside the lead.
 func waitsForProof(t *testing.T, helpers ...string) *asking {
 	t.Helper()
-	h := &asking{talkers: newTalkers(t), git: boardtest.New(t, "gitea"), red: map[int]bool{}}
+	h := &asking{talkers: lasting(t), git: boardtest.New(t, "gitea"), log: someLog(t), red: map[int]bool{}}
 	h.git.Clock = func() time.Time { return time.Now().Add(2 * time.Second) } // a server counts in seconds
 	in := filepath.Join(h.repos, "a")
 	podman, err := exec.LookPath("podman")
@@ -53,20 +54,25 @@ func waitsForProof(t *testing.T, helpers ...string) *asking {
 	h.talkers.git(in, "init", "-q")
 	h.talkers.git(in, "remote", "add", "origin", h.git.Repo()+".git")
 	h.connects(h.git)
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
-	h.rt.KeepLog(h.person.Scribe.Log())
-	h.rt.KeepProofs(h.person.Scribe.Unproven)
-	h.rt.HoldMethod(t.Context(), board.Covers(h.rt.StateDir()))
-	h.person.Rounds = itsChecks{someRounds{t.TempDir()}, h.red}
+	h.keeps()
 	h.gives()
-	h.heard = &broughtTo{Deliverer: h.person.Deliverer}
-	h.person.Deliverer = h.heard
 	h.joins("ann", "tech-lead")
 	for _, name := range helpers {
 		h.joins(name, "backend-developer")
 	}
 	h.reads()
 	return h
+}
+
+// keeps gives the daemon of this moment what the program gives it.
+func (h *asking) keeps() {
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), h.log, h.rt.Holding)
+	h.rt.KeepLog(h.person.Scribe.Log())
+	h.rt.KeepProofs(h.person.Scribe.Unproven)
+	h.rt.HoldMethod(h.t.Context(), board.Covers(h.rt.StateDir()))
+	h.person.Rounds = itsChecks{someRounds{h.t.TempDir()}, h.red}
+	h.heard = &broughtTo{Deliverer: h.person.Deliverer}
+	h.person.Deliverer = h.heard
 }
 
 func (h *asking) joins(name, role string) {
@@ -82,14 +88,19 @@ func (h *asking) reads() {
 	}
 }
 
-// built is a new ticket that an agent has built and handed in.
+// built is a new ticket that an agent has built and handed in, and Agenity has read the Git server since.
 func (h *asking) built(by, title, proven string) (number int) {
+	h.t.Helper()
+	defer h.reads()
+	return h.handsIn(by, title, proven)
+}
+
+func (h *asking) handsIn(by, title, proven string) (number int) {
 	h.t.Helper()
 	var made struct{ Number int }
 	h.does("ann", "write_ticket", map[string]any{"title": title, "text": "As they have asked for it.", "proven_when": proven, "points": 2, "agent": by}, &made)
 	h.does(by, "write_ticket", map[string]any{"number": made.Number, "column": "in-progress"}, nil)
 	h.does(by, "write_ticket", map[string]any{"number": made.Number, "column": "uat"}, nil)
-	h.reads()
 	return made.Number
 }
 
@@ -113,9 +124,17 @@ func (h *asking) ends(name string) string {
 	return h.rt.StepEnds(h.t.Context(), runtime.Caller{ID: is.AgentID, Name: name})
 }
 
-// letsItPass: the lead hears what waits for its proof, and its next step is over too.
+// letsItPass: the lead hears what waits for its proof, and its next step is over too. Nobody was asked about anything before.
 func (h *asking) letsItPass(numbers ...int) {
 	h.t.Helper()
+	if h.letsItPassToo(numbers...); h.asks() != "" || len(h.heard.all) > 0 {
+		h.t.Fatalf("before the next minute somebody is asked: %s, %q", h.asks(), h.heard.all)
+	}
+}
+
+func (h *asking) letsItPassToo(numbers ...int) {
+	h.t.Helper()
+	before := h.asks()
 	_, is := h.rt.Get("ann")
 	h.rt.Heard(runtime.Caller{ID: is.AgentID, Name: "ann"}, "somebody") // what it hears it hears once until somebody writes to it
 	said := h.ends("ann")
@@ -125,7 +144,7 @@ func (h *asking) letsItPass(numbers ...int) {
 		}
 	}
 	h.round(0)
-	if h.asks() != "" || len(h.heard.all) > 0 {
+	if h.asks() != before || len(h.heard.all) > 0 {
 		h.t.Fatalf("before its next step is over somebody is asked: %s, %q", h.asks(), h.heard.all)
 	}
 	if said := h.ends("ann"); said != "" {
@@ -137,7 +156,9 @@ func (h *asking) letsItPass(numbers ...int) {
 func (h *asking) round(later time.Duration) {
 	h.t.Helper()
 	h.person.endsWhatIsOver(h.t.Context())
-	h.person.asksInPlace(h.t.Context(), time.Now().Add(later))
+	if later > 0 {
+		h.person.asksInPlace(h.t.Context(), time.Now().Add(later))
+	}
 }
 
 func (h *asking) questions() []foryou.Item { return h.rt.ForYou().Waiting(foryou.Question) }
@@ -182,7 +203,7 @@ func TestTheOnlyTicketOfALeadThatNobodyIsAskedAbout(t *testing.T) {
 		t.Fatalf("the lead hears %q", said)
 	}
 	h.tells("ann", "finished", "Done. Created index.html with “good morning” in five languages.\n\n[the page](index.html)")
-	n := h.built("ann", "Page with good morning in five languages", "the page shows it in five languages")
+	n := h.handsIn("ann", "Page with good morning in five languages", "the page shows it in five languages") // and in the same breath its step is over
 	if said := h.ends("ann"); said != "" {
 		t.Fatalf("the end of its answer: %q", said)
 	}
@@ -362,6 +383,33 @@ func TestSeveralTicketsAreOneCard(t *testing.T) {
 	}
 }
 
+// The lead asks after all, when Agenity has asked in its place: that is the same question. And a restart forgets neither who has let it pass nor
+// who was asked.
+func TestAQuestionInPlaceOfTheLeadComesOnce(t *testing.T) {
+	h := waitsForProof(t)
+	first := h.built("ann", "The door", "it opens")
+	h.letsItPass(first)
+	h.round(0)
+	h.does("ann", "prove", map[string]any{"number": first, "by": "operator", "why": "Press the handle of the first door, only you have the key."}, nil)
+	h.wants("when the lead has asked too", fmt.Sprint("#", first))
+	second := h.built("ann", "The window", "it opens")
+	h.letsItPassToo(second)
+
+	h.comeBack()
+	h.keeps()
+	h.reads()
+	h.wants("after a restart", fmt.Sprint("#", first))
+	for range 3 {
+		h.round(0)
+	}
+	h.wants("a minute after it", fmt.Sprintf("#%d #%d", first, second))
+	for number, most := range map[int]int{first: 2, second: 1} {
+		if c := h.git.See(number).Comments; len(c) != most {
+			t.Errorf("ticket #%d says %q", number, c)
+		}
+	}
+}
+
 // Nobody is asked about what Agenity itself has put there, while a check is red or runs, and about a chore before its day is over.
 func TestWhenNobodyIsAskedWhetherItWorks(t *testing.T) {
 	h := waitsForProof(t)
@@ -486,12 +534,15 @@ func TestWhatThereIsToOpen(t *testing.T) {
 	first := h.built("ann", "The menu", "a guest reads it")
 	h.tells("ann", "finished", fmt.Sprintf("Ticket #%d is done: shop/menu.html.", first))
 	second := h.built("ann", "The prices", "they are right")
+	h.write(filepath.Join(in, "a.md"), "x")
+	third := h.built("ann", "The rest", "ok") // little is known, and still they are asked
+	h.tells("ann", "finished", fmt.Sprintf("Ticket #%d is done: a.md.", third))
 	h.round(11 * time.Minute)
 	why := map[int]string{}
 	for _, q := range h.questions() {
 		why[q.Ticket] = q.Why
 	}
-	if why[first] != "Open shop/menu.html. It is proven when: a guest reads it." || why[second] != "Nobody has said what to open. What was done stands in the ticket. It is proven when: they are right." {
+	if why[first] != "Open shop/menu.html. It is proven when: a guest reads it." || why[second] != "Nobody has said what to open. What was done stands in the ticket. It is proven when: they are right." || why[third] != "Open a.md. It is proven when: ok." {
 		t.Errorf("they read %v", why)
 	}
 	if is := h.git.See(second); ledger.Built(h.person.Scribe.Builders(h.git.Repo(), second, ledger.By{}), h.rt.By("ann")) == false {

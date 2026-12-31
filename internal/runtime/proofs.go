@@ -194,7 +194,7 @@ func (r *Runtime) LetPass(repo string, number int, since, now time.Time) (who st
 	leads, others := []*desired{}, []*desired{}
 	for _, d := range r.desired {
 		is, _ := r.standingLocked(d.spec.Name)
-		if is.Team == "" || is.Off || is.Role == RoleShepherd || d.spec.itself || d.spec.trial != "" || d.led != "" || r.whoMakesTicketsLocked(d) != nil {
+		if is.Team == "" || is.Role == RoleShepherd || d.spec.itself || d.spec.trial != "" || d.led != "" || r.whoMakesTicketsLocked(d) != nil {
 			continue
 		}
 		if makesTickets(is) {
@@ -216,7 +216,7 @@ func (r *Runtime) LetPass(repo string, number int, since, now time.Time) (who st
 	defer r.mu.Unlock()
 	rank := func(d *desired) int {
 		is, _ := r.standingLocked(d.spec.Name)
-		return map[bool]int{true: 2}[d.stopped] + map[bool]int{false: 1}[is.Leads()]
+		return map[bool]int{true: 4}[is.Off] + map[bool]int{true: 2}[d.stopped] + map[bool]int{false: 1}[is.Leads()]
 	}
 	slices.SortFunc(all, func(a, b *desired) int {
 		return cmp.Or(rank(a)-rank(b), strings.Compare(a.spec.Name, b.spec.Name))
