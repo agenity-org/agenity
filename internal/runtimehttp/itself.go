@@ -593,9 +593,9 @@ func (a above) NewProject(ctx context.Context, wanted runtime.NewProject) (any, 
 	}
 	best, ok := s.rt.Choices(runtime.Order{Person: by.Person}).WhoLeads()
 	if who := s.rt.NameOfPerson(by.Person); !ok && who != "" {
-		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one in the settings under Accounts", who, who)
+		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one under More, Accounts", who, who)
 	} else if !ok {
-		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one in the settings under Accounts")
+		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one under More, Accounts")
 	}
 	return a.newProject(ctx, best, wanted)
 }
@@ -609,7 +609,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 		}
 	}
 	if account == "" {
-		return nil, errors.New("no Git account is connected. The person connects one in the settings under Accounts")
+		return nil, errors.New("no Git account is connected. The person connects one under More, Accounts")
 	}
 	by, _, _ := s.rt.PassesOn()
 	ctx = s.inNameOf(ctx, by.Person)
@@ -718,7 +718,7 @@ func (s *Server) accountAt(named, usual string) (id string, err error) {
 }
 
 func noAccountAt(server string) error {
-	return fmt.Errorf("no Git account of the person is at %s. They connect one in the settings under Accounts", server)
+	return fmt.Errorf("no Git account of the person is at %s. They connect one under More, Accounts", server)
 }
 
 // free numbers a name until nobody has it.

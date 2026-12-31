@@ -1,5 +1,5 @@
 // The browser listens in place of the chosen voice, which goes on reading out: the row "Listening"
-// in Settings, Voice, and a live conversation with that mix. The microphone of the page is made of
+// under More, Voice, and a live conversation with that mix. The microphone of the page is made of
 // what the test lets somebody say, and of what is left there of the sound that the page plays.
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";

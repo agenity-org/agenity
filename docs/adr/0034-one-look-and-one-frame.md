@@ -88,6 +88,9 @@ conversation stands: so one speaks about the board that one sees, reads back, wr
 **16. A terminal takes every key but one.** Tab, Escape and F6 belong to the program in it, and whoever has no mouse still has to get out (WCAG 2.1.2). Ctrl+M leads out, to a button of the same pane from where Tab goes on and Enter leads back in. To a terminal
 Ctrl+M and Enter are the same byte, so no program can miss it. VS Code has the same key, but there it changes what Tab does until it is pressed again: here nobody has to remember in which state the page is. A line below the terminal names the key while the keyboard is in it.
 
+**17. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
+reads from top to bottom. The two pages that the daemon draws by itself (`internal/rooms/page.go`) may load nothing, so they carry the values with them, and `web/tests/look.spec.ts` compares those with `look.js`.
+
 ## What we decided against
 
 | Instead | Why not |

@@ -15,7 +15,7 @@ export default {
     send: 'Send',
     starting: 'Your lead is starting…',
     orGoOn: 'Or go on with a lead that is there',
-    goOn: (name, team) => `Go on with ${name} in ${team}`,
+    goOn: (name) => `Go on with ${name}`,
     speak: 'Speak instead of typing',
     stopListening: 'Stop listening',
     hears: 'You are speaking.',
@@ -88,7 +88,7 @@ export default {
   // The first steps
   first: {
     title: 'Set up Agenity',
-    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later in the settings.',
+    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later under More.',
     toDo: 'to do',
     back: 'Back',
     next: 'Next',

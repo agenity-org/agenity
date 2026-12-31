@@ -191,7 +191,7 @@ test('from Claude to GPT and to Kimi: each subscription brings its program', asy
   expect(api.itselfChosen).toEqual([{ program: 'codex', model: 'gpt-6.3-astra' }, { program: 'opencode', model: 'kimi-plan/k3.1-pro' }]);
   await work(page).getByRole('button', { name: 'Change the model' }).click();
   await expect(question(page).getByRole('radio')).toHaveCount(8);
-  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
+  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.');
   await page.setViewportSize({ width: 390, height: 844 });
   const box = await restsAt(question(page));
   expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
