@@ -73,7 +73,7 @@ limit of the disk too, as has the history of the branch.
 
 **7. Only the main branch fills the cache.** Tools and packages are fetched once and kept as one file that Agenity holds. Each box gets a copy and can do with it what it likes. The file is made in a box of its own from the main branch
 alone, after a round, when its lock files have changed and nobody waits. That round need not be green: on a slow line none ever is without the file. A round that is tried again waits until it is there. Everybody who has landed something there is in each round anyway, because a round runs on the merge with it. So no branch can leave something for another one, which was
-possible until now.
+possible until now. Each kind of processor has a file of its own, because the programs of one do not run on the other (0045).
 
 **8. Full means waiting, and the page says for how long.** So many boxes run at once as have room, and one begins only when its memory and its disk are free now. What the boxes that run may write counts as taken. Until then the round stands in the row, with how long it has waited and what it waits for. It is never started
 beside an agent instead. With little room a box gets less disk than the settings say, at least 3 GB; when that is not enough, the round waits for one that has all of it, and is not red.

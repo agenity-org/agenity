@@ -77,13 +77,18 @@
   {#if one}
     <section class="command" aria-labelledby="cluster-command" data-testid="cluster-command">
       <h3 id="cluster-command">{t.run(one.name)}</h3>
+      {#if one.unseen}<p class="bad" data-testid="cluster-unseen">{one.unseen}</p>{/if}
+      {#if one.file}
+        <p>{t.take}</p>
+        <div class="acts"><Button sign="load" href={one.file} download="">{t.file(one.file.split('/').pop())}</Button></div>
+      {/if}
       <p id="cluster-how">{t.how}</p>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (it is longer than the screen, so the keyboard has to get into it) -->
       <pre bind:this={command} tabindex="0" role="region" aria-labelledby="cluster-how"><code>{one.command}</code></pre>
       <div class="acts"><Button full onclick={copy}>{t.copy}</Button><Button onclick={() => { one = null; said = ''; }}>{t.close}</Button></div>
       <p>{t.once(one.until)}</p>
       <h4>{t.needs}</h4>
-      <ul class="needs"><li>{t.you}</li><li>{t.cluster(is.to)}</li></ul>
+      <ul class="needs"><li>{t.you}</li><li>{t.cluster(is.to, is.from)}</li></ul>
     </section>
   {/if}
   <p class="says" role="status">{said}</p>
@@ -98,7 +103,7 @@
             <span class:up={c.state === 'here'}>{t.state[c.state]?.(c.since) ?? c.state}</span>
             {#if c.refused}<span class="bad">{t.refused(c.refused)}</span>{/if}
             {#if c.id === checks}<span class="up">{t.runsChecks}</span>{/if}
-            {#if leaving === c.id}<span>{#if c.id === checks}{t.checksWait}{' '}{/if}{t.sure}</span>{/if}
+            {#if leaving === c.id}<span>{#if c.id === checks}{t.checksWait}{' '}{/if}{t.sure(c.remove)}</span>{/if}
           </div>
           <div class="acts">
             {#if leaving === c.id}
@@ -133,6 +138,7 @@
   pre { margin: var(--s2) 0; padding: var(--s3); border: 1px solid var(--edge); background: var(--ground); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--small); user-select: all; }
   .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .command .acts { margin: var(--s3) 0; }
+  .command > .bad { margin: 0 0 var(--s3); }
   ul { margin: 0; padding: 0; list-style: none; }
   .needs { display: grid; gap: var(--s2); padding-inline-start: var(--s4); list-style: disc; color: var(--soft); font-size: var(--small); }
   .all { margin-bottom: var(--s5); }

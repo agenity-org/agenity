@@ -8,7 +8,7 @@
 # and 25 GB on the disk, and no account and no key: the model is scripts/real-cluster/model.mjs.
 # It takes its cluster and its images away again. With KEEP=1 they stay, to look around. POINTS="1 5"
 # shows these only. 1 to 6 are the agents, and need the first one, because there they begin. 7 to 10 are
-# the checks, and need no other. 11 is a cluster that calls an Agenity somewhere else; it needs openssl too.
+# the checks, and need no other. 11 is a cluster that calls an Agenity somewhere else.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -98,8 +98,8 @@ trouble_outside() {
   tail -5 "$work/typed"
   kubectl --namespace agenity get pods -o wide
   kubectl --namespace agenity get events --sort-by=.lastTimestamp | tail -15 | cut -c1-400
-  kubectl --namespace agenity logs -l app.kubernetes.io/instance=agenity-here --tail 30 --all-containers
-  for who in agenity github way ghcr; do
+  kubectl --namespace agenity logs -l app.kubernetes.io/name=agenity-pods --tail 30 --all-containers
+  for who in agenity github way; do
     echo "-- the end of the log of $outside-$who"
     "$engine" logs --tail 40 "$outside-$who" 2>&1 | cut -c1-400
   done
@@ -152,7 +152,7 @@ end() {
 }
 
 take_outside() {
-  "$engine" rm -f "$outside-agenity" "$outside-github" "$outside-way" "$outside-ghcr"
+  "$engine" rm -f "$outside-agenity" "$outside-github" "$outside-way"
   "$engine" network rm "$outside"
 }
 
@@ -1012,23 +1012,11 @@ only() { k get pods -l agenity.org/runs=job -o json | jq -e --arg n "$1" '[.item
 
 point_11() {
   begin 11 "A cluster somewhere else calls Agenity, and a person chooses it for the checks"
-  local version command cellar at from old its
+  local command cellar at from old its
   local -a doors open_there
-  version=$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)
   kubectl uncordon "$house" "$away" > /dev/null
 
-  # What a release publishes: the two images, which are on the computers here already, and the chart.
   load agenity "$away"
-  for at in "$house" "$away"; do
-    "$engine" exec "$at" ctr --namespace k8s.io images tag "$image/agenity:here" "ghcr.io/agenity-org/agenity:v$version" > /dev/null
-    "$engine" exec "$at" ctr --namespace k8s.io images tag "$image/agents:here" "ghcr.io/agenity-org/agenity-agent:v$version" > /dev/null
-  done
-  mkdir "$work/ghcr"
-  cp -r deploy/chart "$work/chart"
-  sed -i 's/^name: chepherd$/name: agenity/' "$work/chart/Chart.yaml" # as release-images.yml does it
-  helm package "$work/chart" --version "$version" --app-version "$version" --destination "$work/ghcr" > /dev/null
-  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=ghcr.io -addext subjectAltName=DNS:ghcr.io \
-    -keyout "$work/ghcr/key.pem" -out "$work/ghcr/cert.pem" 2> /dev/null
 
   timed "the image of what is outside is built" "$engine" build -t "$image/outside:here" -f - scripts/real-cluster << END
 FROM $nodejs
@@ -1040,11 +1028,11 @@ END
   ! "$engine" --version | grep -qi podman || shut=(--opt isolate=strict) # docker keeps its networks apart by itself
   "$engine" network create "${shut[@]}" "$outside" > /dev/null
   export TOKEN=made-up-$RANDOM$RANDOM
-  far ghcr --publish 127.0.0.1::3128 --volume "$work/ghcr:/ghcr:ro" "$image/outside:here" ghcr /ghcr
   far github --network "$outside" --env TOKEN "$image/outside:here" github
   far way --network kind "$image/outside:here" way "$outside-agenity:8080"
   "$engine" network connect "$outside" "$outside-way"
-  far agenity --network "$outside" --publish 127.0.0.1::8080 "$image/agenity:here" --public-url "http://$(way_at IPAddress):8080"
+  far agenity --network "$outside" --publish 127.0.0.1::8080 --env AGENITY_IMAGE="$image/agenity:here" --env AGENITY_AGENT_IMAGE="$image/agents:here" \
+    "$image/agenity:here" --public-url "http://$(way_at IPAddress):8080"
 
   # The person at that Agenity: an account at a GitHub, a project there, and an agent in it.
   outside_door
@@ -1058,13 +1046,15 @@ END
   within 60 "eve runs" lives eve
   from=$(row eve | jq -r .cwd)
 
-  # The command of the page, typed as it stands there. Whoever types it has this cluster, and ghcr.io.
+  # The command of the page, typed as it stands there. Whoever types it has this cluster, and reaches the
+  # address of that Agenity, which has the chart.
   does POST clusters '{"name": "cellar"}'
   command=$(jq -r .command "$work/answer")
   cellar=$(jq -r .id "$work/answer")
+  [ "$(jq -r '.unseen // ""' "$work/answer")" = "" ] || fail "Agenity does not reach its own address: $(jq -r .unseen "$work/answer")"
   say "typed: ${command%home.line=*}home.line=…"
   at=$SECONDS
-  HTTPS_PROXY="http://$(port_of ghcr 3128)" SSL_CERT_FILE="$work/ghcr/cert.pem" bash -c "$command" > "$work/typed" 2>&1 || fail "the command does not work: $(tail -5 "$work/typed")"
+  bash -c "$command" > "$work/typed" 2>&1 || fail "the command does not work: $(tail -5 "$work/typed")"
   grep -q '^This cluster now calls your Agenity' "$work/typed" || fail "whoever typed the command reads something else: $(cat "$work/typed")"
   within 180 "the cluster calls" cluster_is here
   say "the cluster is connected $((SECONDS - at)) s after the command"

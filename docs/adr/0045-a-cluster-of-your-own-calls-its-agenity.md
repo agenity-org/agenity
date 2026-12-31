@@ -35,12 +35,24 @@ the Pod and Agenity: the Pod knows Agenity by its fingerprint, and the small pro
 leaves the building, to one address, and a box still reaches nothing but one port in its own cluster. What a box fetches comes over
 the same way, from the hosts of 0039, point 4.
 
-**4. One chart and one command.** It is the chart of Agenity with one value: `helm upgrade --install agenity-here <chart> --set-string home.line=...`.
-With it the chart installs only the small program, its account, its rules for Pods and for the network, and that Secret. They are the same
+**4. One chart and one command, and Agenity hands the chart out itself.** It is the chart of Agenity with one value:
+`helm upgrade --install agenity-<id> <chart> --reset-then-reuse-values --set-string home.line=...`. With it the chart installs only the small program, its account, its rules for Pods and for the network, and that Secret. They are the same
 templates as in 0008 and 0039, so nothing holds in one cluster and not in the other. The page shows the command with everything in it, once.
 The token in it is worth nothing after the first line, nothing after an hour, and nothing after Agenity itself has begun again: it is in no
-file. The page then says that the cluster needs a new command, and one tap gives it. The chart has to be readable without a sign-in, and the
-release ends red when it is not.
+file. The page then says that the cluster needs a new command, and one tap gives it.
+- *The chart is in the program* (`deploy`), and lies at the address that the cluster calls anyway: `<address>/building/agenity-<version>.tgz`. So
+  chart, images and Agenity always fit together, also where an Agenity is no public release, and no registry and no package of ours has to be
+  open. Everybody can read it, because Helm brings no sign-in; there is no secret in it.
+- *The images in it are the very ones that Agenity runs with.* Its own chart tells it (`AGENITY_IMAGE`, `AGENITY_AGENT_IMAGE`), or whoever
+  runs it; without that a release takes its own by its number, and any other build says that it does not know one, and gives no command.
+- *A sign-in in front of Agenity would stop Helm and the cluster alike.* So Agenity first fetches the chart itself, over that address and
+  without a sign-in. When something else answers there, there is no command, and the page says what to let through (everything under
+  `/building`, where Agenity itself asks for the key of a cluster). The other way is `--direct-listen`, an address with nothing in front, where
+  `/building` is answered too; when there is one, clusters call there. When nobody answers Agenity at its own address, the command stands there with
+  that sentence, because some networks do not let a computer in at the address of its own.
+- *Over a hub* there is no address with files. The page has the chart as a download, and the command names the file.
+- *Each connection is an installation of its own* there, `agenity-<id>`. So two Agenities can have one cluster, and what somebody has set for
+  one, such as a registry or a limit, stays with the next command (`--reset-then-reuse-values`, Helm 3.14).
 
 **5. The person chooses where, and gets a proposal.** A cluster that called is a place like the others, with the name that the person
 gave it, on the page and for the lead. For the checks there is one choice under More, Checks: *Where Agenity proposes it* (in the cluster in
@@ -54,8 +66,9 @@ a place that the person did not choose, also when the chosen one is full, away o
 - *The Git server does not hear the name of the cluster.* A status at a commit is read by everybody who reads the repository, and the name of
   a building is nobody's business there. It stands on the page, in the log of the round and at the lead.
 
-**6. When the line breaks.** The small program calls again, with the pauses of 0007. Its Pods go on. Agents find back in through it. A check
-that ran is "nobody knows" and runs again. While there is no line Agenity gives no order there, and says "The cluster <name> has not called
+**6. When the line breaks.** The small program calls again, with the pauses of 0007. Agents go on, and find back in through it. A check
+that ran is "nobody knows" and runs again. Its Pod does not outlive it: a box goes a minute after its end, and all of them go when there has been
+no line for a minute, also when it never comes back. A cluster of somebody else keeps nothing of a round. While there is no line Agenity gives no order there, and says "The cluster <name> has not called
 for 12 minutes" instead of a guess. That does not count as a try, so a line that is down for a night turns no commit red. An order that was
 sent and not answered is asked for again by its name, as today. What an earlier Agenity has left there is taken away before the first box.
 
@@ -77,6 +90,8 @@ have the same form, and the page shows the one command that brings it up to date
   those who have runners already.
 - **Letting Pods call Agenity directly.** Each Pod would need a way out of the building, and a box more than one port.
 - **Signing Agenity's orders one by one.** The line does that already: only the holder of Agenity's key is at the other end.
+- **The chart from a registry.** It has to be public, which only a person can click, and it has only the numbers of releases, so an Agenity
+  between two of them has no chart there that fits. The release publishes it all the same, for whoever installs Agenity itself.
 - **A chart of its own for the small program.** Two sets of rules for the same Pods drift apart.
 
 ## What follows

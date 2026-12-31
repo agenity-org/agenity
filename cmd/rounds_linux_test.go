@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/deploy"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -99,7 +100,7 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = rt.Stop("ben") })
 
-	clusters, err := openBuildings(t.Context(), state, "https://agenity.example.org", "", "")
+	clusters, err := openBuildings(t.Context(), state, "", "https://agenity.example.org", "", "", deploy.Images{})
 	if err != nil {
 		t.Fatal(err)
 	}

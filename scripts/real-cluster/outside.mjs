@@ -4,15 +4,10 @@
 //                     as much of it as a round needs, and git over HTTP. TOKEN is that of its one account, ada.
 //                     GET /said is what stands at its commits, for the script.
 //   way <host:port>   the way through the internet: it passes each connection to its port 8080 on to there
-//   ghcr <folder>     ghcr.io, with the one chart of that folder, which everybody reads, behind a proxy for HTTPS at
-//                     port 3128. The folder has the key and the certificate for that name too.
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { createServer as createSecure } from 'node:https';
 import { connect, createServer as createLine } from 'node:net';
-import { gunzipSync } from 'node:zlib';
 
 const [part, about] = process.argv.slice(2);
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -101,32 +96,4 @@ function way() {
   }).listen(8080);
 }
 
-// https://github.com/opencontainers/distribution-spec/blob/main/spec.md, and https://helm.sh/docs/topics/registries/ for what a chart is there
-function ghcr() {
-  const file = readdirSync(about).find((f) => f.endsWith('.tgz')), chart = readFileSync(`${about}/${file}`);
-  const version = file.match(/-(\d+\.\d+\.\d+)\.tgz$/)[1], digest = (b) => `sha256:${createHash('sha256').update(b).digest('hex')}`;
-  const config = Buffer.from(JSON.stringify({ name: 'agenity', version, appVersion: version, apiVersion: 'v2', type: 'application' }));
-  const manifest = Buffer.from(JSON.stringify({
-    schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json',
-    config: { mediaType: 'application/vnd.cncf.helm.config.v1+json', digest: digest(config), size: config.length },
-    layers: [{ mediaType: 'application/vnd.cncf.helm.chart.content.v1.tar+gzip', digest: digest(chart), size: chart.length }],
-  }));
-  gunzipSync(chart); // else it is no chart
-  const has = { [`manifests/${version}`]: manifest, [`manifests/${digest(manifest)}`]: manifest, [`blobs/${digest(config)}`]: config, [`blobs/${digest(chart)}`]: chart };
-  const secure = createSecure({ key: readFileSync(`${about}/key.pem`), cert: readFileSync(`${about}/cert.pem`) }, (req, res) => {
-    const what = req.url.replace(/^\/v2\/agenity-org\/charts\/agenity\//, ''), its = has[what];
-    console.log(`${req.method} ${req.url}`);
-    if (req.url === '/v2/') return json(res, 200, {});
-    if (what === 'tags/list') return json(res, 200, { name: 'agenity-org/charts/agenity', tags: [version] });
-    if (!its) return json(res, 404, { errors: [{ code: 'NAME_UNKNOWN' }] });
-    res.writeHead(200, { 'Content-Type': its === manifest ? 'application/vnd.oci.image.manifest.v1+json' : 'application/octet-stream', 'Content-Length': its.length, 'Docker-Content-Digest': digest(its) });
-    return res.end(req.method === 'HEAD' ? undefined : its);
-  }).listen(0, '127.0.0.1');
-  createServer().on('connect', (req, from) => {
-    if (req.url !== 'ghcr.io:443') return from.end('HTTP/1.1 403 Forbidden\r\n\r\n');
-    const to = connect(secure.address().port, '127.0.0.1', () => { from.write('HTTP/1.1 200 Connection established\r\n\r\n'); from.pipe(to).pipe(from); });
-    for (const s of [from, to]) s.on('error', () => { from.destroy(); to.destroy(); });
-  }).listen(3128);
-}
-
-({ github, way, ghcr })[part]();
+({ github, way })[part]();

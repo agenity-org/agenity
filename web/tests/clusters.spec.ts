@@ -55,10 +55,11 @@ test('one command connects a cluster, and the page says so by itself', async ({ 
   const command = it.getByTestId('cluster-command');
   await expect(command).toContainText('Connect Cellar');
   await expect(command.getByRole('region')).toBeFocused(); // whoever does not see it hears it now
-  await expect(command).toContainText('a way out to agenity.example.org:443 and to ghcr.io');
+  await expect(command).toContainText('a way out to agenity.example.org:443 and to ghcr.io, where the images are.');
+  await expect(command.getByRole('link')).toHaveCount(0); // Helm fetches the chart itself
   await command.getByRole('button', { name: 'Copy the command' }).click();
   await expect(it.getByRole('status')).toHaveText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^helm upgrade --install agenity-here oci:\/\/[^ ]+ --version [\d.]+ --namespace agenity --create-namespace --set-string home\.line=[\w-]+$/);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^helm upgrade --install agenity-c-9 https:\/\/agenity\.example\.org\/building\/agenity-[\d.]+\.tgz --namespace agenity --create-namespace --reset-then-reuse-values --set-string home\.line=[\w-]+$/);
   await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until \d\d:\d\d\./);
   Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0) });
   await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
@@ -79,12 +80,38 @@ test('one that is connected gets a new command, and that stays until it is close
   expect(api.calls).toContain('POST /api/v1/clusters/c-1/again');
 });
 
+test('over a hub the person takes the chart from the page first', async ({ page }, info) => {
+  Object.assign(api, { newCluster: { file: '/building/agenity-0.36.0.tgz' } });
+  Object.assign(api.clusters, { to: 'hub.example.org:443', from: ['registry.example.org:5000', 'docker.io'] });
+  await page.setViewportSize({ width: 360, height: 900 });
+  const it = await opened(page);
+  await it.getByLabel('The name that you give it').fill('Cellar');
+  await it.getByRole('button', { name: 'Get the command' }).click();
+  const command = it.getByTestId('cluster-command');
+  await expect(command.getByRole('link', { name: 'Download agenity-0.36.0.tgz' })).toHaveAttribute('href', '/building/agenity-0.36.0.tgz');
+  await expect(command).toContainText(' ./agenity-0.36.0.tgz ');
+  await expect(command).toContainText('a way out to hub.example.org:443 and to registry.example.org:5000 and docker.io, where the images are.');
+  await page.screenshot({ path: info.outputPath('clusters-hub-360-light.png') });
+});
+
+test('an address that Agenity itself does not reach stands beside the command', async ({ page }, info) => {
+  Object.assign(api, { newCluster: { unseen: 'Agenity itself does not reach its address agenity.example.org:443 (dial tcp: i/o timeout). So it has not seen whether a cluster does.' } });
+  await page.setViewportSize({ width: 390, height: 900 });
+  const it = await opened(page, 'dark');
+  await it.getByLabel('The name that you give it').fill('Cellar');
+  await it.getByRole('button', { name: 'Get the command' }).click();
+  await expect(it.getByTestId('cluster-unseen')).toContainText('So it has not seen whether a cluster does.');
+  await expect(it.getByTestId('cluster-command')).toContainText('home.line=');
+  expect(await paleTexts(page, '.settings-body')).toEqual([]);
+  await page.screenshot({ path: info.outputPath('clusters-unseen-390-dark.png') });
+});
+
 test('one goes only after a second question', async ({ page }) => {
   api.clusters.clusters = [{ id: 'c-1', name: 'Old building', state: 'late', since: ago(300) }];
   const it = await opened(page);
   await expect(it.getByTestId('clusters')).toContainText('It did not call in time. It needs a new command.');
   await it.getByRole('button', { name: 'Take Old building out' }).click();
-  await expect(it.getByTestId('clusters')).toContainText('helm uninstall agenity-here --namespace agenity');
+  await expect(it.getByTestId('clusters')).toContainText('helm uninstall agenity-c-1 --namespace agenity');
   await it.getByRole('button', { name: 'Keep it' }).click();
   expect(api.calls).not.toContain('DELETE /api/v1/clusters/c-1');
   await it.getByRole('button', { name: 'Take Old building out' }).click();

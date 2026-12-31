@@ -112,8 +112,9 @@ jobs:
           cosign sign --yes "$image@$(cat digest)"
           echo "Image \`$image:$tag\`, $(cat digest)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # The chart, so that one command connects a cluster somewhere else (docs/adr/0045). Its first name
-  # stays in the repository, because the names of what is installed today come from it.
+  # The chart, for whoever installs Agenity in a cluster. A cluster somewhere else that Agenity calls gets it from
+  # that Agenity (docs/adr/0045) and does not need this one. Its first name stays in the repository, because the
+  # names of what is installed today come from it.
   chart:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: agent-image-both # what the chart starts is there before the chart is
@@ -137,11 +138,11 @@ jobs:
           helm push "agenity-${GITHUB_REF_NAME#v}.tgz" "oci://$to" 2>&1 | tee pushed
           cosign sign --yes "$to/agenity@$(sed -n 's/^Digest: //p' pushed)"
           echo "Chart \`oci://$to/agenity\`, ${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Somebody without an account gets it
+      - name: Does somebody without an account get it?
         run: |
           helm registry logout ghcr.io
           helm show chart "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/agenity" --version "${GITHUB_REF_NAME#v}" ||
-            { echo "::error::The chart is there, but only with a sign-in. The command that Agenity shows for a cluster does not work until the package charts/agenity is public."; exit 1; }
+            echo "::notice::The chart is there, but only with a sign-in, until the package charts/agenity is public."
 
   build-sign-attest:
     runs-on: ubuntu-latest

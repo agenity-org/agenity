@@ -100,7 +100,7 @@ func TestEveryRouteSaysWhoMayCallIt(t *testing.T) {
 	}
 	// Once more, so that nobody opens a route to everybody by one word in the table.
 	open := []string{"/", "/healthz", "/v0.9.2/", "/a2a/", "/jsonrpc", a2a.AgentCardPath, a2a.AgentCardAliasPath, a2a.JWKSPath, "GET " + gitSignInBack, "POST /api/v1/people/come-in",
-		"GET " + BuildingPath}
+		"GET " + BuildingPath, "GET " + BuildingPath + "/{file}"}
 	first := []string{"DELETE /api/v1/people/{id}", "POST /api/v1/people/{id}/back", "/api/v1/peers/register", "/api/v1/peers/",
 		"POST /api/v1/clusters", "POST /api/v1/clusters/{id}/again", "DELETE /api/v1/clusters/{id}"}
 	for route, may := range whoMay {

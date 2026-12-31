@@ -121,7 +121,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              deploy/chart Containerfile Dockerfile.agent scripts/agent-entrypoint.sh internal/pods internal/places internal/line \
+              deploy Containerfile Dockerfile.agent scripts/agent-entrypoint.sh internal/pods internal/places internal/line \
               internal/runtime/elsewhere.go internal/runtime/git_elsewhere.go internal/runtime/goes_on.go internal/runtime/stands_still.go \
               internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
               internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \

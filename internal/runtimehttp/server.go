@@ -390,7 +390,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("POST /api/v1/clusters", s.addCluster)
 	mux.HandleFunc("POST /api/v1/clusters/{id}/again", s.clusterAgain)
 	mux.HandleFunc("DELETE /api/v1/clusters/{id}", s.removeCluster)
-	mux.HandleFunc("GET "+BuildingPath, s.building)
+	s.ForClusters(mux)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)

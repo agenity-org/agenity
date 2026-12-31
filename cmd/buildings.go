@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -10,18 +11,17 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/agenity-org/agenity/deploy"
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 )
 
-// theChart is what the command of a cluster installs (release-images.yml publishes it).
-const theChart = "oci://ghcr.io/agenity-org/charts/agenity"
-
-// openBuildings are the clusters somewhere else that call this Agenity (docs/adr/0045). publicURL is
-// the address at which people open it, hub the one through which it is reached without an address.
+// openBuildings are the clusters somewhere else that call this Agenity (docs/adr/0045). direct is its address
+// without a sign-in in front, publicURL the one at which people open it, hub the one through which it is
+// reached without an address. images are those that whoever runs it has named.
 // They have a key of their own: a room at the hub belongs to one key.
-func openBuildings(ctx context.Context, stateDir, publicURL, hub, home string) (*runtimehttp.Clusters, error) {
+func openBuildings(ctx context.Context, stateDir, direct, publicURL, hub, home string, images deploy.Images) (*runtimehttp.Clusters, error) {
 	key, err := lineKey(filepath.Join(stateDir, "buildings.key"))
 	if err != nil {
 		return nil, err
@@ -30,11 +30,14 @@ func openBuildings(ctx context.Context, stateDir, publicURL, hub, home string) (
 	if err != nil {
 		return nil, err
 	}
-	c := &runtimehttp.Clusters{Buildings: all, Chart: theChart}
-	if m := isRelease.FindStringSubmatch(Version); m != nil {
-		c.Version = m[1]
+	c := &runtimehttp.Clusters{Buildings: all}
+	if images, err = deploy.ImagesOf(images, Version); err != nil {
+		c.NoChart = err.Error()
+	} else if c.ChartName, c.Chart, err = deploy.Chart(Version, images); err != nil {
+		return nil, err
 	}
-	c.To, c.Why = whereBuildingsCall(publicURL, hub)
+	c.From = images.Registries()
+	c.To, c.Why = whereBuildingsCall(direct, publicURL, hub)
 	if strings.HasPrefix(c.To, overHub) {
 		room := newHubRoom(rooms.Room{Hub: hub, Key: key, Home: home}, all.Host()) // it has to hear of all that are let in
 		var once sync.Once
@@ -49,8 +52,10 @@ func openBuildings(ctx context.Context, stateDir, publicURL, hub, home string) (
 }
 
 // whereBuildingsCall is the address of this Agenity for a cluster somewhere else: its own when it has
-// one that another computer can reach, else the hub, else none, and why.
-func whereBuildingsCall(publicURL, hub string) (to, why string) {
+// one that another computer can reach, and of two the one without a sign-in in front, else the hub, else
+// none, and why.
+func whereBuildingsCall(direct, publicURL, hub string) (to, why string) {
+	publicURL = cmp.Or(direct, publicURL)
 	at, err := url.Parse(publicURL)
 	itself := func(host string) bool {
 		ip := net.ParseIP(host)
