@@ -7,6 +7,9 @@
   import ChooseModel, { PAID } from './ChooseModel.svelte';
   import { UNTRIED, chooseModel, costOf, readItself } from '../../lib/itself.svelte.js';
 
+  import words from '../../words/works.js';
+
+  const w = words.itself;
   let { onclose } = $props();
   let view;
   let options = $state.raw(null);
@@ -14,11 +17,11 @@
   let trouble = $state('');
   let waits = $state(false);
 
-  const aboutOf = (o) => [!o.program && o.from, costOf(o.about_usd), o.usual && 'the usual one', o.untried && UNTRIED].filter(Boolean).join(' · ');
+  const aboutOf = (o) => [!o.program && o.from, costOf(o.about_usd), o.usual && w.usual, o.untried && UNTRIED].filter(Boolean).join(' · ');
   readItself().then(({ got, trouble: why }) => {
     const all = got?.options ?? [];
     options = [...all.filter((o) => o.program), ...all.filter((o) => !o.program)]
-      .map((o) => ({ ...o, about: aboutOf(o), group: o.program ? `On your ${o.from}, with ${o.runs}` : PAID }));
+      .map((o) => ({ ...o, about: aboutOf(o), group: o.program ? w.subscription(o.from, o.runs) : PAID }));
     picked = options.findIndex((o) => o.chosen);
     trouble = why || '';
   });
@@ -29,16 +32,16 @@
     waits = true;
     trouble = await chooseModel(o);
     waits = false;
-    if (!trouble) view.close(`Agenity answers on ${o.name} from your next message on.`);
+    if (!trouble) view.close(w.said(o.name));
   }
 </script>
 
 <ChooseModel bind:this={view} bind:picked {onclose} {trouble} items={options}
-  title="On which model does Agenity answer?"
-  intro="The choice counts from your next message on. The conversation goes on."
-  none="Nothing is connected that Agenity could answer on."
+  title={w.title}
+  intro={w.why}
+  none={w.nothing}
   notes={[
-    ...(options?.some((o) => o.untried) ? ['“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.'] : []),
-    'To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.',
+    ...(options?.some((o) => o.untried) ? [w.untriedWhy] : []),
+    w.more,
   ]}
-  yes="Use this model" ready={picked >= 0 && !waits} onyes={choose} />
+  yes={w.yes} ready={picked >= 0 && !waits} onyes={choose} />

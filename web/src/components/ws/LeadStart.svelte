@@ -126,7 +126,7 @@
       const team = free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
       await startLead({ name, team, goal: says.trim(), project, program, model, account, anyway: all.anyway });
-      if (spoke) aloud.start(name, [], `the lead of ${team}`); // the conversation goes on as it began
+      if (spoke) aloud.start(name, [], b.leadOf(team)); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);
@@ -204,9 +204,9 @@
   {:else if project}
     <p class="project">
       <span>{#if project.create}
-        {#if says.trim() || project.name}A new project, <b>{newName}</b>,{:else}A new project{/if} on {git.accounts.find((a) => a.id === project.account)?.name}.
+        {#if says.trim() || project.name}{b.newProject}, <b>{newName}</b>,{:else}{b.newProject}{/if} {b.onAccount(git.accounts.find((a) => a.id === project.account)?.name)}.
       {:else}
-        Project <b>{project.full_name}</b>{git.accounts.length > 1 ? ` on ${project.on}` : ''}.
+        {b.project} <b>{project.full_name}</b>{git.accounts.length > 1 ? ` ${b.onAccount(project.on)}` : ''}.
       {/if}</span>
       <Button quiet aria-expanded={picks} label={picks ? b.doneProject : b.changeProject} onclick={() => (picks = !picks)} disabled={busy}>{picks ? w.begin.done : w.begin.change}</Button>
     </p>

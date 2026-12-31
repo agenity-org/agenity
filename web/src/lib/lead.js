@@ -4,6 +4,7 @@ import { EMBEDDED, hostOf, pathOf } from './git.js';
 import { leadOn, loadRegister } from './register.js';
 import { NO_ANSWER } from './answer.js';
 import { ask } from './setup.js';
+import w from '../words/works.js';
 
 const reason = (text) => { try { return JSON.parse(text).error || text; } catch { return text; } };
 
@@ -37,10 +38,10 @@ export const besideIn = (sessions, team) => sessions.filter((s) => s.team === te
 
 /** What is wrong with a new name, "" when nothing is. */
 export function nameFault(name, taken) {
-  if (!name) return 'Give it a name.';
-  if (/\s/.test(name)) return `A name cannot have a space in it. Try "${name.replace(/\s+/g, '-')}".`;
-  if (/[/\\]/.test(name)) return 'A name cannot have / or \\ in it.';
-  return taken.includes(name) ? `The name "${name}" is taken. Choose another one.` : '';
+  if (!name) return w.name.none;
+  if (/\s/.test(name)) return w.name.space(name.replace(/\s+/g, '-'));
+  if (/[/\\]/.test(name)) return w.name.slash;
+  return taken.includes(name) ? w.name.taken(name) : '';
 }
 
 async function start({ name, team, program, model, account, anyway }, more) {
@@ -70,8 +71,8 @@ export async function trustFolder(folder) {
 export async function leadFor(address) {
   const [setup, register] = await Promise.all([ask('/setup'), loadRegister()]);
   const best = leadOn(register), host = hostOf(address);
-  if (!best?.account) throw new Error('Connect a subscription first, under More, Accounts.');
+  if (!best?.account) throw new Error(w.noSubscription);
   const on = setup.git.accounts.find((a) => a.address && hostOf(a.address) === host);
-  if (!on) throw new Error(`The repository of this project is at ${host}. Connect your account there first, under More, Accounts.`);
+  if (!on) throw new Error(w.noAccountAt(host));
   return { ...best, project: { account: on.id, full_name: pathOf(address), clone_url: address } };
 }

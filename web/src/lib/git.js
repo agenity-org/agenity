@@ -1,6 +1,7 @@
 // The Git accounts of a person and the repositories that they see.
 import { ask, stepOfAddress } from './setup.js';
 import { isHere } from './work.svelte.js';
+import words from '../words/works.js';
 
 /** The server of an address, as a person knows it. */
 export function hostOf(address) {
@@ -26,12 +27,7 @@ export async function signInAt(server) {
   const { address } = await ask('/git-accounts/sign-in', 'POST', { server, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
   location.assign(address);
 }
-const HOW = {
-  connected: 'You signed in, and your account is connected.',
-  refused: 'You did not agree there, so nothing is connected.',
-  again: 'This sign-in was too old, or it did not begin in this browser. Nothing is connected. Try it once more.',
-  failed: 'The sign-in did not work, and nothing is connected. Try it once more. If it stays so, connect with a token.',
-};
+const HOW = words.git;
 /** How a sign-in was from which the person comes back: { good, words }, else null. It says it once. */
 export function howItWas() {
   const url = new URL(location.href), how = url.searchParams.get('git');

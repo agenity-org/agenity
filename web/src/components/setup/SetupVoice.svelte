@@ -19,13 +19,13 @@
   import MicLevel from "../ws/MicLevel.svelte";
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
+  import w from '../../words/voice.js';
 
   let { onchange = () => {} } = $props();
 
   const API = "/api/v1";
   const HALVES = ["listen", "speak"];
   const NOBODY = { voice: "", place: "" }, BROWSER = { voice: "browser", place: "browser" };
-  const TRY = "Hello. This is how I sound.";
 
   let now = $state.raw(null); // what the daemon says
   let picked = $state(null); // the voice that a person picked and that does not count yet, "" for none
@@ -190,7 +190,7 @@
 
   export async function finish() {
     if (!now || (picked === null && !(active === "own" && changed))) return true;
-    if (!complete(shown)) { error = placeOf(voiceOf(shown)).needs_key ? "Connect it first, or choose another voice." : "Fill in what is missing, or choose another voice."; return false; }
+    if (!complete(shown)) { error = placeOf(voiceOf(shown)).needs_key ? w.connectFirst : w.fillIn; return false; }
     await save();
     return !error;
   }
@@ -210,17 +210,17 @@
     waysNow()?.ready(); // in this click, else the browser lets the page make no sound
     const ways = await askWays(true);
     if (mine !== turn) return;
-    const says = (w) => { note = [note, w].filter(Boolean).join(" "); };
+    const says = (more) => { note = [note, more].filter(Boolean).join(" "); };
     if (ways.canRead("en")) {
       tries = "speaks";
-      const voice = ways.read(TRY, "en", says);
+      const voice = ways.read(w.sample, "en", says);
       stop = voice.stop;
       await voice.done;
       if (mine !== turn) return;
-    } else if (now.speak.state !== "off") says("This browser has no voice, so nobody reads to you.");
+    } else if (now.speak.state !== "off") says(w.noVoice);
     if (!ways.canListen(language)) {
       quiet();
-      if (now.listen.state !== "off") says("This browser cannot listen. Chrome, Edge and Safari can.");
+      if (now.listen.state !== "off") says(w.cannotListen);
       return;
     }
     tries = "listens";
@@ -228,21 +228,19 @@
     stop = ways.listen({
       language, onNote: says,
       onListener: (name) => { listener = name; },
-      onMicrophone: (name) => { microphone = name || "the microphone"; },
+      onMicrophone: (name) => { microphone = name || w.aMicrophone; },
       onLevel: (l) => { level = l; },
-      onWords: (w) => { heard = w; },
-      onSaid: (w) => { heard = w; over(); },
-      onQuiet: () => over("Nobody has spoken."),
+      onWords: (words) => { heard = words; },
+      onSaid: (words) => { heard = words; over(); },
+      onQuiet: () => over(w.silence),
       onTrouble: over,
     });
   }
 
-  const how = (h) => !h.name ? "Your browser does it."
-    : h.state === "failed" ? `${h.reason || "It does not answer."} Until it works, your browser does it.`
-    : h.state === "starting" ? `It is starting. ${h.reason ?? ""} Until then your browser does it.` : "It is ready.";
-  const lines = $derived(!now || !active || active === "browser" ? [] : how(now.listen) === how(now.speak) ? [how(now.listen)] : [`Listening: ${how(now.listen)}`, `Reading out: ${how(now.speak)}`]);
+  const how = (h) => !h.name ? w.byBrowser : h.state === "failed" ? w.failed(h.reason) : h.state === "starting" ? w.starting(h.reason) : w.ready;
+  const lines = $derived(!now || !active || active === "browser" ? [] : how(now.listen) === how(now.speak) ? [how(now.listen)] : [w.listening(how(now.listen)), w.reading(how(now.speak))]);
   const failed = $derived(HALVES.some((h) => now?.[h].state === "failed"));
-  const who = (h) => (h.state === "off" ? "nobody" : h.name || "your browser");
+  const who = (h) => (h.state === "off" ? w.nobody : h.name || w.browser);
 
   /** What a voice cannot do in the language of this person, so that nobody wonders later. */
   function foreign(v) {
@@ -250,12 +248,11 @@
     if (!code || (!lacks("listens") && !lacks("speaks"))) return "";
     let name = code;
     try { name = new Intl.DisplayNames(["en"], { type: "language" }).of(code); } catch {}
-    return `It does not ${[lacks("listens") && "understand", lacks("speaks") && "speak"].filter(Boolean).join(" or ")} ${name}. For that your browser helps.`;
+    return w.foreign(lacks("listens"), lacks("speaks"), name);
   }
   function browserLacks() {
     const { listens, reads } = browserCan();
-    return listens && reads ? "" : reads ? "This browser reads the answers to you, but it cannot listen. Chrome, Edge and Safari can."
-      : listens ? "This browser listens, but it has no voice to read the answers to you." : "This browser can neither listen nor speak. Chrome, Edge and Safari can.";
+    return w.lacks(listens, reads);
   }
 </script>
 
@@ -266,10 +263,10 @@
   <div class="card" class:on class:shut>
     <label>
       <input type="radio" name="voice" value={id} checked={on} disabled={shut && active !== id} onchange={() => choose(id)} />
-      <span><b>{name}</b>{#if active === id && !on}<em>In use</em>{/if}
+      <span><b>{name}</b>{#if active === id && !on}<em>{w.inUse}</em>{/if}
         <small>{about}</small>
         {#if v?.costs}<small>{v.costs}</small>{/if}
-        {#if shut && active !== id}<small class="why">Not possible here yet: {p.missing}</small>{/if}
+        {#if shut && active !== id}<small class="why">{w.notYet(p.missing)}</small>{/if}
         {#if id === "browser" && browserLacks()}<small class="why">{browserLacks()}</small>{/if}</span>
     </label>
     {#if on && v}
@@ -279,60 +276,60 @@
         {#if foreign(v)}<small>{foreign(v)}</small>{/if}
         {#if id === "own"}
           <div class="fields">
-            <Field label="Address"><input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></Field>
-            <Field label="Key, if it needs one"><input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? "It is stored" : ""} autocomplete="off" /></Field>
-            <Field label="Model that listens"><input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></Field>
-            <Field label="Model that speaks"><input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></Field>
-            <Field label="Name of its voice"><input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></Field>
-            <small>What you leave empty, your browser does.</small>
+            <Field label={w.address}><input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></Field>
+            <Field label={w.keyIf}><input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? w.stored : ""} autocomplete="off" /></Field>
+            <Field label={w.listens}><input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></Field>
+            <Field label={w.speaks}><input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></Field>
+            <Field label={w.voiceName}><input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></Field>
+            <small>{w.empty}</small>
           </div>
         {:else if p.connect}
-          {#if p.missing}<small class="why">{p.missing} Connect it again.</small>{/if}
+          {#if p.missing}<small class="why">{w.connectAgain(p.missing)}</small>{/if}
           {#if p.connect.url}
-            <p role="status">Say yes on the page of {p.key_for}. It shows the code <b>{p.connect.code}</b>.</p>
-            <a href={p.connect.url} target="_blank" rel="noopener noreferrer">Open that page again</a>
+            <p role="status">{w.sayYes(p.key_for)[0]} <b>{p.connect.code}</b>{w.sayYes(p.key_for)[1]}</p>
+            <a href={p.connect.url} target="_blank" rel="noopener noreferrer">{w.openAgain}</a>
           {:else if p.connect.reason && !error}<p class="bad" role="alert">{p.connect.reason}</p>{/if}
         {:else if p.needs_key}
           <div class="fields">
-            {#if p.missing}<small class="why">{p.missing} Enter another one.</small>{/if}
-            <Field label={`Your ${p.key_for} key`}><input type="password" bind:value={key} autocomplete="off" /></Field>
-            {#if p.get_key}<a href={p.get_key} target="_blank" rel="noopener noreferrer">Get one at {p.key_for}</a>{/if}
+            {#if p.missing}<small class="why">{w.anotherKey(p.missing)}</small>{/if}
+            <Field label={w.keyOf(p.key_for)}><input type="password" bind:value={key} autocomplete="off" /></Field>
+            {#if p.get_key}<a href={p.get_key} target="_blank" rel="noopener noreferrer">{w.getKey(p.key_for)}</a>{/if}
           </div>
         {/if}
-        {#if busy && p.files}<p role="status">It is being fetched. That can take a moment, and is only once.</p>{/if}
+        {#if busy && p.files}<p role="status">{w.fetched}</p>{/if}
         {#if error}<p class="bad" role="alert">{error}</p>{/if}
         {#if p.connect}
-          {#if !p.connect.url}<Button full disabled={asks} onclick={() => connect(id, p)}>{asks ? "One moment…" : `Connect ${p.key_for}`}</Button>{/if}
+          {#if !p.connect.url}<Button full disabled={asks} onclick={() => connect(id, p)}>{asks ? w.moment : w.connectTo(p.key_for)}</Button>{/if}
         {:else if active !== id || p.needs_key || failed || error || (id === "own" && changed)}
-          <Button full type="submit" {busy} disabled={!complete(id)}>{busy ? "One moment…" : p.needs_key ? "Connect" : active === id && id === "own" && changed ? "Save" : failed && active === id || (error && plain(id)) ? "Try again" : "Switch it on"}</Button>
+          <Button full type="submit" {busy} disabled={!complete(id)}>{busy ? w.moment : p.needs_key ? w.connect : active === id && id === "own" && changed ? w.save : failed && active === id || (error && plain(id)) ? w.again : w.on}</Button>
         {/if}
         <div role="status" data-testid="voice-state">{#if active === id}{#each lines as l}<p>{l}</p>{/each}{/if}</div>
         {#if active === id}
           <p class="try">
-            {#if tries}<Button quiet onclick={quiet}>Stop</Button>{:else}<Button quiet onclick={tryIt} disabled={busy}>Try it</Button>{/if}
+            {#if tries}<Button quiet onclick={quiet}>{w.stop}</Button>{:else}<Button quiet onclick={tryIt} disabled={busy}>{w.tryIt}</Button>{/if}
             <span role="status" data-testid="voice-try">{note}
-              {#if tries === "speaks"}You hear: “{TRY}”{:else if tries === "listens"}{heard ? `You are saying: “${heard}”` : "Now say a sentence."} {listenerSays(listener)}{:else if heard}You said: “{heard}”{/if}</span>
+              {#if tries === "speaks"}{w.youHear(w.sample)}{:else if tries === "listens"}{heard ? w.youAreSaying(heard) : w.sayNow} {listenerSays(listener)}{:else if heard}{w.youSaid(heard)}{/if}</span>
             {#if tries === "listens" && microphone}{#key microphone}<MicLevel {level} name={microphone} />{/key}{/if}
           </p>
         {/if}
       </div>
-    {:else if on && error}<p class="bad body" role="alert">{error} <Button quiet type="submit" disabled={busy}>Try again</Button></p>{/if}
+    {:else if on && error}<p class="bad body" role="alert">{error} <Button quiet type="submit" disabled={busy}>{w.again}</Button></p>{/if}
   </div>
 {/snippet}
 
-<section class="voice" aria-label="Voice" data-testid="setup-voice">
+<section class="voice" aria-label={w.title} data-testid="setup-voice">
   {#if !now}
-    {#if error}<p class="bad" role="alert">{error} <Button quiet onclick={begin}>Try again</Button></p>{:else}<p>Looking what there is…</p>{/if}
+    {#if error}<p class="bad" role="alert">{error} <Button quiet onclick={begin}>{w.again}</Button></p>{:else}<p>{w.looking}</p>{/if}
   {:else}
     <form onsubmit={save}>
       <fieldset>
-        <legend>Choose a voice</legend>
-        {#if active === null}<p data-testid="voice-mix">Now {who(now.listen)} listens, and {who(now.speak)} reads the answers out.</p>{/if}
-        {@render card("", "No voice", "You type and read.", undefined)}
+        <legend>{w.choose}</legend>
+        {#if active === null}<p data-testid="voice-mix">{w.mix(who(now.listen), who(now.speak))}</p>{/if}
+        {@render card("", w.none[0], w.none[1], undefined)}
         {#each early as v (v.id)}{@render card(v.id, v.name, v.about, v)}{/each}
         {#if more.length}
           <details open={more.some((v) => v.id === shown)}>
-            <summary>More voices</summary>
+            <summary>{w.more}</summary>
             {#each more as v (v.id)}{@render card(v.id, v.name, v.about, v)}{/each}
           </details>
         {/if}

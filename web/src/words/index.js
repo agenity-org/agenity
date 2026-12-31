@@ -10,8 +10,10 @@ import chat from './chat.js';
 import checks from './checks.js';
 import frame from './frame.js';
 import home from './home.js';
+import { lang } from './lang.js';
 import library from './library.js';
 import mine from './mine.js';
+import more from './more.js';
 import others from './others.js';
 import parts from './parts.js';
 import people from './people.js';
@@ -19,12 +21,14 @@ import plan from './plan.js';
 import roles from './roles.js';
 import room from './room.js';
 import settings from './settings.js';
+import setup from './setup.js';
 import sprint from './sprint.js';
 import state from './state.js';
+import voice from './voice.js';
+import works from './works.js';
 
-export const lang = 'en';
-export const dir = 'ltr';
-export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, others, parts, people, plan, roles, room, settings, sprint, state };
+export { dir, lang } from './lang.js';
+export const w = { agent, aloud, begin, board, changes, chat, checks, frame, home, library, mine, more, others, parts, people, plan, roles, room, settings, setup, sprint, state, voice, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

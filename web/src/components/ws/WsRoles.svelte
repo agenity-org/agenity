@@ -4,8 +4,9 @@
   import Fold from '../../parts/Fold.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { ask } from '../../lib/setup.js';
+  import more from '../../words/more.js';
 
-  const AREAS = [['leadership', 'Who leads'], ['methodology', 'How the work goes'], ['engineering', 'Who builds'], ['operations', 'Who runs it'], ['quality', 'Who checks']];
+  const w = more.roles;
   let roles = $state([]);
   let skills = $state([]);
   let loading = $state(true);
@@ -25,7 +26,7 @@
   $effect(() => { load(); });
 
   const has = (role, id) => !!role.default_skills?.includes(id);
-  const says = (role) => skills.filter((s) => has(role, s.id)).map((s) => s.name).join(', ') || 'No skill of its own';
+  const says = (role) => skills.filter((s) => has(role, s.id)).map((s) => s.name).join(', ') || w.noSkill;
   async function tick(role, id) {
     const default_skills = has(role, id) ? role.default_skills.filter((s) => s !== id) : [...(role.default_skills ?? []), id];
     saving = role.id; error = '';
@@ -37,11 +38,11 @@
   }
 </script>
 
-<h2>Roles</h2>
-<p class="lede">A role is a duty, not an agent. In a small project one agent carries all of them; in a bigger one the lead shares them out.</p>
-{#if error}<p class="bad" role="alert">{error} <Button quiet onclick={load}>Try again</Button></p>{/if}
-{#if loading}<Waiting what="the roles" rows={5} />{/if}
-{#each AREAS as [area, title] (area)}
+<h2>{more.places.roles}</h2>
+<p class="lede">{w.why}</p>
+{#if error}<p class="bad" role="alert">{error} <Button quiet onclick={load}>{more.again}</Button></p>{/if}
+{#if loading}<Waiting what={w.waits} rows={5} />{/if}
+{#each Object.entries(w.areas) as [area, title] (area)}
   {@const here = roles.filter((r) => r.category === area)}
   {#if here.length}
     <h3>{title}</h3>
@@ -49,7 +50,7 @@
       <Fold level={4} title={r.name} says={says(r)} open={open === r.id} onopen={(on) => (open = on ? r.id : '')}>
         {#if r.description}<p>{r.description}</p>{/if}
         <fieldset disabled={saving === r.id}>
-          <legend>Skills it comes with</legend>
+          <legend>{w.skills}</legend>
           {#each skills as s (s.id)}
             <label title={s.description}><input type="checkbox" checked={has(r, s.id)} onchange={() => tick(r, s.id)} /> {s.name}</label>
           {/each}

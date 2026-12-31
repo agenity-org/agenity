@@ -13,6 +13,7 @@
   import { tick } from 'svelte';
   import Button from '../../parts/Button.svelte';
   import Row from '../../parts/Row.svelte';
+  import w from '../../words/setup.js';
 
   let { name, about = '', says = '', lines = [], wrong = false, installation = false, remove = null, children } = $props();
 
@@ -41,17 +42,17 @@
   }
 </script>
 
-<Row title={name} more={[about, installation && 'from your installation'].filter(Boolean).join(', ')}>
+<Row title={name} more={[about, installation && w.fromInstallation].filter(Boolean).join(', ')}>
   {#snippet tail()}{#if says}<span class="says" class:bad={wrong}>{says}</span>{/if}{/snippet}
   {#each lines as line (line)}<p class="line">{line}</p>{/each}
   <div class="do">
     {@render children?.()}
     {#if remove && !installation}
       {#if sure}
-        <Button bind:element={yes} quiet disabled={busy} onclick={go}>Yes, remove {name}</Button>
-        <Button quiet disabled={busy} onclick={() => turn(false)}>Keep it</Button>
+        <Button bind:element={yes} quiet disabled={busy} onclick={go}>{w.entry.yes(name)}</Button>
+        <Button quiet disabled={busy} onclick={() => turn(false)}>{w.entry.keep}</Button>
       {:else}
-        <Button bind:element={first} quiet aria-label={`Remove ${name}`} onclick={() => turn(true)}>Remove</Button>
+        <Button bind:element={first} quiet aria-label={w.entry.removeOf(name)} onclick={() => turn(true)}>{w.entry.remove}</Button>
       {/if}
     {/if}
   </div>

@@ -5,6 +5,9 @@
   import Field from '../../parts/Field.svelte';
   import { untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
+  import more from '../../words/more.js';
+
+  const w = more.rules;
 
   let { teams = [], team = '' } = $props();
   let name = $state(untrack(() => team));
@@ -24,28 +27,28 @@
   }
   async function save() {
     busy = true; says = error = '';
-    try { await ask(`/teams/${encodeURIComponent(name)}/canon`, 'PUT', { body: draft }); text = draft; says = 'Saved. The agents of this project read it from now on.'; }
+    try { await ask(`/teams/${encodeURIComponent(name)}/canon`, 'PUT', { body: draft }); text = draft; says = w.saved; }
     catch (e) { error = e?.message || String(e); }
     busy = false;
   }
 </script>
 
-<h2>Project rules</h2>
-<p class="lede">What every agent of a project reads, whatever its role is.</p>
+<h2>{more.places.rules}</h2>
+<p class="lede">{w.why}</p>
 {#if !name}
-  <Empty title="There is no project yet">With your first work comes the first project, and its rules stand here.</Empty>
+  <Empty title={w.none}>{w.noneWhy}</Empty>
 {:else}
   <div class="rules">
-    <Field label="Project">
+    <Field label={w.project}>
       <select bind:value={name}>
         {#each teams as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
         {#if !teams.some((t) => t.name === name)}<option value={name}>{name}</option>{/if}
       </select>
     </Field>
-    <Field label={`Rules of ${name}`} trouble={error}><textarea rows="14" bind:value={draft} placeholder="Nothing is written yet. For example: write tests first. Ask before you change the prices."></textarea></Field>
+    <Field label={w.of(name)} trouble={error}><textarea rows="14" bind:value={draft} placeholder={w.example}></textarea></Field>
     <div class="foot">
-      <Button full onclick={save} {busy} disabled={!changed}>{busy ? 'Saving…' : 'Save'}</Button>
-      {#if changed}<Button onclick={() => (draft = text)} disabled={busy}>Undo</Button>{/if}
+      <Button full onclick={save} {busy} disabled={!changed}>{busy ? w.saving : w.save}</Button>
+      {#if changed}<Button onclick={() => (draft = text)} disabled={busy}>{w.undo}</Button>{/if}
       <p role="status">{says}</p>
     </div>
   </div>
