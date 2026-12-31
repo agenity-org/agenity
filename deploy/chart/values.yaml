@@ -78,6 +78,18 @@ serviceAccount:
   name: ""
 
 # Agents that do not run beside the daemon.
+# This cluster is not where Agenity runs: it calls an Agenity somewhere else, which then runs agents and
+# checks here (docs/adr/0045). The page of that Agenity shows the command with all that is needed, under
+# More, Places. With it this chart installs the small program that creates Pods and nothing of
+# Agenity itself. No port of this cluster is opened to the outside, and no key of it leaves it. What is
+# set under elsewhere.kubernetes holds here too: how much, which images, and which network.
+home:
+  # What that command brings: where Agenity is, and a token that counts once and for an hour.
+  line: ""
+  # Each Claude account gets a disk of its own here, so that somebody signs in once for each and not in
+  # each new Pod. See elsewhere.kubernetes.signIns.
+  signIns: true
+
 elsewhere:
   # Each in a Pod of its own. Agenity gets no right in the cluster for that: a small second
   # program (`agenity pods`) with an account of its own creates the Pods, in its namespace and

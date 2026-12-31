@@ -1,3 +1,4 @@
+{{- if not .Values.home.line }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -37,3 +38,4 @@ spec:
       name: http
   selector:
     {{- include "chepherd.selectorLabels" . | nindent 4 }}
+{{- end }}
