@@ -818,7 +818,7 @@ talk_here() { k exec "$agenity-0" -c chepherd -- sh -c 'grep -rlF "remember the 
 talk_of() { inside "$1" sh -c 'grep -rlF "remember the oven" .claude/projects --include="*.jsonl"' | head -1; }
 # goes_on <agent> <conversation>: its program was started with that one, and shows what was said in it.
 goes_on() {
-  inside "$1" sh -c 'cat /proc/[0-9]*/cmdline | tr "\0" "\n"' | grep -A1 -x -- --resume | grep -qx "$2" || fail "$1 was not started with its conversation $2"
+  inside "$1" sh -c 'cat /proc/[0-9]*/cmdline 2> /dev/null | tr "\0" "\n"' | grep -A1 -x -- --resume | grep -qx "$2" || fail "$1 was not started with its conversation $2"
   [ "$(basename "$(talk_of "$1")" .jsonl)" = "$2" ] || fail "the conversation of $1 is $(talk_of "$1"), and not $2"
 }
 
