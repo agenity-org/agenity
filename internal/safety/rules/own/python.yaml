@@ -1,0 +1,240 @@
+# Rules of Agenity for insecure Python, all of high severity. See go.yaml.
+rules:
+  - id: py-runs-text-as-code
+    languages: [python]
+    severity: ERROR
+    message: A text that is not in the source is run as code here, so whoever chooses the text runs what they like.
+    metadata:
+      repair: Read data with json.loads or ast.literal_eval, and choose between things to do with a table of functions.
+      cwe: CWE-95
+    patterns:
+      - pattern-either:
+          - pattern: eval($TEXT, ...)
+          - pattern: exec($TEXT, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+
+  - id: py-shell-with-a-value-in-it
+    languages: [python]
+    severity: ERROR
+    message: A value is written into a line for the shell, so whoever chooses the value runs commands of their own.
+    metadata:
+      repair: "Give subprocess.run a list, the program first and each value for itself, and leave shell=True out."
+      cwe: CWE-78
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: subprocess.$RUN($LINE, ..., shell=True, ...)
+              - metavariable-pattern:
+                  metavariable: $LINE
+                  pattern-either:
+                    - pattern: f"...{$VALUE}..."
+                    - pattern: $A + $B
+                    - pattern: $A % $B
+                    - pattern: $A.format(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: os.system($LINE)
+                  - pattern: os.popen($LINE, ...)
+              - metavariable-pattern:
+                  metavariable: $LINE
+                  pattern-either:
+                    - pattern: f"...{$VALUE}..."
+                    - pattern: $A + $B
+                    - pattern: $A % $B
+                    - pattern: $A.format(...)
+      - pattern-not: subprocess.$RUN("..." + "...", ..., shell=True, ...)
+
+  - id: py-sql-with-a-value-in-it
+    languages: [python]
+    severity: ERROR
+    message: A value is written into the text of an SQL statement, so whoever chooses the value writes the statement.
+    metadata:
+      repair: "Put a placeholder there (%s or ?) and hand the values over as the second argument of execute."
+      cwe: CWE-89
+    patterns:
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(execute|executemany|executescript|raw|mogrify|read_sql|read_sql_query)$
+      - pattern-either:
+          - patterns:
+              - pattern: $DB.$METHOD($SQL, ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: f"...{$VALUE}..."
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*[frb]+["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*\{
+          - patterns:
+              - pattern: $DB.$METHOD(text($SQL), ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: f"...{$VALUE}..."
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*[frb]+["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*\{
+          - patterns:
+              - pattern: $DB.$METHOD($SQL, ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $A.format(...)
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*\{
+          - patterns:
+              - pattern: $DB.$METHOD(text($SQL), ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $A.format(...)
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*\{
+          - patterns:
+              - pattern: $DB.$METHOD($SQL, ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $A % $B
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*%[sd(]
+          - patterns:
+              - pattern: $DB.$METHOD(text($SQL), ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $A % $B
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*%[sd(]
+          - patterns:
+              - pattern: $DB.$METHOD($SQL, ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $A + $B
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*\s*\+
+          - patterns:
+              - pattern: $DB.$METHOD(text($SQL), ...)
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $A + $B
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?is)^\(?\s*["']+\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*\s*\+
+
+  - id: py-opens-an-object-of-somebody
+    languages: [python]
+    severity: ERROR
+    message: This opens an object in a form that can carry code, and it runs that code while it opens it.
+    metadata:
+      repair: Send data as JSON. For YAML use yaml.safe_load.
+      cwe: CWE-502
+    pattern-either:
+      - patterns:
+          - pattern: $PICKLE.loads($DATA, ...)
+          - metavariable-regex:
+              metavariable: $PICKLE
+              regex: ^(pickle|cPickle|dill|cloudpickle|marshal)$
+          - pattern-not: $PICKLE.loads($OTHER.dumps(...), ...)
+      - pattern: yaml.load($DATA)
+      - pattern: yaml.load($DATA, Loader=yaml.Loader)
+      - pattern: yaml.load($DATA, Loader=yaml.UnsafeLoader)
+      - pattern: yaml.load($DATA, yaml.Loader)
+      - pattern: yaml.unsafe_load(...)
+
+  - id: py-believes-any-certificate
+    languages: [python]
+    severity: ERROR
+    message: This connection believes any certificate, so anybody on the way can read and change what goes over it.
+    metadata:
+      repair: "Take verify=False out. For a certificate of your own name the file of its authority: verify=\"ca.pem\"."
+      cwe: CWE-295
+    pattern-either:
+      - pattern: requests.$METHOD(..., verify=False, ...)
+      - pattern: httpx.$METHOD(..., verify=False, ...)
+      - pattern: $S.verify = False
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: ssl._create_default_https_context = ssl._create_unverified_context
+
+  - id: py-template-made-of-a-value
+    languages: [python]
+    severity: ERROR
+    message: A template is made out of a value here, so whoever chooses the value runs code on the server.
+    metadata:
+      repair: "Keep the template in the source and hand the value over: render_template_string(\"Hello {{ name }}\", name=name)."
+      cwe: CWE-1336
+    patterns:
+      - pattern: render_template_string($TEXT, ...)
+      - metavariable-pattern:
+          metavariable: $TEXT
+          pattern-either:
+            - pattern: f"...{$VALUE}..."
+            - pattern: $A + $B
+            - pattern: $A % $B
+            - pattern: $A.format(...)
+
+  - id: py-file-or-address-chosen-by-a-request
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: A request chooses which file or which address is opened here, so it can ask for any that this program reaches.
+    metadata:
+      repair: Take send_from_directory or os.path.basename of the name, or look the address up in a list of those that are allowed.
+      cwe: CWE-22, CWE-918
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.json
+          - pattern: request.get_json(...)
+          - pattern: request.query_params
+          - pattern: request.GET
+          - pattern: request.POST
+    pattern-sanitizers:
+      - patterns: # what another function makes of it is its own: it can look a name up, or refuse it
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!(.*\.)?(get|get_json|getlist|join|strip|lstrip|rstrip|replace|format|str|Path|unquote|open|send_file|remove|post|urlopen)$).*$
+    pattern-sinks:
+      - patterns:
+          - focus-metavariable: $NAME
+          - pattern-either:
+              - pattern: open($NAME, ...)
+              - pattern: send_file($NAME, ...)
+              - pattern: os.remove($NAME)
+              - pattern: requests.get($NAME, ...)
+              - pattern: requests.post($NAME, ...)
+              - pattern: httpx.get($NAME, ...)
+              - pattern: urllib.request.urlopen($NAME, ...)
+
+  - id: py-password-with-a-fast-hash
+    languages: [python]
+    severity: ERROR
+    message: A password is kept with a hash that is made to be fast, so a stolen list of them is guessed within hours.
+    metadata:
+      repair: Use argon2-cffi or bcrypt, or hashlib.scrypt with a salt of its own for each password.
+      cwe: CWE-916
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.$HASH($WORD.encode(...))
+          - pattern: hashlib.$HASH(($WORD + $SALT).encode(...))
+          - pattern: hashlib.$HASH(($SALT + $WORD).encode(...))
+      - metavariable-regex:
+          metavariable: $HASH
+          regex: ^(md5|sha1|sha224|sha256|sha384|sha512)$
+      - metavariable-regex:
+          metavariable: $WORD
+          regex: (?i)^([a-z_]+\.)*(\w*(password|passwd|passphrase))$
+
+  - id: py-debugger-open-to-the-network
+    languages: [python]
+    severity: ERROR
+    message: This starts the debugger of the web server for everybody in the network, and it runs any code that they type.
+    metadata:
+      repair: Take debug=True out. While you develop, switch it on with flask --debug run, on your own computer.
+      cwe: CWE-489
+    patterns:
+      - pattern: $APP.run(..., debug=True, ...)
+      - pattern: $APP.run(..., host="0.0.0.0", ...)
