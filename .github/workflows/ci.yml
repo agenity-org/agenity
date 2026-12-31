@@ -99,14 +99,16 @@ jobs:
   real-cluster:
     # The tests above have a stand-in for the cluster, or an API server without a computer. This is
     # a Kubernetes with a real kubelet, real limits and a real network, made of containers (kind).
-    name: ${{ matrix.what }} in a real cluster
+    # Three parts beside each other: the images and the cluster take most of the time.
+    name: ${{ matrix.what }} in a real cluster (${{ matrix.points }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false
+      fail-fast: false # each part says all that is red in it
       matrix:
         include:
-          - {what: agents, points: 1 2 3 4 5 6}
+          - {what: agents, points: 1 2 3 4}
+          - {what: agents, points: 1 5 6}
           - {what: checks, points: 7 8 9 10}
     permissions:
       contents: read
@@ -128,8 +130,10 @@ jobs:
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi
-      - run: scripts/real-cluster.sh ${{ matrix.points }}
+      - run: scripts/real-cluster.sh
         if: steps.changes.outputs.yes
+        env:
+          POINTS: ${{ matrix.points }}
 
   relay:
     runs-on: ubuntu-latest

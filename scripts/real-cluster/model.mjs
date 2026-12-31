@@ -54,7 +54,7 @@ function next(r) {
     }
   }
   const now = orders.at(-1);
-  if (now?.run && now.printed === undefined) return { call: [tool('bash'), { command: now.run, description: 'does what the message says' }] };
+  if (now?.run && now.printed === undefined) return { call: [tool('bash') ?? tool('shell'), { command: now.run, description: 'does what the message says' }] };
   const unread = [...there].find((id) => !read.has(id));
   if (unread) return { call: [tool('get_task'), { taskID: unread }] };
   const says = (o) => (o.printed.match(/^says .*$/gm) ?? ['it printed nothing for me']).map((l) => l.replace(/^says /, '')).join(', ');
@@ -68,6 +68,7 @@ createServer((q, a) => {
   let body = '';
   q.setEncoding('utf8').on('data', (d) => { body += d; }).on('end', () => {
     const r = JSON.parse(body), does = next(r), id = `answer-${++n}`;
+    if (does.call && does.call[0] === undefined) console.log(`has no such tool, only ${r.tools.map((t) => t.function.name).join(' ')}`);
     console.log(JSON.stringify({ n, messages: r.messages.length, does }));
     const calls = does.call && [{ index: 0, id: `call-${n}`, type: 'function', function: { name: does.call[0], arguments: JSON.stringify(does.call[1]) } }];
     const reason = calls ? 'tool_calls' : 'stop';
