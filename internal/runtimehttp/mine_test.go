@@ -151,9 +151,20 @@ func TestMyOwnMemory(t *testing.T) {
 
 	// Forgotten: the receipt says what is left where, and the line under their message is gone.
 	var receipt own.Receipt
+	news, quiet := h.person.transcripts.subscribe(allTeams)
+	defer quiet()
+	heard := func(what string) {
+		t.Helper()
+		select {
+		case <-news:
+		default:
+			t.Errorf("no page hears that %s", what)
+		}
+	}
 	if said := h.mine(page, http.MethodDelete, "/"+cents.ID, nil, 200, &receipt); receipt.Things != 1 || !slices.Contains(receipt.Stays, own.InConversation) || strings.Contains(said, "cents") {
 		t.Errorf("the receipt: %s", said)
 	}
+	heard("a sentence was forgotten")
 	h.mine(page, http.MethodDelete, "/"+cents.ID, nil, 404, nil)
 	h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
 	if b, _ := json.Marshal(got.Messages); strings.Count(string(b), `"noted":[{`) != 2 || strings.Count(string(b), `"text":"No cents."`) != 0 || !strings.Contains(string(b), "No cents.") {
@@ -169,7 +180,12 @@ func TestMyOwnMemory(t *testing.T) {
 		t.Errorf("off the record: %v", err)
 	}
 	h.mine(page, http.MethodDelete, "", nil, 400, nil)
+	select {
+	case <-news: // of what came before
+	default:
+	}
 	h.mine(page, http.MethodDelete, "?sure=all", nil, 200, &receipt)
+	heard("all was forgotten")
 	if h.mine(page, http.MethodGet, "", nil, 200, &is); receipt.Things != 3 || len(is.Things) != 0 || !is.Off {
 		t.Errorf("all is forgotten: %+v, %+v", receipt, is)
 	}

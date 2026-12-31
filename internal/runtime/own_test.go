@@ -88,6 +88,17 @@ func TestWhatThePersonWantsGoesToAnotherMaker(t *testing.T) {
 	if again := h.r.CardFor(now); again != "" {
 		t.Errorf("it reads it twice: %q", again)
 	}
+	// The same agent after a restart is a new conversation: it reads all of it again, and nothing about what was before.
+	h.r.mu.Lock()
+	for _, c := range h.r.credentials {
+		if c.agent == now.ID {
+			c.session += "-again"
+		}
+	}
+	h.r.mu.Unlock()
+	if again := h.r.CardFor(now); again != card {
+		t.Errorf("after a restart it reads %q, and before it %q", again, card)
+	}
 	// The one before answers it for some minutes more. So it hears that one sentence is gone, and once it has ended nothing.
 	if card := h.r.CardFor(was); !strings.Contains(card, cardNew) || !strings.Contains(card, name.Text) || strings.Contains(card, "red") {
 		t.Errorf("the one before reads %q", card)

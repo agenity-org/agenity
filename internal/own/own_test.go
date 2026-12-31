@@ -117,6 +117,7 @@ func TestOnePersonHasItAndNobodyElse(t *testing.T) {
 	at := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
 	cents := must[Thing](t)(o.Note("ada", Thing{Text: "Amounts without cents, please.", At: at, Message: "m-1", By: "a1"}))
 	kept := Thing{ID: "k-1", Text: "The page for narrow telephones", Project: shop, Message: "k-1", From: "ann", At: at, Files: []File{{Name: "order.html"}, {Name: "loaf.png"}}}
+	his := must[Thing](t)(o.Note("carl", Thing{Text: "Cents are fine, and so is sesame.", At: at}))
 	picture := []byte("\x89PNG a loaf with marzipan \xff")
 	if err := o.Keep("ada", kept, [][]byte{[]byte("<h1>Order</h1><p hidden>secret</p><p>Simit with sesame.</p>"), picture}); err != nil {
 		t.Fatal(err)
@@ -138,6 +139,9 @@ func TestOnePersonHasItAndNobodyElse(t *testing.T) {
 		}
 		if name, content, err := o.File("ada", "k-1", 1); name != "loaf.png" || !bytes.Equal(content, picture) || err != nil {
 			t.Errorf("again %v: her picture: %s, %q, %v", again, name, content, err)
+		}
+		if is := o.finds(t, Who{Person: "carl"}, "cents"); !slices.Equal(is, []string{his.ID}) {
+			t.Errorf("again %v: who has something himself finds %v", again, is)
 		}
 		// Somebody else asks in every way.
 		for _, bob := range []string{"", "bob", "ada ", "own/ada", "../ada", "me"} {
@@ -321,6 +325,9 @@ func TestForgetMeShutsTheCopies(t *testing.T) {
 			o := Open(state, []Secrets{secrets})
 			must[Thing](t)(o.Note("ada", Thing{Text: "Mine.", At: time.Now()}))
 			must[Thing](t)(o.Note("bob", Thing{Text: "His.", At: time.Now()}))
+			if is := o.finds(t, Who{Person: "ada"}, "mine"); len(is) != 1 {
+				t.Errorf("she finds %v", is)
+			}
 			copied := t.TempDir()
 			if err := os.CopyFS(copied, os.DirFS(state)); err != nil {
 				t.Fatal(err)
@@ -334,6 +341,11 @@ func TestForgetMeShutsTheCopies(t *testing.T) {
 			if is := must[[]Thing](t)(o.All("bob")); len(is) != 1 {
 				t.Errorf("he has %v", is)
 			}
+			must[Thing](t)(o.Note("ada", Thing{Text: "Something new.", At: time.Now()}))
+			if is := o.finds(t, Who{Person: "ada"}, "mine"); len(is) != 0 {
+				t.Errorf("she begins anew, and finds the old: %v", is)
+			}
+			must[*Receipt](t)(o.ForgetAll("ada"))
 			if _, err := o.ForgetAll("ada"); !errors.Is(err, ErrNotThere) {
 				t.Errorf("a second time: %v", err)
 			}

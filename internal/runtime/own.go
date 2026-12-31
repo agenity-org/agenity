@@ -95,7 +95,7 @@ func (r *Runtime) CardFor(by Caller) string {
 			session = c.session
 		}
 	}
-	if d == nil || session == "" || d.given.session == session && d.given.state == state { // without a session it does not work any more
+	if d == nil || d.given.session == session && d.given.state == state {
 		r.mu.Unlock()
 		return ""
 	}
