@@ -133,7 +133,7 @@ func (c *Carrier) sayHello(ctx context.Context) {
 		heard := c.heard
 		c.mu.Unlock()
 		if !heard {
-			c.hello()
+			c.hello("")
 		}
 		select {
 		case <-ctx.Done():
@@ -143,7 +143,17 @@ func (c *Carrier) sayHello(ctx context.Context) {
 	}
 }
 
-func (c *Carrier) hello() { c.write(frame("hello", c.store.id, c.store.newest(), frameVersion)) }
+// hello says who it is, how much it has and which program runs, "-" when none does. to is who has asked for that, "" when it says
+// so by itself.
+func (c *Carrier) hello(to string) {
+	run := "-"
+	c.mu.Lock()
+	if c.proc != nil {
+		run = c.run
+	}
+	c.mu.Unlock()
+	c.write(frame("hello", c.store.id, c.store.newest(), frameVersion, run, to))
+}
 
 // listen takes what Agenity says until the terminal ends.
 func (c *Carrier) listen(cancel func()) {
@@ -184,7 +194,7 @@ func (c *Carrier) hears(verb string, rest []byte) {
 	first, rest, _ := bytes.Cut(rest, []byte{' '})
 	switch verb {
 	case "who":
-		c.hello()
+		c.hello(string(first))
 	case "from":
 		n, err := strconv.ParseInt(string(rest), 10, 64)
 		if err != nil {

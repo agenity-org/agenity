@@ -169,6 +169,10 @@ func (v *view) tells(e drive.Event) {
 	case drive.Opened:
 		var d drive.OpenedData
 		e.Read(&d)
+		if d.Again {
+			v.block(quietly + "Agenity is back. The agent has gone on meanwhile." + normal)
+			return
+		}
 		v.block(fmt.Sprintf("%s%s %s takes messages. Write one here, or in the chat. Esc stops what it does.%s", quietly, safe(e.Who.Program), safe(e.Who.Version), normal))
 	}
 }

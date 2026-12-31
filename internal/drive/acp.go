@@ -39,6 +39,7 @@ type Spec struct {
 	Dir     string             // the folder of the work, as the program sees it
 	Session string             // a conversation that the program has and that is not in the log yet
 	Line    io.ReadWriteCloser // the terminal in which the carrier runs
+	Begins  <-chan struct{}    // is closed when the carrier begins there. nil: it begins now
 
 	// Who says what every event carries. It may not wait for anything.
 	Who func() Who
@@ -61,6 +62,8 @@ var (
 	cancelWithin  = 30 * time.Second
 	tickEach      = 250 * time.Millisecond
 	whoEach       = 15 * time.Second      // the carrier is asked whether it is there, and what it has
+	lineIsAway    = 5 * time.Second       // when it does not answer to that
+	writeAgain    = time.Second           // after the line has refused something
 	joinPieces    = 80 * time.Millisecond // so long pieces of text are put together
 	storeAgain    = time.Second
 	longestPieces = 64 << 10 // of text in one event
@@ -409,8 +412,14 @@ func newOutbox(to io.Writer) *outbox {
 			b := o.all[0]
 			o.all = o.all[1:]
 			o.mu.Unlock()
-			if _, err := to.Write(b); err != nil && !errors.Is(err, io.ErrShortWrite) {
-				return // the reader sees the end of the terminal too
+			for {
+				if _, err := to.Write(b); err == nil || errors.Is(err, io.ErrShortWrite) {
+					break
+				}
+				if o.ended() { // the reader sees the end of the terminal too
+					return
+				}
+				time.Sleep(writeAgain) // else its line is away, and full
 			}
 		}
 	}()
@@ -424,6 +433,12 @@ func (o *outbox) put(b []byte) {
 		o.all = append(o.all, b)
 		o.some.Signal()
 	}
+}
+
+func (o *outbox) ended() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.over
 }
 
 func (o *outbox) end() {

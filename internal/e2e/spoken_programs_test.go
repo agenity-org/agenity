@@ -37,6 +37,8 @@ type coder struct {
 	offered map[string]json.RawMessage
 	out     []string // who else was asked for
 	slow    int      // answers that were cut off before their end
+	plan    []step   // with it the last line says nothing: it takes one step after the other
+	says    string   // when all of them are taken
 }
 
 func (c *coder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -49,11 +51,8 @@ func (c *coder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	var q struct {
-		Messages []struct {
-			Role    string
-			Content json.RawMessage
-		}
-		Tools []struct {
+		Messages []turnOf
+		Tools    []struct {
 			Function struct {
 				Name       string
 				Parameters struct{ Properties map[string]json.RawMessage }
@@ -108,6 +107,17 @@ func (c *coder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case len(q.Tools) == 0:
 		words("A title")
+	case c.plan != nil:
+		one, why := next(c.plan, q.Messages)
+		switch {
+		case one != nil:
+			calls(one.tool, one.args)
+			ends = "tool_calls"
+		case why != "":
+			words(why)
+		default:
+			words(c.says)
+		}
 	case what == "write" && done == 0:
 		file := "filePath"
 		if knows["path"] {
@@ -134,6 +144,30 @@ func (c *coder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	say([]output{{"index": 0, "delta": output{}, "finish_reason": ends}})
 	say([]output{})
 	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+// conversationOf is all that the log has of the one conversation of an agent.
+func conversationOf(t *testing.T, h *house, agent string) (all []persistence.ConversationEvent) {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(h.state, "*.db"))
+	if len(files) != 1 {
+		t.Fatalf("the databases are %v", files)
+	}
+	db, err := sqlite.NewStore(context.Background(), files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	talks, err := db.Conversations().Of(context.Background(), agent)
+	if err != nil || len(talks) > 1 {
+		t.Fatalf("%q has %d conversations: %v", agent, len(talks), err)
+	}
+	for _, one := range talks {
+		if all, err = db.Conversations().Read(context.Background(), one.ID, 0, 100000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return all
 }
 
 // aKnock is one that is typed. The briefing explains the line too, with "<uuid>" in the place of the ID.
@@ -198,29 +232,11 @@ func TestTheRealOpenCodeIsSpokenWith(t *testing.T) {
 	}
 	events := func() (all []persistence.ConversationEvent) {
 		t.Helper()
-		files, _ := filepath.Glob(filepath.Join(h.state, "*.db"))
-		if len(files) != 1 {
-			t.Fatalf("the databases are %v", files)
-		}
-		db, err := sqlite.NewStore(context.Background(), files[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer db.Close()
 		var info struct {
 			AgentID string `json:"agent_id"`
 		}
 		_ = json.Unmarshal([]byte(ask(http.MethodGet, "/sessions/bob", nil)), &info)
-		talks, err := db.Conversations().Of(context.Background(), info.AgentID)
-		if err != nil || len(talks) > 1 {
-			t.Fatalf("%q has %d conversations: %v", info.AgentID, len(talks), err)
-		}
-		for _, one := range talks {
-			if all, err = db.Conversations().Read(context.Background(), one.ID, 0, 100000); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return all
+		return conversationOf(t, h, info.AgentID)
 	}
 	waits := func(what string, is func() bool) {
 		t.Helper()

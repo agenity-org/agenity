@@ -1462,7 +1462,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	} else {
 		var t session.Program
 		if t, err = session.Start(&start); err == nil {
-			s, err = r.talksWith(id, d, spec, program, over, spec.Cwd, t)
+			s, err = r.talksWith(id, d, spec, program, over, spec.Cwd, t, nil)
 		}
 	}
 	if err != nil {
@@ -3952,7 +3952,7 @@ Available chepherd tools:
 KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
 		`a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID `+
 		`to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with `+
-		`name=<from> and body=<your reply>. Also print your reply. Be concise — do not call tools you do not need.`, name)
+		`name=<from> and body=<your reply>. A line [agenity-message <uuid> from=<name>] has the whole message behind it: skip step 1. Also print your reply. Be concise — do not call tools you do not need.`, name)
 }
 
 const (

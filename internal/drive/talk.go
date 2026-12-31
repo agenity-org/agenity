@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -48,8 +50,11 @@ type talk struct {
 	got       int64 // has arrived, and the carrier does not know it yet
 	rewound   time.Time
 	askedWho  time.Time // when we asked the carrier whether it is there
-	awaits    bool      // its answer
-	helloSeen time.Time
+	awaits    time.Time // since when it owes an answer to that, zero when it does not
+	helloSeen time.Time // when it answered last
+	begun     bool      // it has said something at all
+	found     string    // the program that took messages when the Agenity before ended, until the carrier says whether it runs
+	me        string    // stands in our questions and in its answers, so that they are not those of an Agenity before
 	heard     time.Time // a line of the program came
 	tolds     map[string]*sent
 	asked     map[string]chan error
@@ -220,6 +225,10 @@ func (t *talk) run() {
 	}()
 	tick := time.NewTicker(tickEach)
 	defer tick.Stop()
+	t.me = uuid.NewString()
+	if t.st.Stage == stageOpen {
+		t.found = t.st.Run
+	}
 	t.askedWho = time.Now() // it says by itself that it is there, once a second
 	for {
 		var cmd *command
@@ -498,8 +507,8 @@ func (t *talk) arrives(one arrived) (over bool) {
 			t.spec.Shows(one.text)
 		}
 	case "hello":
-		if len(one.rest) >= 2 {
-			t.helloed(one.rest[0], one.rest[1], now)
+		if len(one.rest) >= 4 {
+			t.helloed(one.rest[0], one.rest[1], one.rest[3], len(one.rest) > 4 && one.rest[4] == t.me, now)
 		}
 	case "took":
 		if len(one.rest) == 2 && one.rest[0] == t.st.Run {
@@ -521,7 +530,7 @@ func (t *talk) arrives(one arrived) (over bool) {
 			}
 		}
 	case "end":
-		if t.helloSeen.IsZero() {
+		if !t.begun {
 			t.notFit(ErrNoCarrier)
 		}
 		if t.opened {
@@ -540,16 +549,33 @@ func (t *talk) rewinds(now time.Time) {
 	}
 }
 
-func (t *talk) helloed(store, last string, now time.Time) {
+// helloed hears that the carrier is there, how much it has and which program runs. answer says that it answers us. Without that it
+// can be an old word: the terminal of another computer says all once more to an Agenity that comes back.
+func (t *talk) helloed(store, last, run string, answer bool, now time.Time) {
 	n, _ := strconv.ParseInt(last, 10, 64)
-	answer := t.awaits
-	t.helloSeen, t.awaits = now, false
+	t.begun = true
+	if answer { // whoever reads the log from now on does not know from the Agenity before that this one takes messages
+		if t.found != "" && t.found == run && t.st.Stage == stageOpen && t.st.Run == run {
+			t.add(Opened, t.next("opened"), "", "", OpenedData{Session: t.st.Session, Run: run, Can: t.st.Can, Resumed: true, Again: true})
+		}
+		t.found = ""
+	}
+	if answer {
+		if t.isAway(now) {
+			t.isBack(now)
+		}
+		t.helloSeen, t.awaits = now, time.Time{}
+	}
 	if t.attached && store == t.st.Store {
 		// Without a question it says so because it did not hear where to begin. And it can have lines
 		// that never came here, or did not hear that they did.
 		if !answer || n >= t.expect && now.Sub(t.heard) > 3*time.Second {
 			t.rewinds(now)
 		}
+		return
+	}
+	if store == t.st.Store && n < t.st.Kept && !answer {
+		t.asksWho(now)
 		return
 	}
 	if store != t.st.Store { // it is a new one, and so is the program
@@ -559,6 +585,9 @@ func (t *talk) helloed(store, last string, now time.Time) {
 	t.expect, t.attached, t.changed, t.replay = t.st.Kept+1, true, true, nil
 	t.rewound = now
 	t.sends = append(t.sends, frame("kept", t.st.Kept), frame("from", store, t.st.Kept))
+	if t.found != "" { // nobody has said yet whether that one runs
+		t.asksWho(now)
+	}
 	t.tellsAgain()
 }
 
@@ -947,6 +976,13 @@ func (t *talk) cancels() {
 // looks at what should have come by now.
 func (t *talk) looks(now time.Time) {
 	if !t.attached {
+		select {
+		case <-t.spec.Begins:
+		default:
+			if t.spec.Begins != nil { // whatever is typed now, somebody else reads
+				t.askedWho = now
+			}
+		}
 		if now.Sub(t.askedWho) > 3*time.Second { // an Agenity before this one spoke with the carrier last
 			t.asksWho(now)
 		}
@@ -955,7 +991,7 @@ func (t *talk) looks(now time.Time) {
 	if now.Sub(t.askedWho) > whoEach {
 		t.asksWho(now)
 	}
-	if t.unfit {
+	if t.unfit || t.isAway(now) {
 		return
 	}
 	if t.hung != "" && t.hung == t.st.Run && now.Sub(t.hungAt) > 5*time.Second {
@@ -966,14 +1002,14 @@ func (t *talk) looks(now time.Time) {
 		turns := strings.HasPrefix(id, "turn:") && s.most != cancelWithin // it takes as long as it takes
 		switch {
 		case !s.took.IsZero():
-			if !turns && now.Sub(s.took) > s.most {
+			if !turns && now.Sub(s.took) > s.most && t.heardSince(s.took.Add(s.most), now) {
 				t.hangs(fmt.Sprintf("It did not answer %q in %s.", strings.SplitN(id, ":", 2)[0], s.most))
 				return
 			}
 		case now.Sub(s.at) > s.most && t.helloSeen.After(s.at.Add(s.most/2)):
 			t.hangs("It does not read what it is told.")
 			return
-		case now.Sub(s.again) > s.most/4: // the carrier gives it on once, however often it comes
+		case now.Sub(s.again) > s.most/4 && t.heardSince(s.again, now): // the carrier gives it on once, however often it comes
 			s.again = now
 			t.sends = append(t.sends, frame("tell", t.st.Run, id, s.text))
 			t.asksWho(now)
@@ -985,7 +1021,7 @@ func (t *talk) looks(now time.Time) {
 	still := now.Sub(t.heard)
 	on := t.st.Turn
 	switch {
-	case on == nil && !t.st.Wakes.IsZero() && now.After(t.st.Wakes): // its helpers are done, and it says nothing to that
+	case on == nil && !t.st.Wakes.IsZero() && now.After(t.st.Wakes) && t.heardSince(t.st.Wakes, now): // its helpers are done, and it says nothing to that
 		t.beginTurn(&turn{Message: Message{ID: t.next("own")}, Own: true})
 		t.endTurn(Done)
 	case on == nil:
@@ -994,7 +1030,7 @@ func (t *talk) looks(now time.Time) {
 		// and a picture without a picture it does not take.
 		id := t.next("runs")
 		t.tell(id, call(id, steering, map[string]any{"sessionId": t.st.Session, "prompt": []any{map[string]any{"type": "image", "data": "", "mimeType": "image/png"}}}))
-	case on.Own && len(t.st.Open) == 0 && !t.st.Can.Steer && still > stillWithout:
+	case on.Own && len(t.st.Open) == 0 && !t.st.Can.Steer && still > stillWithout && t.heardSince(t.heard.Add(stillWithout), now):
 		t.endTurn(Done)
 	case still > quietTurn && t.waitsFor("alive") == 0:
 		id := t.next("alive")
@@ -1024,8 +1060,39 @@ func (t *talk) hangs(why string) {
 }
 
 func (t *talk) asksWho(now time.Time) {
-	t.askedWho, t.awaits = now, true
-	t.sends = append(t.sends, frame("who"))
+	if t.askedWho = now; t.awaits.IsZero() {
+		t.awaits = now
+	}
+	t.sends = append(t.sends, frame("who", t.me))
+}
+
+// heardSince is whether the carrier has answered after a time, and asks it when it has not. Only then the silence of the program
+// says something: the line to another computer can be away for hours, and the program works on.
+func (t *talk) heardSince(at, now time.Time) bool {
+	if t.helloSeen.After(at) {
+		return true
+	}
+	if t.awaits.IsZero() {
+		t.asksWho(now)
+	}
+	return false
+}
+
+// isAway is whether there is no line to the carrier. Until it is back nobody judges the program.
+func (t *talk) isAway(now time.Time) bool {
+	return !t.awaits.IsZero() && now.Sub(t.awaits) > lineIsAway
+}
+
+// isBack begins each clock anew: what was told meanwhile arrives there only now.
+func (t *talk) isBack(now time.Time) {
+	for _, s := range t.tolds {
+		if s.at = now; !s.took.IsZero() {
+			s.took = now
+		}
+	}
+	if t.heard = now; !t.st.Wakes.IsZero() {
+		t.st.Wakes, t.changed = now.Add(wakesWithin), true
+	}
 }
 
 var _ io.Writer = (*split)(nil)

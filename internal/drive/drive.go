@@ -151,6 +151,7 @@ type (
 		Run     string    `json:"run"`
 		Can     Abilities `json:"can"`
 		Resumed bool      `json:"resumed,omitempty"` // it knows what was said before
+		Again   bool      `json:"again,omitempty"`   // it has not stopped at all: only Agenity was away
 	}
 	ClosedData struct {
 		Code int `json:"code"`

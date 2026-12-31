@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -106,18 +107,46 @@ func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, 
 	if !goes {
 		conv = drive.Conversation(uuid.NewString())
 	}
-	dir := ".agenity/spoken/" + string(conv)
-	if r.sharedHome() && spec.Where == "" { // the home is the person's own
+	agenity, dir := r.agentsProgram(), ".agenity/spoken/"+string(conv)
+	if r.sharedHome() { // the home is the person's own
 		dir = filepath.Join(r.stateDir, "sessions", spec.place, "spoken", string(conv))
 	}
-	return conv, goes, append([]string{r.agentsProgram(), SpeakACPCommand}, drive.Order{
+	return conv, goes, carried(agenity, dir, program, argv), nil
+}
+
+// carried puts agenity in front of a program that is spoken with.
+func carried(agenity, dir string, program register.Program, argv []string) []string {
+	return []string{agenity, SpeakACPCommand, drive.Order{
 		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter,
 		Program: append([]string{cmp.Or(program.ACP.Binary, argv[0])}, program.ACP.Args...),
-	}.String()), nil
+	}.String()}
+}
+
+// overThere is the same for an agent on another computer. first is what comes before its program in the container. goes says
+// that the container is there already, and then its program stays as it was started: the run knows its conversation.
+func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program, run *farRun, goes bool, argv []string, first int) ([]string, error) {
+	if !goes && r.goesOver(d, spec, program) {
+		conv, _, _, err := r.overACP(d, spec, program, argv[first:])
+		if err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		run.Talk = conv
+		err = r.saveLocked(d) // before the order, as the run itself
+		r.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if run.Talk == "" {
+		return argv, nil
+	}
+	return append(slices.Clone(argv[:first]), carried(farProgram, ".agenity/spoken/"+string(run.Talk), program, argv[first:])...), nil
 }
 
 // talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
-func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program) (*session.Session, error) {
+// begins is closed when the carrier begins there, nil when it has.
+func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program, begins <-chan struct{}) (*session.Session, error) {
 	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, session: id, ready: make(chan struct{})}
 	o.view = newView(t, func(text string) { o.typed(text) }, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
 	ctx := context.Background()
@@ -132,7 +161,7 @@ func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program regis
 	r.spoken.on[id] = o
 	r.spoken.mu.Unlock()
 	_, err = r.spoken.acp.Open(ctx, drive.Spec{
-		ID: conv, Agent: d.id, Program: program.ID, Dir: dir, Line: t, Who: o.who,
+		ID: conv, Agent: d.id, Program: program.ID, Dir: dir, Line: t, Begins: begins, Who: o.who,
 		Rule:  func(q drive.AsksData) (drive.Answer, bool) { return drive.AllowOnce(q, inItsBox) },
 		Shows: o.view.shows, Unfit: func(why error) { go o.unfit(why) },
 	})

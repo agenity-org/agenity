@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,16 +36,24 @@ type terminal struct {
 	mu   sync.Mutex
 	to   *near
 	harm func([]byte) []byte // what the line does to a piece
+	far  bool                // it says all once more to each Agenity that comes, as one on another computer does
+	all  []byte
 }
 
 // near is the end of the terminal at which an Agenity sits.
 type near struct {
-	t *terminal
-	r *io.PipeReader
-	w *io.PipeWriter
+	t      *terminal
+	before *bytes.Reader
+	r      *io.PipeReader
+	w      *io.PipeWriter
 }
 
-func (n *near) Read(b []byte) (int, error)  { return n.r.Read(b) }
+func (n *near) Read(b []byte) (int, error) {
+	if n.before.Len() > 0 {
+		return n.before.Read(b)
+	}
+	return n.r.Read(b)
+}
 func (n *near) Write(b []byte) (int, error) { return n.t.f.Write(b) }
 func (n *near) Close() error                { n.t.cut(); return nil }
 
@@ -67,6 +76,7 @@ func startTerminal(t testing.TB, dir string, env ...string) *terminal {
 			if term.harm != nil {
 				piece = term.harm(slices.Clone(piece))
 			}
+			term.all = append(term.all, piece...)
 			term.mu.Unlock()
 			if to != nil && len(piece) > 0 {
 				_, _ = to.w.Write(piece) // it fails when that Agenity has gone, and then this piece is lost
@@ -84,9 +94,12 @@ func startTerminal(t testing.TB, dir string, env ...string) *terminal {
 
 func (t *terminal) attach() *near {
 	r, w := io.Pipe()
-	n := &near{t: t, r: r, w: w}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	n := &near{t: t, before: bytes.NewReader(nil), r: r, w: w}
+	if t.far {
+		n.before = bytes.NewReader(slices.Clone(t.all))
+	}
 	t.to = n
 	return n
 }
@@ -426,6 +439,8 @@ func TestAHundredDeaths(t *testing.T) {
 	t.Logf("DRIVE_TEST_SEED=%d", seed)
 	by := rand.New(rand.NewPCG(seed, 1))
 	r := newRig(t, nil)
+	far := by.IntN(2) == 0
+	r.term.far = far
 	n := 0
 	tells := func() {
 		n++
@@ -450,6 +465,7 @@ func TestAHundredDeaths(t *testing.T) {
 			r.term.end()
 			<-r.acp.Done(r.id)
 			r.term = startTerminal(t, r.dir, r.env...)
+			r.term.far = far
 			r.comes()
 		case 3:
 			how["Agenity"]++
@@ -484,7 +500,7 @@ func TestAHundredDeaths(t *testing.T) {
 	}
 	r.quiet()
 	r.same()
-	t.Logf("%v deaths, %d messages, %d turns were cut, %d events", how, n, cut, len(r.all()))
+	t.Logf("%v deaths, %d messages, %d turns were cut, %d events, far: %v", how, n, cut, len(r.all()), far)
 	if cut == 0 {
 		t.Error("no death was in a turn, so this proves nothing")
 	}
