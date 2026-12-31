@@ -132,6 +132,8 @@ export async function standIn() {
     rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
+    flows: [] as any[], // what somebody has said of the sprints
+    flowNo: '', // why that is not taken
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
@@ -550,6 +552,13 @@ export async function standIn() {
       else if (method === 'PUT') s.skillFit.models.find((m: any) => m.model === body.model).fits[body.skill] = body.level ? { level: body.level, by: 'person', on: '2026-03-10', models: [body.model] } : { level: 'full', by: '' };
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
       return json(s.skillFit);
+    }
+    const [, flows] = path.match(/^\/api\/v1\/teams\/([^/]+)\/flow$/) ?? [];
+    if (flows && method === 'POST') {
+      if (s.flowNo) return json({ error: s.flowNo }, 500);
+      s.flows.push(body);
+      Object.assign(s.course[flows].sprints, { off: !!body.off }, body.off ? {} : body);
+      return json({ ok: true });
     }
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
     const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];

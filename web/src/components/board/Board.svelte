@@ -23,6 +23,7 @@
   import { flash } from '../../lib/says.svelte.js';
   import { to as addressOf } from '../../lib/ticket.svelte.js';
   import w from '../../words/board.js';
+  import sprint from '../../words/sprint.js';
 
   let { repo, project, agent = '', title = w.board, onopen = () => {} } = $props();
 
@@ -113,7 +114,7 @@
 {#if isPast()}<PastBoard team={project === 'default' ? '' : project} />{:else}
 <section class="whole" aria-label={title || w.board} data-testid="board">
   <header>
-    <div>{#if title}<h2>{title}</h2>{/if}<p>{w.about}</p></div>
+    <div>{#if title}<h2>{title}</h2>{/if}<p>{w.about}</p>{#if table?.sprint}<p data-testid="board-sprint">{sprint.onBoard(table.sprint)}</p>{/if}</div>
     <Button sign="reload" label={w.again} onclick={again} />
   </header>
 

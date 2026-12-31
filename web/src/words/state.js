@@ -240,8 +240,6 @@ const words = {
       case 'deploy.failed': return 'A new version could not go live';
       case 'deploy.restored': return 'The version before went live again';
       case 'sprint.opened': return 'A sprint began';
-      case 'sprint.added': return `${it} came into the sprint`;
-      case 'sprint.removed': return `${it} left the sprint`;
       case 'sprint.closed': return 'The sprint ended';
       case 'limit.reached': return `${e.name || 'An agent'} reached the limit of its subscription`;
       case 'limit.reset': return `${e.name || 'An agent'} can use its subscription again`;
