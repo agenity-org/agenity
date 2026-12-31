@@ -60,6 +60,10 @@ code of a change a much larger part of the kernel.
 **7. A browser that cannot be had is not a red round.** When the step fails and says that its browser, a library or the display is missing, nobody knows whether the change is good. The round says so, with
 the reason and what helps, and tries again. A change can print those words too; it gains nothing, because it is not green then. When the tests want Firefox or WebKit, the round is red and says that Agenity has Chromium.
 
+**8. Whoever works in the folder of a project has the same browser.** `agenity mise run walk` looks into the lock file as a round does, brings the browser and starts a display where there is none. It fetches only for setup, check
+and walk, and for `agenity mise x -- <any command>`. An agent beside Agenity reads what the rounds have fetched already; what it fetches itself goes into its own cache, so it changes nothing that a round trusts. An agent in a container fetches it into its home. When the
+folder of an agent has such a project, its briefing says so in one sentence.
+
 ## What was decided against
 
 - **The box fetches it itself.** Every project would need `storage.googleapis.com` open, and each round would fetch 358 MB.
@@ -76,6 +80,5 @@ An answer to `socket`, `bind`, `listen` or `connect` goes through a second proce
 
 ## Not built yet
 
-- The agents' own use of it before they push.
 - Puppeteer and Cypress. They fit in here: another name in the lock file, another list of addresses, another variable. Puppeteer does not switch the sandbox of Chromium off by itself.
 - Firefox and WebKit.

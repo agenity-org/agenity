@@ -144,15 +144,6 @@ func screenKey() (file []byte) {
 	return file
 }
 
-func valueOf(env []string, name string) (value string) {
-	for _, kv := range env {
-		if v, is := strings.CutPrefix(kv, name+"="); is {
-			value = v
-		}
-	}
-	return value
-}
-
 // withValue is the environment with one value in the place of what it had there: programs read the first of two.
 func withValue(env []string, name, value string) []string {
 	all := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, name+"=") })

@@ -1334,6 +1334,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// the server can't tell which shepherd / worker made which call
 	// (#89). Read by the bridge in BridgeStdioToHTTP via os.Getenv.
 	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name, "CHEPHERD_TOKEN="+r.newCredential(id, d.id, spec.Name))
+	if r.sharedHome() { // it can read there what was fetched for the checks
+		envWithMCP = append(envWithMCP, "CHEPHERD_BROWSERS="+filepath.Join(r.stateDir, "browsers"))
+	}
 
 	// After the variables of the accounts: the choice for this agent counts.
 	envWithMCP = append(envWithMCP, modelEnv(program, spec.StatSheet.ModelTier)...)
