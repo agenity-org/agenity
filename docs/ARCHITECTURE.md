@@ -238,7 +238,8 @@ memory was used up (`OOMKilled`), the person and the agent read that with the si
 again as it was. When a computer dies, only that computer could say that its Pods have ended, so the cluster keeps them as `Terminating`. The
 program that creates Pods counts one as gone 15 seconds after its time to end is over (`late` in `internal/pods/pods.go`). A Pod waits for a
 silent computer for 60 seconds, and not for the 300 of the cluster (`silent` in `internal/pods/pod.go`), but not one whose sign-in lies on a
-disk of that computer: no other computer could take it, and it goes on when that one is back. At a program that a
+disk of that computer: no other computer could take it, and it goes on when that one is back. That it is silent the program knows from the
+Pods of the same account that cannot end there (`waitsLocked`). The scheduler only says that some computers have a taint. At a program that a
 signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
 agent there again, it reads the same.
 
