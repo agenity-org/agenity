@@ -5,6 +5,7 @@
 import { unpack } from './course.js';
 import { NO_ANSWER } from './answer.js';
 import { isCut } from './line.svelte.js';
+import { ask } from './setup.js';
 
 const REST = 300; // news comes in heaps
 const POLL = 60_000; // for a stream that broke
@@ -63,3 +64,6 @@ async function read(team, f) {
     if (f.by) soon(team, f, f.again ? REST : f.tries ? Math.min(POLL, 3000 * 2 ** (f.tries - 1)) : POLL);
   }
 }
+
+/** Says how the person wants the sprints of a project: `hours` 0 is without. They end by the clock of this device. */
+export const wants = (team, hours) => ask(`/teams/${encodeURIComponent(team)}/flow`, 'POST', hours ? { hours, zone } : { off: true });
