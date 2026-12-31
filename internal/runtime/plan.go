@@ -137,6 +137,7 @@ func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 		return Plan{}, err
 	}
 	asks := r.Setup().AskFirst
+	defer r.AsksAboutPlans()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	me, _ := r.standingLocked(r.nowLocked(by))
@@ -451,6 +452,12 @@ func (r *Runtime) PersonSaid(agent, person string) {
 // whoAnswers.
 func (r *Runtime) AnswerPlan(by Caller, yes bool, said, who string, together int, usd float64) (Plan, error) {
 	most := r.Setup().MostTogether()
+	lead, whose, heard := "", "", false
+	defer func() { // when mu is free again
+		if lead != "" {
+			r.planAnswered(lead, whose, said, heard)
+		}
+	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	me, _ := r.standingLocked(r.nowLocked(by))
@@ -465,9 +472,9 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said, who string, together int
 	case p.Heard.IsZero() && holds:
 		return Plan{}, fmt.Errorf("%w: this plan holds already, and the person has written nothing to you since you proposed it. Go on with the work", ErrPlan)
 	case p.Heard.IsZero() && p.partly():
-		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Tell them with agenity.send_to_session what waits for their yes, and go on with the work inside what you have", ErrPlan)
+		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Agenity has asked them. Go on with the work inside what you have", ErrPlan)
 	case p.Heard.IsZero():
-		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Tell them about it with agenity.send_to_session, end your turn and wait for their answer", ErrPlan)
+		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Agenity has asked them. End your turn and wait for their answer", ErrPlan)
 	}
 	if strings.TrimSpace(said) == "" {
 		return Plan{}, errors.New("said: what did the person say, in their own words?")
@@ -476,11 +483,22 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said, who string, together int
 	if err != nil {
 		return Plan{}, err
 	}
+	now, err := r.answerLocked(d, p, yes, whose, together, usd, most)
+	if err == nil {
+		lead, heard = d.id, !p.Heard.IsZero()
+	}
+	return now, err
+}
+
+// answerLocked is a yes or a no of whose to the plan p of d, with the numbers that they named. The caller holds mu.
+func (r *Runtime) answerLocked(d *desired, p Plan, yes bool, whose string, together int, usd float64, most int) (Plan, error) {
 	if !yes {
-		p, err = r.noLocked(d)
+		p, err := r.noLocked(d)
 		p.By = whose
 		return p, err
 	}
+	holds, less := p.State == PlanApproved, usd > 0 && usd < p.USD
+	fewer := together > 0 && together < p.Together
 	p.Yes, p.By = !p.Heard.IsZero(), whose
 	if usd > p.USD && p.USD > 0 {
 		return Plan{}, fmt.Errorf("usd: the plan names $%.2f. Propose it again with more, so that the person knows the sum before they agree", p.USD)
@@ -552,9 +570,9 @@ func (r *Runtime) withMoneyLocked(d *desired, p *Plan, usd float64) error {
 func (p Plan) Next() string {
 	switch {
 	case p.partly():
-		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Tell them the plan with agenity.send_to_session in two or three sentences, and what of it waits: as a question, with why and the choices yes and no. Then go on in the same turn inside what holds. When they answer, note it with agenity.plan_answered."
+		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Agenity has asked them, with your words and a yes and a no to tap, so do not ask them again. Go on in the same turn inside what holds. Their answer comes as a message. It says whether Agenity has noted it; when not, note it with agenity.plan_answered."
 	case p.State == PlanWaits:
-		return "Tell the person about it now with agenity.send_to_session, in two or three sentences, as a question with why and the choices yes and no, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."
+		return "It waits for the yes of the person. Agenity has asked them, with your words and a yes and a no to tap, so do not ask them again: end your turn. Their answer comes as a message. It says whether Agenity has noted it; when not, note it with agenity.plan_answered."
 	}
 	return "The plan holds, and nobody has to say yes to it. Tell the person about it with agenity.send_to_session in two or three sentences, and go on in the same turn."
 }
@@ -600,6 +618,7 @@ func (r *Runtime) HelpersOf(name string) []string {
 // GiveMoney is a person's word on how much an agent and all below it may use in all. It
 // counts at once, and for a lead it is the money of its plan from now on.
 func (r *Runtime) GiveMoney(name string, usd float64) error {
+	defer r.AsksAboutPlans()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(name)
@@ -716,11 +735,11 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 var (
 	leadDecides = `2. **Decide what is open, and go on.** What the person left open you decide as is usual for such a work. Write each decision that changes the result as one line, "Decided: ...", into the ticket that it belongs to, and tell the person in the same message what you do and what you decided. They can change it at any time with a word, so never end your turn to wait for an answer. Ask only for what nobody but they can give: a right, a sign-in, a payment, a fact that only they know. Do everything else meanwhile, and say in the message what goes on.
 `
-	leadBegins = `4. **Begin in the same turn**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers. Before you start more helpers, or need more money than you have, call ` + "`agenity.propose_plan`" + ` with the goal as you see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. The plan holds at once: tell the person the same in two or three sentences, and go on. The tool says when a part of it is more than the person has set. Only that part waits for their yes: tell them, and work on inside what you have. When they answer to a plan, in whatever words, note it with ` + "`agenity.plan_answered`" + `. After a "no" or "smaller" do that first, then stop the helpers that are too many; what they made is kept. Never send the person to a button or a form: their word to you is enough.
+	leadBegins = `4. **Begin in the same turn**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers. Before you start more helpers, or need more money than you have, call ` + "`agenity.propose_plan`" + ` with the goal as you see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. The plan holds at once: tell the person the same in two or three sentences, and go on. The tool says when a part of it is more than the person has set. Only that part waits for their yes. Agenity asks them for it, so you do not: work on inside what you have. When they answer to a plan in their own words, note it with ` + "`agenity.plan_answered`" + `; a yes or a no that they tapped Agenity has noted already, and the message says so. After a "no" or "smaller" do that first, then stop the helpers that are too many; what they made is kept. Never send the person to a button or a form: their word to you is enough.
 `
 	leadAsks = `2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions, each in a message of its own with the kind ` + "`question`" + `, with choices and first the one that you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
 `
-	leadWaits = `4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money, and tell the person the same in the conversation, in two or three sentences. Then end your turn. When their answer comes, in whatever words, note it with ` + "`agenity.plan_answered`" + `, and after a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
+	leadWaits = `4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. Agenity puts it before the person in your words and asks for their yes, so you do not ask. Then end your turn. When their answer comes in their own words, note it with ` + "`agenity.plan_answered`" + `; a yes or a no that they tapped Agenity has noted already, and the message says so. After a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
 `
 )
 

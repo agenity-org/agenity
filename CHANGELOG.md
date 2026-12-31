@@ -69,6 +69,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **A plan that waits for your yes stands under "For you".** When you want to be asked before bigger work, or a lead wants more than you have set, nothing began, and Home said "Nothing waits for you": only a grey line at the top knew. Now it is a question like every other one, on Home, in the conversation and on the phone, with a yes and a no to tap, and it counts in the number. Your yes holds at once. "Read the plan" shows all of it.
+- On the Board all five columns stand side by side from a tablet on, also with the conversation beside them. "Waits for proof" was cut at the edge of a laptop, and "Proven" was out of sight. On a phone the Board opens at the column in which something waits for you.
+- The first ticket of a new project says what you have of it, and why it comes before what you asked for: "Each change is tried out by itself before it counts". It was called "The line stands", and it did not say when it is proven, so it lay under Wishes.
+- A question that you have answered on the Board, on Home, on the phone or in the sheet of its ticket says so in the chat too, under the question itself.
+- State and the sheet of a ticket name the agent that works on it. When your lead put a ticket into work and gave it away in the same breath, they named the lead, and Home named the right one. Tickets that are in work now are put right when Agenity starts. The tokens that a lead uses to give work away count as planning, and no more as building of that ticket.
 - **The phone app no longer sends you to a setting that has nothing to do with it.** When your iPhone could not turn speech into text for a moment, the app said "Switch on dictation in its settings" and gave up. Now it tries again by itself and says so only when it lasts. When something really is missing, it says what: the microphone is not allowed, dictation is off, the language is not there, or the phone has no network. Each comes with the way out, and when you come back from the settings, the conversation goes on.
 - **You read when an agent on OpenCode has finished.** It often said "I'll start right away", did the work and wrote "Done" only in its own terminal, so in the chat you waited for nothing. Now the end of its work comes into the chat by itself, within a second, also when a helper did a part of it. You read it once, and what the agents only say to each other stays among them. When its model gives an error, when somebody stops it, or when Agenity starts again in the middle of its work, there is no such message.
 - **Asked how a project goes, Agenity says what is finished.** It went by the last message of the lead, and said "just started" when the ticket was closed long ago. Now it also goes by the tickets: how many are open, in work and done, and which one was finished last.
@@ -297,10 +302,6 @@ It has images but no packages: a test of it was wrong and stopped them. What it 
 ### Fixed
 
 - In browsers from before 2023 the page stayed empty as soon as a project had several agents.
-- On the Board all five columns stand side by side from a tablet on, also with the conversation beside them. "Waits for proof" was cut at the edge of a laptop, and "Proven" was out of sight. On a phone the Board opens at the column in which something waits for you.
-- The first ticket of a new project says what you have of it, and why it comes before what you asked for: "Each change is tried out by itself before it counts". It was called "The line stands", and it did not say when it is proven, so it lay under Wishes.
-- A question that you have answered on the Board, on Home, on the phone or in the sheet of its ticket says so in the chat too, under the question itself.
-- State and the sheet of a ticket name the agent that works on it. When your lead put a ticket into work and gave it away in the same breath, they named the lead, and Home named the right one. Tickets that are in work now are put right when Agenity starts. The tokens that a lead uses to give work away count as planning, and no more as building of that ticket.
 
 ## [0.31.0] — 2026-12-30
 

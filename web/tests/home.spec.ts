@@ -124,6 +124,57 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
   });
 }
 
+/** The lead of the shop wants more than it may, and Agenity has asked. */
+function planWaits() {
+  const at = ago(6);
+  api.sessions[0].plan = { goal: 'Make the order page faster', state: 'waits', how: 'Two of them write, each a half of the page. The third one tries everything out on a small phone.', agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code' }], together: 3, usd: 18, at };
+  return api.tells('ann', 'question', `Do you say yes to this plan? At most 3 helpers at the same time, and at most $18.00 in all.\n\n${api.sessions[0].plan.how}`, { plan: at, why: 'You want to be asked before bigger work.', meanwhile: 'nothing of it begins.', choices: ['Yes', 'No'], at });
+}
+// Work stands still until somebody says a word, so it waits where all that waits for them stands, and not in a grey line.
+for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
+  test(`a plan that waits for a yes, ${width}, ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await keeps(page, { 'chepherd-theme': theme });
+    planWaits();
+    await open(page);
+    await expect(number(page)).toHaveText('1');
+    await expect(page.getByTestId('plan-line'), 'it is said once').toHaveCount(0);
+    const card = cards(page);
+    await expect(card.getByRole('heading')).toHaveText('Do you say yes to this plan? At most 3 helpers at the same time, and at most $18.00 in all.');
+    await expect(card).toContainText('The third one tries everything out on a small phone.');
+    await expect(card).toContainText('Until then: nothing of it begins.');
+    await expect(card.getByRole('button')).toHaveText(['Yes', 'No', 'Something else …', 'Read the plan', 'You decide']);
+    await expect(card.getByRole('button').first(), 'without a move on a phone too').toBeInViewport();
+    await looks(page, info.outputPath(`plan-home-${width}-${theme}.png`));
+    await card.getByRole('button', { name: 'Read the plan' }).click();
+    const plan = page.getByRole('dialog', { name: 'The plan of ann' });
+    await expect(plan).toContainText('writes the code');
+    await page.screenshot({ path: info.outputPath(`plan-read-${width}-${theme}.png`), animations: 'disabled' });
+    await plan.getByRole('button', { name: 'Close' }).click();
+    await expect(card.getByRole('button', { name: 'Read the plan' })).toBeFocused();
+    if (width < 1240) {
+      await page.reload(); // after the long picture the page takes a phone of its own height for one with its keyboard
+      await show(page, 'Chat');
+      await page.getByText('Do you say yes to this plan?').first().click();
+    }
+    const said = page.getByTestId('conversation').getByTestId('question');
+    await expect(said).toContainText('You want to be asked before bigger work.');
+    await looks(page, info.outputPath(`plan-talk-${width}-${theme}.png`), '[data-testid="conversation"]');
+    await said.getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(page.getByTestId('question')).toHaveCount(0);
+    await expect(number(page)).toHaveCount(0);
+    expect(api.sent).toMatchObject([{ text: 'Yes' }]);
+  });
+}
+test('a plan that waits for the yes of somebody else is no question here', async ({ page }) => {
+  api.answered(planWaits().id, 'x'); // the daemon tells nobody what waits for another one
+  await open(page);
+  await expect(page.getByTestId('plan-line')).toContainText('ann has a plan. Say yes in the conversation, or what should be different.');
+  await expect(cards(page)).toHaveCount(0);
+  api.sessions[0].plan.heard = ago(0); // somebody has, and the lead reads it
+  await expect(page.getByTestId('plan-line')).toHaveCount(0);
+});
+
 for (const [screen, size] of Object.entries(SCREENS)) {
   test.describe(screen, () => {
     test.use({ viewport: size });

@@ -1,9 +1,9 @@
 <!--
   WsPlan: the plans of the leads, and what waits for the person. A lead works by its plan from the
   moment it has one: a line under the top bar says so and shows the whole plan, until the person has
-  read it or written to the lead. Another line says when a lead wants more than they have set, or, for
-  those who want to be asked first, that it waits for their word. That is said in the conversation, and
-  nothing is approved here. An agent that has used its money stops, and a line lets the person give it more.
+  read it or written to the lead. Where a lead wants more than they have set, or they want to be asked
+  first, a question to them waits, on Home and in the conversation (Question.svelte). Another line says it to
+  whoever is not asked, until somebody has written to the lead. Nothing is approved here. An agent that has used its money stops, and a line lets the person give it more.
 
   Props:
     sessions    as the workspace told them last
@@ -12,7 +12,10 @@
 <script>
   import { ask } from '../../lib/setup.js';
   import { to } from '../../lib/here.svelte.js';
+  import { chatOf } from '../../lib/chats.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
+  import { planOf, readPlan } from '../../lib/plan.svelte.js';
+  import PlanSheet from '../home/PlanSheet.svelte';
 
   let { sessions = [], onchanged } = $props();
 
@@ -20,11 +23,11 @@
   let read = $state((() => { try { return JSON.parse(localStorage.getItem(READ)) || {}; } catch { return {}; } })());
   const holds = (s) => s.plan?.state === 'approved' && !!s.plan.how;
   const partly = (p) => p.state === 'waits' && !!p.before && p.before.at === p.at; // see Plan in plan.go
-  let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits'));
+  const asksMe = (s) => !!chatOf(s.name)?.open?.some((q) => q.plan);
+  let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits' && !s.plan.heard && !asksMe(s)));
   let begun = $derived(sessions.filter((s) => holds(s) && !s.plan.heard && read[s.name] !== s.plan.at));
-  let lead = $state('');   // whose plan is open
+  const lead = $derived(planOf()); // whose plan is open
   let shown = $state(null); // the plan as it was opened; the list is read again every few seconds
-  let dialog = $state(null);
 
   const money = (n) => '$' + (n || 0).toFixed(2);
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
@@ -58,24 +61,20 @@
   const cameIn = (b) => `${b.what || 'A browser'} on ${new Date(b.since).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}${b.by ? `, with a link that ${b.by} has made` : ''}`;
   async function itWasMe() { try { await ask('/people/me', 'PATCH', { browsers: true }); } finally { await loadPeople().catch(() => {}); } }
 
-  function open(s) {
-    lead = s.name;
-    shown = $state.snapshot(s.plan);
-  }
+  const open = (s) => readPlan(s.name);
   function close() {
-    if (lead && shown.state === 'approved') {
+    if (lead && shown?.state === 'approved') {
       read = { ...read, [lead]: shown.at };
       try { localStorage.setItem(READ, JSON.stringify(read)); } catch {}
     }
-    lead = ''; shown = null;
+    readPlan(''); shown = null;
   }
-  $effect(() => { if (dialog && !dialog.open) dialog.showModal(); });
   // It is answered, or the lead proposed another one meanwhile: that one is shown.
   $effect(() => {
     if (!lead) return;
     const now = sessions.find((s) => s.name === lead);
-    if (!now?.plan || now.plan.state !== 'waits' && !holds(now) || shown.state === 'waits' && holds(now)) close();
-    else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
+    if (!now?.plan || now.plan.state !== 'waits' && !holds(now) || shown?.state === 'waits' && holds(now)) close();
+    else if (now.plan.at !== shown?.at) shown = $state.snapshot(now.plan);
   });
 </script>
 
@@ -120,31 +119,7 @@
   </div>
 {/each}
 
-{#if shown}
-  <dialog bind:this={dialog} aria-labelledby="plan-title" oncancel={(e) => { e.preventDefault(); close(); }} onkeydown={(e) => e.stopPropagation()}>
-    <div class="plan">
-      <h2 id="plan-title">The plan of {lead}</h2>
-      <p class="goal">{shown.goal}</p>
-      <p class="how">{shown.how}</p>
-      {#if shown.agents?.length}
-        <h3>Who helps</h3>
-        <ul>
-          {#each shown.agents as a}
-            <li><strong>{a.does}</strong><span>{a.program}{a.model ? `, ${a.model}` : ''}{a.skills?.length ? `, with the skills ${a.skills.join(', ')}` : ''}</span></li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="how">{lead} does it alone.</p>
-      {/if}
-      {#if shown.agents?.length}<p class="how">At most {shown.together} {shown.together === 1 ? 'helper' : 'helpers'} at the same time{shown.usd ? `, and ${money(shown.usd)} in all` : ''}.</p>
-      {:else if shown.usd}<p class="how">At most {money(shown.usd)}.</p>{/if}
-      {#if partly(shown)}<p class="how" data-testid="until-yes">Until you say yes it works on {limits(shown.before)}.</p>{/if}
-      {#if shown.usd}<p class="note">{money(used(sessions.find((s) => s.name === lead)))} are used so far. When the money is used up, all of them stop asking their models.</p>{/if}
-      {#if shown.uncounted?.length}<p class="note" data-testid="uncounted">{shown.uncounted.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.</p>{/if}
-      <div class="row"><button type="button" onclick={close}>Close</button></div>
-    </div>
-  </dialog>
-{/if}
+{#if shown}<PlanSheet {lead} plan={shown} used={used(sessions.find((s) => s.name === lead))} onclose={close} />{/if}
 
 <style>
   .plan-line {
@@ -156,24 +131,9 @@
     font: inherit; font-size: 0.82rem; cursor: pointer; padding: 0.4rem 0.9rem; border-radius: 6px;
     color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong);
   }
-  dialog {
-    margin: auto; padding: 0; width: min(36rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); overflow-y: auto;
-    background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 10px; box-shadow: var(--calm-shadow-lg);
-  }
-  dialog::backdrop { background: rgb(0 0 0 / 0.45); }
-  .plan { padding: 1.1rem 1.2rem 1rem; font-size: 0.86rem; line-height: 1.5; }
-  h2 { font-size: 1.02rem; margin: 0 0 0.6rem; overflow-wrap: anywhere; }
-  h3 { font-size: 0.86rem; margin: 0.8rem 0 0.3rem; }
-  p { margin: 0 0 0.6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .goal { padding-left: 0.7rem; border-left: 3px solid var(--calm-border-strong); color: var(--calm-fg-muted); max-height: 8rem; overflow-y: auto; }
-  ul { list-style: none; margin: 0 0 0.6rem; padding: 0; }
-  li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.3rem 0; border-top: 1px solid var(--calm-border); overflow-wrap: anywhere; }
-  li strong { font-weight: 600; }
-  li span, .note { color: var(--calm-fg-muted); }
   .plan-line a { color: inherit; }
   .plan-line input { width: 5rem; margin-left: 0.4rem; }
   input { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
   .err { color: var(--calm-danger-text); }
-  .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.9rem; }
   @media (max-width: 719px) { input { font-size: 16px; } button { min-height: 40px; } }
 </style>

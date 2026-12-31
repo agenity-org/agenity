@@ -150,7 +150,8 @@ at once as far as it stays inside what the person has set: helpers at the same t
 (`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
 their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
 smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
-`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes.
+`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes. Agenity itself puts a plan that waits before the person, as a question like every other
+one (`internal/runtime/plan_asks.go`), and a yes or a no under it counts at once.
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
 "Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.

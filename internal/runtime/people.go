@@ -270,8 +270,12 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 	}
 	r.personLeavesItself(person)
 	defer r.wakeShifts() // nothing runs on their subscriptions any more, see leavesNotTheirs
+	defer r.AsksAboutPlans()
 	name := r.nameOfGone(person)
 	for _, q := range r.askedNoMore(person) {
+		if q.Plan != "" { // Agenity asks somebody who is here
+			continue
+		}
 		waits = append(waits, Unanswered{q.By, fmt.Sprintf("%s, whom you asked “%s”, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, q.Text)})
 	}
 	r.mu.Lock()
@@ -288,7 +292,7 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 		if p.Voices = without(p.Voices, person); len(p.Voices) == 0 {
 			p.Heard = time.Time{}
 			if p.State == PlanWaits || p.partly() {
-				waits = append(waits, Unanswered{d.id, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Tell them with agenity.send_to_session what waits for their yes.", name)})
+				waits = append(waits, Unanswered{d.id, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Agenity asks somebody who is.", name)})
 			}
 		}
 		_ = r.planLocked(d, &p)
