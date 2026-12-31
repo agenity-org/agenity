@@ -445,8 +445,10 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	if err := r.willStart(d, talk{id: brings}); err != nil {
 		return fail(err)
 	}
-	run.place, run.agent, run.session, run.begins = place, d, id, make(chan struct{})
-	run.credential = r.newCredential(id, d.id, spec.Name)
+	credential := r.newCredential(id, d.id, spec.Name)
+	r.mu.Lock() // one that was ordered for a move is in the list of those that are ready
+	run.place, run.agent, run.session, run.begins, run.credential = place, d, id, make(chan struct{}), credential
+	r.mu.Unlock()
 	if run.Begun {
 		close(run.begins)
 		if place.Apart { // of a version that kept no note
