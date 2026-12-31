@@ -31,6 +31,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // a day and a sprint end by the clock of the person, also where the computer knows no zones
 
 	"github.com/spf13/cobra"
 
