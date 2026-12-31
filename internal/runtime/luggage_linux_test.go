@@ -632,3 +632,27 @@ func TestAConversationThatBeginsEmpty(t *testing.T) {
 		})
 	}
 }
+
+// As long as one row cannot be read nobody knows whose a file is that no other row names.
+func TestTheWorkOfAnAgentThatCannotBeReadStays(t *testing.T) {
+	m := newMovers(t)
+	at := m.r.luggageAt(&luggage{File: "one.tar"})
+	if err := os.Mkdir(m.r.luggageDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, at, "its work")
+	unread := func(is bool) {
+		m.r.mu.Lock()
+		defer m.r.mu.Unlock()
+		if delete(m.r.desired, "bob"); is {
+			m.r.desired["bob"] = &desired{id: "bob", unread: true}
+		}
+	}
+	for _, is := range []bool{true, false} {
+		unread(is)
+		m.r.keepsOnly(time.Now().Add(24 * time.Hour))
+		if isThere(at) != is {
+			t.Errorf("it is there: %v, and a row cannot be read: %v", !is, is)
+		}
+	}
+}

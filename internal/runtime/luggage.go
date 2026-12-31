@@ -199,9 +199,11 @@ func (r *Runtime) dropsLuggage(k *luggage) {
 }
 
 // keepsOnly takes the files away that no row names any more. One that was just packed may stand in no row yet.
+// As long as the row of an agent cannot be read nobody knows whose they are, and all of them stay.
 func (r *Runtime) keepsOnly(now time.Time) {
 	all, _ := os.ReadDir(r.luggageDir())
 	r.mu.Lock()
+	known := r.knowsAllLocked()
 	var named []string
 	for _, d := range r.desired {
 		if d.moves.Kept != nil {
@@ -209,6 +211,9 @@ func (r *Runtime) keepsOnly(now time.Time) {
 		}
 	}
 	r.mu.Unlock()
+	if !known {
+		return
+	}
 	for _, e := range all {
 		if is, err := e.Info(); err == nil && !slices.Contains(named, e.Name()) && now.Sub(is.ModTime()) > saveTime+10*time.Minute {
 			_ = os.Remove(filepath.Join(r.luggageDir(), e.Name()))
