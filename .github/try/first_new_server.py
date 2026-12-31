@@ -73,15 +73,20 @@ def itself(told, tools):
 def leads(b):
     told, tools = b.get('messages') or [], [t.get('name', '') for t in b.get('tools') or []]
     if any(t.endswith('pass_on') for t in tools): return itself(told, tools)
-    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and '-knock taskID=' in '\n'.join(said(m.get('content')))), default=-1)
-    if not tools or at < 0: return PLAIN
-    knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(said(told[at]['content'])))
-    got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
-    if not knock: return PLAIN
+    parts = lambda m, kind: [p for p in m['content'] if p.get('type') == kind] if isinstance(m.get('content'), list) else []
+    # The turn that runs began behind the last words that called no tool. Messages can come in the middle of it: each is read, and the work of all of them is done, one after the other.
+    turn = told[max((i + 1 for i, m in enumerate(told) if m.get('role') == 'assistant' and not parts(m, 'tool_use')), default=0):]
+    knock = [k for m in turn if m.get('role') == 'user' for k in re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(said(m.get('content'))))]
+    if not tools or not knock: return PLAIN
     name = lambda n: min((t for t in tools if t == n or t.endswith('_' + n)), key=len, default=n)
-    if len(got) < len(knock): return name('get_task'), {'taskID': knock[len(got)][0]}
-    mine = re.findall(r'"did": ?\["made"[^\]]*\][^{}]*?"number": ?(\d+)', '\n'.join('\n'.join(texts(p.get('content'))) for m in told if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result'))
-    way = next((w(got[len(knock) - 1], knock[-1][1], int(mine[-1]) if mine else 0) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
+    got = {p.get('tool_use_id'): '\n'.join(texts(p.get('content'))) for m in turn for p in parts(m, 'tool_result')}
+    calls = [p for m in turn if m.get('role') == 'assistant' for p in parts(m, 'tool_use')]
+    read = {c['input'].get('taskID'): got.get(c['id'], '') for c in calls if c['name'] == name('get_task')}
+    for task, _ in knock:
+        if task not in read: return name('get_task'), {'taskID': task}
+    mine = re.findall(r'"did": ?\["made"[^\]]*\][^{}]*?"number": ?(\d+)', '\n'.join('\n'.join(texts(p.get('content'))) for m in told for p in parts(m, 'tool_result')))
+    way = [step for task, who in dict.fromkeys(knock) for step in next((w(read[task], who, int(mine[-1]) if mine else 0) for words, w in WAYS if re.search(words, read[task])), [])]
+    n = sum(c['name'] != name('get_task') for c in calls)
     return (name(way[n][0]), way[n][1]) if n < len(way) else PLAIN
 
 
