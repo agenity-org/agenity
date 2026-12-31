@@ -636,7 +636,7 @@ test('new work is for the project that one is in, and never for another one', as
     await bar(page).getByRole('button', { name: 'New work' }).click();
     const sheet = page.getByRole('dialog', { name: 'New work' });
     await expect(sheet.locator('.project'), team).toContainText(says);
-    await expect(sheet.getByRole('button', { name: /^Go on with/ }).first()).toHaveText(new RegExp(`Go on with ${first}\\s*${team}$`));
+    await expect(sheet.getByRole('button', { name: /^Go on with/ }).first()).toHaveText(new RegExp(`Go on with ${first} in ${team}$`));
   }
   await page.goto(`${api.url}/app/?project=drums#/new`); // by its address
   await expect(page.getByRole('dialog', { name: 'New work' }).locator('.project')).toContainText('Project agenity/drums');

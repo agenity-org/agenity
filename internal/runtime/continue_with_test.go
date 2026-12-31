@@ -576,7 +576,7 @@ func TestAChangeWithoutANoteAndOneThatIsTakenBack(t *testing.T) {
 	to := onto("claude-code", opus, "newest")
 	h.continues("helper", to)
 	h.look(aLook)
-	hears(t, h, "helper", "to go on with claude-opus-5-6")
+	hears(t, h, "helper", "to go on with Opus 5.6")
 	h.continues("helper", now.Now.Onto)
 	hears(t, h, "helper", staysText)
 	h.look(aLook)
@@ -617,7 +617,7 @@ func TestAChoiceForOneThatIsStopped(t *testing.T) {
 
 	h.continues("helper", to)
 	h.look(aLook)
-	hears(t, h, "helper", "to go on with claude-haiku-5-5")
+	hears(t, h, "helper", "to go on with Haiku 5.5")
 	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "helper"); err != nil {
 		t.Fatal(err)
 	}
@@ -647,7 +647,7 @@ func TestAShiftAtALimitBeginsFromTheChoice(t *testing.T) {
 	h.uses("helper", 97, 3*time.Hour)
 	h.goesOn("helper", onto("claude-code", opus, "newest"))
 	all, err := h.r.ContinueOptions("helper")
-	if err != nil || h.one("helper").chosen == nil || all.Role == nil || all.Role.Name != haiku || all.Role.Why != "" {
+	if err != nil || h.one("helper").chosen == nil || all.Role == nil || all.Role.Name != ShownModel(haiku) || all.Role.Why != "" {
 		t.Fatalf("after the shift the choice is %+v, and its role says %+v, %v", h.one("helper").chosen, all.Role, err)
 	}
 	h.look(61 * time.Second)

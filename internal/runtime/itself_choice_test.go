@@ -229,7 +229,7 @@ func TestThePersonChoosesAModelPaidByUse(t *testing.T) {
 	answers <- errors.New("it answered 402: no money left.")
 	m := &model{t: t, p: p, r: r, lines: p.heard(Itself)}
 	m.answers("three", 1)
-	const note = "[note] Quick, the model that you have chosen for me, gives no answer: it answered 402: no money left. For now I answer on Claude Code with " + usualModel + "."
+	const note = "[note] Quick, the model that you have chosen for me, gives no answer: it answered 402: no money left. For now I answer on Claude Code with " + ShownModel(usualModel) + "."
 	if got := inbox(r); !slices.Equal(got, []string{"Answer to one", "Paid answer", note, "Answer to three"}) {
 		t.Errorf("the person reads %q", got)
 	}
