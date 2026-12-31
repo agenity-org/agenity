@@ -377,7 +377,7 @@ func SignedBy(text, agent string) string {
 
 // byAutomation is the line under a ticket that an automation has made (docs/adr/0060). It says the same in every Agenity:
 // two of them can work on one repository, and neither has the log of the other.
-var byAutomation = regexp.MustCompile("(?m)^Written by the automation `[^`\n]*` in Agenity, run [0-9a-f-]+\\.\\s*$")
+var byAutomation = regexp.MustCompile("(?m)^Written by the automation `[^`\n]*` in Agenity, run [0-9A-Za-z-]+\\.\\s*$")
 
 // SignedByAutomation puts that line under a text. run is the ID of what it did.
 func SignedByAutomation(text, name, run string) string {
