@@ -1,6 +1,6 @@
 // An earlier moment on Home and on State (docs/adr/0037): each part of the page is of that moment, or it is not there.
 import { test, expect, type Page } from '@playwright/test';
-import { courseOf } from './courses';
+import { courseOf, scoresOf } from './courses';
 import { bar, show } from './page';
 import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
@@ -61,7 +61,7 @@ async function shop(page: Page, others = false) {
   };
   api.economy = { now: iso(NOW), hands_over_by_itself: true, subscriptions: [{ id: 's', name: 'Subscription TODAY', agents: ['ann'], five_hours: { used_per_cent: 30 } }], agents: [{ name: 'ann', program: 'claude-code', runs: true, worth_usd: 9.6 }] };
   const when = { at: iso(NOW), likely: iso(NOW + 86_400_000), safe: iso(NOW + 2 * 86_400_000), held: 17, of: 20, ends: Array.from({ length: 200 }, (_, i) => 60_000 + 500 * i) };
-  api.course.shop = { ...courseOf('shop', NOW), when, alone: [{ ticket: 9, who: 'ben', why: 'stopped' }], error: 'no', as_of: iso(NOW - 3 * 3_600_000) };
+  api.course.shop = { ...courseOf('shop', NOW), when, alone: [{ ticket: 9, who: 'ben', why: 'stopped' }], error: 'no', as_of: iso(NOW - 3 * 3_600_000), scores: scoresOf('shop', NOW) };
   await page.clock.setFixedTime(NOW);
   await page.addInitScript(() => { if (window === top) localStorage.setItem('chepherd-token', 'x'); });
 }
@@ -104,6 +104,7 @@ const HOME = {
   'home-works': 'B bob',
   'home-does': `#9 Work of ${T} since 21:00`,
   'home-is-new': 'What was new then What was new then',
+  'home-fell': null,
   'home-news': `Decided: Decision of ${T} ann · 21:00`,
 };
 const PAGES: Record<string, { place: string; others?: boolean; says: Record<string, string | RegExp | null>; leads: string[] }> = {
@@ -123,7 +124,10 @@ const PAGES: Record<string, { place: string; others?: boolean; says: Record<stri
       'the page': 'State shop', ...HERO, 'project-page': '', questions: '',
       'q-daily': /^How fast does it go\? 15 points proven in 5 days\. .* 0 2 4 6 5 10 Jan 11 Jan 12 Jan 13 Jan 14 Jan The numbers as a table$/,
       'q-still': /^What stands still\? .* Piece 5 9 hours ada, 3 points\. Waits for its proof\. Piece 4 7\.5 hours eli, 5 points\. Piece 10 3\.5 hours ben, 2 points\.$/,
-      'q-good': /^Is it good\? 3 of 4 proven tickets were right at the first try\. .* 5 of 6 were right at the first try\. .* Check 1$/,
+      'q-scores': /^How good is it\? Six scores .* As it was when Wed 13 Jan ended\. The six scores\. .* 77 63 95 no score 87 no score The numbers as a table$/, spider: /^(Plan|Code|Security|Pace|Tokens|Proof|no score|[\d ])+$/,
+      'score-plan': 'Plan: 77 of 100. Plan', 'score-code': 'Code: 63 of 100. Code', 'score-security': 'Security: 95 of 100. Security', 'score-tokens': 'Tokens: 87 of 100. Tokens',
+      'score-pace': 'Pace: no score. Too early. Pace Too early.', 'score-proof': 'Proof: no score. Too few yet. Proof Too few yet.',
+      'q-good': /^Is it right at the first try\? 3 of 4 proven tickets were right at the first try\. .* 5 of 6 were right at the first try\. .* Check 1$/,
       'q-cost': /^What does it cost\? A proven point took 333 thousand tokens\. .* In all it took 5\.2 million tokens\. .* Planning and talking 210 thousand$/,
       'q-me': /^Does it wait for me\? One question waited for you\. In the last 7 days you were asked 3 times\. Something waited for you for 2 hours\. .* Fri 8 nothing .* Thu 14 2 hours$/,
       'q-pile': /^Where does work pile up\? 10 points are begun and not proven: 7 in work and 3 wait for their proof\. .* Proven 15 Waits for proof 3 In work 7 Not begun 5 Thu 14 Jan, 22:00$/,
@@ -131,7 +135,7 @@ const PAGES: Record<string, { place: string; others?: boolean; says: Record<stri
       'q-long': /^How long does a ticket take\? .* counted from all 4 proven tickets\. /,
       rests: null, 'q-when': null, checks: null, who: null, raci: null, Costs: null, 'Subscription TODAY': null,
     },
-    leads: ['Go to a moment of the project', 'Replay', 'What was proven on each day, in points. The arrow keys go from one day to the next.', 'The numbers as a table', 'Piece 5 9 hours', 'Piece 4 7.5 hours', 'Piece 10 3.5 hours', 'Piece 3', 'Piece 2', 'Piece 8',
+    leads: ['Go to a moment of the project', 'Replay', 'Plan: 77 of 100.', 'Code: 63 of 100.', 'Security: 95 of 100.', 'Pace: no score. Too early.', 'Tokens: 87 of 100.', 'Proof: no score. Too few yet.', 'The numbers as a table', 'What was proven on each day, in points. The arrow keys go from one day to the next.', 'The numbers as a table', 'Piece 5 9 hours', 'Piece 4 7.5 hours', 'Piece 10 3.5 hours', 'Piece 3', 'Piece 2', 'Piece 8',
       'Piece 1, came back once', '“Piece 2”, 8.5 hours', '“Piece 8”, 7 hours', '“Piece 10”, 3.5 hours, still in work', '“Piece 1”, 28 hours', '“Piece 4”, 7.5 hours, still in work', '“Piece 3”, 2.5 hours', '“Piece 1”, 24 hours', '“Piece 5”, 6 hours'],
   },
 };
@@ -143,7 +147,7 @@ for (const [name, { place, others, says, leads }] of Object.entries(PAGES)) {
     await expect(bar(page)).toBeVisible();
     await show(page, place);
     let now: Record<string, string> = {};
-    await expect.poll(async () => { now = await parts(page); return Object.keys(says).filter((k) => says[k] === null && !(k in now) && !(k === 'home-old' && !others)); }, { message: 'what is of now alone stands there now' }).toEqual([]);
+    await expect.poll(async () => { now = await parts(page); return Object.keys(says).filter((k) => says[k] === null && !(k in now) && !(k === 'home-old' && !others) && !(k === 'home-fell' && others)); }, { message: 'what is of now alone stands there now' }).toEqual([]);
     expect(Object.values(now).filter((words) => words.includes('TODAY')).length, 'now it says much that is of now').toBeGreaterThan(3);
     const url = new URL(page.url());
     url.searchParams.set('at', T);
@@ -153,7 +157,7 @@ for (const [name, { place, others, says, leads }] of Object.entries(PAGES)) {
     await expect.poll(async () => { const then = await parts(page); return known.filter((k) => !(k in then)); }, { message: 'these parts are of every moment' }).toEqual([]);
     const then = await parts(page);
     expect([...new Set([...Object.keys(now), ...Object.keys(then)])].filter((k) => !(k in says)), 'a part that is not in the list above: say there what one reads in it at an earlier moment').toEqual([]);
-    expect(Object.keys(says).filter((k) => !(k in now) && !(k in then) && !(k === 'home-old' && !others)), 'the list has parts that are never there').toEqual([]);
+    expect(Object.keys(says).filter((k) => !(k in now) && !(k in then) && !(k === 'home-old' && !others) && !(k === 'home-fell' && others)), 'the list has parts that are never there').toEqual([]);
     for (const [part, words] of Object.entries(then)) {
       const right = says[part];
       if (right instanceof RegExp) expect.soft(words, part).toMatch(right); else expect.soft(words, right === null ? `${part} is of now alone` : part).toBe(right);

@@ -178,7 +178,11 @@ func (h *hourly) can(t int) (enough, moves bool) {
 }
 
 // When says when all is done that is known of at a time. It is the zero When while nothing is left.
-func (c Course) When(now time.Time) (w When) {
+func (c Course) When(now time.Time) When { return c.when(now, map[[2]int]int{}) }
+
+// when is When. drawn keeps the safe hours of what was drawn for an hour and so many points: they are the same whenever
+// somebody asks, and to draw them is most of the work.
+func (c *Course) when(now time.Time, drawn map[[2]int]int) (w When) {
 	i := c.At(now)
 	if i < 0 || c.Moments[i].Left == 0 {
 		return w
@@ -213,11 +217,18 @@ func (c Course) When(now time.Time) (w When) {
 				continue
 			}
 			points = d.points
-			ends := h.draws(t, d.points)
-			if ends == nil || safe(ends) >= tooFar {
+			hours, there := drawn[[2]int{t, points}]
+			if !there {
+				hours = tooFar
+				if ends := h.draws(t, points); ends != nil {
+					hours = safe(ends)
+				}
+				drawn[[2]int{t, points}] = hours
+			}
+			if hours >= tooFar {
 				continue
 			}
-			d.safe = safe(ends)
+			d.safe = hours
 			if said := math.Ceil(by * float64(d.safe)); said < tooFar {
 				d.said = int(said)
 			}

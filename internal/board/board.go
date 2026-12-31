@@ -59,6 +59,7 @@ type Issue struct {
 
 	Type    string     `json:"type,omitempty"`        // see ledger.Types
 	Proven  string     `json:"proven_when,omitempty"` // as its text says it
+	Needs   bool       `json:"-"`                     // its text says what it needs, see SaysNeeds
 	Points  int        `json:"points,omitempty"`      // 0 when nobody has estimated it
 	Ended   *time.Time `json:"closed_at,omitempty"`   // when it was closed
 	Dropped bool       `json:"dropped,omitempty"`     // closed, but not because it was done

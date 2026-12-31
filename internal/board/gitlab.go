@@ -57,7 +57,7 @@ func (i labIssue) issue() Issue {
 	}
 	to := Issue{Number: i.IID, Title: i.Title, Text: i.Description, Column: columnOf(labels), Closed: i.State == "closed", Labels: labels,
 		Author: i.Author.Username, Assignees: []string{}, URL: link(i.WebURL), Comments: i.Notes, Created: i.CreatedAt, Updated: i.UpdatedAt,
-		Type: typeIn(labels), Proven: ProvenWhen(i.Description), Points: pointsOf(labels)}
+		Type: typeIn(labels), Proven: ProvenWhen(i.Description), Needs: SaysNeeds(i.Description), Points: pointsOf(labels)}
 	if to.Closed {
 		to.Ended = i.ClosedAt
 	}

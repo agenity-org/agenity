@@ -153,7 +153,7 @@ const words = {
   between: (from, to) => `${DATE.format(from)} to ${DATE.format(to)}`,
   nowWord: 'now',
 
-  good: 'Is it good?',
+  good: 'Is it right at the first try?',
   right: (first, done, shown) => {
     if (!done) return 'Nothing is proven yet.';
     const all = first === done, squares = `Each square is ${done > shown ? `one of the last ${say(shown)}` : 'one of them'}${all ? '' : ', and a hollow one came back'}.`;

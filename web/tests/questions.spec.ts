@@ -49,7 +49,7 @@ test('each question has its answer, and its numbers are those of the example, co
   project(courseOf('shop'));
   api.waited = () => ({ open: 1, days: ['13', '14', '15', '16', '17', '18', '19'].map((d, i) => ({ day: `2027-01-${d}`, asked: i === 5 ? 2 : 0, hours: i === 5 ? 3 : i === 6 ? 1.5 : 0 })) });
   await open(page);
-  await expect(titles(page)).toHaveText(['How fast does it go?', 'What stands still?', 'Is it good?', 'What does it cost?', 'Does it wait for me?', 'Where does work pile up?', 'Who worked on what?', 'How long does a ticket take?']); // everything is proven, so there is no date
+  await expect(titles(page)).toHaveText(['How fast does it go?', 'What stands still?', 'Is it right at the first try?', 'What does it cost?', 'Does it wait for me?', 'Where does work pile up?', 'Who worked on what?', 'How long does a ticket take?']); // everything is proven, so there is no date
   await expect(q(page, 'still')).toContainText('Nothing is in work.');
   await expect(q(page, 'good')).toContainText('8 of 11 proven tickets were right at the first try. Each square is one of them, and a hollow one came back.');
   await expect(q(page, 'good').getByRole('list', { name: /The proven tickets/ }).getByRole('button')).toHaveCount(11);

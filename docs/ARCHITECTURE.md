@@ -203,6 +203,11 @@ done, from what the project proved in its last days and from how good such dates
 nothing on these pages can act (`components/state/OneMoment.svelte`). `alone.go` in `internal/runtimehttp` finds the tickets in work on which nobody works, and says of each agent why it cannot go on (`rest`: Home, Team, State and the conversation show that one reason, [ADR 0048](adr/0048-an-agent-that-rests-says-so.md)), and `tally.go` in `internal/ledger` counts what moves no line: checks, tokens, how long tickets took. The phone app does the
 same (`mobile/app/src/course.ts`, `moment.ts`). Only with an Agenity from before that it counts from the tickets (`web/src/lib/progress.js`).
 
+**Six scores say how good a project is** ([ADR 0047](adr/0047-scores-are-looked-up-in-the-log.md)). `State.Scores` (`internal/ledger/scores.go`) makes them from the log, for now and for each day of the last eight weeks, by the
+rules in `scores.json`: a new version of these is a new entry, and a day keeps the version that held when it ended. What no line has and only the scores need is counted in `marks.go`; what the checks have measured are events
+(`measure.go`, [ADR 0046](adr/0046-each-change-is-looked-through.md)). `board.Scribe.Scores` keeps them for an hour or until there is news, and the course of the team brings them, with only the days that the page does not have. `web/src/lib/scores.js` unpacks them;
+`components/state/Scores.svelte` shows the shape (`Spider.svelte`) and the list, `ScoreSheet.svelte` the page of one (`#/score/<axis>`), and `Fell.svelte` the line on Home. The phone app does not show them yet.
+
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
