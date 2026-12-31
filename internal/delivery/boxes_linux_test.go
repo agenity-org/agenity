@@ -3,7 +3,6 @@ package delivery
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -56,9 +55,6 @@ func podman(t *testing.T, mise string) (engine, *places.Podman) {
 // boxed gives the bench a podman.
 func (b *bench) boxed() engine {
 	b.t.Helper()
-	if b.clustered(true) {
-		return jobsOf{b}
-	}
 	e, p := podman(b.t, b.mise)
 	b.site = Site{Boxes: p, Kind: OnComputer}
 	was := freeMemory
@@ -110,16 +106,12 @@ func (b *bench) nothingLeft(engine engine) {
 }
 
 // sizeInside is what a container really has, as its own system says it, in the words of the log. A
-// check prints it with tellsSize. In a cluster whoever runs it says how many processes a Pod may
-// have and whether it may swap, and the page says so (Facts.NotLimited).
+// check prints it with tellsSize.
 const tellsSize = "for f in cpu.max memory.max memory.swap.max pids.max; do echo \"LIMIT $f $(cat /sys/fs/cgroup/$f)\"; done\n"
 
 func sizeInside(t *testing.T, log string) (words string, pids int) {
 	t.Helper()
 	is, ours := map[string][]int{}, []string{"cpu.max", "memory.max", "memory.swap.max", "pids.max"}
-	if os.Getenv("AGENITY_TEST_CLUSTER") != "" {
-		is["memory.swap.max"], is["pids.max"], ours = []int{0}, []int{0}, ours[:2]
-	}
 	for line := range strings.Lines(log) {
 		if f := strings.Fields(line); len(f) > 2 && f[0] == "LIMIT" && slices.Contains(ours, f[1]) {
 			is[f[1]] = nil
@@ -217,7 +209,7 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 }
 
 func nobodyBelieves(t *testing.T, place func(*bench) engine) {
-	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", cmp.Or(os.Getenv("AGENITY_TEST_PODMAN"), os.Getenv("AGENITY_TEST_CLUSTER")) != ""
+	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
 	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
 	// cannot end what runs it, and its check goes on and says what is so.
 	stays := landlockVersion() >= 6

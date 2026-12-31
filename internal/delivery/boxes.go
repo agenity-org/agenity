@@ -53,8 +53,8 @@ type Site struct {
 	// Wall is an address that no box there may reach, and an open door for whoever can. "" where a
 	// container has no network at all. What a cluster does not hold back, it says to nobody.
 	Wall string
-	// Patience is how long a box may take until it calls: a cluster looks for a computer and fetches
-	// the image first. 0 is a minute.
+	// Patience is how long a box may wait for a computer, or for an image that cannot be fetched, until
+	// another round has its turn. 0 is a minute.
 	Patience time.Duration
 }
 
@@ -315,8 +315,9 @@ func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()
-	patience := cmp.Or(at.Patience, time.Minute)
-	door := line.Door{To: cmp.Or(at.Door, "stdio"), As: id, Token: b.host.Invite(id, patience), Key: b.host.Fingerprint()}
+	patience, ends := cmp.Or(at.Patience, time.Minute), 3*time.Duration(w.Minutes+1)*time.Minute
+	// The pass counts once, and as long as the box can still come. close takes it back.
+	door := line.Door{To: cmp.Or(at.Door, "stdio"), As: id, Token: b.host.Invite(id, patience+ends), Key: b.host.Fingerprint()}
 	fail := func(err error) (*container, error) {
 		said, _ := at.Log(context.WithoutCancel(ctx), id)
 		c.close()
@@ -327,7 +328,7 @@ func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []
 	}
 	close(c.over) // until there is one
 	began, err := at.Start(ctx, places.Order{
-		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: 3 * time.Duration(w.Minutes+1) * time.Minute,
+		ID: id, Name: "a round of checks", Job: true, CPUs: w.Cores, MemoryMiB: w.MemoryMiB, DiskMiB: w.DiskMiB, EndsAfter: ends,
 		Arguments: []string{BoxCommand, boxFirst}, Settings: map[string]string{line.Variable: door.String()},
 	})
 	if err != nil {
@@ -351,50 +352,77 @@ func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []
 // earlier and says why.
 const callsIn = 2 * time.Minute
 
-// comes waits for the call of a box. Its place says meanwhile how it stands.
+// comes waits for the call of a box. Its place says meanwhile how it stands. Nothing of the change has
+// run yet, so what a cluster does to a box until then is a reason to wait and nobody's fault: it has no
+// room, the image is slow or cannot be fetched, the computer goes away.
 func (b *boxes) comes(ctx context.Context, at Site, id string, patience time.Duration, is places.Status, says func(string)) error {
-	near, cancel := context.WithTimeout(ctx, patience)
+	near, cancel := context.WithCancel(ctx)
 	defer cancel()
 	came := make(chan error, 1)
 	go func() { _, err := b.host.Await(near, id); came <- err }()
-	news := make(chan places.Status)
+	news, lost := make(chan places.Status), make(chan error, 1)
 	go func() {
-		for now, err := is, error(nil); err == nil && !now.State.Over(); {
-			if now, err = at.State(near, id, now); err == nil {
-				select {
-				case news <- now:
-				case <-near.Done():
-				}
+		for now := is; !now.State.Over(); {
+			var err error
+			if now, err = at.State(near, id, now); err != nil {
+				lost <- err
+				return
+			}
+			select {
+			case news <- now:
+			case <-near.Done():
 			}
 		}
 	}()
+	enough := time.NewTimer(patience)
+	defer enough.Stop()
 	var silent <-chan time.Time
+	tired, words := false, ""
 	for {
 		switch is.State {
 		case places.Waiting, places.Fetching:
-			says(cmp.Or(is.Reason, map[places.State]string{places.Waiting: "The box waits for a computer.", places.Fetching: "The image of the box is fetched."}[is.State]))
+			words = cmp.Or(is.Reason, map[places.State]string{places.Waiting: "The box waits for a computer.", places.Fetching: "The computer of the cluster fetches the image of the box."}[is.State])
+			// Whoever stops an image that is on its way begins it anew, and it is never there.
+			if tired && (is.State == places.Waiting || is.Reason != "") {
+				return waitsFor{words} // the others may get what it cannot have
+			}
+			says(words)
+		case places.Stopping: // its cluster says next why
 		default:
 			says("")
 			if silent == nil {
-				silent = time.After(callsIn)
+				silent = time.After(min(patience, callsIn))
 			}
 		}
 		select {
 		case err := <-came:
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return err
+		case <-enough.C:
+			tired = true
+		case is = <-news:
+			switch {
+			case is.State == places.Gone:
+				return waitsFor{is.Reason + " The check begins again."}
+			case is.State == places.Stopped && words != "": // the longest that it may be there is over
+				return waitsFor{words}
+			case is.State.Over():
+				return fmt.Errorf("the box did not start: %s", cmp.Or(is.Reason, string(is.State)))
+			}
+		case err := <-lost:
 			switch {
 			case ctx.Err() != nil:
 				return context.Cause(ctx)
-			case err != nil && is.State == places.Waiting: // the others may get what it cannot have
-				return waitsFor{cmp.Or(is.Reason, "No computer took the box.")}
-			case err != nil:
-				return fmt.Errorf("the box did not start: %s", cmp.Or(is.Reason, "it did not call in time"))
+			case places.CodeOf(err) == places.NotThere:
+				return waitsFor{"Somebody took the box away. The check begins again."}
 			}
-			return nil
-		case is = <-news:
-			if is.State.Over() {
-				return fmt.Errorf("the box did not start: %s", cmp.Or(is.Reason, string(is.State)))
-			}
+			return fmt.Errorf("the box did not start: %w", err)
 		case <-silent:
+			if at.Door == "" {
+				return errors.New("the box did not start: it did not call in time")
+			}
 			return errors.New("the box runs and does not reach Agenity, as when a rule of the network is in the way")
 		}
 	}

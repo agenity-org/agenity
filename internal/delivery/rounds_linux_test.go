@@ -29,7 +29,7 @@ type bench struct {
 	rounds *Rounds
 	// site gives each round a container, none is the way beside Agenity.
 	site Site
-	door string // where the boxes of a cluster call, see clustered
+	door string // where the boxes of a cluster call, see inCluster
 	shut func()
 	mise string
 	// alone says that this computer has no network.

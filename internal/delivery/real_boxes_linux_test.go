@@ -76,14 +76,11 @@ func TestABoxIsShut(t *testing.T) {
 }
 
 func TestABoxHasLimits(t *testing.T) {
-	inCluster := os.Getenv("AGENITY_TEST_CLUSTER") != ""
-	if !inCluster {
-		needsPodman(t)
-	}
+	needsPodman(t)
 	b := newBench(t)
 	b.limit = 3 * time.Minute
 	engine := b.boxed()
-	if is, err := b.site.Facts(t.Context()); err != nil || strings.Contains(strings.Join(is.NotLimited, " "), "memory") || !inCluster && strings.Contains(strings.Join(is.NotLimited, " "), "pids") {
+	if is, err := b.site.Facts(t.Context()); err != nil || strings.Contains(strings.Join(is.NotLimited, " "), "memory") || strings.Contains(strings.Join(is.NotLimited, " "), "pids") {
 		t.Fatalf("this podman cannot limit, so nothing is proven here: %+v, %v", is, err)
 	}
 	b.run()
@@ -94,14 +91,12 @@ func TestABoxHasLimits(t *testing.T) {
 	small := b.ends(b.push("feat/small", "how big (#7)", map[string]string{"tasks/check": tellsSize + honest}), Green)
 	gitIn(t, b.clone, "checkout", "-q", "main")
 	log := read(t, b.rounds.LogFile(small.ID))
-	if size, pids := sizeInside(t, log); !strings.HasSuffix(size, " processors, 1 GB of memory") || !strings.Contains(log, size+" and 1 GB of disk") || !inCluster && (pids < 100 || pids > 4000) {
+	if size, pids := sizeInside(t, log); !strings.HasSuffix(size, " processors, 1 GB of memory") || !strings.Contains(log, size+" and 1 GB of disk") || pids < 100 || pids > 4000 {
 		t.Errorf("a box has %q and %d processes, and the log says:\n%s", size, pids, log)
 	}
 	// And it has that from Agenity: one that nobody limits says so.
-	if podman, is := engine.(realPodman); is {
-		if bare := podman.ask("run", "--rm", "--network", "none", os.Getenv("AGENITY_TEST_PODMAN"), "cat", "/sys/fs/cgroup/memory.max"); strings.TrimSpace(bare) != "max" {
-			t.Errorf("a container without a limit has %q of memory, so the numbers above prove nothing", bare)
-		}
+	if bare := engine.(realPodman).ask("run", "--rm", "--network", "none", os.Getenv("AGENITY_TEST_PODMAN"), "cat", "/sys/fs/cgroup/memory.max"); strings.TrimSpace(bare) != "max" {
+		t.Errorf("a container without a limit has %q of memory, so the numbers above prove nothing", bare)
 	}
 	for name, c := range map[string]struct{ script, limit, first string }{
 		// tail keeps all of a line that does not end.
@@ -110,9 +105,6 @@ func TestABoxHasLimits(t *testing.T) {
 		"tmp":    {"head -c 1500000000 /dev/zero >/tmp/big\n", "", ""}, // it is in the memory, and has a size
 		"many":   {"for i in $(seq 4000); do sleep 60 & done\necho all of them\nexit 1\n", "", ""},
 	} {
-		if name == "many" && inCluster { // a setting of its computers
-			continue
-		}
 		one := b.ends(b.push("feat/"+name, "too much (#7)", map[string]string{"tasks/check": c.script}), Red)
 		if one.Limit != c.limit || !strings.HasPrefix(one.First, c.first) {
 			t.Errorf("%s: %+v\n%s", name, one, read(t, b.rounds.LogFile(one.ID)))

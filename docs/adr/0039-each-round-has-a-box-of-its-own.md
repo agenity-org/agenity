@@ -77,6 +77,8 @@ do not know the difference. What is different is what a cluster can do and what 
 - **How it ended comes from the state of the Pod.** Here a limit can end the whole container, and with it our program. The cluster then says that it was the memory or the disk, and the round says that. A box whose computer goes away begins once more. A second time it is red: a change can fill
   the disk of a computer to have that said.
 - **No room means waiting there too.** The Pod stands in the row of the cluster for up to 15 minutes, because a cluster that adds computers does it only for a Pod that waits. After that the round steps back and lets others try. A full quota shows as its own sentence.
+- **What the cluster does before the box calls is nobody's fault.** Nothing of the change has run by then. So a slow image is waited for as long as it is on its way, because whoever ends the Pod begins it anew. An image that cannot be fetched, a computer that goes away and a Pod that somebody
+  deletes put the round back into the row with that reason. None of it uses up a try, and the ticket stays open.
 
 The image is that of the agents, called by its content and not by its name, so one that is built meanwhile changes no round. It has mise in it now (44 MB more to fetch, 193 MB on the disk), so agents do not fetch it either.
 

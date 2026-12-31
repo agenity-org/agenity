@@ -4,7 +4,7 @@
 // the program `agenity pods` uses, and a computer that runs what is in a Pod for a round of checks. It
 // refuses a Pod that has more than such a round needs, so a test sees a wrong form. A container of it
 // is a process in a folder of its own: it has no walls, no network of its own and no limits. Those are
-// proven in a real cluster (scripts/boxes-real-cluster.sh), and that an API server takes the form in
+// proven in a real cluster (scripts/real-cluster.sh), and that an API server takes the form in
 // internal/pods.
 package podstest
 
@@ -59,7 +59,7 @@ type Cluster struct {
 	events  []object
 	changed chan struct{} // closed at each event, and made anew
 	refuse  string
-	full    bool
+	hold    object // what a new Pod says instead of running, nil when it runs
 	made    []object
 	atWork  sync.WaitGroup
 }
@@ -122,11 +122,11 @@ func (c *Cluster) Refuse(words string) {
 	c.refuse = words
 }
 
-// Fill says whether the computer has no room for one more Pod.
-func (c *Cluster) Fill(is bool) {
+// Hold lets no new Pod run, and says this of it. With nil all of them run.
+func (c *Cluster) Hold(says object) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.full = is; is {
+	if c.hold = says; says != nil {
 		return
 	}
 	for _, name := range c.leftLocked() {
@@ -158,14 +158,30 @@ func (c *Cluster) Made() []object {
 	return slices.Clone(c.made)
 }
 
-// The ends that a cluster gives a Pod, as the kubelet of Kubernetes 1.35 writes them.
+// Take deletes all Pods, as somebody does who cleans up.
+func (c *Cluster) Take() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, name := range c.leftLocked() {
+		c.deleteLocked(name, c.pods[name])
+	}
+}
+
+// What a cluster says of a Pod that does not run yet, for Hold.
+var (
+	NoRoom    = object{"phase": "Pending", "conditions": []object{{"type": "PodScheduled", "status": "False", "reason": "Unschedulable", "message": "0/1 nodes are available: 1 Insufficient memory."}}}
+	SlowImage = object{"phase": "Pending", "conditions": []object{{"type": "PodScheduled", "status": "True"}}, "containerStatuses": []object{{"name": "main", "state": object{"waiting": object{"reason": "ContainerCreating"}}}}}
+	NoImage   = object{"phase": "Pending", "conditions": []object{{"type": "PodScheduled", "status": "True"}}, "containerStatuses": []object{{"name": "main", "state": object{"waiting": object{"reason": "ImagePullBackOff", "message": "Back-off pulling image"}}}}}
+)
+
+// The ends that a cluster gives a Pod, as the kubelet of Kubernetes 1.35 writes them, for End.
 var (
 	NoMemory = object{"phase": "Failed", "containerStatuses": []object{{"name": "main", "state": object{"terminated": object{"exitCode": 137, "reason": "OOMKilled"}}}}}
 	TooMuch  = object{"phase": "Failed", "reason": "Evicted", "message": "Pod ephemeral local storage usage exceeds the total limit of containers 11Gi. "}
 	NodeGone = object{"phase": "Failed", "conditions": []object{{"type": "DisruptionTarget", "status": "True", "reason": "PreemptionByScheduler"}}}
 )
 
-// End ends all Pods that run, and says this of them.
+// End ends all Pods, and says this of them.
 func (c *Cluster) End(says object) {
 	for _, name := range c.Left() {
 		c.end(name, says)
@@ -175,9 +191,13 @@ func (c *Cluster) End(says object) {
 func (c *Cluster) end(name string, says object) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p := c.pods[name]; p != nil && p.run != nil {
+	switch p := c.pods[name]; {
+	case p == nil:
+	case p.run != nil:
 		p.says = says
 		_ = p.run.Process.Signal(syscall.SIGTERM)
+	case says != nil:
+		c.saysLocked(p, says)
 	}
 }
 
@@ -310,8 +330,8 @@ func (c *Cluster) create(r *http.Request, answer func(int, any), no func(int, st
 	c.made = append(c.made, one)
 	one["status"] = object{"phase": "Pending"}
 	c.tellLocked("ADDED", one)
-	if c.full {
-		c.saysLocked(p, object{"phase": "Pending", "conditions": []object{{"type": "PodScheduled", "status": "False", "reason": "Unschedulable", "message": "0/1 nodes are available: 1 Insufficient memory."}}})
+	if c.hold != nil {
+		c.saysLocked(p, c.hold)
 	} else {
 		c.startLocked(name, p)
 	}

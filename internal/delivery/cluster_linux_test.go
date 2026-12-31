@@ -8,10 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,68 +20,14 @@ import (
 )
 
 // In these tests a round has a Pod. The order, the program that starts Pods, its form, the line and
-// what is believed are the real ones, the cluster is a stand-in (internal/pods/podstest). With
-// AGENITY_TEST_CLUSTER, the address of that program in a real cluster, they run there, in the Pod of
-// Agenity, and those of a box on a computer too: scripts/boxes-real-cluster.sh.
+// what is believed are the real ones, the cluster is a stand-in (internal/pods/podstest). A real one,
+// with its walls and its limits, is in scripts/real-cluster.sh, points 7 to 10.
 
 const inTheCluster = "in a box of its own in the cluster, because Agenity itself runs there"
 
-// tools stands for the tools of Agenity in a real cluster: open for everybody whom no rule keeps away.
-var tools = sync.OnceValue(func() error {
-	l, err := net.Listen("tcp", ":9090")
-	if err == nil {
-		go func() { _ = http.Serve(l, http.NotFoundHandler()) }()
-	}
-	return err
-})
-
-// clustered gives the bench the real cluster, when there is one.
-func (b *bench) clustered(real bool) bool {
+// inCluster gives the bench a cluster.
+func (b *bench) inCluster() *podstest.Cluster {
 	b.t.Helper()
-	address, own := os.Getenv("AGENITY_TEST_CLUSTER"), os.Getenv("AGENITY_POD_IP")
-	if address == "" || !real {
-		return false
-	}
-	if err := tools(); err != nil {
-		b.t.Fatal(err)
-	}
-	b.door = ":9092"
-	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute, Boxes: &places.Kubernetes{Address: address, TokenFile: os.Getenv("AGENITY_PODS_TOKEN_FILE")},
-		Door: "ws://" + net.JoinHostPort(own, "9092") + DoorPath, Wall: net.JoinHostPort(own, "9090")}
-	return true
-}
-
-// jobsOf are the Pods of rounds in a real cluster.
-type jobsOf struct{ b *bench }
-
-func (j jobsOf) Left() (left []string) {
-	all, err := j.b.site.List(j.b.t.Context())
-	if err != nil {
-		return []string{err.Error()}
-	}
-	for _, one := range all {
-		if one.Job {
-			left = append(left, one.ID)
-		}
-	}
-	return left
-}
-
-// inCluster gives the bench a cluster, the real one or the stand-in.
-func (b *bench) inCluster() engine {
-	b.t.Helper()
-	if b.clustered(true) {
-		return jobsOf{b}
-	}
-	return b.standInCluster()
-}
-
-// standInCluster is for what only the stand-in can do.
-func (b *bench) standInCluster() *podstest.Cluster {
-	b.t.Helper()
-	if os.Getenv("AGENITY_TEST_CLUSTER") != "" {
-		b.t.Skip("this one changes what the cluster does")
-	}
 	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute}
 	c := podstest.New(b.t, pods.Audience, "CHEPHERD_MISE="+b.mise)
 	p := pods.New(&pods.Cluster{Address: c.URL, TokenFile: c.TokenOfPods, Client: c.Client}, pods.Settings{
@@ -166,12 +110,8 @@ func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 		t.Errorf("%+v", red)
 	}
 	b.nothingLeft(c)
-	stand, is := c.(*podstest.Cluster)
-	if !is {
-		return
-	}
 	// Of all this Agenity tells the cluster nothing: not the commit, not the project, not who made it.
-	for _, pod := range stand.Made() {
+	for _, pod := range c.Made() {
 		text, _ := json.Marshal(pod)
 		for _, never := range []string{one, two, "shop", "feat/", "ben", "example.org/ada"} {
 			if strings.Contains(string(text), never) {
@@ -183,26 +123,17 @@ func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 
 // What a change does to be believed, in a Pod.
 func TestNobodyBelievesTheChangeInACluster(t *testing.T) {
-	if os.Getenv("AGENITY_TEST_CLUSTER") != "" {
-		t.Skip("TestNobodyBelievesTheChange has the real cluster")
-	}
-	nobodyBelieves(t, (*bench).inCluster)
+	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() })
 }
 
-// The code of a change looks for a key of the cluster, and for a way out.
-func TestAPodHasNoKeyAndNoWayOut(t *testing.T) {
+// The code of a change looks for a key of the cluster.
+func TestAPodHasNoKey(t *testing.T) {
 	b := newBench(t)
 	c := b.inCluster()
 	b.run()
 	// The mounts name a token also where a step may not look into its folder.
 	look := ours + "env | sort\nls -laR /var/run/secrets /run/secrets 2>&1\ncat /proc/mounts\nfirst=$(cut -d' ' -f4 /proc/$p/stat)\n" +
 		"for p in $p $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; done\n"
-	if _, real := c.(jobsOf); real {
-		// In a real cluster also: its API, its name server, the tools of Agenity, the internet. The same
-		// curl hears the way that a step has, so silence is not that of a program that is not there.
-		look += "curl -s --noproxy '*' -m 4 -o /dev/null $http_proxy && echo HEARD its own way out\nfor at in https://kubernetes.default.svc https://10.96.0.1 http://10.96.0.10:53 http://" + b.site.Wall + " https://1.1.1.1; do\n" +
-			"  curl -sk --noproxy '*' -m 4 -o /dev/null $at && echo \"REACHED $at\"\ndone\ngetent hosts example.org && echo REACHED a name\n"
-	}
 	one := b.ends(b.push("feat/x", "curious (#7)", map[string]string{"tasks/check": look + honest}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
 	for _, never := range []string{"READ", "REACHED", "AGENITY_LINE", "KUBERNETES_", "serviceaccount", "kubernetes.io"} {
@@ -210,8 +141,7 @@ func TestAPodHasNoKeyAndNoWayOut(t *testing.T) {
 			t.Errorf("%s:\n%s", never, log)
 		}
 	}
-	_, real := c.(jobsOf)
-	if !strings.Contains(log, "ermission denied") || !strings.Contains(log, " /proc proc ") || real && !strings.Contains(log, "HEARD its own way out") {
+	if !strings.Contains(log, "ermission denied") || !strings.Contains(log, " /proc proc ") {
 		t.Errorf("it did not look:\n%s", log)
 	}
 	b.nothingLeft(c)
@@ -236,7 +166,7 @@ func calls(t *testing.T, to, as, pass, key string) error {
 // The door is on a port of its own, and a stranger there gets nothing.
 func TestTheDoorOfTheBoxes(t *testing.T) {
 	b := newBench(t)
-	b.standInCluster()
+	b.inCluster()
 	r := b.open()
 	for path, want := range map[string]int{"/": 404, "/api/v1/rounds": 404, "/mcp": 404, "/line": 404, DoorPath: http.StatusUpgradeRequired} {
 		res, err := http.Get("http://" + b.door + path)
@@ -278,7 +208,7 @@ func TestHowAClusterEndsAPod(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			cluster := b.standInCluster()
+			cluster := b.inCluster()
 			b.run()
 			commit := b.push("feat/x", "x (#7)", map[string]string{"tasks/check": "sleep 20\n" + honest})
 			for tries := 1; tries <= 2; tries++ {
@@ -301,13 +231,13 @@ func TestHowAClusterEndsAPod(t *testing.T) {
 // A cluster without room: the round waits for it, and the page says so.
 func TestARoundWaitsForTheCluster(t *testing.T) {
 	b := newBench(t)
-	c := b.standInCluster()
+	c := b.inCluster()
 	b.run()
 	first := b.ends(b.push("feat/w", "w (#6)", nil), Green)
 	b.stop()
 	// The wait is no part of the limit. So it is longer than the limit, and that longer than a round takes on this computer.
 	b.limit = 2*first.Over.Sub(*first.Began) + time.Second
-	c.Fill(true)
+	c.Hold(podstest.NoRoom)
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool {
@@ -318,7 +248,7 @@ func TestARoundWaitsForTheCluster(t *testing.T) {
 	}
 	time.Sleep(b.limit + time.Second)
 	room := time.Now()
-	c.Fill(false)
+	c.Hold(nil)
 	if one = b.ends(commit, Green); one.Tries != 1 || one.Waiting != nil || one.Began.Before(room) {
 		t.Errorf("there was room at %v, and %+v", room, one)
 	}
@@ -338,10 +268,82 @@ func TestARoundWaitsForTheCluster(t *testing.T) {
 	t.Log(one.Waiting.Why)
 }
 
+// hurry lets the rounds that wait a minute begin now.
+func (b *bench) hurry() {
+	b.rounds.mu.Lock()
+	defer b.rounds.mu.Unlock()
+	for id := range b.rounds.waits {
+		b.rounds.waits[id] = time.Now()
+	}
+}
+
+// Until its box calls nothing of a change has run. So whatever the cluster does until then, and however
+// often, is no fault of the change, uses up no try and lets nobody close the ticket.
+func TestWhatAClusterDoesBeforeTheChecksBegin(t *testing.T) {
+	for name, c := range map[string]struct {
+		hold  map[string]any
+		then  func(*podstest.Cluster)
+		waits string
+	}{
+		"the image cannot be fetched": {podstest.NoImage, nil, "The cluster cannot fetch the image. It tries again. It says: Back-off pulling image"},
+		"nobody has room":             {podstest.NoRoom, nil, "No computer of the cluster has"},
+		"its computer goes away":      {podstest.SlowImage, func(c *podstest.Cluster) { c.End(podstest.NodeGone) }, "The computer of the cluster went away with it. The check begins again."},
+		"somebody takes it away":      {podstest.SlowImage, (*podstest.Cluster).Take, "Somebody took its Pod away. The check begins again."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			cluster := b.inCluster()
+			b.site.Patience = 300 * time.Millisecond
+			cluster.Hold(c.hold)
+			b.run()
+			commit := b.push("feat/x", "x (#7)", nil)
+			for times := 1; times <= 3; times++ {
+				b.until(commit, func(r Round) bool { return len(cluster.Made()) == times && r.State == Runs && r.Waiting != nil })
+				if c.then != nil {
+					c.then(cluster)
+				}
+				one := b.until(commit, func(r Round) bool { return r.State != Runs })
+				if one.State != Waits || one.Tries != 0 || one.Waiting == nil || !strings.HasPrefix(one.Waiting.Why, c.waits) {
+					t.Fatalf("after %d: %+v %+v", times, one, one.Waiting)
+				}
+				if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "is not over") {
+					t.Errorf("its ticket may be closed: %q", got)
+				}
+				if times == 3 {
+					cluster.Hold(nil)
+				}
+				b.hurry()
+			}
+			if one := b.ends(commit, Green); one.Tries != 1 {
+				t.Errorf("%+v", one)
+			}
+			b.nothingLeft(cluster)
+		})
+	}
+}
+
+// An image that is on its way is waited for: whoever ends the Pod begins it anew, and it is never there.
+func TestARoundWaitsForASlowImage(t *testing.T) {
+	b := newBench(t)
+	c := b.inCluster()
+	b.site.Patience = 300 * time.Millisecond
+	c.Hold(podstest.SlowImage)
+	b.run()
+	commit := b.push("feat/x", "x (#7)", nil)
+	b.until(commit, func(r Round) bool {
+		return r.Waiting != nil && r.Waiting.Why == "The computer of the cluster fetches the image of the box."
+	})
+	time.Sleep(5 * b.site.Patience)
+	c.Hold(nil)
+	if one := b.ends(commit, Green); one.Tries != 1 || len(c.Made()) != 1 {
+		t.Errorf("%d Pods for %+v", len(c.Made()), one)
+	}
+}
+
 // A network that keeps no rule: then no code of a change comes into a Pod, and the page says why.
 func TestAClusterWithoutAWall(t *testing.T) {
 	b := newBench(t)
-	c := b.standInCluster()
+	c := b.inCluster()
 	tools, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -353,11 +355,7 @@ func TestAClusterWithoutAWall(t *testing.T) {
 	b.until(commit, func(r Round) bool {
 		return r.State == Waits && r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "This cluster does not keep a box from its network")
 	})
-	b.rounds.mu.Lock()
-	for id := range b.rounds.waits { // nobody waits a minute here
-		b.rounds.waits[id] = time.Now()
-	}
-	b.rounds.mu.Unlock()
+	b.hurry()
 	one := b.ends(commit, Green)
 	if one.Where != "It ran beside Agenity, because this cluster does not keep a box from its network: it needs a network that holds a NetworkPolicy." || len(c.Made()) != 1 {
 		t.Errorf("%q, and %d Pods", one.Where, len(c.Made()))
@@ -367,8 +365,8 @@ func TestAClusterWithoutAWall(t *testing.T) {
 // Agenity ends in the middle, also while a Pod still waits for a computer. The next one removes it.
 func TestNoPodOutlivesItsAgenity(t *testing.T) {
 	b := newBench(t)
-	c := b.standInCluster()
-	c.Fill(true)
+	c := b.inCluster()
+	c.Hold(podstest.NoRoom)
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
 	b.until(commit, func(r Round) bool { return len(c.Left()) == 1 })
@@ -381,7 +379,7 @@ func TestNoPodOutlivesItsAgenity(t *testing.T) {
 	if left := c.Left(); !slices.Equal(left, []string{"agenity-r9-left"}) {
 		t.Errorf("after the end: %q", left)
 	}
-	c.Fill(false)
+	c.Hold(nil)
 	b.open()
 	b.goOn()
 	if one := b.ends(commit, Green); one.Tries != 2 {
@@ -393,7 +391,7 @@ func TestNoPodOutlivesItsAgenity(t *testing.T) {
 // What a person can set follows what the cluster gives.
 func TestTheSizeOfABoxInACluster(t *testing.T) {
 	b := newBench(t)
-	b.standInCluster()
+	b.inCluster()
 	r := b.open()
 	w := r.findPlace(t.Context())
 	if w.Place != InBox || w.Kind != InCluster || w.Limits != (Limits{MemoryMiB: 4096, DiskMiB: 10240, AtOnce: 2}) || w.Cores != 4 || w.Most != 8192 || w.MostDisk != 10240 {
