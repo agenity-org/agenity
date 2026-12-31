@@ -16,6 +16,7 @@
   import Ends from './Ends.svelte';
   import Flow from './Flow.svelte';
   import Lanes from './Lanes.svelte';
+  import Sprints from './Sprints.svelte';
   import { untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { calledOf, forYou } from '../../lib/chats.svelte.js';
@@ -138,6 +139,7 @@
         </table></div>
       </details>
     </section>
+    {#if course.sprints}<Sprints {course} {team} {at} {there} {unit} {onticket} />{/if}
     {#if !alone}{@render still()}{/if}
     <section aria-labelledby="q-good" data-testid="q-good">
       <h3 id="q-good">{w.good}</h3>

@@ -48,6 +48,7 @@ export default {
   answer: 'Answer …',
   somethingElse: 'Something else …',
   yourAnswer: 'Your answer',
+  readPlan: 'Read the plan',
   answered: (text) => `Your answer: ${text}`,
   untilThen: 'Until then:',
 

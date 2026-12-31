@@ -18,25 +18,20 @@
   import './setup.css';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
+  import w from '../../words/setup.js';
 
   let { kind, address = '', signIn = '', onconnected = () => {}, oncancel = null } = $props();
 
-  const NAMES = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea', bitbucket: 'Bitbucket' };
+  const g = w.git;
   const HOME = { github: 'https://github.com', gitlab: 'https://gitlab.com', bitbucket: 'https://bitbucket.org', gitea: '' };
-  const SERVER = {
-    github: { label: 'Address of your server, if it is not github.com', placeholder: 'https://github.com' },
-    gitea: { label: 'Address of your server', placeholder: 'https://gitea.example.com' },
-    gitlab: { label: 'Address of your server, if it is not gitlab.com', placeholder: 'https://gitlab.com' },
-  };
   // Where a person makes a token, with all that agents use ticked already: the code, tasks,
   // pull requests and builds, and new projects. Not among them is what destroys something, such
   // as delete_repo. It has no end, because agents would stop on the day that it has one (#265).
   const PAGES = {
-    github: ['/settings/tokens/new?scopes=repo,workflow,read:org,write:org,project,write:packages,read:packages,delete:packages,user:email,read:user,gist,notifications,admin:repo_hook,write:gpg_key,read:gpg_key&expiration=none&description=agenity',
-      'What your agents use is ticked there already, private repositories too. Take away what you do not want.'],
-    gitlab: ['/-/user_settings/personal_access_tokens?name=agenity&scopes=api,write_repository', 'What your agents use is ticked there already: api and write_repository.'],
-    bitbucket: ['/account/settings/app-passwords/', 'Tick there: Account read, Workspace read, Repositories read, write and admin, Pull requests read and write. Then paste your user name, a colon and the password here.'],
-    gitea: ['/user/settings/applications', 'Choose “Read and write” there for issue, repository and user, and “Read” for organization. New projects need the one for user.'],
+    github: '/settings/tokens/new?scopes=repo,workflow,read:org,write:org,project,write:packages,read:packages,delete:packages,user:email,read:user,gist,notifications,admin:repo_hook,write:gpg_key,read:gpg_key&expiration=none&description=agenity',
+    gitlab: '/-/user_settings/personal_access_tokens?name=agenity&scopes=api,write_repository',
+    bitbucket: '/account/settings/app-passwords/',
+    gitea: '/user/settings/applications',
   };
 
   let there = $state(untrack(() => !!signIn)); // else with a token
@@ -49,7 +44,7 @@
 
   const page = $derived.by(() => {
     const at = (server.trim() || HOME[kind]).replace(/\/+$/, '');
-    return /^https?:\/\/[^/]+/.test(at) ? at + PAGES[kind][0] : '';
+    return /^https?:\/\/[^/]+/.test(at) ? at + PAGES[kind] : '';
   });
 
   async function connect(event) {
@@ -62,7 +57,7 @@
       return;
     }
     const at = server.trim() || HOME[kind];
-    error = !at ? 'Type the address of your server first.' : '';
+    error = !at ? g.noServer : '';
     if (error) return;
     busy = true;
     try {
@@ -80,32 +75,32 @@
 <svelte:window onpageshow={(e) => { if (e.persisted) busy = false; }} />
 
 <form class="setup form git-account" onsubmit={connect}>
-  <h3>Connect {NAMES[kind]}{address && (there || !SERVER[kind]) ? ` at ${hostOf(address)}` : ''}</h3>
+  <h3>{g.title(g.kinds[kind][0], address && (there || !g.servers[kind]) ? hostOf(address) : '')}</h3>
   {#if signIn}
-    <div class="choices" role="group" aria-label="How do you connect?">
-      <button class="choice" type="button" aria-pressed={there} disabled={busy} onclick={() => { there = true; error = ''; }}>Sign in there <small>nothing to copy</small></button>
-      <button class="choice" type="button" aria-pressed={!there} disabled={busy} onclick={() => { there = false; error = ''; }}>With a token <small>that you make there</small></button>
+    <div class="choices" role="group" aria-label={g.how}>
+      <button class="choice" type="button" aria-pressed={there} disabled={busy} onclick={() => { there = true; error = ''; }}>{g.there[0]} <small>{g.there[1]}</small></button>
+      <button class="choice" type="button" aria-pressed={!there} disabled={busy} onclick={() => { there = false; error = ''; }}>{g.token[0]} <small>{g.token[1]}</small></button>
     </div>
   {/if}
   {#if there}
-    <p>{hostOf(address)} opens and asks whether Agenity may work with your account. When you agree, you are back here, and your account is connected.</p>
+    <p>{g.opens(hostOf(address))}</p>
   {:else}
-    {#if SERVER[kind]}
-      <Field label={SERVER[kind].label}><input type="text" inputmode="url" bind:value={server} placeholder={SERVER[kind].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+    {#if g.servers[kind]}
+      <Field label={g.servers[kind]}><input type="text" inputmode="url" bind:value={server} placeholder={HOME[kind] || 'https://gitea.example.com'} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
     {/if}
     <p>
-      {#if page}<a href={page} target="_blank" rel="noopener noreferrer">Make a token on {hostOf(page)}</a>{:else}Make a token on your server, under Settings, Applications{/if}
-      and paste it here. {PAGES[kind][1]}
+      {#if page}<a href={page} target="_blank" rel="noopener noreferrer">{g.makeOn(hostOf(page))}</a>{:else}{g.makeThere}{/if}
+      {g.paste} {g.ticks[kind]}
     </p>
-    <Field label="Token"><input type="password" bind:value={token} placeholder="paste here" autocomplete="off" /></Field>
+    <Field label={g.tokenLabel}><input type="password" bind:value={token} placeholder={g.pasteToken} autocomplete="off" /></Field>
   {/if}
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   <div class="buttons">
     {#if there}
-      <Button full {busy} type="submit">{busy ? `Opening ${hostOf(address)}…` : 'Connect'}</Button>
+      <Button full {busy} type="submit">{busy ? g.opening(hostOf(address)) : w.connect}</Button>
     {:else}
-      <Button full {busy} disabled={!token.trim()} type="submit">{busy ? 'Asking the server…' : 'Save + Connect'}</Button>
+      <Button full {busy} disabled={!token.trim()} type="submit">{busy ? w.asking : g.save}</Button>
     {/if}
-    {#if oncancel}<Button quiet onclick={() => oncancel()}>Cancel</Button>{/if}
+    {#if oncancel}<Button quiet onclick={() => oncancel()}>{w.cancel}</Button>{/if}
   </div>
 </form>

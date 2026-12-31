@@ -282,6 +282,8 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 		if w.agent && s.rt != nil {
 			if me, _ := s.rt.StandingOf(w.Caller); me.Itself() {
 				tools = itsTools()
+			} else if me.Sits() {
+				tools = []map[string]any{}
 			}
 		}
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))
@@ -1372,6 +1374,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	case "prove":
 		resp.Result, resp.Error = s.proveCall(args, w)
+	case "sprint":
+		resp.Result, resp.Error = s.sprintCall(args, w)
 	case "project_ticket":
 		resp.Result, resp.Error = s.projectTicket(args, w)
 	case "hand_over", "take_over", "look_back":

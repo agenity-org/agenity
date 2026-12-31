@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
@@ -24,26 +25,29 @@ type card struct {
 	URL    string `json:"url,omitempty"`
 }
 
-// courseMark is how much of a course a page has: a ledger.Bookmark, and the titles of so many tickets with their hash. The
-// log has no titles, so nothing else says that somebody has written another one.
+// courseMark is how much of a course a page has: a ledger.Bookmark, the titles of so many tickets with their hash, and that
+// of the sprints. The log has no titles, so nothing else says that somebody has written another one.
 type courseMark struct {
 	ledger.Bookmark
-	cards int
-	sum   string
+	cards   int
+	sum     string
+	sprints string
 }
 
-func (m courseMark) String() string { return fmt.Sprintf("%s_%d_%s", m.Bookmark, m.cards, m.sum) }
+func (m courseMark) String() string {
+	return fmt.Sprintf("%s_%d_%s_%s", m.Bookmark, m.cards, m.sum, m.sprints)
+}
 
 func readCourseMark(s string) courseMark {
 	parts := strings.Split(s, "_")
-	if len(parts) != 3 {
+	if len(parts) != 4 {
 		return courseMark{}
 	}
 	cards, err := strconv.Atoi(parts[1])
 	if err != nil || cards < 0 {
 		return courseMark{}
 	}
-	return courseMark{ledger.ReadBookmark(parts[0]), cards, parts[2]}
+	return courseMark{ledger.ReadBookmark(parts[0]), cards, parts[2], parts[3]}
 }
 
 func sumOf(cards []card) string {
@@ -52,6 +56,19 @@ func sumOf(cards []card) string {
 		_, _ = fmt.Fprintf(h, "%d %q %q\n", c.Number, c.Title, c.URL)
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)[:8])
+}
+
+// sprintsOf are those of a project with their hash. They are counted anew each time, and are seldom others.
+func (s *Server) sprintsOf(ctx context.Context, repo string, now time.Time) (*board.Sprints, string, error) {
+	if s.Scribe == nil {
+		return nil, "", nil
+	}
+	all, err := s.Scribe.SprintsOf(ctx, repo, now)
+	if err != nil {
+		return nil, "", err
+	}
+	text, err := json.Marshal(all)
+	return &all, fmt.Sprintf("%x", sha256.Sum256(text))[:16], err
 }
 
 // repoOf is the repository of a project, "" when it has none, and the names of its agents.
@@ -73,7 +90,7 @@ func (s *Server) repoOf(team string) (repo string, names []string) {
 // Each answer has a mark. Whoever asks with ?since= and that mark gets what is new behind it, with "after", and what can
 // be another one at any time: what is known of the end, and of the tickets on which nobody works. When what they have is
 // no part of the course any more, because something was learned late, a ticket has another title or Agenity began again,
-// they get all of it.
+// they get all of it. The sprints are in it when they are others than those that they have.
 func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
 	repo, names := s.repoOf(team)
 	answer := struct {
@@ -87,6 +104,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		When   *ledger.When      `json:"when,omitempty"` // when it is done, as far as that can be said
 		Alone  []alone           `json:"alone"`          // in work, and nobody works on them
 		Models map[string]string `json:"models"`         // what a person reads for each model in State.Cost
+		Sprint *board.Sprints    `json:"sprints,omitempty"`
 		*ledger.State
 	}{Repo: repo, Cards: []card{}, Alone: []alone{}, Models: map[string]string{}}
 	if repo == "" {
@@ -94,7 +112,15 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		return
 	}
 	now := time.Now().In(zone(r))
+	if r.URL.Query().Get("zone") != "" {
+		s.Scribe.Clock(now.Location())
+	}
 	is, err := s.Scribe.Known(r.Context(), repo, false, now)
+	var sprints *board.Sprints
+	var sum string
+	if err == nil {
+		sprints, sum, err = s.sprintsOf(r.Context(), repo, now)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The log of this project cannot be read now."})
 		return
@@ -111,7 +137,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 	for _, i := range slices.Backward(is.Issues) { // the new ones stand at the end
 		cards = append(cards, card{i.Number, i.Title, i.URL})
 	}
-	answer.Mark = courseMark{is.Bookmark(), len(cards), sumOf(cards)}.String()
+	answer.Mark = courseMark{is.Bookmark(), len(cards), sumOf(cards), sum}.String()
 	// The mark stands for all the rest, so whoever has the same hears that before the rest is written.
 	if text, err := json.Marshal(answer); err == nil && hasIt(w, r, text) {
 		return
@@ -123,6 +149,9 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		answer.After, cards = asked, cards[had.cards:]
 	} else {
 		news = is.State
+	}
+	if answer.After == "" || had.sprints != sum {
+		answer.Sprint = sprints
 	}
 	answer.State, answer.Cards = &news, append(answer.Cards, cards...)
 	for _, name := range news.Cost.Names() {
@@ -136,6 +165,26 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		return
 	}
 	pack(w, r, text)
+}
+
+// teamFlow answers POST /api/v1/teams/{name}/flow: how a person wants the sprints of a project, or that there are none
+// (docs/adr/0035, 26). body: {off, hours, zone}. Nothing else changes with that.
+func (s *Server) teamFlow(w http.ResponseWriter, r *http.Request) {
+	var f ledger.Flow
+	if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	repo, _ := s.repoOf(r.PathValue("name"))
+	if repo == "" || s.Scribe == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "This project has no tickets, so it has no sprints."})
+		return
+	}
+	if err := s.Scribe.Flows(r.Context(), repo, f); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // teamWaited answers GET /api/v1/teams/{name}/waited: how many questions wait for whoever asks, and for each of

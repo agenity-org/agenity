@@ -17,6 +17,7 @@ const TYPES = {
 const type = (t) => TYPES[t || 'story'] ?? t;
 const COLUMNS = { wishes: 'Wishes', ready: 'Ready', work: 'In work', built: 'Waits for proof', proven: 'Proven', parked: 'Set aside' };
 const STEPS = { wishes: 'Wish', ready: 'Ready', work: 'In work', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' };
+const LOOKED = { count: 'How much changes?', compare: 'Which proven ticket is like it?', risk: 'What can go wrong?' };
 const named = (title, number) => (title ? `“${title}”` : `Ticket ${number}`);
 
 export default {
@@ -29,6 +30,7 @@ export default {
   about: 'All types of work count. Points burn only when somebody else has proven it in use.',
   column: (id) => COLUMNS[id],
   sum: state.sum,
+  own: state.own,
   sums: (p, t, unsized) => `${points(p)} in ${many(t, 'ticket')}${unsized ? `, ${say(unsized)} of them without a size` : ''}`,
   empty: 'Empty',
   drop: 'Put it here',
@@ -69,7 +71,7 @@ export default {
   },
 
   // The sheet
-  kicker: (n, project, t, size, guessed) => `Ticket ${n} of ${project}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}`,
+  kicker: (n, project, t, size, guessed, own) => `Ticket ${n} of ${project}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}${own ? '. Agenity itself has put it there, and it counts apart' : ''}`,
   ticket: (n, project) => (project ? `Ticket ${n} of ${project}` : `Ticket ${n}`),
   theTicket: 'the ticket',
   sheetFailed: 'The ticket could not be shown',
@@ -134,6 +136,49 @@ export default {
   picture: (by) => `What ${by || 'somebody'} saw, as a picture`,
   bigger: 'Open the picture alone',
   noPicture: 'The picture is not here any more.',
+
+  // How big it is, and who said so
+  size: (card, poker, yours, several) => {
+    if (yours) return `Size: ${points(card.points)}, by ${several ? 'the word of one of you' : 'your word'}`;
+    if (poker && !card.guessed && poker.points === card.points) return `Poker: ${points(poker.points)}`;
+    if (!card.guessed) return `Size: ${points(card.points)}`;
+    return poker ? 'Poker: no size' : 'Size: not known yet';
+  },
+  yourSize: (card, poker, several) => {
+    if (!poker) return `${several ? 'One of you has' : 'You have'} said it, so nobody else was asked.`;
+    if (poker.points === card.points) return 'The agents have said the same.';
+    return `The agents ${poker.points ? `have said ${points(poker.points)}` : 'could not say it'}. ${several ? 'What one of you says' : 'Your word'} counts.`;
+  },
+  sizedSince: (poker) => (poker.points ? `The cards said ${points(poker.points)}. Somebody has given it another size since then.` : 'By the cards it had no size. Somebody has given it one since then.'),
+  looked: (q) => LOOKED[q] ?? q,
+  aCard: 'Card',
+  noReason: 'The reason stands only at the Git server.',
+  /** Who has said it, and which card counts. `first` are the cards before the talk, `last` those that count. */
+  voted: (poker, first, last) => {
+    if (first.length) return `The first cards were far apart: ${list(first.map((c) => c.card))}. So a third agent came, and each has read the two reasons and said it once more. The middle card counts.`;
+    const who = last.length === 1 ? 'One agent has said it.' : 'Two agents have said it, and neither has seen the card of the other.';
+    if (!poker.points) return `${who} They vote again by themselves when its text has changed.`;
+    return last.length > 1 ? `${who} ${last.every((c) => c.card === last[0].card) ? 'Both say the same.' : 'The higher one counts.'}` : who;
+  },
+  firstCards: 'The first cards and their reasons',
+  lacks: 'What is missing before it can be sized:',
+  like: (p) => `In the end it was like a ticket of ${points(p)} here, by the tokens that it took to build it.`,
+  notVoted: 'Nobody has voted on it.',
+  /** Why it has no size: `voices` agents could say it now. */
+  noVote: (card, voices) => {
+    if (!card.named) return 'It gets a size when it says when it is proven.';
+    if (card.column === 'parked') return 'It gets a size when somebody takes it up.';
+    if (card.type === 'incident' && card.column !== 'built') return 'It is repaired first, and gets its size when it works again.';
+    if (!voices) return 'No subscription has room now to say how big it is. You can say it.';
+    return voices === 1 ? 'One agent says it in a few minutes: there is room for one voice only.' : 'Two agents say it in a few minutes, and neither sees the card of the other.';
+  },
+  cards: [1, 2, 3, 5, 8],
+  sizeYourself: 'Say it yourself',
+  sizeAgain: 'Say it again',
+  sizeAsk: 'How big do you say it is?',
+  sizeWhy: 'In points. Your word counts, whatever others say. What is bigger than 8 is several tickets.',
+  sized: (title, number, p) => `${named(title, number)} has ${points(p)} now, by your word.`,
+  notSized: (title) => `“${title}” did not get your size`,
 
   work: 'Work',
   noHands: 'Nobody has begun.',

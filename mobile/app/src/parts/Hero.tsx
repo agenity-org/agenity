@@ -47,17 +47,18 @@ export function Hero({ team, onticket, onopen }: { team: string; onticket?(n: nu
   const event = place >= 0 ? course.event(place) : null, ticket = event?.ticket ? course.byNumber.get(event.ticket) : undefined;
   const what = event ? words.happened(event, ticket, ticket && stoodAt(ticket, place)) : '';
   const last = linesAt(course, course.many - 1) as Lines;
-  const stands = (l: Lines, isNow: boolean) => [l.scope === 0 ? words.nothingOpen : l.left === 0 ? words.allDone : words.left(l), isNow && unit === 'point' && l.guessed ? words.notSized(l.guessed) : ''].filter(Boolean).join(' ');
+  const stands = (l: Lines, isNow: boolean) => words.stands(l, unit, isNow);
+  const planned = (course.lines.scope ?? []).some((n: number) => n > 0); // else there is no way to draw yet
   // What the phone knew last can say of a time that is over that it comes. Agenity itself counts a new one each hour.
   const old = known?.kept || known?.failed, when = course.when && (!old || course.when.no || course.when.likely > now) ? course.when : null, end = when ? words.done(when, now) : '';
   return (
     <On surface="sun">
       <View style={s.hero} testID="hero" role="region" aria-label={words.hero}>
-        <Both of="display" role="heading" text={place < 0 ? words.before : words.far(lines.proven, lines.scope, unit)} room={at ? words.far(last.proven, last.scope, unit) : ''} />
+        <Both of="display" role="heading" text={place < 0 ? words.before : words.head(lines, unit)} room={at ? words.head(last, unit) : ''} />
         {when ? <Both of="strong" testID="when" text={at ? words.fromNow : end} room={at ? end : words.fromNow} /> : null}
         <Both style={s.says} text={place < 0 ? '' : stands(lines, !at)} room={at ? stands(last, true) : ''} />
-        <Burn course={course} at={at} now={now} unit={unit} when={when} onopen={onopen} onrest={rest} ongo={(t) => { film.end(); goTo(t && t < Date.now() ? Math.floor(t / 1000) * 1000 : 0); }} side={<Button onPress={film.plays ? film.halt : film.play}>{film.plays ? words.stop : words.replay}</Button>} />
-        <Text of="small">{words.drag}</Text>
+        {planned ? <Burn course={course} at={at} now={now} unit={unit} when={when} onopen={onopen} onrest={rest} ongo={(t) => { film.end(); goTo(t && t < Date.now() ? Math.floor(t / 1000) * 1000 : 0); }} side={<Button onPress={film.plays ? film.halt : film.play}>{film.plays ? words.stop : words.replay}</Button>} /> : null}
+        {planned ? <Text of="small">{words.drag}</Text> : null}
         {onopen ? <View style={s.open}><Button onPress={onopen}>{frame.toState}</Button></View> : null}
         {event ? (
           <Pressable role={ticket && onticket ? 'button' : undefined} disabled={!ticket || !onticket} onPress={() => onticket?.(event.ticket)} style={s.event} testID="happened">

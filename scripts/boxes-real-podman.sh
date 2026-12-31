@@ -94,6 +94,21 @@ if ! sudo -n true 2>/dev/null; then
   over
 fi
 podman save "$image" | sudo -n podman load >/dev/null
+# at_the_limit WORDS...: only shows, for a red test of the limits, who ends what when a container of root goes over its memory.
+at_the_limit() {
+  local id
+  echo "=== a container of root goes over its memory, with: $*"
+  id=$(sudo -n podman run --detach --log-driver k8s-file --network none --memory 128m --memory-swap 128m "$@" "$image" sh -c \
+    'cat /proc/self/attr/current; cd /sys/fs/cgroup; grep -H . /proc/self/oom_score_adj memory.oom.group; sleep 3; head -c 300000000 /dev/zero | tail | wc -c; echo it goes on; cat memory.events')
+  sudo -n systemctl show "libpod-$id.scope" -p OOMPolicy -p Delegate -p MemoryMax -p ControlGroup
+  sudo -n podman wait "$id"
+  sudo -n podman logs "$id" 2>&1
+  sudo -n podman inspect --format 'exit {{.State.ExitCode}}, podman says that its memory was over: {{.State.OOMKilled}}' "$id"
+  sudo -n podman rm "$id" >/dev/null
+  sudo -n journalctl --since '-20 s' --no-pager | grep -iE 'oom|killed process|libpod-' | cut -c1-300 | tail -20
+}
+at_the_limit --annotation run.oci.systemd.subgroup= || true
+at_the_limit --annotation run.oci.systemd.subgroup= --annotation "org.systemd.property.OOMPolicy='continue'" || true
 all "podman as root" "$each" sudo -n env HOME=/root PATH="$PATH" AGENITY_TEST_PODMAN="$image"
 sudo -n podman image rm --force "$image" >/dev/null
 over

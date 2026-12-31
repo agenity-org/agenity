@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 		if _, err := os.Stat("tree/kernel"); err == nil { // what the kernel counts, as the commit says it
 			ofContainer, _ = filepath.Abs("tree/kernel")
 		}
+		if _, err := os.Stat("tree/kernel/no-signals"); err == nil { // as AppArmor says no
+			kill = func(int, syscall.Signal) error { return syscall.EACCES }
+		}
 		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == holdsABox {
@@ -318,8 +321,8 @@ func TestDaemonOfABox(t *testing.T) {
 }
 
 func TestABoxGoesLast(t *testing.T) {
-	out, code, err := boxed(t, t.Context(), t.TempDir(), "nice; cat /proc/self/oom_score_adj", nil)
-	if err != nil || code != 0 || out != "19\n1000\n" {
+	out, code, err := boxed(t, t.Context(), t.TempDir(), "nice; cat /proc/self/oom_score_adj; ulimit -H -c", nil)
+	if err != nil || code != 0 || out != "19\n1000\n0\n" {
 		t.Errorf("exit %d, %v: %q", code, err, out)
 	}
 }

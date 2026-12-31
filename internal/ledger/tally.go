@@ -129,6 +129,8 @@ func (k *known) costs() map[string]int64 {
 		model = ""
 	}
 	switch c := k.counts(); {
+	case k.Own: // no point of the project has cost it
+		return map[string]int64{OnNone: all}
 	case c.place == Proven:
 		return map[string]int64{OnProven: all, Points: int64(c.scope), ByModel + model: all, PointsByModel + model: int64(c.scope)}
 	case k.Gone:

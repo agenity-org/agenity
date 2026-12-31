@@ -50,7 +50,7 @@ var gives = []string{
 
 // A sentence that says how long a secret is ends there. More behind it can be the secret.
 var long = []string{"The password has four digits.", "The passphrase has six short words.", "Das Passwort hat acht Zeichen.", "Le mot de passe a huit caractères.", "La contraseña tiene ocho letras."}
-var longAndMore = []string{"The password has eight letters and begins with sun.", "The password has 9 letters, sunflower.", "The password has four digits: 4711.", "The password has a flower in it."}
+var longAndMore = []string{"The password has eight letters and begins with sun.", "The password has 9 letters, sunflower.", "The password has nine letters sunflower.", "The password has four digits: 4711.", "The password has a flower in it."}
 
 func TestHowLongASecretIs(t *testing.T) { sees(t, longAndMore, long) }
 
@@ -134,6 +134,30 @@ func TestALongTextKeepsAllOtherLines(t *testing.T) {
 	}
 	if Written(LeftOut) {
 		t.Error("what stands in its place looks like one itself")
+	}
+}
+
+// A list of logins has the name of the secret at the top of a column.
+func TestATable(t *testing.T) {
+	const ada = "| Who | Password |\n|---|---|\n| ada | sunflower |\n| ben | ask me |\n\nMore."
+	if is, want := Without(ada), strings.Replace(ada, "| ada | sunflower |", LeftOut, 1); is != want || !Said(ada) {
+		t.Errorf("it says %q", is)
+	}
+	for _, text := range []string{
+		"| Kasse | Kennwort (neu) |\n|:--|--:|\n| eins | Sonnenblume |", "| Till | PIN |\n|---|---|\n| one | 4711 |", "| Who | Password |\n| ada | hunter2 |", "| Who | **Password** | Since |\n|---|---|---|\n| ada | `sunflower` | May |",
+		"| What | Is |\n|---|---|\n| User | ada |\n| Password | sunflower |", "Below:\n\n| Şifre | Kim |\n|---|---|\n| ayçiçeği | ada |", "| من | كلمة السر |\n|---|---|\n| ada | الشمس |", "| Who | Password |\n|---|---|\n| ada | **** |\n| ben | a1b2c3 |",
+	} {
+		if !Written(text) {
+			t.Errorf("stays: %q", text)
+		}
+	}
+	for _, text := range []string{
+		"| Field | Password |\n|---|---|\n| needed | yes |\n| length | 12 characters |\n| type | string |", "| Password | Strength |\n|---|---|\n| short | weak |", "| Shop | Password rule |\n|---|---|\n| one | sunflower |",
+		"| Who | Password |\n|---|---|\n| ada | **** |\n| ben | (in the vault) |\n| cleo | |", "| Password |\n|---|\n\n| Flower |\n|---|\n| sunflower |", "| Password | Who |\n| Bread | ada |", "| Token | Password |\n|---|---|", "|", "||\n||",
+	} {
+		if Written(text) {
+			t.Errorf("goes: %q", text)
+		}
 	}
 }
 

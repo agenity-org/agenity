@@ -74,11 +74,11 @@
     d.setFocusedLeaf(leafId);
     const alone = !T.parentOf(d.layout(), leafId);
     showMenu(f.pane, x, y, [
-      { label: 'Split right', onpick: () => d.onSplit(leafId, 'h') },
-      { label: 'Split down', onpick: () => d.onSplit(leafId, 'v') },
-      { label: alone ? 'Collapse (needs a split)' : 'Collapse / expand', disabled: alone, onpick: () => d.onCollapseLeaf(leafId) },
-      { label: d.maximizedLeaf === leafId ? 'Restore pane' : 'Maximize pane', onpick: () => d.onMaximizeLeaf(leafId) },
-      { label: 'Close pane', danger: true, disabled: T.countLeaves(d.layout()) <= 1, onpick: () => d.onCloseLeaf(leafId) },
+      { label: f.splitRight, onpick: () => d.onSplit(leafId, 'h') },
+      { label: f.splitDown, onpick: () => d.onSplit(leafId, 'v') },
+      { label: f.collapse(alone), disabled: alone, onpick: () => d.onCollapseLeaf(leafId) },
+      { label: f.maximize(d.maximizedLeaf === leafId), onpick: () => d.onMaximizeLeaf(leafId) },
+      { label: f.closePane, danger: true, disabled: T.countLeaves(d.layout()) <= 1, onpick: () => d.onCloseLeaf(leafId) },
     ]);
   }
   const closes = () => { d.cancelRename(); d.cancelSaveView(); sheet = ''; };
@@ -117,7 +117,7 @@
   {:else if now}
     {#if d.selector}
       <!-- More agents than panes: a click shows one that has none. -->
-      <div class="selector" role="toolbar" aria-label="Choose which agents fill the terminal panes" data-testid="ws-agent-selector">
+      <div class="selector" role="toolbar" aria-label={f.whichPanes} data-testid="ws-agent-selector">
         <span>{f.panesOf(d.visible.length, d.roster.length)}</span>
         <div class="chips">
           {#each d.roster as name (name)}

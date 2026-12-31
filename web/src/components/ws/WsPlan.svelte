@@ -1,9 +1,10 @@
 <!--
   WsPlan: the plans of the leads, and what waits for the person. A lead works by its plan from the
   moment it has one: one line on Home says so and leads to the whole plan, until the person has read
-  it or written to the lead. The other places say who works on what themselves. Another line says when a lead wants more than they have set, or, for
-  those who want to be asked first, that it waits for their word. That is said in the conversation, and
-  nothing is approved here. An agent that has used its money stops, and a line lets the person give it more.
+  it or written to the lead. The other places say who works on what themselves. Where a lead wants more than they have
+  set, or they want to be asked first, a question to them waits, on Home and in the conversation (Question.svelte). Another
+  line says it to whoever is not asked, until somebody has written to the lead. Nothing is approved here. An agent that has
+  used its money stops, and a line lets the person give it more.
 
   Props:
     sessions    as the workspace told them last
@@ -19,8 +20,10 @@
   import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { here, to } from '../../lib/here.svelte.js';
+  import { chatOf } from '../../lib/chats.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
+  import { planOf, readPlan } from '../../lib/plan.svelte.js';
 
   const p = w.plan;
   let { sessions = [], onchanged } = $props();
@@ -29,10 +32,11 @@
   let read = $state((() => { try { return JSON.parse(localStorage.getItem(READ)) || {}; } catch { return {}; } })());
   const holds = (s) => s.plan?.state === 'approved' && !!s.plan.how;
   const partly = (p) => p.state === 'waits' && !!p.before && p.before.at === p.at; // see Plan in plan.go
-  let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits'));
+  const asksMe = (s) => !!chatOf(s.name)?.open?.some((q) => q.plan);
+  let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits' && !s.plan.heard && !asksMe(s)));
   let begun = $derived(here.under.place !== 'home' || isPast() ? [] : sessions.filter((s) => holds(s) && !s.plan.heard && read[s.name] !== s.plan.at && (!here.project || here.project === s.team)));
   let chooses = $state(false); // which of several plans they want to read
-  let lead = $state('');   // whose plan is open
+  const lead = $derived(planOf()); // whose plan is open
   let shown = $state(null); // the plan as it was opened; the list is read again every few seconds
 
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
@@ -64,23 +68,20 @@
   const came = $derived((people().browsers ?? []).filter((b) => b.new));
   async function itWasMe() { try { await ask('/people/me', 'PATCH', { browsers: true }); } finally { await loadPeople().catch(() => {}); } }
 
-  function open(s) {
-    lead = s.name;
-    shown = $state.snapshot(s.plan);
-  }
+  const open = (s) => readPlan(s.name);
   function close() {
-    if (lead && shown.state === 'approved') {
+    if (lead && shown?.state === 'approved') {
       read = { ...read, [lead]: shown.at };
       try { localStorage.setItem(READ, JSON.stringify(read)); } catch {}
     }
-    lead = ''; shown = null;
+    readPlan(''); shown = null;
   }
   // It is answered, or the lead proposed another one meanwhile: that one is shown.
   $effect(() => {
     if (!lead) return;
     const now = sessions.find((s) => s.name === lead);
-    if (!now?.plan || now.plan.state !== 'waits' && !holds(now) || shown.state === 'waits' && holds(now)) close();
-    else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
+    if (!now?.plan || now.plan.state !== 'waits' && !holds(now) || shown?.state === 'waits' && holds(now)) close();
+    else if (now.plan.at !== shown?.at) shown = $state.snapshot(now.plan);
   });
 </script>
 

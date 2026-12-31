@@ -77,6 +77,9 @@ Urdu), and then for what is said to be its value, before it or behind it and how
 or a complaint: "Never write a password into a repository" is noted. The value can stand in the next sentence ("The password of the till? Sunflower."), or be the answer to an agent that asked for it. In the
 **wide** measure only a value counts that stands where values stand and looks like one. A page about passwords has to stay a page: of 741 public documents about running a platform, with 78,642 lines, it leaves something out in 22 places, eleven of them rightly.
 
+*In a table* the name stands at the top of a column and the values below it, with no name beside them: a list of logins. So each cell of a column that is called "Password" or "PIN", and nothing else, counts as a value, and the
+row "Password | sunflower" too. In a table without a line below its top only what looks like a code counts.
+
 *A name of a secret that means many things* (key, token, code) counts only with a value. Keys of known makers, a private key, an address with a password in it and the number of a card (by its check digit) need no name.
 
 *What it does not see:* a secret that nobody calls one ("The safe opens with 22-14-08"), one in a picture, and in the wide measure a pass phrase of several plain words. So the message is never the only wall: the agent is told to write it nowhere.
@@ -92,7 +95,7 @@ The message itself stays in the conversation, and the maker of the model has rea
 | Fourth set | 46 of 46 | 55 of 57 |
 
 So a sentence that nobody had in mind can still pass, and now and then an ordinary one is held back: "Le code PIN a quatre chiffres" was, the first time. The person reads it under their message then, and can write it on the page in
-other words. All of these sentences but the one about the safe are tests now, with 196 others.
+other words. All of these sentences but the one about the safe are tests now, with 197 others.
 
 *What it costs:* it looks at 800 letters on each side of a name, 200 in the wide measure, so that a file of one line cannot hold it up: a megabyte full of these names takes less than ten seconds.
 

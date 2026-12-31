@@ -151,6 +151,24 @@ func (h *inHand) has(repo string, number int) bool {
 	return h.now[fmt.Sprint(repo, "#", number)] > 0
 }
 
+// kanbanSize gives a ticket the size that the person says, whatever others have said.
+// POST /api/v1/kanban/size  body: {repo, number, points}
+func (s *Server) kanbanSize(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo           string
+		Number, Points int
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := s.Scribe.Sizes(r.Context(), req.Repo, req.Number, req.Points); err != nil {
+		boardSays(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 // judges does what the person answers to the question whether a ticket works, with the same words as
 // on its card: it is proven, or whoever built it repairs it. Whoever asked gets the answer as every other one.
 func (s *Server) judges(ctx context.Context, q foryou.Item, passed bool, seen string) error {
@@ -284,7 +302,12 @@ func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
 		// Several people have been here, and the log says of a person only that it was one (docs/adr/0032). So nobody
 		// may read "you" there.
 		Several bool `json:"several,omitempty"`
-	}{sheet, map[string]string{}, s.People != nil && len(s.People.List()) > 1}
+		Voices  *int `json:"voices,omitempty"` // how many can say how big it is, when nobody has said it
+	}{Sheet: sheet, Models: map[string]string{}, Several: s.People != nil && len(s.People.List()) > 1}
+	if sheet.Poker == nil && sheet.Card.Guessed && s.rt != nil {
+		most := min(len(s.rt.SeatsFree(repo, time.Now())), 2)
+		answer.Voices = &most
+	}
 	name := func(by ledger.By) {
 		if by.Model != "" {
 			answer.Models[by.Model] = runtime.ShownModel(by.Model)

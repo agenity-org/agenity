@@ -95,11 +95,15 @@ func about(what, text, more string) string {
 }
 
 // answersTo stands over an answer of whoever asks to a question that an agent asked them. With several people it says that
-// it is between the two, but for what a ticket keeps in any case: whether it works.
+// it is between the two, but for what a ticket keeps in any case: whether it works. A lead reads whether the answer to its
+// plan is noted already.
 func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 	more := ""
 	if between := s.rt.BetweenYou(s.who(ctx)); between != "" && !q.Proof {
 		more = "." + between
+	}
+	if q.Plan != "" {
+		more = ". " + s.rt.NextOnPlan(q) + strings.TrimPrefix(more, ".")
 	}
 	return about("Answers your question", q.Text, more)
 }
@@ -109,12 +113,13 @@ func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 // agent, unless the person asks something themselves.
 //
 // Whether a ticket works they say in so many words, see board.Verdict: that is its proof, and nothing is
-// taken for it that only could be meant.
+// taken for it that only could be meant. Nor is it for the yes to a plan: the lead reads what they write, and notes it.
 func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words string) (ended []foryou.Item) {
 	how := foryou.Answered
 	verdict, passed, seen := board.Verdict(words)
 	open := s.asksNow(ctx, agent)
 	if ids == nil {
+		open = slices.DeleteFunc(open, func(q foryou.Item) bool { return q.Plan != "" })
 		if how = foryou.InTheChat; len(open) != 1 || runtime.IsQuestion(words) {
 			return nil
 		}
@@ -135,6 +140,9 @@ func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words
 				s.rt.ForYou().Again(q.ID)
 				continue
 			}
+		}
+		if err := s.saysToPlan(ctx, q, words); err != nil {
+			continue
 		}
 		ended = append(ended, q)
 	}
@@ -220,6 +228,10 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 			return
 		}
 	}
+	if err := s.saysToPlan(r.Context(), is, a.Text); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Your answer does not count: " + err.Error() + "."})
+		return
+	}
 	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
@@ -229,6 +241,22 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	}
 	s.belongs(sent["id"].(string), []foryou.Item{is}, nil)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": sent["id"], "at": sent["created_at"], "to": to, "missed": len(sent["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(to)})
+}
+
+// saysToPlan lets a plan hold, or takes it away, when that is what the person has answered to the question about it. Other
+// words the lead reads and notes. When it cannot be, the question waits again.
+func (s *Server) saysToPlan(ctx context.Context, q foryou.Item, words string) error {
+	is, yes := runtime.PlanWord(words)
+	if q.Plan == "" || !is {
+		return nil
+	}
+	err := s.rt.SaysToPlan(q, s.who(ctx), yes)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[for-you] the answer to the plan of %s: %v\n", q.From, err)
+		s.rt.ForYou().Again(q.ID)
+		s.rt.AsksAboutPlans()
+	}
+	return err
 }
 
 // over says why something does not wait any more.
@@ -265,8 +293,9 @@ const looksEach = time.Minute
 
 // KeepsForYou ends the questions that nobody needs an answer to any more, until ctx ends: their
 // ticket is closed, also by somebody at the Git server, or the agent is gone. Whether a ticket works
-// nobody asks any more the moment that it goes back.
+// nobody asks any more the moment that it goes back. And it asks about the plans that wait since before this program began.
 func (s *Server) KeepsForYou(ctx context.Context) {
+	s.rt.AsksAboutPlans()
 	round := time.NewTicker(looksEach)
 	defer round.Stop()
 	for {
@@ -284,6 +313,7 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
+	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
 }

@@ -338,7 +338,7 @@
         }
         if (!stillLive) { typeIn = giveUp = null; return; }
         wsReconnectAttempts++;
-        if (wsReconnectAttempts > 8) { giveUp('No connection to this terminal any more. Load this page again.'); return; }
+        if (wsReconnectAttempts > 8) { giveUp(w.agent.lineGone); return; }
         const delay = Math.min(5000, 250 * 2 ** wsReconnectAttempts);
         setTimeout(() => { if (mine === turn && giveUp) openWS(); }, delay);
       });
@@ -615,7 +615,7 @@
 
   $effect(() => { attachTo(myAgent, run); });
   // A terminal does not stay open longer than the sign-in, and does not try to come back.
-  function signedOut() { giveUp?.('This terminal is closed. ' + refused); }
+  function signedOut() { giveUp?.(w.agent.isClosed(refused)); }
   $effect(() => { if (refused) signedOut(); });
 
   onMount(() => {

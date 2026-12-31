@@ -634,7 +634,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		return err
 	}
 	by, want := spec.order(), spec.storedAccount()
-	if spec.itself {
+	if spec.itself && spec.seat == nil {
 		want = "" // no conversation goes on there, so each start takes the one with the most room
 	} else if want == "" && spec.desired != nil && spec.desired.spec.storedAccount() == "" && r.ownMachine() && r.MayRunOn(hostAccount, by) {
 		want = hostAccount // so it was without containers before 0.18, and nobody wrote it down

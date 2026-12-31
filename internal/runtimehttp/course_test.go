@@ -278,7 +278,7 @@ func TestAPageGetsWhatIsNew(t *testing.T) {
 	if after := asks(more.Mark, more.tag); after.After != "" || len(after.Days) != 4 {
 		t.Errorf("Agenity has begun again: %+v", after)
 	}
-	for _, none := range []string{"x", "_", "__", "a_-1_b", "a_9_b", strings.Split(more.Mark, "_")[0] + "_9_x", strings.Split(more.Mark, "_")[0] + "_-1_x"} {
+	for _, none := range []string{"x", "_", "___", "a_-1_b_c", "a_9_b_c", strings.Split(more.Mark, "_")[0] + "_9_x_y", strings.Split(more.Mark, "_")[0] + "_-1_x_y"} {
 		if got := asks(none, ""); got.After != "" || len(got.Days) != 4 {
 			t.Errorf("%q is no mark: %+v", none, got)
 		}

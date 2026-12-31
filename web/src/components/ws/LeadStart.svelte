@@ -34,7 +34,6 @@
   import { isCut, line } from '../../lib/line.svelte.js';
   import { answeredAt, draft, idAt, sends } from '../../lib/written.svelte.js';
   import { EMBEDDED, agentsOn, choiceOf, pathOf, repositoriesOf } from '../../lib/git.js';
-  import { calledOf } from '../../lib/chats.svelte.js';
   import { project as standing, projectName } from '../../lib/project.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
@@ -155,7 +154,7 @@
       if (lead) {
         await tellLead(lead, words, { anyway: all.anyway, id });
         isSent();
-        if (spoke) aloud.start(lead.name, [], `the lead of ${lead.team}`);
+        if (spoke) aloud.start(lead.name, [], b.leadSpoken(lead.team));
         return onstarted(lead.name, lead.team);
       }
       if (project.create) project = await make(used); // a second try goes on in it
@@ -164,7 +163,7 @@
       const name = free(ME, (n) => names.includes(n));
       await startLead({ name, team, goal: words, said: id, project, program, model, account, anyway: all.anyway });
       isSent();
-      if (spoke) aloud.start(name, [], `the lead of ${team}`); // the conversation goes on as it began
+      if (spoke) aloud.start(name, [], b.leadSpoken(team)); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       if (e?.message === NO_ANSWER && await isCut()) {
@@ -249,9 +248,9 @@
   {:else if project}
     <p class="project">
       <span>{#if project.create}
-        {#if wish.value.trim() || project.name}A new project, <b>{newName}</b>,{:else}A new project{/if} on {git.accounts.find((a) => a.id === project.account)?.name}.
+        {#if wish.value.trim() || project.name}{b.newProject}, <b>{newName}</b>,{:else}{b.newProject}{/if} {b.onAccount(git.accounts.find((a) => a.id === project.account)?.name)}.
       {:else}
-        Project <b>{project.full_name}</b>{git.accounts.length > 1 ? ` on ${project.on}` : ''}.
+        {b.project} <b>{project.full_name}</b>{git.accounts.length > 1 ? ` ${b.onAccount(project.on)}` : ''}.
       {/if}</span>
       <Button quiet aria-expanded={picks} label={picks ? b.doneProject : b.changeProject} onclick={() => (picks = !picks)} disabled={busy}>{picks ? w.begin.done : w.begin.change}</Button>
     </p>
@@ -294,7 +293,7 @@
   {#if mine.length}
     <svelte:element this={inside ? 'h4' : 'h2'}>{b.orGoOn}</svelte:element>
     <Rows label={b.orGoOn}>
-      {#each mine as s (s.name)}<Row title={b.goOn(calledOf(s.name))} more={projectName(s.team)} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
+      {#each mine as s (s.name)}<Row title={b.goOn(nameOf(s), projectName(s.team))} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
     </Rows>
   {/if}
 </section>

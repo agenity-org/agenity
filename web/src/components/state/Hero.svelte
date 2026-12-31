@@ -35,7 +35,7 @@
   const at = $derived(seen()), place = $derived(course ? momentAt(course, at) : -1);
   const lines = $derived(course ? linesAt(course, place) : null);
   const last = $derived(course?.many ? linesAt(course, course.many - 1) : null);
-  const stands = (l, now) => [l.scope === 0 ? w.nothingOpen : l.left === 0 ? w.allDone : w.left(l), now && unit === 'point' && l.guessed ? w.notSized(l.guessed) : ''].join(' ').trim();
+  const planned = $derived(!!course?.lines.scope.some((n) => n > 0)); // else there is no way to draw yet
   const event = $derived(place >= 0 ? course.event(place) : null);
   const ticket = $derived(event?.ticket ? course.byNumber.get(event.ticket) : null);
   const what = $derived(event ? w.happened({ ...event, name: calledOf(event.name) }, ticket, ticket && stoodAt(ticket, place)) : '');
@@ -66,8 +66,8 @@
   {#if course?.many}
     <!-- What is said of now keeps its place while an earlier moment is shown, so that the picture stays where the hand is. -->
     <div class="both">
-      <h2>{place < 0 ? w.before : w.far(lines.proven, lines.scope, unit)}</h2>
-      {#if at}<p class="far hides" aria-hidden="true">{w.far(last.proven, last.scope, unit)}</p>{/if}
+      <h2>{place < 0 ? w.before : w.head(lines, unit)}</h2>
+      {#if at}<p class="far hides" aria-hidden="true">{w.head(last, unit)}</p>{/if}
     </div>
     {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1}{' '}{whys[0]}{/if}</p>{/if}
     {#if course.when}
@@ -78,13 +78,15 @@
       </div>
     {/if}
     <div class="both">
-      <p class="says">{place < 0 ? '' : stands(lines, !at)}</p>
-      {#if at}<p class="says hides" aria-hidden="true">{stands(last, true)}</p>{/if}
+      <p class="says">{place < 0 ? '' : w.stands(lines, unit, !at)}</p>
+      {#if at}<p class="says hides" aria-hidden="true">{w.stands(last, unit, true)}</p>{/if}
     </div>
-    <Burn {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
-      {#snippet side()}<Button onclick={replay} data-leads>{plays ? w.stop : w.replay}</Button>{/snippet}
-    </Burn>
-    <p class="hint">{w.drag}</p>
+    {#if planned}
+      <Burn {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
+        {#snippet side()}<Button onclick={replay} data-leads>{plays ? w.stop : w.replay}</Button>{/snippet}
+      </Burn>
+      <p class="hint">{w.drag}</p>
+    {/if}
     {#if event}
       <button class="event" data-leads data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>
         <b>{at ? w.here : w.last}</b><span title={what}>{what}</span><small>{w.when(event.happened)}</small>

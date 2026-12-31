@@ -56,6 +56,12 @@ function bakery() {
     ],
     models: { 'gpt-5.5': 'GPT 5.5', 'some-model': 'Some Model' },
     asked: { to: 'person', by: by('lead'), at: at(29, 9, 40), words: 'Order a bread **on your phone**, and look whether the bakery has it: the red one is what I could not see.' },
+    poker: {
+      at: at(28, 9, 20), points: 8, cards: [
+        { question: 'count', model: 'Opus 5.6', card: '3', round: 1, because: 'One page and a list.' }, { question: 'compare', model: 'GPT 5.5', card: '8', round: 1, because: 'Nobody has chosen a time here yet, so it is just above the page of the bakery.' },
+        { question: 'count', model: 'Opus 5.6', card: '5', round: 2, because: 'The hours of the bakery were not in my count.' }, { question: 'compare', model: 'GPT 5.5', card: '8', round: 2, because: 'It is still above the page of the bakery.' }, { question: 'risk', model: 'Kimi K2.5', card: '8', round: 2, because: 'Two guests can take the last bread at the same time.' },
+      ],
+    },
     pulls: [{ number: 21, url: `${REPO}/pull/21`, commit: 'abc', into: 'main', merged: true, title: 'Orders with a time', files: '7', added: 210, removed: 34 }],
     talk: [{ id: 1, at: at(28, 12), agent: 'lead', text: 'The times come from the hours of the bakery.' }, { id: 2, at: at(28, 17), agent: 'lead', text: 'On a small phone the times lie over each other.' }],
   };
@@ -101,6 +107,17 @@ test('each column says what is in it and how many points that is, and what waits
   const red = (n: number) => card(page, n).evaluate((e) => { const css = getComputedStyle(e); return css.boxShadow.includes(getComputedStyle(document.documentElement).getPropertyValue('--red').trim()) || /rgb\(2\d\d, \d\d?, \d\d?\)/.test(css.boxShadow); });
   expect([await red(7), await red(6)]).toEqual([true, false]);
   await expect(column(page, 'proven').getByTestId('ticket-card').first()).toContainText('The page of the bakery'); // the newest first
+});
+
+test('the ticket that Agenity itself has put there says so, and moves no points', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(20, 'Each change is tried out by itself before it counts', 'ready', { type: 'chore', points: 2, own: true }));
+  await open(page);
+  await expect(head(page)).toHaveText(['1 without a size', '10 points', '8 points', '11 points', '8 points']);
+  await expect(card(page, 20)).toContainText('Agenity’s own');
+  await expect(card(page, 20)).not.toContainText('2 points');
+  await card(page, 20).click();
+  await expect(sheet(page, 'Each change is tried out by itself before it counts')).toContainText('chore, 2 points. Agenity itself has put it there, and it counts apart');
 });
 
 test('news of the daemon stands on the board without a hand', async ({ page }) => {
@@ -222,10 +239,102 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await expect(it).toContainText('+210 −34');
   await expect(it).toContainText('On a small phone the times lie over each other.');
   await expect(it.getByRole('link', { name: 'Open it at GitHub' })).toHaveAttribute('href', `${REPO}/issues/7`);
-  await expect(it).not.toContainText(/Poker|sprint/i); // what is not there yet leaves no empty place
+  await expect(it).not.toContainText(/sprint/i); // what is not there yet leaves no empty place
   await it.getByRole('button', { name: '4 messages in the team room name it' }).click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByText('Only what names #7')).toBeVisible();
+});
+
+test('the sheet has the cards with their reasons, and who has not said it yet', async ({ page }) => {
+  bakery();
+  const poker = page.getByTestId('poker'), goes = async (n: number) => { await open(page, { where: `?project=bakery#/ticket/${n}` }); await page.reload(); await expect(poker).toBeVisible(); };
+  await goes(7);
+  await expect(poker.getByRole('heading', { name: 'Poker: 8 points' })).toBeVisible();
+  await expect(poker.getByRole('listitem').filter({ visible: true })).toHaveText([/Card 5\s*How much changes\? The hours of the bakery were not in my count\.\s*Opus 5\.6/, /Card 8\s*Which proven ticket is like it\?.*GPT 5\.5/, /Card 8\s*What can go wrong\? Two guests.*Kimi K2\.5/]);
+  await expect(poker).toContainText('The first cards were far apart: 3 and 8. So a third agent came, and each has read the two reasons and said it once more. The middle card counts.');
+  await poker.getByText('The first cards and their reasons').click();
+  await expect(poker.getByText('One page and a list.')).toBeVisible();
+
+  // Two that agree, or nearly; one alone; one that nobody could size; and what it was like in the end.
+  const two = (a: string, b: string) => [{ question: 'count', model: 'Opus 5.6', card: a, round: 1, because: 'One.' }, { question: 'compare', model: 'GPT 5.5', card: b, round: 1, because: 'Two.' }];
+  api.sheets[11] = { poker: { at: at(28, 9), points: 8, cards: two('8', '8') } };
+  await goes(11);
+  await expect(poker).toContainText('Two agents have said it, and neither has seen the card of the other. Both say the same.');
+  api.sheets[11] = { poker: { at: at(28, 9), points: 8, cards: two('5', '8') } };
+  await goes(11);
+  await expect(poker).toContainText('The higher one counts.');
+  api.sheets[11] = { poker: { at: at(28, 9), points: 8, cards: two('8', '8').slice(1) } };
+  await goes(11);
+  await expect(poker).toContainText('One agent has said it.');
+  api.sheets[11] = { poker: { at: at(28, 9), points: 3, cards: two('3', '3') } };
+  await goes(11);
+  await expect(poker.getByRole('heading', { name: 'Size: 8 points' })).toBeVisible();
+  await expect(poker).toContainText('The cards said 3 points. Somebody has given it another size since then.');
+  Object.assign(api.board.cards.find((c: any) => c.number === 12), { named: true });
+  api.sheets[12] = { poker: { at: at(28, 9), points: 0, cards: two('?', '13'), missing: ['Say how many breads there are.'] } };
+  await goes(12);
+  await expect(poker.getByRole('heading', { name: 'Poker: no size' })).toBeVisible();
+  await expect(poker).toContainText('What is missing before it can be sized: Say how many breads there are.');
+  await expect(poker).toContainText('They vote again by themselves when its text has changed.');
+  api.sheets[2] = { ...api.sheets[2], poker: { at: at(28, 9), points: 5, cards: two('5', '5'), like: 8 } };
+  await goes(2);
+  await expect(poker).toContainText('In the end it was like a ticket of 8 points here, by the tokens that it took to build it.');
+  await expect(poker.getByRole('button')).toHaveCount(0); // its points are counted
+
+  // Nobody has said it: it says who will, and why nobody does.
+  for (const [voices, more, says] of [
+    [2, {}, 'Two agents say it in a few minutes, and neither sees the card of the other.'], [1, {}, 'One agent says it in a few minutes: there is room for one voice only.'],
+    [0, {}, 'No subscription has room now to say how big it is. You can say it.'], [2, { named: false }, 'It gets a size when it says when it is proven.'],
+    [2, { type: 'incident', column: 'work' }, 'It is repaired first, and gets its size when it works again.'], [2, { column: 'parked' }, 'It gets a size when somebody takes it up.'],
+  ] as const) {
+    Object.assign(api.board.cards.find((c: any) => c.number === 12), { named: true, column: 'wishes', type: '' }, more);
+    api.sheets[12] = { voices };
+    await goes(12);
+    await expect(poker.getByRole('heading', { name: 'Size: not known yet' })).toBeVisible();
+    await expect(poker).toContainText(says);
+  }
+});
+
+test('the person says how big a ticket is, and the cards of the others stay beside it', async ({ page }) => {
+  bakery();
+  await open(page, { where: '?project=bakery#/ticket/7' });
+  const it = sheet(page), poker = page.getByTestId('poker');
+  await poker.getByRole('button', { name: 'Say it yourself' }).focus();
+  await page.keyboard.press('Enter');
+  const mine = poker.getByRole('group', { name: 'How big do you say it is?' });
+  await expect(mine.getByRole('button')).toHaveText(['1', '2', '3', '5', '8', 'Cancel']);
+  await expect(mine.getByRole('button', { name: '1 point', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(it.getByRole('status').filter({ hasText: 'Ticket 7 has 3 points now, by your word.' })).toBeVisible();
+  await expect(mine).toHaveCount(0);
+  await expect(poker.getByRole('button', { name: 'Say it again' })).toBeFocused();
+  await expect(poker.getByRole('heading', { name: 'Size: 3 points, by your word' })).toBeVisible();
+  await expect(poker).toContainText('The agents have said 8 points. Your word counts.');
+  await expect(poker.getByText('Two guests can take the last bread at the same time.')).toBeVisible();
+  expect(api.sized).toEqual([{ repo: REPO, number: 7, points: 3 }]);
+
+  // What is refused is said there, and the cards stay to be chosen.
+  api.boardError = 'GitHub does not answer now.';
+  await poker.getByRole('button', { name: 'Say it again' }).click();
+  await expect(mine.getByRole('button', { name: '3 points' })).toHaveAttribute('aria-pressed', 'true');
+  await mine.getByRole('button', { name: '5 points' }).click();
+  await expect(it.getByRole('alert')).toContainText('“Order bread and choose a time” did not get your size');
+  await expect(it.getByRole('alert')).toContainText('GitHub does not answer now.');
+  await expect(mine).toBeVisible();
+  api.boardError = '';
+  await mine.getByRole('button', { name: 'Cancel' }).click();
+  await expect(poker.getByRole('button', { name: 'Say it again' })).toBeFocused();
+
+  // Before anybody has voted: then it is ready at once, and nobody else is asked.
+  Object.assign(api.board.cards.find((c: any) => c.number === 12), { named: true });
+  await open(page, { where: '?project=bakery#/ticket/12' });
+  await poker.getByRole('button', { name: 'Say it yourself' }).click();
+  await mine.getByRole('button', { name: '2 points' }).click();
+  await expect(poker).toContainText('You have said it, so nobody else was asked.');
+  await page.keyboard.press('Escape');
+  await expect(column(page, 'ready').locator('[data-ticket="12"]')).toContainText('2 points');
 });
 
 // Seven boxes without a name say nothing to who sees them for the first time.
@@ -325,6 +434,13 @@ test('what a person has seen is "you" only where there is one', async ({ page })
   await expect(it).toContainText('by one of you');
   await expect(it).not.toContainText('by you');
   await expect(it.getByRole('listitem').filter({ hasText: 'begun Mon 28 Dec' })).toContainText('one of you');
+
+  // So it is with the size that a person has given.
+  api.sheets[11] = { several: true, yours: true };
+  await page.goto(`${api.url}/app/?project=bakery#/ticket/11`);
+  await page.reload();
+  await expect(sheet(page).getByTestId('poker')).toContainText('by the word of one of you');
+  await expect(sheet(page).getByTestId('poker')).toContainText('One of you has said it');
 });
 
 test('a ticket has an address: it opens there, and the way back leads to where one was', async ({ page }) => {
@@ -450,6 +566,17 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       await page.waitForTimeout(350);
       await shoot('ticket', 'dialog');
       expect(await small('dialog')).toEqual([]);
+      const poker = page.getByTestId('poker'), inside = sheet(page).locator('.sheet > .in');
+      await inside.evaluate((all) => { all.scrollTop += all.querySelector('[data-testid=poker]')!.getBoundingClientRect().top - all.getBoundingClientRect().top; });
+      await shoot('ticket-poker', 'dialog');
+      await inside.evaluate((all) => { const b = [...all.querySelectorAll('[data-testid=poker] button')].at(-1)!; all.scrollTop += b.getBoundingClientRect().bottom - all.getBoundingClientRect().bottom; }); // the button is the last thing in sight
+      await poker.getByRole('button', { name: 'Say it yourself' }).click();
+      await expect(poker.getByRole('button', { name: '1 point', exact: true })).toBeFocused();
+      expect(await sheet(page).locator('.sheet').evaluate((s) => s.scrollTop), 'only what is inside of the sheet moves').toBe(0);
+      await expect(poker.getByRole('button', { name: '8 points' })).toBeInViewport({ ratio: 1 });
+      await shoot('ticket-poker-yours', 'dialog');
+      expect(await small('dialog')).toEqual([]);
+      await page.getByTestId('poker').getByRole('button', { name: 'Cancel' }).click();
       await sheet(page).locator('.sheet > .in').evaluate((e) => { e.scrollTop = e.scrollHeight; });
       await shoot('ticket-below', 'dialog');
       await sheet(page).getByRole('button', { name: 'It does not work' }).click();

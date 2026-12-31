@@ -87,6 +87,8 @@ func onlyItself(tool string) bool {
 func notItsTool(tool string, w who, me runtime.Standing) string {
 	itself := w.agent && me.Itself()
 	switch {
+	case w.agent && me.Sits() && tool != "said":
+		return "you have no tools here. Answer in words"
 	case onlyItself(tool) && !itself:
 		return "unknown tool: " + tool
 	case itself && !onlyItself(tool) && tool != "said":

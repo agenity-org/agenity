@@ -80,5 +80,7 @@ export default {
   pasted: 'Pasted',
   notCopied: 'Not copied: the browser does not allow it.',
   notPasted: 'Not pasted: the browser does not allow it.',
+  lineGone: 'No connection to this terminal any more. Load this page again.',
+  isClosed: (why) => `This terminal is closed. ${why}`,
   notOpen: 'Not pasted: the terminal is not connected.',
 };

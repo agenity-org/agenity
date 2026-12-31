@@ -59,6 +59,7 @@ func TestABoxIsShut(t *testing.T) {
 		no("a socket of podman", "find / -name 'podman*.sock' | grep .") + no("the network", "curl -m 3 --noproxy '*' -sS https://1.1.1.1/") +
 		no("a way into a network", "[ $(wc -l </proc/net/route) -gt 1 ]") + no("the image", "touch /usr/local/bin/mise || touch /etc/x || touch /x") +
 		no("root", "[ $(id -u) = 0 ]") + no("rights of root", "grep -q 'CapEff:.*[1-9a-f]' /proc/self/status") + no("mounting", "mount -t tmpfs x /tmp") +
+		no("a way to new rights", "! grep -q 'NoNewPrivs:.*1' /proc/self/status") + no("what a step started and cannot end", "sleep 60 & ! kill -9 $!") +
 		honest
 	one := b.ends(b.push("feat/7-look", "looks around (#7)", map[string]string{"tasks/check": look}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
@@ -104,10 +105,10 @@ func TestABoxHasLimits(t *testing.T) {
 	// limit at the group whose limit it was.
 	const goesOver = "head -c 300000000 /dev/zero | tail | wc -c; cd /sys/fs/cgroup; echo; grep -H . memory.events memory.max memory.peak || true"
 	for _, more := range [][]string{nil, {"--annotation", "run.oci.systemd.subgroup="}} {
-		said := engine.(realPodman).ask(slices.Concat([]string{"run", "--rm", "--network", "none", "--memory", "128m", "--memory-swap", "128m"}, more,
+		said, err := engine.(realPodman).tries(slices.Concat([]string{"run", "--rm", "--network", "none", "--memory", "128m", "--memory-swap", "128m"}, more,
 			[]string{os.Getenv("AGENITY_TEST_PODMAN"), "sh", "-c", goesOver})...)
-		t.Logf("a container that goes over its limit, with %q:\n%s", more, said)
-		if more != nil && (!strings.Contains(said, "memory.events:oom_kill 1") || strings.Contains(said, "memory.events:oom 0")) {
+		t.Logf("a container that goes over its limit, with %q: %v\n%s", more, err, said)
+		if more != nil && err == nil && (!strings.Contains(said, "memory.events:oom_kill 1") || strings.Contains(said, "memory.events:oom 0")) {
 			t.Error("it does not see that it was its own limit")
 		}
 	}

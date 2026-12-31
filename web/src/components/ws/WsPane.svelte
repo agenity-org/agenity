@@ -14,6 +14,7 @@
 -->
 <script>
   import PhoneTabs from './PhoneTabs.svelte';
+  import frame from '../../words/frame.js';
   import WsLeaf from './WsLeaf.svelte';
 
   let {
@@ -139,7 +140,7 @@
     {#if node.b}
     {#if node.turned}<div class="divider"></div><!-- the person divided the other direction -->
     {:else}
-    <div class="divider {node.kind === 'h' ? 'divider-h' : 'divider-v'} {dragging ? 'is-dragging' : ''}" onmousedown={startDrag} ontouchstart={startDrag} role="separator" aria-orientation={node.kind === 'h' ? 'vertical' : 'horizontal'} aria-label="Resize panes" tabindex="-1">
+    <div class="divider {node.kind === 'h' ? 'divider-h' : 'divider-v'} {dragging ? 'is-dragging' : ''}" onmousedown={startDrag} ontouchstart={startDrag} role="separator" aria-orientation={node.kind === 'h' ? 'vertical' : 'horizontal'} aria-label={frame.resize} tabindex="-1">
       <span class="grip"></span>
     </div>
     {/if}

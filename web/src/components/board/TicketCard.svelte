@@ -31,7 +31,7 @@
 
 <div class="at" class:meant>
   <Card title={card.title || w.ticket(card.number)} {href} onclick={opens} needs={mine} data-ticket={card.number} data-testid="ticket-card" {...rest}>
-    <span class="line"><span>{w.type(card.type)} <span class="no">#{card.number}</span></span><span>{card.guessed ? w.noSize : w.points(card.points)}</span></span>
+    <span class="line"><span>{w.type(card.type)} <span class="no">#{card.number}</span></span><span>{card.own ? w.own : card.guessed ? w.noSize : w.points(card.points)}</span></span>
     {#if mine && !card.moves}<span class="mine">{w.waitsForYou}</span>{:else if more}<span class="more">{more}</span>{/if}
   </Card>
 </div>
