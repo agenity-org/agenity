@@ -16,7 +16,7 @@ import (
 // sends the message, and writes it down with the message and with its task. No text says it: whoever writes one that looks like
 // an answer hides nothing with it. "" is a message of an earlier version, see keptAs.
 const (
-	forEverybody = "no"
+	forEverybody = a2a.ForEverybody
 	anAnswer     = "answer" // to what somebody was asked alone: nobody else reads a word of it
 	ownWords     = "words"  // what they told Agenity itself stands in it: the others read only what Agenity made of it
 )
@@ -105,10 +105,17 @@ func (s *Server) keptAs(ctx context.Context, row *transcriptRow) string {
 }
 
 // isTheirs says whether t carries what another person has said to Agenity itself, or what withoutWords leaves out. Nobody else
-// reads that, and nobody else hears that it is there.
+// reads that, and nobody else hears that it is there. What the daemon tells an agent is of that agent alone, also for the person
+// whose words stand in it: they read them where they have written them.
 func (s *Server) isTheirs(ctx context.Context, t *persistence.Task) bool {
 	var saved a2a.SavedMessage
-	if json.Unmarshal(t.InputBlob, &saved) != nil || !runtime.IsPerson(saved.From) {
+	if json.Unmarshal(t.InputBlob, &saved) != nil {
+		return false
+	}
+	if saved.Talk == a2a.AgentAlone {
+		return true
+	}
+	if !runtime.IsPerson(saved.From) {
 		return false
 	}
 	if saved.ContextID == runtime.Itself && !s.isMine(ctx, saved.Person, t.CreatedAt) {

@@ -454,21 +454,25 @@ func (d *A2ADeliverer) Talked() (all []SentMessage) {
 		fmt.Fprintf(os.Stderr, "[a2a] the messages of the agents cannot be read: %v\n", err)
 	}
 	for _, row := range slices.Backward(rows) {
-		var msg a2a.Message
+		var msg a2a.SavedMessage
 		if json.Unmarshal(row.InputBlob, &msg) != nil {
 			continue
 		}
-		text, _ := a2a.ExtractText(msg)
-		all = append(all, SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt,
-			Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)})
+		text, _ := a2a.ExtractText(msg.Message)
+		one := SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt, Talk: msg.Talk, Private: msg.Private,
+			Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)}
+		if IsPerson(msg.From) {
+			one.Person = d.rt.WhoIsPerson(msg.Person, row.CreatedAt)
+		}
+		all = append(all, one)
 	}
 	return all
 }
 
 // TellToGoOn gives an agent a message of Agenity itself; see WorkHooks. It stands in no Talk, as
-// if it carried a line that is there already: the person reads one line of their own.
+// if it carried a line that is there already: the person reads one line of their own, and never this one.
 func (d *A2ADeliverer) TellToGoOn(name, text string) error {
-	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: "goes-on", Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: a2a.AgentAlone, Parts: []a2a.Part{{Kind: "text", Text: text}}})
 	return err
 }
 

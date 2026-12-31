@@ -119,6 +119,31 @@ func TestNobodyElseReadsAnAnswer(t *testing.T) {
 	}
 }
 
+// Agenity starts again, or an agent loses its container, and the daemon gives it its last orders once more. That is for the agent: no
+// person reads it, on no way, also not in a row that a version before has stored.
+func TestNobodyReadsWhatTheDaemonTellsAnAgent(t *testing.T) {
+	h := theShop(t, "link")
+	id := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.")
+	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+id+"/answer", `{"text":"The one of my aunt."}`, 0, nil)
+	said := h.deliverer.Talked()
+	last := said[len(said)-1]
+	if !strings.Contains(last.Text, "aunt") || last.Private != anAnswer {
+		t.Fatalf("ann was told %+v", last)
+	}
+	for _, to := range []string{"ann", "dora", runtime.Itself} {
+		h.works("it is told to go on", h.deliverer.TellToGoOn(to, "This is Agenity. Go on where you stopped, says the pelican.\n\nYour last order: "+last.Text))
+	}
+	old, _ := json.Marshal(map[string]any{"role": "user", "kind": "message", "contextId": "ann", "chepherd_talk": "goes-on", "parts": []a2a.Part{{Kind: "text", Text: "Go on, says the pelican. The one of my aunt."}}})
+	h.works("one of a version before", h.store.Tasks().Save(t.Context(), &persistence.Task{ID: "old", RunnerSID: "daemon", State: string(a2a.TaskStateWorking), Method: "message/send", InputBlob: old, OutputBlob: []byte(`{}`)}))
+	for _, word := range []string{"aunt", "pelican"} {
+		h.nobodyElse("Grace", h.grace(), word)
+		h.askEverything(h.grace, word)
+	}
+	h.nobodyElse("Ada", h.ada(), "pelican")
+	h.askEverything(h.ada, "pelican")
+	answer(t, h.person, h.ada(), "GET", "/api/v1/tasks/old", "", 404, nil)
+}
+
 // What answers no question is for everybody who works on the project, also while one is open.
 func TestAnOrderIsForEverybody(t *testing.T) {
 	h := theShop(t, "link")

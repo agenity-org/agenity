@@ -170,7 +170,10 @@ func (h *twoPeople) askEverything(who func() string, secret string) {
 		if r.Method != http.MethodGet {
 			continue
 		}
-		paths = append(paths, r.URL.Path, strings.ReplaceAll(strings.ReplaceAll(inBraces.ReplaceAllString(route, "Agenity"), "GET ", ""), "//", "/"))
+		paths = append(paths, r.URL.Path)
+		for _, name := range []string{runtime.Itself, "ann", "shop"} {
+			paths = append(paths, strings.ReplaceAll(strings.ReplaceAll(inBraces.ReplaceAllString(route, name), "GET ", ""), "//", "/"))
+		}
 	}
 	all, err := h.store.Tasks().List(h.t.Context(), persistence.TaskListOpts{Limit: 100})
 	if err != nil || len(all) == 0 {

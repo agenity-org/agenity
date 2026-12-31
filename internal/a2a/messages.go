@@ -79,6 +79,15 @@ type Message struct {
 	Place string `json:"-"`
 }
 
+// AgentAlone is the Talk of what Agenity itself tells one agent: to go on after a restart, how its round has ended. It stands in no
+// Talk, and no person reads it, on no way: it can quote what somebody has told that agent alone. It is the word that the versions
+// before have stored.
+const AgentAlone = "goes-on"
+
+// ForEverybody is the Private of a message that all who are here read. With every other one, also with "" of an earlier version, it
+// can be something between a person and the agent.
+const ForEverybody = "no"
+
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
 // says about it, and no caller can.
 type SavedMessage struct {

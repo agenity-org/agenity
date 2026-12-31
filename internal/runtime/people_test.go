@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/foryou"
 )
 
@@ -282,6 +283,51 @@ func TestAStepWithoutAWordForgetsNobody(t *testing.T) {
 	r.EndsTurn(lead, "")
 	if q, _ := r.AsksPerson("lead", foryou.Item{Text: "Which bank?"}); q.Person != "p-1" {
 		t.Errorf("Grace waits for its answer, and it asks %q", q.Person)
+	}
+}
+
+// Grace has written to agents of a project that Ada has begun, and Agenity is killed and starts again. Each agent gets its own order
+// once more, whatever stands in it. Their lead reads of an answer of hers only that it was there, and what the agents ask then goes
+// to her, and not to Ada.
+func TestAfterARestartAnAnswerStaysBetweenTheTwo(t *testing.T) {
+	h := newWorkHouse(t)
+	writes := func(to, words, private string) {
+		t.Helper()
+		task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: to, Talk: "m-" + to, Person: "p-1", Private: private, Parts: []a2a.Part{{Kind: "text", Text: words}}})
+		ok(t, err)
+		h.r.HeardPerson(h.as(to))
+		h.r.AnswersTo(h.as(to), "m-"+to, "p-1")
+		h.r.HasRead(h.as(to), task.ID)
+	}
+	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
+	for _, name := range []string{"ann", "bob", "cid"} {
+		h.helper(name, SpawnSpec{})
+	}
+	writes("lead", "The one of my aunt.", "answer")
+	writes("ann", "My doctor is Miss Petrel.", "answer")
+	writes("bob", "Paint the door.", a2a.ForEverybody)
+	writes("cid", "It is as the kittiwake says.", "") // a version before has not said what it is
+	h.r.Shutdown(10 * time.Second)
+	h.next()
+	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
+	h.settled()
+	for name, words := range map[string]string{"lead": "The one of my aunt.", "ann": "My doctor is Miss Petrel.", "bob": "Paint the door.", "cid": "It is as the kittiwake says."} {
+		got := h.hears(name)
+		if len(got) != 1 {
+			t.Fatalf("%s hears %q", name, got)
+		}
+		has(t, name, got[0], "> "+words)
+		if q, _ := h.r.AsksPerson(name, foryou.Item{Text: "Which bank, says " + name + "?"}); q.Person != "p-1" {
+			t.Errorf("Grace has written to %s, and it asks %q", name, q.Person)
+		}
+	}
+	lead := h.hears("lead")[0]
+	has(t, "the lead", lead, "“Paint the door.”", "is between the two of them, so it does not stand here.")
+	hasNot(t, "the lead", lead, "Petrel", "kittiwake")
+	for _, m := range h.d.Talked() {
+		if want := map[string]string{"lead": "answer", "ann": "answer", "bob": a2a.ForEverybody}[m.To]; IsPerson(m.From) && (m.Person != "p-1" || m.Private != want || m.Talk != "m-"+m.To) {
+			t.Errorf("of what was said nobody knows whose it is: %+v", m)
+		}
 	}
 }
 
