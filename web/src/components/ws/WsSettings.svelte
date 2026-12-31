@@ -31,6 +31,7 @@
   import { stays, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { people, tellsApart } from '../../lib/people.svelte.js';
+  import { askGate, who } from '../../lib/who.svelte.js';
   import { size } from '../../lib/size.svelte.js';
   import { w } from '../../words/index.js';
 
@@ -60,6 +61,9 @@
   ];
   const has = (id) => id !== 'people' || tellsApart(); // where Agenity asks nobody who they are, there is no list of them
   const section = $derived(GROUPS.some((g) => g.items.some((s) => s.id === asked)) && (has(asked) || !people().how) ? asked : 'appearance');
+
+  const me = $derived(who());
+  $effect(() => { askGate(); });
 
   let voice = $state(); // the choice of a voice, which also keeps who listens
 
@@ -112,10 +116,19 @@
   $effect(() => { if (section === 'runtime' && !runtimeLoaded) loadRuntime(); });
 </script>
 
+{#snippet out()}<button class="nav-item" type="button" onclick={leave}><Icon name="out" size={20} />{f.signOut}</button>{/snippet}
+
 <section class="settings" class:inside={!!asked} aria-label={f.settings}>
   <div class="list" {@attach stays('more')}>
     <Head title={f.more} />
     <nav aria-label={f.settings}>
+      {#if me}
+        <div class="me">
+          <i aria-hidden="true">{me.letters}</i>
+          <p><span data-testid="me">{w.people.signedInAs(me.name)}</span>{#if me.address && me.address !== me.name}<small>{me.address}</small>{/if}</p>
+        </div>
+        {#if me.signOut}{@render out()}{/if}
+      {/if}
       {#if !size.rail}
         <button class="nav-item" type="button" onclick={newWork}><Icon name="plus" size={20} />{f.newWork}</button>
         <a class="nav-item" href={to('state')}><Icon name="state" size={20} />{f.state}<span class="go-in"><Icon name="next" size={16} /></span></a>
@@ -129,8 +142,7 @@
         {/each}
       {/each}
       <button class="nav-item" type="button" onclick={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />{theme === 'dark' ? f.lightTheme : f.darkTheme}</button>
-      {#if tellsApart() && people().me?.name}<p class="version" data-testid="me">{w.people.signedInAs(people().me.shown)}</p>{/if}
-      {#if live.takesToken}<button class="nav-item" type="button" onclick={leave}><Icon name="out" size={20} />{f.signOut}</button>{/if}
+      {#if live.takesToken && !me}{@render out()}{/if}
       {#if live.version}<p class="version">{f.version(live.version)}</p>{/if}
     </nav>
   </div>
@@ -257,6 +269,10 @@
   .settings { flex: 1; min-height: 0; display: flex; container: settings / inline-size; }
   .list { flex: 0 0 auto; width: 15.5rem; min-height: 0; overflow-y: auto; border-inline-end: 1px solid var(--line); }
   nav { display: flex; flex-direction: column; gap: 2px; padding: 0 calc(var(--side) - 10px) var(--s5); }
+  .me { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 10px; }
+  .me i { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: var(--ground); font-size: var(--small); font-style: normal; font-weight: var(--w-head); }
+  .me p { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: var(--small); font-weight: var(--w-strong); }
+  .me small { display: block; color: var(--soft); font-size: inherit; font-weight: var(--w-text); }
   .nav-group { padding: var(--s4) 10px var(--s1); font-size: var(--small); font-weight: var(--w-strong); color: var(--soft); }
   .nav-item { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: var(--size-tap); padding: 0 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
   @media (hover: hover) { .nav-item:hover { background: var(--tint); } }

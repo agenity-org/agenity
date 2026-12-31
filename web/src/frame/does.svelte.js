@@ -56,7 +56,7 @@ export function ticketLink({ number, title = '' }, team, agent = '') {
 
 /** Signs out. Who came in with a link hears before that they need another one, and who wrote something that has not arrived that it goes too. The next person here begins at Home, and not at what the last one asked. */
 export function leave() {
-  const out = () => { asking = null; go(to('home'), { replace: true }); signOut(); };
+  const out = async () => { asking = null; go(to('home'), { replace: true }); const no = await signOut(); if (no) flash(no); };
   const { loses, ...asks } = w.people.leaves, waits = notArrived();
   if (hasSession() || waits) asking = { ...asks, text: [waits && loses(waits), hasSession() && asks.text].filter(Boolean).join(' '), onyes: out }; else out();
 }
