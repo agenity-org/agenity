@@ -1,0 +1,27 @@
+# Do the checks of a project have a real browser in the finished image of the workspace, fetched from the real hosts? By hand order: a push to this branch.
+# Nothing is published. The script stands in .github/try/browser_in_image.py and says in its head what it does.
+name: browser-in-image
+on: {push: {branches: [image/browser-try]}}
+permissions: {contents: read, packages: read}
+env:
+  IMAGE: ghcr.io/agenity-org/agenity:openova-0.37.0-95b15402
+  # The commit that the image was made from: the project of the trial is its own test data.
+  AGENITY: 95b15402233b8889dfb3e3747138542455b2bb03
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.AGENITY }}", path: agenity, persist-credentials: false, sparse-checkout: internal/delivery/testdata/browser}
+      - name: The image
+        env: {TOKEN: "${{ github.token }}"}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull -q "$IMAGE"
+          docker logout ghcr.io
+          docker image inspect "$IMAGE" --format 'RESULT the image {{index .RepoDigests 0}} of {{index .Config.Labels "org.opencontainers.image.revision"}}'
+      - name: A project whose tests open the window of a browser
+        run: python3 .github/try/browser_in_image.py "$IMAGE" agenity/internal/delivery/testdata/browser
