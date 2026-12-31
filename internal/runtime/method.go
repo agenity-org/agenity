@@ -197,7 +197,14 @@ func (r *Runtime) StepEnds(ctx context.Context, by Caller) string {
 	r.mu.Lock()
 	d := r.desired[by.ID]
 	r.mu.Unlock()
-	if d == nil || r.somebodyWorksBeside(d) {
+	if d == nil {
+		return ""
+	}
+	waits := r.somebodyWorksBeside(d)
+	r.mu.Lock()
+	d.unlooked = waits
+	r.mu.Unlock()
+	if waits { // looksAtSteps does it, when the other one is still
 		return ""
 	}
 	missing := r.endOf(ctx, d, func() bool { return true })
@@ -207,13 +214,15 @@ func (r *Runtime) StepEnds(ctx context.Context, by Caller) string {
 	return missing
 }
 
-// looksAtSteps looks for the programs that do not say when a step ends.
+// looksAtSteps looks for the programs that do not say when a step ends, and after each step that had to wait
+// for another one in the same folder.
 func (r *Runtime) looksAtSteps(ctx context.Context) {
 	type one struct {
-		d       *desired
-		sess    *session.Session
-		printed int64
-		over    time.Time
+		d        *desired
+		sess     *session.Session
+		printed  int64
+		over     time.Time
+		unlooked bool
 	}
 	var still []one
 	r.mu.Lock()
@@ -224,34 +233,36 @@ func (r *Runtime) looksAtSteps(ctx context.Context) {
 			continue
 		}
 		if printed, _, _, idle := act.snapshot(); printed != d.seen && idle >= stillFor.Seconds() {
-			still = append(still, one{d, sess, printed, d.over})
+			still = append(still, one{d, sess, printed, d.over, d.unlooked && d.work.Turn.IsZero()})
 		}
 	}
 	r.mu.Unlock()
 	for _, o := range still {
 		// Nobody has told it anything yet, or its program has said since that the step is over, or a
 		// person has pressed another key since: they have stopped it, or are about to write.
-		enter := o.sess.LastEnter()
-		if enter.IsZero() || o.over.After(enter) || o.sess.LastOperatorWrite().After(enter) || r.saysWhenItEnds(o.d) || r.somebodyWorksBeside(o.d) {
+		enter, wrote := o.sess.LastEnter(), o.sess.LastOperatorWrite()
+		waited := o.unlooked && !enter.After(o.over) && !wrote.After(o.over)
+		if !waited && (enter.IsZero() || o.over.After(enter) || wrote.After(enter) || r.saysWhenItEnds(o.d)) || r.somebodyWorksBeside(o.d) {
 			continue
 		}
 		r.mu.Lock()
 		o.d.looked = true
 		r.mu.Unlock()
 		go func() {
+			same := true
 			stays := func() bool { // else the step is not over
 				r.mu.Lock()
 				defer r.mu.Unlock()
-				act := r.activity[r.byName[o.d.spec.Name]]
-				if act == nil {
-					return false
+				same = false
+				if act := r.activity[r.byName[o.d.spec.Name]]; act != nil {
+					printed, _, _, _ := act.snapshot()
+					same = printed == o.printed
 				}
-				printed, _, _, _ := act.snapshot()
-				return printed == o.printed
+				return same
 			}
 			missing := r.endOf(ctx, o.d, stays)
 			r.mu.Lock()
-			o.d.looked, o.d.seen = false, o.printed
+			o.d.looked, o.d.seen, o.d.unlooked = false, o.printed, o.d.unlooked && !same
 			r.mu.Unlock()
 			if missing != "" {
 				r.sayTo(o.d, missing)

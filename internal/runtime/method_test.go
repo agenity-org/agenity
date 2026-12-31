@@ -475,3 +475,60 @@ func TestAProgramWithoutAHookIsToldInItsTerminal(t *testing.T) {
 		t.Errorf("its program says when a step ends, and its terminal says it too: %s", shows())
 	}
 }
+
+// Two work in one folder, and the lead ends its step while the other one is at work. Nobody can say then whose the
+// files are, so it is looked at when that one is still, also when the program of the lead says when a step ends.
+func TestAStepThatEndsBesideAnotherOneIsLookedAtLater(t *testing.T) {
+	old := stillFor
+	stillFor = 500 * time.Millisecond
+	t.Cleanup(func() { stillFor = old })
+	r := planHouse(t) // its program is cat, which shows what is typed
+	lead := someLead(t, r)
+	_, info := r.Get("lead")
+	git(t, info.Cwd, "init", "-q", "-b", "main")
+	helper, _, err := r.Spawn(SpawnSpec{Name: "helper", AgentSlug: "coder", Team: "x", Role: RoleWorker, Cwd: info.Cwd, ByPerson: true, StatSheet: AgentStatSheet{ModelTier: "house/small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("helper") })
+	r.HoldMethod(t.Context(), func(context.Context, string, time.Time, map[int]bool) (bool, error) { return false, nil })
+	told := func() int {
+		sess, _ := r.Get("lead")
+		return strings.Count(string(sess.RingSnapshot()), "This is Agenity, not the person")
+	}
+	works := func(each int) {
+		for range each {
+			r.typeTo(helper.ID, "one more line")
+			time.Sleep(100 * time.Millisecond)
+			r.looksAtSteps(t.Context())
+		}
+	}
+	r.typeTo(info.ID, "make a page")
+	works(3)
+	write(t, filepath.Join(info.Cwd, "index.html"), "x")
+	r.EndsTurn(lead, "The helper goes on.")
+	if said := r.StepEnds(t.Context(), lead); said != "" {
+		t.Fatalf("the files can be of the helper, and it is told %q", said)
+	}
+	works(12) // for longer than a screen has to be still
+	if told() != 0 {
+		t.Fatal("it is told while the helper is at work")
+	}
+	settles := func() {
+		for range 12 {
+			time.Sleep(200 * time.Millisecond)
+			r.looksAtSteps(t.Context())
+		}
+	}
+	settles()
+	n := told()
+	if n == 0 {
+		t.Fatal("nobody has looked at what it left")
+	}
+	r.EndsTurn(lead, "I leave it so.")
+	r.StepEnds(t.Context(), lead)
+	settles()
+	if told() != n {
+		t.Error("it is told again")
+	}
+}
