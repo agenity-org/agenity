@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
-	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -41,7 +39,7 @@ type workHouse struct {
 	typed     map[string]int // how often a message went out for each
 	pace      func(*pace)
 	before    func()            // brings something back or talks with it
-	freezes   func() func()     // halts what else is there and keeps it as it is, until what it gives back is called. See killed
+	freezes   func() func()     // halts what else is there and keeps it as it is. What it gives back ends it, see killed
 	gone      map[*Runtime]bool // those that were killed: nobody hears what they say
 }
 
@@ -138,33 +136,27 @@ func (h *workHouse) next() {
 	loop(h.t, r)
 }
 
-// killed ends this Agenity without a word. The next one has the database as it is at this moment. What the old one still writes reaches nobody:
-// it is ended only afterwards, and with a database that nobody reads any more. Without that it lived on beside the next one, on the same database.
-// The programs are halted first: what they do is in the database later than with them, and never the other way round.
+// killed ends this Agenity without a word, see asItIs, and what runs with it. The programs are halted first: what they do is in the database later than
+// with them, and never the other way round.
 func (h *workHouse) killed() {
 	h.t.Helper()
-	goOn := func() {}
+	ends := func() {}
 	if h.freezes != nil {
-		goOn = h.freezes()
+		ends = h.freezes()
 	}
-	db := filepath.Join(h.t.TempDir(), "test.db")
-	from, err := sql.Open("sqlite", h.db)
-	ok(h.t, err)
 	h.mu.Lock() // so nobody is told anything in between
-	_, err = from.Exec("PRAGMA busy_timeout=5000; VACUUM INTO '" + db + "'")
+	next := h.asItIs()
 	if h.gone == nil {
 		h.gone = map[*Runtime]bool{}
 	}
 	h.gone[h.r] = true
 	h.mu.Unlock()
-	goOn()
-	ok(h.t, err)
-	ok(h.t, from.Close())
-	store, err := sqlite.NewStore(context.Background(), db)
-	ok(h.t, err)
-	h.t.Cleanup(func() { _ = store.Close() })
+	h.r.mu.Lock()
+	h.r.stopping = true // else it starts what ends now again
+	h.r.mu.Unlock()
+	ends()
 	h.r.Shutdown(10 * time.Second)
-	h.db, h.store = db, store
+	next()
 }
 
 // again ends this Agenity in one way, and the next one runs.

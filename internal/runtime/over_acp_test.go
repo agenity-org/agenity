@@ -48,7 +48,7 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 	h.speaks(true)
 	h.talks()
 	h.before = h.talks
-	h.freezes = func() func() { // the program dies with its Agenity
+	h.freezes = func() func() { // the program dies with its Agenity, and so does what carries it
 		var all []int
 		files, _ := filepath.Glob(filepath.Join(h.program, "*", "pid"))
 		for _, f := range files {
@@ -56,8 +56,13 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 			ok(t, err)
 			pid, err := strconv.Atoi(string(is))
 			ok(t, err)
-			if syscall.Kill(pid, syscall.SIGSTOP) == nil { // else it has ended already
-				all = append(all, pid)
+			if env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)); !strings.Contains(string(env), h.program) {
+				continue // it has ended, and the number can be somebody else's
+			}
+			for _, one := range []int{parentOf(pid), pid} { // the carrier first: it would start the program again
+				if one > 1 && one != os.Getpid() && syscall.Kill(one, syscall.SIGSTOP) == nil {
+					all = append(all, one)
+				}
 			}
 		}
 		program := t.TempDir()
@@ -66,11 +71,20 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 		h.speaks(true)
 		return func() {
 			for _, pid := range all {
-				_ = syscall.Kill(pid, syscall.SIGCONT)
+				_ = syscall.Kill(pid, syscall.SIGKILL)
 			}
 		}
 	}
 	return h
+}
+
+// parentOf is who has started a process, 0 when it has ended.
+func parentOf(pid int) int {
+	is, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	_, of, _ := strings.Cut(string(is), "\nPPid:\t")
+	of, _, _ = strings.Cut(of, "\n")
+	n, _ := strconv.Atoi(of)
+	return n
 }
 
 func (h *spokenHouse) talks() {

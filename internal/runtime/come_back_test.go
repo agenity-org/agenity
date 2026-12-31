@@ -60,7 +60,65 @@ func newPlace(t *testing.T) *place {
 	return p
 }
 
-// daemon is a new daemon there. Nothing has told the ones before that they end.
+// asItIs keeps the database and the files beside it as they are at this moment, and what it gives back gives them to the next daemon. So the one of now
+// can be ended after that, and what it does until then is what a daemon that was killed would never have done. When it only lived on, the next one
+// had the same database, and what the old one still wrote there counted for a kill.
+func (p *place) asItIs() (next func()) {
+	p.t.Helper()
+	type file struct {
+		has []byte
+		at  time.Time
+	}
+	files := func() map[string]file {
+		all := map[string]file{}
+		entries, err := os.ReadDir(p.state)
+		ok(p.t, err)
+		for _, e := range entries {
+			if e.Type().IsRegular() {
+				b, err := os.ReadFile(filepath.Join(p.state, e.Name()))
+				ok(p.t, err)
+				is, err := e.Info()
+				ok(p.t, err)
+				all[e.Name()] = file{b, is.ModTime()}
+			}
+		}
+		return all
+	}
+	db := filepath.Join(p.t.TempDir(), "test.db")
+	from, err := sql.Open("sqlite", p.db)
+	ok(p.t, err)
+	_, err = from.Exec("PRAGMA busy_timeout=5000; VACUUM INTO '" + db + "'")
+	ok(p.t, err)
+	ok(p.t, from.Close())
+	were := files()
+	return func() {
+		p.t.Helper()
+		for name := range files() {
+			if _, was := were[name]; !was {
+				ok(p.t, os.Remove(filepath.Join(p.state, name)))
+			}
+		}
+		for name, f := range were {
+			ok(p.t, os.WriteFile(filepath.Join(p.state, name), f.has, 0o600))
+			ok(p.t, os.Chtimes(filepath.Join(p.state, name), f.at, f.at))
+		}
+		store, err := sqlite.NewStore(context.Background(), db)
+		ok(p.t, err)
+		p.t.Cleanup(func() { _ = store.Close() })
+		p.db, p.store = db, store
+	}
+}
+
+// killed ends a daemon without a word: what it still does goes to a database and to files that nobody reads any more.
+func (p *place) killed(r *Runtime) {
+	p.t.Helper()
+	next := p.asItIs()
+	r.Shutdown(10 * time.Second)
+	next()
+}
+
+// daemon is a new daemon there. One that ran before lives on beside it, on the same database: that is good for a look at what is stored, and it is no
+// kill. See killed.
 func (p *place) daemon() *Runtime {
 	p.t.Helper()
 	r := withFakeClaude(p.t, p.state, p.store)
@@ -270,6 +328,8 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 			}
 			if end == "told to stop" {
 				first.Shutdown(10 * time.Second)
+			} else {
+				p.killed(first)
 			}
 
 			second := p.daemon()
