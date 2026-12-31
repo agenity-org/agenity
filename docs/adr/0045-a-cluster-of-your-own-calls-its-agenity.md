@@ -1,4 +1,4 @@
-# 0043: A cluster in a building of your own calls its Agenity
+# 0045: A cluster in a building of your own calls its Agenity
 
 - Status: proposed, 31 December 2026
 - Patterns: reverse connection (the side behind the wall opens it); trust on first use with a one-time token, then a key of one's own; end-to-end encryption through a relay that need not be trusted; ports and adapters; one image and one chart
