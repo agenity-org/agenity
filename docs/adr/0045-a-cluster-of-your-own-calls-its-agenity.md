@@ -90,6 +90,16 @@ and the command counts no more, also for whoever has read it.
 | No right to install a rule for the whole cluster | `elsewhere.kubernetes.admissionPolicy=false`. Then the right to create Pods in that namespace is held by nothing, so it has to be a namespace with nothing else in it |
 | Something that changes each new Pod, such as a mesh that adds a container | Not taken: the rule of the chart knows the form of a box and refuses any other. Such a namespace has to be left out there |
 
+## What shows it
+
+`scripts/real-cluster.sh` runs an Agenity in a network of its own, without a way into a cluster of three computers beside it.
+
+- **Point 13**: the command of the page, a push, the choice, green and red, a line that is cut in the middle of a check, a second command. The
+  Git server there is a small stand-in that speaks as the GitHub of a company.
+- **Point 14**: the same with the real GitHub and this repository. It makes two branches of one commit each, reads there what Agenity says of
+  them, and takes them away again. So it has a job of its own, the only one whose token may write, and runs for no fork. That token belongs to
+  no person and is refused where a person connects an account, so Agenity has it from its environment there. Connecting an account is in point 13.
+
 ## What is not built yet
 
 - **Agents there.** The line carries them, but no agent can be sent to such a cluster yet.

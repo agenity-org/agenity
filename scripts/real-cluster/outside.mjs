@@ -1,6 +1,6 @@
-// What is outside the cluster in point 11 of scripts/real-cluster.sh. Each part runs in a container of its own:
+// What is outside the cluster in points 13 and 14 of scripts/real-cluster.sh. Each part runs in a container of its own:
 //
-//   github            a GitHub as a company has one: its interface under /api/v3 (https://docs.github.com/en/rest),
+//   github            only in 13. A GitHub as a company has one: its interface under /api/v3 (https://docs.github.com/en/rest),
 //                     as much of it as a round needs, and git over HTTP. TOKEN is that of its one account, ada.
 //                     GET /said is what stands at its commits, for the script.
 //   way <host:port>   the way through the internet: it passes each connection to its port 8080 on to there
