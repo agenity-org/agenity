@@ -125,6 +125,13 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **You get your answer, also when somebody else writes to the same agent.** An agent answered you, somebody wrote to it meanwhile, and your answer stood only in its terminal. Now each answer comes into the chat as soon as it is finished, once, and it belongs to whoever asked. When an agent answers two of you with one message, that begins with both names.
+- **An agent answers you while its helpers work.** What it said to you then came only when the last helper was done, and sometimes never. Now it is there at once, and what the helpers have found comes after it.
+- **"Start anew" loses nobody's message.** What the agent had not read goes to its new conversation. Who had written something that it had read and not answered reads that, and can send it again. The same is said when a message ends the program of an agent again and again.
+- **Two people can type into the terminal of an agent on OpenCode at the same time.** Each has a line of their own there. Until now both wrote one message, and an answer that was meant for the agent alone could reach everybody.
+- **Several lines that you paste into the terminal of an agent on OpenCode are one message.** Each line was one of its own, and they came in any order.
+- **A very long answer begins at its beginning.** The chat had its end. Now it has the first 64 KB, and says where the rest stands. An answer that you stop is there as far as it came.
+- **An agent goes on when Agenity was ended in the moment in which its work began.** It could stand still then, and looked as if it worked.
 - **Agenity does not pass on a guess for a time.** While an agent works, a first answer says only what has been measured. "In ten minutes" got through all the same when a ticket had been done at ten o'clock, or had the number 10.
 - **Agents do not answer each other for ever.** An answer wakes the one who gets it, who answers it, and some models never end that: a lead and Agenity itself used up the money of a day in twelve minutes. Now an answer of Agenity says that nobody waits for another one, and after four messages of an agent to it within a few minutes, or thirty between two agents, the next one is not sent. The agent hears why and goes on with its work.
 - **A lead whose helper cannot have a name hears another one.** The names of agents hold for all projects. When one was taken elsewhere, the lead read only that the agent "works on another project", and began to ask around. Now it hears that the name is taken, with one that is free.

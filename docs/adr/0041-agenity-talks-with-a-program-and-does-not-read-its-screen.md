@@ -22,7 +22,7 @@ is started for that). Nothing outside of the register asks for the name of a pro
 Agenity itself, whose settings were tested against reading files there.
 
 **2. One log of each conversation.** Each thing that happens is one event with a number: opened, told, turn.began, said, thought, plan, tool.began, tool.ended, asks,
-answered, used, limit, helper, compacted, turn.ended with its reason, failed with its class, closed. It lies in tables of its own
+answered, used, limit, helper, compacted, said.all (an answer that is finished, see 14), turn.ended with its reason, failed with its class, closed. It lies in tables of its own
 (`conversations`, `conversation_events`), because the log of the projects (0032) refuses every text that somebody wrote.
 
 - **The boundary of order is one conversation.** Inside of it the log gives the number, in the step that stores the event. Nobody else counts. Between two conversations there is
@@ -53,7 +53,8 @@ program can do that; else it is the next one. Nothing is typed, so no person at 
 that one time, and both stand in the log. An agent has the same rights as before: all in its own container, and what the project wall and the network allow outside of it. A question for a person
 does not go this way: the program is not told that we could show one, and then says to its model that it cannot be asked.
 
-**7. The end of a turn is a fact.** What the method has to say (0026) is said when `turn.ended` is in the log, and not after eight seconds of a still screen. The last words of the turn are the answer to the person.
+**7. The end of a turn is a fact.** What the method has to say (0026) is said when `turn.ended` is in the log, and not after eight seconds of a still screen. The last words of the turn are the answer to the person, and
+what the model had said to its end before that is one too (14).
 
 **8. A program that hangs.** Each call but a turn has a time in which it has to be answered (60 seconds). A turn can take hours, so when nothing has come for two minutes the program is asked something that it does not know. Any
 answer means that it lives. Without one in 60 seconds it is ended and started again, as in 4.
@@ -65,9 +66,10 @@ a turn of its own, before all that waits. [owes.go](../../internal/drive/owes.go
 | What came after the message | The turn ended by itself | It was stopped, or it failed |
 |---|---|---|
 | nothing, or more of the words that ran | given again: it came after the last look | given again |
-| words with an ID that is new, after words that had still gone on behind the message | read | read: each answer of a model has its own ID |
-| any text after the last call of a tool has ended | read | read: that is a new answer |
-| a call of a tool that has ended | read: what comes out of it goes to the model, with all messages that are there | **nobody knows: given again** |
+| words with an ID that is new, after words that had **surely** still gone on behind the message | read | read: each answer of a model has its own ID |
+| any text after the last call of a tool has **surely** ended behind it | read | read: that is a new answer |
+| a call of a tool that has **surely** ended behind it | read: what comes out of it goes to the model, with all messages that are there | **nobody knows: given again** |
+| one new answer, or a call that ended, and not surely behind it | read: only a turn that goes on has another answer | **nobody knows: given again.** Two new answers prove it |
 | only what the model thinks | **nobody knows: given again** | **nobody knows: given again** |
 | the first words, when none ran as the message came | **nobody knows: given again.** The whole answer can be older than the message | **nobody knows: given again.** That answer can have begun before |
 
@@ -75,6 +77,9 @@ a turn of its own, before all that waits. [owes.go](../../internal/drive/owes.go
   Neither does a thought: OpenCode gives what a model thinks an ID of its own within the same answer (measured).
 - **The yes to an offer overtakes the words.** OpenCode puts the message away and says yes at once, while the words of its turn and the end of it go out on a slower way. So a message can come after the program has looked for the last time,
   and we still hear a whole short answer behind the yes. Until 31 December the driver took that answer for the proof that the message was read, and it was lost: seen with the real OpenCode on a busy machine, 4 times in 56 runs of the test.
+- **Surely behind the message is what comes more than a second after the yes** (`overtakes`), on a line that was there all the time. The yes overtakes more than words: the end of a call that was over before the message came was heard
+  behind it too, and counted as the proof. How far one way can be ahead of the other no program says; it was some milliseconds where we measured it. What the carrier had already when Agenity came, or when its line was back,
+  is old whenever it arrives, and proves nothing by its time: the carrier says how many lines it has, and that number is the boundary.
 - **So a message goes into a turn only while an answer is there, or a call runs.** Before the first word of an answer nobody could say afterwards whether that is the answer to it, and the person read one answer twice (seen: 1 of 14 runs). To wait
   for that word costs nothing, because the model has been asked by then, and the message is read by its next call in both cases. The next answer has an ID of its own, and that is the proof.
 - **Where nobody can know we choose twice, and not never.** Who gets no answer cannot see why. A second giving costs one short turn, and it comes with a line of Agenity: the agent may have had the message before, and is to do nothing twice. The
@@ -89,11 +94,15 @@ began, or the turn that it went into, and each end of a turn, of a program and o
 
 - **While an offer has no answer, no turn begins.** So a message that went in always went into the turn that runs. An earlier repair compared the names of turns instead; that gave a message twice when Agenity came back between an offer and its answer.
 - **Each giving has words of its own.** After a death the program says its messages again without a name of ours, so only the words tell which one it has. A message that does not name itself gets a line with its name, and a third giving says that it is the third.
+- **A fault is no word about what the program can do.** Only when it does not know the call (-32601) no message is offered to it any more. After any other fault the message is offered again, and after the third in a turn it waits for
+  a turn of its own. Before, one fault ended all offers until the next start.
+- **No message waits for ever.** When a turn is still for two minutes, the program is asked whether it runs, also one that takes no message into a turn. That one was left out, so a message behind a turn whose end got lost waited until a restart.
 - **Esc ends the turn and does not take the message away.** What the program never kept is given again; what it has read ends as stopped, and nobody tells the agent to go on.
 - **A turn that the program began by itself proves less.** Nothing says how it ends or that another one follows. So its end proves nothing, and neither do words that come after Esc or after a helper has ended.
 
 Pattern: a ledger with one writer. The proof is a model of the whole conversation in one goroutine ([world_test.go](../../internal/drive/world_test.go)): the real driver, and a line, a carrier and a program that take one small step each in an
-order that a seed decides. It found three ways to lose a message that hundreds of rounds with real processes had not shown.
+order that a seed decides. It found three ways to lose a message that hundreds of rounds with real processes had not shown. Since 14 it also knows a program that takes no offers, offers that fail, calls whose end nobody says, and the
+slow way of what overtakes; and it looks whether each answer that the program has finished is in the log once, whole, and before the next one, and whether each message has one.
 
 **10. An agent on another computer goes the same way.** `agenity speak-acp` stands in front of its program there too, behind what the container does first (its briefing, its repository). The run that is saved with the agent
 (`farRun.Talk`) names the conversation, so an Agenity that comes back goes on with it, and an agent that began in its terminal stays there. An agent that moves into a container of its own (0033) begins there with a new
@@ -133,6 +142,30 @@ taken: a model that forgets the tool would leave a person without an answer, and
 writes those words only when the program has nothing to do **and** Agenity has noted every event of the log until then (`spoke.rests`). The first alone was not enough: a short turn was over in the program before Agenity had
 noted that it had begun (seen in a test, 30 ms). An order that the agent has got since it is back is then named as a newer one and not repeated.
 
+**14. Whoever writes gets the answer to what they wrote.** Agenity kept the last words of a turn, and who had written last. But what the second person writes goes into the turn that the first one began, so a turn can have several answers. The first
+person lost theirs, or read that of the other. [answers.go](../../internal/drive/answers.go) alone knows whom an answer is for:
+
+| What happens | What is in the chat |
+|---|---|
+| the model begins another answer, and no call was in between: it goes on only because a new message is there | the finished one, as `said.all`, stored before the first word of the next one |
+| a message is there, and the model had said words before a call of a tool | those words too; who waits for an answer waits on |
+| a message comes while a tool runs | the next answer is the first after both messages: it is for both, begins with "For Ada and Grace:", and lies in the conversation of the newer one |
+| the turn ends and helpers still work | its last words at once. What the helpers bring is for those for whom they had begun, whoever has got an answer since |
+| somebody presses Esc | what was said until then, with "[It was stopped here.]" |
+| the last thing in a turn is a call, and nothing comes behind it | the words in front of it |
+| an answer is longer than 64 KB | its beginning, how long it is, and that the rest stands in the terminal |
+
+- **One event for each answer, and one message in the chat for each event.** The ID in the chat is made from the conversation and the event, so what is told again after a kill is there once. Pattern: a transactional outbox with a reader that knows what it has.
+  While an event has an effect for the first time Agenity can end; it then has it once more at the next start.
+- **Who started an agent anew loses nobody's message.** The new conversation takes over what the last one of the same agent and program never got or read, with the time at which it was written. It is stored there before it is taken away here: a kill in between gives
+  it twice, and never not at all. Who wrote something that the agent had read and not answered hears "I have not answered your message", with its beginning: the new conversation does not know it. So does who wrote what the program did not take after three times.
+- **Each person at a terminal has a line of their own.** The keys come with who pressed them. Before, two who typed at the same time wrote one message, and it counted as that of whoever pressed Enter. When two type, the terminal shows both lines with their names.
+  Whether a line is an answer for the agent alone is decided when it begins, and the stricter one of then and Enter counts: a question can be taken back while somebody types the answer.
+- **What is pasted is one message.** The terminal is told to say where a pasted text begins and ends (`ESC [?2004h`). For one that does not, an Enter with text behind it in the same piece is a new line, because nobody types on within the same moment.
+  Messages from a terminal go one after the other, in their order.
+- **A program in its terminal** knows no such events. The plugin of OpenCode hands over each answer behind which somebody has written, with the messages it answers, and does so while helpers work. It stays, because an OpenCode that cannot be spoken with goes
+  on in its terminal. Claude Code hands over only the last words of a turn (`last_assistant_message`), so there the first of two answers in one turn is still only on its screen.
+
 ## Going back, and what is older
 
 - An agent of an earlier version goes on: the way is chosen at a start, and a run in another cluster that began in a terminal stays there until it ends.
@@ -148,10 +181,17 @@ noted that it had begun (seen in a test, 30 ms). An order that the agent has got
 - **Pipes instead of the terminal of the container.** It would need a change in how containers, Pods and the line start a program, and all three of them would still lose what was said while nobody listened.
 - **Keeping only what the program keeps.** `session/load` has no turns, no use of tokens, no question and no answer to it, and a program may forget.
 - **The events in NATS JetStream.** A PC has none, and a conversation must be whole in one place. What others want to hear can be published from the log.
+- **To wait longer instead of a proof,** for example to give a message into a turn only after some seconds. It makes each message slower and the same fault rarer.
+- **To hold back what others write until an answer is said.** Then each has a turn of their own and no answer needs a name. But who writes "stop, not that file" would be heard after the file is written.
+- **To let the runtime say whom an answer is for,** from who wrote last and what was typed last. That were two truths beside the log, and each repair of the one was a fault in the other.
+- **To give the new conversation what the last one had read as well.** The agent could have done half of it, and nothing says which half.
 - **To answer "always" to a question.** Then the program stops asking, and the log does not say any more what was allowed.
 
 ## What is not proven, and where it ends
 
+- That nothing a program says needs more than a second longer than its yes. A line to another computer that stands still for longer, without anybody noticing, could make an old end of a call look new. The program would have to have looked
+  for messages for the last time within that same moment.
+- One answer for two people lies in the conversation of the one who wrote last. The other one reads it in the chat of the agent, unless the newer message was for the agent alone: then it stays with who wrote that.
 - That a call of the model takes longer than the words of the one before need to reach us. If a whole second answer came and went within that time, its words would count as the proof for a message that came after both.
 - A provider that gives two calls of a tool the same ID, in a conversation that the program has made shorter, and a crash just then: the second call can be missing in the log.
 - A model that says words, calls a tool, and says more words in the same answer, while a call has ended and a message has come in between: the later words count as a new answer, and when the turn is stopped just then, that message stays unread. We know of no model that does it.
