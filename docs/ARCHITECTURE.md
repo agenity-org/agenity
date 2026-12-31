@@ -174,6 +174,11 @@ and from the notes of git what was done, and at the Git server whether a ticket 
 missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
 is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 
+**Each change is looked through for what is not safe, and counted** ([ADR 0046](adr/0046-each-change-is-looked-through.md)). The step "safe" of a round (`internal/delivery/safe.go`) runs before any code of the change. `internal/safety`
+fetches osv-scanner, betterleaks and opengrep by their sums (`programs.go`), keeps a copy of what osv.dev knows (`data.go`), and tells what is new from what was there (`judge.go`). New and bad stops the change; what is old is counted.
+`watch.go` looks at the main branch when nobody waits, and makes tickets of the type "security". `internal/quality` counts complex functions and doubled lines, and reads tests, coverage and lint from what the check has written.
+All numbers are events of the kind `measured` in the log of the project (`internal/ledger/measure.go`), and a gap says why it is one.
+
 **Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
 each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` on it (`round.go`). Where podman is on the computer, each round has a container of its own
 ([ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md), `boxes.go`, `internal/places/podman.go`), and as many run at once as have room; where Agenity runs in a cluster and can start Pods there, each has a Pod, which reaches
@@ -755,6 +760,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
 | `github.com` with its store of releases, `nodejs.org`, `dl.google.com`, and the registers of packages of npm, Go and Python | The checks after each push; for one in a box the daemon, which opens the connection for it, also to the hosts that the person has added | mise, the tools of the project in the versions of its `mise.lock`, and its packages |
+| `github.com` with its store of releases | The daemon | Once for each version: the three programs that look for what is not safe. `AGENITY_SAFE_PROGRAMS` names a folder that has them |
+| `osv-vulnerabilities.storage.googleapis.com` | The daemon | Once a day: what is known of all libraries of npm, Go, Python and the other kinds that its projects have. It names none of them. `AGENITY_SAFE_DATA` is another address with the same lists |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
 | The address of its Agenity, or a hub | The program that creates Pods, in a cluster somewhere else | Once a person has connected that cluster. It is the only connection out of it, apart from the registry with the images |
@@ -767,7 +774,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
 `CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer"),
-`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push) and `AGENITY_MISE` (the program mise that is there already).
+`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push), `AGENITY_MISE` (the program mise that is there already), `AGENITY_SAFE_PROGRAMS` (a folder with the programs that look for what is not safe)
+and `AGENITY_SAFE_DATA` (another address for what is known of libraries).
 
 ## 8. Departures from the engineering standards
 

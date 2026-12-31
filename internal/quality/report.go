@@ -199,7 +199,7 @@ func LintIn(said string, green bool) (l Lint, known bool) {
 // ─── coverage ────────────────────────────────────────────────────
 
 // Reports are the files in which the usual test programs write which lines they ran, below the folder of a package.
-var Reports = []string{"coverage/lcov.info", "lcov.info", "coverage/coverage-final.json", "coverage.out", "cover.out", "coverage.xml", "coverage/cobertura-coverage.xml", "coverage.json"}
+var Reports = []string{"coverage/lcov.info", "lcov.info", "coverage/coverage-final.json", "out/coverage.out", "coverage.out", "cover.out", "coverage.xml", "coverage/cobertura-coverage.xml", "coverage.json"}
 
 // Manifests are the files that a folder with a package has.
 var Manifests = []string{"package.json", "go.mod", "pyproject.toml", "setup.py", "requirements.txt", "Cargo.toml"}

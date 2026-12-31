@@ -279,6 +279,15 @@ func envOf(folder string, more []string) []string {
 	return append(env, there(folder, more)...)
 }
 
+// listOf is what a program of a search has to see of the folders above its own. osv-scanner goes to a lock file step by step from the first
+// folder of the computer and opens each one. Without that it says that it does not know the file, for every file.
+func listOf(program string) []string {
+	if program == safety.Libraries {
+		return []string{"/"}
+	}
+	return nil
+}
+
 func there(folder string, all []string) (some []string) {
 	for _, one := range all {
 		some = append(some, strings.ReplaceAll(one, "{safe}", folder))
@@ -309,7 +318,7 @@ func (p inContainerOf) Lay(ctx context.Context, pack io.Reader) error {
 func (p inContainerOf) Run(ctx context.Context, program, at string, env, args []string, out string) (int, []byte, error) {
 	const folder = "{box}/" + safety.Folder
 	spec := p.c.spec(append([]string{cmp.Or(at, "{box}/"+safety.BinFolder+"/"+program)}, there(folder, args)...), folder+"/out", folder+"/home")
-	spec.Dir, spec.Env, spec.Read = folder+"/home", envOf(folder, env), []string{folder}
+	spec.Dir, spec.Env, spec.Read, spec.List = folder+"/home", envOf(folder, env), []string{folder}, listOf(program)
 	said := &ends{to: io.Discard}
 	e, err := p.c.does(ctx, spec, said)
 	if err = cmp.Or(err, e.failed(program, said.String())); err != nil {
@@ -336,7 +345,7 @@ func (p besideUs) Lay(_ context.Context, pack io.Reader) error { return unpack(p
 func (p besideUs) Run(ctx context.Context, program, at string, env, args []string, out string) (int, []byte, error) {
 	folder, said := filepath.Join(p.own, safety.Folder), &ends{to: io.Discard}
 	spec := Spec{Run: append([]string{at}, there(folder, args)...), Dir: folder + "/home", Env: envOf(folder, env), Must: p.r.Agents.Contained(), Ports: p.r.Ports(),
-		Write: []string{folder + "/out", folder + "/home"}, Read: []string{folder, at}}
+		Write: []string{folder + "/out", folder + "/home"}, Read: []string{folder, at}, List: listOf(program)}
 	e, err := runBox(ctx, p.r.Self, spec, said)
 	if err != nil {
 		return 0, nil, err

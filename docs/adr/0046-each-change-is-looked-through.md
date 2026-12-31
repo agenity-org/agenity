@@ -56,10 +56,13 @@ first and never more than ten open at once: forty tickets on one morning are rea
 before the change, so nobody lets their own change through; whoever wants the line brings it alone, where everybody sees it. It ends after a
 year at most.
 
-**8. Where and when it runs.** In the box of the round, beside the fetching of tools and packages and before the first test: so it takes nothing from the
-tests, neither time nor memory, and a slow test does not become a red one. It looks at a copy of its own that no code of the change can touch: that lies in a
-folder which the kernel keeps from the other steps. Where the kernel does not do that, it runs before them. Beside Agenity it is the same.
-A file that was looked at once with the same rules is not looked at again. So the first round of a project takes seconds longer, and each one after that about two.
+**8. Where and when it runs.** In the box of the round, before the first line of code of the change runs, also before its tools and packages are fetched. So nothing of the
+change can touch the programs, their files or what they say; it takes no memory from the tests; and what is not safe is told within seconds, without a test. Agenity reads the files from git itself
+and lays only those into the box that nobody has looked at yet. A file that was looked at once with the same rules is not looked at again, so most rounds need none of the programs.
+Beside Agenity the programs have the same walls as each step. One more is open for osv-scanner alone: it may see the names of folders, because it goes to a lock file from the first folder of the
+computer, step by step. It may read nothing there.
+Measured on a build host: a project of a few files needs half a second beside Agenity and one second in a box; Agenity itself (770 files with code, 1,100 libraries) seven seconds the first
+time and a tenth of a second after that. *Against:* beside the tests, to save those seconds. Then the walls between two steps of one box carry the whole proof, and a test that ends at the limit for memory has two suspects.
 
 **9. When it cannot look.** Without its programs or its data (a computer without a way to github.com) the round goes on, says so, and the
 measurement is a gap with its reason. Everything else would stop every project of such an installation. When the search breaks on a change, although it went
@@ -67,9 +70,17 @@ through for this project before, nobody knows whether the change is good, and it
 
 **10. Measurements are counts in the log,** written by the daemon, for each round and for the main branch, and a gap says why it is one (`internal/ledger/measure.go`).
 Tests, coverage and lint are read out of what the check of the project wrote anyway; it runs exactly as the project has it, because to measure must never make a check
-red. Complexity and doubled lines Agenity counts itself (`internal/safety/source.go`), so that they are the same thing in each language and need no program.
-The main branch gets its numbers when nobody waits. The files are known by then, so that mostly needs no box. Tests, coverage and lint it gets from the round
-that checked the very same files; where there was none, that is a gap.
+red. Complexity and doubled lines Agenity counts itself (`internal/quality`), so that they are the same thing in each language and need no program.
+- *Complex* is a function with more than 15 ways through it: one, and one more for each condition, loop, case, "and" and "or". Go is read by its own parser, Python and JavaScript (with TypeScript, and the scripts
+  in Svelte, Vue and Astro files) by small readers of our own, which can be off by one in the text of a page. Other languages are not counted.
+- *Doubled* is a line that stands in ten alike lines in a row somewhere else too. Comments, imports and closing brackets are left out, and so are tests and what a program has written.
+- *Tests* and *lint* are read from the last lines of the usual programs, and *coverage* from the files that they write (`internal/quality/report.go`). A program that says "ok" and no number is a gap (`no_report`), and no guess.
+  The check of a project can lie there, as it can lie about everything else that only it knows. It gains nothing by that: no number of this kind stops or lets through anything.
+- A change that was stopped before its check has its numbers from the files, and `not_run` for the rest.
+
+The main branch gets its numbers when nobody waits (`internal/delivery/watch.go`): when it has moved, and once a day for the news about libraries. That look gives way to each round. The files are known
+by then, so it mostly needs no box. Tests, coverage and lint it gets from the round
+that checked the very same files, by git's name for all of them together: a squashed or merged change is another commit there and the same files. Where there was none, that is a gap.
 
 ## What it is not
 
@@ -81,3 +92,6 @@ page must not say so.
 - The standard library of Go and the images of containers are not looked at.
 - Insecure code in Rust, Java, C and the script part of Svelte, Vue and Astro files is not looked at; secrets and libraries are.
 - Whether the vulnerable part of a library is ever called nobody looks.
+- Files of more than 1 MB are not looked at. All older commits of the main branch are looked at for secrets, 100 MB at a time, so in a big repository that takes several looks.
+- A plain `go test` does not say how many tests ran, so a Go project has that number only with `-v`, `-json` or gotestsum. The new commands for Go write which lines the tests have run.
+- `.agenity/set-aside` is one file among others: that a change to it is seen by a person is the work of the rule that no agent can weaken its own judge.

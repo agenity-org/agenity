@@ -148,7 +148,9 @@ func (j *Job) judgeLibraries(r *Result) {
 			r.Findings = append(r.Findings, new)
 		}
 	}
-	r.Libraries = len(there)
+	if r.Libraries = len(there); r.Libraries == 0 && r.Gaps[Libraries] == "" { // a lock file that names none
+		r.Gaps[Libraries] = Nothing
+	}
 	switch {
 	case r.Gaps[Libraries] != "":
 	case here == 0:

@@ -62,6 +62,8 @@ agenity mise run check
 
 It writes the files, and in an empty project the smallest beginning with one test. A project that has just, make or npm scripts keeps them. For another language write %[1]s yourself, with the same names. Then commit all of it and push.
 
+If the test program of the project can write down which lines its tests have run, let the check do it: as coverage/lcov.info, coverage/coverage-final.json, out/coverage.out or coverage.xml, and never in a commit. Agenity reads it after each check and shows it.
+
 **Not yet:** walk, deploy and undo say in one sentence that there is none yet. That is right until there is something to use and a place to put it.
 
 **The check:** the commit has the status “Agenity: check” in green. Agenity gives it after it has run setup and check, broken the source files on purpose in a copy, and seen that check says no then. Whoever pushed is told. Only then this ticket is closed.
