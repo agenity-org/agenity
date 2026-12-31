@@ -20,6 +20,25 @@ export function courseOf(name: 'shop' | 'year') {
   };
 }
 
+/** The example as a phone gets it that asks after every few events: what is new each time, and all of it where that does not go on (internal/ledger/page_test.go). */
+export function partsOfShop() {
+  const parts: any[] = JSON.parse(readFileSync(join(__dirname, '../../../web/tests/course-in-parts.json'), 'utf8')), known = new Set<number>();
+  return parts.map((part) => {
+    if (!part.after) known.clear();
+    const news = part.course.ways.map(([number]: number[]) => number).filter((n: number) => !known.has(n));
+    for (const n of news) known.add(n);
+    return { repo: REPO, server: 'Gitea', alone: [], models: {}, cards: news.map((number: number) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })), ...part };
+  });
+}
+/** What is new in a course behind so many of its moments, for whoever has those. */
+export function newsOf(answer: any, known: number, after: string) {
+  const c = answer.course, news = (list: number[]) => list.slice(known), about = new Set(news(c.ticket));
+  return {
+    ...answer, after, cards: [],
+    course: { ...c, from: c.from + c.at.slice(0, known).reduce((a: number, b: number) => a + b, 0), at: news(c.at), ticket: news(c.ticket), kind: news(c.kind), by: news(c.by), lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, news(l)])), ways: c.ways.filter((w: number[]) => about.has(w[0])) },
+  };
+}
+
 /** A project as it was at a time, from its own days (web/tests/courses.ts cuts the same), and when that is. */
 export function countedOf(name: 'shop' | 'year', now = COURSES[name].now) {
   const { answer } = COURSES[name], c = answer.course;
@@ -89,7 +108,7 @@ const questions = () => [
 /** GET /api/v1/home, for all projects and for each one. for_you is counted by the daemon, so it is here too. */
 export function homes() {
   const asks = questions(), day = { since: ago(60 * 9), first: false, now: new Date().toISOString(), waited: [], kept: 0, more_news: 0, guessed: 0, tickets: '' };
-  const shop = { name: 'bookshop', lead: 'ada', says: '25 of 40 points are proven, 2 agents are at work, and one question waits for you.', for_you: 1, at_work: 2, to_look_at: 1, proven: 25, of: 40, unit: 'points' };
+  const shop = { name: 'bookshop', lead: 'ada', says: '25 of 40 points are proven, 2 agents are at work, and one question waits for you.', for_you: 1, at_work: 2, to_look_at: 1, proven: 25, of: 40, unit: 'points', left: Array.from({ length: 40 }, (_, i) => (i < 6 ? 8 + i * 4 : Math.max(15, 40 - Math.floor(i / 5) * 4))) };
   const garden = { name: 'garden-sensors', lead: 'noor', says: 'There is no ticket yet, and nobody is at work: one question waits for you.', for_you: 1, at_work: 0, to_look_at: 0, proven: 0, of: 0, unit: 'points' };
   const look = [{ id: 'l1', kind: 'look', team: 'bookshop', by: 'id-kim', from: 'kim', text: 'New drawing of the order page, for small phones.', repo: REPO, at: ago(25), asked: ago(25), files: [{ name: 'order.html', size: 4100 }] }];
   const work = [{ name: 'ada', team: 'bookshop', lead: true, model: 'Opus 5.6', step: 'Reads the plan', at: ago(3) }, { name: 'kim', team: 'bookshop', model: 'Kimi K2.5', ticket: { number: 6, title: 'Piece 6' }, step: 'The search answers in **40 ms**', at: ago(12) }];

@@ -176,7 +176,7 @@ test('the chats: Agenity itself is the first, and one sees who works and what is
   const rows = page.getByTestId('chat-row');
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(0)).toContainText('Agenity');
-  await expect(rows.nth(1)).toContainText('Tech Lead');
+  await expect(rows.nth(1)).toContainText('ada');
   await expect(rows.nth(1)).toContainText('bookshop');
   await expect(rows.nth(1)).toHaveAccessibleName(/1 new/);
   await expect(rows.nth(2)).toContainText('Working on it …');
@@ -272,9 +272,9 @@ test('a project: how far it is, its tickets, who does what, and the way to its a
   await expect(page.getByTestId('ticket')).toHaveCount(6);
   await page.getByRole('button', { name: 'All 8' }).click();
   await expect(page.getByTestId('ticket')).toHaveCount(8);
-  await expect(page.getByText('Kim does it, the Tech Lead has the last word.')).toBeVisible();
-  await expect(page.getByText('The Tech Lead does it, you have the last word, asked before: kim.')).toBeVisible();
-  await expect(page.getByText('The Tech Lead does it and has the last word, told afterwards: you.')).toBeVisible();
+  await expect(page.getByText('Kim does it, ada has the last word.')).toBeVisible();
+  await expect(page.getByText('Ada does it, you have the last word, asked before: kim.')).toBeVisible();
+  await expect(page.getByText('Ada does it and has the last word, told afterwards: you.')).toBeVisible();
   await expect(page.getByText('$0.82')).toBeVisible();
   await expect(page.getByText(/^Kimi K2\.5( ·|$)/), 'what kim runs on, for a person').toBeVisible();
   await page.getByRole('button', { name: /Team room/ }).click();
@@ -348,7 +348,7 @@ test.describe('aloud', () => {
     agenity.answers('Agenity', 'I connect you.');
     await expect.poll(() => said(page)).toEqual(['I connect you.']);
     await ends(page);
-    await expect(page.getByRole('heading', { name: 'Tech Lead · bookshop' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ada · bookshop' })).toBeVisible();
     await says(page, 'Hello Ada');
     await expect.poll(() => agenity.state.said.ada.at(-1).body).toBe('Hello Ada');
     await page.getByRole('button', { name: 'Back to Agenity' }).click();
@@ -665,7 +665,7 @@ test.describe('aloud', () => {
     agenity.answers('Agenity', 'I connect you.');
     await expect.poll(() => said(page)).toEqual(['I connect you.']);
     await ends(page);
-    await expect(page.getByRole('heading', { name: 'Tech Lead · bookshop' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ada · bookshop' })).toBeVisible();
     await expect(page.getByTestId('live-does')).toHaveText('Listening');
     expect(agenity.state.talks).toBe(1);
 

@@ -20,7 +20,7 @@ import { useCourse } from '../course';
 import { useMoment } from '../moment';
 import { whenWas } from '../said';
 import { pictureAt, useSheet } from '../sheet';
-import { useApp } from '../store';
+import { useApp, useCalled } from '../store';
 import { SPACE, styles } from '../theme';
 import { w } from '../words';
 import { COLUMNS, isIn, size } from '../work';
@@ -29,7 +29,7 @@ const useStyles = styles(() => ({ head: { gap: SPACE[2] } }));
 type Step = { from: number; place: string; points: number; guessed: boolean; back: number; name: string; model: string };
 const opened = (url: string) => (/^https?:\/\//.test(url) ? () => { Linking.openURL(url).catch(() => {}); } : undefined);
 export default function Ticket() {
-  const s = useStyles();
+  const s = useStyles(), called = useCalled();
   const { team, number } = useLocalSearchParams<{ team: string; number: string }>(), n = Number(number);
   const known = useCourse(team), at = useMoment(), before = useApp((a) => a.progress[team]?.tickets?.find((x) => x.number === n));
   const { told, wrong, reads } = useSheet(team, n), until = (x: { at: string }) => !at || Date.parse(x.at) <= at; // what came later is not said of then
@@ -41,17 +41,17 @@ export default function Ticket() {
     return <Sheet title={ticket?.title || before?.title || kicker} kicker={kicker} actions={actions}>{before && known?.old ? <Text>{[column, size(before.points)].filter(Boolean).join(', ')}</Text> : known?.course || known?.old ? <Empty title={w.places.noTicket} /> : <Waiting what={t.what} />}</Sheet>;
   }
   const column = (t.columns as [string, string[]][]).find(([, places]) => places.includes(now.place))?.[0] ?? '';
-  const who = (by: { agent?: string; person?: boolean; model?: string }) => b.by(by, told?.models?.[by.model ?? ''] ?? by.model, told?.several);
+  const who = (by: { agent?: string; person?: boolean; model?: string }) => b.by({ ...by, agent: called(by.agent) }, told?.models?.[by.model ?? ''] ?? by.model, told?.several);
   const why = told?.error || wrong, proofs = (told?.proofs ?? []).filter(until), talk = (told?.talk ?? []).filter(until), asked = at ? undefined : told?.asked;
   const steps = (ticket.steps as Step[]).filter((x) => x.from <= place).toReversed(); // the newest first
   return (
     <Sheet title={ticket.title || kicker} kicker={[kicker, told?.card && b.type(told.card.type)].filter(Boolean).join(', ')} actions={actions}>
       <View style={s.head}>
         <Text of="strong">{[column, now.place === 'review' && t.handedIn].filter(Boolean).join(', ')}</Text>
-        <Text soft>{[t.size(now), [now.name, now.model].filter(Boolean).join(', '), now.back ? t.cameBack(now.back) : ''].filter(Boolean).join(' · ')}</Text>
+        <Text soft>{[t.size(now), [called(now.name), now.model].filter(Boolean).join(', '), now.back ? t.cameBack(now.back) : ''].filter(Boolean).join(' · ')}</Text>
         {told && !told.error ? <Text>{told.proven_when ? <><B>{b.provenWhen}</B> {told.proven_when}</> : <B>{b.notNamed}</B>}</Text> : null}
         {told?.rule ? <Text of="small" soft>{b.rule(told.card?.type ?? '', told.rule)}</Text> : null}
-        {asked ? asked.to === 'person' && !told?.card?.waits_for ? <Card title={b.asked}><Text>{b.askedBy(asked.by.agent)}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</Card> : <><Text>{b.asksOther(told?.card?.waits_for || asked.to, asked.by.agent)}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</> : null}
+        {asked ? asked.to === 'person' && !told?.card?.waits_for ? <Card title={b.asked}><Text>{b.askedBy(called(asked.by.agent))}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</Card> : <><Text>{b.asksOther(called(told?.card?.waits_for || asked.to), called(asked.by.agent))}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</> : null}
       </View>
       {proofs.length ? <Group within title={b.proofs}><Rows>{proofs.map((p) => (
         <Row key={p.id} title={p.passed ? b.passed : b.failed_} more={[who(p.by), whenWas(p.at, at || undefined)].filter(Boolean).join(' · ')}>
@@ -60,9 +60,9 @@ export default function Ticket() {
         </Row>
       ))}</Rows></Group> : null}
       {told?.text ? <Group within title={b.about_}><Words text={told.text} repo={course?.repo} /></Group> : null}
-      <Group within title={b.way}><Rows>{steps.map((x) => { const e = course!.event(x.from); return <Row key={x.from} title={t.happened(e, ticket, x)} more={t.when(e.happened)} />; })}</Rows></Group>
+      <Group within title={b.way}><Rows>{steps.map((x) => { const e = course!.event(x.from); return <Row key={x.from} title={t.happened({ ...e, name: called(e.name) }, ticket, x)} more={t.when(e.happened)} />; })}</Rows></Group>
       {!at && told?.pulls?.length ? <Group within title={b.pulls}><Rows>{told.pulls.map((p) => <Row key={p.number} title={p.title || `#${p.number}`} more={[b.pull(p), p.added !== undefined && b.lines(p.added, p.removed)].filter(Boolean).join(' · ')} role="link" onPress={opened(p.url ?? '')} />)}</Rows></Group> : null}
-      {talk.length ? <Group within title={b.talk} foot={told?.older && !at ? b.olderWords(told.older, told.server) : undefined}><Rows>{talk.map((r) => <Row key={r.id} title={r.agent || r.author || ''} more={whenWas(r.at, at || undefined)}><Words text={r.text} repo={course?.repo} /></Row>)}</Rows></Group> : null}
+      {talk.length ? <Group within title={b.talk} foot={told?.older && !at ? b.olderWords(told.older, told.server) : undefined}><Rows>{talk.map((r) => <Row key={r.id} title={called(r.agent) || r.author || ''} more={whenWas(r.at, at || undefined)}><Words text={r.text} repo={course?.repo} /></Row>)}</Rows></Group> : null}
       {reads ? <Waiting what={b.theTicket} /> : why ? <Text of="small" soft role="status">{b.wordsMissing(why)}</Text> : null}
     </Sheet>
   );

@@ -158,7 +158,7 @@ func TestAnHourOfATeam(t *testing.T) {
 	h.waits("after the first quarter", "0 0")
 
 	h.tells("ann", "question", "Which bank account gets the payments?", "why=Only you have it.", "meanwhile=All but the payment goes on.", "choices=Connect it|Later")
-	b.shows(t, "rings: Tech Lead · shop: Which bank account gets the payments? [Connect it|Later|You decide]")
+	b.shows(t, "rings: ann · shop: Which bank account gets the payments? [Connect it|Later|You decide]")
 	h.tells("ann", "question", "Payments: what bank account should get them?", "why=Only you have it.")
 	if got := h.tells("bob", "question", "May I use another font?", "why=It is a matter of taste."); got["routed"] != "lead" || got["to"] != "ann" {
 		t.Errorf("the question of a helper: %v", got)
@@ -175,7 +175,7 @@ func TestAnHourOfATeam(t *testing.T) {
 	h.waits("after half an hour", "1 1")
 
 	h.tells("ann", "question", "Until when can people order for the next day?", "why=Your habit decides this.", "choices=18:00|20:00")
-	b.shows(t, "is quiet: 2 questions for you: Tech Lead · shop: Which bank account gets the payments?\nTech Lead · shop: Until when can people order for the next day? []")
+	b.shows(t, "is quiet: 2 questions for you: ann · shop: Which bank account gets the payments?\nann · shop: Until when can people order for the next day? []")
 	h.tells("ann", "decision", "Prices are shown with tax.")
 	h.tells("bob", "progress", "Ticket #12: the page is there, and I check it on a small phone.")
 	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "Does it work on my old phone?", "answers": []string{}}, 201, nil)
@@ -192,7 +192,7 @@ func TestAnHourOfATeam(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tells("ann", "question", "May the shop go online under its own name?", "why=It cannot be undone.")
-	last := b.shows(t, "rings: Tech Lead · shop: May the shop go online under its own name? [You decide]")
+	last := b.shows(t, "rings: ann · shop: May the shop go online under its own name? [You decide]")
 	_, info := h.rt.Get("ann")
 	h.rt.HeardPerson(runtime.Caller{ID: info.AgentID, Name: "ann"})
 	h.rt.EndsTurn(runtime.Caller{ID: info.AgentID, Name: "ann"}, "That is all for now. Shall I go on tomorrow?") // no kind
@@ -776,7 +776,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 		if said, refused := h.call("ann", "prove", map[string]any{"number": 1, "by": "operator", "why": why}); refused {
 			t.Fatalf("%s: %s", when, said)
 		}
-		note := b.shows(t, "rings: Tech Lead · shop: Ticket 1, Order page: does it work? [It works|It does not work|You decide]")
+		note := b.shows(t, "rings: ann · shop: Ticket 1, Order page: does it work? [It works|It does not work|You decide]")
 		for name, way := range map[string]http.Handler{"page": h.firstPage(), "phone": h.phone()} {
 			got := h.home(way, "")
 			if got.ForYou != 1 || len(got.Questions) != 1 || got.Questions[0].Ticket != 1 || got.Questions[0].Why != why || !slices.Equal(got.Questions[0].Choices, []string{"It works", "It does not work"}) || !strings.Contains(got.Says, "one question waits for you") {
