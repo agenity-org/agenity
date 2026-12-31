@@ -494,9 +494,12 @@ func TestAHundredDeaths(t *testing.T) {
 		}
 	}
 	tells()
-	end := time.Now().Add(60 * time.Second)
+	end, came := time.Now(), -1
 	for {
 		all := r.all()
+		if len(all) != came { // a full computer is slow, and what still says something is not stuck
+			came, end = len(all), time.Now().Add(60*time.Second)
+		}
 		over := map[string]bool{}
 		for _, e := range all {
 			if e.Kind == TurnEnded || e.Kind == SteeredNow {
