@@ -501,6 +501,7 @@ func TestAnAgentOnOpenCodeMovesWithItsNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.shows(s, "I am ada")
+	m.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
 	order := SentMessage{ID: "one", From: "operator", To: "ada", Text: "Make the chart blue.", At: time.Now()}
 	m.r.KeepWork(WorkHooks{Talked: func() []SentMessage { return []SentMessage{order} }, Told: func(string, string) []SentMessage {
 		return []SentMessage{{From: "ada", To: "operator", Text: "It is blue on the first page.", At: time.Now()}}
@@ -513,6 +514,9 @@ func TestAnAgentOnOpenCodeMovesWithItsNote(t *testing.T) {
 	m.looks("it is asked for its note", func() bool {
 		return strings.Contains(string(s.RingSnapshot()), "You move into a container of your own.")
 	})
+	if asks := string(s.RingSnapshot()); !strings.Contains(asks, "What one of them has told you alone") { // everybody here reads the ticket
+		t.Errorf("it is asked %s", asks)
+	}
 	for range 3 {
 		m.look()
 	}

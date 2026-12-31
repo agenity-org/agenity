@@ -666,7 +666,9 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			}
 			text = askText(lead && d.spec.Where == "", d.spec.Where != "", r.shifts.rules.planned(r.shifts.Took), with, several)
 			if d.shift.To.moves() {
-				text = fmt.Sprintf(moveAsks, toWhere(d.shift.To.Where))
+				if text = fmt.Sprintf(moveAsks, toWhere(d.shift.To.Where)); several {
+					text += " " + strings.TrimSpace(toldAlone)
+				}
 			}
 		}
 		r.mu.Unlock()

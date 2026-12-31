@@ -20,13 +20,16 @@ const mostNote = 3000
 // stateIs is what has to be known outside of a head, in a ticket and in a note.
 const stateIs = "what is done, what comes next, what was decided and why, what you tried that did not work, and how to check it"
 
+// toldAlone is for whoever writes a note where several people use Agenity.
+const toldAlone = "Several people use this Agenity. What one of them has told you alone, as an answer to a question of yours, stands in the note with their name, and in no ticket, commit or file: everybody here reads those. "
+
 // askText tells an agent to hand over. takes is the time that is kept free for it, and with the
 // model that a person chose, "" when it is because of the subscription. far: it has a container of its own, and the
 // next one gets another.
 func askText(lead, far bool, takes time.Duration, with string, several bool) string {
 	alone := ""
 	if several {
-		alone = "Several people use this Agenity. What one of them has told you alone, as an answer to a question of yours, stands in the note with their name, and in no ticket, commit or file: everybody here reads those. "
+		alone = toldAlone
 	}
 	minutes := max(int(takes.Minutes()/2), 1)
 	why := "The subscription that you work on is nearly used up. An agent on another one "
