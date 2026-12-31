@@ -115,7 +115,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
                   <Text soft style={s.center}>{w.chat.helloWhy}</Text>
                   {w.chat.ideas.map((words) => <Button key={words} wide onPress={() => { write(words); field.current?.focus(); }}>{words.trim()}</Button>)}
                 </>
-              ) : <Text soft style={s.center}>{w.chat.begin(chat?.lead ? w.chat.yourLead : title)}</Text>}
+              ) : <Text soft style={s.center}>{w.chat.begin(title === w.head.lead ? w.chat.yourLead : title)}</Text>}
             </View>
           )}
           {away ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
@@ -123,7 +123,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
         <View style={[s.foot, { paddingBottom: low }]}>
           {at && said && sought < 0 ? <Text of="small" role="alert" style={s.note}>{c.notThere}</Text> : null}
           {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
-          <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={chat?.lead ? w.chat.messageLead : w.chat.message(title)}
+          <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={title === w.head.lead ? w.chat.messageLead : w.chat.message(title)}
             voice={name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />} />
         </View>
       </KeyboardAvoidingView>

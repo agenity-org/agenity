@@ -16,7 +16,7 @@ import { useProject } from '../../parts/Which';
 import { askAgain, useCourse, type Course } from '../../course';
 import { useHome } from '../../home';
 import { useMoment } from '../../moment';
-import { loadProgress, useApp } from '../../store';
+import { loadProgress, useApp, useCalled } from '../../store';
 import { SIZE, SPACE, styles } from '../../theme';
 import { w } from '../../words';
 import { COLUMNS, isIn, size } from '../../work';
@@ -37,12 +37,12 @@ export default function Board() {
 }
 
 function Now({ team, course }: { team: string; course: Course }) {
-  const at = useMoment(), { home, then } = useHome(), place = momentAt(course, at), until = at || Date.now();
+  const at = useMoment(), called = useCalled(), { home, then } = useHome(), place = momentAt(course, at), until = at || Date.now();
   const asked = new Set((then === at ? home?.questions ?? [] : []).filter((q) => q.team === team).map((q) => q.ticket));
   const columns = useMemo(() => {
     const all = (t.columns as [string, string[]][]).map(([name, places]) => ({ name, places, work: places.includes('work'), cards: [] as (One & { from: number })[] }));
     for (const x of ticketsAt(course, place) as any[]) {
-      const who = [x.name, x.model].filter(Boolean).join(', '), works = !['wishes', 'ready', 'parked'].includes(x.place);
+      const who = [called(x.name), x.model].filter(Boolean).join(', '), works = !['wishes', 'ready', 'parked'].includes(x.place);
       all.find((c) => c.places.includes(x.place))?.cards.push({
         number: x.number, title: x.title || `Ticket ${x.number}`, from: x.from, needs: asked.has(x.number),
         more: () => [[`#${x.number}`, t.size(x), x.place === 'review' && t.handedIn, x.back && t.cameBack(x.back)].filter(Boolean).join(' · '), works && t.since(who, until - sinceWhen(course, course.byNumber.get(x.number)!, place))].filter(Boolean).join('\n'),
@@ -50,7 +50,7 @@ function Now({ team, course }: { team: string; course: Course }) {
     }
     for (const c of all) c.cards.sort((a, b) => Number(!!b.needs) - Number(!!a.needs) || b.from - a.from || b.number - a.number); // what waits for the person stands first
     return all;
-  }, [course, place, Math.floor(until / 60_000), home?.questions, then]);
+  }, [course, place, Math.floor(until / 60_000), home?.questions, then, called]);
   return <Columns team={team} columns={columns} />;
 }
 

@@ -1,7 +1,8 @@
 // What the phone knows: how its line is, the chats and what was said in them. The screens read it
 // with a hook, and everything that asks Agenity goes through here.
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+import home from '../../../web/src/words/home.js';
 import { closed } from './closed';
 import type { Item } from './home';
 import { liked } from './liked';
@@ -172,7 +173,12 @@ export function lockApp(on: boolean) {
 
 // ---- The chats ----
 
-export const titleOf = (c?: Chat) => (c?.lead ? w.head.lead : c?.name ?? '');
+/** What an agent is called: as a person has named it, else what it is. The rule is the page's, and holds wherever they read of one. */
+export const titleOf = (c?: Chat) => home.agent(c?.name ?? '', !!c?.lead);
+/** The same by the name that the agents write to each other. Somebody who is not here any more keeps that. */
+export function useCalled() { const chats = useApp((a) => a.chats); return useCallback((name = '') => titleOf(chatOf(chats, name)) || name, [chats]); }
+/** The same where nothing beside it says of which project it is. */
+export const wholeTitle = (c: Chat) => (c.lead ? `${titleOf(c)} · ${c.team}` : titleOf(c));
 export const itself = (chats: Chat[] | null) => chats?.find((c) => c.itself && c.state !== 'off');
 export const chatOf = (chats: Chat[] | null, name: string) => chats?.find((c) => c.name === name);
 
@@ -321,7 +327,7 @@ export function toBack() {
 export function stay(name: string) {
   const c = chatOf(now.chats, name), seen = partner ? '' : newest();
   partner = name;
-  closed.stays(c?.lead ? `${w.head.lead} · ${c.team}` : name, seen);
+  closed.stays(c ? wholeTitle(c) : name, seen);
 }
 const leaves = new Set<() => void>();
 /** The app goes away: the moment to keep what is large. */

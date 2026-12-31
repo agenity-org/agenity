@@ -14,6 +14,7 @@ import words from '../../../../web/src/words/state.js';
 import { askAgain, useCourse, type Course } from '../course';
 import { useFocused } from '../focus';
 import { goTo, rest, useMoment } from '../moment';
+import { useCalled } from '../store';
 import { On, SIZE, SPACE, styles } from '../theme';
 import { Burn } from './Burn';
 import { Button } from './Button';
@@ -33,6 +34,7 @@ const FILM = 9000, PICTURES = 12;
 type Lines = Record<string, number>;
 
 export function Hero({ team, onticket, onopen }: { team: string; onticket?(n: number): void; onopen?(): void }) {
+  const called = useCalled();
   const s = useStyles('sun'), known = useCourse(team), course = known?.course, at = useMoment(useFocused());
   const [now, tick] = useState(Date.now);
   useEffect(() => { const clock = setInterval(() => tick(Date.now()), 20_000); return () => clearInterval(clock); }, []);
@@ -45,7 +47,7 @@ export function Hero({ team, onticket, onopen }: { team: string; onticket?(n: nu
   }
   const place = momentAt(course, at), lines = linesAt(course, place) as Lines, unit = unitOf(course) as 'point' | 'ticket';
   const event = place >= 0 ? course.event(place) : null, ticket = event?.ticket ? course.byNumber.get(event.ticket) : undefined;
-  const what = event ? words.happened(event, ticket, ticket && stoodAt(ticket, place)) : '';
+  const what = event ? words.happened({ ...event, name: called(event.name) }, ticket, ticket && stoodAt(ticket, place)) : '';
   const last = linesAt(course, course.many - 1) as Lines;
   const stands = (l: Lines, isNow: boolean) => [l.scope === 0 ? words.nothingOpen : l.left === 0 ? words.allDone : words.left(l), isNow && unit === 'point' && l.guessed ? words.notSized(l.guessed) : ''].filter(Boolean).join(' ');
   // What the phone knew last can say of a time that is over that it comes. Agenity itself counts a new one each hour.

@@ -390,3 +390,16 @@ func (h *home) chatRoutes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusCreated)
 	})
 }
+
+// A lead to whom a person gave a name is called by it in a note as well (web/src/words/home.js).
+func TestANoteBearsTheNameOfTheAgent(t *testing.T) {
+	for name, want := range map[string]string{"ada": "ada · shop", "leader": "leader · shop", "lead": "Tech Lead · shop", "lead-2": "Tech Lead · shop", "shop-lead": "Tech Lead · shop"} {
+		var got chats
+		if err := json.Unmarshal([]byte(`{"chats":[{"name":"`+name+`","team":"shop","lead":true,"unread":1,"last":{"text":"Done","at":"2026-12-30T08:00:00Z"}}]}`), &got); err != nil {
+			t.Fatal(err)
+		}
+		if all := got.call(""); len(all) != 1 || all[0].Title != want {
+			t.Errorf("a note of %s says %+v, and not %s", name, all, want)
+		}
+	}
+}

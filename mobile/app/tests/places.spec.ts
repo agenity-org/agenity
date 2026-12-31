@@ -60,7 +60,7 @@ test('Team shows who works on a project, and has a red dot only while an agent n
   await expect(place(page, 'Team')).not.toHaveAccessibleName(/needs/);
   await place(page, 'Team').click();
   await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
-  await expect(agent('Tech Lead')).toContainText('Claude Opus 5.6');
+  await expect(agent('ada')).toContainText('Claude Opus 5.6');
   await expect(agent('kim')).toContainText('Kimi K2.5 · Works now');
   await expect(agent('Agenity')).toContainText('Above all your projects');
   await expect(page.getByTestId('needs')).toHaveCount(0);
@@ -629,4 +629,23 @@ test('where nothing has changed Home says so in one sentence, and has no heading
   await app('/home');
   await expect(page.getByText(/^Nothing has changed since /)).toHaveCount(1);
   await expect(page.getByRole('heading', { name: /^New since/ })).toHaveCount(0);
+});
+
+test('an agent has one name in the whole app: the one that a person gave it, else what it is', async ({ app, agenity, page }) => {
+  agenity.state.courses.bookshop = openOf('shop');
+  agenity.state.chats.push({ name: 'lead-2', team: 'garden-sensors', lead: true, unread: 0, last: { text: 'I have read the plan.', at: new Date().toISOString() } });
+  agenity.state.rooms.bookshop = [{ id: 'r9', author: 'lead-2', recipients: ['ada'], body: 'The sensors are ready.', created_at: new Date().toISOString() }];
+  await app('/chats');
+  await expect(page.getByTestId('chat-row').filter({ hasText: 'I have read the plan.' })).toContainText('Tech Lead');
+  await expect(page.getByTestId('chat-row').filter({ hasText: 'Shall the shipping cost' })).toContainText('ada');
+  await page.getByTestId('chat-row').filter({ hasText: 'I have read the plan.' }).click();
+  await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
+  await expect(page.getByTestId('chat-box').last()).toHaveAttribute('placeholder', 'Message your Tech Lead');
+  await app('/chat/ada');
+  await expect(page.getByRole('heading', { name: 'ada' })).toBeVisible();
+  await expect(page.getByTestId('chat-box').last()).toHaveAttribute('placeholder', 'Message ada');
+  await app('/room/bookshop');
+  await expect(page.getByText('The sensors are ready.')).toBeVisible();
+  await expect(page.getByText('Tech Lead', { exact: true })).toBeVisible();
+  await expect(page.getByText('lead-2')).toHaveCount(0);
 });

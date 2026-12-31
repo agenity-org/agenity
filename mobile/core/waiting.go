@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -358,6 +359,9 @@ type chats struct {
 	}
 }
 
+// unnamed is a lead to whom nobody gave a name. It is called what it is, by the same rule as in web/src/words/home.js.
+var unnamed = regexp.MustCompile(`(^|-)lead(-\d+)?$`)
+
 // youDecide is an answer to every question. Agenity knows these words (web/src/words/home.js).
 const youDecide = "You decide"
 
@@ -365,7 +369,7 @@ const youDecide = "You decide"
 func (got chats) call(partner string) (all []thing) {
 	for _, c := range got.Chats {
 		title := c.Name
-		if c.Lead {
+		if c.Lead && unnamed.MatchString(c.Name) {
 			title = "Tech Lead"
 		}
 		if !c.Itself && c.Team != "" {

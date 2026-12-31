@@ -9,6 +9,7 @@ import { endsOf } from '../../../../web/src/lib/questions.js';
 import { ticksOfTime } from '../../../../web/src/lib/time.js';
 import words from '../../../../web/src/words/state.js';
 import type { Course } from '../course';
+import { useCalled } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { Row, Rows } from './Row';
 import { B, Text } from './Text';
@@ -106,13 +107,14 @@ export function Flow({ course, at, now, unit }: { course: Course; at: number; no
 export type Lane = { name: string; rows: number; tickets: number; bars: { number: number; title: string; from: number; to: number; open: boolean; row: number }[] };
 /** Who had which ticket in work, and when: a lane for each agent. Two at the same time lie one under the other. A bar can be too narrow for a finger, so a lane opens as a whole and names its tickets, the last one first. */
 export function Lanes({ lanes, from, to, onticket }: { lanes: Lane[]; from: number; to: number; onticket(n: number): void }) {
+  const called = useCalled();
   const s = useStyles(), { wide, onLayout } = useWide(), [open, opens] = useState(''), x = (t: number) => ((t - from) / (to - from)) * wide, times = wide ? ticksOfTime(from, to - ((to - from) * WORD) / wide, Math.max(2, Math.floor(wide / WORD))) as Tick[] : [];
   return (
     <View role="list" aria-label={words.lanes}>
       {lanes.map((lane) => (
         <View key={lane.name} role="listitem" style={s.line}>
-          <Pressable role="button" aria-expanded={open === lane.name} aria-label={`${lane.name}, ${words.points(lane.tickets, 'ticket')}`} onPress={() => opens(open === lane.name ? '' : lane.name)} style={({ pressed }) => [s.lane, pressed && s.pressed]}>
-            <View style={s.who}><Text of="strong">{lane.name}</Text><Text of="small" soft>{words.points(lane.tickets, 'ticket')}</Text></View>
+          <Pressable role="button" aria-expanded={open === lane.name} aria-label={`${called(lane.name)}, ${words.points(lane.tickets, 'ticket')}`} onPress={() => opens(open === lane.name ? '' : lane.name)} style={({ pressed }) => [s.lane, pressed && s.pressed]}>
+            <View style={s.who}><Text of="strong">{called(lane.name)}</Text><Text of="small" soft>{words.points(lane.tickets, 'ticket')}</Text></View>
             <View style={[s.rows, { height: Math.max(SIZE.tap, lane.rows * LANE + 8) }]} aria-hidden testID="lane">
               {lane.bars.map((b) => <View key={`${b.number} ${b.from}`} style={[s.had, b.open && s.open, { top: 8 + b.row * LANE, left: Math.min(x(b.from), wide - 3), width: Math.max(3, x(b.to) - x(b.from) - 2) }]} />)}
             </View>
