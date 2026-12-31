@@ -114,6 +114,10 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	if why := notTheLead(tool, args, me); why != "" {
 		return &rpcErr{Code: -32004, Message: why}
 	}
+	if (tool == "spawn" || tool == "spawn_worker") && a.Name != "" && !s.reach(w).Writes(a.Name) {
+		// There is nothing to pass on: names are for all projects, and it only needs another one.
+		return &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.%s: the name %q is taken. Call it again with another one, such as %q", tool, a.Name, s.rt.FreeName(a.Name))}
+	}
 	if why := s.behindTheWall(tool, a, w); why != "" {
 		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. %s", tool, why, s.whoPassesOn())
 		s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})

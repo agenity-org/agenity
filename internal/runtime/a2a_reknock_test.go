@@ -123,6 +123,20 @@ func TestReKnock_FiresWhenGetTaskNeverCalled(t *testing.T) {
 	}
 }
 
+// An agent that has to answer whatever Agenity itself writes never ends that: Agenity answers too.
+func TestAnAgentNeedNotAnswerAgenityItself(t *testing.T) {
+	d := newReknockDeliverer(&captureTaskRepo{})
+	for from, answers := range map[string]bool{Itself: false, "daemon": false, "bob": true, "operator": true} {
+		sink := &injectSink{}
+		if err := d.injectKnock(sink, "opencode", "task-1", from); err != nil {
+			t.Fatal(err)
+		}
+		if got := sink.joined(); !strings.Contains(got, "ACTION REQUIRED") || strings.Contains(got, "reply by calling") != answers {
+			t.Errorf("a message from %s: %q", from, got)
+		}
+	}
+}
+
 // TestReKnock_SkipsWhenGetTaskSeen — MarkTaskFetched short-circuits the
 // watchdog: a fetched task must NOT be re-knocked.
 func TestReKnock_SkipsWhenGetTaskSeen(t *testing.T) {

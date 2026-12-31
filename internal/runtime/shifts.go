@@ -1292,6 +1292,13 @@ func (r *Runtime) homeForLocked(n *desired, before []earlier) {
 	}
 }
 
+// FreeName is a name like this one that no agent has.
+func (r *Runtime) FreeName(want string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.freeNameLocked(want)
+}
+
 func (r *Runtime) freeNameLocked(want string) string {
 	name := want
 	for n := 2; r.byName[name] != "" || r.wantedLocked(name) != nil; n++ {

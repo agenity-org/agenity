@@ -1072,6 +1072,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Result = map[string]any{"ok": true, "delivered": false, "note": "Not sent: you two have only exchanged short words by now, and each of them costs a whole turn. Nothing is missing, go on with your work or end your turn. What the other one must know or do, write as a full sentence with what it is about."}
 			return resp
 		}
+		if s.small.goesInCircles(caller, a.Name, time.Now()) {
+			s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: caller, Body: fmt.Sprintf("%s and %s have answered each other too often without a pause, so this message was not sent", caller, a.Name), Meta: map[string]any{"tool": "agenity.send_to_session"}})
+			resp.Result = map[string]any{"ok": true, "delivered": false, "note": notInCircles(a.Name)}
+			return resp
+		}
 		task, err := s.deliverer.Deliver(context.Background(), a2a.Message{
 			Role:      "user",
 			Kind:      "message",

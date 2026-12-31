@@ -113,6 +113,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **Agents do not answer each other for ever.** An answer wakes the one who gets it, who answers it, and some models never end that: a lead and Agenity itself used up the money of a day in twelve minutes. Now an answer of Agenity says that nobody waits for another one, and after four messages of an agent to it within a few minutes, or thirty between two agents, the next one is not sent. The agent hears why and goes on with its work.
+- **A lead whose helper cannot have a name hears another one.** The names of agents hold for all projects. When one was taken elsewhere, the lead read only that the agent "works on another project", and began to ask around. Now it hears that the name is taken, with one that is free.
 - **What you asked for counts from the first minute.** Each new project has one ticket that Agenity itself has put there, and it counts apart. A lead could write your wish into that one, and then Home said "Nothing is planned yet". That ticket stays what it is now, and your wish gets one of its own.
 - **Agenity says the same number as Home.** Asked how far a project is, it counted the ticket that it had put there itself, and Home did not. Both read the same count now.
 - **What you are asked about is at the Git server.** An agent that asked you "does it work?" was not reminded to send its work before you had answered. So you were asked about something that the Library, the Board and the other agents could not find yet. Now it sends that first.
