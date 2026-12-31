@@ -1021,13 +1021,18 @@ func (r *Rounds) LogFile(id string) string {
 // MayClose says in one line why a ticket is not done yet, "" when nothing speaks against it. It
 // looks for new commits first: an agent can push and close in one breath.
 func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
-	if r.off(r.now(ctx)) != "" {
-		return ""
+	off := r.off(r.now(ctx))
+	if off == "" {
+		r.look(ctx, repo)
 	}
-	r.look(ctx, repo)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.projectLocked(repo)
+	if off != "" && (p.Stands || p.Line > 0) { // it has checks, and none of them can run
+		return fmt.Sprintf("Ticket #%d is not done: what is pushed cannot be checked here now, so nobody knows whether it works. %s Your lead and the person can see that. Until then only the person can close it.", ticket, off)
+	} else if off != "" {
+		return ""
+	}
 	newest := map[string]*Round{} // of each branch
 	var good time.Time            // when the last green one of this ticket was asked for
 	for _, one := range r.kept.Rounds {

@@ -73,7 +73,9 @@ func TestNobodyKnowsIsAnAnswerOfItsOwn(t *testing.T) {
 	}
 	// Tried again and still so: nobody hears it a second time.
 	b.goesOn()
-	b.until(bad, func(r Round) bool { return r.Tries == 3 && r.State == Broke })
+	for _, commit := range []string{bad, good} {
+		b.until(commit, func(r Round) bool { return r.Tries == 3 && r.State == Broke })
+	}
 	if n := len(b.agents.heard("ben")); n != 2 {
 		t.Errorf("two pushes, and it heard %d times", n)
 	}
@@ -255,6 +257,15 @@ func TestWhatIsPushedWhileNothingRuns(t *testing.T) {
 				time.Sleep(200 * time.Millisecond) // ten looks
 				if is := b.rounds.Show(""); is.Off == "" || len(is.Rounds) != 0 {
 					t.Errorf("%+v", is)
+				}
+				if got := b.rounds.MayClose(t.Context(), b.repo, 8); got != "" {
+					t.Errorf("it has no checks yet, and %q", got)
+				}
+				b.rounds.mu.Lock()
+				b.rounds.projectLocked(b.repo).Stands = true
+				b.rounds.mu.Unlock()
+				if got := b.rounds.MayClose(t.Context(), b.repo, 8); !strings.Contains(got, "nobody knows whether it works") {
+					t.Errorf("it has checks, and none ran: %q", got)
 				}
 			}
 			engine.Put("image", good)
