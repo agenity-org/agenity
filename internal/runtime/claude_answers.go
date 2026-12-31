@@ -28,6 +28,7 @@ type claudeTalk struct {
 	first  bool                // the model has neither said nor done anything since it has read the newest message
 	asked  bool                // a question stands in the newest message
 	meant  bool                // one answer beside a call was given since then
+	over   bool                // the turn is at its end, or somebody has stopped it
 	worked time.Time           // it called a tool then, apart from telling a person something
 	last   string              // the last words that the hook has brought before they stood in the file
 	ahead  time.Duration       // how far the clock of these times is ahead of ours
@@ -46,8 +47,7 @@ type claudeWords struct {
 // saidThen is an answer that the conversation has.
 type saidThen struct {
 	Said
-	at      time.Time
-	stopped bool // somebody has stopped the agent in the middle of it
+	at time.Time
 }
 
 type claudeLine struct {
@@ -117,6 +117,7 @@ func (t *claudeTalk) reads(line []byte) []saidThen {
 		for i := range found {
 			found[i].GoesOn = len(t.helped) > 0
 		}
+		t.over = len(t.helped) == 0
 		return found
 	}
 	return nil
@@ -124,6 +125,7 @@ func (t *claudeTalk) reads(line []byte) []saidThen {
 
 // says takes what the model has said and called.
 func (t *claudeTalk) says(l claudeLine) (found []saidThen) {
+	t.over = false
 	for _, p := range partsOf(l.Message.Content) {
 		switch {
 		case p.Type == "text" && strings.TrimSpace(p.Text) != "":
@@ -195,14 +197,11 @@ func (t *claudeTalk) hears(text string, at time.Time) []saidThen {
 	text = strings.TrimSpace(text)
 	switch {
 	case strings.HasPrefix(text, "[Request interrupted by user"):
-		if w := t.open; w != nil && w.calls {
+		if t.over = true; t.open != nil && t.open.calls {
 			return nil
 		}
 		waits := t.asks // who has less than the whole answer has the next one too
 		found := t.ends("\n\n[It was stopped here.]")
-		for i := range found {
-			found[i].stopped = true
-		}
 		t.asks = waits
 		return found
 	case strings.HasPrefix(text, "<task-notification>"):

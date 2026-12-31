@@ -29,8 +29,9 @@ type claudeReads struct {
 	talk *claudeTalk // nil before the first look
 
 	// The runtime's mu holds these.
-	follows bool // somebody looks again and again
-	calm    bool // the last look says that nothing comes until the agent reads another message, or its turn ends
+	since   time.Time // somebody waits, and
+	follows bool      // looks again and again
+	calm    bool      // the last look says that nothing comes until the agent reads another message, or its turn ends
 }
 
 const (
@@ -81,7 +82,7 @@ func (r *Runtime) followsAnswers(d *desired) {
 	if reads == nil {
 		return
 	}
-	reads.calm = false
+	reads.calm, reads.since = false, time.Now()
 	if reads.follows || !r.isWaitedForLocked(d) {
 		return
 	}
@@ -92,7 +93,7 @@ func (r *Runtime) followsAnswers(d *desired) {
 			all += wait
 			wait = min(max(looksAtFirst, all/20), looksAtLast)
 			r.mu.Lock()
-			if !r.isWaitedForLocked(d) || reads.calm {
+			if !r.isWaitedForLocked(d) || reads.calm || d.over.After(reads.since) {
 				reads.follows = false
 				r.mu.Unlock()
 				return
@@ -171,11 +172,12 @@ func (r *Runtime) looks(d *desired, reads *claudeReads) error {
 		if anew && !f.at.Add(-part.ahead).After(told) {
 			continue // that was before this Agenity, and the one before has said it
 		}
-		if r.Says(by, f.Said); f.stopped || reads.talk.meant {
-			r.mu.Lock()
-			reads.calm = true
-			r.mu.Unlock()
-		}
+		r.Says(by, f.Said)
+	}
+	if reads.talk.meant || reads.talk.over {
+		r.mu.Lock()
+		reads.calm = true
+		r.mu.Unlock()
 	}
 	return nil
 }

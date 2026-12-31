@@ -227,3 +227,31 @@ func TestALongConversationIsReadFromItsEnd(t *testing.T) {
 		t.Errorf("RED: it stands at %d", reads.at)
 	}
 }
+
+// Nobody looks for ever: not once the answer is there, not when somebody has pressed Esc, and not when a turn ends without a word.
+func TestTheConversationIsReadOnlyWhileAnAnswerCanCome(t *testing.T) {
+	h := newClaudeAtWork(t)
+	for what, ends := range map[string]func(){
+		"the answer is there":              func() { h.puts("says m1: It is done. I go on.", `called m1: Bash {}`) },
+		"somebody has pressed Esc":         func() { h.puts("says m1: Let me look.", `called m1: Bash {}`, "esc") },
+		"the turn has ended without words": func() { h.stops("", "[]") },
+	} {
+		h.reads(h.writes("", "Is it done?"), "")
+		follows := func() bool {
+			_, reads := h.lead()
+			h.r.mu.Lock()
+			defer h.r.mu.Unlock()
+			return reads.follows
+		}
+		if !follows() {
+			t.Errorf("RED: %s: nobody looked before that", what)
+		}
+		ends()
+		for end := time.Now().Add(5 * time.Second); follows(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Errorf("RED: %s, and somebody still looks", what)
+				break
+			}
+		}
+	}
+}
