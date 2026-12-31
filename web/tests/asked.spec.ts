@@ -1,4 +1,4 @@
-// A ticket that waits for its proof always has somebody who is asked (docs/adr/0052): the person finds the question on Home, one card for all tickets of a
+// A ticket that waits for its proof always has somebody who is asked (docs/adr/0057): the person finds the question on Home, one card for all tickets of a
 // project, and where nothing waits for them Home says who looks. In a real browser with a stand-in for the daemon.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';

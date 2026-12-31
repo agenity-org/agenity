@@ -176,7 +176,7 @@
     it?.scrollIntoView({ block: 'center' });
     it?.focus({ preventScroll: true });
   }
-  /** The open questions that stand on the card of this message and have none of their own (docs/adr/0052). */
+  /** The open questions that stand on the card of this message and have none of their own (docs/adr/0057). */
   const moreOf = (m) => (m.more || []).filter((q) => !q.ended);
   let undone = $state({}); // the decision that they take back → what came of it
   async function undo(id) {

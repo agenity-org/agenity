@@ -88,7 +88,7 @@ type Item struct {
 	Proof  bool   `json:"proof,omitempty"` // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
 	Plan   string `json:"plan,omitempty"`  // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
 
-	// Of a question about a proof (docs/adr/0052). With is the one that was open when it came: both stand on one card, and
+	// Of a question about a proof (docs/adr/0057). With is the one that was open when it came: both stand on one card, and
 	// it does not ring. Opens is what there is to open, a file or an address. Shut: its ticket was closed before anybody was asked.
 	With  string   `json:"with,omitempty"`
 	Opens []string `json:"opens,omitempty"`

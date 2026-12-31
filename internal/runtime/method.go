@@ -391,7 +391,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	}
 	proofs, sizes, reviews := still(m.Proofs, unproven), still(m.Sizes, unsized), still(m.Reviews, sprints) // what is over is news when it comes again
 	let := still(m.Let, unproven)
-	if m.Told != nil { // nobody says it to this one any more, so Agenity asks in its place (docs/adr/0052)
+	if m.Told != nil { // nobody says it to this one any more, so Agenity asks in its place (docs/adr/0057)
 		let = unproven
 	}
 	switch {

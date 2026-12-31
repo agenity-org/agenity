@@ -46,7 +46,7 @@ func (r *Runtime) AsksPerson(from string, q foryou.Item) (foryou.Item, foryou.Wa
 }
 
 // AsksInPlaceOf puts questions whether tickets work before the person in the name of the one who leads, because that one has not asked
-// (docs/adr/0052). All of them are one message, and none when their card is there already. For the agent nothing is different by that:
+// (docs/adr/0057). All of them are one message, and none when their card is there already. For the agent nothing is different by that:
 // what the person has asked it is still open, and it waits for no answer.
 func (r *Runtime) AsksInPlaceOf(lead string, all []foryou.Item) {
 	var first foryou.Item

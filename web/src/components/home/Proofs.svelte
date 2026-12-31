@@ -1,5 +1,5 @@
 <!--
-  Proofs: whether tickets of one project work (docs/adr/0052). All that wait for this person are one card, with a line and an answer of its own for
+  Proofs: whether tickets of one project work (docs/adr/0057). All that wait for this person are one card, with a line and an answer of its own for
   each. A few are shown, the others with a tap. The card stays as it is while they answer one after the other, so that what they
   write in one line is not gone because another one has arrived.
 

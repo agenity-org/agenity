@@ -161,7 +161,7 @@ func (r *Runtime) NotBuilders(teams []string, repo string, who []ledger.By) (nam
 	return names
 }
 
-// ─── somebody is always asked (docs/adr/0052) ────────────────────
+// ─── somebody is always asked (docs/adr/0057) ────────────────────
 
 // letsPass is how long whoever has to ask about a ticket, or to look at it, can do nothing before Agenity goes on without them.
 const letsPass = 10 * time.Minute

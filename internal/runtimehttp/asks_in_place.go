@@ -19,7 +19,7 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// A ticket that waits for its proof always has somebody who is asked (docs/adr/0052). The one who leads asks. When it has let that
+// A ticket that waits for its proof always has somebody who is asked (docs/adr/0057). The one who leads asks. When it has let that
 // pass, Agenity asks in its place: first another agent, then the person. Each minute somebody looks what is due, see KeepsForYou.
 
 const (

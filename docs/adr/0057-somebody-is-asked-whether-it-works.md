@@ -1,4 +1,4 @@
-# 0052: A ticket that waits for its proof always has somebody who is asked
+# 0057: A ticket that waits for its proof always has somebody who is asked
 
 - Status: accepted, 31 December 2026
 - Patterns: a watchdog that takes over an overdue duty, in the daemon and without a model; derived state in place of a stored flag; an idempotent request (the same ticket is never asked about

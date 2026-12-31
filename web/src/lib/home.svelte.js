@@ -135,7 +135,7 @@ export function thenWas(at, now = Date.now()) {
   return new Date(at).toDateString() === new Date(now).toDateString() ? w.home.at(when) : when;
 }
 
-/** The questions as they stand on cards, each with its ID: those whether tickets of a project work are one (docs/adr/0052), every other one stands alone. */
+/** The questions as they stand on cards, each with its ID: those whether tickets of a project work are one (docs/adr/0057), every other one stands alone. */
 export function cardsOf(questions) {
   const all = new Map();
   for (const q of questions) { const card = (q.proof && q.with) || q.id; all.set(card, [...(all.get(card) || []), q]); }
