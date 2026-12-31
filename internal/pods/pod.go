@@ -25,6 +25,7 @@ type (
 			Labels            map[string]string `json:"labels"`
 			Annotations       map[string]string `json:"annotations"`
 			DeletionTimestamp *time.Time        `json:"deletionTimestamp"`
+			Grace             int64             `json:"deletionGracePeriodSeconds"`
 		} `json:"metadata"`
 		Spec struct {
 			Containers []struct {
@@ -82,6 +83,9 @@ const (
 	claude       = homeFolder + "/.claude"
 	claudeMost   = "512Mi" // its settings and conversations, besides the sign-in
 	signIns      = "sign-in"
+	// silent is for how many seconds the cluster lets a Pod wait for a computer that does not answer.
+	// By itself it lets it wait for 300, and a person waits for the agent as long.
+	silent = 60
 )
 
 // form is the one form that a Pod of this program has. From an order come the image out of the
@@ -197,6 +201,12 @@ func (s *Settings) form(o places.Order) (object, error) {
 			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": with}},
 		}}}
 	}
+	if o.SignIn == "" { // else no other computer can take it, and it goes on when that one is back
+		away := func(taint string) object {
+			return object{"key": "node.kubernetes.io/" + taint, "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": silent}
+		}
+		spec["tolerations"] = []object{away("unreachable"), away("not-ready")}
+	}
 	if o.SignIn != "" {
 		// Else the cluster opens every file of the volume for the group again at each start, also the
 		// sign-in, while the other Pods work with it.
@@ -238,6 +248,8 @@ var why = map[string]string{
 	"RunContainerError":          "The cluster cannot start the container.",
 }
 
+const wentAway = "The computer of the cluster went away with it."
+
 // status is what a Pod says about its program.
 func (p *pod) status() places.Status {
 	s := places.Status{ID: p.Metadata.Labels[labelOrder], Name: p.Metadata.Annotations[noteName], State: places.Waiting, Runs: 1}
@@ -253,12 +265,10 @@ func (p *pod) status() places.Status {
 	scheduled := false
 	for _, c := range p.Status.Conditions {
 		moved = moved || c.Type == "DisruptionTarget" && c.Status == "True"
-		if c.Type == "PodScheduled" {
-			scheduled = c.Status == "True"
-			if !scheduled {
-				s.Reason = noNode(c.Message)
-			}
-		}
+		scheduled = scheduled || c.Type == "PodScheduled" && c.Status == "True"
+	}
+	if message := p.unplaced(); message != "" {
+		s.Reason = noNode(message, false)
 	}
 	switch {
 	case p.Metadata.DeletionTimestamp != nil: // it ends because of that, whatever its code is
@@ -268,7 +278,7 @@ func (p *pod) status() places.Status {
 	case p.Status.Phase == "Failed":
 		switch {
 		case moved:
-			s.State, s.Reason = places.Gone, "The computer of the cluster went away with it."
+			s.State, s.Reason = places.Gone, wentAway
 		case p.Status.Reason == "DeadlineExceeded":
 			s.State, s.Reason = places.Stopped, "Its time was up."
 		case in.Terminated != nil && in.Terminated.Reason == "OOMKilled":
@@ -298,6 +308,16 @@ func (p *pod) status() places.Status {
 		}
 	}
 	return s
+}
+
+// unplaced is why the scheduler finds no computer for it, in its own words, "" when it does not say so.
+func (p *pod) unplaced() string {
+	for _, c := range p.Status.Conditions {
+		if c.Type == "PodScheduled" && c.Status != "True" {
+			return c.Message
+		}
+	}
+	return ""
 }
 
 // memory is the most that its container gets, for people.

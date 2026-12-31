@@ -48,6 +48,7 @@ type Settings struct {
 	AccountClass string // the storage class, "" for that of the cluster
 	AccountSize  string
 	Keep         time.Duration // how long a Pod that ended is still there, for whoever asks why
+	Late         time.Duration // how long after its time a Pod that has to go may still be there
 	Say          func(format string, args ...any)
 }
 
@@ -71,11 +72,16 @@ type entry struct {
 	last   string    // that it wrote, see pod.last
 	pod    string    // its name, "" when it is not there any more
 	over   time.Time // when it was seen to be over
+	goes   bool      // it has to go, and somebody looks whether it does
+
+	account  string // the Claude account whose sign-in it works with
+	unplaced string // why the scheduler finds no computer for it, in its own words
+	silent   bool   // its computer did not say in time that it has ended
 }
 
 // New makes one that knows nothing yet. Run fills it.
 func New(c *Cluster, s Settings) *Pods {
-	s.Keep = cmp.Or(s.Keep, 10*time.Minute)
+	s.Keep, s.Late = cmp.Or(s.Keep, 10*time.Minute), cmp.Or(s.Late, 15*time.Second)
 	if s.Say == nil {
 		s.Say = func(string, ...any) {}
 	}
@@ -202,7 +208,49 @@ func (p *Pods) takeLocked(one *pod) (id string) {
 	if e.status = s; s.State.Over() {
 		e.over = time.Now()
 	}
+	e.account, e.unplaced = one.Metadata.Labels[labelAccount], one.unplaced()
+	p.waitsLocked(e.account)
+	if s.State == places.Stopping && !e.goes {
+		e.goes = true
+		time.AfterFunc(time.Duration(one.Metadata.Grace)*time.Second+p.Late, func() { p.late(s.ID, e) })
+	}
 	return s.ID
+}
+
+// late: the time that a Pod had to end is over, and it is still there. Only its computer can say that
+// it has ended, and that one does not answer. The cluster keeps such a Pod until the computer is back
+// or somebody takes it out of the cluster, which can be never, so here it is over. Should its program
+// still run there, nobody listens to it any more: Agenity lets in only the container of its last order.
+func (p *Pods) late(id string, e *entry) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.known[id] != e || e.status.State != places.Stopping {
+		return
+	}
+	e.status.State, e.status.Reason, e.over, e.silent = places.Gone, wentAway, time.Now(), true
+	if p.stopped[id] {
+		e.status.State, e.status.Reason = places.Stopped, ""
+	}
+	p.waitsLocked(e.account)
+	p.changedLocked()
+}
+
+// waitsLocked says of the Pods of an account that find no computer why that is. That the computer with
+// the disk of the account does not answer is known from another Pod there that cannot end: the scheduler
+// speaks of a taint, and not of whose or of which.
+func (p *Pods) waitsLocked(account string) {
+	if account == "" {
+		return
+	}
+	silent := false
+	for _, e := range p.known {
+		silent = silent || e.account == account && e.silent && e.pod != ""
+	}
+	for _, e := range p.known {
+		if e.account == account && e.status.State == places.Waiting && e.unplaced != "" {
+			e.status.Reason = noNode(e.unplaced, silent)
+		}
+	}
 }
 
 // awayLocked: the Pod is not there any more.
@@ -212,6 +260,7 @@ func (p *Pods) awayLocked(id string) {
 		return
 	}
 	e.pod = ""
+	p.waitsLocked(e.account)
 	if !e.status.State.Over() {
 		if e.status.State = places.Gone; p.stopped[id] {
 			e.status.State = places.Stopped

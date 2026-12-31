@@ -62,6 +62,7 @@ type desired struct {
 	claudeHome           string // in the state folder, "" for its home; see Runtime.claudeHome
 	created              time.Time
 	argsLost             bool // see savedSpec
+	unread               bool // its row cannot be read, so nobody knows which container it has
 	stopped              bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
 	out                  bool // it was taken out of the team of its start; see LeaveTeam
 
@@ -463,6 +464,9 @@ func (r *Runtime) saveUnsavedLocked() error {
 	for id := range r.unsaved.agents {
 		if rows[id] == nil {
 			change.RemoveAgents = append(change.RemoveAgents, id)
+			continue
+		}
+		if rows[id].unread { // what nobody could read stays, for one that can
 			continue
 		}
 		row, err := r.rowLocked(rows[id])

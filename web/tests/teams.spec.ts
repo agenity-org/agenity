@@ -59,17 +59,17 @@ test('a team is deleted with its agents, after one question that says so', async
   await row('empty').getByLabel('More for team empty').click();
   await picks(page, 'Delete team');
   await expect(question).toContainText('No agent is in it');
-  await page.locator('.modal').getByRole('button', { name: 'Delete team' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete team' }).click();
   await expect(row('empty')).toHaveCount(0);
 
   await row('solo').locator('.team-label').click({ button: 'right' });
   await picks(page, 'Delete team');
   await expect(question).toContainText('This ends its 2 agents: ann, bob.');
-  await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   expect(await a.names()).toEqual(['ann', 'bob', 'mine']);
-  await page.locator('.modal').getByRole('button', { name: 'Delete team' }).click();
-  await page.locator('.modal').getByRole('button', { name: 'Delete team' }).click();
-  await expect(page.locator('.modal')).toHaveCount(0, soon);
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete the team' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete team' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0, soon);
   await expect(row('solo')).toHaveCount(0);
   expect(await a.names()).toEqual(['mine']);
   await show(page, 'Team room');
@@ -82,14 +82,14 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await opens(page, a);
   await page.getByLabel('More for team solo').click();
   await picks(page, 'Team settings');
-  await page.getByRole('button', { name: '+ Add agent to this team' }).click();
-  await expect(sheet(page).getByRole('heading', { level: 1 })).toHaveText('Add an agent to solo');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add an agent' }).click();
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent to solo');
   await expect(sheet(page).getByRole('checkbox', { name: 'Finance Manager' })).toBeVisible(); // what the daemon says
   await sheet(page).getByLabel('close').click();
   await expect(sheet(page)).toHaveCount(0);
   // The next time it opens for the team that was asked.
   await addAgent(page);
-  await expect(sheet(page).getByRole('heading', { level: 1 })).toHaveText('Add an agent to default');
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent to default');
   const r = await fetch(`http://localhost:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'bob', agent: 'sovereign-shell', team: 'solo', roles: ['qa-engineer'], beside: 'ann' }) });
   expect(r.status, await r.clone().text()).toBe(201);
   expect(await r.json()).toMatchObject({ team: 'solo', role: 'qa-engineer', cwd: a.work });

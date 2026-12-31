@@ -131,6 +131,7 @@ export async function standIn() {
     rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment
+    waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -539,9 +540,12 @@ export async function standIn() {
       return json(s.skillFit);
     }
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
+    const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
+    if (waits) return json(s.waited(query.get('at')));
     if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
     if (path === '/api/v1/rounds') return json(s.rounds);
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));

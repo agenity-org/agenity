@@ -161,6 +161,7 @@ var whoMay = map[string]access{
 	// What they give and take is that of whoever asks, see for_you.go.
 	"GET /api/v1/home":                    aPerson,
 	"POST /api/v1/home/visit":             aPerson,
+	"GET /api/v1/crew":                    aPerson,
 	"GET /api/v1/for-you":                 aPerson,
 	"POST /api/v1/for-you/{id}/answer":    aPerson,
 	"POST /api/v1/for-you/{id}/take-back": aPerson,

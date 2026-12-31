@@ -4,19 +4,24 @@
   collapse, maximize, close), which also opens with a right click on the head.
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
+  import Empty from '../../parts/Empty.svelte';
+  import Menu from '../../parts/Menu.svelte';
+  import { w } from '../../words/index.js';
   import Board from '../board/Board.svelte';
+  import OneMoment from '../state/OneMoment.svelte';
   import { nameOf } from '../../lib/board.svelte.js';
   import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import Chat from '../chat/Chat.svelte';
-  import { agentHalt } from '../../lib/agentHalt.js';
+  import { agentHalt, needsYou } from '../../lib/agentHalt.js';
   import WsChanges from './WsChanges.svelte';
   import Home from '../../frame/Home.svelte';
   import State from '../../frame/State.svelte';
   import { faceOf, isWhat, placeOf, statusLabel } from '../../lib/agent.js';
+  import { followCrew } from '../../lib/crew.svelte.js';
   import CalmInspector from '../calm/CalmInspector.svelte';
-  import { onDestroy } from 'svelte';
   import Icon from '../Icon.svelte';
   import Face from '../chat/Face.svelte';
   import WsItself from './WsItself.svelte';
@@ -27,6 +32,7 @@
   import { stepOf } from '../../lib/continue.svelte.js';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
+  const a = w.agent;
   let {
     node,
     sessions = [],
@@ -47,83 +53,12 @@
     onteamctxmenu = () => {},  // Sessions pane: right-click team → menu
   } = $props();
 
-  let pickerOpen = $state(false);
-  let widgetMenuOpen = $state(false);
-  // Fixed-popover coordinates for whichever picker is open. Both menus are
-  // rendered position:fixed at the document level so they ESCAPE the .leaf /
-  // .head-left `overflow:hidden` (which is required for split-tree panes but
-  // was CLIPPING the old position:absolute dropdowns → operator-reported
-  // "panes drop down list is still not visible"). On open we capture the
-  // trigger button's getBoundingClientRect() and clamp to the viewport.
-  let widgetMenuPos = $state({ x: 0, y: 0 });
-  let pickerPos = $state({ x: 0, y: 0 });
-  let opener = null;    // the button that a menu was opened with
-  const MENU_W = 256;   // ~16rem agent-menu; widget menu is narrower but clamp by the wider
-
-  function popoverPos(btn) {
-    const r = btn.getBoundingClientRect();
-    const vw = (typeof window !== 'undefined' ? window.innerWidth : 1280);
-    const vh = (typeof window !== 'undefined' ? window.innerHeight : 800);
-    let x = r.left;
-    let y = r.bottom + 4;
-    if (x + MENU_W > vw - 8) x = Math.max(8, vw - MENU_W - 8);     // clamp right edge
-    if (y > vh - 80) y = Math.max(8, r.top - 4 - 240);             // flip above if no room below
-    return { x, y };
-  }
-  function toggleWidgetMenu(e) {
+  // What the pane shows and which agent: a menu each, under the button that opens it.
+  let menu = $state(null); // { of: 'widget' | 'agent', at }
+  function opens(e, of) {
     e.stopPropagation();
-    pickerOpen = false;
-    if (!widgetMenuOpen) widgetMenuPos = popoverPos(opener = e.currentTarget);
-    widgetMenuOpen = !widgetMenuOpen;
-  }
-  function togglePicker(e) {
-    e.stopPropagation();
-    widgetMenuOpen = false;
-    if (!pickerOpen) pickerPos = popoverPos(opener = e.currentTarget);
-    pickerOpen = !pickerOpen;
-  }
-
-  // Dismiss the content-picker + agent-picker on outside-click or ESC. The
-  // menus are now fixed popovers carrying a `.ws-leaf-popover` marker; a click
-  // anywhere outside the trigger wraps OR the popover (or an Escape keypress)
-  // closes whichever is open, and so does a resize. With a scroll that moves the button
-  // the menu moves too: in a narrow pane the click on the button is such a scroll. Listeners are window-level +
-  // cheap; they early-return when nothing is open.
-  function closePickers() { pickerOpen = false; widgetMenuOpen = false; }
-  function onDocPointerDown(e) {
-    if (!pickerOpen && !widgetMenuOpen) return;
-    const el = e.target;
-    // Scope the "inside" test to THIS leaf instance. The trigger wraps + the
-    // fixed popovers all carry data-leaf-id={node.id}; a click only counts as
-    // "inside" when its nearest tagged ancestor belongs to THIS leaf. Opening
-    // pane B's picker therefore closes pane A's (the click is inside B's
-    // [data-leaf-id], not A's), so only one picker is ever open across panes.
-    const inside = el && el.closest ? el.closest('[data-leaf-id]') : null;
-    if (inside && inside.getAttribute('data-leaf-id') === node.id) return;
-    closePickers();
-  }
-  function onDocKeyDown(e) {
-    if (e.key === 'Escape' && (pickerOpen || widgetMenuOpen)) {
-      e.stopPropagation();   // swallow before the root's ESC-priority handler
-      closePickers();
-    }
-  }
-  function onScroll(e) {
-    if (!e.target.contains(opener)) return;
-    if (pickerOpen) pickerPos = popoverPos(opener);
-    if (widgetMenuOpen) widgetMenuPos = popoverPos(opener);
-  }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('pointerdown', onDocPointerDown, true);
-    window.addEventListener('keydown', onDocKeyDown, true);
-    window.addEventListener('scroll', onScroll, true);   // capture: catches nested scrollers
-    window.addEventListener('resize', closePickers);
-    onDestroy(() => {
-      window.removeEventListener('pointerdown', onDocPointerDown, true);
-      window.removeEventListener('keydown', onDocKeyDown, true);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', closePickers);
-    });
+    const r = e.currentTarget.getBoundingClientRect();
+    menu = { of, at: { x: r.left, y: r.bottom + 4 } };
   }
 
   // Agenity itself has a screen to look at, and changes no files.
@@ -157,16 +92,14 @@
     open(name, r.left, r.bottom);
   }
 
-  function choose(name) { onsetagent(name); pickerOpen = false; }
-  function chooseWidget(w) { onsetwidget(w); widgetMenuOpen = false; }
-  // "limit reached" on a small sign; when it ends stands in its title
   // Only a source of models with a price is counted. See the daemon's model gateway.
   function costOf(s) {
     const used = (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
     const most = s?.stat_sheet?.token_budget_usd;
-    return used ? `$${used.toFixed(2)}${most ? ` of $${most.toFixed(2)}` : ''}` : '';
+    return used ? a.costs(used, most) : '';
   }
-  const statusText = (s) => (s?.itself ? { off: 'cannot answer', starts: 'starting' }[s.state] ?? 'live' : agentHalt(s).split(',')[0] || statusLabel(s));
+  // "Limit reached" on a small sign; when it ends stands in its title.
+  const statusText = (s) => (s?.itself ? { off: a.cannotAnswer, starts: a.starting }[s.state] ?? a.is.live : agentHalt(s).split(',')[0] || (a.is[statusLabel(s)] ?? statusLabel(s)));
   function fmtTime(t) { if (!t) return ''; try { return new Date(t).toLocaleTimeString(); } catch { return String(t); } }
 
   // ---------------- Events pane (the LIVE event stream) ----------------
@@ -189,7 +122,7 @@
   // Build team → [session] groups (same shape as the former roster).
   let sessionGroups = $derived.by(() => {
     const q = sQuery.trim().toLowerCase();
-    const match = (s) => !q || (s.name || '').toLowerCase().includes(q) || (s.role || '').toLowerCase().includes(q);
+    const match = (s) => !q || (s.name || '').toLowerCase().includes(q) || isWhat(s).toLowerCase().includes(q);
     const byTeam = new Map();
     for (const tn of teams.map((t) => t.name || t)) byTeam.set(tn, []);
     for (const s of sessions) {
@@ -211,91 +144,61 @@
     out.sort((a, b) => a.team.localeCompare(b.team));
     return out;
   });
+  $effect(() => { if (node.widget === 'sessions') return followCrew(); });
   let liveCount = $derived(sessions.filter((s) => ['live', 'paused'].includes(statusLabel(s)) && !s.unknown).length);
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="leaf {focused ? 'is-focused' : ''}" class:alone={!canClose} data-leaf-id={node.id} onmousedown={onfocus} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
   {#if canClose || node.widget === 'terminal' || node.widget === 'changes'}<!-- alone in its view it needs none, but for the agent that it shows -->
   <header class="leaf-head">
-    <div class="head-left">
-      <span class="wbtn-wrap">
-        <button class="wbtn" title="Change pane type" onclick={toggleWidgetMenu}>
-          <span class="wlabel">{cur.label}</span>
-          <span class="caret"><Icon name="down" size={14} /></span>
-        </button>
-      </span>
-
-      {#if node.widget === 'terminal' || node.widget === 'changes'}
-        <span class="picker-wrap">
-          <button class="agent-pill" title={`Choose which agent this ${node.widget === 'changes' ? 'list' : 'terminal'} shows`} onclick={togglePicker}>
-            {#if boundName}<Face chat={faceOf(boundSession || { name: boundName })} size={22} />{/if}
-            <span class="aname">{boundName || 'Choose an agent'}</span>
-            {#if boundSession}{@const st = statusLabel(boundSession)}<span class="status {st}" title={agentHalt(boundSession) || st}>{st === 'live' ? '' : statusText(boundSession)}</span>{/if}
-            {#if costOf(boundSession)}<span class="cost" title="What its model has cost, with all agents that it started">{costOf(boundSession)}</span>{/if}
-            <span class="caret"><Icon name="down" size={14} /></span>
-          </button>
-        </span>
-      {/if}
-    </div>
-
-    <button class="ctl" type="button" title="More" aria-label={`More for the pane ${cur.label}`} aria-haspopup="menu" onclick={(e) => { e.stopPropagation(); const at = e.currentTarget.getBoundingClientRect(); onctxmenu(at.right - 192, at.bottom + 4); }}><Icon name="more" size={16} /></button>
+    <button class="wbtn" type="button" title={a.pane} aria-haspopup="menu" onclick={(e) => opens(e, 'widget')}><span>{cur.label}</span><Icon name="down" size={16} /></button>
+    {#if node.widget === 'terminal' || node.widget === 'changes'}
+      <button class="agent-pill" type="button" title={a.whichAgent(node.widget === 'changes')} aria-haspopup="menu" onclick={(e) => opens(e, 'agent')}>
+        {#if boundName}<Face chat={faceOf(boundSession || { name: boundName })} size={24} />{/if}
+        <b class="aname">{boundName || a.chooseOne}</b>
+        {#if boundSession}{@const st = statusLabel(boundSession)}<span class="status {st}" class:needs={needsYou(boundSession)} title={agentHalt(boundSession) || st}>{st === 'live' ? '' : statusText(boundSession)}</span>{/if}
+        {#if costOf(boundSession)}<span class="cost" title={a.cost}>{costOf(boundSession)}</span>{/if}
+        <Icon name="down" size={16} />
+      </button>
+    {/if}
+    <span class="ctl"><Button sign="more" label={a.moreOfPane(cur.label)} aria-haspopup="menu" onclick={(e) => { e.stopPropagation(); const at = e.currentTarget.getBoundingClientRect(); onctxmenu(at.right - 192, at.bottom + 4); }} /></span>
   </header>
   {/if}
 
   <div class="leaf-body">
     {#if node.widget === 'sessions'}
       <div class="sessions">
-        <div class="sess-search">
-          <input type="text" placeholder="Filter agents…" bind:value={sQuery} aria-label="Filter agents" onclick={(e) => e.stopPropagation()} />
-          <span class="sess-count">{liveCount} live</span>
+        <div class="find">
+          <input type="search" placeholder={a.filter} bind:value={sQuery} aria-label={a.filter} />
+          <span class="sess-count">{a.live(liveCount)}</span>
         </div>
-        <div class="itself"><WsItself selected={isItself(selectedAgent)} onpick={onpickagent} onmenu={onagentctxmenu} /></div>
-        <div class="sess-scroll">
-          {#if sessionGroups.length === 0 || !sessions.length}
-            <div class="hollow sm">{sessions.length ? 'No matches' : 'No agents yet'}</div>
-          {/if}
+        <WsItself selected={isItself(selectedAgent)} onpick={onpickagent} onmenu={onagentctxmenu} />
+        <div class="list">
+          {#if sessionGroups.length === 0 || !sessions.length}<p class="none">{sessions.length ? a.noMatch : a.none}</p>{/if}
           {#each sessionGroups as g (g.team)}
-            <div class="sess-team">
-              <!-- #11 right-click a team label → Team settings -->
+            <section aria-label={g.team}>
               <div class="team-row">
-              <button
-                class="team-label"
-                title={`${g.team} — right-click for team settings`}
-                oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onteamctxmenu(g.team, e.clientX, e.clientY); }}
-                onclick={(e) => e.stopPropagation()}
-              >{g.team}</button>
-              <button class="srow-act more" title="More" aria-label={`More for team ${g.team}`} onclick={(e) => menuAt(e, onteamctxmenu, g.team)}><Icon name="more" size={16} /></button>
+                <button class="team-label" type="button" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onteamctxmenu(g.team, e.clientX, e.clientY); }} onclick={(e) => menuAt(e, onteamctxmenu, g.team)}>{g.team}</button>
+                <Button sign="more" label={a.moreForTeam(g.team)} aria-haspopup="menu" onclick={(e) => menuAt(e, onteamctxmenu, g.team)} />
               </div>
-              {#if !g.agents.length}<div class="team-empty">no agents</div>{/if}
+              {#if !g.agents.length}<p class="none">{a.noneIn}</p>{/if}
               {#each g.agents as s (s.name)}
                 {@const st = statusLabel(s)}
-                <!-- #11 right-click an agent → Agent settings -->
-                <div
-                  class="srow {selectedAgent === s.name ? 'is-sel' : ''}"
-                  class:off={st === 'stopped'}
-                  role="button"
-                  tabindex="0"
-                  onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
-                  onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onpickagent(s.name); } }}
-                  oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}
-                  title={`${s.name} — ${s.role || 'agent'}${placeOf(s) ? ` on ${placeOf(s)}` : ''} — ${stepOf(s) || s.far?.says || agentHalt(s) || st} · right-click for agent settings`}
-                >
-                  <span class="srow-face"><Face chat={faceOf(s)} size={32} /><span class="srow-dot {st}" title={agentHalt(s) || st}></span></span>
-                  <span class="srow-text">
-                    <span class="srow-name">{s.name}</span>
-                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else if s.far?.state === 'sign_in' && !s.exited}<span class="srow-halt">Sign in to Claude</span>{:else}<span class="srow-role">{stepOf(s) || (st === 'stopped' ? 'Stopped' : isWhat(s))}{#if placeOf(s)}<span class="srow-place"> · {placeOf(s)}</span>{/if}</span>{/if}
-                  </span>
-                  <!-- Lifecycle (Restart, Stop, Start …) lives in the right-click
-                       menu + the Agent Details panel; the row stays
-                       click-to-focus + right-click-for-menu with only the
-                       open-in-new-pane affordance here. -->
-                  <span class="srow-acts">
-                    <button class="srow-act more" title="More" aria-label={`More for ${s.name}`} onclick={(e) => menuAt(e, onagentctxmenu, s.name)}><Icon name="more" size={16} /></button>
-                    <button class="srow-act new-pane" title="Open in a new pane" aria-label={`Open ${s.name} in a new pane`} onclick={(e) => { e.stopPropagation(); onopenagentnew(s.name); }}><Icon name="plus" size={15} /></button>
-                  </span>
+                <div class="srow" class:is-sel={selectedAgent === s.name} class:off={st === 'stopped'} oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}>
+                  <button class="body" type="button" aria-current={selectedAgent === s.name ? 'true' : undefined} onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
+                    title={`${s.name}: ${isWhat(s)}${placeOf(s) ? ` on ${placeOf(s)}` : ''}, ${stepOf(s) || s.far?.says || agentHalt(s) || st}`}>
+                    <span class="face"><Face chat={faceOf(s)} size={36} /><span class="srow-dot {st}" class:needs={needsYou(s)} title={agentHalt(s) || st}></span></span>
+                    <span class="words">
+                      <b class="srow-name">{s.name}</b>
+                      {#if st === 'halted'}<span class="srow-halt" class:needs={needsYou(s)}>{agentHalt(s)}</span>{:else if s.far?.state === 'sign_in' && !s.exited}<span class="srow-halt needs">{a.signIn}</span>{:else}<span class="srow-role">{stepOf(s) || (st === 'stopped' ? a.isStopped : isWhat(s))}{#if placeOf(s)}<span class="srow-place"> · {placeOf(s)}</span>{/if}</span>{/if}
+                    </span>
+                  </button>
+                  <span class="new-pane"><Button sign="plus" label={a.openNew(s.name)} onclick={(e) => { e.stopPropagation(); onopenagentnew(s.name); }} /></span>
+                  <Button sign="more" label={a.moreFor(s.name)} aria-haspopup="menu" onclick={(e) => menuAt(e, onagentctxmenu, s.name)} />
                 </div>
               {/each}
-            </div>
+            </section>
           {/each}
         </div>
       </div>
@@ -311,28 +214,19 @@
       {#if hasRepo(kanbanAgent)}
         {@const repo = kanbanAgent.repo_url || kanbanAgent.github_url}
         {@const of = { project: kanbanAgent.team || 'default', agent: (kanbanAgent.team || 'default') === 'default' ? kanbanAgent.name : '' }}
-        <div class="widget-host"><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></div>
-      {:else}
-        <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
-      {/if}
+        <div class="widget-host"><OneMoment><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></OneMoment></div>
+      {:else}<Empty title={a.noBoard} />{/if}
     {:else if node.widget === 'events'}
-      <div class="events">
-        <div class="ev-bar">
-          <input type="text" placeholder="Filter events…" bind:value={evQuery} aria-label="Filter events" onclick={(e) => e.stopPropagation()} />
-          <span class="ev-count">{eventFeed.length}</span>
+      <div class="sessions">
+        <div class="find">
+          <input type="search" placeholder={a.filterEvents} bind:value={evQuery} aria-label={a.filterEvents} />
+          <span class="sess-count ev-count">{eventFeed.length}</span>
         </div>
-        <div class="ev-scroll">
+        <div class="list events">
           {#each eventFeed as e, i (e.id ?? (e.at || '') + '|' + i)}
-            <div class="ev-row">
-              <span class="ev-time">{fmtTime(e.at)}</span>
-              <span class="ev-kind">{e.kind || 'event'}</span>
-              <span class="ev-actor">{(e.actor === 'operator' && e.by) || e.actor || ''}</span>
-              <span class="ev-body">{e.body || ''}</span>
-            </div>
+            <div class="ev-row"><span>{fmtTime(e.at)}</span><b>{e.kind || 'event'}</b><b>{(e.actor === 'operator' && e.by) || e.actor || ''}</b><span>{e.body || ''}</span></div>
           {/each}
-          {#if eventFeed.length === 0}
-            <div class="hollow sm">{events.length ? 'No events match.' : 'No events yet.'}</div>
-          {/if}
+          {#if eventFeed.length === 0}<p class="none">{events.length ? a.noEventLike : a.noEvents}</p>{/if}
         </div>
       </div>
     {:else if node.widget === 'chat'}
@@ -351,143 +245,75 @@
   </div>
 </div>
 
-<!-- Picker popovers rendered OUTSIDE .leaf as position:fixed so they escape
-     the .leaf / .head-left `overflow:hidden` that was clipping the old
-     position:absolute dropdowns. Coords captured from the trigger rect on
-     open + clamped to the viewport; closed on outside-click / ESC / scroll /
-     resize via the window listeners above. -->
-{#if widgetMenuOpen}
-  <div class="menu ws-leaf-popover" data-leaf-id={node.id} role="menu" style={`left:${widgetMenuPos.x}px; top:${widgetMenuPos.y}px`}>
-    {#each PANE_TYPES as w}
-      <button class="menu-item" class:active={w.id === node.widget} onclick={(e) => { e.stopPropagation(); chooseWidget(w.id); }}>
-        {w.label}
-      </button>
-    {/each}
-  </div>
-{/if}
-{#if pickerOpen}
-  <div class="menu agent-menu ws-leaf-popover" data-leaf-id={node.id} role="menu" style={`left:${pickerPos.x}px; top:${pickerPos.y}px`}>
-    {#if agentOptions.length === 0}<div class="menu-empty">no sessions yet</div>{/if}
-    {#each agentOptions as s}
-      <button class="menu-item" class:active={s.name === boundName} onclick={(e) => { e.stopPropagation(); choose(s.name); }}>
-        <Face chat={faceOf(s)} size={24} />
-        <span class="mname">{s.name}</span>
-        <span class="status {statusLabel(s)}" title={agentHalt(s)}>{statusText(s)}</span>
-      </button>
-    {/each}
-  </div>
+{#snippet face(s)}<Face chat={faceOf(s)} size={24} />{/snippet}
+{#if menu?.of === 'widget'}
+  <Menu label={a.pane} at={menu.at} onclose={() => (menu = null)} items={PANE_TYPES.map((p) => ({ label: p.label, checked: p.id === node.widget, onpick: () => onsetwidget(p.id) }))} />
+{:else if menu}
+  <Menu label={a.whichAgent(node.widget === 'changes')} at={menu.at} {face} onclose={() => (menu = null)}
+    items={agentOptions.length ? agentOptions.map((s) => ({ label: s.name, more: statusText(s), face: s, checked: s.name === boundName, onpick: () => onsetagent(s.name) })) : [{ label: a.none, disabled: true }]} />
 {/if}
 
 <style>
-  .leaf { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; background: var(--calm-surface); overflow: hidden; }
-  .leaf.is-focused:not(.alone) .leaf-head:has(.agent-pill) { box-shadow: inset 0 2px 0 0 var(--calm-accent); } /* where one types */
+  .leaf { container-type: inline-size; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; background: var(--ground); overflow: hidden; }
+  .is-focused:not(.alone) .leaf-head:has(.agent-pill) { box-shadow: inset 0 3px 0 0 var(--ink); } /* where one types */
+  .leaf-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s1); min-height: 48px; padding-inline-start: var(--s2); border-bottom: 1px solid var(--line); }
+  .ctl { flex: 0 0 auto; margin-inline-start: auto; }
+  .wbtn, .agent-pill { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; min-height: var(--size-tap); padding: 0 var(--s1); border: 0; background: none; font-size: var(--small); cursor: pointer; }
+  .wbtn { flex: 0 0 auto; font-weight: var(--w-strong); }
+  .wbtn:has(+ .agent-pill) { color: var(--soft); font-weight: var(--w-text); }
+  .agent-pill { flex: 0 1 auto; }
+  @media (hover: hover) { .wbtn:hover, .agent-pill:hover { text-decoration: underline; text-underline-offset: 3px; } }
+  .leaf-head button > :global(svg) { flex: 0 0 auto; }
+  .aname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); } /* longer words, the name goes first */
+  .status.live { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--sea); }
+  /* In a narrow pane the name needs the room: the state is its colour then, and stands in the title and in the list. */
+  @container (max-width: 23rem) {
+    .status:not(.live) { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--soft); text-indent: 100%; }
+    .status.needs { background: var(--red); }
+  }
+  .cost { flex: 0 1 auto; overflow: hidden; color: var(--soft); white-space: nowrap; }
+  .needs { color: var(--red); font-weight: var(--w-strong); }
 
-  .leaf-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 42px; box-sizing: border-box; padding: 0 0.45rem 0 0.6rem; border-bottom: 1px solid var(--calm-border); flex: 0 0 auto; }
-  .head-left { display: flex; align-items: center; gap: 0.4rem; min-width: 0; flex: 1 1 auto; overflow: hidden; }
-
-  .wbtn-wrap, .picker-wrap { position: relative; }
-  .wbtn, .agent-pill { display: inline-flex; align-items: center; gap: 0.4rem; background: transparent; border: 0; color: var(--calm-fg); border-radius: 8px; padding: 0.25rem 0.45rem; font: inherit; font-size: 0.84rem; cursor: pointer; max-width: 16rem; min-width: 0; transition: background 0.14s ease, border-color 0.14s ease; }
-  .wbtn:hover, .agent-pill:hover { background: var(--calm-chip-hover); }
-  .wbtn .caret { opacity: 0; }
-  .wbtn:hover .caret, .wbtn:focus-visible .caret { opacity: 0.6; }
-  .wbtn-wrap:has(+ .picker-wrap) .wbtn { color: var(--calm-fg-muted); font-weight: 500; }
-  .wlabel { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .caret { opacity: 0.6; }
-  .agent-pill .aname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .status { font-size: 0.74rem; padding: 0.08rem 0.45rem; border-radius: 7px; font-weight: 500; flex: 0 0 auto; }
-  .status.live { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: var(--calm-ok); }
-  .cost { font-size: 0.7rem; color: var(--calm-fg-muted); white-space: nowrap; flex: 0 1 auto; overflow: hidden; }
-  .status.halted { color: var(--calm-warn-text); background: var(--sun-wash); }
-  .status.halted { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* longer words, the name goes first */
-  .status.exited, .status.offline, .status.unknown, .status.stopped { color: var(--calm-fg-muted); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
-
-  .ctl { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 8px; cursor: pointer; font-size: 0.85rem; transition: background 0.14s ease, color 0.14s ease; }
-  .ctl:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
-
-  /* Fixed-positioned popover (rendered outside .leaf to escape overflow:hidden).
-     left/top come from the inline style set on open; z-index sits above the
-     split-tree but below the root ctx-menu (1300). */
-  .menu { position: fixed; z-index: 200; min-width: 12rem; max-width: 16rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; padding: 0.35rem; box-shadow: var(--calm-shadow-lg); display: flex; flex-direction: column; gap: 0.1rem; max-height: 60vh; overflow: auto; }
-  .agent-menu { min-width: 16rem; max-width: 20rem; }
-  .menu-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.55rem; background: transparent; border: 0; border-radius: 8px; color: var(--calm-fg); font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; width: 100%; }
-  .menu-item:hover { background: var(--calm-chip-hover); }
-  .menu-item.active { background: color-mix(in srgb, var(--calm-accent) 16%, transparent); }
-  .menu-item .mname { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .menu-empty { padding: 0.6rem; color: var(--calm-fg-muted); font-size: 0.78rem; text-align: center; }
-
-  .leaf-body { flex: 1; min-height: 0; min-width: 0; overflow: hidden; position: relative; background: var(--calm-surface); }
+  .leaf-body { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+  .leaf-body > :global(.empty) { margin: var(--s4); }
   .full-host { height: 100%; overflow: hidden; }
-  .widget-host { height: 100%; min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .widget-host { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
   .widget-host > :global(*) { flex: 1; min-height: 0; }
 
-  .hollow { color: var(--calm-fg-muted); font-size: 0.84rem; padding: 1.4rem; margin: 0.7rem; text-align: center; background: var(--calm-surface-2); border: 1px dashed var(--calm-border); border-radius: 6px; }
-  .hollow.sm { padding: 0.9rem; }
-
-  /* ---- Sessions pane (the agent list; replaces the old roster) ---- */
   .sessions { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .itself { flex: 0 0 auto; padding: 0.4rem 0.4rem 0; }
-  .itself:empty { display: none; }
-  .sess-search { flex: 0 0 auto; padding: 0.5rem 0.55rem; display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px solid var(--calm-border); }
-  .sess-search input { flex: 1; min-width: 0; padding: 0.38rem 0.55rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.78rem; }
-  .sess-search input::placeholder { color: var(--calm-fg-muted); }
-  .sess-search input:focus { outline: none; border-color: var(--calm-accent); }
-  .sess-count { font-size: 0.74rem; color: var(--calm-fg-muted); white-space: nowrap; }
-  .sess-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0.4rem 0.4rem 1rem; }
-  .sess-team { margin-bottom: 0.55rem; }
-  .team-label { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; color: var(--calm-fg-muted); font-weight: 600; padding: 0.5rem 0.5rem 0.3rem; background: transparent; border: 0; cursor: context-menu; }
-  .team-label:hover { color: var(--calm-fg-muted); }
-  .srow { display: flex; align-items: center; gap: 0.65rem; padding: 0.42rem 0.5rem; border-radius: 10px; cursor: pointer; transition: background 0.13s ease; }
-  .srow:hover { background: var(--calm-chip-hover); }
-  .srow.is-sel { background: color-mix(in srgb, var(--calm-accent) 14%, transparent); }
-  .srow.off .srow-face, .srow.off .srow-name { opacity: 0.6; }
-  .srow-face { position: relative; flex: 0 0 auto; display: inline-flex; }
-  .srow-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.1rem; line-height: 1.2; }
-  .srow-name { font-size: 0.86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--calm-fg); }
-  .srow-role { font-size: 0.74rem; color: var(--calm-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .srow-halt { font-size: 0.74rem; color: var(--calm-warn-text); }
-  .srow-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--calm-surface); }
-  .srow-dot.live { background: var(--calm-ok); }
-  .srow-dot.halted { background: var(--calm-warn); }
-  .srow-dot.exited, .srow-dot.offline, .srow-dot.unknown, .srow-dot.stopped { background: var(--calm-fg-faint); }
-  .srow-acts { display: inline-flex; align-items: center; gap: 0.1rem; flex: 0 0 auto; }
-  .srow-act { width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.8rem; line-height: 1; opacity: 0; transition: opacity 0.13s ease, background 0.13s ease, color 0.13s ease; }
-  .srow:hover .srow-act, .team-row:hover .srow-act, .srow-act:focus-visible { opacity: 1; }
-  .team-row { display: flex; align-items: center; padding-right: 0.5rem; }
-  .team-empty { padding: 0.2rem 0.5rem; font-size: 0.72rem; color: var(--calm-fg-muted); }
-  .srow-act:hover { background: var(--calm-chip); color: var(--calm-accent); }
+  .find { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
+  .find input { flex: 1; min-width: 0; min-height: var(--size-tap); padding: 0 var(--s3); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); }
+  .find input::placeholder { color: var(--soft); opacity: 1; }
+  .sess-count { color: var(--soft); font-size: var(--small); white-space: nowrap; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--s4); }
+  .none { padding: var(--s2) var(--s3); color: var(--soft); font-size: var(--small); }
+  section + section { margin-top: var(--s3); }
+  .team-row { display: flex; align-items: center; padding-inline-start: var(--s3); }
+  .team-label { flex: 1; min-width: 0; min-height: var(--size-tap); border: 0; background: none; color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+  .srow { display: flex; align-items: center; padding-inline-start: var(--s2); }
+  @media (hover: hover) { .srow:hover { background: var(--tint); } }
+  .srow.is-sel { background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
+  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: var(--s1) 0; border: 0; background: none; text-align: start; cursor: pointer; }
+  .off .face, .off .srow-name { opacity: 0.6; }
+  .face { position: relative; flex: 0 0 auto; display: inline-flex; }
+  .words { min-width: 0; flex: 1; display: grid; line-height: 1.25; }
+  .srow-name, .srow-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow-role, .srow-halt { color: var(--soft); font-size: var(--small); }
+  .srow-halt.needs { color: var(--red); }
+  .srow-dot { position: absolute; inset-inline-end: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--ground); background: var(--soft); }
+  .srow-dot.live { background: var(--sea); }
+  .srow-dot.needs { background: var(--red); }
+  /* With a mouse the second way to an agent comes where one points; the first one is always there. */
+  .new-pane { opacity: 0; }
+  .srow:hover .new-pane, .new-pane:focus-within { opacity: 1; }
 
-  .mono { font-family: ui-monospace, monospace; }
+  .events { font-family: var(--code); font-size: var(--tiny); }
+  .ev-row { display: grid; grid-template-columns: 4.5rem 7rem 6rem minmax(0, 1fr); gap: var(--s2); align-items: baseline; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); }
+  .ev-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev-row span { color: var(--soft); }
 
-  /* ---- Events pane (the live runtime event stream) ---- */
-  .events { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .ev-bar { flex: 0 0 auto; padding: 0.5rem 0.55rem; display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px solid var(--calm-border); }
-  .ev-bar input { flex: 1; min-width: 0; padding: 0.38rem 0.55rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.78rem; }
-  .ev-bar input::placeholder { color: var(--calm-fg-muted); }
-  .ev-bar input:focus { outline: none; border-color: var(--calm-accent); }
-  .ev-count { font-size: 0.74rem; color: var(--calm-fg-muted); white-space: nowrap; }
-  .ev-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0.2rem 0; }
-  .ev-row { display: grid; grid-template-columns: 64px 110px 96px 1fr; gap: 0.45rem; padding: 0.2rem 0.6rem; font-size: 0.72rem; font-family: ui-monospace, monospace; border-bottom: 1px solid var(--calm-border); align-items: baseline; }
-  .ev-row:hover { background: var(--calm-chip-hover); }
-  .ev-time { color: var(--calm-fg-muted); }
-  .ev-kind { color: var(--calm-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ev-actor { color: var(--calm-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ev-body { color: var(--calm-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  /* Where there is no mouse to hover with, the way to the menu is always there. */
-  @media (max-width: 719px), (pointer: coarse) {
-    .srow-act.more { opacity: 1; width: 40px; height: 40px; font-size: 1.1rem; }
-    .srow { min-height: 44px; padding-top: 0.1rem; padding-bottom: 0.1rem; }
-    .team-label { min-height: 40px; }
-  }
   /* A phone shows one pane at a time: nothing to split, close or lay out. */
-  @media (max-width: 719px) {
-    .leaf-head { padding: 0.15rem 0.4rem; }
-    .leaf-head:not(:has(.agent-pill)), .leaf-head .wbtn-wrap, .leaf-head .ctl, .srow-act.new-pane { display: none; }
-    .agent-pill { min-height: 40px; }
-    .menu-item { min-height: 44px; }
-    .sess-search input, .ev-bar input { min-height: 40px; font-size: 16px; }
-    .srow-name { font-size: 0.95rem; }
-    .srow-role { font-size: 0.78rem; }
-  }
+  @media (pointer: coarse) { .new-pane { opacity: 1; } }
+  @media (max-width: 719px) { .leaf-head:not(:has(.agent-pill)), .wbtn, .ctl, .new-pane { display: none; } }
 </style>

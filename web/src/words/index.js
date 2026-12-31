@@ -1,20 +1,28 @@
 // Every text of the page, in this one folder: a file for each view, and nothing that is written out in a component.
 // A sentence with a number or a name in it is a function, because another language puts them somewhere else.
 // Another language is another folder with the same names, and `lang` and `dir` go to the page with it.
+import agent from './agent.js';
+import begin from './begin.js';
 import board from './board.js';
+import changes from './changes.js';
 import chat from './chat.js';
 import checks from './checks.js';
 import frame from './frame.js';
 import home from './home.js';
 import library from './library.js';
 import mine from './mine.js';
+import others from './others.js';
 import parts from './parts.js';
 import people from './people.js';
+import plan from './plan.js';
+import roles from './roles.js';
+import room from './room.js';
+import settings from './settings.js';
 import state from './state.js';
 
 export const lang = 'en';
 export const dir = 'ltr';
-export const w = { board, chat, checks, frame, home, library, mine, parts, people, state };
+export const w = { agent, begin, board, changes, chat, checks, frame, home, library, mine, others, parts, people, plan, roles, room, settings, state };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

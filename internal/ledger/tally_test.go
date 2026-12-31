@@ -32,6 +32,11 @@ func TestHowLongATicketTakes(t *testing.T) {
 	if half, usual := fmt.Sprintf("%.1f", float64(last.Half)/3600), fmt.Sprintf("%.1f", float64(last.Usual)/3600); half != want[2] || usual != want[1] {
 		t.Errorf("half within %s hours, and 85 of 100 within %s", half, usual)
 	}
+	// The sizes 5 (25.8, 50.2, 70.3 and 95 hours) and 2 (2.5, 24.7 and 48) have three or more, and 1 and 3 have two.
+	if got, want := s.Took.Until(endOf("2027-01-19")), (map[string]int64{Within + "3600": 1, Within + "14400": 1, Within + "28800": 1, Within + "172800": 5, Within + "259200": 2, Within + "604800": 1,
+		OfSize + "5": 4, OfSize + "3": 2, OfSize + "2": 3, OfSize + "1": 2, Middle + "5": 180_600, Middle + "2": 88_800, Handed + Limit: 1}); !maps.Equal(got, want) {
+		t.Errorf("it took %v, and not %v", got, want)
+	}
 	if c.Begun < 0 || c.Moments[c.Begun].Event.Kind != WorkStarted || c.Moments[c.Begun].Scope != 26 {
 		t.Errorf("the work began at the moment %d", c.Begun)
 	}
@@ -102,6 +107,63 @@ func usually(c Course) (half, usual int) {
 	return 0, 0
 }
 
+// tookThen is State.Took, counted from where each ticket stands at the end.
+func tookThen(s State) map[string]int64 {
+	all, sized := map[string]int64{}, map[int][]int{}
+	for _, w := range s.Course.Ways {
+		n := len(w.Steps) - 1
+		if w.Steps[n].Place != Proven || w.Begun < 0 {
+			continue
+		}
+		for n > 0 && w.Steps[n-1].Place == Proven {
+			n--
+		}
+		took := int(s.Course.Moments[w.Steps[n].From].At.Sub(s.Course.Moments[w.Begun].At).Seconds())
+		hours, span := float64(took)/3600, "0"
+		for _, up := range []float64{168, 72, 48, 24, 8, 4, 1} {
+			if hours <= up {
+				span = fmt.Sprint(int(up * 3600))
+			}
+		}
+		all[Within+span]++
+		if !w.Steps[n].Guessed {
+			sized[w.Steps[n].Points] = append(sized[w.Steps[n].Points], took)
+		}
+	}
+	for size, list := range sized {
+		slices.Sort(list)
+		all[fmt.Sprint(OfSize, size)] = int64(len(list))
+		if len(list) >= 3 {
+			all[fmt.Sprint(Middle, size)] = int64(list[int(math.Ceil(float64(len(list))/2))-1])
+		}
+	}
+	for _, w := range s.Course.Ways {
+		for i, m := range s.Course.Moments {
+			if m.Event.Kind != WorkHandedOver || m.Event.Ticket != w.Number {
+				continue
+			}
+			had, has := w.At(i-1).Who, w.At(i).Who
+			begun := w.Begun >= 0 && w.Begun <= i
+			if had != "" && has != "" && had != has && (!begun || m.At.Sub(s.Course.Moments[w.Begun].At) > 2*time.Minute) {
+				all[Handed+m.Event.Data.Why]++
+			}
+		}
+	}
+	return all
+}
+
+// A lead that puts a ticket into work and gives it away has not worked at it, and nothing went over. An hour later it did.
+func TestWhatIsGivenAwayAtOnceDoesNotGoOver(t *testing.T) {
+	for after, want := range map[time.Duration]int64{time.Minute: 0, time.Hour: 1} {
+		made, begun := event("1", 1, TicketCreated, noon, Data{}), event("2", 1, WorkStarted, noon.Add(time.Hour), Data{})
+		begun.By.Agent = "ann"
+		given := event("3", 1, WorkHandedOver, begun.At.Add(after), Data{To: "bob", Why: Given})
+		if got := Fold([]Event{made, begun, given}, noon.Add(day)).Took.Until(noon.Add(day))[Handed+Given]; got != want {
+			t.Errorf("given away after %s: it went over %d times", after, got)
+		}
+	}
+}
+
 // What the checks and the cost were at a moment is what was counted when that moment was now, and nothing gets lost.
 func TestTheSumsAreAsTheyWereAndAddUp(t *testing.T) {
 	end, sum := noon.Add(14*day), func(sums map[string]int64, of string) (all int64) {
@@ -131,6 +193,9 @@ func TestTheSumsAreAsTheyWereAndAddUp(t *testing.T) {
 			}
 			if a, b := clear(maps.Clone(checks)), clear(then.Checks.Until(at)); !maps.Equal(a, b) {
 				t.Fatalf("seed %d, %s: the checks are %v, and then they were %v", seed, at, a, b)
+			}
+			if a, b := clear(whole.Took.Until(at)), clear(then.Took.Until(at)); !maps.Equal(a, b) || !maps.Equal(a, clear(tookThen(then))) {
+				t.Fatalf("seed %d, %s: it took %v, then it was %v, and counted from the tickets %v", seed, at, a, b, tookThen(then))
 			}
 			var used, cached, pushes, points int64
 			for _, e := range once(events) {

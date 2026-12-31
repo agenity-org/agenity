@@ -72,8 +72,8 @@ fi
 # With a disk for each account the program may make one, never take one away, and a rule of its own
 # holds it to one form. Agenity gets no disk of these.
 each() { on --set elsewhere.kubernetes.signIns.enabled=true "$@"; }
-if [ "$(each | grep -A1 'resources: \["persistentvolumeclaims"\]$' | sed -n 's/^    verbs: //p')" != '["create", "get", "list"]' ]; then
-	echo "FAIL: the program that creates Pods does not have the three rights for the disks of accounts"
+if [ "$(each | grep -A1 'resources: \["persistentvolumeclaims"\]$' | sed -n 's/^    verbs: //p')" != '["create", "get"]' ]; then
+	echo "FAIL: the program that creates Pods does not have the two rights for the disks of accounts, or has more"
 	exit 1
 fi
 if [ "$(each | grep -cE '^kind: ValidatingAdmissionPolicy(Binding)?$')" != 4 ] || [ "$(each | grep -A1 'name: AGENITY_PODS_SIGN_INS$' | grep -c 'value: account$')" != 1 ] ||

@@ -1,0 +1,98 @@
+// New work, one more agent, what an agent runs on, and the first steps of a person.
+export default {
+  /** One button does two things after another, or the page waits for one. */
+  notSaid: (why) => `Agenity did not say what is there: ${why}`,
+  trust: 'Trust this folder and start',
+  anyway: 'Start it anyway',
+  change: 'Change',
+  done: 'Done',
+
+  // New work
+  lead: {
+    ask: 'What do you want to get done?',
+    why: 'Your lead asks what it needs to know and begins. It starts more agents when the work needs them.',
+    example: 'For example: a website for my coffee shop, with the menu and the opening hours',
+    send: 'Send',
+    starting: 'Your lead is starting…',
+    orGoOn: 'Or go on with a lead that is there',
+    goOn: (name, team) => `Go on with ${name} in ${team}`,
+    speak: 'Speak instead of typing',
+    stopListening: 'Stop listening',
+    hears: 'You are speaking.',
+    writes: 'Writing down what you said.',
+    listens: 'Listening.',
+    gitUnknown: (why) => `Your Git accounts are not known: ${why}`,
+    changeProject: 'Change the project',
+    doneProject: 'Done with the project',
+    nameFault: 'The name of a project has 3 to 40 letters, digits or hyphens.',
+    isTaken: (name) => `There is a project ${name} already. Choose it in the list, or take another name.`,
+    is: 'Your lead is',
+    what: 'the lead',
+  },
+
+  // One more agent
+  add: {
+    title: (team) => `Add an agent to ${team}`,
+    nobody: 'Nobody works in this team, so it has no project yet. Begin with “New work”: the lead that you get there starts the others.',
+    beside: (name, leads) => `It works on the same project as ${name}.${leads ? ` You do not have to do this: ${name} starts the agents that the work needs. If you add one yourself, tell ${name} about it.` : ''}`,
+    forWhat: 'What does it answer for?',
+    name: 'Its name',
+    start: 'Start it',
+    starting: 'It is starting…',
+    first: 'Choose what it answers for first.',
+    who: 'this agent',
+    is: 'It is',
+    what: 'the program and the model',
+    roles: 'what an agent can answer for',
+  },
+
+  // The program, the model and the account of a new agent
+  runs: {
+    line: (says, program, model) => `${says} ${program}${model ? ` with ${model}` : ''}.`,
+    changeOf: (what) => `Change ${what}`,
+    doneWith: (what) => `Done with ${what}`,
+    first: 'First connect your account. You need to do that only once.',
+    program: 'Program',
+    programOf: (who) => `Program for ${who}`,
+    model: 'Model',
+    modelOf: (who) => `Model for ${who}`,
+    itsOwn: 'its own choice',
+    account: 'Account',
+    accountOf: (who) => `Account for ${who}`,
+    ofComputer: 'the sign-in of this computer',
+    pick: 'Choose an account',
+    ended: (label) => `${label} (sign-in ended)`,
+    signInAgain: (maker) => `The ${maker} sign-in has ended. Sign in again`,
+    connect: (maker) => `Connect ${maker} account`,
+    addKey: 'Add a key',
+    keyFor: (name) => `The key for ${name}`,
+    getKey: 'Get a key',
+    saveKey: 'Save key',
+    saving: 'Saving…',
+    login: ['It can also use the sign-in of this computer: run', 'there once. Then no account is needed here.'],
+  },
+
+  // The window of a sign-in to a subscription
+  signIn: {
+    title: (maker, again) => `Sign in to ${maker}${again ? ' again' : ''}`,
+    same: (who) => `Sign in to the same account: ${who}`,
+    how: (program, how, first) => [`This is ${program} itself.`, how, 'Agenity keeps no copy of your sign-in.', first].filter(Boolean).join(' '),
+    starting: (program) => `Starting ${program}…`,
+    fails: (why) => `The sign-in does not start: ${why}`,
+    nobody: 'Nobody is signed in. The window says why.',
+    left: 'This sign-in ended when you left the page.',
+    name: 'Name (optional)',
+    example: 'for example Work',
+    paste: 'Paste the code',
+  },
+
+  // The first steps
+  first: {
+    title: 'Set up Agenity',
+    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later in the settings.',
+    toDo: 'to do',
+    back: 'Back',
+    next: 'Next',
+    begin: 'Begin',
+  },
+};
