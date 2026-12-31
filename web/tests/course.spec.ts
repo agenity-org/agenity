@@ -82,11 +82,18 @@ test('a course that came in parts is the same as all of it at once, and what the
   for (const part of parts) { had.push(unpack(part, had.at(-1))); were.push(seen(had.at(-1))); }
   expect(were.at(-1)).toEqual(seen(unpack({ ...courseOf('shop'), models: {} })));
   had.forEach((c, i) => expect(seen(c), `the course ${i} after the others`).toEqual(were[i]));
+  parts.forEach((part, i) => expect(seen(unpack(part, had[i - 1])), `the course ${i} once more`).toEqual(were[i]));
   const c = had.at(-1), nothing = { ...parts.at(-1), after: c.mark, cards: [{ number: 1, title: 'Another title' }], days: c.days.slice(-1), course: { from: 0, at: [], ticket: [], kind: [], by: [], lines: {}, ways: [], begun: [], kinds: [], names: [['', ''], ['', '']], types: [], places: [] }, checks: { names: [], rows: [] }, cost: { names: [], rows: [] }, took: { names: [], rows: [] } };
   const same = unpack(nothing, c), end = c.at[c.many - 1];
   expect(drawing(same, end, 330), 'without a new moment the picture is the same').toBe(drawing(c, end, 330));
   expect([same.byNumber.get(1).title, c.byNumber.get(1).title, same.tickets[1]]).toEqual(['Another title', 'Piece 1', c.tickets[1]]);
   expect(seen(same)).toEqual({ ...were.at(-1), tickets: same.tickets, numbers: [...same.byNumber].sort(([a]: any, [b]: any) => a - b) });
+  const steps: Parameters<typeof small>[1] = [[0, 'ticket.created', 1, 'ready', 5], [60, 'work.started', 1, 'work', 5]], one = { ...small(at(10, 9), steps.slice(0, 1)), mark: 'one' }, two = small(at(10, 9), steps) as any;
+  two.course.late = [1, 1800]; // it was learned half an hour late
+  const late = lastOf(two, 'one');
+  late.course.late = [0, 1800];
+  expect(seen(unpack(late, unpack(one))).happened).toEqual(seen(unpack(two)).happened);
+  expect(unpack(two).event(1)).toMatchObject({ at: at(10, 10), happened: at(10, 9, 30), kind: 'work.started' });
   for (const other of [undefined, null, had[0], { ...c, mark: '' }]) expect(() => unpack(nothing, other)).toThrow(RangeError);
 });
 

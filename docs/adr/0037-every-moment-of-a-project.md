@@ -146,7 +146,8 @@ has the same then as with all of it at once.
 A page gets all of it again when what it has is no part of the course any more: something was learned that happened earlier, a ticket has another title, sizes came to a project that was
 counted in tickets, the daemon was started again. It need not know why. It asks, and `after` is not there. The mark stands for all that is counted, so when nothing is new the
 daemon says so (`304`) before it writes any of it. Of a project with 100,000 events, of which 31,000 are moments, one more event is 1.1 kB and a tenth of a millisecond, and all of it 4.3 MB and
-80 ms; so ten open pages beside forty agents cost next to nothing.
+80 ms. Ten open pages in a project of 50,000 events take 41 ms of the daemon together after one more event, of which 15 are for the end of the project, once for all of them, and
+2.4 kB each. With all of it each time it was 820 ms, and 0.5 MB each.
 
 ## What it costs
 
