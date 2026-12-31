@@ -376,7 +376,10 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 		r := newRepo(t)
 		logins := excelFile(t, []string{"Shop"}, textRows([]string{"Logins of the shop"}, []string{"Who", "Password"}, []string{"ada", "crocus"}, []string{"ben", "lavender"}))
 		letter := wordFile(t, para("Heading1", "The shop"), para("", "The bell rings twice."), para("", "The password of the shop is edelweiss."), wordTable([]string{"Who", "PIN"}, []string{"ada", "7301"}))
+		house := wordFile(t, para("Title", "House rules"), para("", "1. Keys"), para("", "1.1 The password of the gate in docs/till.md is hollyhock."), para("", "1.2 The password of the cellar is:"), para("", "snapdragon7"),
+			para("", "2. Guests"), para("", "2.1 Guests ring the bell of docs/till.md."), para("", "2.2 They leave by the garden."))
 		r.commit("docs: the till", map[string]string{
+			"docs/house.docx":     string(house),
 			"docs/till.md":        "# The till\n\nIt opens at nine.\n\nThe password of the till is sunflower.\n\nIt closes at six.\n",
 			"docs/wall.md":        "# PIN: 8405\n\n## Password: daffodil\n\nIt hangs on the wall.\n",
 			"docs/logins.xlsx":    string(logins),
@@ -399,7 +402,7 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 			all += asJSON(t, v)
 			return asJSON(t, v)
 		}
-		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405", "crocus", "lavender", "edelweiss", "7301"}
+		secrets := []string{"sunflower", "marigold", "hyacinth", "tulip", "x8Hs72kQpLm41", "daffodil", "8405", "crocus", "lavender", "edelweiss", "7301", "hollyhock", "snapdragon7"}
 		for _, words := range append([]string{"What is the password of the till?", "password", "token of the scanner", "What hangs on the wall?"}, secrets...) {
 			says(k.ask(t, who, words).Results, nil) // and not the question itself
 		}
@@ -417,13 +420,18 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 		for _, file := range []struct {
 			name, near string
 			content    []byte
-		}{{"docs/logins.xlsx", "| Who | Password |", logins}, {"docs/shop.docx", "The bell rings twice.", letter}} {
+		}{{"docs/logins.xlsx", "| Who | Password |", logins}, {"docs/shop.docx", "The bell rings twice.", letter}, {"docs/house.docx", "2.1 Guests ring the bell of docs/till.md.", house}} {
 			if o := says(k.Open(t.Context(), who, "file:"+file.name)); !strings.Contains(o, file.near) || !strings.Contains(o, credential.LeftOut) {
 				t.Errorf("%s: %s", file.name, o)
 			}
 			if !HasSecret(file.name, file.content) || HasSecret(file.name, file.content[:len(file.content)/2]) {
 				t.Errorf("%s may be kept, or a broken one may not", file.name)
 			}
+		}
+		says(k.Open(t.Context(), who, "file:docs/house.docx#art_1__para_1"))
+		says(k.Open(t.Context(), who, "file:docs/house.docx#art_1__para_2"))
+		if o := says(k.Related(t.Context(), who, "file:docs/house.docx", nil, 0)); !strings.Contains(o, "Guests ring the bell") {
+			t.Errorf("what belongs together in it: %s", o)
 		}
 		if o := says(k.Open(t.Context(), who, "#7")); !strings.Contains(o, "It beeps twice.") {
 			t.Errorf("the ticket: %s", o)
