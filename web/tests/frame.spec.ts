@@ -411,9 +411,9 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
   console.log(`MEASURED places ${JSON.stringify(took)} all ${JSON.stringify({ first, then, cards, pieces })}`);
   await info.attach('measured', { body: JSON.stringify(took) });
   // By place: the first time, and later. A board that lays out all of its 500 cards at once takes 7 to 9.6, and 5.4 to 8.4.
-  const MOST: Record<string, [number, number]> = { Board: [6.6, 4.3], Talk: [3.6, 2.6], Team: [1.8, 1.6], Library: [1.4, 1.1], Home: [1.4, 1.3] };
+  const MOST: Record<string, [number, number]> = { Board: [3.2, 2], Talk: [3.6, 2.6], Team: [1.8, 1.6], Library: [1.4, 1.1], Home: [1.4, 1.3] };
   for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then); }
-  expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(200);
+  expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(40);
 });
 
 test('a phone opens where the person was, and with Agenity itself when it is alone', async ({ page }, info) => {

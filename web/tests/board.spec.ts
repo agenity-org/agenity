@@ -627,6 +627,27 @@ test('a phone opens the board where something waits for the person, and stays wh
   await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
 });
 
+test('of 500 tickets a phone lays out those that one sees, and one that somebody is led to does not wait for its turn', async ({ page }) => {
+  bakery();
+  api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'work', 'built', 'proven'][i % 5], { points: 3 }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, { where: '#/library' });
+  await expect(place(page, 'Board')).toBeVisible();
+  const { stood, there } = await page.evaluate(async () => {
+    const cards = () => document.querySelectorAll('[data-testid=ticket-card]').length;
+    [...document.querySelectorAll<HTMLElement>('nav a')].find((t) => t.textContent!.trim() === 'Board')!.click();
+    while (!cards()) await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+    const stood = cards(), there = !!document.querySelector('[data-ticket="254"]');
+    window.dispatchEvent(new CustomEvent('chepherd-ticket-focus', { detail: { num: 254 } }));
+    return { stood, there };
+  });
+  expect(there, 'the ticket is far down in a column that one does not see').toBe(false);
+  expect(stood).toBeLessThan(40);
+  await expect(card(page, 254)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('ticket-card')).toHaveCount(500); // and all of them come
+  await expect(card(page, 254)).toBeInViewport({ ratio: 1 });
+});
+
 test('500 tickets: how fast they stand, and how many pictures while a card is dragged', async ({ browser }, info) => {
   bakery();
   api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'ready', 'work', 'built', 'proven', 'proven', 'proven', 'proven', 'proven'][i % 10], { points: [1, 2, 3, 5, 8][i % 5] }));

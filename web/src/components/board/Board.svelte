@@ -10,7 +10,7 @@
     onopen    (card): the person wants to read it
 -->
 <script>
-  import { tick, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Menu from '../../parts/Menu.svelte';
@@ -34,13 +34,29 @@
   const is = $derived(boardOf(path) ?? (every ? boardOf(boardAt(repo)) : null)), table = $derived(is?.value);
   const now = $derived(shown(repo, table));
   const columns = $derived(['wishes', 'ready', 'work', 'built', 'proven', 'parked'].map((id) => ({ id, cards: ordered(now.cards.filter((c) => c.column === id), id), ...now.sums[id] })));
-  // The first cards of each column stand with the tap that led here, and the rest come picture by picture: 500 at once take a phone half a second.
-  let most = $state(12);
+  // With the tap that led here come the cards that one sees, and no others: 500 at once take a phone half a second. The rest follow a few at a
+  // time, after each picture as many as leave the page free for a finger, and always in the column that has the fewest.
+  let drawn = $state({}), sighted = $state(false); // by column: so many of its cards
+  const lacks = $derived(columns.filter((c) => c.cards.length > (drawn[c.id] ?? 0)));
   $effect(() => {
-    if (!table || columns.every((c) => c.cards.length <= most)) return;
-    const next = requestAnimationFrame(() => { most += 25; });
-    return () => cancelAnimationFrame(next);
+    if (!sighted || !lacks.length) return;
+    let after = 0;
+    const next = requestAnimationFrame(() => { after = setTimeout(more); });
+    return () => { cancelAnimationFrame(next); clearTimeout(after); };
   });
+  function more() {
+    const until = performance.now() + 6;
+    do {
+      const { id } = lacks.reduce((a, b) => ((drawn[b.id] ?? 0) < (drawn[a.id] ?? 0) ? b : a));
+      flushSync(() => { drawn[id] = (drawn[id] ?? 0) + 5; });
+    } while (lacks.length && performance.now() < until);
+  }
+  /** Draws a card before its turn: somebody is led to it. */
+  async function brings(number) {
+    for (const c of columns) drawn[c.id] = Math.max(drawn[c.id] ?? 0, c.cards.findIndex((one) => one.number === number) + 1);
+    await tick();
+    return board?.querySelector(`[data-ticket="${number}"]`);
+  }
   const nothing = $derived(!!table && !now.cards.length && !table.left_out);
 
   /** What waits for the person stands first, and of what is proven the newest. */
@@ -59,7 +75,7 @@
     const card = cardOf(number);
     if (!card || card.column === to) return;
     refused = null;
-    const there = async () => { await tick(); if (byKey) board?.querySelector(`[data-ticket="${number}"]`)?.focus(); };
+    const there = async () => { if (byKey) (await brings(number))?.focus(); };
     const done = put(repo, number, to);
     there();
     try {
@@ -98,18 +114,23 @@
   /** Shows where a card is. */
   export async function shows(number) {
     meant = number;
-    most = Infinity;
-    await tick();
-    board?.querySelector(`[data-ticket="${number}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+    (await brings(number))?.scrollIntoView({ block: 'center', inline: 'center' });
     setTimeout(() => { if (meant === number) meant = 0; }, 2000);
   }
   // Where not all columns have room, as on a phone, the board opens at the one with something for the person.
+  const LOW = 64; // no card is lower
   let opens = true;
   $effect(() => {
     if (!board || !opens) return;
     opens = false;
     const first = untrack(() => columns.find((c) => c.cards.some(waitsForMe)));
     if (first && board.scrollWidth > board.clientWidth) board.querySelector(`[data-column="${first.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+    const room = board.getBoundingClientRect();
+    for (const c of board.querySelectorAll('[data-column]')) {
+      const at = c.getBoundingClientRect();
+      if (at.right > room.left && at.left < room.right) drawn[c.dataset.column] = Math.ceil(room.height / LOW);
+    }
+    sighted = true;
   });
   // A number in the team room shows its card, when both stand side by side.
   $effect(() => {
@@ -150,7 +171,7 @@
             <div class="head"><h3>{w.column(c.id)}</h3><p>{w.sum(c.points, c.unsized)}</p></div>
             {#if c.cards.length}
               <ul role="list">
-                {#each c.cards.slice(0, most) as card (card.number)}
+                {#each c.cards.slice(0, drawn[c.id] ?? 0) as card (card.number)}
                   <li>
                     <TicketCard
                       {card} meant={meant === card.number} href={addressOf({ project, number: card.number, agent })} onopen={() => onopen(card)}
