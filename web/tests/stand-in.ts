@@ -84,6 +84,7 @@ export async function standIn() {
     told: '', // who has what the person said of a ticket that does not work
     named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
     moved: [] as any[], // bodies of the calls that move a ticket
+    sized: [] as any[], // what the person has said how big it is
     phones: [] as any[],
     people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
     owners: {} as Record<string, string>, // who else has connected a subscription
@@ -425,6 +426,17 @@ export async function standIn() {
       }
       s.news();
       return json({ ok: true, column, ...(body.said && s.told ? { told: s.told } : {}) });
+    }
+    if (path === '/api/v1/kanban/size') {
+      if (s.boardError) return json({ error: s.boardError }, 422);
+      s.sized.push(body);
+      const card = s.board.cards.find((c: any) => c.number === body.number);
+      card.points = body.points;
+      delete card.guessed;
+      if (card.column === 'wishes' && card.named) card.column = 'ready';
+      s.sheets[body.number] = { ...s.sheets[body.number], yours: true };
+      s.news();
+      return json({ ok: true });
     }
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : tagged(tableOf(query.get('repo')!, s.board, query.has('all')));
     const [, ofTeam, number, proof] = path.match(/^\/api\/v1\/teams\/([^/]+)\/tickets\/(\d+)(?:\/pictures\/([^/]+))?$/) ?? [];

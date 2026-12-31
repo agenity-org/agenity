@@ -57,6 +57,13 @@ export async function put(repo, number, to, said = '') {
   return answer;
 }
 
+/** The size that the person says for a ticket. It counts, whatever others have said. */
+export async function size(repo, number, points) {
+  await ask('/kanban/size', 'POST', { repo, number, points });
+  newsForAll();
+  await Promise.all([boards.again(boardAt(repo)), boards.again(boardAt(repo, true))]);
+}
+
 /** The name of the project whose board it is. Agents without one have only that of their repository. */
 export const nameOf = (repo, project) => (project && project !== 'default' ? project : repo.replace(/\/+$/, '').split('/').pop().replace(/\.git$/, ''));
 
