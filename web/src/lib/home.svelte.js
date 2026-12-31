@@ -108,7 +108,7 @@ export async function keepIt(id, whom) {
   loadChats();
   return got;
 }
-/** What the person has kept for themselves: { kept, folder } or { error }. */
+/** What the person has kept for themselves: { kept } or { error }. */
 export const keptForMe = () => said(fetch("/api/v1/kept"));
 export const dropKept = async (id) => (await said(fetch(`/api/v1/kept/${encodeURIComponent(id)}`, { method: "DELETE" }))).error || "";
 

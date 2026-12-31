@@ -31,6 +31,7 @@ import (
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -443,6 +444,8 @@ type Runtime struct {
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
+	own        *own.Own                   // see own.go, nil when nothing of a person is kept
+	ownHooks   atomic.Pointer[OwnHooks]
 	covers     Covers                     // see HoldMethod
 	unproven   func(repo string) []int    // see KeepProofs
 

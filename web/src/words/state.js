@@ -183,7 +183,7 @@ export default {
   bands: [['Proven', ['proven']], ['Waits for proof', ['built']], ['In work', ['work', 'review']], ['Not begun', ['ready']]],
 
   whoDid: 'Who worked on what?',
-  laneSays: (whole) => `${whole ? 'Since the beginning' : 'In these 7 days'}. A bar is the time in which an agent had a ticket in work; tap it to open the ticket. Blue is still in work.`,
+  laneSays: (whole, folded) => `${whole ? 'Since the beginning' : 'In these 7 days'}. A bar is the time in which an agent had a ticket in work; tap ${folded ? 'an agent to see its tickets' : 'it to open the ticket'}. Blue is still in work.`,
   noLanes: 'Of this time the log names no agent that had a ticket in work.',
   lanes: 'Which agent had which ticket in work, and when',
   hadIt: (b, time) => `${named(b, b.number)}, ${time}${b.open ? ', still in work' : ''}`,

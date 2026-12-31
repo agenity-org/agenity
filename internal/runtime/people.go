@@ -64,11 +64,14 @@ func (r *Runtime) BetweenYou(person string) string {
 	return fmt.Sprintf(" Only %s and you read this. Everybody here reads the tickets, the commits, the files and the team room: write there what follows for the work, and not what %[1]s has told you.", name)
 }
 
-func (r *Runtime) isHere(id string) bool {
+func (r *Runtime) isHere(id string) bool { return r.hereNow()(id) }
+
+// hereNow is isHere, to ask while mu is held.
+func (r *Runtime) hereNow() func(id string) bool {
 	r.itself.mu.Lock()
 	p := r.itself.people
 	r.itself.mu.Unlock()
-	return id == "" || p != nil && id != NoPerson && p.IsHere(id)
+	return func(id string) bool { return id == "" || p != nil && id != NoPerson && p.IsHere(id) }
 }
 
 func (r *Runtime) several() bool {
@@ -336,8 +339,8 @@ func (r *Runtime) IsFirstNow(was string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
-		through := slices.Contains(d.through, was)
-		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through {
+		through, others := slices.Contains(d.through, was), slices.Contains(d.others, was)
+		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through && !others {
 			continue
 		}
 		if d.wish.With == was {
@@ -351,6 +354,9 @@ func (r *Runtime) IsFirstNow(was string) {
 		}
 		if through {
 			d.through = append(without(without(d.through, was), ""), "")
+		}
+		if others {
+			d.others = append(without(without(d.others, was), ""), "")
 		}
 		if err := r.saveLocked(d); err != nil {
 			fmt.Fprintf(os.Stderr, "[people] what %q works on cannot be written down as that of the first person: %v\n", d.spec.Name, err)

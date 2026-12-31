@@ -508,12 +508,12 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(there.getByRole('button', { name: /See it large/ })).toBeVisible();
       await looks(page, info.outputPath(`look-chat-${screen}.png`), '[data-testid="look"]');
       await there.getByRole('button', { name: 'Keep for me' }).click();
-      await expect(there.getByRole('status')).toHaveText('Kept for you in the folder /state/kept-for-me/1, on the computer where Agenity runs.');
+      await expect(there.getByRole('status')).toHaveText('Kept for you. It stands in the library, under Mine.');
       await go(page, 'Home');
       await expect(home(page).getByTestId('look')).toHaveCount(0);
       await home(page).getByRole('button', { name: 'Kept for you: 1' }).click();
       const kept = page.getByRole('dialog', { name: 'Kept for you' });
-      await expect(kept).toContainText('It lies in the folder /state/kept-for-me, on the computer where Agenity runs.');
+      await expect(kept).toContainText('Nobody else sees it here.');
       await expect(kept.getByRole('listitem')).toContainText('The new drawing of the order page.');
       await looks(page, info.outputPath(`kept-${screen}.png`), '[data-testid="kept"]');
       await kept.getByRole('button', { name: '3 files' }).click();
@@ -540,11 +540,11 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(words.getByRole('button', { name: /large|file/ })).toHaveCount(0);
       await words.getByRole('button', { name: 'No', exact: true }).click();
       await expect(words.getByRole('status')).toHaveText('Not kept.');
-      Object.assign(it, { ended: ago(0), how: 'kept for me', where: 'in the folder /state/kept-for-me/1, on the computer where Agenity runs' }); // the page does not know it yet
+      Object.assign(it, { ended: ago(0), how: 'kept for me', where: '' }); // the page does not know it yet
       const other = look.filter({ hasText: 'The new drawing' });
       await other.getByRole('button', { name: 'Keep for the project' }).click();
       await expect(other.getByRole('alert')).toHaveText('You have kept this already.');
-      await expect(other.getByRole('status')).toContainText('Kept for you in the folder');
+      await expect(other.getByRole('status')).toContainText('Kept for you. It stands in the library');
       await expect(part(page, /^To look at/).getByRole('heading', { level: 2 })).toHaveText(/^To look at\s*$/);
     });
 
@@ -742,7 +742,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     api.forYouNo = '';
     await look.getByRole('button', { name: 'Keep for the project' }).click();
     await expect(look.getByRole('status')).toBeVisible();
-    api.kept = [{ ...it, id: 'k1', files: it.files, kept: ago(60) }, { ...it, id: 'k2', text: 'How we name things: short words, no numbers.', files: [], kept: ago(60 * 24 * 9) }];
+    api.kept = [{ ...it, id: 'k1', files: it.files, noted: ago(60) }, { ...it, id: 'k2', text: 'How we name things: short words, no numbers.', files: [], noted: ago(60 * 24 * 9) }];
     for (const [hours, says] of [[1 / 60, '1 minute'], [0.001, 'less than a minute'], [1, '1 hour']] as const) {
       api.home.shop.waited = [{ day: '2026-12-30', asked: 0, hours: 0 }, { day: '2026-12-31', asked: 1, hours }];
       await page.reload();

@@ -26,6 +26,8 @@ const (
 	// Message is one between a person and an agent. It is theirs, so the memory of the project knows
 	// only that it was there: what an agent showed in it is kept in the repository.
 	Message = "message"
+	// Own is one of the things that a person has for themselves (docs/adr/0042). No project has any.
+	Own = "own"
 )
 
 // The signs with a meaning in an address, and those that would end it in a text.
@@ -60,7 +62,7 @@ func ParseAddress(s string) (Address, error) {
 		*part = unwritten(*part)
 	}
 	switch a.Kind {
-	case File, Commit, Message:
+	case File, Commit, Message, Own:
 	case Ticket, Change:
 		if !number(a.Name) {
 			a.Name = ""

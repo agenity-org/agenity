@@ -92,6 +92,10 @@ func (r *Runtime) AnswersTo(by Caller, message, person string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if d := r.desired[by.ID]; d != nil && message != "" {
+		if person != d.spec.For && !slices.Contains(d.others, person) {
+			d.others = append(slices.Clone(d.others), person) // see sharedLocked
+			_ = r.saveLocked(d)
+		}
 		w := d.wish
 		w.Of, w.With = message, person
 		r.wishLocked(d, w)
