@@ -11,7 +11,7 @@ every Unix socket, so Chromium ended at once. Extensions of a browser are tested
 
 ## The decision
 
-This is built for rounds **beside Agenity** and for **Playwright with Chromium**. What is missing stands at the end.
+This is built for **Playwright with Chromium**, for rounds beside Agenity and for those in a container of their own. What is missing stands at the end.
 
 **1. The lock file names the version, and Agenity fetches it.** A round looks into the lock files of npm, pnpm, yarn and bun for `playwright-core`. Agenity fetches
 the package of that version, reads out of it which Chromium belongs to it and where it lies, and fetches that. The program in the package is read and
@@ -26,12 +26,15 @@ never run. The code of a change never needs a way to those hosts, one of which (
 So what is trusted for the browser itself is the sign of the host in TLS: Playwright trusts no more than that. A sum of our own would have to be noted by hand for
 each version. When an address sends on, only to these places and to `cdn.playwright.dev`, which is asked where the first one fails.
 
-**2. It is fetched once and kept.** It lies in the state folder under `browsers/playwright-<version>`, and a round can only read it. For Playwright 1.66: 358 MB to fetch, 724 MB on the disk.
+**2. It is fetched once and kept.** It lies in the state folder under `browsers/playwright-<version>-<processor>`, and a round can only read it. For Playwright 1.66: 358 MB to fetch, 724 MB on the disk.
 What no round has wanted for 30 days goes when the next one is fetched. A round that waits for it has its own time for that. Playwright finds it by
 `PLAYWRIGHT_BROWSERS_PATH`, and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` lets a `playwright install` of the project end at once.
 
+A box of its own ([0039](0039-each-round-has-a-box-of-its-own.md)) gets a copy over the line to Agenity, packed as the tools of the main branch are, before anything of the change runs. It is unpacked beside the files of the change, and a
+step can only read it. So a cluster needs no way to those hosts either. The copy counts as what the box writes: 724 MB of its 10 GB.
+
 **3. Libraries, letters and the display come from the image** of whatever Agenity runs in: they belong to the system and need root. Chromium's libraries, Xvfb and two
-families of letters are 67 MB packed and 227 MB unpacked on Ubuntu 22.04. More than half of that is what Xvfb draws with.
+families of letters are 67 MB packed and 227 MB unpacked on Ubuntu 22.04. More than half of that is what Xvfb draws with. The image of the agents has them, in which a box runs, and so has Agenity's own.
 
 **4. Each check and each walk gets a display of its own**, when the project names Playwright. Xvfb runs in a second box, with a key that only this step has, listens on no port, and
 ends with the step. It is never the display of a person.
@@ -58,6 +61,7 @@ the reason and what helps, and tries again. A change can print those words too; 
 - **The box fetches it itself.** Every project would need `storage.googleapis.com` open, and each round would fetch 358 MB.
 - **A browser in the image.** Playwright drives exactly one version. Each project has another one, and 724 MB for all who need none.
 - **Looking at the name and then letting the kernel connect.** Between the two a second thread puts another name there.
+- **A folder of the computer mounted into the box:** a cluster has none, and the box would hold a piece of the state of Agenity.
 - **`pidfd_getfd`,** to work on the program's own socket: the usual filter of a Pod refuses it.
 - **Landlock alone:** it knows connecting to a socket file only from version 9 on.
 - **A display over TCP:** Xvfb would listen on all addresses.
@@ -68,7 +72,6 @@ An answer to `socket`, `bind`, `listen` or `connect` goes through a second proce
 
 ## Not built yet
 
-- Rounds in a container and in a cluster: the browser has to come into the box, and the display into its image.
 - The agents' own use of it before they push.
 - Puppeteer and Cypress. They fit in here: another name in the lock file, another list of addresses, another variable. Puppeteer does not switch the sandbox of Chromium off by itself.
 - Firefox and WebKit.

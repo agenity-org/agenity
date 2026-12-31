@@ -47,19 +47,19 @@ func kept(t *testing.T, s *browserstest.Store) *browsers.Kept {
 func TestChromiumOfPlaywright(t *testing.T) {
 	s := browserstest.New(t)
 	k := kept(t, s)
-	if _, here := k.Folder("1.62.1"); here {
+	if _, here := k.Folder("1.62.1", "amd64"); here {
 		t.Error("it is there before it was fetched")
 	}
 	all := make(chan error, 5)
 	for range cap(all) {
-		go func() { _, err := k.Playwright(t.Context(), "1.62.1"); all <- err }()
+		go func() { _, err := k.Playwright(t.Context(), "1.62.1", "amd64"); all <- err }()
 	}
 	for range cap(all) {
 		if err := <-all; err != nil {
 			t.Fatal(err)
 		}
 	}
-	folder, here := k.Folder("1.62.1")
+	folder, here := k.Folder("1.62.1", "amd64")
 	if !here || s.Asked.Load() != 5 {
 		t.Errorf("here %v, asked %d times", here, s.Asked.Load())
 	}
@@ -81,10 +81,10 @@ func TestChromiumOfPlaywright(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(folder, "INSTALLATION_COMPLETE"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Playwright(t.Context(), "1.62.2"); err != nil {
+	if _, err := k.Playwright(t.Context(), "1.62.2", "amd64"); err != nil {
 		t.Fatal(err)
 	}
-	if _, here := k.Folder("1.62.1"); here {
+	if _, here := k.Folder("1.62.1", "amd64"); here {
 		t.Error("what nobody wants stays for ever")
 	}
 }
@@ -113,7 +113,7 @@ func TestAddressesOfOlderVersions(t *testing.T) {
 			t.Errorf("%s: %v %v", place, all, err)
 		}
 	}
-	if _, err := kept(t, s).Playwright(t.Context(), "1.50.1"); err != nil {
+	if _, err := kept(t, s).Playwright(t.Context(), "1.50.1", "amd64"); err != nil {
 		t.Error(err)
 	}
 }
@@ -182,7 +182,7 @@ func TestWhatIsNotTaken(t *testing.T) {
 			s := browserstest.New(t)
 			s.Spoil = c.spoil
 			k := kept(t, s)
-			_, err := k.Playwright(t.Context(), "1.62.1")
+			_, err := k.Playwright(t.Context(), "1.62.1", "amd64")
 			if err == nil || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("%v", err)
 			}
@@ -194,7 +194,7 @@ func TestWhatIsNotTaken(t *testing.T) {
 			}
 			// The next one does not ask at once again.
 			before := s.Asked.Load()
-			if _, err := k.Playwright(t.Context(), "1.62.1"); err == nil || s.Asked.Load() != before {
+			if _, err := k.Playwright(t.Context(), "1.62.1", "amd64"); err == nil || s.Asked.Load() != before {
 				t.Errorf("%v, asked %d times more", err, s.Asked.Load()-before)
 			}
 		})
@@ -214,18 +214,18 @@ func TestNobodyWaitsForEver(t *testing.T) {
 	k := kept(t, s)
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	if _, err := k.Playwright(ctx, "1.62.1"); err == nil || err.Error() != "it is still being fetched" {
+	if _, err := k.Playwright(ctx, "1.62.1", "amd64"); err == nil || err.Error() != "it is still being fetched" {
 		t.Errorf("%v", err)
 	}
 	close(goes)
-	if _, err := k.Playwright(t.Context(), "1.62.1"); err != nil {
+	if _, err := k.Playwright(t.Context(), "1.62.1", "amd64"); err != nil {
 		t.Error(err)
 	}
 	if n := s.Asked.Load(); n != 5 {
 		t.Errorf("asked %d times", n)
 	}
 	for _, bad := range []string{"", "1", "../../etc", "1.62.1/../x", "latest"} {
-		if _, err := k.Playwright(t.Context(), bad); err == nil {
+		if _, err := k.Playwright(t.Context(), bad, "amd64"); err == nil {
 			t.Errorf("%q is a version", bad)
 		}
 	}

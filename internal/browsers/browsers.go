@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -119,21 +118,24 @@ func (g *get) stale() bool {
 	}
 }
 
-// Folder is where Playwright of this version finds its browsers (PLAYWRIGHT_BROWSERS_PATH), here is false when they have
-// to be fetched first.
-func (k *Kept) Folder(version string) (folder string, here bool) {
-	folder = filepath.Join(k.Dir, "playwright-"+version)
+// Folder is where Playwright of this version finds its browsers (PLAYWRIGHT_BROWSERS_PATH) on such a processor (amd64 or
+// arm64), here is false when they have to be fetched first.
+func (k *Kept) Folder(version, processor string) (folder string, here bool) {
+	folder = filepath.Join(k.Dir, "playwright-"+version+"-"+processor)
 	_, err := os.Stat(filepath.Join(folder, complete))
 	return folder, err == nil
 }
 
 // Playwright is that folder, with all in it. The first time it is fetched, once for all who ask, and it goes on when
 // whoever asked has gone.
-func (k *Kept) Playwright(ctx context.Context, version string) (string, error) {
+func (k *Kept) Playwright(ctx context.Context, version, processor string) (string, error) {
 	if !aVersion.MatchString(version) {
 		return "", fmt.Errorf("%q is no version of Playwright", version)
 	}
-	folder, here := k.Folder(version)
+	if placeOf[processor] == "" {
+		return "", fmt.Errorf("there is no Chromium for the processor %q", processor)
+	}
+	folder, here := k.Folder(version, processor)
 	if here {
 		now := time.Now()
 		_ = os.Chtimes(filepath.Join(folder, complete), now, now)
@@ -148,7 +150,7 @@ func (k *Kept) Playwright(ctx context.Context, version string) (string, error) {
 			defer close(g.over)
 			ctx, end := context.WithTimeout(context.Background(), takes)
 			defer end()
-			if g.err = k.fetches(ctx, version, folder); g.err != nil {
+			if g.err = k.fetches(ctx, version, processor, folder); g.err != nil {
 				fmt.Fprintf(os.Stderr, "browsers: Chromium for Playwright %s: %v\n", version, g.err)
 			}
 			g.ended = time.Now()
@@ -173,12 +175,12 @@ func (k *Kept) sweep() {
 	}
 }
 
-func (k *Kept) fetches(ctx context.Context, version, folder string) error {
+func (k *Kept) fetches(ctx context.Context, version, processor, folder string) error {
 	k.sweep()
 	if err := os.MkdirAll(k.Dir, 0o755); err != nil {
 		return err
 	}
-	parts, err := k.parts(ctx, version, runtime.GOARCH)
+	parts, err := k.parts(ctx, version, processor)
 	if err != nil {
 		return err
 	}
@@ -218,13 +220,12 @@ var kinds = []struct {
 	{"ffmpeg", "ffmpeg-", regexp.MustCompile(`^builds/ffmpeg/%s/ffmpeg-linux(?:-arm64)?\.zip$`)},
 }
 
+// placeOf is the name that Playwright has for a Linux with such a processor. The files are the same for every Linux.
+var placeOf = map[string]string{"amd64": "ubuntu22.04-x64", "arm64": "ubuntu22.04-arm64"}
+
 // parts reads out of the package of Playwright what it would fetch itself: the numbers stand in a file of their own,
 // the addresses in its program, which is read and not run. The package has a sum in the registry.
 func (k *Kept) parts(ctx context.Context, version, processor string) ([]part, error) {
-	place := map[string]string{"amd64": "ubuntu22.04-x64", "arm64": "ubuntu22.04-arm64"}[processor] // the same files for every Linux
-	if place == "" {
-		return nil, fmt.Errorf("there is no Chromium for %s", processor)
-	}
 	registry := cmp.Or(k.From.Packages, usual.Packages)
 	about, err := k.reads(ctx, registry+"playwright-core/"+version, []string{registry})
 	if err != nil {
@@ -245,7 +246,7 @@ func (k *Kept) parts(ctx context.Context, version, processor string) ([]part, er
 	if got := sha512.Sum512(packed); base64.StdEncoding.EncodeToString(got[:]) != sum {
 		return nil, errors.New("playwright-core " + version + " is not what the registry says: its sum is another one")
 	}
-	return partsOf(packed, place)
+	return partsOf(packed, placeOf[processor])
 }
 
 func partsOf(packed []byte, place string) (all []part, err error) {

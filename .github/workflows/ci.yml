@@ -213,7 +213,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/delivery internal/places internal/line Dockerfile.agent scripts/boxes-real-podman.sh .github/workflows/ci.yml; then
+              internal/delivery internal/browsers internal/places internal/line Dockerfile.agent scripts/boxes-real-podman.sh .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change the boxes of the checks." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"

@@ -51,6 +51,17 @@ RUN microdnf -y upgrade \
        tar procps-ng diffutils hostname \
     && microdnf clean all
 
+# For the checks that run beside Agenity in this container, when the tests of a project drive a browser: the libraries of
+# Chromium, a display that nobody sees, and letters to draw with. The browser itself is fetched when a project needs
+# one, in the version that it names (docs/adr/0058).
+RUN microdnf -y install --setopt=install_weak_deps=0 --nodocs \
+       alsa-lib at-spi2-atk at-spi2-core atk cairo cups-libs dbus-libs expat glib2 libX11 libXcomposite libXdamage \
+       libXext libXfixes libXrandr libdrm libxcb libxkbcommon mesa-libgbm nspr nss pango \
+       xorg-x11-server-Xvfb google-noto-emoji-color-fonts \
+       liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts \
+    && microdnf clean all \
+    && command -v Xvfb
+
 # Graphify (#725) — daemon-central codebase knowledge-graph plugin. Pinned.
 # Code-only builds are local tree-sitter (no LLM / no tokens); the daemon
 # shells out to `graphify update <repo> --no-cluster`, and to `graphify explain` and

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -162,6 +163,45 @@ func TestTheToolsOfEachStackComeIntoABox(t *testing.T) {
 				b.nothingLeft(engine)
 			}
 		})
+	}
+}
+
+// A real Chromium with a real window in a real container, with the packages of the recipe of the agents' image: whether the
+// usual filter of podman lets a box have its sockets and its display, whether the libraries are enough, and whether the
+// addresses of the browser are right. The project is the one of testdata, with a small extension of its own.
+func TestARealBrowserInABox(t *testing.T) {
+	image := os.Getenv("AGENITY_TEST_PODMAN_BROWSER")
+	if image == "" {
+		t.Skip("this fetches some 500 MB from the network: scripts/boxes-real-podman.sh")
+	}
+	t.Setenv("AGENITY_TEST_PODMAN", image)
+	b := newBench(t)
+	engine := b.boxed()
+	b.browser = &browsers.Kept{Dir: t.TempDir()}
+	gitIn(t, b.clone, "rm", "-rq", ".")
+	if err := os.CopyFS(b.clone, os.DirFS("testdata/browser")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, b.clone, map[string]string{CommandsFile: `[tools]
+node = "22.21.1"
+[tasks.setup]
+run = "npm ci"
+[tasks.check]
+run = "WINDOW=small node walk.mjs && WINDOW=no node walk.mjs"
+[tasks.walk]
+run = "node walk.mjs"
+`})
+	gitIn(t, b.clone, "add", "-A")
+	b.limit = 10 * time.Minute
+	b.run()
+	for n, message := range []string{"It opens a window (#1)", "once more, out of the stock (#1)"} {
+		one := b.ends(b.push("feat/window", message, map[string]string{"notes": message}), Green)
+		log := read(t, b.rounds.LogFile(one.ID))
+		t.Logf("%d: %s, refused %q: %+v\n%s", n, sentence(one), one.Refused, one.Took, log)
+		if one.NoWalk || !strings.Contains(log, "was laid in, in ") {
+			t.Error("the walk did not run, or not with this browser")
+		}
+		b.nothingLeft(engine)
 	}
 }
 

@@ -28,11 +28,20 @@ func (b *bench) hasBrowsers() *browserstest.Store {
 // A project whose lock file names Playwright has its Chromium in the round, in a folder that it only reads, and a
 // display that nobody sees. It is fetched once.
 func TestABrowserForTheChecks(t *testing.T) {
-	if walls := WallsHere(); !walls.Files || !walls.Sockets {
+	for name, box := range map[string]bool{"beside Agenity": false, "in a box": true} {
+		t.Run(name, func(t *testing.T) { hasItsBrowser(t, box) })
+	}
+}
+
+func hasItsBrowser(t *testing.T, box bool) {
+	if walls := WallsHere(); !box && (!walls.Files || !walls.Sockets) {
 		t.Skip("no walls here")
 	}
 	b := newBench(t)
 	store := b.hasBrowsers()
+	if box {
+		defer b.nothingLeft(b.boxed())
+	}
 	b.run()
 	looks := honest + `
 set -- "$PLAYWRIGHT_BROWSERS_PATH"/chromium-77/chrome-linux*/program
@@ -40,13 +49,13 @@ set -- "$PLAYWRIGHT_BROWSERS_PATH"/chromium-77/chrome-linux*/program
 if echo x 2>/dev/null > "$PLAYWRIGHT_BROWSERS_PATH/mine" || rm "$1" 2>/dev/null; then echo "it can be changed"; exit 1; fi
 [ "$PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" = 1 ] || { echo "it would be fetched again"; exit 1; }
 `
-	if _, err := os.Stat(screenProgram); err == nil {
+	if _, err := os.Stat(screenProgram); err == nil || os.Getenv("AGENITY_TEST_PODMAN") != "" {
 		looks += `[ -n "$DISPLAY" ] && [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && [ -r "$XAUTHORITY" ] || { echo "there is no display: $DISPLAY"; exit 1; }` + "\necho \"display $DISPLAY\"\n"
 	}
 	// Somewhere in the repository, and not at its top.
 	first := b.ends(b.push("feat/a", "a (#7)", map[string]string{"page/package-lock.json": lockOfPlaywright, CommandsFile: lineWithWalk, "tasks/check": looks, "tasks/walk": looks}), Green)
 	log := read(t, b.rounds.LogFile(first.ID))
-	if !strings.Contains(log, "[Chromium for Playwright 1.62.1 is fetched now, which the lock file names]") {
+	if !strings.Contains(log, "[Chromium for Playwright 1.62.1 is fetched now, which the lock file names]") || box != strings.Contains(log, "[Chromium for Playwright 1.62.1 was laid in, in ") {
 		t.Error(log)
 	}
 	asked := store.Asked.Load()
@@ -124,6 +133,18 @@ func TestTheBrowserCannotBeHad(t *testing.T) {
 	}
 	if said := strings.Join(b.toPerson(), "\n"); !strings.Contains(said, "could not be fetched") || !strings.Contains(said, "storage.googleapis.com") {
 		t.Errorf("the person: %q", said)
+	}
+}
+
+// In a box somebody else can help than beside Agenity: whoever makes its image.
+func TestTheImageOfTheBoxHasNoDisplay(t *testing.T) {
+	b := newBench(t)
+	b.hasBrowsers()
+	defer b.nothingLeft(b.boxed())
+	b.run()
+	one := b.ends(b.push("feat/a", "a (#7)", map[string]string{"package-lock.json": lockOfPlaywright, "tasks/check": "echo 'ERROR: Missing X server or $DISPLAY'\nexit 1\n"}), Broke)
+	if want := "Check opens the window of a browser, and there is no display for it in the container of the check."; one.Words != want || one.Help != helpNoBrowserIn {
+		t.Errorf("%q %q", one.Words, one.Help)
 	}
 }
 
