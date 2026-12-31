@@ -150,7 +150,7 @@ func TestWhereAnAgentOfOthersMayBe(t *testing.T) {
 	if _, err := colleague.Find(t.Context(), colleague.Client(), k.URL, "a-key"); err == nil || !strings.Contains(err.Error(), "evil.example") {
 		t.Errorf("a card sends the key elsewhere: %v", err)
 	}
-	for _, at := range []string{"http://169.254.169.254/latest", "http://[fe80::1]/x", "http://0.0.0.0/x"} {
+	for _, at := range []string{"http://169.254.169.254/latest", "http://[fe80::1]/x", "http://0.0.0.0/x", "http://[fd00:ec2::254]/x", "http://[fd20:ce::254]/x", "http://100.100.100.200/x", "http://[::ffff:100.100.100.200]/x"} {
 		if _, err := colleague.Find(t.Context(), colleague.Client(), at, ""); err == nil || !strings.Contains(err.Error(), "belongs to the machine itself") {
 			t.Errorf("%s is asked: %v", at, err)
 		}

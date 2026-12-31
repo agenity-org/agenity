@@ -13,11 +13,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/automations"
+	"github.com/agenity-org/agenity/internal/keychain"
 )
 
 // AutomationSecrets is where the secrets of the automations lie. They stand in no answer, but once when one is made.
@@ -47,18 +49,32 @@ const (
 	callAge     = 5 * time.Minute // how old a signed call can be
 )
 
-// keepsAgentKey stores what the page has sent as the key of the agent, or takes it away. moved: the agent is at another
-// address now, and the key of the old one does not go there.
-func (s *Server) keepsAgentKey(id string, sent *string, moved bool) error {
+// keepsAgentKey stores what the page has sent as the key of the agent.
+func (s *Server) keepsAgentKey(id string, sent *string) error {
 	switch {
-	case sent == nil && !moved || s.AutomationSecrets == nil && (sent == nil || *sent == ""):
+	case sent == nil || *sent == "":
 		return nil
 	case s.AutomationSecrets == nil:
 		return errors.New("no place for a key")
-	case sent != nil && *sent != "":
-		return s.AutomationSecrets.Set(AgentKey(id), strings.TrimSpace(*sent))
 	}
-	_ = s.AutomationSecrets.Delete(AgentKey(id)) // it can be that there is none
+	return s.AutomationSecrets.Set(AgentKey(id), strings.TrimSpace(*sent))
+}
+
+var errKeyStays = errors.New("The key from before cannot be taken away now, so nothing was changed. Try again.")
+
+// forgets takes a secret away. It is an error unless it is seen that nothing is there any more.
+func (s *Server) forgets(name string) error {
+	if s.AutomationSecrets == nil {
+		return nil
+	}
+	gone := s.AutomationSecrets.Delete(name)
+	if gone != nil && !errors.Is(gone, keychain.ErrNotFound) {
+		fmt.Fprintf(os.Stderr, "[automations] a secret cannot be taken away: %v\n", gone)
+		return errKeyStays
+	}
+	if _, err := s.AutomationSecrets.Get(name); !errors.Is(err, keychain.ErrNotFound) {
+		return errKeyStays
+	}
 	return nil
 }
 
@@ -68,6 +84,8 @@ func (s *Server) newCallSecret(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		return
 	}
+	s.automationKeys.Lock() // it does not become somebody else's while they get a secret for it
+	defer s.automationKeys.Unlock()
 	v, err := e.One(r.Context(), r.PathValue("id"), s.whoAutomates(r))
 	switch {
 	case err != nil:
@@ -92,13 +110,30 @@ func (s *Server) newCallSecret(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"secret": secret, "automation": s.seenAutomation(v)})
 }
 
+// forStrangers is around a way on which somebody comes whom nobody knows yet. One who announces a body and does not send it
+// would hold his connection, and with enough of them everybody else's. So he has s.patience for it, and an answer to a request
+// with a body ends the connection: else Go waits for the rest of it first. An answer that takes long is not touched, because
+// the time ends with the body.
+func (s *Server) forStrangers(way http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 {
+			w.Header().Set("Connection", "close")
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.patience))
+		}
+		way(w, r)
+	}
+}
+
 // callAutomation answers POST /api/v1/automations/{id}/call. A call is signed as Standard Webhooks says it: the
 // signature covers its ID, its time and its body. Whoever knows no secret learns nothing here, also not which there are.
 func (s *Server) callAutomation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mostCall))
-	if err != nil {
+	if errors.As(err, new(*http.MaxBytesError)) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "A call can have 64 KB."})
+		return
+	} else if err != nil {
+		writeJSON(w, http.StatusRequestTimeout, map[string]any{"error": "This call did not come to its end."})
 		return
 	}
 	call := r.Header.Get("webhook-id")

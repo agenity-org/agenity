@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -37,11 +38,14 @@ const (
 // errNever is an address that no agent has: with it the metadata of a cloud machine could be read, and its keys with them.
 var errNever = errors.New("this address belongs to the machine itself and not to an agent")
 
+// metadata are the addresses of it that are not of the link, as some clouds have them.
+var metadata = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("fd20:ce::254"), net.ParseIP("100.100.100.200")}
+
 // Client is one that asks no address of the link and follows nobody to another place, so a key goes nowhere else.
 func Client() *http.Client {
 	dial := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
-		if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+		if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() || slices.ContainsFunc(metadata, ip.Equal) {
 			return errNever
 		}
 		return nil

@@ -2,6 +2,9 @@ package automations
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -36,6 +39,15 @@ type View struct {
 	Today  Day       `json:"today"`
 	Last   *Run      `json:"last,omitempty"`
 	Runs   []Run     `json:"runs,omitempty"` // the newest first
+	// Version is that of a proposed one. Whoever says yes to it names the version that they have seen.
+	Version string `json:"version,omitempty"`
+}
+
+// version changes with everything that a person can change of it.
+func (a Automation) version() string {
+	body, _ := json.Marshal([]any{a.Name, a.When, a.Does, a.On, a.May, a.Limits})
+	is := sha256.Sum256(body)
+	return hex.EncodeToString(is[:])
 }
 
 func (e *Engine) view(ctx context.Context, a Automation, w Who, runs int) (View, error) {
@@ -43,6 +55,9 @@ func (e *Engine) view(ctx context.Context, a Automation, w Who, runs int) (View,
 	v := View{Automation: a, Starts: a.Starts(), Mine: a.of(w), Today: a.today(now)}
 	if a.Active && a.When.Clock != nil {
 		v.Next = a.When.Clock.next(now, a.zone())
+	}
+	if a.Proposed != "" {
+		v.Version = a.version()
 	}
 	rows, err := e.o.Store.Runs(ctx, persistence.AutomationRunQuery{Automation: a.ID, Limit: max(runs, 1)})
 	if err != nil {
@@ -187,15 +202,33 @@ func (e *Engine) does(ctx context.Context, id string, w Who, how func(a Automati
 	return e.One(ctx, id, w)
 }
 
+// changed is an automation with another name, task, start, place, way or limit, or why it cannot have them.
+func (a Automation) changed(to Automation, w Who) (Automation, error) {
+	if !a.of(w) {
+		return a, ErrNotTheirs
+	}
+	a.Name, a.When, a.Does, a.On, a.May, a.Limits = to.Name, to.When, to.Does, to.On, to.May, to.Limits
+	return checked(a)
+}
+
+// Moves says whether a change takes an automation away from its agent of others, and so from the key for it. It changes nothing.
+func (e *Engine) Moves(id string, to Automation, w Who) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	is := e.all[id]
+	if is == nil {
+		return false, ErrNone
+	}
+	a, _ := e.ownedNow(*is)
+	a, err := a.changed(to, w)
+	return is.On.Agent != nil && (a.On.Agent == nil || a.On.Agent.Card != is.On.Agent.Card), err
+}
+
 // Change takes another name, task, start, place, way or limit for one of them.
 func (e *Engine) Change(ctx context.Context, id string, to Automation, w Who) (View, error) {
 	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
-		if !a.of(w) {
-			return a, ErrNotTheirs
-		}
 		started := a.When
-		a.Name, a.When, a.Does, a.On, a.May, a.Limits = to.Name, to.When, to.Does, to.On, to.May, to.Limits
-		a, err := checked(a)
+		a, err := a.changed(to, w)
 		if err == nil && a.Active && fmt.Sprint(started.words()) != fmt.Sprint(a.When.words()) {
 			fails := a.Fails
 			a = e.on(a) // what it waits for now counts from now on
@@ -212,7 +245,7 @@ func (w When) words() string {
 	return fmt.Sprint(w.Event, w.Call)
 }
 
-// Switch switches one on or off. Off is for everybody who is here. On makes a proposed one theirs.
+// Switch switches one on or off. Off is for everybody who is here. To a proposed one somebody says yes with Accept.
 func (e *Engine) Switch(ctx context.Context, id string, on bool, w Who) (View, error) {
 	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
 		switch {
@@ -224,13 +257,30 @@ func (e *Engine) Switch(ctx context.Context, id string, on bool, w Who) (View, e
 			return a, ErrNotTheirs
 		case a.Active:
 			return a, nil
+		case a.Proposed != "":
+			return a, errAnother
 		}
-		if a.Proposed != "" {
-			if err := e.o.Owners.Own(a.ID, w.Person); err != nil {
-				return a, err
-			}
-			a.Owner, a.Proposed = w.Person, ""
+		return e.on(a), nil
+	})
+}
+
+var errAnother = no("This one is only proposed, and everybody here can change it. Look at it as it is now, and say yes to that.")
+
+// Accept makes a proposed one theirs and switches it on, when it is still the version that they have seen.
+func (e *Engine) Accept(ctx context.Context, id, seen string, w Who) (View, error) {
+	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
+		switch {
+		case !a.of(w):
+			return a, ErrNotTheirs
+		case a.Proposed == "": // they have said it twice
+			return a, nil
+		case a.version() != seen:
+			return a, errAnother
 		}
+		if err := e.o.Owners.Own(a.ID, w.Person); err != nil {
+			return a, err
+		}
+		a.Owner, a.Proposed = w.Person, ""
 		return e.on(a), nil
 	})
 }

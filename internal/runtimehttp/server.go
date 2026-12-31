@@ -80,6 +80,8 @@ type Server struct {
 
 	Automations       *automations.Engine // see automations.go, nil when they cannot be read
 	AutomationSecrets AutomationSecrets   // see automation_calls.go
+	automationKeys    sync.Mutex          // held while an automation changes together with one of its secrets
+	patience          time.Duration       // how long a stranger may take to send something, see forStrangers
 	AuthToken         string              // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile           *profile.Profile    // optional: deployment profile, surfaced via /healthz (#129)
 
@@ -292,6 +294,7 @@ func New(rt *runtime.Runtime) *Server {
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
 		moved:       make(chan struct{}, 1),
+		patience:    20 * time.Second,
 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
@@ -406,14 +409,14 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("GET /api/v1/automations/{id}", s.oneAutomation)
 	mux.HandleFunc("PUT /api/v1/automations/{id}", s.changeAutomation)
 	mux.HandleFunc("DELETE /api/v1/automations/{id}", s.removeAutomation)
-	mux.HandleFunc("POST /api/v1/automations/{id}/on", s.switchAutomation(true))
-	mux.HandleFunc("POST /api/v1/automations/{id}/off", s.switchAutomation(false))
+	mux.HandleFunc("POST /api/v1/automations/{id}/on", s.automationOn)
+	mux.HandleFunc("POST /api/v1/automations/{id}/off", s.automationOff)
 	mux.HandleFunc("POST /api/v1/automations/{id}/run", s.runAutomation)
 	mux.HandleFunc("POST /api/v1/automations/{id}/runs/{run}/stop", s.stopAutomationRun)
 	mux.HandleFunc("POST /api/v1/automations/{id}/secret", s.newCallSecret)
-	mux.HandleFunc("POST /api/v1/automations/{id}/call", s.callAutomation)
-	mux.HandleFunc("GET /a2a/automations/{id}/.well-known/agent-card.json", s.automationCard)
-	mux.HandleFunc("POST /a2a/automations/{id}", s.automationA2A)
+	mux.HandleFunc("POST /api/v1/automations/{id}/call", s.forStrangers(s.callAutomation))
+	mux.HandleFunc("GET /a2a/automations/{id}/.well-known/agent-card.json", s.forStrangers(s.automationCard))
+	mux.HandleFunc("POST /a2a/automations/{id}", s.forStrangers(s.automationA2A))
 	mux.HandleFunc("GET /api/v1/clusters", s.clusters)
 	mux.HandleFunc("POST /api/v1/clusters", s.addCluster)
 	mux.HandleFunc("POST /api/v1/clusters/{id}/again", s.clusterAgain)

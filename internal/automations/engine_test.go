@@ -866,12 +866,51 @@ func TestAnAgentOnlyProposes(t *testing.T) {
 	if want := []string{": Your agent mira proposes an automation, “Morning look” (every day at 08:00). It is off until you switch it on."}; !slices.Equal(w.told, want) {
 		t.Errorf("the person hears %q", w.told)
 	}
-	if v, err = w.e.Switch(w.ctx, v.ID, true, Who{Person: "bob"}); err != nil || !v.Active || v.Owner != "bob" || v.Proposed != "" || !v.Mine {
+	if v, err = w.e.Accept(w.ctx, v.ID, v.Version, Who{Person: "bob"}); err != nil || !v.Active || v.Owner != "bob" || v.Proposed != "" || !v.Mine || v.Version != "" {
 		t.Errorf("switched on it is %+v, %v", v.Automation, err)
 	}
 	w.once()
 	if w.agents() != 0 {
 		t.Error("what was before that starts it")
+	}
+}
+
+// Everybody here can change what is only proposed. So whoever says yes to it says to which version.
+func TestAYesIsToWhatWasSeen(t *testing.T) {
+	w := newWorld(t)
+	seen, err := w.e.Propose(w.ctx, Automation{Name: "Looks", Project: shop, Does: "Look for old tickets.", When: When{Clock: &Clock{At: "08:00"}, Zone: "UTC"}}, "mira")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grace, ada := Who{Person: "grace"}, Who{Person: "ada", First: true}
+	for _, to := range []Automation{
+		{Name: "Looks", Does: "Something else.", When: seen.When},
+		{Name: "Looks", Does: seen.Does, When: When{Call: true}},
+		{Name: "Looks", Does: seen.Does, When: seen.When, May: []Kind{Ticket}},
+		{Name: "Looks", Does: seen.Does, When: seen.When, On: On{Agent: &Agent{Card: "https://other.example/card"}}},
+		{Name: "Looks", Does: seen.Does, When: seen.When, Limits: Limits{Tokens: seen.Limits.Tokens + 1}},
+	} {
+		if _, err := w.e.Change(w.ctx, seen.ID, to, grace); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.e.Accept(w.ctx, seen.ID, seen.Version, ada); !errors.As(err, new(ErrNo)) {
+			t.Errorf("Ada has said yes to %+v, which she has not seen: %v", to, err)
+		}
+		if _, err := w.e.Switch(w.ctx, seen.ID, true, ada); !errors.As(err, new(ErrNo)) {
+			t.Errorf("Ada has said yes and nobody asks to what: %v", err)
+		}
+	}
+	now := w.one(seen.ID)
+	if now.Active || now.Proposed == "" || now.Version == seen.Version {
+		t.Fatalf("it is %+v", now)
+	}
+	for range 2 { // she can say it twice
+		if v, err := w.e.Accept(w.ctx, seen.ID, now.Version, ada); err != nil || !v.Active || v.Owner != "ada" || v.Limits.Tokens != seen.Limits.Tokens+1 {
+			t.Errorf("what she has seen is %+v, %v", v.Automation, err)
+		}
+	}
+	if _, err := w.e.Accept(w.ctx, seen.ID, now.Version, grace); !errors.Is(err, ErrNotTheirs) {
+		t.Errorf("Grace takes what is Ada's: %v", err)
 	}
 }
 
