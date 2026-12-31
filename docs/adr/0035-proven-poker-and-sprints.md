@@ -69,6 +69,46 @@ repository that the connected account can reach. The page asks the same way. The
 **12. The clock of a Git server is not ours.** It counts whole seconds and can be minutes off. So what is done here Agenity says in the log itself, after all that the log has of the ticket, and what
 it finds different at the server later stands after that too. Otherwise "it does not work" could sort before the proof that it takes back, and the ticket would stay proven.
 
+## How big a ticket is: poker
+
+The one who wants a ticket and who gives it out says today how big it is. That is one voice, and one that has a reason to see it small. Points are what all charts count, so they need more than
+that, and it must not cost what the work costs.
+
+**13. Two say it, and do not see each other.** When a ticket says how it is proven and has no size, Agenity asks two fresh agents, of two makers where two are connected. Each has one question: *how much
+changes*, or *which proven ticket is just smaller and which just bigger*. They answer with a card, 1 2 3 5 8 13 or `?`, and one sentence why.
+
+- The two cards are at most one step apart: the higher one is the size.
+- They are further apart: that is the only time when there is a talk. A third agent sits down, with the question *what can go wrong*. All three read the two reasons, without who said them and which card
+  stood there, and say it once more, again without seeing each other. The middle card is the size. There is no third round.
+- `?` is the highest card. When it comes out, or a 13, the ticket has no size and goes back with what is missing: it is not understood, or it is several.
+
+We looked at our own poker of December, 185 tickets with three seats each: the first two were at most one step apart in 183 of them, and what counts here was the card in the middle of three in 165 and one
+step above it in 18. So a third voice in each hand costs half as much again, and changes little.
+
+**14. The daemon holds the cards.** A seat is an agent that can do nothing. It is held as Agenity itself is ([0019](0019-agenity-itself.md)), and to no tool at all: it has no file, no shell, no web and nothing of
+Agenity. What it is asked is its message, and its cards are the last words of its turn. It runs in an empty folder, stands in no list of agents, nobody can write to it, and it ends when the hand is over. What it reads about a
+ticket is the title, the type, the text and when it is proven. A size that stands there already, labels and comments are left out, and nothing says whether somebody else has voted. A card that does not exist is an error, and is not
+rounded: it is asked once more. Until all are in or the time is over the cards are in the memory of the daemon alone. If it ends meanwhile, the hand is dealt anew.
+
+**15. The daemon looks into the code, and the model judges.** Agenity keeps a copy of each repository to answer questions from ([0036](0036-what-a-project-knows.md)). There it looks for the words of the ticket, and names up to four files that have
+most of them, with their lines. For up to eight tickets that are proven it says what they changed in the end, in files and lines. Those are the measure: one of each size where there is one. A project without proven tickets
+goes by a scale in words that Agenity brings. Where the copy cannot be read the packet says so.
+
+**16. Nobody waits for it, and it never takes from the work.** All kinds of tickets are voted on, each the same way. An incident is repaired first, and gets its size from one voice when it works again. Work can begin on a ticket without a
+size, and it counts as a middle one until then. Up to ten tickets go into one packet, one minute after the last change of their text. The two have four minutes, then the cards that are there count, and it says who was missing. Only a
+subscription is asked that is less than 60 per cent full. When poker has used more than a million tokens in a week, and more than five per cent of all tokens of that week, only one is asked. Where only one subscription is connected there is
+one voice, and the page says so.
+
+**17. Whoever has it built does not say how big it is.** Points that an agent gives a ticket are not taken while others can vote, or when they have voted, and it hears why. They are taken with a reason that stands in a comment then: the
+person has said so, or something else is asked for now. Where nobody can sit, the points of the one who leads count as before.
+
+**18. The word of the person counts, always.** They choose a card in the ticket, 1 to 8. When they do that before the others, nobody is asked. When they do it afterwards, the cards of the others stay beside it with their reasons. A size that comes from the
+person while the others think wins too. A ticket that is proven keeps its size, because its points have been counted. A phone shows all of it and changes nothing (see 11).
+
+**19. What came out is kept, and measured.** The size is the label at the Git server, as before. The cards with question and model are in the log (`ticket.voted`), and the sentences in the comment that it names. The sheet of the ticket shows each
+card with its reason. When the ticket is proven, it says what it was like in the end: of the sizes that are proven here, the one whose tickets used about as many tokens to build. That needs three other proven tickets of two sizes. The size itself
+does not change by that. After a hundred tickets we look whether the second voice changes anything.
+
 ## What we did not take
 
 - **A label "proven" as the truth.** Whoever can write at the Git server could give it: all agents write there with the account of the person.
@@ -76,11 +116,19 @@ it finds different at the server later stands after that too. Otherwise "it does
 - **To let the one who built it prove it when nobody else is there.** A small project then has the old "done" again. A helper with one question costs little, and the person can always look.
 - **To refuse a helper that the one who built it has started.** In small projects there would be nobody else. The sheet says who was asked by whom.
 - **To ask a model whether a proof is good.** It cannot see it either. What Agenity knows is who, when, the words, and what they show.
+- **Three seats in each hand**, as our own design had it. See 13.
+- **Seats that read the code themselves.** They would need a shell, and they read texts of strangers; Codex cannot be held to reading alone. And each of them would read the same files again. As it is, ten tickets with one talk among them send
+  119,000 characters to the two makers, that is about 3,000 tokens for a ticket, and one ticket alone 36,000, about 9,000 tokens, most of which are Codex's own words. We counted that with the real programs of Codex and OpenCode and a
+  stand-in for their models (`TestTwoMakersPlayPoker`), at four characters to a token. What a real model thinks before it answers is not in it.
+- **To ask the one who will build it.** It has the reason to be careful that the one who leads has to be quick.
+- **To let the talk go on until all agree.** Models agree when they are asked often enough, and that says nothing.
 - **A table for the words.** They would stand in two places, and the ticket at the server is the one that others read.
 
 ## What follows
 
 - **Agenity cannot know whether an agent has really looked.** It knows that it is another one, and keeps what that one shows. The walk that the program films itself comes later, and takes the place of the words.
+- Two models of one maker can make the same mistake. That is why two makers come first, and why the page names the models.
+- Agenity cannot keep a model from knowing a public repository. In what it is given there is no size and no card.
 - Each ticket needs a second look, by another agent or by the person. That costs tokens, and they are booked as `proof`.
 - An agent that writes past Agenity can change the words of a ticket at the server, also "Proven when". It cannot prove by that.
 - A project whose lead forgets the proof shows a growing column "Waits for proof" and no progress. That is the truth.

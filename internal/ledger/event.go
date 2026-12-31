@@ -47,6 +47,7 @@ type Kind string
 const (
 	TicketCreated  Kind = "ticket.created"  // Type, Cause, CausedBy
 	TicketSized    Kind = "ticket.sized"    // Points, Was, How, Why
+	TicketVoted    Kind = "ticket.voted"    // Cards, Points (0 when it goes back), Note, Sum
 	TicketTyped    Kind = "ticket.typed"    // Type, WasType
 	TicketSplit    Kind = "ticket.split"    // Into. They are created with the cause Split
 	TicketParked   Kind = "ticket.parked"   // Back when it is taken up again
@@ -87,7 +88,7 @@ const (
 
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
-	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketOwn: true,
+	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketOwn: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,
@@ -107,6 +108,8 @@ type Data struct {
 	Was    int    `json:"was,omitempty"`
 	How    string `json:"how,omitempty"`
 	Why    string `json:"why,omitempty"`
+	Cards  []Card `json:"cards,omitempty"` // of poker, see poker.go
+	Sum    string `json:"sum,omitempty"`   // of the text of the ticket that was voted on
 
 	To      string `json:"to,omitempty"` // the name of an agent
 	ToID    string `json:"to_id,omitempty"`
@@ -202,6 +205,8 @@ func Check(e Event) error {
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
 	case e.Kind == TokensUsed && !slices.Contains(activities, d.Activity):
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)
+	case e.Kind == TicketVoted && checkCards(d) != nil:
+		return checkCards(d)
 	case min(d.Calls, d.In, d.Cached, d.Out) < 0:
 		return errors.New("nobody uses less than no tokens")
 	}
