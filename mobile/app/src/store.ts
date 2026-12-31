@@ -17,11 +17,14 @@ export type Chat = {
   last?: { by_person?: boolean; text: string; at: string };
   calls?: { at: string }; // the last time that it called the person
 };
+/** A sentence of the person that holds longer (docs/adr/0042): where, '' for all their projects. */
+export type Noted = { id: string; text: string; project?: string; team?: string };
 export type Message = {
   id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; later?: boolean; repo?: string;
   answers?: string; // the message that this one belongs to
   item?: Item & { ended?: string; said?: string }; // what Agenity knows about a question, a decision and something to look at
   at_once?: { text: string; by?: string; at: string }; // the first word, because the agent was at work
+  noted?: Noted[];
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
   says?: boolean; // the person is still saying it
 };
@@ -325,12 +328,13 @@ export const wake = () => line.wake();
 
 const MOST = 60; // messages of a chat that are there before the line is
 let later: ReturnType<typeof setTimeout> | undefined;
-/** What the phone shows at its next start, before Agenity has answered. */
+/** What the phone shows at its next start, before Agenity has answered. What was noted of the person is not in it: that lies
+    locked at Agenity, and nowhere else (./mine.ts). */
 function keep() {
   clearTimeout(later);
   later = setTimeout(() => {
     if (now.phase !== 'ready') return;
-    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST)]));
+    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST).map((m) => ({ ...m, noted: undefined }))]));
     memory.write('chats', { chats: now.chats, said, forYou: now.forYou });
   }, 1000);
 }

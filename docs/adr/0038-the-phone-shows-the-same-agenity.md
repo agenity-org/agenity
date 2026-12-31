@@ -120,6 +120,17 @@ which order, for both, and `web/src/words/state.js` has every sentence. Only the
 pointer: a bar in "Who worked on what?" can be 3 px wide, so an agent opens as a whole and names its tickets in rows; and with larger letters the name of a bar
 stands above it. The list "In work now" is gone, "What stands still?" says the same and more. The rounds of the checks and the money stay on the page.
 
+**17. What is the person's own stands in the Library, under "Mine"** ([0042](0042-what-agenity-knows-about-you.md)): what they have said, where each sentence
+holds, and what they kept. They write a sentence down, put it into other words, say where it holds, go to the message in which they said it, and forget it, with
+the words of the page. "Kept for you" on Home leads there, and under a message in a chat stands what was noted of it, with the way to take it back. Three
+things are the phone's own:
+
+- It writes none of it into its folder. It is locked at Agenity, and a copy on the phone would be a second place from which it can be read. Without a line
+  the app therefore says that it cannot be shown now. The chats stay on the phone as before, so a message is still there to be read; what was noted of it is not.
+- One forgets one thing at a time. "Forget all about me" and "Take it along" are not there, and Agenity refuses them to a phone: whoever finds it open can
+  neither destroy all of it nor carry it away.
+- A sentence is written on a page of its own, because the keyboard covers half of a sheet.
+
 ## What we decided against
 
 | Instead | Why not |

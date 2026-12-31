@@ -136,7 +136,7 @@ test('a decision is taken back, and something to look at is kept', async ({ app,
   await page.getByRole('button', { name: 'Keep for me' }).click();
   await expect.poll(() => agenity.state.answered.map((a) => [a.id, a.what])).toEqual([['d1', 'take-back'], ['l1', 'keep']]);
   await again;
-  await expect(page.getByText('Kept for you. On your computer it stands in the library, under Mine.')).toBeVisible();
+  await expect(page.getByText('Kept for you. It stands in the library, under Mine.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep for me' })).toHaveCount(0);
   await place(page, 'Board').click();
   await place(page, 'Home').click();

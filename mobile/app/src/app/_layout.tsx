@@ -62,6 +62,8 @@ export default function Root() {
           <Stack.Screen name="menu" options={SHEET} />
           <Stack.Screen name="ticket" options={SHEET} />
           <Stack.Screen name="source" options={SHEET} />
+          <Stack.Screen name="own" options={SHEET} />
+          <Stack.Screen name="sentence" />
           <Stack.Screen name="project/[name]" />
           <Stack.Screen name="room/[name]" />
           <Stack.Screen name="live" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
