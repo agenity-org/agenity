@@ -143,6 +143,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **`git` works in the box of a check on every computer.** Where a computer has settings of git for all its people (`/etc/gitconfig`), git in a box ended with an error, because a box may not read them. It leaves them alone now.
 - **A natural voice no longer crackles about a second after it begins.** When your computer or the browser of your phone was busy for a moment just then, the first part of the sound began too late and ran into the second one. Now the page notices that before you hear it, and places the part anew.
 - **When the line to Agenity breaks, you read it once.** While a page was still loading, its place could say so too, beside the bar that says it for the whole page.
 - **A lead finds the branch that its helper has pushed.** The first copy of a repository knew the main branch alone, so a lead that wanted to put the work together was told that there is no such branch. A new copy knows all of them, and one that you have learns it at the next start of an agent. It still begins with the newest state alone, so it is not slower.

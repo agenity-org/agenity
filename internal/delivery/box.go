@@ -158,6 +158,8 @@ func boxEnv(home, tmp, cache string, more ...string) []string {
 		// What was fetched once is kept for the next round of the same project.
 		"XDG_CACHE_HOME=" + cache, "npm_config_cache=" + cache + "/npm", "GOMODCACHE=" + cache + "/go-mod", "GOFLAGS=-modcacherw",
 		"npm_config_update_notifier=false", "UV_PYTHON_DOWNLOADS=never", "GOTELEMETRY=off",
+		// The box may not read what a computer has set for all its people, and git ends where it is refused.
+		"GIT_CONFIG_NOSYSTEM=1",
 	}, more...)
 }
 
