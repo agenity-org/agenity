@@ -233,8 +233,8 @@ func (r *Runtime) mayGo(d *desired) error {
 // ends too, or all when it has ended by itself. The caller holds the end of the run.
 func (r *Runtime) keepsLast(run *farRun) error {
 	r.mu.Lock()
-	name, gives, tries := run.agent.spec.Name, run.gives, 1
-	if run.lets { // it is not tried again after that
+	name, gives, lets, tries := run.agent.spec.Name, run.gives, run.lets, 1
+	if lets { // it is not tried again after that
 		tries = keepsAgain
 	}
 	r.mu.Unlock()
@@ -245,11 +245,11 @@ func (r *Runtime) keepsLast(run *farRun) error {
 	if err == nil {
 		return nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !run.lets {
+	if !lets { // when somebody has said so meanwhile, the next try saves what it can
 		return notKept(name, true, err)
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	run.agent.goneLocked(run)
 	return nil
 }

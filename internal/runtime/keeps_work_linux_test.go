@@ -309,6 +309,9 @@ func TestAHandOverInAContainer(t *testing.T) {
 			m.program("opencode", program)
 			m.apart("ada")
 			m.container("ada", half)
+			if works { // the next one has a conversation of its own, so nobody waits for one that is too long
+				m.container("ada", tooLongTalk)
+			}
 			was := m.one("ada")
 			run := m.run("ada").id
 			var to Onto
@@ -333,6 +336,7 @@ func TestAHandOverInAContainer(t *testing.T) {
 			}
 			if works {
 				m.looks("the next one works there", func() bool { is := m.run("ada"); return is.id != "" && is.id != run && is.agent != was.id })
+				m.gone(run)
 				if got := m.container("ada", halfSays); got != halfIs {
 					t.Errorf("its files are\n%s", got)
 				}
@@ -353,11 +357,13 @@ func TestAHandOverInAContainer(t *testing.T) {
 	}
 }
 
+// tooLongTalk makes the conversation of Claude Code longer than one that can go along.
+const tooLongTalk = `for f in "$HOME"/.claude/projects/*/*.jsonl; do truncate -s 70M "$f"; done`
+
 // What cannot be saved is lost once somebody has said so. All else is there as after any other end, and nobody goes on
 // with a conversation from before that work.
 func TestWhatIsLostIsOnlyWhatCannotBeSaved(t *testing.T) {
 	person := Doer{Actor: "ann"}
-	const long = `for f in "$HOME"/.claude/projects/*/*.jsonl; do truncate -s 70M "$f"; done`
 	tooLong := func(m *movers, err error, words string) {
 		m.t.Helper()
 		if !errors.As(err, new(*NotKept)) || !strings.Contains(err.Error(), "its conversation is longer than the 64 MB that Agenity takes along") || !strings.Contains(err.Error(), words) {
@@ -369,7 +375,7 @@ func TestWhatIsLostIsOnlyWhatCannotBeSaved(t *testing.T) {
 		does        func(m *movers)
 	}{
 		{"its conversation is too long", halfIs, func(m *movers) {
-			m.container("ada", long)
+			m.container("ada", tooLongTalk)
 			run := m.run("ada").id
 			tooLong(m, m.r.StopAndKeep(person, "ada"), "ada goes on")
 			if is := m.run("ada").id; is != run {
@@ -383,7 +389,7 @@ func TestWhatIsLostIsOnlyWhatCannotBeSaved(t *testing.T) {
 			}
 		}},
 		{"its program ends with one that is too long", halfIs, func(m *movers) {
-			m.container("ada", long)
+			m.container("ada", tooLongTalk)
 			types(m.t, m.r, "ada", "/exit")
 			until(m.t, "its container waits for a person", func() bool { return m.chat("does not run any more, and its container stays") == 1 })
 			_, err := m.r.StartNow(person, "ada", true, false)
@@ -393,7 +399,7 @@ func TestWhatIsLostIsOnlyWhatCannotBeSaved(t *testing.T) {
 			}
 		}},
 		{"its subscription is taken back, and its conversation is too long", halfIs, func(m *movers) {
-			m.container("ada", long)
+			m.container("ada", tooLongTalk)
 			if err := m.r.leavesAccount("ada"); err != nil {
 				m.t.Error(err)
 			}
