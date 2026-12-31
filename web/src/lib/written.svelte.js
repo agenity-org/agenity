@@ -1,7 +1,7 @@
 // What a person writes stays in this browser until it has arrived or they throw it away (docs/adr/0034). What they began stands under the place where it
 // was written. What they sent lies in an outbox until the daemon has it: it goes out in the order in which it was written, by itself when the line is
 // back, and under an ID that the page makes, by which the daemon knows a message that it has already. Both are of one person. Nobody else who uses this
-// browser after them sees them or sends them, and whoever signs out takes them along.
+// browser after them sees them or sends them: they are deleted when this person signs out, and when another one comes in.
 import { SvelteMap } from 'svelte/reactivity';
 import { asMessage, chatAddress, loadChats } from './chats.svelte.js';
 import { inFront } from './here.svelte.js';
@@ -34,6 +34,7 @@ export function writesHere(me) {
   const person = me && !me.first ? me.id : '';
   by = me?.id ?? '';
   sure = true;
+  if (me) for (const k of stored()) if (!k.startsWith(under(person))) try { localStorage.removeItem(k); } catch {} // of the one before
   if (person !== who) {
     const early = who === null ? [...began, ...out] : []; // the first words can be quicker than this answer
     clears();
@@ -45,7 +46,7 @@ export function writesHere(me) {
 }
 /** Somebody else can sign in here now. What stands on the page is still of the one before it, and nothing goes out until it is known who that is. */
 export const doubted = () => { sure = false; };
-/** Nobody is signed in any more. What they wrote waits for them, unless they sign out. */
+/** Nobody is signed in any more. What they wrote waits for them, unless they sign out or another one comes in. */
 export function forgetWritten() { who = null; by = ''; sure = false; clears(); }
 const clears = () => { for (const map of [began, out, arrived]) map.clear(); };
 /** They sign out: this can be a computer of many. */

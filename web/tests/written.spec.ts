@@ -41,6 +41,7 @@ const bodies = () => api.sent.map((m: any) => m.body ?? m.text);
 const WAITS = 'It waits for the line';
 /** Everything that this browser keeps of what somebody wrote. */
 const kept = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('agenity-written/')));
+const lies = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }));
 const opens = async (page: Page, name = 'lead') => { await page.goto(`${api.url}/app/?project=shop#/talk/${name}`); await expect(box(page)).toBeVisible(); };
 const turnsTo = async (page: Page, name: string) => { await page.evaluate((n) => { location.hash = `#/talk/${n}`; }, name); await expect(talk(page)).toHaveAccessibleName(new RegExp(name === 'lead' ? 'Lead|lead' : name)); };
 async function write(page: Page, text: string) { await box(page).fill(text); await box(page).press('Enter'); }
@@ -258,7 +259,7 @@ test.describe('one browser', () => {
     expect([...bodies(), ...api.messages.map((m: any) => m.body)].filter((b) => /Bread for the weekend/.test(b)), 'one wish').toHaveLength(1);
   });
 
-  test('the sign-in ends while somebody writes: nothing is lost, and nobody else sends it', async ({ page }) => {
+  for (const comes of [ada, grace]) test(`the sign-in ends while somebody writes: ${comes === ada ? 'nothing is lost when they come back' : 'nobody else sees it or sends it, and it is gone'}`, async ({ page }) => {
     await opens(page);
     cut();
     await write(page, 'The key lies under the mat');
@@ -269,11 +270,17 @@ test.describe('one browser', () => {
     await expect(page.locator('.login')).toBeVisible(soon);
     await expect(page.locator('body')).not.toContainText('under the mat');
 
-    // Grace comes in, in the same browser.
-    api.people = here(grace);
+    api.people = here(comes);
     back();
     await enter();
     await opens(page);
+    if (comes === ada) {
+      await expect.poll(bodies, soon).toEqual(['The key lies under the mat']);
+      expect(api.sent.at(-1)).toMatchObject({ by: 'p-1' });
+      await expect(box(page)).toHaveValue('Half a tho');
+      return;
+    }
+    // Grace came in, in the same browser.
     await page.waitForTimeout(2000);
     await expect(page.locator('body')).not.toContainText('under the mat');
     await expect(box(page)).toHaveValue('');
@@ -281,12 +288,14 @@ test.describe('one browser', () => {
     await write(page, 'I am Grace');
     await expect.poll(bodies).toEqual(['I am Grace']);
 
+    expect(await lies(page), 'nor does it lie there for whoever looks').not.toMatch(/under the mat|Half a tho/);
+
     // And then Ada again.
     api.people = here(ada);
     await page.reload();
-    await expect.poll(bodies, soon).toEqual(['I am Grace', 'The key lies under the mat']);
-    expect(api.sent.at(-1)).toMatchObject({ by: 'p-1' });
-    await expect(box(page)).toHaveValue('Half a tho');
+    await expect(box(page)).toHaveValue('');
+    await page.waitForTimeout(1500);
+    expect(bodies()).toEqual(['I am Grace']);
   });
 
   test('somebody else signs in behind the open page: nothing goes out in their name', async ({ page }) => {
@@ -302,6 +311,7 @@ test.describe('one browser', () => {
     await expect(box(page)).toHaveValue('');
     await page.waitForTimeout(1500);
     expect(bodies()).toEqual([]);
+    expect(await lies(page)).not.toMatch(/under the mat|Half a tho/);
   });
 
   test('a sign-out takes it along, and says so before', async ({ page }, info) => {

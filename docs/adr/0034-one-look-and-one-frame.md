@@ -101,7 +101,7 @@ none has a button to try again: it goes on by itself. What the daemon itself can
 **20. What somebody wrote is theirs until it has arrived or they throw it away.** Every box in which a person writes to an agent, an answer or a wish takes its words from `web/src/lib/written.svelte.js`: `draft(place)` for what they
 began, `sends()` for what they sent. The second is an outbox in the browser: one after the other for each agent, at least once, with pauses that grow. The page gives each message its ID and the daemon keeps it under that ID, so a second one is
 heard once (`internal/runtimehttp/once.go`), also after a restart. What the daemon refuses waits for the person and is never sent again by itself. All of it lies under the person who wrote it, a message says whose it is and the daemon
-does not take it in the name of somebody else, and a sign-out deletes it: this can be a computer of many. It lies there as plain text, as the page itself does.
+does not take it in the name of somebody else. A sign-out deletes it, and so does another person who comes in there: this can be a computer of many, and it lies there as plain text. A sign-in that only ended deletes nothing.
 
 ## What we decided against
 
