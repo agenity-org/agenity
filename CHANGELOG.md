@@ -90,6 +90,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **A card stays where you put it.** When your Git server gave no answer right after you had moved a card, it jumped back to where it was, although it was moved. Now it stays, and the board says that it is of before.
 - **Whoever asked you hears what you said.** When you said on the board that a ticket works, now and then the lead that had asked you never heard it, and its work stood still. And when somebody closes a ticket at your Git server, the agent that waits for your word about it hears that none comes any more.
 - **The phone app no longer sends you to a setting that has nothing to do with it.** When your iPhone could not turn speech into text for a moment, the app said "Switch on dictation in its settings" and gave up. Now it tries again by itself and says so only when it lasts. When something really is missing, it says what: the microphone is not allowed, dictation is off, the language is not there, or the phone has no network. Each comes with the way out, and when you come back from the settings, the conversation goes on.
 - **No button leads to an address that only Agenity reaches.** With Agenity's own Git server the Library offered "Open at 127.0.0.1", which nobody can open from their own computer. The button is gone there, and a ticket that the Library found opens in the page.
