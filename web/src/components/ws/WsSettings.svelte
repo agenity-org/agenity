@@ -179,6 +179,7 @@
         <dt><kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>5</kbd></dt><dd>Home, State, Board, Team, Library</dd>
         <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>Side by side: the next arrangement</dd>
         <dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> and an arrow</dt><dd>Side by side: the pane beside</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>M</kbd></dt><dd>In a terminal: out of it. <kbd>Enter</kbd> leads in again</dd>
         <dt><kbd>Esc</kbd></dt><dd>Close what is open</dd>
       </dl>
 
