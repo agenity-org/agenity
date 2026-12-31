@@ -22,6 +22,7 @@
   import { byPlace, foundOf, whoOf } from '../../lib/mine.js';
   import { cameAt, known } from '../../lib/kept.svelte.js';
   import { ask } from '../../lib/setup.js';
+  import { draft } from '../../lib/written.svelte.js';
   import { lang, say, w } from '../../words/index.js';
   import Own from './Own.svelte';
   import Receipt from './Receipt.svelte';
@@ -62,7 +63,8 @@
   const found = $derived(foundOf(answer?.results || [], things)), comes = $derived(foundOf(answer?.near || [], things));
 
   // What lies over the page and is about none of them.
-  let over = $state(''), sentence = $state(''), place = $state(''), busy = $state(''), wrong = $state(''), receipt = $state.raw(null);
+  let over = $state(''), place = $state(''), busy = $state(''), wrong = $state(''), receipt = $state.raw(null);
+  const sentence = draft('mine'); // it stays until it is kept
   const closes = () => { over = ''; wrong = ''; };
   async function does(what, call) {
     if (busy) return;
@@ -70,7 +72,7 @@
     try { await call(); await read(); } catch (e) { wrong = e.message; }
     busy = '';
   }
-  const add = () => sentence.trim() && does('add', async () => { await ask('/mine', 'POST', { text: sentence.trim(), team: place }); sentence = ''; closes(); });
+  const add = () => sentence.value.trim() && does('add', async () => { await ask('/mine', 'POST', { text: sentence.value.trim(), team: place }); sentence.value = ''; closes(); });
   const forgetAll = () => does('all', async () => { receipt = await ask('/mine?sure=all', 'DELETE'); });
   const off = () => does('off', () => ask('/mine/off-the-record', 'PUT', { off: !has.off }));
 
@@ -137,10 +139,10 @@
 {#if opened && has}{#key opened}<Own id={opened} {things} onclose={() => (opened = '')} onchanged={read} onmessage={(chat, id) => { wanted = { chat, id }; opened = ''; }} />{/key}{/if}
 {#if over === 'add'}
   <Sheet title={t.addTitle} fixed onclose={closes} data-testid="mine-add">
-    <Words bind:value={sentence} onsave={add} />
+    <Words bind:value={sentence.value} onsave={add} />
     <div class="gap"><Where bind:value={place} /></div>
     {#if wrong}<Trouble title={t.notSaved} why={wrong} />{/if}
-    {#snippet actions()}<Button full busy={busy === 'add'} disabled={!sentence.trim()} onclick={add}>{busy === 'add' ? t.saving : t.save}</Button><Button onclick={closes}>{t.cancel}</Button>{/snippet}
+    {#snippet actions()}<Button full busy={busy === 'add'} disabled={!sentence.value.trim()} onclick={add}>{busy === 'add' ? t.saving : t.save}</Button><Button onclick={closes}>{t.cancel}</Button>{/snippet}
   </Sheet>
 {:else if over === 'all'}
   <Sheet title={receipt ? t.forgotten : t.allSure} small onclose={closes} data-testid="mine-all">

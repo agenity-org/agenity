@@ -11,6 +11,9 @@
   When a lead works on that repository already, the wish goes to it as one more message, and nothing new begins. A second
   project on the same repository exists only when the person says so.
 
+  The words stay until they are sent, also when this is closed. Without a line they wait: a lead that is there gets them as a
+  message that waits in its chat, and work that has to begin first does so when the line is back, as long as this is open.
+
   Props:
     sessions              as the workspace told them last
     onstarted(name, team) the lead runs and has the message
@@ -27,6 +30,9 @@
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { AT_ONCE, free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
   import { haltAdvice } from '../../lib/agentHalt.js';
+  import { NO_ANSWER } from '../../lib/answer.js';
+  import { isCut, line } from '../../lib/line.svelte.js';
+  import { answeredAt, draft, idAt, sends } from '../../lib/written.svelte.js';
   import { EMBEDDED, agentsOn, choiceOf, pathOf, repositoriesOf } from '../../lib/git.js';
   import { calledOf } from '../../lib/chats.svelte.js';
   import { project as standing, projectName } from '../../lib/project.svelte.js';
@@ -42,7 +48,7 @@
 
   const ME = 'lead';
 
-  let says = $state('');
+  const HERE = 'begin', wish = draft(HERE);
   let field = $state(); // with a keyboard one writes at once
   onMount(() => { if (inside && matchMedia('(pointer: fine)').matches) field.focus(); });
   let register = $state(EMPTY);
@@ -83,7 +89,7 @@
   // A phone begins a line with a capital letter, and people write spaces.
   const asName = (typed) => typed.trim().toLowerCase().replace(/[\s_]+/g, '-');
   const NAME = /^[a-z0-9][a-z0-9-]{2,39}$/;
-  const newName = $derived(asName(project?.name || '') || nameFor(says));
+  const newName = $derived(asName(project?.name || '') || nameFor(wish.value));
   const named = $derived(!!project && (!project.create || NAME.test(newName)));
 
   // Who has the project already. Several leads can be there: that of the project where one is goes first, then one that runs.
@@ -97,7 +103,7 @@
   $effect(() => { which; untrack(() => { who = ''; second = asks = false; }); }); // it was about that project, not about the next one
   const nameOf = (s) => (w.home.agent(s.name, true) === s.name ? s.name : ''); // "lead-2" is no name that a person gave
   const goesTo = $derived(second ? undefined : leads.find((s) => s.name === who) || leads[0]);
-  const ready = $derived(!!says.trim() && (!!goesTo || (runs && named)));
+  const ready = $derived(!!wish.value.trim() && (!!goesTo || (runs && named)));
 
   const mine = $derived(sessions.filter((s) => s.plan).sort((a, b) => (b.team === standing.now) - (a.team === standing.now)));
 
@@ -128,20 +134,27 @@
     untrack(start); // without an account it does nothing, and the form asks for one
   });
 
+  let held = $state(false); // nobody answered: it goes out when the line is back
+  $effect(() => { if (held && !line.cut && ready && !busy && !writes) untrack(start); });
+  const isSent = () => { wish.value = ''; answeredAt(HERE); };
+
   async function start(all = {}) {
-    if (!ready && looks && says.trim()) waits = true;
+    if (!ready && looks && wish.value.trim()) waits = true;
     if (!ready || busy || writes) return;
+    held = false;
     busy = true;
     error = trust = '';
     anyway = false;
     const spoke = !!ear;
     quiet();
+    const words = wish.value.trim(), id = idAt(HERE, words); // a second try is the same wish
     try {
       const { sessions: now, names, used } = await there(AT_ONCE); // what the page knows can be seconds old
       const has = second ? [] : leadsOn(now), lead = goesTo ? has.find((s) => s.name === goesTo.name) : has[0];
       if (goesTo && !lead) throw new Error(b.gone(nameOf(goesTo)));
       if (lead) {
-        await tellLead(lead, says.trim(), { anyway: all.anyway });
+        await tellLead(lead, words, { anyway: all.anyway, id });
+        isSent();
         if (spoke) aloud.start(lead.name, [], `the lead of ${lead.team}`);
         return onstarted(lead.name, lead.team);
       }
@@ -149,10 +162,18 @@
       // Agents without a lead get one. Nobody meant a second project.
       const team = (!second && agentsOn(project, now).find((s) => s.team && s.team !== 'default')?.team) || free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
-      await startLead({ name, team, goal: says.trim(), project, program, model, account, anyway: all.anyway });
+      await startLead({ name, team, goal: words, said: id, project, program, model, account, anyway: all.anyway });
+      isSent();
       if (spoke) aloud.start(name, [], `the lead of ${team}`); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
+      if (e?.message === NO_ANSWER && await isCut()) {
+        if (!goesTo || takes(goesTo) === 'starts') { held = true; return; }
+        sends({ to: goesTo.name, body: words }, id);
+        isSent();
+        return onstarted(goesTo.name, goesTo.team);
+      }
+      if (e?.status < 500) answeredAt(HERE);
       error = e?.message || String(e);
       trust = e?.trust || '';
       anyway = !!e?.anyway;
@@ -198,11 +219,11 @@
   const canSpeak = $derived(!!ways?.canListen(spokenLanguage().now));
   function speak() {
     if (ear) return quiet();
-    let typed = says.trim();
-    const write = (words) => { says = [typed, words].filter(Boolean).join(' '); };
+    let typed = wish.value.trim();
+    const write = (words) => { held = false; wish.value = [typed, words].filter(Boolean).join(' '); };
     deafWhy = hearing = '';
     ways.ready();
-    ear = ways.listen({ language: spokenLanguage().now, onWords: write, onSaid: (words) => { write(words); typed = says; deafWhy = ''; }, onListener: (name) => { listener = name; }, onState: (s) => { hearing = s; }, onNote: (words) => { hearing = ''; deafWhy = words; }, onQuiet: () => { ear = null; }, onTrouble: (why) => { ear = null; deafWhy = why; } });
+    ear = ways.listen({ language: spokenLanguage().now, onWords: write, onSaid: (words) => { write(words); typed = wish.value; deafWhy = ''; }, onListener: (name) => { listener = name; }, onState: (s) => { hearing = s; }, onNote: (words) => { hearing = ''; deafWhy = words; }, onQuiet: () => { ear = null; }, onTrouble: (why) => { ear = null; deafWhy = why; } });
   }
   const writes = $derived(!!ear && (hearing === 'hears' || hearing === 'writes')); // words are still to come
   function quiet() { ear?.(); ear = null; }
@@ -218,7 +239,7 @@
   <p class="why">{b.why}</p>
 
   <div class="say">
-    <textarea bind:this={field} rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy || waits} placeholder={b.example}></textarea>
+    <textarea bind:this={field} rows="4" aria-labelledby="ws-start-title" bind:value={wish.value} oninput={() => (held = false)} {onkeydown} disabled={busy || waits} placeholder={b.example}></textarea>
     {#if canSpeak}<MicButton label={ear ? b.stopListening : b.speak} pressed={!!ear} onclick={speak} disabled={busy} />{/if}
   </div>
   {#if canSpeak}<p class="heard" role="status">{deafWhy} {#if ear}{hearing === 'hears' ? b.hears : hearing === 'writes' ? b.writes : b.listens} {listenerSays(listener)}{/if}</p>{/if}
@@ -228,14 +249,14 @@
   {:else if project}
     <p class="project">
       <span>{#if project.create}
-        {#if says.trim() || project.name}A new project, <b>{newName}</b>,{:else}A new project{/if} on {git.accounts.find((a) => a.id === project.account)?.name}.
+        {#if wish.value.trim() || project.name}A new project, <b>{newName}</b>,{:else}A new project{/if} on {git.accounts.find((a) => a.id === project.account)?.name}.
       {:else}
         Project <b>{project.full_name}</b>{git.accounts.length > 1 ? ` on ${project.on}` : ''}.
       {/if}</span>
       <Button quiet aria-expanded={picks} label={picks ? b.doneProject : b.changeProject} onclick={() => (picks = !picks)} disabled={busy}>{picks ? w.begin.done : w.begin.change}</Button>
     </p>
     {#if !named}<p class="bad" role="status">{b.nameFault}</p>{/if}
-    {#if picks}<ProjectPicker {git} {recent} bind:choice={project} suggested={nameFor(says)} onaccounts={readGit} />{/if}
+    {#if picks}<ProjectPicker {git} {recent} bind:choice={project} suggested={nameFor(wish.value)} onaccounts={readGit} />{/if}
   {/if}
 
   {#if leads.length}
@@ -262,6 +283,9 @@
     <RunsOn chooses who={ME} says={b.is} what={b.what} {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} bind:settled />
   {/if}
 
+  {#if held || (waits && line.cut)}
+    <p class="heard" role="status" data-testid="held">{b.held} <Button quiet onclick={() => (held = waits = false)}>{b.notYet}</Button></p>
+  {/if}
   {#if error}
     <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway: true })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
   {/if}

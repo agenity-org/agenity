@@ -25,10 +25,10 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => pageErrors.push(e.message));
   await page.route("**/api/v1/chats/lead/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
-    const { body } = route.request().postDataJSON();
+    const { body, id } = route.request().postDataJSON();
     sent.push(body);
-    api.messages.push({ ...from("operator", body), delivered: ["lead"] });
-    return route.fulfill({ status: 201, json: {} });
+    api.messages.push({ ...from("operator", body), id, delivered: ["lead"] });
+    return route.fulfill({ status: 201, json: { id } });
   });
 });
 test.afterEach(async () => {

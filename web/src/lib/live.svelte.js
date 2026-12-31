@@ -12,6 +12,7 @@ import { setItself } from './itself.svelte.js';
 import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
 import { setupChanged } from './setup.js';
 import { theseAreHere } from './work.svelte.js';
+import { doubted, goesOnNow, goOut, renamedTo, throwAllAway } from './written.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
 import { w } from '../words/index.js';
 
@@ -88,7 +89,7 @@ export async function refresh() {
     if (misses > 1 && !evStream) startEventStream(); // it had given up
     misses = 0; answered = Date.now();
     if (refused || closed) { // The gate lets in again. What it had cut off has given up, so it begins anew.
-      if (closed) loadPeople().catch(() => {});
+      loadPeople().catch(() => {}); // it can be somebody else
       refused = ''; closed = null;
       rebuilds += 1;
       startEventStream();
@@ -113,24 +114,30 @@ export async function refresh() {
     memberships = m.memberships || [];
     events = ev.events || [];
     theseAreHere(sessions);
+    renamedTo(renamed);
     for (const call of heard) call({ renamed, itself: s.itself });
+    goOut();
   } catch (e) {
     // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
     // a refused git token. And a 401 for a token that is replaced by now says nothing.
     if (![401, 403].includes(e?.status)) { failed(began); if (began > answered) { misses += 1; since = answered; } return; }
     misses = 0;
     if (tok !== getToken()) return;
-    if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
+    if (takesToken && e.status === 401) { stopLiveLoop(); forgets(); needLogin = true; return; }
     const no = e.status === 403 ? await e.json?.().catch(() => null) : null;
     stopEventStream();
     if (no?.closed) { // it says why, and nothing of before stays on the page
       closed = { why: no.error, out: !!no.out };
-      forgetPeople(); forgetChats(); forgetKept(); sessions = []; teams = []; memberships = []; events = [];
+      forgets(); sessions = []; teams = []; memberships = [];
       return;
     }
     refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
+    doubted();
   } finally { clearTimeout(timer); }
 }
+
+/** The next one who signs in here can be somebody else. What this one wrote and did not send waits for them in the browser. */
+function forgets() { forgetPeople(); forgetChats(); forgetKept(); events = []; }
 
 let evStream = null;
 let evRetries = 0;
@@ -180,6 +187,7 @@ function comesBack() {
   stopEventStream();
   evRetries = 0;
   startEventStream(); // when it opens, the chats and the courses are read
+  goesOnNow();
   for (const news of [refresh, loadChats, courseNews, ticketNews, newsForAll, setupChanged]) news();
 }
 const looks = () => { if (line.away && document.visibilityState === 'visible') refresh(); }; // the network of this device is there again, or the person is
@@ -259,7 +267,8 @@ export function signOut() {
   if (hasSession()) fetch(`${API}/people/sign-out`, { method: 'POST' }).catch(() => {}); // it still goes out with the token
   keepToken('');
   stopLiveLoop();
-  forgetPeople(); forgetChats(); forgetKept(); events = []; // the next one who signs in here can be somebody else
+  throwAllAway();
+  forgets();
   needLogin = true;
 }
 /** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */

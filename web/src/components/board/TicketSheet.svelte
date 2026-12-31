@@ -24,6 +24,8 @@
   import { isPast } from '../../lib/moment.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { isHere } from '../../lib/work.svelte.js';
+  import { draft } from '../../lib/written.svelte.js';
+  import chat from '../../words/chat.js';
   import w from '../../words/board.js';
 
   let { project, number, agent = '', title = '', onclose = () => {} } = $props();
@@ -58,14 +60,14 @@
   });
 
   // ─── what the person does ────────────────────────────────────────
-  let says = $state(false), said = $state(''), sends = $state(''), done = $state(''), refused = $state(''), menu = $state(null), field = $state();
+  let says = $state(false), sends = $state(''), done = $state(''), refused = $state(''), menu = $state(null), field = $state();
   const targets = $derived(card ? ['ready', 'work', 'built', 'proven', 'parked'].filter((id) => id !== card.column && !(id === 'ready' && card.column === 'wishes')) : []);
   async function puts(to, words = '') {
     sends = to; refused = ''; done = '';
     try {
       const answer = await put(sheet.repo, number, to, words);
       await askSheet(path);
-      says = false; said = '';
+      says = false; said.value = '';
       done = w.moved('', number, to, answer.column, answer.told);
     } catch (e) { refused = e.message; }
     sends = '';
@@ -75,6 +77,7 @@
     await onclose();
     page.showsRoom(project, of);
   }
+  const said = draft(() => `ticket ${project} ${agent} ${number}`), writes = $derived(says || !!said.value); // what they began stands open, also after a reload
   $effect(() => { if (says) field?.focus(); });
   function moves(e) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -84,14 +87,14 @@
 
 {#snippet actions()}
   <p class="done" role="status">{done}</p>
-  {#if says}
-    <form class="says" onsubmit={(e) => { e.preventDefault(); if (said.trim()) puts('work', said); }}>
+  {#if writes}
+    <form class="says" onsubmit={(e) => { e.preventDefault(); if (said.value.trim()) puts('work', said.value); }}>
       <label for="ticket-says">{w.whatNot}</label>
-      <textarea id="ticket-says" bind:this={field} bind:value={said} rows="3" aria-describedby="ticket-says-why"></textarea>
+      <textarea id="ticket-says" bind:this={field} bind:value={said.value} rows="3" aria-describedby="ticket-says-why"></textarea>
       <p id="ticket-says-why">{w.whatNotWhy}</p>
       <div>
-        <Button full type="submit" busy={sends === 'work'} disabled={!said.trim()}>{w.sendNot}</Button>
-        <Button onclick={() => (says = false)}>{w.cancel}</Button>
+        <Button full type="submit" busy={sends === 'work'} disabled={!said.value.trim()}>{w.sendNot}</Button>
+        <Button onclick={() => { says = false; said.value = ''; }}>{said.value.trim() ? chat.drop : w.cancel}</Button>
       </div>
     </form>
   {:else}
@@ -103,7 +106,7 @@
   {/if}
 {/snippet}
 
-<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed) : w.ticket(number, of)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
+<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed) : w.ticket(number, of)} fixed={writes} {onclose} actions={card ? actions : undefined} data-testid="ticket">
   {#if !sheet && is?.failed}
     <Trouble title={w.sheetFailed} why={is.failed} onagain={() => askSheet(path)} />
   {:else if !sheet}

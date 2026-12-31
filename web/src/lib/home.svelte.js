@@ -5,6 +5,7 @@ import { untrack } from "svelte";
 import { loadChats, onNews } from "./chats.svelte.js";
 import { known } from "./kept.svelte.js";
 import { ask } from "./setup.js";
+import { answering, sends } from "./written.svelte.js";
 import { lang, w } from "../words/index.js";
 
 /** The address of the first page of a project, null for all of them. `at`: of an earlier moment. */
@@ -77,13 +78,12 @@ let cards = $state.raw([]);
 // What the person has said to a question, or for whom they have kept something. Each place that shows it says so at once.
 let done = $state.raw({});
 const does = (id, what) => { done = { ...done, [id]: what }; };
-export const doneWith = (id) => done[id] || "";
-export const saysTo = does;
+export function doneWith(id) { const it = answering(id); return done[id] || (it && !it.why ? it.body : ""); }
 export const onHome = {
   get reads() { return cards === null; },
   has: (id) => !!cards?.includes(id),
   /** What is done with stays, until the conversation has read it too. */
-  shows(ids) { const were = untrack(() => cards || []).filter((id) => untrack(() => done[id])); cards = ids && [...new Set([...ids, ...were])]; },
+  shows(ids) { const were = untrack(() => cards || []).filter((id) => untrack(() => doneWith(id))); cards = ids && [...new Set([...ids, ...were])]; },
   leadsTo(id) { const card = document.getElementById(`card-${id}`); card?.scrollIntoView({ block: "center" }); card?.focus({ preventScroll: true }); },
 };
 
@@ -95,13 +95,9 @@ async function post(id, what, body) {
   loadChats(); // the number falls on the whole page
   return r?.ok ? "" : got?.error || NO_ANSWER;
 }
-/** Both return why it did not go out, "" when it did. */
-export async function answerIt(id, text) {
-  does(id, text);
-  const no = await post(id, "answer", { text });
-  if (no) does(id, "");
-  return no;
-}
+/** What they answer waits for the line like a message, see answering(). `typed`: what they wrote of it, which stands in the box again when it is not taken. */
+export const answerIt = (id, text, typed = "") => sends({ question: id, body: text, typed });
+/** Returns why it did not go out, "" when it did. */
 export const takeBack = (id, text = "") => post(id, "take-back", { text });
 
 async function said(call) {

@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
@@ -266,6 +267,7 @@ type Server struct {
 	began       time.Time              // it has heard nothing that was said before, see cutOff
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 	keeping     sync.Mutex             // one thing after the other is kept, see look.go
+	onWay       singleflight.Group     // messages that can come a second time, see once.go
 }
 
 // New constructs a Server bound to the runtime.
@@ -1305,6 +1307,7 @@ type beginAgent struct {
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
 	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
+	Said             string                 `json:"said"`   // the ID of that message, see once.go
 }
 
 // badAgent is what is wrong with such a wish.
@@ -1402,7 +1405,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		return nil, err
 	}
 	if req.Goal != "" { // it stands in its briefing too, which says how to lead; this is what makes it begin
-		if _, err := s.tell(ctx, info.Team, info.Name, cmp.Or(req.Says, req.Goal)); err != nil {
+		if _, err := s.tellOnce(ctx, req.Said, info.Team, info.Name, cmp.Or(req.Says, req.Goal)); err != nil {
 			fmt.Fprintf(os.Stderr, "[runtimehttp] the goal did not reach %s: %v\n", info.Name, err)
 		}
 	}
@@ -1428,7 +1431,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		info, err := s.beginAgent(r.Context(), req)
+		info, err := s.beginOnce(r.Context(), req)
 		if bad := (badAgent{}); errors.As(err, &bad) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": bad.Error()})
 			return

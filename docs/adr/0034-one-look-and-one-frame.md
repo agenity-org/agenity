@@ -98,6 +98,11 @@ one repository in one project: its lead gets a message. The other way, a second 
 is (stale-while-revalidate, and stale-if-error). Whether there is a line is known in one place (`web/src/lib/line.svelte.js`, which hears of every call) and said in one line above everything. So no place has a sentence of its own for it, and
 none has a button to try again: it goes on by itself. What the daemon itself cannot do is one sentence with what the person can do (`internal/trouble`); the words of a database stay in the log.
 
+**20. What somebody wrote is theirs until it has arrived or they throw it away.** Every box in which a person writes to an agent, an answer or a wish takes its words from `web/src/lib/written.svelte.js`: `draft(place)` for what they
+began, `sends()` for what they sent. The second is an outbox in the browser: one after the other for each agent, at least once, with pauses that grow. The page gives each message its ID and the daemon keeps it under that ID, so a second one is
+heard once (`internal/runtimehttp/once.go`), also after a restart. What the daemon refuses waits for the person and is never sent again by itself. All of it lies under the person who wrote it, a message says whose it is and the daemon
+does not take it in the name of somebody else, and a sign-out deletes it: this can be a computer of many. It lies there as plain text, as the page itself does.
+
 ## What we decided against
 
 | Instead | Why not |
@@ -114,6 +119,8 @@ none has a button to try again: it goes on by itself. What the daemon itself can
 | Talk as a window over the page, as the bubbles of shops | It covers what one speaks about |
 | The conversation that one had last beside every project | Two leads are called the same, and whoever writes "stop that" tells the wrong one |
 | The handle of a lead as its name on all pages | "lead-2" says nothing to a person, and nobody chose it |
+| What was not sent kept by a service worker, or in the daemon as a draft | A worker sends when no page is open, also after somebody else has sat down there. A draft in the daemon is what the daemon cannot take while there is no line |
+| "Not sent" and a button, as before | Most of it is a line that is back a minute later. The button stays for what was refused, where sending again needs a person |
 | Home, State and Library in panes as well, so that all can be combined | Every view would need a head and a way to be too small. The one who wants terminals beside the board has `#/watch` |
 
 ## What follows

@@ -42,6 +42,7 @@ export default {
   again: 'Send it again',
   send: 'Send it',
   drop: 'Delete',
+  waitsForLine: 'It waits for the line',
   soonAsItRuns: 'It gets this message as soon as it runs again.',
   missed: 'It did not get this message.',
 
@@ -55,6 +56,7 @@ export default {
   speaksWith: (who) => `You are speaking with ${who}.`,
   speakHere: 'Speak here instead',
   notSentTo: (who) => `What you said to ${who} was not sent.`,
+  notTaken: (who, why) => (who ? `What you wrote to ${who} was not sent. ${why}` : `Your answer was not sent. ${why}`),
   look: 'Look at it',
 
   // An answer that came when more had been written since

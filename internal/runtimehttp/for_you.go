@@ -176,7 +176,8 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	}
 	var a struct {
 		Text string
-		Zone *int // as in chatWrite
+		Zone *int   // as in chatWrite
+		By   string // as in fromPage
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a)
 	a.Text = strings.TrimSpace(a.Text)
@@ -190,6 +191,11 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	if a.Zone != nil {
 		s.rt.PersonIsAt(s.who(r.Context()), *a.Zone)
 	}
+	if err := s.canBe(r.Context(), fromPage{By: a.By}); err != nil {
+		notSaid(w, err)
+		return
+	}
+	r = r.WithContext(context.WithoutCancel(r.Context())) // as in chatWrite: a question that is over has its answer
 	list := s.rt.ForYou()
 	is, known := s.oneFor(r.Context(), r.PathValue("id"))
 	if !known || is.Kind != kind {
@@ -249,7 +255,7 @@ func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	return s.postTo(ctx, ch, is.Team, "operator", body, name)
+	return s.postTo(ctx, "", ch, is.Team, "operator", body, name)
 }
 
 // ─── what ends by itself ─────────────────────────────────────────
