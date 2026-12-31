@@ -65,6 +65,7 @@ const (
 <w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
 <w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num>
 <w:num w:numId="4"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>
+<w:num w:numId="5"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride></w:num>
 </w:numbering>`
 )
 
@@ -202,7 +203,7 @@ func TestAContractInWordIsReadAsSomebodySeesIt(t *testing.T) {
 
 func TestListsCountAsInWord(t *testing.T) {
 	body := []string{para("", "1.1 One."), para("", "1.2 Two."),
-		listed(3, 0, "a"), listed(3, 0, "b"), listed(4, 0, "c"), listed(4, 0, "d"), listed(3, 0, "e"), listed(1, 1, "without a chapter"), listed(9, 0, "of no list")}
+		listed(3, 0, "a"), listed(3, 0, "b"), listed(4, 0, "c"), listed(4, 0, "d"), listed(3, 0, "e"), listed(5, 0, "begins at four"), listed(1, 1, "without a chapter"), listed(9, 0, "of no list")}
 	r, err := word(wordFile(t, body...))
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +212,7 @@ func TestListsCountAsInWord(t *testing.T) {
 	for _, p := range byPart(r.pieces) {
 		is = append(is, p.body)
 	}
-	same(t, is, []string{"1.1 One.", "1.2 Two.", "(i) a", "(ii) b", "(i) c", "(ii) d", "(iii) e", "1.1 without a chapter", "of no list"})
+	same(t, is, []string{"1.1 One.", "1.2 Two.", "(i) a", "(ii) b", "(i) c", "(ii) d", "(iii) e", "(iv) begins at four", "1.1 without a chapter", "of no list"})
 	for want, is := range map[string]string{"aa": numbered(27, "lowerLetter"), "XIV": numbered(14, "upperRoman"), "ب": numbered(2, "arabicAlpha"), "ج": numbered(3, "arabicAbjad"), "07": numbered(7, "decimalZero")} {
 		if is != want {
 			t.Errorf("%q, want %q", is, want)
