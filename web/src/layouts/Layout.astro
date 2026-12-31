@@ -1,12 +1,15 @@
 ---
-// The pages for visitors have the look of the app (Look.astro, docs/adr/0034) and no program of their own. `head`: what stands on the sun at the top.
+// The pages for visitors have the look of the app (Look.astro, docs/adr/0034) and no program of their own. `head`: what stands at the top, on the sun or
+// on the head of the colours that are chosen. Their words are in src/words/visitors.js.
 import Look from './Look.astro';
 import '../styles/visitors.css';
 import Icon from '../components/Icon.svelte';
-const { title = "Agenity — agent runtime for AI engineering", description = "Multi-agent dashboard + supervisor + runtime — one install, one team that grows" } = Astro.props;
+import { dir, lang, w as all } from '../words/index.js';
+const w = all.visitors, { title = w.title, description = w.description } = Astro.props;
+const REPOSITORY = 'https://github.com/agenity-org/agenity';
 ---
 <!DOCTYPE html>
-<html lang="en" class="visitors">
+<html lang={lang} dir={dir} class="visitors">
   <head>
     <Look title={title} />
     <meta name="description" content={description} />
@@ -14,11 +17,11 @@ const { title = "Agenity — agent runtime for AI engineering", description = "M
   <body>
     <header data-on="sun">
       <nav class="topbar container">
-        <a href="/" class="brand-link"><Icon name="wave" size={28} />Agenity</a>
+        <a href="/" class="brand-link"><Icon name="wave" size={28} />{all.frame.agenity}</a>
         <div>
-          <a href="/docs">Docs</a>
-          <a href="/download">Download</a>
-          <a href="https://github.com/agenity-org/agenity">GitHub</a>
+          <a href="/docs">{w.nav.docs}</a>
+          <a href="/download">{w.nav.get}</a>
+          <a href={REPOSITORY}>{w.nav.github}</a>
         </div>
       </nav>
       <div class="head container"><slot name="head" /></div>
@@ -26,9 +29,12 @@ const { title = "Agenity — agent runtime for AI engineering", description = "M
     <main><slot /></main>
     <footer class="footer">
       <div class="container">
-        Agenity — agent runtime + supervisor + multi-agent dashboard ·
-        <a href="https://openova-io.github.io">powered by OpenOva</a> ·
-        MIT
+        <p>{w.footer.open}</p>
+        <nav>
+          <a href="/vs">{w.footer.beside}</a>
+          <a href="/brand">{w.footer.brand}</a>
+          <a href="https://github.com/openova-io/openova/tree/main/products/agenity">{w.footer.openova}</a>
+        </nav>
       </div>
     </footer>
   </body>

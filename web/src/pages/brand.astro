@@ -1,99 +1,81 @@
 ---
+// The look as docs/adr/0034 has it. Every colour and number here is read from lib/look.js while the page is built.
 import Layout from '../layouts/Layout.astro';
+import Button from '../parts/Button.svelte';
+import Icon from '../components/Icon.svelte';
+import { COLOURS } from '../lib/brand.js';
+import { LETTERS } from '../lib/look.js';
+import { w as all } from '../words/index.js';
+const w = all.visitors.brand, name = all.frame.agenity;
 ---
-<Layout title="Agenity brand">
+<Layout title={w.title} description={w.about}>
   <Fragment slot="head">
-    <h1>Brand kit</h1>
-    <p class="lede">
-      Visual identity for Agenity v0.5+. Press / partners welcome to use these assets per the MIT license + the rules below.
-    </p>
+    <h1>{w.title}</h1>
+    <p class="lede">{w.about}</p>
   </Fragment>
 
   <section class="section">
-    <h2>The mark</h2>
-    <p>
-      Primary mark is the <strong>asterisk-cross glyph</strong> (U+273B, "✻") in Agenity orange.
-      It evokes the prophet/star symbol (the watcher) and reads at any size from a 32×32 favicon to a 5-line ASCII banner.
-    </p>
-    <div class="shown marks">
-      <span>✻</span>
-      <span>✻ Agenity</span>
-      <span class="second">✻ Agenity 0.5</span>
+    <h2>{w.mark}</h2>
+    <p>{w.markWhy}</p>
+    <div class="shown">
+      <div><span class="sign"><Icon name="wave" size={56} /></span></div>
+      <div><Icon name="wave" size={40} /><b>{name}</b></div>
+      <div data-on="ink"><Icon name="wave" size={40} /><b>{name}</b></div>
+    </div>
+    <p>{w.name}</p>
+    <Button href="/favicon.svg">{w.file}</Button>
+  </section>
+
+  <section class="section">
+    <h2>{w.colours}</h2>
+    <p>{w.coloursWhy}</p>
+    <ul class="colours" role="list">
+      {COLOURS.map(({ job, looks }) => (
+        <li>
+          <h3>{job}</h3>
+          <p>{w.jobs[job]}</p>
+          {looks.map((look) => (
+            <p class="one">
+              <i style={`background:${look.hex}`}></i>
+              <span>{w.looks[look.name]} <code>{look.hex}</code>{look.contrast > 0 && <span class="soft">{look.contrast.toFixed(1)} {w.contrast[job] ?? w.contrast.other}</span>}</span>
+            </p>
+          ))}
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="section">
+    <h2>{w.letters}</h2>
+    <p>{w.lettersWhy}</p>
+    <div class="weights">
+      {Object.values(LETTERS.weight).sort((a, b) => b - a).map((weight) => <p style={`font-weight:${weight}`}>{w.sample} <span class="soft">{weight}</span></p>)}
+    </div>
+    <p>{w.licence}</p>
+    <div class="acts">
+      <Button href="https://github.com/Omnibus-Type/Archivo">{w.source}</Button>
+      <Button href="/archivo-licence.txt">{w.readLicence}</Button>
     </div>
   </section>
+
   <section class="section">
-    <h2>Wordmark</h2>
-    <p>
-      "Agenity" in a system sans-serif (Inter or your default UI font is fine — there's no custom typeface).
-      Pair with the mark for the brand lockup; use alone for inline references.
-    </p>
-  </section>
-  <section class="section">
-    <h2>Colors</h2>
-    <div class="colours">
-      <div style="background: #ffa500; color: #000">
-        <strong>--accent</strong><br />#FFA500<br /><small>Agenity orange (worker, brand)</small>
-      </div>
-      <div style="background: #87ceeb; color: #000">
-        <strong>--accent-2</strong><br />#87CEEB<br /><small>Scrum Master blue (meta-supervisor)</small>
-      </div>
-      <div style="background: #0a0a0a; color: #fff">
-        <strong>--bg</strong><br />#0A0A0A<br /><small>page background</small>
-      </div>
-      <div style="background: #f5f5f5; color: #000">
-        <strong>--fg</strong><br />#F5F5F5<br /><small>primary text</small>
-      </div>
+    <div class="grid">
+      {[[w.doIt, w.dos], [w.dont, w.donts]].map(([title, rules]) => <div><h2>{title}</h2><ul role="list">{rules.map((rule) => <li>{rule}</li>)}</ul></div>)}
     </div>
-  </section>
-  <section class="section">
-    <h2>Role-based color use</h2>
-    <ul>
-      <li><i class="dot" style="background: #ffa500"></i><strong>✻ Scrum Master</strong> — orange, the prophet color (the watcher)</li>
-      <li><i class="dot" style="background: #87ceeb"></i><strong>● worker</strong> — blue, the doer color (Adam + peers)</li>
-      <li><i class="dot" style="background: #888"></i><strong>⏸ paused</strong> — grey</li>
-      <li><i class="dot" style="background: #ff6b6b"></i><strong>crisis</strong> — red (used sparingly for genuine warnings)</li>
-    </ul>
-  </section>
-  <section class="section">
-    <h2>Typography</h2>
-    <ul>
-      <li><strong>UI sans-serif</strong>: <code>ui-sans-serif, system-ui, -apple-system, sans-serif</code> — body, headings</li>
-      <li><strong>Monospace</strong>: <code>ui-monospace, "JetBrains Mono", monospace</code> — code, CLI commands, session names</li>
-    </ul>
-  </section>
-  <section class="section">
-    <h2>"Powered by OpenOva" lockup</h2>
-    <p>
-      The Agenity edge infrastructure (STUN/TURN, discovery, hosted demo) is powered by OpenOva. Show the lockup in:
-    </p>
-    <ul>
-      <li>The pairing-success screen in the mobile app</li>
-      <li>The Providers panel — next to the NewAPI entry</li>
-      <li>The footer of every agenity.org page</li>
-    </ul>
-    <div class="shown lockup">
-      <p>powered by</p>
-      <p class="second">OpenOva</p>
-    </div>
-  </section>
-  <section class="section">
-    <h2>Don't</h2>
-    <ul>
-      <li>Don't recolor the mark — orange or a single neutral (white/black) only</li>
-      <li>Don't add a drop shadow or 3D effect to the mark</li>
-      <li>Don't stretch the wordmark</li>
-      <li>Don't use the mark next to a competitor's mark in a way that implies endorsement</li>
-    </ul>
   </section>
 </Layout>
 
 <style>
-  .shown { padding: var(--s5); background: #111; color: #ffa500; }
-  .marks { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s6); align-items: center; font-size: clamp(2.25rem, 9vw, 4rem); line-height: 1.1; }
-  .second { font-size: 1.75rem; }
-  .lockup p:first-child { color: #999; font-size: var(--small); }
-  .lockup p + p { margin: 0; font-weight: var(--w-head); }
-  .colours { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--s3); margin-top: var(--s4); }
-  .colours div { padding: var(--s4); border: 1px solid var(--line); }
-  .dot { display: inline-block; width: 0.8em; height: 0.8em; margin-inline-end: var(--s2); }
+  .shown { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--s3); }
+  .shown > div { display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 9rem; padding: var(--s4); border: 1px solid var(--line); font-size: var(--title); }
+  .shown b { font-weight: var(--w-head); }
+  .sign { display: grid; place-items: center; width: 6rem; height: 6rem; border-radius: 1.5rem; background: var(--sun); color: var(--on-sun); }
+  .colours { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--s5) var(--s4); max-width: none; padding: 0; list-style: none; }
+  .colours li { margin: 0; }
+  .one { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
+  .one i { flex: none; width: 3rem; height: 3rem; border: 1px solid var(--edge); }
+  .one .soft { display: block; font-size: var(--small); }
+  .soft { color: var(--soft); }
+  .weights { font-size: var(--title); line-height: 1.5; }
+  .weights .soft { font-weight: var(--w-text); font-size: var(--small); }
 </style>

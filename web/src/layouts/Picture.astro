@@ -1,0 +1,9 @@
+---
+// A picture of the page itself, from web/src/pictures, light or dark as the page around it. tests/pictures.spec.ts takes them.
+// `says` is what it shows, for who does not see it. The browser fetches only the one that is seen.
+const all = import.meta.glob('../pictures/*.png', { eager: true, query: '?url', import: 'default' });
+const { name, says, width, height } = Astro.props;
+---
+<div class="picture">
+  {['light', 'dark'].map((look) => <img class={look} src={all[`../pictures/${name}-${look}.png`]} alt={says} width={width} height={height} loading="lazy" decoding="async" />)}
+</div>

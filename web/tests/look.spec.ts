@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { parse } from 'svelte/compiler';
+import { parse as parseAstro } from '@astrojs/compiler';
 import { BADGE, LOOKS, NAMES, ON_SUN, on } from '../src/lib/look.js';
 import { css as theLook } from '../src/styles/look.js';
 import { paleTexts } from './contrast';
@@ -254,7 +255,7 @@ test('a sentence that sends somebody to a place calls it as the page does', () =
 });
 
 // Whoever translates the page finds all of it in one folder, and nothing stays English in the middle of another language.
-test('no text stands in a component: each is in src/words', () => {
+test('no text stands in a component: each is in src/words', async () => {
   const src = fileURLToPath(new URL('../src/', import.meta.url)), found: string[] = [];
   // Read by eye or by a screen reader. What nobody translates may stay: a key of the keyboard, an address or a name as an example.
   const SAYS = /^(label|title|placeholder|aria-label|alt|says|what|why|more|about|note|intro|none|yes)$/, SAME = /^(px|ms|Ctrl\+Shift\+[CV]|[\w.\-]+|\S*[/.…]\S*)$/;
@@ -276,6 +277,20 @@ test('no text stands in a component: each is in src/words', () => {
     };
     go(all.fragment.nodes, ''); go(all.instance?.content, ''); go(all.module?.content, '');
   }
+  // The pages for visitors are written for Astro.
+  const pages = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.astro') && !/^pages\/(app|parts)\.astro$/.test(f));
+  for (const f of pages) {
+    const { ast } = await parseAstro(readFileSync(src + f, 'utf8'), { position: true });
+    const go = (n: any, inside: string): void => {
+      const says = (words: string) => found.push(`${f}:${n.position?.start.line ?? '?'} ${words.trim().slice(0, 60)}`), code = inside === 'expression' || n.type === 'frontmatter';
+      if (n.type === 'text' && !code && !/^(code|kbd|script|style)$/.test(inside) && /[A-Za-z]{2}/.test(n.value)) says(n.value);
+      if (code && n.value) for (const [, words] of n.value.matchAll(/['"`]([A-Z“][a-z]* [a-z“][^'"`]*)['"`]/g)) says(words);
+      for (const a of n.attributes ?? []) if (a.kind === 'quoted' && SAYS.test(a.name) && /[A-Za-z]{2}/.test(a.value)) says(a.value);
+      for (const c of n.children ?? []) go(c, n.type === 'expression' ? 'expression' : n.name ?? '');
+    };
+    go(ast, '');
+  }
+  expect(pages.length, 'it reads the pages for visitors').toBeGreaterThan(6);
   expect(files.length, 'it reads the components').toBeGreaterThan(80);
   expect(found).toEqual([]);
 });

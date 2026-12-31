@@ -90,6 +90,8 @@ Ctrl+M and Enter are the same byte, so no program can miss it. VS Code has the s
 
 **17. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
 reads from top to bottom. The two pages that the daemon draws by itself (`internal/rooms/page.go`) may load nothing, so they carry the values with them, and `web/tests/look.spec.ts` compares those with `look.js`.
+Their words are in `web/src/words/visitors.js` and promise nothing: what is planned does not stand there, and what stands there about another product can be read at its own page, with the day on which somebody read it. The pictures in
+`web/src/pictures` are the page itself, taken by `web/tests/pictures.spec.ts`, which turns red when the colours change and the pictures do not. `/brand` and the mark in the tab are made from `look.js` too (`web/src/lib/brand.js`).
 
 **18. What somebody wants goes to whoever has it already.** Before anything new begins, the form says in one sentence who gets it, and the usual answer is the one that keeps
 one repository in one project: its lead gets a message. The other way, a second project on the same code, is one step deeper (progressive disclosure) and says what it means. Agenity itself has the same rule.
@@ -115,4 +117,4 @@ one repository in one project: its lead gets a message. The other way, a second 
 ## What follows
 
 - A new dependency: none. The font lies in `web/src/fonts` with its licence, and a release names it in `THIRD_PARTY_NOTICES`.
-- The pages for visitors (`/`, `/docs`, `/brand` and others) keep their words and get this look as the last step.
+- Whoever changes the first colours takes the pictures for visitors anew: `PICTURES=1 npx playwright test -c playwright.page.config.ts pictures` in `web/`.
