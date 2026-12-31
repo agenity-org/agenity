@@ -40,12 +40,22 @@ says "there is news" when there is. The stream of events then says `course`, and
 each time its stream opens, for news can come between its first answer and that, and once more when news comes while an answer is on its way, for that
 answer can be from before it. Only when nothing at all is
 known yet it waits, five seconds at most. When the server is down everything stays, and the page says since when it is not up to date.
+The history is counted once. News are counted on from there (`ledger.Counting`), and only when something in between was learned earlier than the last event all of it is counted
+again. `Fold` begins one and ends it, so there is no second way to count; a test compares both after each step of 25 histories. In a project with 50,000 events the first page asks for
+0.4 MB after news and stands in 1 ms, where counting everything takes 56 MB. Until then each news cost each open page and phone 100 ms and more.
 Titles are not in the log, by its own rule. They come from the last answer of the server, so after a restart while it is down a ticket reads "Ticket 12".
 
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
 nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
-picture stays where the hand is. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
+picture stays where the hand is. On Home and State each part is of that moment, or it is not there: no limits of today, no button that changes something.
+No part has to remember that. Home, State and Board stand in `components/state/OneMoment.svelte`, and at an earlier moment every button and field in it is held, except a link and what
+says of itself that it only leads somewhere (`data-leads`): a new button that nobody thought of does nothing there, and the page says why. When a place cannot be drawn, all of it goes and it
+says so, for what stood there before is of another moment. A test goes over all parts of these pages by their names, and presses all that can be pressed. The sheet of a ticket says what is now,
+so its address has no earlier moment.
+An answer says of which moment it is, and what was said of another one goes as soon as the page is elsewhere (`HomeView.svelte`): from now to the past and back at once, and while
+somebody drags when the next answer takes longer than 300 ms. It keeps its place, so that nothing moves under the hand. `web/tests/past.spec.ts` goes over every part of both pages and
+has the words of each at an earlier moment: a new part that is not in its list is red. Team, Library and the conversations are of now, and the red bar says so.
 
 **6. "What happened here" names the last thing that happened before the point,** not the nearest one. The nearest one may lie just after it, and then the
 sentence would name something that the numbers beside it do not have yet.
@@ -98,7 +108,7 @@ log knows beside what each agent does at this moment, and gives for each such ti
 | Why | When |
 |---|---|
 | `waits` | whoever has it has asked a person something about this ticket, and does nothing meanwhile. To everybody but the one who was asked `for` says who that is, and they need not do anything ([0029](0029-people-sign-in-as-themselves.md)) |
-| `nobody`, `gone`, `stopped`, `paused` | no agent has it, it is no agent any more, its program does not run and nothing starts it but a person, the person has paused it |
+| `nobody`, `gone`, `stopped`, `paused` | no agent has it, it is no agent any more, its program does not run and nothing starts it but a person, a person has paused it |
 | `halted` | its model does not answer: the sign-in, the model or the subscription |
 | `rests`, `again` | it goes on by itself at a known time: its subscription is used up, or it is started again |
 | `quiet` | it runs and has done nothing for 10 minutes. The limit is the one by which Home says it, and there is one constant for both |
@@ -107,10 +117,24 @@ An agent that is still because it lets a helper do the work is not on this list 
 says that nothing goes on before the person does something: a question, a subscription, or nobody in the whole project who works. Only that is red. It is said for now and never for an
 earlier moment: what an agent did then is not known.
 
-**12. What moves no line has times of its own** (`internal/ledger/tally.go`): how the checks of each push ended (`checks`) and what the work cost (`cost`). They are no moments, or the point
+**12. What moves no line has times of its own** (`internal/ledger/tally.go`): how the checks of each push ended (`checks`), what the work cost (`cost`), and how long tickets took (`took`). They are no moments, or the point
 would stop at each token. A push is a first try unless the one before it, of the same agent for the same ticket, was red. Tokens are what went in and out, as on the sheet of a ticket; what was
 read again from the cache stands beside them. They belong to the ticket, and are "proven" only while it is: when it comes back they go back to the open ones. Where nobody told of any tokens the
-points are in no sum, so "not known" never becomes 0. By model only those tickets count that one model did alone.
+points are in no sum, so "not known" never becomes 0. By model only those tickets count that one model did alone. How long a ticket took is from its first beginning to its last proof, by spans
+of time, and half of a size once three of that size are proven. A ticket went over to another agent when it was with one already: a lead that puts it into work and gives it away within two
+minutes has not worked at it.
+
+**13. State answers questions** (`components/state/Questions.svelte`): what stands still, when it is done, how fast it goes, whether it is good, what it costs, whether it waits for me, where work
+piles up, who worked on what, how long a ticket takes. Each is one sentence with its numbers, one picture on one scale, and the tickets behind it. What the project does not know is said
+in that place, and no picture is drawn of it. Work on which nobody works goes to the top. The rules of the pictures: a length means the same amount in all rows, the value stands beside it in
+words, nothing is told by a colour alone, red only waits for this person, and blue is in work.
+
+- *Burn-up and queue are one picture* (`Flow.svelte`): what is proven at the bottom, over it what waits for proof, what is in work and what nobody has begun. The edge over the lowest band is the
+  burn-up, the top is all there was to do, and a band that grows wider is a queue.
+- *At an earlier moment* all of them are looked up in the same course as the picture above. When it is done, the checks of the last pushes, who does what and the limits are of now, and are not there.
+- *Whom it waited for* is not in the course: it changes with each minute, and it is of whoever asks ([0029](0029-people-sign-in-as-themselves.md)). `GET .../waited` has it for now and for `?at=`. Ada
+  reads neither how often Grace was asked nor what.
+- *What each sprint delivered, and how often a new version goes live and fails,* is not on the page. Nothing writes `sprint.*` or `deploy.*` into the log yet.
 
 ## What it costs
 

@@ -161,7 +161,7 @@ func (s *Server) whatAPhoneAsks() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
 	// What the project of a team knows (memory.go) is asked by the name of the team only. Which repository
 	// that is, Agenity looks up itself, and an address in the question names a place in that one.
-	for _, part := range []string{"messages", "course", "progress", "raci", "memory", "memory/search", "memory/open", "memory/related"} {
+	for _, part := range []string{"messages", "course", "waited", "progress", "raci", "memory", "memory/search", "memory/open", "memory/related"} {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)
 	}
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", s.teamTicket)

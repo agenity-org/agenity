@@ -183,6 +183,7 @@ on_page() {
   api GET sessions | jq -r --arg n "$1" '.sessions[] | select(.name == $n) | (.coming_back.reason, .far.says) // empty'
 }
 page_says() { on_page "$1" | grep -F "$2"; }
+page_says_just() { on_page "$1" | grep -Fx "$2"; } # and no word more
 
 # pod <agent> is its Pod, not one that is on its way out.
 pod() {
@@ -702,7 +703,9 @@ point_6() {
     [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET inbox)"
   done
   k get pods -o json | jq -r '.items[] | select(.status.phase == "Pending") | .status.conditions[]? | select(.type == "PodScheduled") | "   the scheduler of the Pod of cleo: \(.message)"'
-  say "the page says of cleo: $(row cleo | jq -c '.far // .coming_back')"
+  why="All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+  say "the page says of cleo: $(on_page cleo)"
+  within 60 "the page says that the computer of cleo does not answer" page_says_just cleo "$why"
 
   # It is back. The kubelet would end the old container. Without it, that one has to do so itself.
   net D
@@ -718,7 +721,7 @@ point_6() {
   answer ada cut 1 > /dev/null # still one, and no second of the old one
   within 120 "cleo asks for a sign-in again" asks_sign_in cleo
   [ "$(on cleo)" = "$away" ] || fail "cleo is not where the disk of its account is"
-  seen "the agents have new Pods on the other computer, go on from what they pushed, and the person reads why, once. The old container was let in no more, pushed nothing, said nothing and ended itself"
+  seen "the agents have new Pods on the other computer, go on from what they pushed, and the person reads why, once. The one whose sign-in lies on the silent computer waits for it, and its card says so. The old container was let in no more, pushed nothing, said nothing and ended itself"
 }
 
 # ---- the rounds of checks. What an agent pushes is checked in a Pod of its own.
