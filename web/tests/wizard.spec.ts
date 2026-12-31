@@ -542,7 +542,7 @@ test.describe('a lead decides', () => {
     await open(page);
     await page.getByRole('button', { name: 'New work', exact: true }).click();
     const start = page.getByRole('dialog', { name: 'New work' });
-    await expect(start.getByRole('button', { name: /^Go on with Tech Lead\s+first$/ })).toBeVisible();
+    await expect(start.getByRole('button', { name: 'Go on with the Tech Lead of first' })).toBeVisible();
     await expect(start.locator('.runs')).toContainText('with DeepSeek V4.1 Flash'); // it did best at leading
     await start.getByRole('button', { name: 'Change the lead' }).click();
     await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');

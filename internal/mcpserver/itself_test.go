@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -35,7 +36,7 @@ func quoteOf(quote *string) string {
 	return *quote
 }
 func (n notes) NewProject(_ context.Context, p runtime.NewProject) (any, error) {
-	return n.note("new_project", p.Name, p.Goal, quoteOf(p.Quote), p.Repository, p.Git)
+	return n.note("new_project", p.Name, p.Goal, quoteOf(p.Quote), p.Repository, p.Git, fmt.Sprint(p.Second))
 }
 func (n notes) Answers(to string, ids *[]string, words string) {
 	if ids != nil {
@@ -72,8 +73,8 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	base := serve(t, s) + "/mcp"
 
 	itself, ann := overPOST(base, asItself, "ann"), overPOST(base, asAnn, runtime.Itself) // the name that a call gives counts for nothing
-	words := map[string]any{"name": "bob", "to": "@bob", "agent": "bob", "text": "hello", "quote": "Say hello.", "goal": "g", "repository": "ada/r", "git": "github.com", "body": "hello"}
-	asks := map[string]string{"projects": "projects", "pass_on": "pass_on|bob|hello|Say hello.", "new_project": "new_project|bob|g|Say hello.|ada/r|github.com", "connect": "connect|bob"}
+	words := map[string]any{"name": "bob", "to": "@bob", "agent": "bob", "text": "hello", "quote": "Say hello.", "goal": "g", "repository": "ada/r", "git": "github.com", "second": true, "body": "hello"}
+	asks := map[string]string{"projects": "projects", "pass_on": "pass_on|bob|hello|Say hello.", "new_project": "new_project|bob|g|Say hello.|ada/r|github.com|true", "connect": "connect|bob"}
 	for tool := range rights {
 		if tool == "said" {
 			continue // Claude Code calls it for every agent

@@ -620,11 +620,23 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 	used := s.usedNames()
 	builtIn := account == string(runtime.GitProviderEmbedded)
 	made := ""
-	switch {
-	case repository != "":
+	worksOnIt := func(l *runtime.SessionInfo) bool { return l.Team == asName(name) }
+	if repository != "" {
 		if begin.ProviderID, begin.CloneURL, made, err = s.existing(account, repository); err != nil {
 			return nil, err
 		}
+		worksOnIt = func(l *runtime.SessionInfo) bool {
+			if begin.CloneURL == "" { // of the built-in Git server, where it has only a name
+				return runtime.IsBuiltInGit(l.RepoURL) && path.Base(l.RepoURL) == made
+			}
+			return runtime.SameRepository(l.RepoURL, begin.CloneURL)
+		}
+	}
+	if l := s.leadOf(worksOnIt); l != nil && !wanted.Second {
+		return nil, fmt.Errorf("the project %s works on this already, and %s leads it. Give it to %s with agenity.pass_on and tell the person so. Only when they then say that they want a second project beside it: agenity.new_project with second", l.Team, l.Name, l.Name)
+	}
+	switch {
+	case repository != "":
 	case asName(name) == "":
 		return nil, errors.New("name is empty: two or three words about the project")
 	case builtIn: // it is made there when the lead starts
@@ -669,6 +681,18 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 		note += "."
 	}
 	return map[string]any{"project": info.Team, "repository": made, "lead": info.Name, "model": best.Model, "note": note}, nil
+}
+
+// leadOf is the first lead of a project for whom this holds, also one that does not run. The one that
+// has handed over is none, and neither is the next one before it leads.
+func (s *Server) leadOf(is func(*runtime.SessionInfo) bool) *runtime.SessionInfo {
+	runs, waits := s.rt.Agents()
+	for _, l := range slices.Concat(runs, waits) {
+		if l.Plan != nil && l.Team != "" && l.Shift != "next" && l.Shift != "before" && is(l) {
+			return l
+		}
+	}
+	return nil
 }
 
 // whereCodeLies says it as a person reads it, "" when it is not known.

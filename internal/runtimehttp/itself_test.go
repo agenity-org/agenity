@@ -507,6 +507,27 @@ func TestAgenityBeginsAProject(t *testing.T) {
 	if m := s.rt.Raci("demo"); m.Lead != "lead" || m.Goal != "sell socks" {
 		t.Errorf("its lead is %q with the goal %q", m.Lead, m.Goal)
 	}
+	// More work for it goes to its lead, also when that one is stopped. A second one needs the word of the person.
+	again := runtime.NewProject{Name: "socks", Goal: "sell hats too", Repository: git.url + "/ada/Demo.git"}
+	refused := func(what string, wanted runtime.NewProject) {
+		t.Helper()
+		if got, err := a.newProject(t.Context(), best, wanted); err == nil || !strings.Contains(err.Error(), "the project demo works on this already, and lead leads it") {
+			t.Errorf("%s: %v, %v", what, got, err)
+		}
+	}
+	refused("the same repository", again)
+	refused("the same name", runtime.NewProject{Name: "Demo", Goal: "sell hats too"})
+	if err := s.rt.StopAndKeep(runtime.Doer{}, "lead"); err != nil {
+		t.Fatal(err)
+	}
+	refused("the same repository, its lead stopped", again)
+	if got := s.allAgents(); len(got) != 1 {
+		t.Errorf("there are %q, want the one lead", got)
+	}
+	again.Second, again.Repository = true, "ada/demo" // the server of this test knows no other way to write it
+	if got, err := a.newProject(t.Context(), best, again); err != nil || got.(map[string]any)["project"] != "demo-2" {
+		t.Errorf("the person wants a second one: %v, %v", got, err)
+	}
 	for named, why := range map[string]string{
 		"https://example.com/ada/demo": "no Git account of the person is at example.com",
 		"../../etc":                    "is not a repository",

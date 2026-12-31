@@ -1,5 +1,6 @@
 // Starting an agent: the one that leads, on new work (LeadStart) and in a project of somebody else
 // (WsProjects), and one more in a team (AddAgent).
+import { asMessage, chatAddress, loadChats } from './chats.svelte.js';
 import { EMBEDDED, hostOf, pathOf } from './git.js';
 import { leadOn, loadRegister } from './register.js';
 import { NO_ANSWER } from './answer.js';
@@ -11,11 +12,12 @@ const reason = (text) => { try { return JSON.parse(text).error || text; } catch 
 /** `taken` numbers a name until nobody has it. */
 export const free = (name, taken) => { for (let n = 1; ; n++) { const one = n === 1 ? name : `${name}-${n}`; if (!taken(one)) return one; } };
 
-/** Who and what is there: { names, used }, used(n) says whether a team or a folder has this name. */
+/** Who and what is there: { sessions, names, used }, used(n) says whether a team or a folder has this name. */
 export async function there() {
   const [all, teams] = await Promise.all([ask('/sessions'), ask('/teams')]);
   const sessions = all.sessions || [];
   return {
+    sessions,
     names: sessions.map((s) => s.name),
     used: (n) => sessions.some((s) => s.team === n || s.cwd?.endsWith('/' + n) || s.cwd?.endsWith('embedded-' + n)) || (teams.teams || []).some((t) => (t.name || t) === n),
   };
@@ -33,6 +35,17 @@ export const startLead = ({ goal, project, ...agent }) => start(agent, {
 /** The same for one more agent, which works on the repository of the agent `beside`. */
 export const startAgent = ({ roles, beside, ...agent }) => start(agent, { roles, beside });
 
+/** How one that is there takes a message: "now", "later" when Agenity starts it again by itself, "starts" when somebody has to. */
+export const takes = (s) => (s.exited || ['stopped', 'failed', 'off'].includes(s.coming_back?.state) ? 'starts' : s.coming_back?.state ? 'later' : 'now');
+
+/** Gives a lead that is there what the person wants, as one more message. One that nobody would start again is started first.
+    An error is as that of startLead. */
+export async function tellLead(lead, text, { anyway = false } = {}) {
+  if (takes(lead) === 'starts') await post(`/api/v1/sessions/${encodeURIComponent(lead.name)}/start${anyway ? '?anyway=true' : ''}`);
+  await post(chatAddress(lead.name, 'messages'), asMessage(text));
+  loadChats(); // the conversation with it can be open beside this
+}
+
 /** The agent of a team whose repository a new one gets: its lead, else one that runs. */
 export const besideIn = (sessions, team) => sessions.filter((s) => s.team === team).sort((a, b) => (!!b.plan - !!a.plan) || ((b.live !== false) - (a.live !== false)))[0];
 
@@ -45,15 +58,15 @@ export function nameFault(name, taken) {
 }
 
 async function start({ name, team, program, model, account, anyway }, more) {
-  const r = await fetch('/api/v1/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      name, team, agent: program, role: 'worker', ...more, anyway: anyway || undefined,
-      account_id: account || '', claude_token_id: account || '',
-      stat_sheet: model ? { model_tier: model } : undefined,
-    }),
-  }).catch(() => { throw new Error(NO_ANSWER); });
+  await post('/api/v1/sessions', JSON.stringify({
+    name, team, agent: program, role: 'worker', ...more, anyway: anyway || undefined,
+    account_id: account || '', claude_token_id: account || '',
+    stat_sheet: model ? { model_tier: model } : undefined,
+  }));
+}
+
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => { throw new Error(NO_ANSWER); });
   if (r.ok) return;
   const text = await r.text();
   let says = {};
