@@ -113,6 +113,7 @@ func TestABoxHasLimits(t *testing.T) {
 			t.Error("it does not see that it was its own limit")
 		}
 	}
+	ticket := 100
 	for name, c := range map[string]struct{ script, limit, first string }{
 		// tail keeps all of a line that does not end.
 		"memory": {"head -c 3000000000 /dev/zero | tail | wc -c; echo $? >/dev/null; exit 1\n", limitMemory, "check needed more than the 1 GB of memory that a box may use"},
@@ -120,7 +121,8 @@ func TestABoxHasLimits(t *testing.T) {
 		"tmp":    {"head -c 1500000000 /dev/zero >/tmp/big\n", "", ""}, // it is in the memory, and has a size
 		"many":   {"for i in $(seq 4000); do sleep 60 & done\necho all of them\nexit 1\n", "", ""},
 	} {
-		one := b.ends(b.push("feat/"+name, "too much (#7)", map[string]string{"tasks/check": c.script}), Red)
+		ticket++ // each has its own: one does not stand still because others were red
+		one := b.ends(b.push("feat/"+name, fmt.Sprintf("too much (#%d)", ticket), map[string]string{"tasks/check": c.script}), Red)
 		if one.Limit != c.limit || !strings.HasPrefix(one.First, c.first) {
 			t.Errorf("%s: %+v\n%s", name, one, read(t, b.rounds.LogFile(one.ID)))
 		}

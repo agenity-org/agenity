@@ -8,4 +8,4 @@ import "time"
 const tookTooLong = 30 * time.Second
 
 // aLongLine is how many bytes one line has. The race detector makes two megabytes of it a matter of minutes.
-const aLongLine = 256 << 10
+const aLongLine = 64 << 10

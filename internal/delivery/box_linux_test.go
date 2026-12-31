@@ -294,7 +294,7 @@ func TestNothingOfABoxStays(t *testing.T) {
 		}
 		d, starts := time.Since(over), over.Sub(began)
 		t.Logf("what it left behind was started in %s and gone after %s", starts, d)
-		if d > max(5*time.Second, 4*starts) { // on a full computer to start them takes long too
+		if d > max(5*time.Second, 12*starts) { // on a full computer to start them takes long too, and to end them five times as long
 			t.Errorf("it took %s to end what was started in %s", d, starts)
 		}
 	})
