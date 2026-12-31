@@ -282,6 +282,8 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 		if w.agent && s.rt != nil {
 			if me, _ := s.rt.StandingOf(w.Caller); me.Itself() {
 				tools = itsTools()
+			} else if me.Sits() {
+				tools = []map[string]any{}
 			}
 		}
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))

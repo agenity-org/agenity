@@ -30,7 +30,7 @@ func (p *place) withOpenCode() {
 [ "$1" = --version ] && { cat "`+p.bin+`/VERSION-opencode" 2>/dev/null || echo 2.6.7; exit 0; }
 printf '%s|%s|%s|%s\n' "$CHEPHERD_AGENT_NAME" "$*" "$OPENCODE_CONFIG" "$XDG_CONFIG_HOME" >> "`+p.bin+`/open-starts"
 sleep 0.3 # no real one is there at once
-printf 'Itself · GLM-5.4\nItself · Kimi K3.1 Pro\nready\n'
+printf 'Itself · GLM-5.4\nItself · GLM-5.3\nItself · Kimi K3.1 Pro\nItself · Kimi K3.2 Flash\nready\n'
 while read -r line; do printf '%s: %s\n' "$CHEPHERD_AGENT_NAME" "$line" >> "`+p.bin+`/heard"; done
 `)
 	if err := os.Chmod(filepath.Join(p.bin, "opencode"), 0o755); err != nil {

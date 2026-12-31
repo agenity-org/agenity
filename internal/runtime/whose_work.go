@@ -21,7 +21,12 @@ import (
 // Order is who ordered a piece of work, "" for the first person, and in which project it is.
 type Order struct{ Person, Team string }
 
-func (s SpawnSpec) order() Order { return Order{s.For, s.Team} }
+func (s SpawnSpec) order() Order {
+	if s.seat != nil { // it is in no project, and works for one
+		return s.seat.by
+	}
+	return Order{s.For, s.Team}
+}
 
 // orderOf is who ordered what an agent works on, by its ID.
 func (r *Runtime) orderOf(agent string) Order {

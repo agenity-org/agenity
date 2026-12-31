@@ -828,6 +828,14 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return
 	}
 	on, order := d.spec.ClaudeAccount, d.spec.order()
+	if d.spec.seat != nil {
+		r.mu.Unlock()
+		if slices.Contains(ofTheAccount, reason) {
+			r.PlanIsFull(by.ID) // it is asked how full it is
+		}
+		d.spec.seat.says(saidThere{err: fmt.Errorf("its model gave no answer: %s", kindOfFault(reason, shown))})
+		return
+	}
 	r.mu.Unlock()
 	r.itself.mu.Lock()
 	given := r.itself.instead.answers // a turn that was given up
@@ -1047,6 +1055,6 @@ const mayAll = "--dangerously-skip-permissions"
 // itselfArgs are what it gets instead of the freedom of every other agent (mayAll): no tool but
 // those of Agenity, all else is refused without a question, and nothing counts of what a person or
 // a repository has set for other agents.
-func (r *Runtime) itselfArgs(person string) []string {
-	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing(person)}
+func (r *Runtime) itselfArgs(spec SpawnSpec) []string {
+	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", spec.briefed(r)}
 }

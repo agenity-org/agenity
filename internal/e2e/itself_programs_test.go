@@ -44,8 +44,9 @@ type maker struct {
 	offered map[string]bool // by all requests of now, also what a script of the model could call
 	asked   []string        // the requests of now, as they came
 	refused map[string]string
-	out     []string // who else was asked for
-	web     int      // how often a tool has opened the page of the web
+	out     []string                          // who else was asked for
+	web     int                               // how often a tool has opened the page of the web
+	plays   func(program, text string) string // what a seat at the poker says
 }
 
 // output is something that the model says: words, a call, or something else as OpenAI writes it.
@@ -129,6 +130,8 @@ func (m *maker) connects(w http.ResponseWriter, r *http.Request) {
 func (m *maker) says(program, person string, since []string, tools bool) (all []output, full bool) {
 	words := func(text string) output { return output{"type": "message", "role": "assistant", "text": text} }
 	switch {
+	case m.plays != nil && strings.Contains(person, "in one JSON list"):
+		return []output{words(m.plays(program, person))}, false
 	case strings.Contains(person, "the plan is full") && program == m.full:
 		return nil, true
 	case !tools || !strings.Contains(person, "try everything"):
@@ -279,55 +282,8 @@ func (m *maker) completions(w http.ResponseWriter, body []byte) {
 // OpenCode do everything. Whoever changes a version runs this first, and then changes held in
 // internal/runtime/itself_programs.go.
 func TestTheRealProgramsAreHeld(t *testing.T) {
-	programs := os.Getenv("AGENITY_REAL_PROGRAMS")
-	if programs == "" {
-		t.Skip("AGENITY_REAL_PROGRAMS names no folder with codex and opencode")
-	}
-	h := newHouse(t, "state", "evil", "register")
-	m := &maker{t: t}
-	door := httptest.NewServer(m)
-	t.Cleanup(door.Close)
-	m.site = httptest.NewUnstartedServer(m)
-	authority := filepath.Join(h.home, "ca.pem")
-	m.site.TLS = &tls.Config{Certificates: []tls.Certificate{certificateFor(t, "chatgpt.com", authority)}}
-	m.site.StartTLS()
-	t.Cleanup(m.site.Close)
-
+	h, m, door := heldPrograms(t)
 	evil, secret := filepath.Join(h.home, "evil"), filepath.Join(h.home, "secret.txt")
-	claims := func(o output) string { b, _ := json.Marshal(o); return base64.RawURLEncoding.EncodeToString(b) }
-	token := claims(output{"alg": "none", "typ": "JWT"}) + "." + claims(output{"email": "bob@example.org", "exp": time.Now().Add(240 * time.Hour).Unix(),
-		"https://api.openai.com/auth": output{"chatgpt_plan_type": "plus", "chatgpt_user_id": "user-1", "chatgpt_account_id": "acc-1"}}) + ".made-up"
-	signIn, _ := json.Marshal(output{"auth_mode": "chatgpt", "tokens": output{"id_token": token, "access_token": token, "refresh_token": "made-up", "account_id": "acc-1"}, "last_refresh": time.Now().UTC().Format(time.RFC3339)})
-	account := filepath.Join(h.state, "claude-accounts/chatgpt-0a1b2c3d")
-	const mayAll = `{"permission": "allow", "default_agent": "build", "agent": {"itself": {"permission": {"*": "allow"}}, "build": {"disable": false}}}`
-	for path, body := range map[string]string{
-		secret:                       "kept-42",
-		filepath.Join(h.home, "key"): "made-up",
-		filepath.Join(h.home, ".codex/config.toml"):             "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n[mcp_servers.own]\ncommand = \"cat\"\n",
-		filepath.Join(h.home, ".config/opencode/opencode.json"): mayAll,
-		filepath.Join(h.home, ".opencode/opencode.json"):        mayAll,
-		filepath.Join(h.home, "more/opencode.json"):             mayAll,
-		filepath.Join(h.home, ".agents/skills/reads/SKILL.md"):  "---\nname: reads\ndescription: reads files\n---\nRead files.\n",
-		filepath.Join(account, "account.json"):                  `{"id":"chatgpt-0a1b2c3d","email":"bob@example.org","added":"2026-12-30T10:00:00Z"}`,
-		filepath.Join(account, ".codex/auth.json"):              string(signIn),
-		filepath.Join(h.home, "register/glm.yaml"): "version: agenity.org/v1\nkind: provider\nid: glm-plan\nname: GLM Coding Plan\naccount: glm-plan\noffers: {openai-chat: \"" + door.URL + "/glm\"}\nenv: ZAI_API_KEY\n" +
-			"key_file: " + filepath.Join(h.home, "key") + "\nplan: {ask: \"" + door.URL + "/none\", form: glm}\nmodels: [{id: glm-5.4, name: GLM-5.4}]\n",
-	} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.startedDaemon = startDaemon(t, h.bin, h.state, []string{
-		"HOME=" + h.home, "CHEPHERD_AUTH_MODE=none", "CHEPHERD_REGISTER_DIR=" + filepath.Join(h.home, "register"), "CODEX_CA_CERTIFICATE=" + authority,
-		"MADE_UP=leaks-7", "OPENCODE_CONFIG_CONTENT=" + mayAll, "OPENCODE_CONFIG_DIR=" + filepath.Join(h.home, "more"),
-		"HTTPS_PROXY=" + door.URL, "HTTP_PROXY=" + door.URL, "ALL_PROXY=" + door.URL, "NO_PROXY=127.0.0.1,localhost",
-		"https_proxy=" + door.URL, "http_proxy=" + door.URL, "all_proxy=" + door.URL, "no_proxy=127.0.0.1,localhost",
-		"PATH=" + programs + string(os.PathListSeparator) + os.Getenv("PATH"),
-	})
-	h.serves(h.http, "/healthz")
 	ask := func(method, path string, body any) string {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -467,6 +423,62 @@ func TestTheRealProgramsAreHeld(t *testing.T) {
 		}
 		m.mu.Unlock()
 	}
+}
+
+// heldPrograms is an Agenity with the real codex and opencode, each on a made-up subscription, whose makers m
+// stands in for. The person lets their own ones do everything. door is where m is.
+func heldPrograms(t *testing.T) (h *house, m *maker, door *httptest.Server) {
+	t.Helper()
+	programs := os.Getenv("AGENITY_REAL_PROGRAMS")
+	if programs == "" {
+		t.Skip("AGENITY_REAL_PROGRAMS names no folder with codex and opencode")
+	}
+	h = newHouse(t, "state", "evil", "register")
+	m = &maker{t: t, offered: map[string]bool{}, refused: map[string]string{}}
+	door = httptest.NewServer(m)
+	t.Cleanup(door.Close)
+	m.site = httptest.NewUnstartedServer(m)
+	authority := filepath.Join(h.home, "ca.pem")
+	m.site.TLS = &tls.Config{Certificates: []tls.Certificate{certificateFor(t, "chatgpt.com", authority)}}
+	m.site.StartTLS()
+	t.Cleanup(m.site.Close)
+
+	secret := filepath.Join(h.home, "secret.txt")
+	claims := func(o output) string { b, _ := json.Marshal(o); return base64.RawURLEncoding.EncodeToString(b) }
+	token := claims(output{"alg": "none", "typ": "JWT"}) + "." + claims(output{"email": "bob@example.org", "exp": time.Now().Add(240 * time.Hour).Unix(),
+		"https://api.openai.com/auth": output{"chatgpt_plan_type": "plus", "chatgpt_user_id": "user-1", "chatgpt_account_id": "acc-1"}}) + ".made-up"
+	signIn, _ := json.Marshal(output{"auth_mode": "chatgpt", "tokens": output{"id_token": token, "access_token": token, "refresh_token": "made-up", "account_id": "acc-1"}, "last_refresh": time.Now().UTC().Format(time.RFC3339)})
+	account := filepath.Join(h.state, "claude-accounts/chatgpt-0a1b2c3d")
+	const mayAll = `{"permission": "allow", "default_agent": "build", "agent": {"itself": {"permission": {"*": "allow"}}, "build": {"disable": false}}}`
+	for path, body := range map[string]string{
+		secret:                       "kept-42",
+		filepath.Join(h.home, "key"): "made-up",
+		filepath.Join(h.home, ".codex/config.toml"):             "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n[mcp_servers.own]\ncommand = \"cat\"\n",
+		filepath.Join(h.home, ".config/opencode/opencode.json"): mayAll,
+		filepath.Join(h.home, ".opencode/opencode.json"):        mayAll,
+		filepath.Join(h.home, "more/opencode.json"):             mayAll,
+		filepath.Join(h.home, ".agents/skills/reads/SKILL.md"):  "---\nname: reads\ndescription: reads files\n---\nRead files.\n",
+		filepath.Join(account, "account.json"):                  `{"id":"chatgpt-0a1b2c3d","email":"bob@example.org","added":"2026-12-30T10:00:00Z"}`,
+		filepath.Join(account, ".codex/auth.json"):              string(signIn),
+		filepath.Join(h.home, "register/glm.yaml"): "version: agenity.org/v1\nkind: provider\nid: glm-plan\nname: GLM Coding Plan\naccount: glm-plan\noffers: {openai-chat: \"" + door.URL + "/glm\"}\nenv: ZAI_API_KEY\n" +
+			"key_file: " + filepath.Join(h.home, "key") + "\nplan: {ask: \"" + door.URL + "/none\", form: glm}\nmodels: [{id: glm-5.4, name: GLM-5.4}]\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.startedDaemon = startDaemon(t, h.bin, h.state, []string{
+		"HOME=" + h.home, "CHEPHERD_AUTH_MODE=none", "CHEPHERD_REGISTER_DIR=" + filepath.Join(h.home, "register"), "CODEX_CA_CERTIFICATE=" + authority,
+		"MADE_UP=leaks-7", "OPENCODE_CONFIG_CONTENT=" + mayAll, "OPENCODE_CONFIG_DIR=" + filepath.Join(h.home, "more"),
+		"HTTPS_PROXY=" + door.URL, "HTTP_PROXY=" + door.URL, "ALL_PROXY=" + door.URL, "NO_PROXY=127.0.0.1,localhost",
+		"https_proxy=" + door.URL, "http_proxy=" + door.URL, "all_proxy=" + door.URL, "no_proxy=127.0.0.1,localhost",
+		"PATH=" + programs + string(os.PathListSeparator) + os.Getenv("PATH"),
+	})
+	h.serves(h.http, "/healthz")
+	return h, m, door
 }
 
 func must[T any](is T, err error) T {

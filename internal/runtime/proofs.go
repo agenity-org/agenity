@@ -24,45 +24,66 @@ func (r *Runtime) KeepProofs(unproven func(repo string) []int) {
 	r.unproven = unproven
 }
 
-// waitForProof are the tickets that d has to have looked at: only the one hears it who leads, and
-// has nobody above that makes tickets. new are those that it was not told of yet.
-func (r *Runtime) waitForProof(d *desired, is Standing, m method) (all, new []int) {
+// LacksSize is said to a lead: tickets came back, because nobody could say how big they are.
+const LacksSize = "size"
+
+// KeepSizes says which tickets of a repository nobody could size.
+func (r *Runtime) KeepSizes(unsized func(repo string) []int) {
 	r.mu.Lock()
-	unproven, first := r.unproven, r.whoMakesTicketsLocked(d) == nil
+	defer r.mu.Unlock()
+	r.unsized = unsized
+}
+
+// waitForLead are the tickets that wait for something that d has to do: only the one hears it who leads, and
+// has nobody above that makes tickets. new are those that it was not told of yet.
+func (r *Runtime) waitForLead(d *desired, is Standing, those func(repo string) []int, told []int) (all, new []int) {
+	r.mu.Lock()
+	first := r.whoMakesTicketsLocked(d) == nil
 	r.mu.Unlock()
-	if unproven == nil || !first || !makesTickets(is) {
+	if those == nil || !first || !makesTickets(is) {
 		return nil, nil
 	}
 	repo := r.repoOf(d)
 	if repo == "" {
 		return nil, nil
 	}
-	all = unproven(repo)
+	all = those(repo)
 	for _, n := range all {
-		if !slices.Contains(m.Proofs, n) {
+		if !slices.Contains(told, n) {
 			new = append(new, n)
 		}
 	}
 	return all, new
 }
 
-const mostUnproven = 20 // tickets in one sentence
+const mostTicketsNamed = 20 // tickets in one sentence
 
-func saysUnproven(numbers []int) string {
+func named(numbers []int) string {
 	var all []string
-	for _, n := range numbers[:min(len(numbers), mostUnproven)] {
+	for _, n := range numbers[:min(len(numbers), mostTicketsNamed)] {
 		all = append(all, fmt.Sprintf("#%d", n))
 	}
 	if more := len(numbers) - len(all); more > 0 {
 		all = append(all, fmt.Sprintf("%d others", more))
 	}
-	named := strings.Join(all, ", ")
 	if last := len(all) - 1; last > 0 {
-		named = strings.Join(all[:last], ", ") + " and " + all[last]
+		return strings.Join(all[:last], ", ") + " and " + all[last]
 	}
-	are, them := "Ticket "+named+" is in, and nobody has seen it work: it does not count as done.", "it"
+	return strings.Join(all, ", ")
+}
+
+func saysUnsized(numbers []int) string {
+	came, their := "Ticket "+named(numbers)+" came back: nobody could say how big it is.", "Its newest comment says"
 	if len(numbers) > 1 {
-		are, them = "Tickets "+named+" are in, and nobody has seen them work: they do not count as done.", "each of them"
+		came, their = "Tickets "+named(numbers)+" came back: nobody could say how big they are.", "The newest comment of each says"
+	}
+	return came + " " + their + " what is missing. Say that in the text of the ticket, or cut it into several, with agenity.write_ticket; then it is asked again by itself."
+}
+
+func saysUnproven(numbers []int) string {
+	are, them := "Ticket "+named(numbers)+" is in, and nobody has seen it work: it does not count as done.", "it"
+	if len(numbers) > 1 {
+		are, them = "Tickets "+named(numbers)+" are in, and nobody has seen them work: they do not count as done.", "each of them"
 	}
 	return are + " Ask somebody who did not build " + them + " to look, with agenity.prove (number, by, why): a helper, or the person (by \"operator\") where nobody else can see it."
 }

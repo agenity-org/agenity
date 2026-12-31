@@ -143,10 +143,10 @@ func (r *Runtime) isHeld(spec SpawnSpec, home string) error {
 }
 
 // itselfFlags are the arguments of its program. mayAll and mayAllOfCodex are taken out.
-func (r *Runtime) itselfFlags(program, person string) []string {
-	switch register.Adapter(program) {
+func (r *Runtime) itselfFlags(spec SpawnSpec) []string {
+	switch register.Adapter(spec.AgentSlug) {
 	case register.ClaudeCode:
-		return r.itselfArgs(person)
+		return r.itselfArgs(spec)
 	case register.Codex:
 		return []string{"--strict-config"} // a switch that it does not know would hold nothing
 	}
@@ -179,14 +179,14 @@ skills = { include_instructions = false, bundled = { enabled = false } }
 // terminal of Codex, and nobody reads those.
 const codexNotes = "\nThe person gets only the last words of each of your turns. Say everything there. What you say with send_message_to_user_async reaches nobody.\n"
 
-// codexItself are the settings for Agenity itself. The model is not told of agenity.said, for that is
+// codexItself are the settings for Agenity itself, or for a seat (seat.go), which has no tools. The model is not told of agenity.said, for that is
 // not in the list of its tools: the hook at the end of each turn calls it, and Codex lets a hook call
 // only what is allowed here. The second tool server is the one of Codex's own terminal, which can begin
 // other conversations.
-func codexItself(cwd string, ours map[string]any) string {
+func codexItself(cwd string, ours map[string]any, tools []string) string {
 	ours = codexServer(ours)
 	var names []any
-	for _, name := range itsTools {
+	for _, name := range tools {
 		names = append(names, "agenity."+name)
 	}
 	ours["enabled_tools"] = append(names, "agenity.said")
@@ -270,9 +270,9 @@ func (w onlyWords) MarshalJSON() ([]byte, error) {
 // openCodeItself makes settings of an agent on OpenCode those of Agenity itself. All tools are refused
 // but its own, so OpenCode offers no other one to the model, and refuses it when it is called. briefing
 // takes the place of what OpenCode tells its models, and says is the folder of openCodeSays.
-func openCodeItself(cfg map[string]any, briefing, says string) {
+func openCodeItself(cfg map[string]any, briefing, says string, tools []string) {
 	only := map[string]any{"*": "deny"} // the last rule that fits counts, and "*" comes first in JSON
-	for _, name := range itsTools {
+	for _, name := range tools {
 		only["agenity_agenity_"+name] = "allow"
 	}
 	off := map[string]any{"disable": true}
@@ -280,6 +280,7 @@ func openCodeItself(cfg map[string]any, briefing, says string) {
 	cfg["agent"] = map[string]any{
 		"itself": map[string]any{"mode": "primary", "description": Itself, "prompt": onlyWords(briefing), "permission": only},
 		"build":  off, "plan": off, "general": off, "explore": off,
+		"title": off, // nobody sees a name of the conversation, and to find one it sends the first message a second time
 	}
 	cfg["autoupdate"], cfg["snapshot"], cfg["lsp"], cfg["formatter"] = false, false, false, false
 	cfg["instructions"], cfg["plugin"] = []string{}, []string{says}

@@ -399,7 +399,7 @@ func (r *Runtime) changeLocked(c changed) error {
 		c.agents = append(c.agents, r.withoutLeadLocked(gone)...)
 	}
 	for _, d := range c.agents {
-		if d.id != itselfID { // the daemon starts it anew each time
+		if !d.spec.itself { // the daemon starts it anew each time
 			r.unsaved.agents[d.id] = true
 		}
 	}
@@ -408,7 +408,7 @@ func (r *Runtime) changeLocked(c changed) error {
 		if r.wantedLocked(gone.spec.Name) == nil {
 			gone.memberships = r.takeMembershipsLocked(gone.spec.Name)
 		}
-		if gone.id != itselfID {
+		if !gone.spec.itself {
 			r.unsaved.agents[gone.id] = true
 		}
 	}
@@ -655,7 +655,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			instead = old
 		}
 		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead}
-		if spec.itself {
+		if spec.itself && spec.seat == nil {
 			d.id = itselfID
 		}
 		if instead != nil && !slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.home == instead.home }) {

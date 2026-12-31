@@ -315,6 +315,12 @@ func (r *Runtime) goesTo(name string, to func(is worksAt, known bool) (worksAt, 
 
 // usesLocked counts what an agent has used just now. The caller holds mu.
 func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
+	if s := d.spec.seat; s != nil { // whoever has asked it books that
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.used = ledger.Tokens{Calls: s.used.Calls + more.Calls, In: s.used.In + more.In, Cached: s.used.Cached + more.Cached, Out: s.used.Out + more.Out}
+		return
+	}
 	is, _ := r.standingLocked(d.spec.Name)
 	b := &r.books
 	b.mu.Lock()
@@ -458,7 +464,7 @@ func (r *Runtime) hearsUse(d *desired) {
 	b := &r.books
 	r.mu.Lock()
 	info := r.info[r.byName[d.spec.Name]]
-	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself {
+	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself && d.spec.seat == nil {
 		r.mu.Unlock()
 		return
 	}
