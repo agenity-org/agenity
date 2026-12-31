@@ -1,0 +1,184 @@
+# Rules of Agenity for insecure JavaScript and TypeScript, all of high severity. See go.yaml.
+rules:
+  - id: js-runs-text-as-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A text that is not in the source is run as code here, so whoever chooses the text runs what they like.
+    metadata:
+      repair: Read data with JSON.parse, and choose between things to do with a table of functions.
+      cwe: CWE-95
+    patterns:
+      - pattern-either:
+          - pattern: eval($TEXT)
+          - pattern: new Function(..., $TEXT)
+          - pattern: window.eval($TEXT)
+          - pattern: globalThis.eval($TEXT)
+      - pattern-not: eval("...")
+      - pattern-not: window.eval("...")
+      - pattern-not: globalThis.eval("...")
+      - pattern-not: new Function(..., "...")
+
+  - id: js-shell-with-a-value-in-it
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A value is written into a line for the shell, so whoever chooses the value runs commands of their own.
+    metadata:
+      repair: Call the program itself with execFile or spawn and give it the value in the list of its arguments.
+      cwe: CWE-78
+    patterns:
+      - pattern-either:
+          - pattern: $RUN(`...${$VALUE}...`, ...)
+          - pattern: $RUN("..." + $VALUE, ...)
+          - pattern: $RUN("..." + $VALUE + $REST, ...)
+      - pattern-not: $RUN("..." + "...", ...)
+      - metavariable-regex:
+          metavariable: $RUN
+          regex: ^([A-Za-z_$][\w$]*\.)?(exec|execSync|execAsync|execPromise)$
+      - pattern-either:
+          - pattern-inside: |
+              import $ANY from "$MODULE"
+              ...
+          - pattern-inside: |
+              import { ..., $ONE, ... } from "$MODULE"
+              ...
+          - pattern-inside: |
+              import { ..., $ONE as $OTHER, ... } from "$MODULE"
+              ...
+          - pattern-inside: |
+              import * as $ANY from "$MODULE"
+              ...
+          - pattern-inside: |
+              $ANY = require("$MODULE")
+              ...
+      - metavariable-regex:
+          metavariable: $MODULE
+          regex: ^(node:)?child_process$
+
+  - id: js-sql-with-a-value-in-it
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A value is written into the text of an SQL statement, so whoever chooses the value writes the statement.
+    metadata:
+      repair: Put a placeholder there (? or $1) and hand the value over beside the text.
+      cwe: CWE-89
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$METHOD(`$SQL${$VALUE}...`, ...)
+          - pattern: $DB.$METHOD($SQL + $VALUE, ...)
+          - pattern: $DB.$METHOD($SQL + $VALUE + $REST, ...)
+      - pattern-not: $DB.$METHOD($SQL + "...", ...)
+      - pattern-not: /$PATTERN/.$METHOD(...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(query|execute|exec|run|all|get|each|raw|prepare|\$queryRawUnsafe|\$executeRawUnsafe)$
+      - metavariable-regex:
+          metavariable: $SQL
+          regex: (?is)^["'`]?\s*(select|insert|update|delete|replace|merge|with)\b.*(=|<|>|\blike|\bin\s*\(|\bvalues\s*\(|,)\s*['"%]*$
+
+  - id: js-page-made-of-a-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: What somebody sent is written into the page as HTML, so a link of theirs runs a script in the browser of whoever opens it.
+    metadata:
+      repair: Write it with textContent, or let the framework print it as text.
+      cwe: CWE-79
+    pattern-sources:
+      - pattern-either:
+          - pattern: location.search
+          - pattern: location.hash
+          - pattern: location.href
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: window.location.href
+          - pattern: document.referrer
+          - pattern: window.name
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+    pattern-sanitizers:
+      - patterns: # what another function makes of it is its own: it can look a name up, or refuse it
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!(.*\.)?(get|getAll|slice|substring|substr|split|join|replace|replaceAll|trim|concat|toString|String|decodeURI|decodeURIComponent|insertAdjacentHTML|write|send)$).*$
+    pattern-sinks:
+      - patterns:
+          - focus-metavariable: $HTML
+          - pattern-either:
+              - pattern: $EL.innerHTML = $HTML
+              - pattern: $EL.innerHTML += $HTML
+              - pattern: $EL.outerHTML = $HTML
+              - pattern: $EL.insertAdjacentHTML($WHERE, $HTML)
+              - pattern: document.write($HTML)
+              - pattern: "({..., __html: $HTML, ...})"
+      - patterns:
+          - focus-metavariable: $HTML
+          - pattern-either:
+              - pattern: $RES.send(`...${$HTML}...`)
+              - pattern: $RES.send("..." + $HTML)
+              - pattern: $RES.send("..." + $HTML + $REST)
+
+  - id: js-believes-any-certificate
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: This connection believes any certificate, so anybody on the way can read and change what goes over it.
+    metadata:
+      repair: "Take it out. For a certificate of your own hand its authority over as ca, or name it in NODE_EXTRA_CA_CERTS."
+      cwe: CWE-295
+    pattern-either:
+      - pattern: "({..., rejectUnauthorized: false, ...})"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+      - pattern: process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = 0
+
+  - id: js-file-or-address-chosen-by-a-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: A request chooses which file or which address is opened here, so it can ask for any that this program reaches.
+    metadata:
+      repair: Take path.basename of the name inside the folder that is meant, or look the address up in a list of those that are allowed.
+      cwe: CWE-22, CWE-918
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+          - pattern: $REQ.body
+          - pattern: $URL.searchParams.get(...)
+    pattern-sanitizers:
+      - patterns: # what another function makes of it is its own: it can look a name up, or refuse it
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!(.*\.)?(get|getAll|slice|substring|substr|split|join|resolve|normalize|replace|replaceAll|trim|concat|toString|String|decodeURI|decodeURIComponent|\w*[fF]ile|\w+Sync|create\w+Stream|readdir|open|stat|unlink|rm|fetch|axios)$).*$
+    pattern-sinks:
+      - patterns:
+          - focus-metavariable: $NAME
+          - pattern-either:
+              - pattern: fs.$METHOD($NAME, ...)
+              - pattern: readFile($NAME, ...)
+              - pattern: readFileSync($NAME, ...)
+              - pattern: createReadStream($NAME, ...)
+              - pattern: writeFile($NAME, ...)
+              - pattern: $RES.sendFile($NAME)
+              - pattern: axios.get($NAME, ...)
+              - pattern: axios($NAME, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($NAME)
+              - pattern: fetch($NAME, ...)
+          - focus-metavariable: $NAME
+          - pattern-not-inside: fetch("...", ...)
+          - pattern-not-inside: fetch(`/...`, ...)
+
+  - id: js-token-without-a-signature
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A sign-in token without a signature is taken as good here, so anybody can write one.
+    metadata:
+      repair: Give the key of the one who signs, and name the algorithm that you expect.
+      cwe: CWE-347
+    pattern-either:
+      - pattern: "$JWT.verify($TOKEN, $KEY, {..., algorithms: [..., \"none\", ...], ...}, ...)"
+      - pattern: $JWT.verify($TOKEN, null, ...)
+      - pattern: $JWT.verify($TOKEN, "", ...)

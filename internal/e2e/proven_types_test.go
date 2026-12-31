@@ -136,6 +136,7 @@ func TestATicketOfEachTypeIsProven(t *testing.T) {
 		{"pipeline", map[string]words{"No other change was merged": {"output": "green"}}, merged, words{}},
 		{"deployment", map[string]words{look: {}}, nil, words{"link": "https://shop.example.org/"}},
 		{"incident", map[string]words{"Name the check": {"output": "200"}}, nil, words{"output": "200", "check": "the watch of the shop", "link": "https://watch.example.org/shop"}},
+		{"security", map[string]words{look: {}}, nil, words{"output": "Known vulnerabilities: 0. The version 4.17.21 stands in the lock file."}},
 		{"debt", map[string]words{"needs before": {"output": "880 lines"}, "has not moved": {"before": "1204 lines", "output": "1204 lines, and nicer"}}, nil, words{"before": "1204 lines", "output": "880 lines"}},
 	} {
 		handedIn(c.kind)

@@ -29,7 +29,7 @@ const listed = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).joi
 const ACTIVITIES = { build: 'Building', rework: 'Repairing', review: 'Reading', proof: 'Looking whether it works', poker: 'Saying how big it is', planning: 'Planning and talking' };
 const HANDED = { limit: 'because a subscription was used up', chosen: 'because you chose another model', given: 'because the lead gave it to another one' };
 const usd = (n) => `$${n < 10 ? n.toFixed(2) : say(Math.round(n))}`;
-const STEPS = { setup: 'Setup', check: 'Check', walk: 'Walk' };
+const STEPS = { safe: 'Safety', setup: 'Setup', check: 'Check', walk: 'Walk' };
 
 /** How often the safe date held until now. Under five nobody can say that. */
 function kept({ held, of }) {

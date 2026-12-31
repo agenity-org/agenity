@@ -388,7 +388,7 @@ func closeFiles(spec Spec) error {
 		names  []string
 		rights uint64
 		must   bool
-	}{{ofTheSystem, mayRead, false}, {devices, mayRead&^unix.LANDLOCK_ACCESS_FS_READ_DIR | mayWrite, false}, {spec.Read, mayRead, true}, {spec.Write, mayRead | mayWrite, true}} {
+	}{{ofTheSystem, mayRead, false}, {devices, mayRead&^unix.LANDLOCK_ACCESS_FS_READ_DIR | mayWrite, false}, {spec.List, unix.LANDLOCK_ACCESS_FS_READ_DIR, true}, {spec.Read, mayRead, true}, {spec.Write, mayRead | mayWrite, true}} {
 		for _, name := range some.names {
 			if err := allow(set, name, some.rights&handled); err != nil && (some.must || !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrPermission)) {
 				return fmt.Errorf("%s: %w", name, err)

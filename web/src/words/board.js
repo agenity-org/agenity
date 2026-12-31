@@ -12,7 +12,7 @@ const you = (several) => (several ? 'one of you' : 'you');
 
 const TYPES = {
   story: 'Story', bug: 'Bug', task: 'Task', chore: 'Chore', spike: 'Question', test: 'Test', document: 'Document', review: 'Review',
-  pipeline: 'Pipeline', deployment: 'Deployment', incident: 'Incident', debt: 'Debt',
+  pipeline: 'Pipeline', deployment: 'Deployment', incident: 'Incident', security: 'Security', debt: 'Debt',
 };
 const type = (t) => TYPES[t || 'story'] ?? t;
 const COLUMNS = { wishes: 'Wishes', ready: 'Ready', work: 'In work', built: 'Waits for proof', proven: 'Proven', parked: 'Set aside' };

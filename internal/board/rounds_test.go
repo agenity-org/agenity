@@ -38,11 +38,11 @@ func TestAStatusAtACommit(t *testing.T) {
 			if fresh, err := at.Untouched(t.Context(), h.Repo()); err != nil || !fresh {
 				t.Errorf("a new repository has tickets: %v, %v", fresh, err)
 			}
-			number, err := at.Ticket(t.Context(), h.Repo(), "The line stands", "text", 2)
+			number, err := at.Ticket(t.Context(), h.Repo(), "The line stands", "text", "security", 2)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if made := h.See(number); made.Title != "The line stands" || !slices.ContainsFunc(made.Labels, func(l string) bool { return strings.Contains(l, "2") }) {
+			if made := h.See(number); made.Title != "The line stands" || !slices.ContainsFunc(made.Labels, func(l string) bool { return strings.Contains(l, "2") }) || !slices.Contains(made.Labels, "type/security") {
 				t.Errorf("the ticket is %+v", made)
 			}
 			if fresh, err := at.Untouched(t.Context(), h.Repo()); err != nil || fresh {

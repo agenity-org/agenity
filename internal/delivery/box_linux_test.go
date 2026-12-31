@@ -17,10 +17,12 @@ import (
 
 	"github.com/agenity-org/agenity/internal/places/podmantest"
 	"github.com/agenity-org/agenity/internal/pods/podstest"
+	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
+	standin.Main()
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
 		diskOfTests()
 		if _, err := os.Stat("tree/kernel"); err == nil { // what the kernel counts, as the commit says it

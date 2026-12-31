@@ -297,7 +297,7 @@ func TestEachTypeHasItsRule(t *testing.T) {
 			t.Errorf("a %s is proven by words alone", kind)
 		}
 	}
-	if len(Types) != 12 || RuleOf("") != RuleOf("story") {
+	if len(Types) != 13 || RuleOf("") != RuleOf("story") {
 		t.Errorf("%d types, and without a type it is no story", len(Types))
 	}
 }

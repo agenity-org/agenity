@@ -1,18 +1,22 @@
 package delivery
 
 import (
+	"archive/tar"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // The stock of a project is what its main branch needs: tools and packages, fetched once, in one
@@ -150,4 +154,49 @@ func (c *container) stocks(ctx context.Context, file string) error {
 	}
 	_, _ = fmt.Fprintf(c.log, "[the tools and packages of the main branch were laid in, in %s]\n", inWords(time.Since(began)))
 	return nil
+}
+
+// unpack is the other way of pack. What comes can have been made by code of the main branch, so nothing of it
+// goes out of the folder, and nothing into one that is a link.
+func unpack(box string, in io.Reader) error {
+	small, err := zstd.NewReader(in)
+	if err != nil {
+		return err
+	}
+	defer small.Close()
+	root, err := os.OpenRoot(box)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for all := tar.NewReader(small); ; {
+		h, err := all.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		mode := h.FileInfo().Mode().Perm()
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if err = root.Mkdir(h.Name, mode|0o700); errors.Is(err, fs.ErrExist) {
+				err = nil
+			}
+		case tar.TypeSymlink:
+			err = root.Symlink(h.Linkname, h.Name)
+		case tar.TypeLink:
+			err = root.Link(h.Linkname, h.Name)
+		case tar.TypeReg:
+			var f *os.File
+			if f, err = root.OpenFile(h.Name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode|0o200); err == nil {
+				_, err = io.Copy(f, all)
+				err = errors.Join(err, f.Close())
+				// Go looks at the time of a file, and so do some package managers.
+				err = errors.Join(err, root.Chtimes(h.Name, h.ModTime, h.ModTime))
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", h.Name, err)
+		}
+	}
 }

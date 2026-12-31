@@ -411,6 +411,8 @@ type box interface {
 	run(ctx context.Context, step string, args ...string) (ending, string, error)
 	// breaks writes nonsense into source files, see breakAll.
 	breaks(ctx context.Context, sources []string) (int, error)
+	// reads has the beginning of each of these files that is there, by its name below the files of the commit.
+	reads(ctx context.Context, names []string) (map[string][]byte, error)
 	// net is what the steps wanted of the network since the last time, as far as somebody looks.
 	net() (refused, failed []string)
 	close()
@@ -908,18 +910,8 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 	} else {
 		spec.Read = append(spec.Read, "{box}/tools")
 	}
-	text, err := json.Marshal(spec)
-	if err != nil {
-		return ending{Code: errNoBox}, "", err
-	}
-	in, stays := io.Pipe() // the step runs as long as this is open
-	defer stays.Close()
-	go func() { _, _ = stays.Write(append(text, '\n')) }()
-	defer in.Close()
-	code, said, err := c.call(ctx, in, out, boxStep)
-	if errors.Is(err, errBoxGone) && c.at.lost(ctx) { // nobody there says anything
-		err = fmt.Errorf("%w: %w", errBoxGone, errNoLine)
-	} else if errors.Is(err, errBoxGone) {
+	e, err := c.does(ctx, spec, out)
+	if errors.Is(err, errBoxGone) && !errors.Is(err, errNoLine) {
 		// Some places end the whole container over a limit, and with it our program, which else says it.
 		switch is := c.ended(ctx); {
 		case is.Memory:
@@ -930,10 +922,6 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 			err = fmt.Errorf("%w: %s", errBoxGone, is.Reason)
 		}
 	}
-	if err != nil {
-		return ending{Code: code}, out.String(), err
-	}
-	e, err := readEnding(code, said)
 	return e, out.String(), err
 }
 
