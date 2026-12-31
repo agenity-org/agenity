@@ -73,7 +73,7 @@ for (const look of ['light', 'dark'] as const) for (const [name, { size: [width,
       return { size: [img.width, img.height], has: Object.fromEntries(Object.entries(colours as Record<string, string>).map(([n, hex]) => [n, (found[hex] ?? 0) > 100])) };
     }, [readFileSync(of).toString('base64'), LOOKS[look]] as const);
     const now = await count(file);
-    expect(now, 'the page as it is').toMatchObject({ size: [width, height], has: { ink: true, sun: true } });
+    expect(now, 'the page as it is').toMatchObject({ size: [width, height], has: { ink: true, ...(name === 'inbox' ? {} : { sun: true }) } }) // no choice of a question looks chosen;
     expect(await count(kept(`${name}-${look}`)), 'the one that visitors see: take the pictures again, as the first lines of this file say').toEqual(now);
   } finally { await api.close(); }
 });

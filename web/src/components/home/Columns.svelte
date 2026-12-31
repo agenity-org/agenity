@@ -18,7 +18,7 @@
 
 <figure>
   <div class="field" aria-hidden="true" style:--zero="{part(-least)}%">
-    {#if mean}<span class="mean" style:bottom="calc((100% - var(--over)) * {part(mean - least) / 100})"></span>{/if}
+    {#if mean}<span class="mean" style:--at={part(mean - least) / 100}></span>{/if}
     {#each rows as r (r.id)}
       <span class="row" title={`${r.name}: ${series.map(([, name], i) => `${says(r.values[i])} ${name}`).join(', ')}`}>
         {#each series as [id], i (id)}{@const n = r.values[i]}<i class={id} style:height="{Math.abs(part(n))}%" style:margin-bottom="{n < 0 ? -Math.abs(part(n)) : 0}%"></i>{#if some}<small style:bottom="{Math.abs(part(n))}%">{say(n)}</small>{/if}{/each}
@@ -43,7 +43,7 @@
   .row i { flex: 1 1 0; min-width: 2px; max-width: 28px; min-height: 1px; border-radius: 3px 3px 0 0; background: var(--burn, var(--ink)); }
   .row i.came { background: var(--edge); }
   small { position: absolute; z-index: 2; left: 50%; padding: 0 2px; background: var(--tint); translate: -50% 0; font-size: var(--tiny); line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--ink); }
-  .mean { position: absolute; inset-inline: 0; border-top: 2px dotted var(--ink); z-index: 1; }
+  .mean { position: absolute; inset-inline: 0; bottom: calc((100% - var(--over)) * var(--at)); border-top: 2px dotted var(--ink); z-index: 1; }
   figcaption { display: flex; justify-content: space-between; gap: var(--s2); font-size: var(--tiny); color: var(--soft); }
   .names { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s3); color: var(--ink); }
   .names > span { display: inline-flex; align-items: center; gap: 5px; }
