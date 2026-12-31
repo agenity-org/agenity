@@ -2,10 +2,12 @@
 // settings. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show } from './page';
+import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { ticket } from './tickets';
+import { rgb } from './contrast';
+import { on } from '../src/lib/look.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -158,7 +160,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that onl
   for (const at of ['#/', '#/board', '#/library', '#/more', '#/team']) {
     await page.goto(`${api.url}/app/${at}`);
     await expect(calls, at).toBeInViewport({ ratio: 1 });
-    expect(await calls.evaluate((e) => getComputedStyle(e).backgroundColor), 'it is red').toBe('rgb(208, 18, 42)');
+    expect(await calls.evaluate((e) => getComputedStyle(e).backgroundColor), 'it is red').toBe(await theRed(page));
   }
   await page.screenshot({ path: test.info().outputPath(`calls-${width}.png`) });
   (api.sessions[2] as any).chat = { needs: undefined }; // it is the subscription of somebody else, who alone can sign in to it
@@ -517,7 +519,7 @@ for (const [width, look] of [[390, 'light'], [1360, 'dark']] as const) test(`the
   await page.goto(`${api.url}/app/`);
   const door = page.locator('.login'), field = door.getByRole('textbox', { name: 'Sign-in token' });
   await expect(door.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
-  expect(await door.locator('header').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(look === 'light' ? 'rgb(255, 213, 0)' : 'rgb(242, 200, 0)');
+  expect(await door.locator('header').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(rgb(on('sun', look as 'light' | 'dark').ground));
   await door.getByRole('button', { name: 'Enter' }).click();
   await expect(door.getByRole('alert')).toHaveText('Paste the sign-in token first.');
   await field.fill('wrong');

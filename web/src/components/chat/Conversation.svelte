@@ -105,7 +105,8 @@
   const answers = $derived(open.find((q) => q.id === meant) || (meant === null && open.length === 1 && typed.value.trim() && !typed.value.trim().endsWith('?') ? open[0] : null));
 
   function write(body) {
-    sends({ to: name, body: body.trim(), answers: answers ? [answers.id] : [] });
+    const to = answers ? [answers.id] : open.length && meant === null ? null : []; // null: the box has asked, and they have not said it
+    sends({ to: name, body: body.trim(), answers: to });
     meant = null;
     wrong = '';
     toEnd();

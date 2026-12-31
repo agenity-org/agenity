@@ -67,6 +67,7 @@ type desired struct {
 	out                  bool // it was taken out of the team of its start; see LeaveTeam
 
 	given   given    // what it has read about the person, see own.go
+	knows   bool     // that it has read something about them. A conversation that goes on after a restart still has it
 	repo    *string  // the one whose tickets it may read, nil until its first start; see noteRepo
 	tickets []Ticket // that it was given
 
@@ -156,6 +157,7 @@ type savedSpec struct {
 	NoGraphify    bool            `json:"no_graphify,omitempty"`
 	For           string          `json:"for,omitempty"` // see SpawnSpec.For, "" in a row of a version before
 	Others        []string        `json:"others,omitempty"`
+	Knows         bool            `json:"knows_the_person,omitempty"`
 	ClaudeTokenID string          `json:"claude_token_id,omitempty"`
 	ClaudeAccount string          `json:"claude_account,omitempty"`
 	Icon          string          `json:"icon,omitempty"`
@@ -249,7 +251,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
-		For: d.spec.For, Others: d.others, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
+		For: d.spec.For, Others: d.others, Knows: d.knows, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
@@ -341,7 +343,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	}
 	d := &desired{
 		work: *s.Work, older: older,
-		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
+		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, knows: s.Knows, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
 		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,

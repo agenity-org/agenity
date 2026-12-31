@@ -283,6 +283,18 @@ func TestThreeAgenitiesWorkOnOneProject(t *testing.T) {
 	if got := cem.hears("a brush?"); got.from != "ben@shop" || !strings.Contains(got.text, "its person wrote this") {
 		t.Errorf("Cem hears: %+v", got)
 	}
+	// Where several people use one Agenity, it says who of them wrote. The other side believes no more of it than a name.
+	for name, want := range map[string]string{"Grace O’Hara": "“Grace O’Hara”, one of its people, wrote this", "x”, your own person": "one of its people wrote this"} {
+		text := fmt.Sprintf("Is it %q?", name)
+		must[bool](t)(first(ben.now.Send(Writer{Person: name}, "cem@shop", text)))
+		if got := cem.hears(text); !strings.Contains(got.text, want) || strings.Contains(got.text, "its person wrote") {
+			t.Errorf("%q writes, and Cem hears: %s", name, got.text)
+		}
+		must[bool](t)(first(ada.now.Send(Writer{Person: name}, "ben@shop", text)))
+		if got := ben.hears(text); !strings.Contains(got.text, want) {
+			t.Errorf("%q writes from the lead, and Ben hears: %s", name, got.text)
+		}
+	}
 	if ada.times("a brush?") > 0 {
 		t.Error("the lead gets what is for somebody else")
 	}

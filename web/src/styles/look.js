@@ -1,6 +1,6 @@
 // The look of lib/look.js as CSS: one name for each value. layouts/Look.astro puts it into the head of a
 // page while the page is built, so it holds before the first thing is drawn.
-import { BADGE, LETTERS, LOOKS, MOTION, NAMES, ON_SUN, SIZE, SPACE, on } from '../lib/look.js';
+import { LETTERS, MOTION, NAMES, SCHEME, SCHEMES, SIZE, SPACE, on, onSunOf } from '../lib/look.js';
 
 const vars = (all) => Object.entries(all).map(([name, value]) => `--${name}:${value}`).join(';');
 const px = (all, before) => Object.fromEntries(Object.entries(all).map(([name, n]) => [before + name, `${n}px`]));
@@ -25,11 +25,11 @@ const MORE = 'U+0100-0130,U+0132-0151,U+0154-024F,U+0259,U+1E00-1E9F,U+1EF2-1EF9
 /** `latin` and `more` are the addresses of the two files of Archivo. */
 export function css({ latin, more }) {
   const font = (file, range) => `@font-face{font-family:Archivo;font-weight:100 900;font-display:swap;src:url(${file}) format("woff2");unicode-range:${range}}`;
-  const look = (name) => `color-scheme:${name};${vars(LOOKS[name])};${vars(Object.fromEntries(Object.entries(NAMES[name]).map(([n, v]) => ['id-' + n, v])))}`;
-  const surface = (s, name) => vars(on(s, name));
+  const look = (name) => `color-scheme:${name};${vars(Object.fromEntries(Object.entries(NAMES[name]).map(([n, v]) => ['id-' + n, v])))}`;
+  const colours = (scheme, name) => { const s = SCHEMES[scheme]; return vars({ ...s[name], 'on-sun': s.onSun[name], badge: s.badge[name].ground, 'on-badge': s.badge[name].ink, 'sun-part': `${s.wash}%` }); };
+  const surface = (s, name, scheme) => vars({ ...on(s, name, scheme), 'on-sun': onSunOf(s, name, scheme) });
   const { size, weight, line, family } = LETTERS;
   const fixed = vars({
-    'on-sun': ON_SUN, badge: BADGE.ground, 'on-badge': BADGE.ink,
     letters: `${family},"Archivo as Arial","Archivo as Roboto",system-ui,sans-serif`, code: 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
     tiny: rem(size.tiny), small: rem(size.small), text: rem(size.text), name: rem(size.name), title: rem(size.title),
     display: `clamp(${rem(size.display[0])},7.6vw,${rem(size.display[1])})`,
@@ -40,8 +40,13 @@ export function css({ latin, more }) {
   });
   // What the device says holds until the person has chosen one of the two (data-theme).
   const both = (sel, make) => `${sel('')}{${make('light')}}@media(prefers-color-scheme:dark){${sel(':not([data-theme=light])')}{${make('dark')}}}${sel('[data-theme=dark]')}{${make('dark')}}`;
+  // One scheme after the other: that of who has chosen none first, so that each of the others wins where data-scheme names it.
+  const schemes = [SCHEME, ...Object.keys(SCHEMES).filter((s) => s !== SCHEME)].map((scheme) => {
+    const top = scheme === SCHEME ? ':root' : `:root[data-scheme=${scheme}]`;
+    return both((is) => top + is, (name) => colours(scheme, name))
+      + ['ink', 'sun', 'night'].map((s) => both((is) => `${top}${is} [data-on=${s}]`, (name) => surface(s, name, scheme))).join('');
+  }).join('');
   return font(latin, LATIN) + font(more, MORE) + standIns
-    + `:root{${fixed}}` + both((is) => `:root${is}`, look)
-    + ['ink', 'sun', 'night'].map((s) => both((is) => `:root${is} [data-on=${s}]`, (name) => surface(s, name))).join('')
+    + `:root{${fixed}}` + both((is) => `:root${is}`, look) + schemes
     + '@media(prefers-reduced-motion:reduce){:root{--quick:0ms;--slow:0ms}}';
 }

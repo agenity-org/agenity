@@ -723,7 +723,7 @@ func (j *joined) took(got fetched) (full bool) {
 				j.In.newsOf(j.View.Lead, "%s", text)
 			}
 		} else if checkName(m.From) == nil {
-			j.In.add(Message{From: m.From, To: j.View.You, By: oneLine(m.By, 60), Text: cut(m.Text, mostText), At: time.Now().UTC()})
+			j.In.add(Message{From: m.From, To: j.View.You, By: oneLine(m.By, 60), Person: oneLine(m.Person, 60), Text: cut(m.Text, mostText), At: time.Now().UTC()})
 		}
 	}
 	return false
@@ -866,7 +866,7 @@ func (p *Projects) HandIn(ctx context.Context, w Writer, project string, number 
 	if j.State != isIn {
 		return pull, errOut
 	}
-	m := Message{From: j.View.You, To: j.View.Lead, By: w.Agent, Text: text, At: time.Now().UTC(), Step: &Step{Do: handIn, Number: number, Pull: pull.Number}}
+	m := Message{From: j.View.You, To: j.View.Lead, By: w.Agent, Person: w.Person, Text: text, At: time.Now().UTC(), Step: &Step{Do: handIn, Number: number, Pull: pull.Number}}
 	j.put(m)
 	m.Mine = true
 	j.In.add(m)
@@ -886,7 +886,7 @@ func (p *Projects) GiveBack(w Writer, project string, number int, text string) e
 	case len(text) > mostText:
 		return no(http.StatusBadRequest, "The text can have up to %d characters.", mostText)
 	}
-	m := Message{From: j.View.You, To: j.View.Lead, By: w.Agent, Text: text, At: time.Now().UTC(), Step: &Step{Do: giveBack, Number: number}}
+	m := Message{From: j.View.You, To: j.View.Lead, By: w.Agent, Person: w.Person, Text: text, At: time.Now().UTC(), Step: &Step{Do: giveBack, Number: number}}
 	j.put(m)
 	m.Mine = true
 	j.In.add(m)

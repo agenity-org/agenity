@@ -885,6 +885,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
+			saved.Person = s.rt.WhoIsPerson(saved.Person, rec.CreatedAt)
 			s.rt.AnswersTo(w.Caller, saved.Talk, saved.Person)
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller, inputMsg.From)
@@ -1258,10 +1259,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if name := s.rt.NameOfPerson(p.By); name != "" {
 			of = " of " + name
 		}
+		// Everybody reads the events, and what they said to it is their answer to a question that only they were asked.
 		if a.Yes {
-			s.changed(w, "plan_answered", "has the yes%s to its plan, at most %d helpers at the same time: %q", of, p.Together, inShort(a.Said, 400))
+			s.changed(w, "plan_answered", "has the yes%s to its plan, at most %d helpers at the same time", of, p.Together)
 		} else {
-			s.changed(w, "plan_answered", "has no yes%s to its plan: %q", of, inShort(a.Said, 400))
+			s.changed(w, "plan_answered", "has no yes%s to its plan", of)
 		}
 		resp.Result = map[string]any{"plan": p, "next": s.rt.NextAfter(w.Caller, p)}
 	case "choices":

@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,16 +103,25 @@ func (s *Server) projectRoutes(mux router) {
 	handle("POST "+at+"/join", func(r *http.Request, a projectAsk) (any, error) {
 		return nil, s.Projects.Join(r.Context(), a.ID, a.You, a.Team, a.Self != nil && *a.Self)
 	})
-	handle("POST "+at+"/messages", func(_ *http.Request, a projectAsk) (any, error) {
-		waits, known, err := s.Projects.Send(project.Writer{}, a.To, a.Text)
+	handle("POST "+at+"/messages", func(r *http.Request, a projectAsk) (any, error) {
+		waits, known, err := s.Projects.Send(s.writesOut(r.Context()), a.To, a.Text)
 		if err == nil && !known {
 			err = project.Refusal{Status: http.StatusNotFound, Words: "There is nobody with this name in a project here."}
 		}
 		return map[string]any{"waits": waits}, err
 	})
-	handle("POST "+at+"/free", func(_ *http.Request, a projectAsk) (any, error) {
-		return nil, s.Projects.Release(project.Writer{}, a.Project, a.Number, a.Text)
+	handle("POST "+at+"/free", func(r *http.Request, a projectAsk) (any, error) {
+		return nil, s.Projects.Release(s.writesOut(r.Context()), a.Project, a.Number, a.Text)
 	})
+}
+
+// writesOut is who asks, for another Agenity: that one knows the name of this Agenity in the project, and where several people use
+// it, that alone would be the name of the wrong one.
+func (s *Server) writesOut(ctx context.Context) (is project.Writer) {
+	if s.People != nil && s.People.Several() {
+		is.Person = s.nameOf(s.me(ctx))
+	}
+	return is
 }
 
 // over notes that the invitation with which Agenity was started needs no answer any more: the

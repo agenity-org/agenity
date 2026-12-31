@@ -965,7 +965,7 @@ point_11() {
   inside finn sh -c 'head -c 300000000 /dev/zero > ~/work/dough.bin'
   lets_go "The most is in dough.bin" POST sessions/finn/stop
   { works finn && [ "$(pod finn | calm)" = "$was" ]; } > /dev/null || fail "finn does not go on in its Pod"
-  inside finn rm work/dough.bin
+  inside finn sh -c 'rm ~/work/dough.bin'
 
   for who in eve finn; do
     was=$(uid "$who") from=$SECONDS
@@ -982,9 +982,9 @@ point_11() {
   within 120 "eve has a new Pod" another "$was" eve
   within 120 "eve runs again" works eve
   as_before eve
-  if inside eve ls work/node_modules 2> /dev/null; then fail "what a program makes again came along"; fi
+  if inside eve sh -c 'ls ~/work/node_modules' 2> /dev/null; then fail "what a program makes again came along"; fi
   # shellcheck disable=SC2016
-  inside eve grep -x -- '- `node_modules/`' .config/opencode/AGENTS.md || fail "eve does not read that node_modules is not there"
+  inside eve sh -c 'grep -x -- "- \`node_modules/\`" ~/.config/opencode/AGENTS.md' || fail "eve does not read that node_modules is not there"
   # shellcheck disable=SC2016
   asks eve bread 'run: echo "says $(tr "\n" " " < bread.txt)of $(git rev-parse --abbrev-ref HEAD)"'
   says=$(answer eve bread 90)
@@ -1016,7 +1016,7 @@ window_over() { api GET "claude-logins/$1" | jq -e '.over and .signed_in'; }
 # talk_here <folder> and talk_of <agent> are the file of the conversation of gus, beside Agenity and in its Pod.
 # shellcheck disable=SC2016
 talk_here() { k exec "$agenity-0" -c chepherd -- sh -c 'grep -rlF "remember the oven" "$0" --include="*.jsonl"' "$1" | head -1; }
-talk_of() { inside "$1" sh -c 'grep -rlF "remember the oven" .claude/projects --include="*.jsonl"' | head -1; }
+talk_of() { inside "$1" sh -c 'grep -rlF "remember the oven" ~/.claude/projects --include="*.jsonl"' | head -1; }
 # goes_on <agent> <conversation>: its program was started with that one, and shows what was said in it.
 goes_on() {
   inside "$1" sh -c 'cat /proc/[0-9]*/cmdline 2> /dev/null | tr "\0" "\n"' | grep -A1 -x -- --resume | grep -qx "$2" || fail "$1 was not started with its conversation $2"
@@ -1046,12 +1046,12 @@ point_12() {
   does POST sessions/gus/continue '{"place": "kubernetes"}'
   within 300 "gus runs in a Pod" works gus
   say "gus has a Pod of its own after $((SECONDS - from)) s"
-  says=$(inside gus sh -c 'cd work; git status --porcelain; cat rye.txt crust.txt' | tr '\n' ' ')
+  says=$(inside gus sh -c 'cd ~/work; git status --porcelain; cat rye.txt crust.txt' | tr '\n' ' ')
   [ "$says" = " M rye.txt ?? crust.txt rye malt crust " ] || fail "the files of gus did not come along as they were: $says"
   # What looks like a key stays in the folder there, and gus reads that. From a Pod it goes along.
   # shellcheck disable=SC2016
-  inside gus grep -x -- '- `.env`' .claude/CLAUDE.md || fail "gus does not read that .env is not there"
-  inside gus sh -c 'echo OVEN=250 > work/.env'
+  inside gus sh -c 'grep -x -- "- \`.env\`" ~/.claude/CLAUDE.md' || fail "gus does not read that .env is not there"
+  inside gus sh -c 'echo OVEN=250 > ~/work/.env'
   goes_on gus "$talk"
   looks gus > "$work/gus-before"
   sed 's/^/   /' "$work/gus-before"

@@ -273,6 +273,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 		k.whole = r.now
 	}
 	k.book.Lock()
+	k.logged = true
 	for _, w := range works {
 		k.pulled = later(k.pulled, w.updated)
 	}

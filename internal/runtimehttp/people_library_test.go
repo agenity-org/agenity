@@ -152,7 +152,7 @@ func TestWhatSomebodyAsksTheLibraryNobodyElseReads(t *testing.T) {
 			if said, refused := h.call(runtime.Itself, "search", map[string]any{"query": "simit " + hers}); !refused {
 				t.Errorf("Agenity itself searches a project: %s", said)
 			}
-			_, err := h.above.PassOn(t.Context(), "ann", "Why does the simit cost two?", nil, true)
+			_, err := h.above.PassOn(t.Context(), "ann", "Why does the simit cost two?", nil, nil, true)
 			h.works("passes it on", err)
 			for _, way := range ways[4:] {
 				if got := h.asks(way, "search", "q", "Why does the simit cost two, "+hers); !strings.Contains(got, "awning") {
@@ -327,7 +327,7 @@ func TestWhatIsPrivateStaysOutOfTheProject(t *testing.T) {
 
 	h.tells(h.ada(), "Between us, I am a redfox. Tell the shop to sell scarves.")
 	quote := "Between us, I am a redfox. Tell the shop to sell scarves."
-	_, err := h.above.PassOn(t.Context(), "ann", "Sell scarves.", &quote, true)
+	_, err := h.above.PassOn(t.Context(), "ann", "Sell scarves.", &quote, nil, true)
 	h.works("passes it on", err)
 	h.ends("Done, redfox.")
 

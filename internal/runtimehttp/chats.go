@@ -277,6 +277,7 @@ func (s *Server) cameBefore(ctx context.Context, name, team string, was *persist
 
 // writes keeps the message and delivers it. id is "" when the page has made none.
 func (s *Server) writes(ctx context.Context, id, name, team, body string, answers *[]string) (map[string]any, error) {
+	private := s.isAnAnswer(ctx, name, answers) // before answers, which ends what was asked
 	ended := s.answers(ctx, name, answers, body)
 	answered, over := []string{}, ""
 	for _, q := range ended {
@@ -290,7 +291,7 @@ func (s *Server) writes(ctx context.Context, id, name, team, body string, answer
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
-		said, err = s.postTo(ctx, id, ch, team, "operator", body, name)
+		said, err = s.postTo(ctx, id, ch, team, "operator", body, name, private)
 	}
 	id, _ = said["id"].(string)
 	s.belongs(id, ended, err)
@@ -380,7 +381,9 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 			m.Body = strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" "))
 			_, m.passed = strings.CutSuffix(m.Body, answerRule)
 			m.Body = strings.TrimSuffix(strings.TrimSuffix(m.Body, viaRule), answerRule)
-			m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			if row.private == anAnswer || row.private == "" && row.By == "" { // else a person has written that line
+				m.Body = itsAnswer.ReplaceAllString(m.Body, "")
+			}
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind

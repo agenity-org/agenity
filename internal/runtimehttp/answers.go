@@ -32,7 +32,7 @@ func KeepAnswers(rt *runtime.Runtime, channels persistence.ChannelRepository) fu
 		}
 		if err == nil {
 			err = channels.SaveMessage(ctx, &persistence.ChannelMessage{
-				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Person: e.Person, Body: e.Body, CreatedAt: e.At.UTC()})
+				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Person: e.Person, Private: forEverybody, Body: e.Body, CreatedAt: e.At.UTC()})
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[talk] what %s told the person is there only until the daemon ends: %v\n", e.From, err)
@@ -114,11 +114,11 @@ func (s *Server) authors(messages []*persistence.ChannelMessage) map[string]stri
 // ofAgenity are the kinds of lines that stand in the name of an agent, but that Agenity wrote.
 var ofAgenity = map[string]bool{"alert:shift": true, "alert:passed": true, theirs: true}
 
-// answerRow is the row of something that an agent told the person.
+// answerRow is the row of something that an agent told the person, in this version: its kind says who reads it.
 func answerRow(id, author, body string, at time.Time) transcriptRow {
 	kind := "alert"
 	if m := alertKindPrefixRegex.FindStringSubmatch(body); m != nil {
 		kind, body = "alert:"+m[1], body[len(m[0]):]
 	}
-	return transcriptRow{ID: "alert:" + id, Author: author, Body: body, Recipients: []string{"operator"}, CreatedAt: at, Kind: kind}
+	return transcriptRow{ID: "alert:" + id, Author: author, Body: body, Recipients: []string{"operator"}, CreatedAt: at, Kind: kind, private: forEverybody}
 }
