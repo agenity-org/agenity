@@ -99,7 +99,7 @@ jobs:
   real-cluster:
     # The tests above have a stand-in for the cluster, or an API server without a computer. This is
     # a Kubernetes with a real kubelet, real limits and a real network, made of containers (kind).
-    # Three parts beside each other: the images and the cluster take most of the time.
+    # Parts beside each other: the images and the cluster take most of the time.
     name: ${{ matrix.what }} in a real cluster (${{ matrix.points }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -110,6 +110,7 @@ jobs:
           - {what: agents, points: 1 2 3 4}
           - {what: agents, points: 1 5 6}
           - {what: checks, points: 7 8 9 10}
+          - {what: a cluster somewhere else, points: 11}
     permissions:
       contents: read
     steps:
@@ -125,6 +126,7 @@ jobs:
               internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
               internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
               internal/delivery internal/runtime/boxes.go internal/runtime/pushed.go cmd/rounds.go \
+              internal/buildings internal/runtimehttp/clusters.go cmd/buildings.go cmd/pods_home.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change what runs in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
           else
