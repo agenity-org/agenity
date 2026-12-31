@@ -473,3 +473,47 @@ func TestNewsHoldsUpNobody(t *testing.T) {
 		t.Errorf("at the ticket that is there: %q", b.server.comments)
 	}
 }
+
+// Where the programs or the data can never be fetched, the main branch is not looked at every quarter of an hour for ever: each look stands in
+// the log. A main branch that has moved is looked at at once all the same.
+func TestALookThatCannotSeeAllComesLaterAndLater(t *testing.T) {
+	b := newBench(t)
+	b.searches()
+	b.safety.Data = &safety.Data{Dir: t.TempDir(), From: "http://127.0.0.1:1"} // nobody answers there
+	b.pushes(false, "main", "a project", map[string]string{"package-lock.json": npmLock("lodash@4.17.20")})
+	b.run()
+	looked := func(times int) func() bool {
+		return func() bool {
+			n := 0
+			b.log.mu.Lock()
+			for _, e := range b.log.all {
+				if e.Kind == Measured && len(e.Measures) > 0 && e.Measures[0].Main {
+					n++
+				}
+			}
+			b.log.mu.Unlock()
+			b.rounds.mu.Lock()
+			defer b.rounds.mu.Unlock()
+			return n == times && len(b.rounds.stock) == 0 && b.rounds.projectLocked(b.repo).Watched != nil
+		}
+	}
+	due := func(after time.Duration) bool {
+		b.rounds.mu.Lock()
+		defer b.rounds.mu.Unlock()
+		p := b.rounds.projectLocked(b.repo)
+		return p.dueWatch(p.Watched.At.Add(after))
+	}
+	b.waits(looked(1))
+	if due(10*time.Minute) || !due(16*time.Minute) {
+		t.Error("the second look does not come after a quarter of an hour")
+	}
+	b.rounds.mu.Lock()
+	b.rounds.projectLocked(b.repo).Watched.At = time.Now().Add(-16 * time.Minute)
+	b.rounds.mu.Unlock()
+	b.waits(looked(2))
+	if due(16*time.Minute) || !due(31*time.Minute) {
+		t.Error("the third look does not come after half an hour")
+	}
+	b.foreign("main", "something new", map[string]string{"a.txt": "one\n"})
+	b.waits(looked(3))
+}

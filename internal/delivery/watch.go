@@ -32,7 +32,7 @@ type watched struct {
 	Stood  bool      `json:"stood"`         // a round had been green by then, so there were tickets
 	More   bool      `json:"more"`          // not all older commits were looked at yet
 	Fails  int       `json:"fails"`         // in a row
-	Gaps   bool      `json:"gaps"`          // something could not be looked for, or not with the data of today
+	Gaps   int       `json:"gaps"`          // in a row that could not look for all, or not with the data of today
 	Seen   string    `json:"day,omitempty"` // of the data
 }
 
@@ -60,8 +60,8 @@ func (p *project) dueWatch(now time.Time) bool {
 		return now.Sub(w.At) > watchAgain<<min(w.Fails-1, 6)
 	case w.Commit != head, w.Rules != searchRules(), w.More, p.Stands && !w.Stood:
 		return true
-	case w.Gaps:
-		return now.Sub(w.At) > watchAgain
+	case w.Gaps > 0:
+		return now.Sub(w.At) > watchAgain<<min(w.Gaps-1, 6) // each look stands in the log
 	}
 	return now.Sub(w.At) > watches
 }
@@ -149,14 +149,21 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 	if ctx.Err() != nil {
 		return is, context.Cause(ctx)
 	}
-	is = watched{Commit: job.Commit, Files: files, Stood: p.Stands, More: !result.WholeHistory, Gaps: result.Older, Seen: result.Day}
+	is = watched{Commit: job.Commit, Files: files, Stood: p.Stands, More: !result.WholeHistory, Seen: result.Day}
+	gaps := result.Older
 	for program, why := range result.Gaps {
 		if why == safety.Nothing {
 			continue
 		}
-		is.Gaps = true
+		gaps = true
 		if err := result.Errs[program]; err != nil {
 			fmt.Fprintf(os.Stderr, "delivery: nobody has looked for %s in %s: %v\n", looksFor[program], repo, err)
+		}
+	}
+	if gaps {
+		is.Gaps = 1
+		if p.Watched != nil {
+			is.Gaps += p.Watched.Gaps
 		}
 	}
 	r.mu.Lock()

@@ -79,7 +79,8 @@ red. Complexity and doubled lines Agenity counts itself (`internal/quality`), so
   The check of a project can lie there, as it can lie about everything else that only it knows. It gains nothing by that: no number of this kind stops or lets through anything.
 - A change that was stopped before its check has its numbers from the files, and `not_run` for the rest.
 
-The main branch gets its numbers when nobody waits (`internal/delivery/watch.go`): when it has moved, and once a day for the news about libraries. That look gives way to each round. The files are known
+The main branch gets its numbers when nobody waits (`internal/delivery/watch.go`): when it has moved, and once a day for the news about libraries. That look gives way to each round.
+What it could not look for it looks for again after a quarter of an hour, and then later and later, up to 16 hours: each look stands in the log, and a computer without a way out never gets the data. The files are known
 by then, so it mostly needs no box. Tests, coverage and lint it gets from the round
 that checked the very same files, by git's name for all of them together: a squashed or merged change is another commit there and the same files. Where there was none, that is a gap.
 
