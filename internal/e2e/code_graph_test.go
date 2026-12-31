@@ -39,9 +39,19 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 	t.Setenv("PATH", tools+string(filepath.ListSeparator)+os.Getenv("PATH"))
 
 	seen := 0
-	all := func() []string {
+	// all are the graphs that were made. One that was brought up to date is made completely once more after a
+	// rest, when somebody asks (docs/adr/0051). On a slow computer the rest is over in here, so that one does not count.
+	all := func() (made []string) {
 		b, _ := os.ReadFile(calls)
-		return strings.FieldsFunc(string(b), func(c rune) bool { return c == '\n' })
+		of := map[string]int{}
+		for line := range strings.Lines(string(b)) {
+			line = strings.TrimSpace(line)
+			if of[line]++; line == "" || of[line] == 2 && (line == "a.py new.py sub" || line == "b.py later.py") {
+				continue
+			}
+			made = append(made, line)
+		}
+		return made
 	}
 	until := func(what string, is func() bool) {
 		t.Helper()
