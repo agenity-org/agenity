@@ -25,8 +25,9 @@ type Sheet struct {
 	Hands  []ledger.Hand `json:"hands"`
 	Proofs []Proof       `json:"proofs"` // the newest first
 	Asked  *Ask          `json:"asked,omitempty"`
-	Poker  *Poker        `json:"poker,omitempty"` // how it got its size, nil when nobody has voted
-	Yours  bool          `json:"yours,omitempty"` // its size is the word of the person
+	Counts string        `json:"counts,omitempty"` // what happens when the person says that it works, where that is not all: see CountsOutside
+	Poker  *Poker        `json:"poker,omitempty"`  // how it got its size, nil when nobody has voted
+	Yours  bool          `json:"yours,omitempty"`  // its size is the word of the person
 	Pulls  []Pull        `json:"pulls"`
 	Talk   []Remark      `json:"talk"`               // the comments, the oldest first, without those of the proofs and the cards
 	Older  int           `json:"older,omitempty"`    // so many older ones are only at the server
@@ -150,6 +151,13 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 		sheet.Pulls = append(sheet.Pulls, pulls[i])
 	}
 	sheet.words(is, log, comments)
+	if is.Built && (!is.Proven || is.Proof == ledger.Closed) {
+		soon, cancel := context.WithTimeout(ctx, 5*time.Second) // a Git server that takes long holds up no page
+		if branch := s.outside(soon, repo, log, number); branch != "" {
+			sheet.Counts = CountsOutside(branch)
+		}
+		cancel()
+	}
 	if sheet.Poker != nil {
 		sheet.Poker.Like, _ = ledger.WasLike(log, s.standing(project).tickets, number)
 	}

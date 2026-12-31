@@ -119,7 +119,24 @@ func (s *Server) puts(ctx context.Context, repo string, number int, to, seen, kn
 	if put, err = s.Scribe.Puts(ctx, repo, number, to, seen); err != nil {
 		return put, "", err
 	}
-	return put, s.tellsOf(ctx, repo, number, put, seen, knows), nil
+	repairs = s.tellsOf(ctx, repo, number, put, seen, knows)
+	s.takesIn(ctx, repo, number, put)
+	return put, repairs, nil
+}
+
+// takesIn tells whoever leads that a ticket counts now whose change the main branch does not have.
+func (s *Server) takesIn(ctx context.Context, repo string, number int, put board.Put) {
+	if put.Outside == "" {
+		return
+	}
+	now := time.Now()
+	lead, _, _ := s.rt.LetPass(runtime.RepoAddress(repo), number, now, now)
+	if lead == "" {
+		return // it stands in the ticket for whoever comes
+	}
+	if err := s.fromItself(ctx, lead, fmt.Sprintf("Ticket #%d “%s” works, and it counts as proven. Its change lies on the branch %s, and the main branch does not have it: take it in, so that people get it.", number, put.Issue.Title, put.Outside)); err != nil {
+		fmt.Fprintf(os.Stderr, "[board] %s does not hear that ticket #%d is not in the main branch: %v\n", lead, number, err)
+	}
 }
 
 // inHand are the tickets that a person puts somewhere at this moment. The zero value has none.

@@ -572,6 +572,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Projects = projects
 		if rounds != nil {
 			rs.Rounds = rounds
+			scribe.Outside = rounds.Outside
 			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
 		}
 		rs.People = known

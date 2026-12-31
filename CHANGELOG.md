@@ -126,6 +126,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **A ticket is not proven in silence while its work lies beside the main branch.** An agent can say that it works only when the main branch has the change, whether by a pull request or without one. Agenity tells the lead once to take it in. When you are asked, one sentence says that the change is not in yet, and what happens when you say "It works": the ticket counts, and the lead is told to take the change in.
 - **A red check names what is really wrong, also in tests of Node.** Until now it could name a test that had passed, when its name spoke of an error. Now you and the agent read which test failed and why, for `node --test` and TAP too, and for a program that ends before its first test.
 - **What an agent pushes in its first seconds is checked.** Agenity looks at a project for the first time after up to 20 seconds. What lay on a branch by then got no check, and nobody said so.
 - **Agenity does not pass on a guess for a time.** While an agent works, a first answer says only what has been measured. "In ten minutes" got through all the same when a ticket had been done at ten o'clock, or had the number 10.
