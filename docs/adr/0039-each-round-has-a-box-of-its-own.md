@@ -43,7 +43,7 @@ Both run as the same user: a second one needs rights that a careful cluster give
 | to end the program that runs one step | That is its parent, and it can. Then nobody knows the code of the step, and the round is red |
 | to read the pass, write into the line, or change our program in memory | Our programs take themselves out of reach (`PR_SET_DUMPABLE`): the kernel then refuses `ptrace`, `/proc/1/mem`, `/proc/1/fd` and the environment to a process of the same user |
 | to put another `mise`, `git` or shell into place in `setup` | They are in the image, which nobody in the box can write |
-| to leave something running after `setup` | Each step ends with all that it has started, before the next one begins |
+| to leave something running after `setup` | Each step ends with all that it has started, before the next one begins. Where the kernel does not let it end one, nobody knows what the next step would find, and the round says so: it is not green |
 | to say "no such host" or "the box is broken" and be excused | What our program has to say comes on a way of its own. Where the words of the change can be true, nobody knows, and that closes no ticket ([0030](0030-each-push-is-checked-in-a-round.md), point 6) |
 | to take its files away, or shut them, so that nobody can try the check with broken ones | Agenity is the same user and opens them. Where they are gone the round is red |
 | to use up memory, disk, processes or time | A limit, and its name in the result |
@@ -82,7 +82,7 @@ can close such a round in, it stays unchecked and says why.
 | Agenity runs | What holds |
 |---|---|
 | on Linux, as a person | All of the above |
-| on Linux, as root | The same. Podman can limit everything then. In a box runs user 1000 of the image, and that is a number of this computer too, because root's podman gives out no numbers of its own: what keeps the box apart are its own view of files, processes and network, no rights of root (`--cap-drop all`, `no-new-privileges`) and nothing of the computer inside. An agent gets the same container there. Without root is better |
+| on Linux, as root | The same. Podman can limit everything then. In a box runs user 1000 of the image, and that is a number of this computer too, because root's podman gives out no numbers of its own: what keeps the box apart are its own view of files, processes and network, no rights of root (`--cap-drop all`, and each step gives up the way to new ones before it becomes a program of the change) and nothing of the computer inside. An agent gets the same container there. Without root is better. Podman is not told `no-new-privileges`: then crun lays the rules of AppArmor for a container over its own ones, on Ubuntu as root, and no program in the box may end another one. A round was green there with what `setup` had left running |
 | in a container, and calls the service of the podman outside (`podman --remote`) | The same. One thing differs: when Agenity is killed, the service goes on with a box. The next Agenity removes it when it starts, and without one it ends by its time |
 | on a Mac | Podman keeps a Linux computer of its own there, and the boxes are in it. The sizes are those of that computer, often 2 GB. How much memory it has free nobody sees from outside, so no round waits for it; a box that finds none is "nobody knows". The page says this before the first round. **Nobody has seen it on a Mac yet** |
 
