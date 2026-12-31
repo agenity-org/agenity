@@ -48,6 +48,8 @@ func (h *shiftHouse) goesOn(name string, to Onto) (steps []string) {
 			}
 		}
 	}
+	h.before = notes // the next one may have begun to run since the last look, and act ends that step
+	defer func() { h.before = nil }()
 	until(h.t, fmt.Sprintf("%s goes on with %+v", name, to), func() bool {
 		notes()
 		if all := h.leads(); len(all) != 1 || all[0] != "lead" {
