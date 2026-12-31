@@ -440,9 +440,9 @@ for (const [name, when, says] of [
   ['in weeks, and no date came due yet', { likely: iso(at(24, 5)), safe: iso(at(40, 5)) }, 'Likely done Sun 24 Jan, safely by Tue 9 Feb. How often such a safe date holds here is not known yet.'],
   ['on one day', { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done Monday, 05:00, safely by 22:00 that day. The safe date held 17 of the last 20 times.'],
   ['far away, and all courses are the same', { likely: iso(at(40, 5)), safe: iso(at(40, 5)), held: 0, of: 1 }, 'Likely done Tue 9 Feb, safely at that time too. How often such a safe date holds here is not known yet.'],
-  ['too early', { no: 'early', hours: 9, day: 24, done: 1, need: 5 }, 'When it is done can be said after a day of work and 5 proven tickets. So far: 9 hours, 1 proven ticket.'],
-  ['too few tickets', { no: 'early', hours: 143, done: 2, need: 5 }, 'When it is done can be said after 5 proven tickets. So far: 2 proven tickets.'],
-  ['not a day yet', { no: 'early', hours: 1, day: 24, done: 8 }, 'When it is done can be said after a day of work. So far: 1 hour.'],
+  ['too early', { no: 'early', hours: 9, day: 24, done: 1, need: 5 }, 'No date yet: that takes 15 more hours and 4 more proven tickets.'],
+  ['too few tickets', { no: 'early', hours: 143, done: 2, need: 5 }, 'No date yet: that takes 3 more proven tickets.'],
+  ['not a day yet', { no: 'early', hours: 1, day: 24, done: 8 }, 'No date yet: that takes 23 more hours.'],
   ['quiet', { no: 'quiet', since: iso(at(14, 9)) }, 'Nothing was proven since Thu 14 Jan, 09:00, so nobody can say when it is done.'],
   ['no date came due', { no: 'untested', of: 3, need: 8 }, 'There is a date once 8 earlier ones could be compared with what really happened. So far: 3.'],
   ['the earlier dates were wrong', { no: 'uneven', held: 10, of: 15 }, 'This project is hard to foresee, so there is no date: of its last 15 safe dates only 10 held.'],
@@ -452,6 +452,7 @@ for (const [name, when, says] of [
     project({ ...courseOf('shop', at(15, 12)), when });
     await open(page, { now: at(15, 12) });
     await expect(hero(page).locator('.when')).toHaveText(says);
+    await expect(hero(page).locator('.when'), 'only a date is bold').toHaveCSS('font-weight', 'likely' in when ? '600' : '400');
     await expect(hero(page).getByTestId('end')).toHaveCount('likely' in when ? 1 : 0);
     // A date is said from now on. Whoever looks at an earlier moment gets none, and nothing on the page jumps.
     const top = async () => (await hero(page).getByRole('img').boundingBox())!.y - (await title(page).boundingBox())!.y, before = await top();
@@ -459,6 +460,19 @@ for (const [name, when, says] of [
     await expect(hero(page).locator('.when')).toHaveText('When it is done is counted from now, and not from an earlier moment.');
     await expect(hero(page).getByTestId('end')).toHaveCount(0);
     expect(await top()).toBe(before);
+  });
+
+for (const [wide, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const)
+  test(`on its first day Home says in one short sentence why there is no date, ${wide} wide, ${theme}`, async ({ page }, info) => {
+    project({ ...courseOf('shop', at(15, 12)), when: { no: 'early', hours: 9, day: 24, done: 1, need: 5 } });
+    await page.setViewportSize({ width: wide, height: 860 });
+    await open(page, { now: at(15, 12), theme });
+    await page.goto(`${api.url}/app/?project=shop#/`);
+    await expect(page.getByTestId('home')).toBeVisible();
+    const says = hero(page).locator('.when');
+    await expect(says).toHaveText('No date yet: that takes 15 more hours and 4 more proven tickets.');
+    expect((await says.boundingBox())!.height, 'two lines on a phone at most').toBeLessThan(wide > 400 ? 30 : 56);
+    await page.screenshot({ path: info.outputPath(`first-day-${wide}-${theme}.png`) });
   });
 
 for (const [name, wide] of [['shop', 320], ['shop', 390], ['shop', 1360], ['year', 320], ['year', 390], ['year', 1360]] as const)
