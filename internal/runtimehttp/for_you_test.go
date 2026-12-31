@@ -94,6 +94,7 @@ func (h *talkers) page() http.Handler {
 	mux := http.NewServeMux()
 	h.person.chatRoutes(mux)
 	h.person.forYouRoutes(mux)
+	h.person.allOfMineRoutes(mux)
 	return mux
 }
 
