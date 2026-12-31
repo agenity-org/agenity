@@ -158,7 +158,7 @@ test.describe('with the conversation beside Home', () => {
     await expect(home(page).getByTestId('look')).toBeInViewport();
     await looks(page, info.outputPath('beside-home.png'), '[data-testid="conversation"]');
     await home(page).getByRole('button', { name: 'Keep for me' }).click();
-    await expect(its(page, 'The new drawing')).toContainText('Kept for you in the folder');
+    await expect(its(page, 'The new drawing')).toContainText('Kept for you. It stands in the library, under Mine.');
   });
 
   test('both say at once that it is answered, and both ask again when it did not go out', async ({ page }) => {
