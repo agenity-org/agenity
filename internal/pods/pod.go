@@ -83,6 +83,9 @@ const (
 	claude       = homeFolder + "/.claude"
 	claudeMost   = "512Mi" // its settings and conversations, besides the sign-in
 	signIns      = "sign-in"
+	// silent is for how many seconds the cluster lets a Pod wait for a computer that does not answer.
+	// By itself it lets it wait for 300, and a person waits for the agent as long.
+	silent = 60
 )
 
 // form is the one form that a Pod of this program has. From an order come the image out of the
@@ -197,6 +200,12 @@ func (s *Settings) form(o places.Order) (object, error) {
 		spec["affinity"] = object{"podAffinity": object{"requiredDuringSchedulingIgnoredDuringExecution": []object{
 			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": with}},
 		}}}
+	}
+	if o.SignIn == "" { // else no other computer can take it, and it goes on when that one is back
+		away := func(taint string) object {
+			return object{"key": "node.kubernetes.io/" + taint, "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": silent}
+		}
+		spec["tolerations"] = []object{away("unreachable"), away("not-ready")}
 	}
 	if o.SignIn != "" {
 		// Else the cluster opens every file of the volume for the group again at each start, also the
