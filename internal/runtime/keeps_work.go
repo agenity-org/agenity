@@ -44,9 +44,13 @@ func notKept(agent string, ended bool, err error) *NotKept {
 func (e *NotKept) Unwrap() error { return e.err }
 
 func (e *NotKept) Error() string {
-	switch {
+	switch long := errors.Is(e.err, errLongTalk); {
 	case len(e.Lies) > 0:
 		return fmt.Sprintf("this of %s is nowhere else, and it goes away with the agent: %s", e.Agent, strings.Join(e.Lies, ", "))
+	case long && e.Ended:
+		return fmt.Sprintf("%s does not run any more, and its container stays, because %s. When you start it anyway, it has its files and begins a new conversation", e.Agent, e.Why)
+	case long:
+		return fmt.Sprintf("%s goes on, because %s. Without that it has its files and begins a new conversation", e.Agent, e.Why)
 	case e.Ended:
 		return fmt.Sprintf("%s does not run any more, and its container stays, because its work could not be saved: %s. Agenity goes on trying", e.Agent, e.Why)
 	}
@@ -79,6 +83,7 @@ func (r *Runtime) keepsNow(run *farRun, talk bool) error {
 	}
 	info := &SessionInfo{Name: d.spec.Name, Where: d.spec.Where, run: run}
 	talk = talk && register.IsClaude(d.spec.AgentSlug)
+	anew := run.anew || run.lets
 	r.mu.Unlock()
 	if up, _ := r.far.host.Line(run.ID); !up {
 		if r.isGone(run) {
@@ -96,7 +101,9 @@ func (r *Runtime) keepsNow(run *farRun, talk bool) error {
 		k = &luggage{At: time.Now().UTC(), Made: p.made}
 	}
 	if err == nil && talk {
-		err = r.keepsTalk(run, k)
+		if err = r.keepsTalk(run, k); anew && errors.Is(err, errLongTalk) {
+			err = nil
+		}
 	}
 	if err == nil {
 		err = r.namesKept(d, run, k)
@@ -190,9 +197,8 @@ func (r *Runtime) mayEnd(d *desired, anyway bool) error {
 		return nil
 	}
 	if anyway {
-		_ = r.keeps(run, true, 1) // what still can be saved is
 		r.mu.Lock()
-		run.gives = true
+		run.lets = true // what still can be saved is, see keepsLast
 		r.mu.Unlock()
 		return nil
 	}
@@ -227,14 +233,24 @@ func (r *Runtime) mayGo(d *desired) error {
 // ends too, or all when it has ended by itself. The caller holds the end of the run.
 func (r *Runtime) keepsLast(run *farRun) error {
 	r.mu.Lock()
-	name, gives := run.agent.spec.Name, run.gives
+	name, gives, tries := run.agent.spec.Name, run.gives, 1
+	if run.lets { // it is not tried again after that
+		tries = keepsAgain
+	}
 	r.mu.Unlock()
 	if gives {
 		return nil
 	}
-	if err := r.keeps(run, true, 1); err != nil {
+	err := r.keeps(run, true, tries)
+	if err == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !run.lets {
 		return notKept(name, true, err)
 	}
+	run.agent.goneLocked(run)
 	return nil
 }
 
@@ -270,14 +286,14 @@ func (r *Runtime) endsWhenKept(run *farRun) {
 
 // endsLeft ends the container of an agent that does not run and is not to run: an Agenity ended in the middle of its
 // stop, or somebody stopped it before it was back.
-func (r *Runtime) endsLeft(d *desired, gives bool) {
+func (r *Runtime) endsLeft(d *desired, lets bool) {
 	r.mu.Lock()
 	run := d.far
 	if run == nil {
 		r.mu.Unlock()
 		return
 	}
-	run.gives = run.gives || gives
+	run.lets = run.lets || lets
 	place, is := r.far.places[d.spec.Where]
 	if r.far.runs[run.ID] != nil || !is { // somebody waits for its end already
 		r.mu.Unlock()
@@ -300,8 +316,8 @@ func (r *Runtime) wentAway(run *farRun) {
 	run.agent.goneLocked(run)
 }
 
-// goneLocked: what the row still has of the conversation is from before that, and an agent that has worked since
-// then would do all of it once more.
+// goneLocked is for a container that ends with what was not saved. What the row still has of the conversation is from
+// before that, and an agent that has worked since then would do all of it once more.
 func (d *desired) goneLocked(run *farRun) {
 	if run.Worked {
 		d.forgetsTalkLocked()

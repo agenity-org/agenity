@@ -329,7 +329,7 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionI
 	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
 	r.goesOnForPersonLocked(d)
 	if anyway && d.far != nil { // somebody has read that its work could not be saved
-		d.far.gives = true
+		d.far.lets = true
 	}
 	if !goesOn {
 		d.forgetsTalkLocked()

@@ -1634,6 +1634,9 @@ func (r *Runtime) savesFar(d *desired, now time.Time) (began time.Time, saved bo
 	r.mu.Lock()
 	run, info, sh := d.far, r.info[r.byName[d.spec.Name]], d.shift
 	runs := info != nil && !info.Exited
+	if run != nil {
+		run.anew = true
+	}
 	if run == nil || !run.Begun || sh == nil {
 		r.mu.Unlock()
 		return time.Time{}, true
@@ -1643,9 +1646,6 @@ func (r *Runtime) savesFar(d *desired, now time.Time) (began time.Time, saved bo
 	}
 	r.mu.Unlock()
 	err := r.keeps(run, true, 1)
-	if errors.Is(err, errLongTalk) { // the next one begins its own
-		err = r.keeps(run, false, 1)
-	}
 	r.mu.Lock()
 	if err == nil && runs && r.quietLocked(d, time.Now()) < time.Since(began) {
 		err = errHasGoneOn

@@ -72,6 +72,9 @@ the files and the conversation of an agent again after each of these, because th
 - Of what git leaves out, build output (`target`, `dist`, `build` and so on) stays behind when it is 20 MB or more. A smaller one goes along: nobody can tell from its name whether somebody has written it.
 - Where it cannot be saved nothing ends. The answer is `NotKept`, 409 with `anyway`: the page asks, and only after a yes the container ends with what is in it. When the program has ended already, its container stays and Agenity goes on trying, also
   the next Agenity, and a start waits for it. The person reads that once.
+- After that yes all is saved that can be, and only the rest is lost. When nothing could be saved, the next one does not go on with the conversation of the stop before: it would do again what came after that.
+- A conversation of more than 64 MB cannot go along. A person who stops or starts the agent reads that and decides: its files stay, and a new conversation begins. Where nobody is there to decide, at a hand-over and when a subscription is taken back,
+  it is so by itself.
 - A delete ends all of it. Before that the answer names what lies nowhere else: files in no commit, and branches, tags and stashes that no server has. The archive goes away at once.
 - A container that goes away by itself takes along what was done since its start. When nobody had said anything to its agent since then, the next one goes on with the saved record. Else it begins a new conversation and hears its orders and last words:
   with the old record it would do all of that once more.

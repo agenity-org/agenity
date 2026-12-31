@@ -141,7 +141,9 @@ type farRun struct {
 	signIn     bool       // it waits until somebody signs in
 	turned     string     // why Agenity did not let it in
 	saving     sync.Mutex // see keeps_work.go
-	gives      bool       // somebody has said that what cannot be saved may be lost
+	gives      bool       // nothing is saved: its agent goes on where it was, with what is there
+	lets       bool       // somebody has said that what cannot be saved may be lost
+	anew       bool       // the next one begins a new conversation when this one is too long to go along
 	again      time.Time  // before that nobody tries again to end it, see staysThere
 	gone       bool       // it went away with all that was in it
 	refused    bool       // its program does not go on with the conversation that came along

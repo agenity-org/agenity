@@ -282,6 +282,7 @@ func (r *Runtime) leavesAccount(name string) error {
 			r.mu.Unlock()
 			return nil
 		}
+		is.far.anew = true // whose subscription it is does not wait for a decision of somebody else
 	}
 	r.mu.Unlock()
 	_, err := r.restart(itDoes, name, true, !far) // memory may be missing for it, and nothing may be lost

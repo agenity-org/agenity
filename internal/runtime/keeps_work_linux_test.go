@@ -353,6 +353,84 @@ func TestAHandOverInAContainer(t *testing.T) {
 	}
 }
 
+// What cannot be saved is lost once somebody has said so. All else is there as after any other end, and nobody goes on
+// with a conversation from before that work.
+func TestWhatIsLostIsOnlyWhatCannotBeSaved(t *testing.T) {
+	person := Doer{Actor: "ann"}
+	const long = `for f in "$HOME"/.claude/projects/*/*.jsonl; do truncate -s 70M "$f"; done`
+	tooLong := func(m *movers, err error, words string) {
+		m.t.Helper()
+		if !errors.As(err, new(*NotKept)) || !strings.Contains(err.Error(), "its conversation is longer than the 64 MB that Agenity takes along") || !strings.Contains(err.Error(), words) {
+			m.t.Errorf("one reads %v", err)
+		}
+	}
+	for _, one := range []struct {
+		name, files string
+		does        func(m *movers)
+	}{
+		{"its conversation is too long", halfIs, func(m *movers) {
+			m.container("ada", long)
+			run := m.run("ada").id
+			tooLong(m, m.r.StopAndKeep(person, "ada"), "ada goes on")
+			if is := m.run("ada").id; is != run {
+				m.t.Fatalf("it runs in %q", is)
+			}
+			if err := m.r.StopNow(person, "ada", true); err != nil {
+				m.t.Error(err)
+			}
+			if _, err := m.r.StartNow(person, "ada", true, false); err != nil {
+				m.t.Error(err)
+			}
+		}},
+		{"its program ends with one that is too long", halfIs, func(m *movers) {
+			m.container("ada", long)
+			types(m.t, m.r, "ada", "/exit")
+			until(m.t, "its container waits for a person", func() bool { return m.chat("does not run any more, and its container stays") == 1 })
+			_, err := m.r.StartNow(person, "ada", true, false)
+			tooLong(m, err, "start it anyway")
+			if _, err := m.r.StartNow(person, "ada", true, true); err != nil {
+				m.t.Error(err)
+			}
+		}},
+		{"its subscription is taken back, and its conversation is too long", halfIs, func(m *movers) {
+			m.container("ada", long)
+			if err := m.r.leavesAccount("ada"); err != nil {
+				m.t.Error(err)
+			}
+		}},
+		{"nothing can be saved", "", func(m *movers) {
+			was := m.run("ada").id
+			if _, err := m.r.Restart(person, "ada"); err != nil {
+				m.t.Error(err)
+			}
+			m.again("ada", was)
+			m.r.getsMessage(infoOf(m.r, "ada").ID, "ann", "remember plum")
+			m.says("ada", "remember plum", "noted")
+			back := m.away()
+			if err := m.r.StopNow(person, "ada", true); err != nil {
+				m.t.Error(err)
+			}
+			back()
+			if _, err := m.r.StartNow(person, "ada", true, false); err != nil {
+				m.t.Error(err)
+			}
+		}},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			m := newMovers(t)
+			m.apart("ada")
+			m.container("ada", half)
+			was := m.run("ada").id
+			one.does(m)
+			m.again("ada", was)
+			m.says("ada", "what do you know", "ada knows []")
+			if got := m.container("ada", halfSays); one.files != "" && got != one.files {
+				t.Errorf("its files are\n%s", got)
+			}
+		})
+	}
+}
+
 // A container goes away by itself, and what its agent did since the last start is gone with it. The next one does
 // not go on with the conversation of before that: it would do all of that once more.
 func TestAConversationFromBeforeTheWorkIsNotGoneOnWith(t *testing.T) {
