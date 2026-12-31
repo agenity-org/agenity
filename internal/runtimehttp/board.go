@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
@@ -95,16 +96,56 @@ func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 	if req.To == "" {
 		req.Number, req.To = req.IssueNumber, columnOfLabel(req.StatusLabel)
 	}
-	put, err := s.Scribe.Puts(r.Context(), req.Repo, req.Number, req.To, req.Said)
+	put, name, err := s.puts(r.Context(), req.Repo, req.Number, req.To, strings.TrimSpace(req.Said), "")
 	if err != nil {
 		boardSays(w, err)
 		return
 	}
 	answer := map[string]any{"ok": true, "column": put.Column}
-	if name := s.tellsOf(r.Context(), req.Repo, req.Number, put, strings.TrimSpace(req.Said), ""); name != "" {
+	if name != "" {
 		answer["told"] = name
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// puts puts a ticket somewhere for the person, and tells everybody whom it concerns, see tellsOf. Until they know it the
+// ticket is in the person's hand: that it is closed now wakes whoever ends the questions that nobody needs an answer
+// to, and a question that ended that way has lost the answer that is on its way.
+func (s *Server) puts(ctx context.Context, repo string, number int, to, seen, knows string) (put board.Put, repairs string, err error) {
+	defer s.hand.takes(runtime.RepoAddress(repo), number)()
+	if put, err = s.Scribe.Puts(ctx, repo, number, to, seen); err != nil {
+		return put, "", err
+	}
+	return put, s.tellsOf(ctx, repo, number, put, seen, knows), nil
+}
+
+// inHand are the tickets that a person puts somewhere at this moment. The zero value has none.
+type inHand struct {
+	mu  sync.Mutex
+	now map[string]int
+}
+
+func (h *inHand) takes(repo string, number int) (gives func()) {
+	ticket := fmt.Sprint(repo, "#", number)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.now == nil {
+		h.now = map[string]int{}
+	}
+	h.now[ticket]++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.now[ticket]--; h.now[ticket] == 0 {
+			delete(h.now, ticket)
+		}
+	}
+}
+
+func (h *inHand) has(repo string, number int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.now[fmt.Sprint(repo, "#", number)] > 0
 }
 
 // judges does what the person answers to the question whether a ticket works, with the same words as
@@ -114,10 +155,7 @@ func (s *Server) judges(ctx context.Context, q foryou.Item, passed bool, seen st
 	if passed {
 		to = ledger.Proven
 	}
-	put, err := s.Scribe.Puts(ctx, q.Repo, q.Ticket, to, seen)
-	if err == nil {
-		s.tellsOf(ctx, q.Repo, q.Ticket, put, seen, s.rt.NameNow(q.By))
-	}
+	_, _, err := s.puts(ctx, q.Repo, q.Ticket, to, seen, s.rt.NameNow(q.By))
 	return err
 }
 
@@ -140,7 +178,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 			continue
 		}
 		if !s.isFor(ctx, q) {
-			_, first := s.rt.ForYou().End(q.ID, foryou.Closed, noProof(number), time.Now())
+			_, first := s.rt.ForYou().End(q.ID, foryou.Closed, runtime.NoProofNow(number), time.Now())
 			if to := s.rt.NameNow(q.By); first && to != "" && !slices.Contains(heard, to) {
 				if there, err := s.tell(ctx, q.Team, to, stands); err == nil && there {
 					heard = append(heard, to)
@@ -164,7 +202,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		s.rt.TicketClosed(repo, number)
 	case ledger.Unproven:
 	default:
-		s.rt.NoProof(repo, number, noProof(number))
+		s.rt.NoProof(repo, number)
 	}
 	if s.transcripts != nil {
 		s.transcripts.notify(allTeams)
@@ -184,11 +222,6 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		return ""
 	}
 	return repairs
-}
-
-// noProof is why nobody needs to know any more whether a ticket works.
-func noProof(number int) string {
-	return fmt.Sprintf("Ticket #%d does not wait for its proof any more.", number)
 }
 
 func columnOfLabel(label string) string {

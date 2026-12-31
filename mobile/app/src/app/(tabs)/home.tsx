@@ -2,7 +2,7 @@
 // new since they were here. With several projects there is one such page above them. An Agenity from before that shows the
 // projects as it knows them.
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import t from '../../../../../web/src/words/home.js';
@@ -25,6 +25,7 @@ import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
 import { Waiting } from '../../parts/Waiting';
 import { useCourse } from '../../course';
+import { useFocused } from '../../focus';
 import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
 import { useMoment } from '../../moment';
 import { inOneLine, whenWas } from '../../said';
@@ -69,7 +70,7 @@ function Above({ edge = 0, home }: { edge?: number; home: Is | null }) {
   const s = useStyles();
   return (
     <View style={[s.head, { paddingTop: edge }]}>
-      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject} back={!!home && !home.all && home.names.length > 1} />
+      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : t.called(home.name)} back={!!home && !home.all && home.names.length > 1} />
       {home?.all && home.projects.length ? <Text of="title" style={s.says} testID="home-says">{home.says}</Text> : null}
     </View>
   );
@@ -108,10 +109,14 @@ function Part({ title, count, badge, children }: { title?: string; count?: numbe
 function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   const router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined;
   const leads = new Set([home.lead, ...home.projects.map((p) => p.lead)].filter(Boolean));
-  const whoIs = (name: string, team: string) => { const is = leads.has(name) ? t.lead : name; return home.all && team ? t.of(is, team) : is; };
+  const whoIs = (name: string, team: string) => { const is = t.agent(name, leads.has(name)); return home.all && team ? t.of(is, team) : is; };
   const when = (at: string) => whenWas(at, now), line = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
   const older = home.decided.filter((d) => !home.news.some((n) => n.id === d.id));
   const [all, showAll] = useState(false);
+  // What they have just kept stays here until they go, so that they can read what became of it.
+  const [kept, setKept] = useState<Item[]>([]), here = useFocused();
+  useEffect(() => { if (!here) setKept([]); }, [here]);
+  const look = [...home.look, ...(past ? [] : kept.filter((k) => !home.look.some((l) => l.id === k.id) && (home.all || k.team === home.name)))].sort((a, b) => (a.at < b.at ? -1 : 1));
   if (home.all && !home.projects.length) return <View style={{ margin: SIZE.side }}><Empty title={t.none}>{t.noneWhy}</Empty></View>;
   return (
     <>
@@ -120,10 +125,10 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
         {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
         {past ? null : <Offer />}
       </Part>
-      {home.look.length ? <Part title={t.look} count={home.look.length}>{home.look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} />)}</Part> : null}
+      {look.length ? <Part title={t.look} count={home.look.length}>{look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} onkept={(k) => setKept((was) => [...was, k])} />)}</Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
-          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={p.name || t.noProject} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
+          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
         </Rows></Part>
       ) : null}
       <Part title={past ? t.workThen : t.work} count={home.work.length}>

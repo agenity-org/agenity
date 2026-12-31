@@ -239,7 +239,7 @@ test("a browser that cannot listen reads only, and one that can do neither offer
   await comes(page, from("lead", "Done."));
   await expect(box(page)).toHaveAttribute("placeholder", "Your lead speaks");
   await ends(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message your Tech Lead");
+  await expect(box(page)).toHaveAttribute("placeholder", "Write a message");
 });
 
 

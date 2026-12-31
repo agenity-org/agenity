@@ -52,8 +52,15 @@ test('a decision is taken back, and something to look at is kept', async ({ app,
   await page.getByRole('button', { name: 'Take back' }).click();
   await expect(page.getByText('Taken back. The agent undoes it where that is possible.')).toBeVisible();
   await expect(page.getByTestId('look')).toContainText('order.html. One file belongs to it. Open Agenity on your computer to look at it.');
+  const again = page.waitForResponse((r) => r.url().includes('/keep')).then(() => page.waitForResponse((r) => r.url().includes('/api/v1/home'))); // Home reads itself again
   await page.getByRole('button', { name: 'Keep for me' }).click();
   await expect.poll(() => agenity.state.answered.map((a) => [a.id, a.what])).toEqual([['d1', 'take-back'], ['l1', 'keep']]);
+  await again;
+  await expect(page.getByText('Kept for you. On your computer it stands in the library, under Mine.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep for me' })).toHaveCount(0);
+  await place(page, 'State').click();
+  await place(page, 'Home').click();
+  await expect(page.getByTestId('look'), 'it is gone once they have been elsewhere').toHaveCount(0);
 });
 
 test('the point of the burn-down takes the numbers, the board and Home back, as the daemon has counted them', async ({ app, agenity }) => {

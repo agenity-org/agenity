@@ -12,6 +12,7 @@
 -->
 <script>
   import { onDestroy, tick, untrack } from 'svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { looksLike } from '../../lib/preview.js';
   import { want, wanted } from '../../lib/work.svelte.js';
   import { w } from '../../words/index.js';
@@ -239,7 +240,7 @@
       <Button sign="reload" label={t.refresh} onclick={refresh} />
     </div>
     {#if noDownload}<p class="bad" role="alert">{noDownload}</p>{/if}
-    {#if missing && !trouble}<p class="bad" role="alert">{t.missing(missing.name, agent, elsewhere.length)}</p>{/if}
+    {#if missing && !trouble}<p class="bad" role="alert">{t.missing(missing.name, calledOf(agent), elsewhere.length)}</p>{/if}
 
     {#if trouble}<div class="says" role="alert"><Empty title={trouble} /></div>
     {:else if list && !list.repository && !list.own}<div class="says"><Empty title={t.noVersions} /></div>
@@ -250,7 +251,7 @@
             <h3>{filesLine}</h3>
             {#if filesHint}<p>{filesHint}</p>{/if}
             {#if who}<p>{who}</p>{/if}
-            {#if elsewhere.length}<p>{t.elsewhere} {#each elsewhere as name, i (name)}{i ? ', ' : ''}<Button quiet onclick={() => lookAt(name)}>{name}</Button>{/each}</p>{/if}
+            {#if elsewhere.length}<p>{t.elsewhere} {#each elsewhere as name, i (name)}{i ? ', ' : ''}<Button quiet onclick={() => lookAt(name)}>{calledOf(name)}</Button>{/each}</p>{/if}
             {#if files}
               <ul>
                 {#each list.files as f (f.id)}
