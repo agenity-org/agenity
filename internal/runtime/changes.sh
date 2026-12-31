@@ -73,9 +73,11 @@ stays() {
 	exit 0
 }
 size() { xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh 2>/dev/null; }
+# too_much <KB> <what the agent can do> <a sentence about the biggest one>
 too_much() {
-	stays "what no server has comes to $(($1 / 1024)) MB there, and Agenity takes along $((most / 1024)) MB at most.$2 The agent has to commit and push it, or delete what nobody needs"
+	stays "what no server has comes to $(($1 / 1024)) MB there, and Agenity takes along $((most / 1024)) MB at most.${3:-} The agent has to $2 what nobody needs"
 }
+biggest() { echo " The most is in $(sort -rn "$own/sizes" | head -n 1 | cut -f 2- | sed 's/^\.\///')."; }
 # A program that still runs can write into a file while it is packed. Then tar ends with 1, and has all that was there.
 packs() { COPYFILE_DISABLE=1 tar "$@" 2>"$own/error" || [ "$? $ends" = "1 ends" ]; }
 
@@ -123,7 +125,8 @@ if [ "$1" = folder ]; then
 			[ "$f" = . ] || { printf "%s\n" "$f" >&3 && printf "%s/\0" "${f#./}"; }
 		done' sh "$own" <"$own/marks" >"$own/made" 3>"$own/not" 2>"$own/error" || fail
 	find . -mindepth 1 \( -name .agenity -o -name .git \) -prune -o ! -type d -print >"$own/all" 2>"$own/error" || fail
-	awk 'FILENAME == ARGV[1] { not[$0] = 1; next } { at = $0; while (sub(/\/[^\/]*$/, "", at)) if (at in not) next; print substr($0, 3) }' "$own/not" "$own/all" | head -n 200 | tr '\n' '\000' >"$own/files"
+	awk 'FILENAME == ARGV[1] { not[$0] = 1; next } { at = $0; while (sub(/\/[^\/]*$/, "", at)) if (at in not) next; print substr($0, 3) }' "$own/not" "$own/all" >"$own/its"
+	head -n 200 "$own/its" | tr '\n' '\000' >"$own/files"
 	say "unfinished"
 	if [ "$ends" = look ]; then
 		give facts 9000
@@ -133,7 +136,10 @@ if [ "$1" = folder ]; then
 	beside
 	kb=$(($(du -sk . 2>/dev/null | cut -f 1) - $(xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh <"$own/made" 2>/dev/null | awk '{ s += $1 } END { printf "%d", s }')))
 	[ -z "$home" ] || kb=$((kb + $(cd "$home" && size <"$own/home" | awk '{ s += $1 } END { printf "%d", s }')))
-	[ "$kb" -le "$most" ] || too_much "$kb" ""
+	if [ "$kb" -gt "$most" ]; then
+		tr '\n' '\000' <"$own/its" | size >"$own/sizes"
+		too_much "$kb" "delete" "$(biggest)"
+	fi
 	packs --anchored --no-wildcards --exclude-from="$own/not" -cf "$own/pack/files.tar" . || fail
 	packs_beside
 	give facts 9000
@@ -347,9 +353,9 @@ if [ "$1" = pack ]; then
 		size <"$own/extra"
 		size <"$own/loose"
 		[ -z "$home" ] || (cd "$home" && size <"$own/home")
-	} | sort -rn >"$own/sizes"
+	} >"$own/sizes"
 	kb=$(awk '{ s += $1 } END { printf "%d", s }' "$own/sizes")
-	[ "$kb" -le "$most" ] || too_much "$kb" " The most is in $(head -n 1 "$own/sizes" | cut -f 2- | sed 's/^\.\///')."
+	[ "$kb" -le "$most" ] || too_much "$kb" "commit and push it, or delete" "$(biggest)"
 
 	# Without a commit there is nothing to lay a difference on. Then the files go as they are.
 	commit() { ours -c user.name=Agenity -c user.email=agenity@localhost commit-tree "$@" 2>"$own/error" </dev/null; }
@@ -380,7 +386,7 @@ if [ "$1" = pack ]; then
 		ours update-ref --stdin <"$own/create" 2>"$own/error" || fail
 		ours bundle create "$own/pack/bundle" --all ${head:+"^$head"} >/dev/null 2>"$own/error" || fail
 		kb=$(($(wc -c <"$own/pack/bundle") / 1024))
-		[ "$kb" -le "$most" ] || too_much "$kb" ""
+		[ "$kb" -le "$most" ] || too_much "$kb" "commit and push it, or delete"
 	fi
 	if [ -s "$own/extra" ]; then
 		: >"$own/there"

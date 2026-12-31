@@ -169,6 +169,13 @@ func TestWhatGoesAlongAndWhatDoesNot(t *testing.T) {
 	if stays := (staysError{}); !errors.As(err, &stays) || !strings.Contains(err.Error(), "3 MB") || !strings.Contains(err.Error(), "film/one.bin") {
 		t.Errorf("of 3 MB with 2 allowed it says %v", err)
 	}
+	plain := t.TempDir() // without a repository nothing can be pushed
+	write(t, filepath.Join(plain, "film", "one.bin"), strings.Repeat("x", 3<<20))
+	write(t, filepath.Join(plain, "node_modules", "two.bin"), strings.Repeat("x", 4<<20))
+	_, err = m.r.packs(&SessionInfo{Name: "ben", Cwd: plain, folder: folder{at: plain, real: plain}}, packOrder{ends: true, alone: true, whole: true, most: 2 << 10})
+	if stays := (staysError{}); !errors.As(err, &stays) || !strings.Contains(err.Error(), "3 MB") || !strings.Contains(err.Error(), "film/one.bin") || strings.Contains(err.Error(), "push") {
+		t.Errorf("of 3 MB in a folder without a repository it says %v", err)
+	}
 	if err := os.RemoveAll(filepath.Join(own, "film")); err != nil {
 		t.Fatal(err)
 	}
