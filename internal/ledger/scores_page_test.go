@@ -27,9 +27,6 @@ func TestThePagesScores(t *testing.T) {
 	add := func(name string, events []Event) Scores {
 		events = asLearned(events)
 		for _, e := range events {
-			if e.Data.Type == weakSpot && !slices.Contains(Types, weakSpot) {
-				e.Data.Type = "task" // the checks bring the type with them
-			}
 			if err := Check(e); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
