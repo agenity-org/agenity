@@ -2,12 +2,14 @@ package browsers_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,7 +62,7 @@ func TestChromiumOfPlaywright(t *testing.T) {
 		}
 	}
 	folder, here := k.Folder("1.62.1", "amd64")
-	if !here || s.Asked.Load() != 5 {
+	if !here || s.Asked.Load() != 8 {
 		t.Errorf("here %v, asked %d times", here, s.Asked.Load())
 	}
 	found := 0
@@ -201,6 +203,111 @@ func TestWhatIsNotTaken(t *testing.T) {
 	}
 }
 
+// Where the disk has no room, nothing is fetched and nothing is written. What nobody has wanted since yesterday goes before that.
+func TestTheDiskHasNoRoom(t *testing.T) {
+	s := browserstest.New(t)
+	k := kept(t, s)
+	free := int64(1<<30) + 100
+	k.Free = func(string) (int64, error) { return free, nil }
+	var fetched atomic.Int64
+	s.Spoil = func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, ".zip") {
+			fetched.Add(1)
+		}
+		return false
+	}
+	want := func(when, version string, room bool) {
+		t.Helper()
+		before := fetched.Load()
+		_, err := k.Playwright(t.Context(), version, "amd64")
+		no := (*browsers.NoRoom)(nil)
+		if room != (err == nil) || !room && (!errors.As(err, &no) || !strings.Contains(err.Error(), "the disk has 1.0 GB free") || fetched.Load() != before) {
+			t.Errorf("%s: %v, and %d were fetched", when, err, fetched.Load()-before)
+		}
+		if left := glob(t, filepath.Join(k.Dir, ".*")); len(left) != 0 {
+			t.Errorf("%s: it left %v", when, left)
+		}
+	}
+	want("too little", "1.62.1", false)
+	free = 2 << 30
+	want("enough", "1.62.2", true)
+	old := filepath.Join(k.Dir, "playwright-1.62.2-amd64")
+	k.Free = func(string) (int64, error) {
+		if _, err := os.Stat(old); err == nil {
+			return 1<<30 + 100, nil
+		}
+		return 2 << 30, nil
+	}
+	want("the other one was wanted just now", "1.62.3", false)
+	if _, here := k.Folder("1.62.2", "amd64"); !here {
+		t.Fatal("it took away what somebody works with")
+	}
+	yesterday := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(filepath.Join(old, "INSTALLATION_COMPLETE"), yesterday, yesterday); err != nil {
+		t.Fatal(err)
+	}
+	want("nobody has wanted the other one since yesterday", "1.62.4", true)
+
+	// The server says no size beforehand: then it is known once the file is here.
+	s.Spoil = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodHead {
+			http.Error(w, "", http.StatusMethodNotAllowed)
+		}
+		return r.Method == http.MethodHead
+	}
+	k.Free = func(string) (int64, error) { return 1<<30 + 10, nil }
+	if _, err := k.Playwright(t.Context(), "1.62.5", "amd64"); !errors.As(err, new(*browsers.NoRoom)) {
+		t.Errorf("no size beforehand: %v", err)
+	}
+	if left := glob(t, filepath.Join(k.Dir, "[.]*")); len(left) != 0 {
+		t.Errorf("it left %v", left)
+	}
+
+	// Two at once: there is room for one of them.
+	k.Free = func(string) (int64, error) { return 0, nil }
+	no := (*browsers.NoRoom)(nil)
+	s.Spoil = nil
+	if _, err := k.Playwright(t.Context(), "1.62.7", "amd64"); !errors.As(err, &no) || no.Needs == 0 {
+		t.Fatal(err)
+	}
+	k.Free = func(string) (int64, error) { return 1<<30 + no.Needs*3/2, nil }
+	begun, goes, first := make(chan struct{}, 9), make(chan struct{}), make(chan error, 1)
+	s.Spoil = func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "ffmpeg") {
+			begun <- struct{}{}
+			<-goes
+		}
+		return false
+	}
+	go func() { _, err := k.Playwright(t.Context(), "1.62.8", "amd64"); first <- err }()
+	<-begun
+	_, err := k.Playwright(t.Context(), "1.62.9", "amd64")
+	close(goes)
+	if !errors.As(err, &no) {
+		t.Errorf("the second at once: %v", err)
+	}
+	if err := <-first; err != nil {
+		t.Errorf("the first at once: %v", err)
+	}
+	if _, err := k.Playwright(t.Context(), "1.62.10", "amd64"); err != nil {
+		t.Errorf("the first is over: %v", err)
+	}
+
+	// What somebody left who was ended in the middle goes with the next one.
+	k.Free = nil
+	s.Spoil = nil
+	half := filepath.Join(k.Dir, ".fetching-1")
+	if err := errors.Join(os.Mkdir(half, 0o755), os.Chtimes(half, yesterday, yesterday)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Playwright(t.Context(), "1.62.6", "amd64"); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(half); err == nil {
+		t.Error("the half one is still there")
+	}
+}
+
 // Who waits no longer goes, and it is fetched to its end for the next one.
 func TestNobodyWaitsForEver(t *testing.T) {
 	s := browserstest.New(t)
@@ -221,7 +328,7 @@ func TestNobodyWaitsForEver(t *testing.T) {
 	if _, err := k.Playwright(t.Context(), "1.62.1", "amd64"); err != nil {
 		t.Error(err)
 	}
-	if n := s.Asked.Load(); n != 5 {
+	if n := s.Asked.Load(); n != 8 {
 		t.Errorf("asked %d times", n)
 	}
 	for _, bad := range []string{"", "1", "../../etc", "1.62.1/../x", "latest"} {

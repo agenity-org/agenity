@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,7 +22,8 @@ type browser struct {
 	version string // of Playwright
 	folder  string // "" when it could not be had, and why says it
 	why     string
-	boxed   bool // the round has a container of its own
+	help    string // what helps then
+	boxed   bool   // the round has a container of its own
 }
 
 // browserOf looks which one the files of a commit want, and waits until it is here. It never ends a round: a project can
@@ -52,6 +54,10 @@ func (r *Rounds) browserOf(ctx context.Context, tree, processor string, log io.W
 		_, _ = fmt.Fprintf(log, "[Chromium for Playwright %s is fetched now, which the lock file names]\n", b.version)
 	}
 	if b.folder, err = r.Browsers.Playwright(ctx, b.version, processor); err != nil {
+		b.help = helpBrowser
+		if no := (*browsers.NoRoom)(nil); errors.As(err, &no) {
+			b.help = helpRoom
+		}
 		b.folder, b.why = "", strings.TrimSuffix(inOneLine(strings.Split(err.Error(), "\n")), ".")
 		_, _ = fmt.Fprintf(log, "[Chromium for Playwright %s is not here: %s]\n", b.version, b.why)
 	}
@@ -95,6 +101,7 @@ func (b browser) env() []string {
 
 const (
 	helpBrowser     = "Look whether the computer on which Agenity runs reaches " + browsers.Hosts + ". Agenity tries it again by itself."
+	helpRoom        = "It helps to make the disk larger on which Agenity keeps its state, or to take away from it what nobody needs. One browser serves all projects that name the same version of Playwright. Agenity tries it again by itself."
 	helpLibraries   = "Whoever looks after that computer runs `npx playwright install-deps chromium` there: it names what is missing and installs it."
 	helpScreen      = "Whoever looks after that computer installs Xvfb, a display that nobody sees. The package is called xvfb."
 	helpNoBrowserIn = "Agenity's own image for agents has them since this version. Where another image is set, whoever makes it puts Xvfb and the libraries of Chromium into it."
@@ -120,7 +127,7 @@ func (b browser) lacks(step, said string) (words, help string) {
 	switch {
 	case b.version == "":
 	case b.folder == "" && noBrowser.MatchString(said):
-		return fmt.Sprintf("%s needs a browser, and Chromium for Playwright %s could not be fetched: %s", step, b.version, b.why), helpBrowser
+		return fmt.Sprintf("%s needs a browser, and Chromium for Playwright %s could not be fetched: %s", step, b.version, b.why), b.help
 	case noLibrary.MatchString(said):
 		return step + " needs a browser, and none starts " + where + ", because libraries of the system are missing", libraries
 	case noScreen.MatchString(said):

@@ -27,7 +27,9 @@ So what is trusted for the browser itself is the sign of the host in TLS: Playwr
 each version. When an address sends on, only to these places and to `cdn.playwright.dev`, which is asked where the first one fails.
 
 **2. It is fetched once and kept.** It lies in the state folder under `browsers/playwright-<version>-<processor>`, and a round can only read it. For Playwright 1.66: 358 MB to fetch, 724 MB on the disk.
-What no round has wanted for 30 days goes when the next one is fetched. A round that waits for it has its own time for that. Playwright finds it by
+One serves all projects that name the same version. What no round has wanted for 30 days goes when the next one is fetched.
+Before anything is fetched, the servers say how large it is, and Agenity looks whether the disk has room for three times that and 1 GB more for all else. When it has not, what nobody has wanted since yesterday goes. When that is not enough, nothing is written, and
+the check says how much is free and what helps. A round that waits for it has its own time for that. Playwright finds it by
 `PLAYWRIGHT_BROWSERS_PATH`, and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` lets a `playwright install` of the project end at once.
 
 A box of its own ([0039](0039-each-round-has-a-box-of-its-own.md)) gets a copy over the line to Agenity, packed as the tools of the main branch are, before anything of the change runs. It is unpacked beside the files of the change, and a
@@ -46,6 +48,8 @@ ends with the step. It is never the display of a person.
 - Listening: only in folders of the box, by a thread with the same walls as the box.
 - Connecting: only to a socket that this box has opened itself, known by its file and not by its name, and to its display.
 - Sockets without a file stay shut. Sockets for datagrams stay shut.
+
+That half forgets what the programs have closed, and one box has at most 65,536 of them open at once.
 
 The program never holds a Unix socket that could still be connected. So a second thread that swaps a name or a number at the right moment gains nothing. Where the system cannot do this, all Unix sockets are refused as before.
 
