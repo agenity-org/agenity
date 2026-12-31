@@ -31,21 +31,3 @@ code, pre, kbd, .mono { font-family: var(--code); }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
-
-/* The names from before docs/adr/0034, each led to one of the new ones, in this one place. A view that is taken in hand
-   uses the new names; when the last one does, this goes. No new use of them. */
-:root, [data-on] {
-  --calm-bg: var(--ground); --calm-surface: var(--ground); --calm-input: var(--ground);
-  --calm-surface-2: var(--tint); --calm-chip: var(--tint); --calm-chip-hover: var(--line);
-  --calm-border: var(--line); --calm-border-strong: var(--edge);
-  --calm-fg: var(--ink); --calm-fg-muted: var(--soft); --calm-fg-faint: var(--soft);
-  --calm-primary: var(--ink); --calm-on-primary: var(--ground);
-  --calm-accent: var(--ink); --calm-accent-text: var(--ink); --calm-accent-2: var(--ink); --calm-accent-2-text: var(--ink);
-  --calm-ok: var(--sea); --calm-ok-text: var(--sea); --calm-warn: var(--sun); --calm-warn-text: var(--ink);
-  --calm-danger: var(--red); --calm-danger-text: var(--red);
-  --calm-shadow-sm: none; --calm-shadow-focus: none; --calm-shadow-lg: 0 16px 48px rgb(0 0 0 / 0.28);
-  --bg: var(--ground); --bg-elev: var(--ground); --bg-elevated: var(--ground); --bg-input: var(--ground);
-  --fg: var(--ink); --fg-muted: var(--soft); --fg-faint: var(--soft); --muted: var(--soft);
-  --border: var(--line); --border-strong: var(--edge); --accent: var(--ink); --accent-2: var(--ink); --danger: var(--red); --success: var(--sea);
-  --select-bg: var(--tint); --select-border: var(--ink);
-}

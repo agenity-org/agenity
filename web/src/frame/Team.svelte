@@ -43,7 +43,7 @@
     const last = (s) => (s.exited ? 1 : 0);
     return [...by].filter(([team, of]) => of.length || (!asked && team !== 'default'))
       .map(([team, of]) => ({ team, of: of.sort((a, b) => last(a) - last(b) || (a.name || '').localeCompare(b.name || '')) }))
-      .sort((a, b) => a.team.localeCompare(b.team));
+      .sort((a, b) => (a.team === 'default' ? 1 : 0) - (b.team === 'default' ? 1 : 0) || a.team.localeCompare(b.team));
   });
 
   // How full the subscriptions are, where agents may run, and which programs from elsewhere have announced themselves.

@@ -171,11 +171,13 @@ is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 
 **Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
 each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` on it (`round.go`). Where podman is on the computer, each round has a container of its own
-([ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md), `boxes.go`, `internal/places/podman.go`), and as many run at once as have room; else they run beside Agenity, one at a
-time. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, the commit comes in over it, and
+([ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md), `boxes.go`, `internal/places/podman.go`), and as many run at once as have room; where Agenity runs in a cluster and can start Pods there, each has a Pod, which reaches
+port 9092 of Agenity and nothing else (`Rounds.Door`, `jobForm` in `internal/pods/pod.go`); else they run beside Agenity, one at a
+time. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, or in a cluster a WebSocket to that port, the commit comes in over it, and
 what its programs fetch goes out over it to a few hosts (`gate.go`). The main branch alone fills the store of tools and packages (`stock.go`). The result
-goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). `agenity.write_ticket` asks `MayClose` before an agent closes a
-ticket. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`). Nobody has asked for it, so the log has `ticket.own` for it and it counts apart (`delivery.Line`, `Runtime.PutThere`). And `agenity commands` writes the commands (`line.go`).
+goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). It is green, red, or `broke`: nobody knows, because podman, the cluster, the computer, the network or a server
+stood in the way. That one is tried again by itself, and the lead and the person hear what helps. `agenity.write_ticket` asks `MayClose` before an agent closes a
+ticket: red, waiting and `broke` hold it. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`). Nobody has asked for it, so the log has `ticket.own` for it and it counts apart (`delivery.Line`, `Runtime.PutThere`). And `agenity commands` writes the commands (`line.go`).
 
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
@@ -539,7 +541,7 @@ the live state, such as the terminals, is in the memory of one process. A second
 - Both are rules of the tools, not a wall between processes: see the next line, and `none` below.
 - **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
   So can everybody who was let in, with the help of an agent.
-- **The check after a push runs code that an agent wrote.** With podman it has a container of its own: no file, socket, account or network of the computer, limits for
+- **The check after a push runs code that an agent wrote.** With podman, and in a cluster, it has a container of its own: no file, socket, account or network of the computer, limits for
   memory, processors, processes, disk and time, and only the hosts that the person allows. How a step ended says our own program in there, which hides itself from the code that it
   runs, and what the code prints is believed by nobody. Without podman it runs as the user of the daemon, behind walls of a process (`internal/delivery/box_linux.go`): an environment
   made from nothing, and by Landlock and seccomp no file but its own, no socket file, no port of Agenity. Where agents have containers of their own and the
@@ -718,6 +720,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`), their way to a model (`/model/`), the login of their project for git (`/git-login`), and the line of those on other computers (`/line`, which asks for a token of its own). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--direct-listen` | Where phones and the Agenities of others come straight in: `/v2/rooms/`, and the pages `/phone` and `/join`. Nothing else is there. Goes with `--direct-address`; the proxy in front has TLS, lets a WebSocket through and asks for no sign-in | Off |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
+| 9092 | Where the boxes of the checks call (`/box`, with a pass that works once). Nothing else is there | Off; the chart opens it when Agenity can start Pods, and only their label reaches it (`AGENITY_BOX_LISTEN`, `AGENITY_POD_IP`) |
 | 9091 | The program that creates Pods: orders of Agenity, `/healthz` | Only in that program, in the cluster |
 | 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS. `--address-from` names the header in which that proxy says who asks; then the hub also limits each address. Without it the hub limits each key and room. It needs up to 700 MB of memory | Only in that program |
 | 9889 | The relay | Only in that program |

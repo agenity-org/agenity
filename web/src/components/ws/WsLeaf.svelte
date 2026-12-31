@@ -17,7 +17,8 @@
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import Chat from '../chat/Chat.svelte';
-  import { agentHalt, needsYou } from '../../lib/agentHalt.js';
+  import { agentHalt } from '../../lib/agentHalt.js';
+  import { needsYou } from '../../lib/chats.svelte.js';
   import WsChanges from './WsChanges.svelte';
   import Home from '../../frame/Home.svelte';
   import State from '../../frame/State.svelte';

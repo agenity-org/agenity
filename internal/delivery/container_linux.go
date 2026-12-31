@@ -66,6 +66,12 @@ func inContainer(verb string, args []string, in io.Reader, out, says io.Writer) 
 		n, err := breakAll(filepath.Join(box, "tree"), sources)
 		_, _ = fmt.Fprint(out, n)
 		return 0, err
+	case boxWall:
+		if len(args) != 1 {
+			return 0, errors.New("wall <address>")
+		}
+		_, err := fmt.Fprint(out, tries(args[0], 10*time.Second))
+		return 0, err
 	case boxFree:
 		free, err := freeOn(box)
 		_, _ = fmt.Fprint(out, free)
@@ -113,13 +119,18 @@ func firstOfAll(box string, says io.Writer) error {
 	defer end()
 	came := false
 	guest := &line.Guest{Door: door, At: at, Say: func(format string, args ...any) { _, _ = fmt.Fprintf(says, format+"\n", args...) },
-		Dial: func(context.Context) (net.Conn, error) {
+		Dial: func(ctx context.Context) (net.Conn, error) {
 			if came { // the line has ended, and with it the job
 				end()
 				return nil, errors.New("this box has one line")
 			}
-			came = true
-			return places.OwnStdio(), nil
+			if door.To == "stdio" {
+				came = true
+				return places.OwnStdio(), nil
+			}
+			c, err := line.Dial(ctx, door.To) // again and again for a while: the network of a new Pod can come late
+			came = err == nil
+			return c, err
 		}}
 	if err := guest.Run(ctx); err != nil && ctx.Err() == nil {
 		return err
@@ -162,14 +173,30 @@ func takes(box string, args []string, in io.Reader) error {
 	return git("-C", tree, "checkout", "-q", "--detach", commit)
 }
 
-// freeOn is how many bytes the disk under a folder has free for this user.
-func freeOn(folder string) (int64, error) {
+// tries says whether this box is kept from an address. The rules of a network can come a little later
+// than the container, so one that is open is tried again for a while.
+func tries(address string, lasts time.Duration) string {
+	for end := time.Now().Add(lasts); time.Now().Before(end); time.Sleep(time.Second) {
+		c, err := net.DialTimeout("tcp", address, 2*time.Second)
+		if err != nil {
+			return wallHolds
+		}
+		_ = c.Close()
+	}
+	return "open"
+}
+
+// freeOn is how many bytes the disk under a folder has free for this user. Tests change it, and takesOf.
+var freeOn = func(folder string) (int64, error) {
 	var is unix.Statfs_t
 	if err := unix.Statfs(folder, &is); err != nil {
 		return 0, err
 	}
 	return int64(is.Bavail) * is.Bsize, nil
 }
+
+// takesOf is what a file takes on the disk.
+var takesOf = func(is *syscall.Stat_t) int64 { return is.Blocks * 512 }
 
 // watchDisk ends a step that writes too much, or when the disk of the computer has nearly no room
 // left. Without root nobody can give a folder a size, so what lies there is counted again and again,
@@ -216,7 +243,7 @@ func sizeOf(folder string) (bytes int64) {
 		if is.Nlink > 1 && !e.IsDir() {
 			seen[is.Ino] = true
 		}
-		bytes += is.Blocks * 512
+		bytes += takesOf(is)
 		return nil
 	})
 	return bytes

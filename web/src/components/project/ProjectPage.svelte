@@ -83,5 +83,5 @@
   h3 span { font-weight: var(--w-text); font-size: var(--small); color: var(--soft); }
   .undone { font-weight: var(--w-strong); }
   .hint { color: var(--soft); }
-  .bad { color: var(--calm-danger-text); }
+  .bad { color: var(--red); }
 </style>
