@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,6 +22,8 @@ type Rounds interface {
 	Set(checks.Settings) error
 	// Again puts a round that is over into the queue once more.
 	Again(id string) error
+	// Checking says whether the checks of a ticket are red, or not over yet.
+	Checking(ctx context.Context, repo string, ticket int) bool
 }
 
 // mostLog is how much of a log a page gets: the beginning, where the first error is, and the end.

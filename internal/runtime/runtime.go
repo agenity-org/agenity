@@ -2085,6 +2085,7 @@ type told struct {
 	kind     foryou.Kind
 	body     string
 	heard    string // the same for Agenity itself, which tells them of it
+	instead  bool   // Agenity says it in the name of this agent, which has done nothing
 }
 
 func (r *Runtime) inbox(m told) {
@@ -2096,7 +2097,7 @@ func (r *Runtime) inbox(m told) {
 	now := time.Now()
 	is, _ := r.standingLocked(from)
 	owed, of := false, ""
-	if d := r.desired[is.id]; d != nil && kind != foryou.Progress { // that is not for the person
+	if d := r.desired[is.id]; d != nil && kind != foryou.Progress && !m.instead { // that is not for the person
 		if owed = d.wish.Owes; owed || kind == foryou.Answer {
 			of = d.wish.Of
 		}

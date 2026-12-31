@@ -1305,21 +1305,9 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 	} else if off != "" {
 		return ""
 	}
-	newest := map[string]*Round{} // of each branch
-	var good time.Time            // when the last green one of this ticket was asked for
-	for _, one := range r.kept.Rounds {
-		if one.Repo != repo || one.State == Ended {
-			continue
-		}
-		if newest[one.Branch] = one; one.State == Green && slices.Contains(one.Tickets, ticket) {
-			good = one.Asked
-		}
-	}
-	for _, branch := range slices.Sorted(maps.Keys(newest)) {
-		one := newest[branch]
-		if !slices.Contains(one.Tickets, ticket) {
-			continue
-		}
+	newest, good := r.newestLocked(repo, ticket)
+	for _, one := range newest {
+		branch := one.Branch
 		about := fmt.Sprintf("Ticket #%d is not done: the round of %s (%s)", ticket, one.Branch, short(one.Commit))
 		switch {
 		case (one.State == Waits || r.heldLocked(one)) && one.Lacks != nil:
@@ -1341,6 +1329,43 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 		return fmt.Sprintf("Ticket #%d is not done: this project has had no green round. Push %s with its check, and Agenity tells you what came out.", ticket, CommandsFile)
 	}
 	return ""
+}
+
+// newestLocked are the newest rounds of the branches, those that are about a ticket. good is when its last green one was
+// asked for. The caller holds mu.
+func (r *Rounds) newestLocked(repo string, ticket int) (all []*Round, good time.Time) {
+	newest := map[string]*Round{} // of each branch
+	for _, one := range r.kept.Rounds {
+		if one.Repo != repo || one.State == Ended {
+			continue
+		}
+		if newest[one.Branch] = one; one.State == Green && slices.Contains(one.Tickets, ticket) {
+			good = one.Asked
+		}
+	}
+	for _, branch := range slices.Sorted(maps.Keys(newest)) {
+		if one := newest[branch]; slices.Contains(one.Tickets, ticket) {
+			all = append(all, one)
+		}
+	}
+	return all, good
+}
+
+// Checking says whether the checks of a ticket are red, or still come to an end by themselves. Then it is with the agent that
+// pushed, and nobody has to look yet whether the ticket works. One that could not be run, or cannot begin, holds nobody up.
+func (r *Rounds) Checking(ctx context.Context, repo string, ticket int) bool {
+	if r.off(r.now(ctx)) == "" {
+		r.look(ctx, repo) // somebody can have pushed a moment ago
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	newest, good := r.newestLocked(repo, ticket)
+	return slices.ContainsFunc(newest, func(one *Round) bool {
+		if !one.over() {
+			return one.Lacks == nil
+		}
+		return one.State == Red && (r.projectLocked(repo).Heads[one.Branch] != "" || one.Asked.After(good))
+	})
 }
 
 func short(commit string) string { return commit[:min(8, len(commit))] }

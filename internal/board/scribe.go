@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -350,6 +351,11 @@ func attribute(e *ledger.Event, did []ledger.Event, holders map[int]ledger.By) {
 
 // Signature is the line that Agenity puts under what an agent writes at a Git server.
 var Signature = regexp.MustCompile("(?:\n|^)Written by the agent `([^`\n]*)` in Agenity\\.\\s*$")
+
+// SignedBy puts that line under a text. The name stands as code, so that one with an @ in it calls nobody there.
+func SignedBy(text, agent string) string {
+	return strings.TrimSpace(text + "\n\nWritten by the agent `" + strings.ReplaceAll(agent, "`", "'") + "` in Agenity.")
+}
 
 // WrittenBy is the agent that wrote a text, "" when it was a person.
 func WrittenBy(text string) string {

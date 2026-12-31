@@ -1,11 +1,14 @@
 package runtime
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
 )
@@ -119,15 +122,7 @@ func (r *Runtime) PictureOf(by Caller, path string) ([]byte, error) {
 		return nil, fmt.Errorf("you work on another computer, and a picture from there does not come here. Give a link, or what the program printed (output)")
 	}
 	root := r.workplace(info)
-	at := path
-	if filepath.IsAbs(at) { // as the agent sees its folder, which can be another path here
-		for _, home := range []string{info.Cwd, root} {
-			if rel, err := filepath.Rel(home, at); err == nil && filepath.IsLocal(rel) {
-				at = rel
-				break
-			}
-		}
-	}
+	at := inFolder(path, info.Cwd, root)
 	if root == "" || !filepath.IsLocal(at) {
 		return nil, fmt.Errorf("the picture %q is not in your folder. Put it there first", path)
 	}
@@ -164,6 +159,141 @@ func (r *Runtime) NotBuilders(teams []string, repo string, who []ledger.By) (nam
 	}
 	slices.Sort(names)
 	return names
+}
+
+// ─── somebody is always asked (docs/adr/0052) ────────────────────
+
+// letsPass is how long whoever has to ask about a ticket, or to look at it, can do nothing before Agenity goes on without them.
+const letsPass = 10 * time.Minute
+
+// doesNothingLocked says whether d has done nothing for so long at that moment, or can do nothing now. One that is about to start can. The
+// caller holds mu.
+func (r *Runtime) doesNothingLocked(d *desired, now time.Time) bool {
+	id := r.byName[d.spec.Name]
+	switch act := r.activity[id]; {
+	case !d.stopped && (d.state == stateQueued || d.state == stateStarting):
+		return false
+	case r.cannotLocked(d), act == nil, r.sessions[id] == nil:
+		return true
+	default:
+		_, _, _, idle := act.snapshot()
+		return idle+time.Until(now).Seconds() >= letsPass.Seconds()
+	}
+}
+
+// cannotLocked says whether d does not run, or cannot go on now. The caller holds mu.
+func (r *Runtime) cannotLocked(d *desired) bool {
+	return d.stopped || d.paused || d.state != stateRuns || d.halt != nil || d.rests != nil || r.spentLocked(d) != nil || r.usedUpLocked(d) != nil
+}
+
+// LetPass is who has to ask whether the tickets of a repository work: the one who leads, else one who speaks with the person
+// itself, "" when nobody is there. let says whether its chance is over to ask about this one, see method.Let, and idle whether it
+// has done nothing for ten minutes, in which the ticket has waited too.
+func (r *Runtime) LetPass(repo string, number int, since, now time.Time) (who string, let, idle bool) {
+	r.mu.Lock()
+	leads, others := []*desired{}, []*desired{}
+	for _, d := range r.desired {
+		is, _ := r.standingLocked(d.spec.Name)
+		if is.Team == "" || is.Off || is.Role == RoleShepherd || d.spec.itself || d.spec.trial != "" || d.led != "" || r.whoMakesTicketsLocked(d) != nil {
+			continue
+		}
+		if makesTickets(is) {
+			leads = append(leads, d)
+		} else {
+			others = append(others, d)
+		}
+	}
+	r.mu.Unlock()
+	elsewhere := func(d *desired) bool { return r.repoOf(d) != repo }
+	all := slices.DeleteFunc(leads, elsewhere)
+	if len(all) == 0 {
+		all = slices.DeleteFunc(others, elsewhere)
+	}
+	if len(all) == 0 {
+		return "", false, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rank := func(d *desired) int {
+		is, _ := r.standingLocked(d.spec.Name)
+		return map[bool]int{true: 2}[d.stopped] + map[bool]int{false: 1}[is.Leads()]
+	}
+	slices.SortFunc(all, func(a, b *desired) int {
+		return cmp.Or(rank(a)-rank(b), strings.Compare(a.spec.Name, b.spec.Name))
+	})
+	idle = now.Sub(since) >= letsPass
+	for _, d := range all {
+		let = let || d.method != nil && slices.Contains(d.method.Let, number)
+		idle = idle && r.doesNothingLocked(d, now)
+	}
+	return all[0].spec.Name, let, idle
+}
+
+// StillLooks says whether an agent that was asked since then to look whether a ticket works can be waited for.
+func (r *Runtime) StillLooks(who ledger.By, since, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.desired[who.ID]
+	if who.ID == "" {
+		d = r.wantedLocked(who.Agent)
+	}
+	return d != nil && !d.stopped && d.state != stateOff && (now.Sub(since) < letsPass || !r.doesNothingLocked(d, now))
+}
+
+// WhoCanLook are the agents that can look now whether a ticket works, in the name of the one who leads: they did not build it and can
+// go on. The first ones have no ticket of their own there.
+func (r *Runtime) WhoCanLook(lead, repo string, who []ledger.By) []string {
+	is, _ := r.Standing(lead)
+	names := r.NotBuilders(is.Teams, repo, who)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	names = slices.DeleteFunc(names, func(name string) bool {
+		d := r.wantedLocked(name)
+		is, _ := r.standingLocked(name)
+		return d == nil || name == lead || is.Role == RoleShepherd || d.spec.trial != "" || d.led != "" || r.cannotLocked(d)
+	})
+	slices.SortStableFunc(names, func(a, b string) int {
+		return min(len(r.wantedLocked(a).tickets), 1) - min(len(r.wantedLocked(b).tickets), 1)
+	})
+	return names
+}
+
+// NamedFile says whether an agent has this file in its folder, and how it is called from there. Where an agent works on
+// another computer nobody can look, and what it has named counts.
+func (r *Runtime) NamedFile(agent, path string) (name string, is bool) {
+	r.mu.Lock()
+	info := copyOf(r.info[r.byName[agent]])
+	r.mu.Unlock()
+	if info == nil {
+		return "", false
+	}
+	root := r.workplace(info)
+	name = inFolder(path, info.Cwd, root)
+	if name = filepath.Clean(name); !filepath.IsLocal(name) || strings.HasPrefix(name, ".git/") {
+		return "", false
+	}
+	if info.Where != "" || root == "" {
+		return name, true
+	}
+	folder, err := os.OpenRoot(root)
+	if err != nil {
+		return "", false
+	}
+	defer folder.Close()
+	f, err := folder.Stat(name)
+	return name, err == nil && f.Mode().IsRegular()
+}
+
+// inFolder is a path within one of these homes: an agent can see its folder under another path than the one here.
+func inFolder(path string, homes ...string) string {
+	if filepath.IsAbs(path) {
+		for _, home := range homes {
+			if rel, err := filepath.Rel(home, path); err == nil && filepath.IsLocal(rel) {
+				return rel
+			}
+		}
+	}
+	return path
 }
 
 // Repairs is who gets a ticket back that does not work: whoever has it, else the last one who built

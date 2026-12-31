@@ -40,6 +40,7 @@ type method struct {
 	Below bool      `json:"below,omitempty"` // one that it started did work for which there is no ticket
 
 	Proofs []int `json:"proofs,omitempty"` // tickets of which it was told that nobody has seen them work
+	Let    []int `json:"let,omitempty"`    // and those about which it has asked nobody, although a step was over that was its answer to what it was told
 	Sizes  []int `json:"sizes,omitempty"`  // and those that nobody could size
 
 	Reviews []int `json:"reviews,omitempty"` // sprints that it was asked about
@@ -389,12 +390,16 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		return slices.DeleteFunc(slices.Clone(told), func(n int) bool { return !slices.Contains(now, n) })
 	}
 	proofs, sizes, reviews := still(m.Proofs, unproven), still(m.Sizes, unsized), still(m.Reviews, sprints) // what is over is news when it comes again
+	let := still(m.Let, unproven)
+	if m.Told != nil { // nobody says it to this one any more, so Agenity asks in its place (docs/adr/0052)
+		let = unproven
+	}
 	switch {
 	case m.Told != nil: // what it did not do is still missing
 		s.Worked = true
 	case !s.Worked && m.Below && leads: // its own files are as they were
 		s.Worked, s.Files, s.Unsent = true, 0, 0
-	case !s.Worked && len(new)+len(unclear)+len(unlearned) == 0 && len(proofs) == len(m.Proofs) && len(sizes) == len(m.Sizes) && len(reviews) == len(m.Reviews):
+	case !s.Worked && len(new)+len(unclear)+len(unlearned) == 0 && len(proofs) == len(m.Proofs) && len(let) == len(m.Let) && len(sizes) == len(m.Sizes) && len(reviews) == len(m.Reviews):
 		return ""
 	}
 	s.Ticket = r.hasTicket(ctx, d, is, since)
@@ -424,6 +429,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	if !s.Worked { // it did no work of its own, so nothing else is different
 		next = m
 	}
+	next.Let = let
 	if next.Proofs = proofs; len(new) > 0 {
 		tell = append(tell, LacksProof)
 		next.Told, next.Proofs = tell, append(next.Proofs, new...)

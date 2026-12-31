@@ -60,6 +60,7 @@ type Ticket struct {
 	Again                  bool   // it was handed in or closed before
 	Proof                  string // How it was proven
 	Asked                  string // who was asked to look whether it works: an agent, or Person
+	AskedID                string // of that agent, "" when nobody has noted it
 	Back                   int    // how often it came back: from a review, a proof, or opened again
 	Lies                   string // whose label it has at the Git server: InWork, Uat, Completed or ""
 	Who, Model             string // the agent that has it, or had it last
@@ -275,7 +276,7 @@ func (t *Ticket) hears(e *Event) {
 		t.Handed = false
 		t.Back++
 	case ProofAsked:
-		if t.Asked = d.To; d.How == Person {
+		if t.Asked, t.AskedID = d.To, d.ToID; d.How == Person {
 			t.Asked = Person
 		}
 	case ProofPassed:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -479,7 +481,7 @@ func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, 
 	case to.Person && saysNothing(why):
 		return issue, missing("Say in why what only the person can see there, and where they look: they read that and nothing else.")
 	}
-	e := ledger.Event{Ticket: number, By: by, Kind: ledger.ProofAsked, Data: ledger.Data{To: to.Agent}}
+	e := ledger.Event{Ticket: number, By: by, Kind: ledger.ProofAsked, Data: ledger.Data{To: to.Agent, ToID: to.ID}}
 	if to.Person {
 		e.Data.How = ledger.Person
 		if e.Data.Note, err = b.once(ctx, issue, sign(theyLook+" "+strings.TrimSpace(why))); err != nil {
@@ -487,6 +489,26 @@ func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, 
 		}
 	}
 	return issue, s.Says(ctx, repo, e)
+}
+
+// AsksThem is the question to the person whether a ticket works, the same whoever asks it. Their answer is its proof, see Verdict.
+func AsksThem(repo string, is Issue, why string) foryou.Item {
+	return foryou.Item{Text: fmt.Sprintf("Ticket %d, %s: does it work?", is.Number, is.Title), Why: strings.TrimSpace(why), Choices: []string{Works, WorksNot},
+		Ticket: is.Number, Repo: runtime.RepoAddress(repo), Proof: true, Shut: is.Closed}
+}
+
+// AsksToLook is what an agent reads that is asked to look whether a ticket works, the same whoever asks it.
+func AsksToLook(is Issue, why string) string {
+	rule := ledger.RuleOf(is.Type)
+	text := fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false) and seen (what you did and what you saw). When it does not work, say so: that is worth as much.",
+		is.Number, is.Title, is.Proven, rule.Says, is.Number)
+	if needs := rule.Needs(); needs != "" {
+		text += " When it works, it needs " + needs + "."
+	}
+	if why = strings.TrimSpace(why); why != "" {
+		text += "\n" + why
+	}
+	return text
 }
 
 // ─── pictures ────────────────────────────────────────────────────
@@ -541,13 +563,21 @@ func (s *Scribe) Looks(repo string, number int) string {
 	return is.Looks()
 }
 
-// Unproven are the tickets that are in, and that nobody was asked to look at. It is what is known at
-// this moment: no server is asked.
+// Unproven are the tickets that are in, and that nobody was asked to look at. It is what is known at this moment. The server is
+// asked only when somebody did something there a moment ago: an agent hands in and ends its step in one breath.
 func (s *Scribe) Unproven(repo string) (numbers []int) {
 	if s == nil {
 		return nil
 	}
 	k := s.of(runtime.RepoAddress(repo))
+	s.mu.Lock()
+	soon := !k.wished.IsZero()
+	s.mu.Unlock()
+	if soon {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = s.Read(ctx, repo) // it says so itself, and what was known counts
+		cancel()
+	}
 	k.book.Lock()
 	issues := make([]Issue, 0, len(k.tickets))
 	for _, i := range k.tickets {
@@ -562,4 +592,82 @@ func (s *Scribe) Unproven(repo string) (numbers []int) {
 	}
 	slices.Sort(numbers)
 	return numbers
+}
+
+// ToProve is a ticket that is in, and that nobody has seen work.
+type ToProve struct {
+	Number int
+	Asked  ledger.By // who was asked to look, nobody when it names nobody
+	Since  time.Time // when they were asked, zero when nobody was
+	Them   bool      // the person was asked since it is in
+	In     time.Time // since when it is in
+	From   time.Time // before that nobody can say it: a chore is proven after a day. Zero for all that can be said at once
+	Agents bool      // an agent can say it, see mayProve. Else only the person can
+}
+
+// ToProve are all of them but those that Agenity itself has put there, by their numbers. It asks no server, but the log: whoever has
+// asked somebody a moment ago stands there.
+func (s *Scribe) ToProve(ctx context.Context, repo string) (all []ToProve) {
+	if s == nil {
+		return nil
+	}
+	project := runtime.RepoAddress(repo)
+	k := s.of(project)
+	_, _ = s.events(ctx, project, k)
+	k.book.Lock()
+	issues := slices.Collect(maps.Values(k.tickets))
+	k.book.Unlock()
+	known := s.standing(repo)
+	for _, i := range issues {
+		is := known.now(i)
+		if is.Place() != ledger.Unproven || is.Own {
+			continue
+		}
+		one := ToProve{Number: i.Number, In: builtAt(known.events, i.Number), Agents: len(ledger.Builders(known.events, i.Number)) > 0}
+		for _, e := range known.events {
+			if e.Ticket == i.Number && e.Kind == ledger.ProofAsked {
+				one.Since = later(one.Since, e.At)
+				one.Them = one.Them || e.Data.How == ledger.Person && e.At.After(one.In) // the log puts it behind that, also when the clock of the server is ahead
+			}
+		}
+		if is.Asked == "" {
+			one.Since = time.Time{}
+		} else {
+			if one.Asked = (ledger.By{Agent: is.Asked, ID: is.AskedID}); is.Asked == ledger.Person {
+				one.Asked = ledger.By{Person: true}
+			}
+		}
+		if one.In.IsZero() { // the server shows it, and the log has not heard it yet
+			one.In = i.Updated
+		}
+		for _, rule := range rulesOf(is, known.events) {
+			if rule.After > 0 {
+				one.From = later(one.From, one.In.Add(rule.After))
+			}
+			if rule.Goes && !ledger.Through(known.events, i.Number, one.In) {
+				one.From, one.Agents = later(one.From, one.In.Add(24*time.Hour)), false // perhaps no other change comes
+			}
+		}
+		all = append(all, one)
+	}
+	slices.SortFunc(all, func(a, b ToProve) int { return a.Number - b.Number })
+	return all
+}
+
+// Builders are those of a ticket, with whoever has it now.
+func (s *Scribe) Builders(repo string, number int, holder ledger.By) []ledger.By {
+	return builders(s.standing(repo).events, number, holder)
+}
+
+// AnotherBetween says whether another ticket was handed in, merged or proven between two moments: then what was said at the one
+// can be about that one.
+func (s *Scribe) AnotherBetween(repo string, number int, a, b time.Time) bool {
+	if a.After(b) {
+		a, b = b, a
+	}
+	known := s.standing(repo)
+	return slices.ContainsFunc(known.events, func(e ledger.Event) bool {
+		is := known.tickets[e.Ticket]
+		return e.Ticket != 0 && e.Ticket != number && !is.Own && e.At.After(a) && e.At.Before(b) && (e.Kind == ledger.WorkSubmitted || e.Kind == ledger.WorkBuilt || e.Kind == ledger.ProofPassed)
+	})
 }

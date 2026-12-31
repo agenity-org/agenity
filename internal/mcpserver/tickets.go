@@ -522,14 +522,13 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 }
 
 // signed is a text with a line that says which agent wrote it: at the Git server all of
-// them write under the name of the person. The name stands as code, so that one with an @
-// in it calls nobody there.
+// them write under the name of the person.
 func signed(text string, w who) string {
 	text = strings.TrimSpace(board.Signature.ReplaceAllString(strings.TrimSpace(text), ""))
 	if !w.agent {
 		return text
 	}
-	return strings.TrimSpace(text + "\n\nWritten by the agent `" + strings.ReplaceAll(w.Name, "`", "'") + "` in Agenity.")
+	return board.SignedBy(text, w.Name)
 }
 
 // cut is the beginning of a long text.
