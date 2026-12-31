@@ -218,7 +218,8 @@ func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLo
 			return err
 		}
 		err := cloneInto(dir, 0o755, func(fresh string) error {
-			return gitFrom(address, as.User, as.Token, fresh, 0, "clone", "--progress", "--depth=1", "--", address, fresh)
+			// All branches: a lead reads what its helper has pushed on another one.
+			return gitFrom(address, as.User, as.Token, fresh, 0, "clone", "--progress", "--depth=1", "--no-single-branch", "--", address, fresh)
 		})
 		if err != nil {
 			return cloneRefusal(address, err)
@@ -317,9 +318,23 @@ func urlsIn(config string) (addresses []string) {
 	return addresses
 }
 
+var branchLine = regexp.MustCompile(`(?m)^([ \t]*fetch[ \t]*=[ \t]*\+)refs/heads/([^\s:*]+):refs/remotes/([^\s/:*]+)/([^\s:*]+)[ \t]*$`)
+
+// allBranches lets a clone hear of every branch of its server. An earlier version made clones that
+// know the main one alone: there `git fetch` says nothing of what another agent has pushed.
+func allBranches(config string) string {
+	return branchLine.ReplaceAllStringFunc(config, func(line string) string {
+		m := branchLine.FindStringSubmatch(line)
+		if m[2] != m[4] { // somebody wants it under another name
+			return line
+		}
+		return m[1] + "refs/heads/*:refs/remotes/" + m[3] + "/*"
+	})
+}
+
 // prepareClone makes a repository in the state folder ready for an agent: no
-// password in its addresses, a way to fetch from and push to its git server, and
-// our own files out of the commits. What is right already is not written again. A
+// password in its addresses, a way to fetch from and push to its git server, all
+// branches of that server, and our own files out of the commits. What is right already is not written again. A
 // password goes to the list of git servers first; if it cannot be stored, the
 // settings stay as they are. It returns the logins that the clone uses, and keeps
 // them for it (bindProject); one of `given` goes before those that are stored.
@@ -393,6 +408,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		}
 		return WithoutUser(line)
 	})
+	config = allBranches(config)
 	if len(typed) > 0 {
 		stored = gitLogins(stateDir)
 	}
