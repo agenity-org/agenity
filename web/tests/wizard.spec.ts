@@ -32,7 +32,7 @@ test.describe('the window of a sign-in to Claude', () => {
   const ended = () => api.calls.filter((c) => c.startsWith('DELETE /api/v1/claude-logins/'));
   const connect = async (page: Page) => {
     await open(page);
-    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await page.getByRole('button', { name: 'Connect Claude account' }).click();
   };
   const asks = (page: Page) => expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
   const isEnded = () => expect.poll(ended).toEqual(['DELETE /api/v1/claude-logins/login-1']);
@@ -127,7 +127,7 @@ test.describe('terminals', () => {
     await page.locator('.agent-pill', { hasText: 'one' }).click();
     for (const ws of connected.keys()) ws.send(Buffer.from('a line\r\n'.repeat(200)));
     await expect(page.locator('.term-pane').first()).toContainText('a line');
-    await page.locator('.agent-menu .menu-item', { hasText: 'three' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /^three/ }).click();
     await expect.poll(connections).toEqual({ three: 2 });
 
     // Close a pane.
@@ -321,7 +321,7 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
   const names = () => page.locator('.agent-pill .aname').allInnerTexts();
   const give = async (pane: number, name: string) => {
     await page.locator('.agent-pill').nth(pane).click();
-    await page.locator('.agent-menu .menu-item', { hasText: name }).click();
+    await page.getByRole('menuitemcheckbox', { name: new RegExp(`^${name}`) }).click();
   };
   await newArrangement(page);
   await expect.poll(names).toEqual(['first']);
@@ -346,7 +346,7 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   // Another agent makes the terminal anew. The observer runs before every timer, so the
   // new terminal is replaced before xterm.js has measured itself.
   await page.evaluate(() => new Promise<void>((done) => {
-    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.click();
+    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.querySelector('button')!.click();
     const seen = new Set(document.querySelectorAll('.xterm'));
     new MutationObserver((_, observer) => {
       if (![...document.querySelectorAll('.xterm')].some((x) => !seen.has(x))) return;
@@ -467,7 +467,7 @@ test.describe('a lead decides', () => {
     await expect(start.getByRole('button', { name: 'Send' })).toBeDisabled();
     await page.screenshot({ path: info.outputPath('connect.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
-    await start.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await start.getByRole('button', { name: 'Connect Claude account' }).click();
     await signsIn(page);
     await expect(start.getByText('First connect your account')).toHaveCount(0);
     await start.getByRole('button', { name: 'Send' }).click();
@@ -570,7 +570,8 @@ test.describe('a lead decides', () => {
       await page.screenshot({ path: info.outputPath('plan.png') });
       expect(await paleTexts(page, 'dialog')).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect(dialog.getByRole('button'), 'nothing is approved here').toHaveText(['Close']);
+      await expect(dialog.getByRole('button'), 'nothing is approved here').toHaveCount(1);
+      await expect(dialog.getByRole('button')).toHaveAccessibleName('Close');
       // The lead proposes another one meanwhile, and then the person has said yes.
       api.sessions = [agent('lead', { plan: { ...plan, at: '2026-01-01T00:01:00Z', how: 'Ten write.' } })];
       await expect(dialog).toContainText('Ten write.');

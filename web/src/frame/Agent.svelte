@@ -66,7 +66,7 @@
   <div class="fills"><WsChanges agent={name} running={!session.exited && session.live !== false} sessions={live.shown} onpick={(n) => go(to('agent', n, 'files'))} /></div>
 {:else if part === 'about'}
   <div class="about" {@attach stays('about')}>
-    <div class="known">{#if its}<WsItselfDetails />{:else}<CalmInspector boundSession={session} sessions={live.shown} named={false} />{/if}</div>
+    <div class="known">{#if its}<WsItselfDetails named={false} />{:else}<CalmInspector boundSession={session} sessions={live.shown} named={false} />{/if}</div>
     <Asked {name} />
   </div>
 {:else}

@@ -614,7 +614,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, slices.Concat(ticketTools(), memoryTools(), shiftTools())...)
+	}, slices.Concat(ticketTools(), memoryTools(), ownTools(), shiftTools())...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -682,7 +682,7 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 		body = []byte(`{"error":"marshal failed"}`)
 	}
 	return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
-		"content": []map[string]any{{"type": "text", "text": string(body)}},
+		"content": s.withCard(tool, []map[string]any{{"type": "text", "text": string(body)}}, w),
 		"isError": false,
 	}}
 }
@@ -1364,6 +1364,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
+	case "remember":
+		resp.Result, resp.Error = s.rememberCall(args, w)
 	case "search", "fetch", "related":
 		resp.Result, resp.Error = s.memoryCall(name, args, w)
 	case "tickets", "ticket", "write_ticket":
