@@ -62,11 +62,34 @@ documents are the same letter for letter, it says that instead, with the number.
 
 **6. Rights** are those of the source (0036, 4). A name has none of its own: whoever asks for it sees the documents that they may read, and of all others nothing, not even that there are any.
 
-**7. PDF with text** comes after the others, because it needs a program that reads PDF, and that is a choice of its own. What is settled: it runs without rights, apart from the memory of Agenity; the text layer
-counts only where it agrees with what is seen; and a page without text is named as one that nobody has read. For Arabic the layer of many PDFs is wrong letter by letter, so such a page is not called surely read.
+**7. PDF with text.** A PDF has letters at places. It need not say which ones are a word, a paragraph or a table, in which order they are read, or whether anybody sees them. So:
+
+- **PDFium reads it**, the reader inside Chrome, through `go-pdfium`. It is compiled to WebAssembly and runs in `wazero` inside the program of Agenity: files from outside are the classic way into a computer, and there it
+  has no file, no network and at most 512 MB. A file gets three minutes and 3,000 pages; what is left then is said as a number of pages.
+- **What nobody sees is not read.** Each page is drawn twice, with its letters and without. A letter under which nothing changes is white on white, under a picture, too small or beside the page. Such places are
+  counted and said, for somebody can write there what only a program should find. Filled-in forms are read, notes on the page are counted.
+- **A page that is a picture is named as one that nobody has read.** Where a scanner has laid its own text over the picture, that text is read, and above the document stands that a scanner has read so many pages and that
+  letters and numbers can be wrong. A file that draws letters without saying which ones they are counts as a picture too.
+- **The letters are put together by their places**, also from right to left, where many files have each line backwards, in pieces, or with two letters drawn as one.
+- **Paragraphs, headings, columns, tables and footnotes** are found by the distance of the lines, where they begin and end, and the size of the letters. A paragraph goes on over the end of a page, a word cut at the end of
+  a line is whole again. A line that stands above every page is read once, page numbers and lists of contents not at all. From there on it is the same way as for Word: clauses, relations, search.
+- **What was found is kept** (`memory_readings`, compressed, after the guard for passwords), because to read a page takes up to a tenth of a second and to open a clause must not. It has the rights of its source and goes with it.
+  An older version of a file is read anew.
+
+What it still gets wrong: a file can say that an "fi" is an "f", or give its letters other names, and nobody notices; tables with very narrow columns, and drawings with words in them, come out as loose lines; a word with a hyphen of its own that is cut
+there loses it when it stands nowhere else; formulas are not read as such.
+
+| New part | Licence | Weight | Why, and what it can reach |
+|---|---|---|---|
+| `github.com/klippa-app/go-pdfium` 1.22.0, with PDFium (chromium/8193) as WebAssembly | MIT; PDFium BSD and Apache 2.0, the parts inside it all free to pass on, their texts in `internal/pdf/licences` | 6.0 MB of the program | No reader written in Go gives the place of each letter, draws the page and copes with damaged files. It reaches nothing |
+| `github.com/tetratelabs/wazero` 1.12.0 | Apache 2.0 | With the rest of the first line 5.4 MB | Runs WebAssembly without C and without a program beside Agenity |
+| `github.com/jolestar/go-commons-pool/v2` 2.1.2 | Apache 2.0 | Small | Comes with `go-pdfium` |
+
+The program grows from 35.6 to 47.1 MB, packed from 14.0 to 18.4 MB. To make PDFium ready takes three seconds and up to 340 MB for that moment; then it holds 50 MB, and a minute after the last file 19 MB. The chart gives Agenity 1 GiB.
 
 ## What we did not take
 
+- **MuPDF and Poppler** for PDF: AGPL and GPL. **Readers in Go alone** give the text in the order of the file and draw no page, so nobody could say what a person sees.
 - **A converter for all formats** (Docling, Tika, pandoc). Each brings Python, Java or a program beside Agenity, and turns "7.3" that Word made into a bullet. Two readers of a few hundred lines keep the numbers.
 - **Clauses cut by length.** That is how a search returns half a sentence with the "not" on the other side.
 - **A table for names and terms.** They are targets of relations, as a missing file is.
@@ -81,5 +104,10 @@ On the build host, over made-up contracts (`clauses_exam_test.go`: three in Engl
 | Fifty questions by hand, each with one right clause | 44 lead to it at once. For five of the other six the clause is among what "comes near"; those ask in words that the clause does not have ("more expensive", "tomorrow"), which needs meaning |
 | Six questions whose answer stands nowhere | At most one gets a guess |
 | The 47 questions of 0036 over our own decisions | 39 at the top (34 before the order of the words counted), 44 among five |
+| The fifty questions again, with the same five contracts as PDF | The same 44 at once |
+| A law in German as PDF, against its web page by the same publisher | 666 of its 667 places are there, 575 the same letter for letter; none that the web page does not have |
+| A regulation in English, as PDF and as web page | 1,055 of 1,077 places are there, 1,025 the same letter for letter, 14 more but for the number of a footnote; one that the web page does not have |
+| A declaration in Arabic, as PDF and as web page | 20 of 4,728 letters wrong (0.42 %) in the 30 paragraphs that are the same text. Not counted: three with other words, four other texts, and one whose first line landed on the page before |
+| Time | 35 to 100 ms for a page |
 
-Not measured: Word files that Word itself has written. Those of the tests are made by hand after its format.
+Not measured: Word files that Word itself has written. Those of the tests are made by hand after its format. PDFs come from many programs; those of the tests are printed by Chromium, and eight public ones were compared or looked at.

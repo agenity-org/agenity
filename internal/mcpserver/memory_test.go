@@ -175,7 +175,7 @@ func TestAnAgentHearsWhatChangedAClause(t *testing.T) {
 	if !strings.Contains(lease.Text, "Dogs may lie") || len(lease.Changed) != 1 || lease.Changed[0].Title != "Amendment No. 1" || len(lease.Passages) != 1 || lease.Passages[0].Place != "art_1__para_1" || lease.Passages[0].By == nil {
 		t.Errorf("the lease: %s", said)
 	}
-	if said = ok(t, ada, "fetch", map[string]any{"id": "docs/plan.pdf"}, &plan); plan.Unread != "pdf" || !strings.Contains(plan.Text, "knows only its name") {
+	if said = ok(t, ada, "fetch", map[string]any{"id": "docs/plan.pdf"}, &plan); plan.Unread != "broken" || !strings.Contains(plan.Text, "knows only its name") {
 		t.Errorf("a file that nobody can read: %s", said)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -40,7 +41,7 @@ func theDocuments(t testing.TB) *repo {
 		)),
 		"docs/notes.md":              "# Notes\n\nThe mill was late twice. Clause 2.1 of the Supply Agreement says what it pays.\n\nWe asked ACME Bakery GmbH for the list.\n",
 		"docs/prices.xlsx":           string(excelFile(t, []string{"Prices"}, `<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Rye flour</t></is></c><c r="B2" s="1"><v>4.2</v></c></row></sheetData>`)),
-		"docs/scan of the lease.pdf": "%PDF-1.7 ...",
+		"docs/scan of the lease.pdf": string(pdftest.File("", nil, pdftest.Page{Content: pdftest.Picture(0, 0, pdftest.Width, pdftest.Height)})),
 		"docs/locked.docx":           "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1",
 		"docs/all.docx":              strings.Repeat("a", longestBook+1),
 		"shop/testdata/bill.pdf":     "%PDF-1.7 ...",
@@ -197,7 +198,7 @@ func TestDocumentsBelongTogether(t *testing.T) {
 			t.Fatal(err)
 		}
 		count := library.Sources[0].Count
-		if count["unread:pdf"] != 1 || count["unread:password"] != 1 || count["unread:large"] != 1 || count["unread:broken"] != 0 || count["unread:picture"] != 0 || count[Text] != 5 {
+		if count["unread:picture"] != 1 || count["unread:password"] != 1 || count["unread:large"] != 1 || count["unread:broken"] != 0 || count["unread:pdf"] != 0 || count[Text] != 5 {
 			t.Errorf("the library counts %v", count)
 		}
 		if o, err := k.Open(t.Context(), who, "file:docs/locked.docx"); err != nil || o.Unread != "password" || len(o.Parts) > 0 {

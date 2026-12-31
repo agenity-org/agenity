@@ -130,7 +130,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "8"
+const rulesNow = "9"
 
 // Where sources come from.
 const (
@@ -413,7 +413,13 @@ func file(p Project, name, version string, changed time.Time, content []byte) (s
 	if len(r.pieces) == 0 { // a page with nothing to read on it
 		return s, false
 	}
-	return source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(r.title, name), "", text, r.pieces, changed, time.Now(), persistence.Everybody), true
+	s = source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(r.title, name), "", text, r.pieces, changed, time.Now(), persistence.Everybody)
+	if slow(name) {
+		if s.Reading, err = pack(withoutSecrets(r.pieces), r.left); err != nil {
+			s.Reading = nil // then it is read anew when somebody opens it
+		}
+	}
+	return s, true
 }
 
 // notRead is the source of a file that nobody can read here. It is found by its name.
