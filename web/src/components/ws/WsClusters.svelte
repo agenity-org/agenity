@@ -6,6 +6,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import Button from '../../parts/Button.svelte';
+  import Fold from '../../parts/Fold.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { to } from '../../lib/here.svelte.js';
@@ -24,14 +25,18 @@
   let checks = $state(''); // the ID of the one that is chosen for the checks
   let leaving = $state(''); // the ID of the one that the person is about to take out
   let command = $state(); // where it stands
+  let hurdles = $state(false); // what can stand in its way is open
 
   async function load() {
     try {
       const [now, rounds] = await Promise.all([ask('/clusters'), ask('/rounds')]);
       checks = rounds.settings?.at || '';
-      const its = one && now.clusters.find((c) => c.id === one.id && c.state === 'here' && !one.was);
-      if (one) one.was = now.clusters.some((c) => c.id === one.id && c.state === 'here'); // a new command for one that is connected
-      if (its) { said = t.connected(its.name); came = true; one = null; }
+      const its = one && now.clusters.find((c) => c.id === one.id);
+      if (its && !its.awaited) { // somebody has come with it, or its hour is over
+        came = its.state === 'here' && Date.now() < Date.parse(one.until);
+        said = came ? t.connected(its.name) : Date.now() < Date.parse(one.until) ? '' : t.over;
+        one = null;
+      }
       is = now; error = '';
     } catch (e) { error = e?.message || String(e); }
   }
@@ -39,14 +44,14 @@
   onMount(() => {
     load();
     let turn = 0;
-    const clock = setInterval(() => { if (!document.hidden && ++turn % (is?.clusters.some((c) => c.state === 'expected') ? 1 : 5) === 0) load(); }, 2000);
+    const clock = setInterval(() => { if (!document.hidden && ++turn % (is?.clusters.some((c) => c.awaited) ? 1 : 5) === 0) load(); }, 2000);
     return () => clearInterval(clock);
   });
 
-  async function get(path, body, was) {
-    making = true; wrong = ''; said = ''; came = false; leaving = '';
+  async function get(path, body) {
+    making = true; wrong = ''; said = ''; came = false; leaving = ''; hurdles = false;
     try {
-      one = { ...(await ask(path, 'POST', body)), was };
+      one = await ask(path, 'POST', body);
       name = '';
       await load();
       await tick();
@@ -54,7 +59,7 @@
     } catch (e) { wrong = e?.message || String(e); }
     making = false;
   }
-  function add(e) { e.preventDefault(); if (name.trim()) get('/clusters', { name }, false); }
+  function add(e) { e.preventDefault(); if (name.trim()) get('/clusters', { name }); }
 
   async function remove(c) {
     wrong = '';
@@ -89,6 +94,15 @@
       <p>{t.once(one.until)}</p>
       <h4>{t.needs}</h4>
       <ul class="needs"><li>{t.you}</li><li>{t.cluster(is.to, is.from)}</li></ul>
+      <Fold title={t.hurdles} says={t.hurdlesSay} level={4} open={hurdles} onopen={(on) => (hurdles = on)} data-testid="cluster-hurdles">
+        <dl>
+          {#each t.hurdle(is.images, one.look) as h (h.what)}
+            <dt>{h.what}</dt>
+            <dd>{h.does}{#if h.code}<code>{h.code}</code>{/if}</dd>
+          {/each}
+        </dl>
+        <p>{t.stays}</p>
+      </Fold>
     </section>
   {/if}
   <p class="says" role="status">{said}</p>
@@ -101,6 +115,7 @@
           <div class="who">
             <b>{c.name}</b>
             <span class:up={c.state === 'here'}>{t.state[c.state]?.(c.since) ?? c.state}</span>
+            {#if c.awaited && c.state !== 'expected'}<span>{t.awaited}</span>{:else if c.other}<span>{t.other(c.version, is.version)}</span>{/if}
             {#if c.refused}<span class="bad">{t.refused(c.refused)}</span>{/if}
             {#if c.id === checks}<span class="up">{t.runsChecks}</span>{/if}
             {#if leaving === c.id}<span>{#if c.id === checks}{t.checksWait}{' '}{/if}{t.sure(c.remove)}</span>{/if}
@@ -110,7 +125,7 @@
               <Button danger onclick={() => remove(c)} label={t.removeIt(c.name)}>{t.remove}</Button>
               <Button onclick={() => (leaving = '')}>{t.keep}</Button>
             {:else}
-              {#if is.to}<Button onclick={() => get(`/clusters/${encodeURIComponent(c.id)}/again`, {}, c.state === 'here')} busy={making} label={t.againFor(c.name)}>{t.again}</Button>{/if}
+              {#if is.to}<Button onclick={() => get(`/clusters/${encodeURIComponent(c.id)}/again`, {})} busy={making} label={t.againFor(c.name)}>{t.again}</Button>{/if}
               <Button onclick={() => (leaving = c.id)} label={t.removeIt(c.name)}>{t.remove}</Button>
             {/if}
           </div>
@@ -141,6 +156,11 @@
   .command > .bad { margin: 0 0 var(--s3); }
   ul { margin: 0; padding: 0; list-style: none; }
   .needs { display: grid; gap: var(--s2); padding-inline-start: var(--s4); list-style: disc; color: var(--soft); font-size: var(--small); }
+  .command :global(.fold) { margin-top: var(--s4); }
+  dl { margin: var(--s2) 0 0; font-size: var(--small); }
+  dt { font-weight: var(--w-strong); }
+  dd { margin: var(--s1) 0 var(--s4); color: var(--soft); overflow-wrap: anywhere; }
+  dd code { display: block; margin-top: var(--s1); padding: var(--s2); border: 1px solid var(--edge); background: var(--ground); color: var(--ink); user-select: all; }
   .all { margin-bottom: var(--s5); }
   .all li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) 0; border-top: 1px solid var(--line); }
   .who { flex: 1 1 16rem; display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }

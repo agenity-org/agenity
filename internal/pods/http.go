@@ -27,6 +27,9 @@ type Handler struct {
 	Door string
 	// Wall is an address of this program that answers every Pod but those of a round, see places.Facts.
 	Wall string
+	// Version of this program, and the sum of the token that it was installed with (line.Sum), for an Agenity
+	// that is somewhere else.
+	Version, Token string
 }
 
 const longest = 4 * time.Minute // that a question about a state waits for a change
@@ -69,7 +72,7 @@ func (h *Handler) OverLine() http.Handler { return http.HandlerFunc(h.take) }
 func (h *Handler) take(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/most" && r.Method == http.MethodGet {
 		is := h.Pods.most()
-		is.Wall = h.Wall
+		is.Wall, is.Version, is.Door = h.Wall, h.Version, h.Token
 		h.answer(w, is, nil)
 		return
 	}

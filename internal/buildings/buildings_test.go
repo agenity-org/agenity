@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -35,14 +36,14 @@ func open(t *testing.T, dir string) (*Buildings, string) {
 	return b, "ws" + strings.TrimPrefix(srv.URL, "http") + "/building"
 }
 
-// calls starts the program of a cluster, which answers every order with its name.
+// calls starts the program of a cluster, which answers every order with what it is.
 func calls(t *testing.T, door line.Door, key byte) (post *line.Post, stop func()) {
 	t.Helper()
 	post = &line.Post{Door: door, Key: keyOf(key), Say: t.Logf, Orders: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("a token goes to a cluster somewhere else")
 		}
-		_, _ = io.WriteString(w, `{"cores":4,"memory_mib":8192,"each":true}`)
+		_, _ = fmt.Fprintf(w, `{"cores":4,"memory_mib":8192,"each":true,"version":"0.%d.0","door":%q}`, key, line.Sum(door.Token))
 	})}
 	ctx, cancel := context.WithCancel(context.Background())
 	over := make(chan struct{})
@@ -135,14 +136,28 @@ func TestAClusterSomewhereElse(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	b.becomes(t, one.ID, Here)
 
-	// It is installed anew: the old one is out from that moment.
+	// It gets a new command. What is there works on until somebody comes with that, and then it is out.
 	_, second, err := b.Again(one.ID, to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.becomes(t, one.ID, Expected)
+	if is := b.becomes(t, one.ID, Here); !is.Awaited {
+		t.Errorf("its command counts, and nobody has used it: %+v", is)
+	}
+	at, _ = b.Place(one.ID)
+	if _, err := at.Facts(t.Context()); err != nil {
+		t.Errorf("a new command cuts what is there: %v", err)
+	}
 	calls(t, second, 9)
+	for end := time.Now().Add(15 * time.Second); b.List()[0].Awaited; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("nobody comes with the new command: %+v", b.List())
+		}
+	}
 	b.becomes(t, one.ID, Here)
+	if is, err := at.Facts(t.Context()); err != nil || is.Version != "0.9.0" {
+		t.Errorf("the old one is still there: %+v, %v", is, err)
+	}
 
 	if _, err := b.Remove(one.ID); err != nil {
 		t.Fatal(err)
@@ -160,6 +175,49 @@ func TestAClusterSomewhereElse(t *testing.T) {
 	if len(b.List()) != 0 {
 		t.Error("it is back after a restart")
 	}
+}
+
+// The command is typed where the program is already. It has its key still, so it needs no token to come in, and the
+// command counts no more all the same. The page hears that, and which version is there now.
+func TestAClusterIsBroughtUpToDate(t *testing.T) {
+	was := looks
+	looks = 200 * time.Millisecond
+	defer func() { looks = was }()
+	b, to := open(t, t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	watched := make(chan struct{})
+	go func() { defer close(watched); b.Watch(ctx) }()
+	defer func() { cancel(); <-watched }()
+	one, door, err := b.Add("cellar", to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until := func(what string, is func(Shown) bool) {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); !is(b.List()[0]); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("not %s: %+v", what, b.List())
+			}
+		}
+	}
+	_, stop := calls(t, door, 7)
+	until("known by its version", func(s Shown) bool { return s.State == Here && s.Version == "0.7.0" && !s.Awaited })
+
+	_, second, err := b.Again(one.ID, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * looks) // it is asked meanwhile, and has not come with the new command
+	until("awaited while it works on", func(s Shown) bool { return s.State == Here && s.Awaited })
+	stop()
+	_, stop = calls(t, second, 7)
+	until("up to date", func(s Shown) bool { return s.State == Here && !s.Awaited })
+
+	// Whoever has read the command comes too late now.
+	calls(t, second, 8)
+	until("safe from whoever has read the command", func(s Shown) bool { return s.State == Here && s.Version == "0.7.0" })
+	stop()
+	until("silent", func(s Shown) bool { return s.State == Silent && strings.Contains(s.Refused, "used before") })
 }
 
 // A command that was not used before a restart of Agenity counts no more, and the page can say so.

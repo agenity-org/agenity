@@ -61,24 +61,53 @@ test('one command connects a cluster, and the page says so by itself', async ({ 
   await expect(it.getByRole('status')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^helm upgrade --install agenity-c-9 https:\/\/agenity\.example\.org\/building\/agenity-[\d.]+\.tgz --namespace agenity --create-namespace --reset-then-reuse-values --set-string home\.line=[\w-]+$/);
   await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until \d\d:\d\d\./);
-  Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0) });
+  Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0), awaited: false });
   await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
   await expect(it.getByRole('link', { name: 'Choose where the checks run' })).toHaveCount(1);
   await expect(command).toHaveCount(0); // it counts once, so it goes
   await expect(it.getByTestId('clusters')).toContainText('Connected since');
 });
 
-test('one that is connected gets a new command, and that stays until it is closed', async ({ page }) => {
-  api.clusters.clusters = [{ id: 'c-1', name: 'Our building', state: 'here', since: ago(3) }];
+test('one that is connected gets a new command, and works on until somebody types that', async ({ page }) => {
+  api.clusters.clusters = [{ id: 'c-1', name: 'Our building', state: 'here', since: ago(3), version: '0.35.0', other: true }];
   const it = await opened(page);
+  await expect(it.getByTestId('clusters')).toContainText('What Agenity has installed there is of version 0.35.0, and this Agenity is 0.36.0. A new command brings it up to date.');
   await it.getByRole('button', { name: 'A new command for Our building' }).click();
   await expect(it.getByTestId('cluster-command')).toContainText('Connect Our building');
   await page.waitForTimeout(5000); // the page has asked again meanwhile
   await expect(it.getByTestId('cluster-command')).toBeVisible();
+  await expect(it.getByTestId('clusters')).toContainText('It works on as it is until somebody types that.');
   await it.getByRole('button', { name: 'Close' }).last().click();
   await expect(it.getByTestId('cluster-command')).toHaveCount(0);
+  await it.getByRole('button', { name: 'A new command for Our building' }).click();
+  await expect(it.getByTestId('cluster-command')).toBeVisible();
+  Object.assign(api.clusters.clusters[0], { awaited: false, version: '0.36.0', other: false });
+  await expect(it.getByRole('status')).toHaveText('Our building is connected.');
+  await expect(it.getByTestId('cluster-command')).toHaveCount(0);
+  await expect(it.getByTestId('clusters')).not.toContainText('is of version');
   expect(api.calls).toContain('POST /api/v1/clusters/c-1/again');
 });
+
+for (const [theme, width] of [['light', 390], ['dark', 720]] as const) {
+  test(`what can stand in the way, and what to add then (${width}, ${theme})`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const it = await opened(page, theme);
+    await it.getByLabel('The name that you give it').fill('Cellar');
+    await it.getByRole('button', { name: 'Get the command' }).click();
+    const all = it.getByTestId('cluster-hurdles');
+    await expect(all).not.toContainText('home.proxy');
+    await all.getByRole('button', { name: /When something stands in the way/ }).focus();
+    await page.keyboard.press('Enter');
+    for (const one of ['--set elsewhere.kubernetes.admissionPolicy=false', '--set-string home.proxy=http://proxy.example.org:3128', '--set-file home.ca=ca.pem',
+      'Copy ghcr.io/agenity-org/agenity:v0.36.0 and ghcr.io/agenity-org/agenity-agent:v0.36.0 there', 'kubectl --namespace agenity logs deployment/agenity-c-9-pods']) await expect(all).toContainText(one);
+    await page.waitForTimeout(400);
+    expect(await paleTexts(page, '.settings-body')).toEqual([]);
+    expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
+    await all.scrollIntoViewIfNeeded();
+    await all.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: info.outputPath(`clusters-hurdles-${width}-${theme}.png`) });
+  });
+}
 
 test('over a hub the person takes the chart from the page first', async ({ page }, info) => {
   Object.assign(api, { newCluster: { file: '/building/agenity-0.36.0.tgz' } });

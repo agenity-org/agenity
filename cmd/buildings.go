@@ -30,13 +30,13 @@ func openBuildings(ctx context.Context, stateDir, direct, publicURL, hub, home s
 	if err != nil {
 		return nil, err
 	}
-	c := &runtimehttp.Clusters{Buildings: all}
+	c := &runtimehttp.Clusters{Buildings: all, Version: Version}
 	if images, err = deploy.ImagesOf(images, Version); err != nil {
 		c.NoChart = err.Error()
 	} else if c.ChartName, c.Chart, err = deploy.Chart(Version, images); err != nil {
 		return nil, err
 	}
-	c.From = images.Registries()
+	c.From, c.Images = images.Registries(), []string{images.Agenity, images.Agents}
 	c.To, c.Why = whereBuildingsCall(direct, publicURL, hub)
 	if strings.HasPrefix(c.To, overHub) {
 		room := newHubRoom(rooms.Room{Hub: hub, Key: key, Home: home}, all.Host()) // it has to hear of all that are let in

@@ -30,8 +30,10 @@ type Clusters struct {
 	// Chart is the chart that the command installs, as a file, and ChartName its name. NoChart is why there is none.
 	Chart              []byte
 	ChartName, NoChart string
-	// From are the registries from which such a cluster fetches the images of that chart.
-	From []string
+	// Images are the two that such a cluster fetches with that chart, and From the registries that have them.
+	Images, From []string
+	// Version of this Agenity.
+	Version string
 	// Added is called when one is expected.
 	Added func()
 }
@@ -42,15 +44,18 @@ const noClusters = "This Agenity takes no clusters from somewhere else."
 type shownClusters struct {
 	Clusters []shownCluster `json:"clusters"`
 	// To is the address that they call, for a person who opens a way out for it, and From are the registries with
-	// the images. Why says why nobody can.
-	To   string   `json:"to,omitempty"`
-	From []string `json:"from,omitempty"`
-	Why  string   `json:"why,omitempty"`
+	// the Images. Why says why nobody can.
+	To      string   `json:"to,omitempty"`
+	From    []string `json:"from,omitempty"`
+	Images  []string `json:"images,omitempty"`
+	Why     string   `json:"why,omitempty"`
+	Version string   `json:"version,omitempty"` // of this Agenity
 }
 
 type shownCluster struct {
 	buildings.Shown
-	Remove string `json:"remove"` // the command that takes away what the first one has installed there
+	Remove string `json:"remove"`          // the command that takes away what the first one has installed there
+	Other  bool   `json:"other,omitempty"` // the program there is of another version than this Agenity
 }
 
 // expected is one with the command that connects it. The command is shown once.
@@ -61,6 +66,7 @@ type expected struct {
 	Until   time.Time `json:"until"`
 	File    string    `json:"file,omitempty"`   // where the page has the chart, when the person has to fetch it themself first
 	Unseen  string    `json:"unseen,omitempty"` // why nobody knows whether a cluster gets through to this Agenity
+	Look    string    `json:"look"`             // the command that shows what the program there says
 }
 
 // clusters answers GET /api/v1/clusters.
@@ -69,12 +75,13 @@ func (s *Server) clusters(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, shownClusters{Clusters: []shownCluster{}, Why: noClusters})
 		return
 	}
-	is := shownClusters{Clusters: []shownCluster{}, Why: cmp.Or(s.Clusters.Why, s.Clusters.NoChart)}
+	is := shownClusters{Clusters: []shownCluster{}, Why: cmp.Or(s.Clusters.Why, s.Clusters.NoChart), Version: s.Clusters.Version}
 	for _, one := range s.Clusters.List() {
-		is.Clusters = append(is.Clusters, shownCluster{Shown: one, Remove: "helm uninstall " + release(one.ID) + " --namespace agenity"})
+		is.Clusters = append(is.Clusters, shownCluster{Shown: one, Remove: "helm uninstall " + release(one.ID) + " --namespace agenity",
+			Other: one.Version != "" && one.Version != s.Clusters.Version})
 	}
 	if is.Why == "" {
-		is.To, is.From = line.Address(s.Clusters.To), s.Clusters.From
+		is.To, is.From, is.Images = line.Address(s.Clusters.To), s.Clusters.From, s.Clusters.Images
 	}
 	writeJSON(w, http.StatusOK, is)
 }
@@ -120,7 +127,8 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, invite func(to 
 	}
 	s.rt.RecordEvent(runtime.Event{Kind: "cluster_expected", Actor: "person", Body: fmt.Sprintf("The cluster %s %s.", one.Name, what)})
 	w.Header().Set("Cache-Control", "no-store") // the token of the command is in it
-	is := expected{ID: one.ID, Name: one.Name, Command: s.Clusters.command(one.ID, door), Until: time.Now().Add(buildings.Lasts).UTC(), Unseen: unseen}
+	is := expected{ID: one.ID, Name: one.Name, Command: s.Clusters.command(one.ID, door), Until: time.Now().Add(buildings.Lasts).UTC(), Unseen: unseen,
+		Look: "kubectl --namespace agenity logs deployment/" + release(one.ID) + "-pods"}
 	if s.Clusters.chartAt() == "" {
 		is.File = BuildingPath + "/" + s.Clusters.ChartName
 	}

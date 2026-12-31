@@ -1,6 +1,6 @@
 # 0045: A cluster in a building of your own calls its Agenity
 
-- Status: accepted, 31 December 2026. Built for the checks. For agents, and the versions of point 7, see "What is not built yet"
+- Status: accepted, 31 December 2026. Built for the checks. For agents see "What is not built yet"
 - Patterns: reverse connection (the side behind the wall opens it); trust on first use with a one-time token, then a key of one's own; end-to-end encryption through a relay that need not be trusted; ports and adapters; one image and one chart
 - Builds on: [0007](0007-agents-call-home.md) (the line), [0008](0008-agents-run-in-places.md) (places), [0039](0039-each-round-has-a-box-of-its-own.md) (a box for each round)
 
@@ -72,14 +72,27 @@ no line for a minute, also when it never comes back. A cluster of somebody else 
 for 12 minutes" instead of a guess. That does not count as a try, so a line that is down for a night turns no commit red. An order that was
 sent and not answered is asked for again by its name, as today. What an earlier Agenity has left there is taken away before the first box.
 
-**7. Versions.** The program says its version and that of its image at each line. An older one than Agenity still works as far as the orders
-have the same form, and the page shows the one command that brings it up to date. That is the same command as in point 4. A field that it does not know is refused by name, as today.
+**7. Versions.** The program says its version when Agenity asks what the place has. An older one than Agenity still works as far as the orders
+have the same form, and the page says that it is of another version and that a new command brings it up to date. That is the same command as in point 4.
+*A new command cuts nothing:* what is there works on until somebody has typed it, so nobody loses a cluster by a tap. From then on only the new one is let in.
+The program keeps its key in that cluster, and then SSH asks it for no token; so it says by the sum of its token that it has come with that command,
+and the command counts no more, also for whoever has read it.
+
+**8. A company has rules of its own.** Whoever knows only `kubectl` and `helm` meets them at the first try, so the page says beside the command what to add:
+
+| What stands in the way | What holds |
+|---|---|
+| The way out goes over a proxy, or the company signs certificates itself | `home.proxy`, also with a name and a password, and `home.ca`. Both lie in the Secret with the line. The address of Agenity has to begin with `https` then |
+| Restricted Pods only | The program and each box keep to the strictest rules that Kubernetes has, so nothing has to be added |
+| No Pod without limits, a quota | Each has them. A box that does not fit into the quota waits, and the page says what the cluster has said |
+| Images only from a registry of the company | `image.repository` and `elsewhere.kubernetes.image.repository`; tag or digest stay those of the chart. `image.pullSecrets` for a sign-in there |
+| No right to create a namespace | One that is there does it too: nothing in the chart has the name of one |
+| No right to install a rule for the whole cluster | `elsewhere.kubernetes.admissionPolicy=false`. Then the right to create Pods in that namespace is held by nothing, so it has to be a namespace with nothing else in it |
+| Something that changes each new Pod, such as a mesh that adds a container | Not taken: the rule of the chart knows the form of a box and refuses any other. Such a namespace has to be left out there |
 
 ## What is not built yet
 
 - **Agents there.** The line carries them, but no agent can be sent to such a cluster yet.
-- **Point 7.** The program does not say its version, so the page cannot say that it is older. "New command" brings the one of this
-  Agenity at any time.
 
 ## What was rejected
 

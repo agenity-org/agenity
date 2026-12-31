@@ -92,7 +92,11 @@ type Facts struct {
 	NotLimited []string `json:"not_limited,omitempty"`
 	// Wall is an address there that no job may reach, and that answers whoever can. A place that is not
 	// beside Agenity says it, because nobody else knows it.
-	Wall  string `json:"wall,omitempty"`
+	Wall string `json:"wall,omitempty"`
+	// Version of the program that says all this, for a place where it is not Agenity itself.
+	Version string `json:"version,omitempty"`
+	// Door is the sum of the token with which that program was installed (line.Sum).
+	Door  string `json:"door,omitempty"`
 	image string // by its content
 }
 

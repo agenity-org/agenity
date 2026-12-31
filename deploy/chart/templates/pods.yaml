@@ -8,7 +8,7 @@ Agenity itself gets no right in the cluster, only a token that this program unde
 {{- $name := printf "%s-pods" (include "chepherd.fullname" .) }}
 {{- $where := default .Release.Namespace $k.namespace }}
 {{- $account := printf "system:serviceaccount:%s:%s" $where $name }}
-{{- $agents := include "chepherd.pinned" (printf "%s:%s" $k.image.repository ($k.image.tag | default .Values.image.tag | default (include "chepherd.tag" .))) }}
+{{- $agents := include "chepherd.pinned" (include "chepherd.agentImage" .) }}
 {{- $images := list $agents }}
 {{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
 {{- $secrets := list }}
@@ -83,6 +83,12 @@ metadata:
 type: Opaque
 data:
   line: {{ $home | toString | b64enc }}
+  {{- with .Values.home.proxy }}
+  proxy: {{ . | toString | b64enc }}
+  {{- end }}
+  {{- with .Values.home.ca }}
+  ca.crt: {{ . | toString | b64enc }}
+  {{- end }}
 ---
 {{- end }}
 apiVersion: rbac.authorization.k8s.io/v1
@@ -340,7 +346,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
       {{- if $home }}
       annotations:
-        agenity.org/line: {{ $home | toString | sha256sum }} # another command begins the program anew
+        agenity.org/line: {{ printf "%s %s %s" $home .Values.home.proxy .Values.home.ca | sha256sum }} # another command begins the program anew
       {{- end }}
     spec:
       serviceAccountName: {{ $name }}
@@ -355,7 +361,7 @@ spec:
       {{- end }}
       containers:
         - name: pods
-          image: {{ include "chepherd.pinned" (printf "%s:%s" .Values.image.repository (.Values.image.tag | default (include "chepherd.tag" .))) }}
+          image: {{ include "chepherd.pinned" (include "chepherd.image" .) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/usr/local/bin/agenity"]
           args:
@@ -397,6 +403,21 @@ spec:
             - name: AGENITY_LINE
               valueFrom:
                 secretKeyRef: {name: {{ $name }}-line, key: line}
+            {{- if .Values.home.proxy }}
+            - name: HTTPS_PROXY
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-line, key: proxy}
+            {{- end }}
+            {{- if .Values.home.ca }}
+            - name: SSL_CERT_DIR # beside those that the image has
+              value: /etc/agenity/ca
+            {{- end }}
+          {{- if .Values.home.ca }}
+          volumeMounts:
+            - name: ca
+              mountPath: /etc/agenity/ca
+              readOnly: true
+          {{- end }}
           {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
@@ -426,6 +447,13 @@ spec:
             limits:
               cpu: 500m
               memory: 128Mi
+      {{- if and $home .Values.home.ca }}
+      volumes:
+        - name: ca
+          secret:
+            secretName: {{ $name }}-line
+            items: [{key: ca.crt, path: ca.crt}]
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -20,9 +20,18 @@ func TestTheRightsWhereItCallsHome(t *testing.T) {
 	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces/"+ns+"/serviceaccounts", nil, object{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": object{"name": "default"}}, nil))
 	secrets := "/api/v1/namespaces/" + ns + "/secrets"
 	must(t, admin.call(t.Context(), "POST", secrets, nil, object{"apiVersion": "v1", "kind": "Secret", "metadata": object{"name": "of-somebody"}, "stringData": object{"password": "made-up"}}, nil))
-	args := install(t, admin, ns, "home.line=bWFkZS11cA")
+	args := install(t, admin, ns, "home.line=bWFkZS11cA", "home.proxy=http://proxy.example.org:3128", "home.ca=made-up")
 	if flag(args, "from") != "" {
 		t.Error("a token of this cluster lets somebody in")
+	}
+	// The API server only warns of a Deployment whose Pods it will not take, so it is asked for the Pod.
+	var its struct{ Spec struct{ Template object } }
+	must(t, admin.call(t.Context(), "GET", "/apis/apps/v1/namespaces/"+ns+"/deployments/agents-chepherd-pods", nil, nil, &its))
+	pod := its.Spec.Template
+	pod["apiVersion"], pod["kind"] = "v1", "Pod"
+	pod["metadata"].(map[string]any)["name"] = "as-the-chart-has-it"
+	if err := admin.call(t.Context(), "POST", "/api/v1/namespaces/"+ns+"/pods", map[string][]string{"dryRun": {"All"}, "fieldValidation": {"Strict"}}, pod, nil); err != nil {
+		t.Errorf("a namespace for restricted Pods does not take the program: %v", err)
 	}
 	mine := flag(args, "key-secret")
 	own, _ := as(t, admin, ns, "agents-chepherd-pods")

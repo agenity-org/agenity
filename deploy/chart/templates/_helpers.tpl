@@ -66,6 +66,25 @@ An image with a tag that stays the same, else the chart does not render.
 {{- . }}
 {{- end }}
 
+{{/*
+A name and a tag, or a name and a digest (sha256:...), as one image.
+*/}}
+{{- define "chepherd.at" -}}
+{{- $tag := index . 1 | toString }}
+{{- index . 0 }}{{ if hasPrefix "sha256:" $tag }}@{{ else }}:{{ end }}{{ $tag }}
+{{- end }}
+
+{{- define "chepherd.image" -}}
+{{- include "chepherd.at" (list .Values.image.repository (.Values.image.tag | default (include "chepherd.tag" .))) }}
+{{- end }}
+
+{{- define "chepherd.agentImage" -}}
+{{- $k := .Values.elsewhere.kubernetes.image }}
+{{- $own := .Values.image.tag | toString }}
+{{- if hasPrefix "sha256:" $own }}{{ $own = "" }}{{ end }}{{/* it is that of another image */}}
+{{- include "chepherd.at" (list $k.repository ($k.tag | default $own | default (include "chepherd.tag" .))) }}
+{{- end }}
+
 {{- define "chepherd.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- default (include "chepherd.fullname" .) .Values.serviceAccount.name }}

@@ -59,6 +59,10 @@ type Shown struct {
 	Name  string    `json:"name"`
 	State string    `json:"state"` // Here, Silent, Expected or Late
 	Since time.Time `json:"since"` // of the state; of Expected it is when the command ends to count
+	// Awaited: a command counts for it, and nobody has come with it yet. What is there works on until then.
+	Awaited bool `json:"awaited,omitempty"`
+	// Version of the program there, once it has said it.
+	Version string `json:"version,omitempty"`
 	// Refused is why somebody who came as this one was not let in, the last time.
 	Refused string `json:"refused,omitempty"`
 }
@@ -81,6 +85,7 @@ type Buildings struct {
 	all     []*Building
 	until   map[string]time.Time // by the ID, while a command counts
 	refused map[string]string
+	version map[string]version
 	at      map[string]*places.Kubernetes
 	doors   map[string]func(net.Conn)
 }
@@ -92,7 +97,7 @@ func Open(dir string, key ed25519.PrivateKey, say func(string)) (*Buildings, err
 	if err != nil {
 		return nil, err
 	}
-	b := &Buildings{path: filepath.Join(dir, file), host: host, say: say, until: map[string]time.Time{}, refused: map[string]string{},
+	b := &Buildings{path: filepath.Join(dir, file), host: host, say: say, until: map[string]time.Time{}, refused: map[string]string{}, version: map[string]version{},
 		at: map[string]*places.Kubernetes{}, doors: map[string]func(net.Conn){}}
 	text, err := os.ReadFile(b.path)
 	switch {
@@ -192,8 +197,8 @@ func (b *Buildings) Add(called, to string) (Building, line.Door, error) {
 	return *one, b.inviteLocked(one.ID, to), nil
 }
 
-// Again makes a new door for one that is known: it has never called, or was installed anew. What had
-// its place so far is let in no more.
+// Again makes a new door for one that is known: it has never called, or is brought up to date, or was installed
+// anew. What has its place so far keeps it until somebody comes with that door.
 func (b *Buildings) Again(id, to string) (Building, line.Door, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -201,19 +206,13 @@ func (b *Buildings) Again(id, to string) (Building, line.Door, error) {
 	if one == nil {
 		return Building{}, line.Door{}, ErrUnknown
 	}
-	was := one.Key
-	one.Key = ""
-	if err := b.saveLocked(); err != nil {
-		one.Key = was
-		return Building{}, line.Door{}, err
-	}
 	return *one, b.inviteLocked(id, to), nil
 }
 
 func (b *Buildings) inviteLocked(id, to string) line.Door {
 	delete(b.refused, id)
 	b.until[id] = time.Now().Add(Lasts)
-	return line.Door{To: to, As: id, Token: b.host.Invite(id, Lasts), Key: b.host.Fingerprint()}
+	return line.Door{To: to, As: id, Token: b.host.Renew(id, Lasts), Key: b.host.Fingerprint()}
 }
 
 // came is told the key of one that has used its token, before its line stands.
@@ -252,6 +251,7 @@ func (b *Buildings) Remove(id string) (Building, error) {
 	}
 	delete(b.until, id)
 	delete(b.refused, id)
+	delete(b.version, id)
 	delete(b.at, id)
 	b.host.Drop(id)
 	return *gone, nil
@@ -265,12 +265,19 @@ var looks, writes = 30 * time.Second, 10 * time.Minute
 func (b *Buildings) Watch(ctx context.Context) {
 	stood, written := map[string]bool{}, time.Now()
 	for {
+		pause := looks
 		b.mu.Lock()
 		changed := false
 		for _, one := range b.all {
-			up, _ := b.host.Line(one.ID)
+			up, since := b.host.Line(one.ID)
 			if up {
 				one.Seen = time.Now().UTC()
+			}
+			if awaited := b.awaitedLocked(one.ID); up && (awaited || !b.version[one.ID].since.Equal(since)) {
+				go b.asks(ctx, one.ID, since)
+				if awaited { // a person looks at the page until it is there
+					pause = looks / 10
+				}
 			}
 			changed = changed || stood[one.ID] && !up
 			stood[one.ID] = up
@@ -285,9 +292,43 @@ func (b *Buildings) Watch(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(looks):
+		case <-time.After(pause):
 		}
 	}
+}
+
+// version is what the program there has said of itself on the line that stands since then.
+type version struct {
+	is    string
+	since time.Time
+}
+
+// asks hears which version the program there is. Another one can be there only on another line.
+func (b *Buildings) asks(ctx context.Context, id string, since time.Time) {
+	at, ok := b.Place(id)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, looks)
+	defer cancel()
+	is, err := at.Facts(ctx)
+	if err != nil {
+		return // the next look asks again
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.findLocked(id) == nil {
+		return
+	}
+	b.version[id] = version{is.Version, since}
+	if b.host.Spent(id, is.Door) {
+		delete(b.until, id)
+	}
+}
+
+func (b *Buildings) awaitedLocked(id string) bool {
+	until, counts := b.until[id]
+	return counts && time.Now().Before(until)
 }
 
 // List is what a person sees.
@@ -298,14 +339,14 @@ func (b *Buildings) List() []Shown {
 	for _, one := range b.all {
 		is := Shown{ID: one.ID, Name: one.Name, Refused: b.refused[one.ID]}
 		up, since := b.host.Line(one.ID)
-		until, counts := b.until[one.ID]
+		is.Version, is.Awaited = b.version[one.ID].is, b.awaitedLocked(one.ID)
 		switch {
 		case up:
 			is.State, is.Since, is.Refused = Here, since, ""
 		case one.Key != "":
 			is.State, is.Since = Silent, one.Seen
-		case counts && time.Now().Before(until):
-			is.State, is.Since = Expected, until
+		case is.Awaited:
+			is.State, is.Since = Expected, b.until[one.ID]
 		default:
 			is.State, is.Since = Late, one.Since
 		}

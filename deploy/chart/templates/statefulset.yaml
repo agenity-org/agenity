@@ -30,7 +30,7 @@ spec:
       {{- end }}
       containers:
         - name: chepherd
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (include "chepherd.tag" .) }}"
+          image: "{{ include "chepherd.image" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -67,9 +67,9 @@ spec:
           env:
             # What a cluster somewhere else fetches when somebody connects it to this Agenity (docs/adr/0045).
             - name: AGENITY_IMAGE
-              value: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (include "chepherd.tag" .) }}"
+              value: "{{ include "chepherd.image" . }}"
             - name: AGENITY_AGENT_IMAGE
-              value: "{{ .Values.elsewhere.kubernetes.image.repository }}:{{ .Values.elsewhere.kubernetes.image.tag | default .Values.image.tag | default (include "chepherd.tag" .) }}"
+              value: "{{ include "chepherd.agentImage" . }}"
             - name: CHEPHERD_NAMESPACE
               valueFrom:
                 fieldRef:

@@ -91,7 +91,8 @@ export async function standIn() {
     named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
     moved: [] as any[], // bodies of the calls that move a ticket
     phones: [] as any[],
-    clusters: { clusters: [] as any[], to: 'agenity.example.org:443', from: ['ghcr.io'] } as { clusters: any[]; to?: string; from?: string[]; why?: string },
+    clusters: { clusters: [] as any[], to: 'agenity.example.org:443', from: ['ghcr.io'], images: ['ghcr.io/agenity-org/agenity:v0.36.0', 'ghcr.io/agenity-org/agenity-agent:v0.36.0'], version: '0.36.0' } as
+      { clusters: any[]; to?: string; from?: string[]; images?: string[]; version?: string; why?: string },
     newCluster: {} as { file?: string; unseen?: string }, // what stands beside the command of a new one
     people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
     owners: {} as Record<string, string>, // who else has connected a subscription
@@ -397,7 +398,8 @@ export async function standIn() {
       if (!anew && !/^[a-z0-9][a-z0-9 .-]{0,39}$/i.test(body.name)) return json({ error: 'A name has up to 40 letters, digits, spaces, dots and dashes, and begins with a letter or a digit.' }, 400);
       const one = s.clusters.clusters.find((c) => c.id === cluster) ?? { id: `c-${s.clusters.clusters.length + 9}`, name: body.name, state: 'expected', since: until };
       if (!anew) s.clusters.clusters.push(one);
-      return json({ id: one.id, name: one.name, until, ...s.newCluster,
+      one.awaited = true;
+      return json({ id: one.id, name: one.name, until, look: `kubectl --namespace agenity logs deployment/${release(one.id)}-pods`, ...s.newCluster,
         command: `helm upgrade --install ${release(one.id)} ${s.newCluster.file ? './agenity-0.36.0.tgz' : 'https://agenity.example.org/building/agenity-0.36.0.tgz'} --namespace agenity --create-namespace --reset-then-reuse-values --set-string home.line=${'bWFkZS11cA'.repeat(24)}` });
     }
     if (cluster && method === 'DELETE') { s.clusters.clusters = s.clusters.clusters.filter((c) => c.id !== cluster); return json({ ok: true }); }

@@ -47,9 +47,11 @@ func ImagesOf(said Images, version string) (Images, error) {
 	return is, nil
 }
 
-// split is an image as the chart has it: the name, and what stands after the last colon. For a digest the
-// name ends with "@sha256" then, and both together are the same again.
+// split is an image as the chart has it: the name, and its tag or its digest.
 func split(image string) (name, tag string) {
+	if name, digest, is := strings.Cut(image, "@"); is {
+		return name, digest
+	}
 	at := strings.LastIndex(image, ":")
 	if at < strings.LastIndex(image, "/") || at < 0 {
 		return image, ""

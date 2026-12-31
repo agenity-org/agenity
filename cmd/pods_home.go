@@ -34,7 +34,7 @@ func callsHome(ctx context.Context, cluster *pods.Cluster, p *pods.Pods) error {
 	}
 	post := &line.Post{
 		Door: door, Key: key, Dial: dialOver(door, key, nil), Say: log.Printf,
-		Orders: (&pods.Handler{Pods: p, Door: here, Wall: wall}).OverLine(),
+		Orders: (&pods.Handler{Pods: p, Door: here, Wall: wall, Version: Version, Token: line.Sum(door.Token)}).OverLine(),
 	}
 	p.Alone(post.Away)
 	ctx, stop := context.WithCancel(ctx)

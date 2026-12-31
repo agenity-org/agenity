@@ -65,6 +65,7 @@ func TestAPersonConnectsACluster(t *testing.T) {
 		t.Errorf("without a chart the page reads: %s", text)
 	}
 	s.Clusters.Chart, s.Clusters.NoChart, s.Clusters.From = []byte("a chart"), "", []string{"registry.example.org"}
+	s.Clusters.Images, s.Clusters.Version = []string{"registry.example.org/a:1", "registry.example.org/b:1"}, "1.2.3"
 	if code, text := ask("POST", "/api/v1/clusters", `{"name":"$(id)"}`, nil); code != 400 || !strings.Contains(text, "A name has up to 40") {
 		t.Errorf("a name that is none: %d %s", code, text)
 	}
@@ -75,7 +76,7 @@ func TestAPersonConnectsACluster(t *testing.T) {
 	// The command is one line of plain signs, so it is the same in every shell.
 	form := regexp.MustCompile(`^helm upgrade --install agenity-(b[a-z0-9]{12}) http://127\.0\.0\.1:\d+/building/agenity-1\.2\.3\.tgz --namespace agenity --create-namespace --reset-then-reuse-values --set-string home\.line=([A-Za-z0-9_-]+)$`)
 	is := form.FindStringSubmatch(one.Command)
-	if is == nil || is[1] != one.ID || one.File != "" || one.Unseen != "" {
+	if is == nil || is[1] != one.ID || one.File != "" || one.Unseen != "" || one.Look != "kubectl --namespace agenity logs deployment/agenity-"+one.ID+"-pods" {
 		t.Fatalf("the command is %q: %+v", one.Command, one)
 	}
 	if left := time.Until(one.Until); left > buildings.Lasts || left < buildings.Lasts-time.Minute {
@@ -87,7 +88,7 @@ func TestAPersonConnectsACluster(t *testing.T) {
 		t.Fatalf("its door: %+v, %v", door, err)
 	}
 	if _, text := ask("GET", "/api/v1/clusters", "", nil); strings.Contains(text, door.Token) || !strings.Contains(text, `"state":"expected"`) || !strings.Contains(text, `"to":"127.0.0.1:`) ||
-		!strings.Contains(text, `"from":["registry.example.org"]`) || !strings.Contains(text, `"remove":"helm uninstall agenity-`+one.ID+` --namespace agenity"`) {
+		!strings.Contains(text, `"from":["registry.example.org"],"images":["registry.example.org/a:1","registry.example.org/b:1"]`) || !strings.Contains(text, `"remove":"helm uninstall agenity-`+one.ID+` --namespace agenity"`) {
 		t.Errorf("the page reads: %s", text)
 	}
 

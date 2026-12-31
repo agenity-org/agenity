@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,8 +32,8 @@ type Host struct {
 	// OnRefused is told when somebody comes as this container and is not let in.
 	OnRefused func(id, why string)
 	// OnGuest is told who may come in, for a way on which a container has to be let in before it
-	// reaches Agenity: the token of one that is invited, later its key, and neither when it is
-	// dropped. It must not call the Host.
+	// reaches Agenity: the token of one that is invited, later its key, both for one that is
+	// renewed (Renew), and neither when it is dropped. It must not call the Host.
 	OnGuest func(id, token, key string)
 	// Later says of a container that is not let in now whether it will be: Agenity was started again
 	// and has not come to its agent yet. That one is sent away without a word and comes again. A
@@ -60,7 +61,7 @@ type Host struct {
 type guest struct {
 	token [sha256.Size]byte
 	until time.Time // the token works until then, once; zero when it does not
-	key   string    // "" until it came
+	key   string    // "" until it came; with it and until, either opens the line
 	conn  ssh.Conn  // nil while there is no line
 	since time.Time // when conn came or went
 }
@@ -91,6 +92,42 @@ func (h *Host) Invite(id string, lasts time.Duration) string {
 	token, sum := NewToken()
 	h.expect(id, token, sum, time.Now().Add(lasts))
 	return token
+}
+
+// Renew is Invite for one that is known: its key counts until somebody comes with the token. So what works
+// there goes on until then, also when nobody ever comes.
+func (h *Host) Renew(id string, lasts time.Duration) string {
+	h.mu.Lock()
+	g := h.guests[id]
+	if g == nil || g.key == "" {
+		h.mu.Unlock()
+		return h.Invite(id, lasts)
+	}
+	defer h.mu.Unlock()
+	token, sum := NewToken()
+	g.token, g.until = sum, time.Now().Add(lasts)
+	h.tellLocked(id, token, g.key)
+	return token
+}
+
+// Spent ends the token of one that has come with the key that it had already: SSH then asks for no token, so
+// it says by its sum (Sum) that it has it. False when that is not the token that is awaited.
+func (h *Host) Spent(id, sum string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	g := h.guests[id]
+	if g == nil || g.key == "" || g.until.IsZero() || subtle.ConstantTimeCompare([]byte(hex.EncodeToString(g.token[:])), []byte(sum)) != 1 {
+		return false
+	}
+	g.until = time.Time{}
+	h.tellLocked(id, "", g.key)
+	return true
+}
+
+// Sum names a token to whoever knows it, and nobody finds the token by that.
+func Sum(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 // Prolong lets a container that has not come yet come later: nobody could start it so far.
@@ -244,7 +281,7 @@ func (h *Host) letIn(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, e
 		return nil, h.refused(id, errStranger)
 	case g.key == print:
 		return &ssh.Permissions{Extensions: map[string]string{"id": id}}, nil
-	case g.key != "":
+	case g.key != "" && g.until.IsZero():
 		return nil, h.refused(id, errUsed)
 	}
 	return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{
@@ -271,7 +308,7 @@ func (h *Host) spend(id, key string, token []byte) error {
 		return errStranger
 	case subtle.ConstantTimeCompare(sum[:], g.token[:]) != 1:
 		return errToken
-	case g.key != "":
+	case g.key != "" && g.until.IsZero():
 		return errUsed
 	case time.Now().After(g.until):
 		return errLate

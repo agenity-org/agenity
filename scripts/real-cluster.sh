@@ -1005,6 +1005,7 @@ commits() {
 at_github() { "$engine" exec "$outside-github" wget -qO- http://127.0.0.1:3000/said | jq -r --arg c "$commit" '[.[] | select(.commit == $c)] | last | .state'; }
 is_at_github() { [ "$(at_github)" = "$1" ]; }
 cluster_is() { api GET clusters | jq -e --arg s "$1" '.clusters[0].state == $s'; }
+cluster_has() { api GET clusters | jq -e ".clusters[0] | $1"; }
 # beside is what runs of a check beside that Agenity. The brackets keep the one that looks out of it.
 beside() { "$engine" exec "$outside-agenity" sh -c 'grep -l "tasks/chec[k]" /proc/[0-9]*/cmdline 2> /dev/null' || true; }
 # only <Pod>: no Pod of a round is there but that one.
@@ -1061,6 +1062,12 @@ END
 
   # From now on k and box look at what that command has installed.
   ns=agenity
+
+  # The rules that many a company has: no Pod with more rights than it needs, and none without limits.
+  kubectl label namespace agenity pod-security.kubernetes.io/enforce=restricted > "$work/rules" 2>&1 || fail "$(cat "$work/rules")"
+  if grep -i violate "$work/rules"; then fail "what the command has installed breaks the rules of Kubernetes for restricted Pods"; fi
+  k create quota rules --hard=requests.cpu=8,requests.memory=16Gi,limits.cpu=16,limits.memory=16Gi > /dev/null
+
   mapfile -t doors < <(kubectl get nodes -o json | jq -r '.items[].status.addresses[] | select(.type == "InternalIP") | .address + ":10250"')
   doors+=("$(kubectl get endpoints kubernetes --namespace default -o json | jq -r '.subsets[0] | "\(.addresses[0].ip):\(.ports[0].port)"')")
   mapfile -t open_there < <(opened "$house" "${doors[@]}")
@@ -1111,9 +1118,17 @@ END
   is_check '.tries == 2 and (.reds // 0) == 0' > /dev/null || fail "it counts against the change: $(check)"
   within 30 "GitHub has the result" is_at_github success
   within 90 "no Pod of a round is left" no_box
+
+  # A new command, as after an update of that Agenity. What is there works on until it is typed, and then the
+  # command counts no more, also for somebody who has read it.
+  does POST "clusters/$cellar/again" '{}'
+  cluster_has '.state == "here" and .awaited' > /dev/null || fail "a new command cuts what is there: $(api GET clusters)"
+  bash -c "$(jq -r .command "$work/answer")" > "$work/typed" 2>&1 || fail "the second command does not work: $(tail -5 "$work/typed")"
+  within 180 "the cluster has come with the new command" cluster_has '.state == "here" and (.awaited | not)'
+  [ "$(kubectl get deployments --namespace agenity -o name | wc -l)" = 1 ] || fail "the second command has installed a second one"
   "$engine" exec "$outside-github" wget -qO- http://127.0.0.1:3000/said > "$work/said"
   if grep -i cellar "$work/said"; then fail "the Git server is told the name of the cluster"; fi
-  seen "one command connected the cluster. Agenity opens no connection to it, and the cluster none to the Git server. A push was checked in a Pod there, green and red, and GitHub has the results. The line was cut in the middle of a check: the page said so, the check ran nowhere else, and $((SECONDS - from)) s after the line was back the round was green"
+  seen "one command connected the cluster. Agenity opens no connection to it, and the cluster none to the Git server. A push was checked in a Pod there, green and red, in a namespace for restricted Pods with a quota, and GitHub has the results. The line was cut in the middle of a check: the page said so, the check ran nowhere else, and $((SECONDS - from)) s after the line was back the round was green"
 }
 chosen() { api GET rounds | jq -e --arg w "$1" '.where.words == $w'; }
 # outside_door makes api ask that Agenity. Only in this point, and in what is said of it when it is not right.
