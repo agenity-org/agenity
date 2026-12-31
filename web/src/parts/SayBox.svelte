@@ -11,15 +11,18 @@
     stopLabel     what
     voice         the buttons to speak with
     element       the field itself
+    onkeydown     hears of a key first, and may take it (preventDefault). What else is given goes to the field
 -->
 <script>
   import Button from './Button.svelte';
   import { w } from '../words/index.js';
-  let { value = $bindable(''), label, placeholder = '', onsend = () => {}, onstop = undefined, stopLabel = w.parts.stop, voice, element = $bindable(), testid = 'say' } = $props();
+  let { value = $bindable(''), label, placeholder = '', onsend = () => {}, onstop = undefined, stopLabel = w.parts.stop, voice, element = $bindable(), testid = 'say', onkeydown: hears = undefined, ...rest } = $props();
 
   const stops = $derived(!!onstop && !value.trim());
   function send() { const text = value; if (!text.trim()) return; value = ''; onsend(text); element?.focus(); }
   function onkeydown(e) {
+    hears?.(e);
+    if (e.defaultPrevented) return;
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     send();
@@ -29,7 +32,7 @@
 </script>
 
 <div class="box">
-  <textarea bind:this={element} bind:value {onkeydown} rows="1" aria-label={label} {placeholder} data-testid="{testid}-box"></textarea>
+  <textarea bind:this={element} bind:value {onkeydown} rows="1" aria-label={label} {placeholder} data-testid="{testid}-box" {...rest}></textarea>
   <div class="send"><Button sign={stops ? 'halt' : 'send'} label={stops ? stopLabel : w.parts.send} disabled={!stops && !value.trim()} onclick={() => (stops ? onstop() : send())} data-testid="{testid}-send" /></div>
   {@render voice?.()}
 </div>

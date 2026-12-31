@@ -18,7 +18,7 @@ func TestOnlyOneLeads(t *testing.T) {
 		}
 		reads := false
 		switch tool {
-		case "spawn", "spawn_worker", "propose_plan", "plan_answered", "write_ticket", "prove", "alert_human", "close_question", "stop_session", "pause", "hand_over", "note", "record_event",
+		case "spawn", "spawn_worker", "propose_plan", "plan_answered", "write_ticket", "prove", "alert_human", "close_question", "stop_session", "pause", "hand_over", "note", "remember", "record_event",
 			"assign", "create_team", "join_team", "leave_team", "grant_channel", "set_review_axis", "set_scorecard", "record_verdict", "project_ticket":
 		default:
 			reads = true

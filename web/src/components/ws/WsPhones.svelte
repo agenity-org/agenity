@@ -3,6 +3,9 @@
   minutes and works once; from then on it has a key of its own (docs/adr/0020).
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import Icon from '../Icon.svelte';
@@ -97,60 +100,45 @@
       </ol>
       <p class="aaa">It works once, for {left >= 60 ? `${Math.ceil(left / 60)} more minutes` : `${left} more seconds`}. Show it to nobody: whoever has it can talk in your name.</p>
       <div class="acts">
-        <a class="btn here" href={inApp}>Open in the app</a>
-        <button class="btn" onclick={copy}>{copied ? 'Copied' : 'Copy the link'}</button>
-        <button class="btn" onclick={() => (code = null)}>Close</button>
+        <span class="here"><Button href={inApp}>Open in the app</Button></span>
+        <Button onclick={copy}>{copied ? 'Copied' : 'Copy the link'}</Button>
+        <Button onclick={() => (code = null)}>Close</Button>
       </div>
     </div>
   </div>
 {:else if !loading && hub}
-  <p><button class="btn primary" onclick={connect} disabled={making}>{making ? 'One moment…' : 'Connect a phone'}</button></p>
+  <p><Button full onclick={connect} busy={making}>{making ? 'One moment…' : 'Connect a phone'}</Button></p>
 {:else if !loading && !error}
   <p class="aaa">A phone finds this Agenity over a hub, and it has none. Start it with <code>--hub-url</code> and the address of one, or with <code>--direct-address</code> when phones reach it itself.</p>
 {/if}
 
 {#if phones.length}
-  <ul>
+  <Rows label="Your phones">
     {#each phones as p (p.id)}
-      <li>
-        <Icon name="phone" size={20} />
-        <span class="who"><b>{p.name}</b><span class:up={p.here}>{when(p)}</span></span>
-        {#if leaving === p.id}
-          <span class="sure">It has to be connected anew after that. <button class="btn danger" onclick={() => remove(p)}>Remove</button> <button class="btn" onclick={() => (leaving = null)}>Keep</button></span>
-        {:else}
-          <button class="btn" aria-label="Remove {p.name}" onclick={() => (leaving = p.id)}>Remove</button>
-        {/if}
-      </li>
+      <Row title={p.name} more={leaving === p.id ? 'It has to be connected anew after that.' : when(p)}>
+        {#snippet lead()}<Icon name="phone" size={24} />{/snippet}
+        {#snippet tail()}
+          {#if leaving === p.id}<Button danger onclick={() => remove(p)}>Remove</Button><Button onclick={() => (leaving = null)}>Keep</Button>
+          {:else}<Button label="Remove {p.name}" onclick={() => (leaving = p.id)}>Remove</Button>{/if}
+        {/snippet}
+      </Row>
     {/each}
-  </ul>
+  </Rows>
 {/if}
 
 <style>
-  .code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.4rem; align-items: center; margin: 0.4rem 0 1.2rem; padding: 1.1rem; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
-  svg { width: 100%; border-radius: 8px; }
-  ol { margin: 0 0 0.6rem; padding-left: 1.2rem; line-height: 1.7; font-size: 0.94rem; }
-  .acts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+  .code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s5); align-items: center; max-width: 44rem; margin-bottom: var(--s5); padding: var(--s4); background: var(--tint); }
+  svg { width: 100%; }
+  ol { margin: 0 0 var(--s3); padding-inline-start: 1.2rem; line-height: 1.7; }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
   .here { display: none; }
-  a { color: var(--calm-accent-text); }
-  ul { margin: 0.6rem 0 0; padding: 0; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; overflow: hidden; }
-  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.7rem 1rem; }
-  ol li { display: list-item; padding: 0; }
-  ul li + li { border-top: 1px solid var(--calm-border); }
-  .who { flex: 1; min-width: 9rem; display: grid; }
-  .who b { font-weight: 600; font-size: 0.94rem; overflow-wrap: anywhere; }
-  .who span { font-size: 0.82rem; color: var(--calm-fg-muted); }
-  .who .up { color: var(--calm-ok-text); }
-  .sure { font-size: 0.84rem; color: var(--calm-fg-muted); }
-  .btn { display: inline-flex; align-items: center; min-height: 34px; padding: 0 0.9rem; border: 1px solid var(--calm-border-strong); border-radius: 8px; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.86rem; text-decoration: none; cursor: pointer; }
-  .btn:hover { background: var(--calm-surface-2); }
-  .btn.primary { border-color: transparent; background: var(--calm-primary); color: var(--calm-on-primary); }
-  .btn.danger { color: var(--calm-danger-text); }
-  .bad { color: var(--calm-danger-text); }
-  .good { display: flex; align-items: center; gap: 0.5rem; color: var(--calm-ok-text); }
+  .aaa { color: var(--soft); }
+  .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
+  .good { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); color: var(--sea); font-weight: var(--w-strong); }
+  p + :global(ul) { margin-top: var(--s4); }
   @media (max-width: 700px) {
     .code { grid-template-columns: 1fr; }
     svg { max-width: 260px; justify-self: center; }
-    .btn { min-height: 44px; }
   }
   /* The page is open on the phone itself: its camera cannot see this. */
   @media (pointer: coarse) { .here { display: inline-flex; } }

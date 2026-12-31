@@ -152,6 +152,18 @@ func tookThen(s State) map[string]int64 {
 	return all
 }
 
+// A lead that puts a ticket into work and gives it away has not worked at it, and nothing went over. An hour later it did.
+func TestWhatIsGivenAwayAtOnceDoesNotGoOver(t *testing.T) {
+	for after, want := range map[time.Duration]int64{time.Minute: 0, time.Hour: 1} {
+		made, begun := event("1", 1, TicketCreated, noon, Data{}), event("2", 1, WorkStarted, noon.Add(time.Hour), Data{})
+		begun.By.Agent = "ann"
+		given := event("3", 1, WorkHandedOver, begun.At.Add(after), Data{To: "bob", Why: Given})
+		if got := Fold([]Event{made, begun, given}, noon.Add(day)).Took.Until(noon.Add(day))[Handed+Given]; got != want {
+			t.Errorf("given away after %s: it went over %d times", after, got)
+		}
+	}
+}
+
 // What the checks and the cost were at a moment is what was counted when that moment was now, and nothing gets lost.
 func TestTheSumsAreAsTheyWereAndAddUp(t *testing.T) {
 	end, sum := noon.Add(14*day), func(sums map[string]int64, of string) (all int64) {

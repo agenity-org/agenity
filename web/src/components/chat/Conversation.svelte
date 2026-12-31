@@ -28,12 +28,13 @@
   import { stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
-  import { inOneLine, takeBack } from '../../lib/home.svelte.js';
+  import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import Look from '../home/Look.svelte';
   import Question from '../home/Question.svelte';
   import Face from './Face.svelte';
+  import Noted from './Noted.svelte';
   import Icon from '../Icon.svelte';
   import Words from './Words.svelte';
 
@@ -95,10 +96,12 @@
     if (!body.trim()) return;
     const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), answers: to[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
+    if (to[0]) saysTo(to[0], m.body);
     toEnd();
     const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body, to) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
     mine = mine.map((x) => (x.id !== m.id ? x : r?.ok ? { ...x, waits: false, id: answer?.id ?? x.id, missed: answer?.missed } : { ...x, waits: false, unsent: answer?.error || NO_ANSWER }));
+    if (to[0] && !r?.ok) saysTo(to[0], '');
     load();
     if (to.length) loadChats();
   }
@@ -223,7 +226,11 @@
             {#if to}<button type="button" class="about" title={w.chat.goTo} onclick={() => lookAt(to)}>{inOneLine(to.body, 90)}</button>{/if}
             {#if w.chat.kinds[m.kind]}<p class="kind" data-kind={m.kind}>{w.chat.kinds[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
-            {#if m.item?.kind === 'question' && !m.item.ended}
+            {#if m.item && !m.item.ended && ['question', 'look'].includes(m.item.kind) && (onHome.has(m.item.id) || onHome.reads)}
+              <!-- Its card stands beside this, and one of them is enough. -->
+              {#if m.item.kind === 'question' && doneWith(m.item.id)}<p class="over" role="status">{w.home.answered(doneWith(m.item.id))}</p>
+              {:else if onHome.has(m.item.id) && !doneWith(m.item.id)}<button type="button" class="leads" onclick={() => onHome.leadsTo(m.item.id)}>{m.item.kind === 'look' ? w.chat.lookOnHome : w.chat.onHome}</button>{/if}
+            {:else if m.item?.kind === 'question' && !m.item.ended}
               <Question q={m.item} onsent={load} />
             {:else if m.item?.kind === 'question'}
               <!-- Wherever it was answered, it says so itself, unless the answer stands right under it. -->
@@ -243,6 +250,7 @@
             {:else if m.missed && m.later}<p class="later">It gets this message as soon as it runs again.</p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
+            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} body={m.body} onchanged={load} />{/if}
             {#if m.at_once}
               <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
               <div class="at-once" data-testid="at-once">
@@ -346,6 +354,7 @@
   .at-once { align-self: flex-start; max-width: min(92%, 38rem); margin-top: 0.8rem; padding: var(--s2) var(--s4) var(--s3); border-inline-start: 6px solid var(--sun); background: var(--tint); overflow-wrap: anywhere; }
   .at-once p { margin: 0 0 0.2rem; }
   .at-once .soft { margin: var(--s1) 0 0; font-size: var(--small); color: var(--soft); }
+  .leads { min-height: var(--size-tap); padding: 0; border: 0; background: none; font-size: var(--small); font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: 3px; }
   .over { margin: 0.35rem 0 0; font-size: var(--small); color: var(--soft); }
   .undo, article > :global(:is([data-testid=question], [data-testid=look])) { margin-top: 0.6rem; }
   .answers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin: 0 0 0.4rem; padding: 0 0.4rem 0 1.1rem; font-size: var(--small); color: var(--soft); }

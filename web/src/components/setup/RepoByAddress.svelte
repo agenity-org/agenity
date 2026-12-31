@@ -14,6 +14,8 @@
 <script>
   import { onDestroy, untrack } from 'svelte';
   import { NO_ANSWER } from '../../lib/answer.js';
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
 
   let { selectedRepo = $bindable(null), onselect, needsAccount = false } = $props();
 
@@ -71,27 +73,14 @@
 </script>
 
 <form class="by-address" onsubmit={look}>
-  <label for="repo-address">Address of the project</label>
-  <input
-    id="repo-address"
-    type="text"
-    inputmode="url"
-    bind:value={address}
-    oninput={forget}
-    placeholder="https://github.com/owner/name"
-    autocomplete="off"
-    autocapitalize="off"
-    spellcheck="false"
-  />
-  <p class="hint">Copy it from the address line of your browser. A public project needs no account.</p>
-  {#if error}
-    <p class="connect-error" role="alert">⚠ {error}</p>
-  {/if}
+  <Field label="Address of the project" why="Copy it from the address line of your browser. A public project needs no account." trouble={error}>
+    <input type="text" inputmode="url" bind:value={address} oninput={forget} placeholder="https://github.com/owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+  </Field>
   <div class="buttons">
     {#if meant}
-      <button type="button" class="primary" onclick={take}>Take {meant}</button>
+      <Button full onclick={take}>Take {meant}</Button>
     {:else if !selectedRepo}
-      <button type="submit" class="primary" disabled={!address.trim() || !!looking}>{looking ? 'Looking…' : 'Use this address'}</button>
+      <Button type="submit" full disabled={!address.trim() || !!looking}>{looking ? 'Looking…' : 'Use this address'}</Button>
     {/if}
   </div>
 </form>
@@ -110,18 +99,7 @@
 {/if}
 
 <style>
-  .by-address { display: flex; flex-direction: column; gap: 0.35rem; }
-  label { color: var(--fg-muted, #888); font-size: 0.82rem; }
-  input { padding: 0.4rem 0.55rem; border-radius: 4px; border: 1px solid var(--border, #2a2a2a); background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5); font: inherit; }
-  .hint { margin: 0; color: var(--fg-muted, #888); font-size: 0.85rem; }
-  .connect-error {
-    margin: 0; padding: 0.45rem 0.7rem;
-    background: color-mix(in srgb, var(--danger, #e74c3c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger, #e74c3c) 35%, transparent);
-    border-radius: 4px; color: var(--danger, #e74c3c); font-size: 0.85rem;
-  }
-  .buttons { display: flex; }
-  .primary { background: var(--accent-2, #87ceeb); border: 0; color: var(--bg-elevated, #0a0a0a); padding: 0.45rem 0.95rem; border-radius: 4px; cursor: pointer; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
-  .primary:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
-  .picked { margin: 0.65rem 0 0.35rem 0; color: var(--fg, #fff); font-size: 0.88rem; }
-  .picked strong { color: var(--accent-2, #87ceeb); }
+  .buttons { display: flex; margin-top: var(--s3); }
+  .picked { margin: var(--s3) 0 var(--s1); color: var(--ink); overflow-wrap: anywhere; }
+  .hint { color: var(--soft); font-size: var(--small); }
 </style>

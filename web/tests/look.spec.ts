@@ -198,7 +198,7 @@ test('who listens hears names, numbers and what is going on', async ({ page }) =
   await expect(page.getByRole('img', { name: '2 things wait for you' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'The team' }).getByRole('listitem')).toHaveCount(4);
   await expect(page.getByRole('status').filter({ hasText: 'Looking up the board' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('The Git server does not answer.');
+  await expect(page.getByRole('alert').filter({ hasText: 'The board could not be shown' })).toContainText('The Git server does not answer.');
   // After five seconds it says that this is long, and never before.
   await expect(page.getByText('This takes longer than usual')).toHaveCount(0);
   await expect(page.getByText('This takes longer than usual')).toBeVisible({ timeout: 6000 });

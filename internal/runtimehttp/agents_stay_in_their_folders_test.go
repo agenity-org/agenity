@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -33,6 +34,7 @@ type household struct {
 	home, state, repos string
 	started            string            // where the stand-in for podman leaves its arguments
 	own                map[string]string // the credentials of the agents that call as themselves, see itsOwn
+	card string // what came with the last answer of a tool: what the agent has to know about the person
 	rt                 *runtime.Runtime
 	person             *Server
 	tools              string
@@ -80,6 +82,7 @@ func (h *household) startDaemon() {
 	if err := tools.AddHTTPListener("127.0.0.1:0"); err != nil {
 		h.t.Fatal(err)
 	}
+	rt.KeepOwn(own.Open(h.state, own.Places(h.state, "")))
 	h.rt, h.person, h.tools = rt, New(rt), "http://"+tools.ExtraListenerAddrs()[0]+"/mcp?token=person"
 	h.t.Cleanup(func() {
 		tools.Stop()
@@ -156,8 +159,12 @@ func (h *household) call(agent, tool string, args map[string]any) (answer string
 			IsError bool
 		}
 	}
-	if err != nil || json.Unmarshal(body, &a) != nil || len(a.Result.Content) != 1 {
+	if err != nil || json.Unmarshal(body, &a) != nil || len(a.Result.Content) == 0 {
 		h.t.Fatalf("%s: not the answer of a tool (%v): %.300s", tool, err, body)
+	}
+	h.card = ""
+	for _, more := range a.Result.Content[1:] {
+		h.card += more.Text
 	}
 	return a.Result.Content[0].Text, a.Result.IsError
 }

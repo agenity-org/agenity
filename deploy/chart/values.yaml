@@ -45,6 +45,13 @@ register:
   # `client_id_file` and `client_secret_file`.
   keysSecret: ""
 
+# What opens the things that each person has said and kept for themselves (docs/adr/0042). They lie encrypted on the
+# disk below, so this has to come from another place: 32 random bytes or more in one entry with the name `secret`.
+# Name one of the two. Without it the page "Mine" says that the key lies beside the things. When it is lost, so are they.
+own:
+  secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of OpenBao
+  secret: ""               # or a Secret of this namespace
+
 # Persistence — SQLite file lives here; agent state dirs hang off it.
 persistence:
   enabled: true
