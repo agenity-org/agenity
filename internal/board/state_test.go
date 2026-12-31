@@ -189,6 +189,68 @@ func TestAServerThatHasNeverAnswered(t *testing.T) {
 	}
 }
 
+// The list of the tickets is here before what happened to them. Who wants to know how far a project is waits for that, and
+// who wants its tickets has them.
+func TestTheFirstListIsNotTheLog(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	h.Add(boardtest.Issue{Labels: []string{"points/3"}})
+	listed, goesOn, known := make(chan bool, 10), make(chan bool), make(chan Known, 2)
+	h.Before = func(r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/timeline") {
+			listed <- true
+			<-goesOn
+		}
+	}
+	s := scribe(t, h, nil)
+	asks := func() {
+		is, err := s.Known(context.Background(), h.Repo(), false, time.Now())
+		if err != nil {
+			t.Error(err)
+		}
+		known <- is
+	}
+	go asks()
+	<-listed
+	go asks()
+	if is, err := s.Known(context.Background(), h.Repo(), true, time.Now()); err != nil || len(is.Issues) != 1 {
+		t.Errorf("the tickets: %+v, %v", is.Issues, err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(known); n != 0 {
+		t.Errorf("%d had an answer before the log had one", n)
+	}
+	close(goesOn)
+	for range 2 {
+		if is := <-known; len(is.Days) != 1 || is.Days[0].Left != 3 {
+			t.Errorf("how far it is: %+v", is.Days)
+		}
+	}
+}
+
+// In a project without a ticket nothing happens, and still only the first one who asks waits for its server.
+func TestAnEmptyProjectIsKnownToo(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	s := scribe(t, h, nil)
+	if is, err := s.Known(context.Background(), h.Repo(), false, time.Now()); err != nil || is.AsOf.IsZero() || len(is.Days) != 0 {
+		t.Fatalf("%+v, %v", is, err)
+	}
+	k, asked, goesOn := s.of(h.Repo()), make(chan bool, 10), make(chan bool)
+	h.Before = func(*http.Request) { asked <- true; <-goesOn }
+	defer close(goesOn)
+	s.mu.Lock()
+	k.asked = time.Now().Add(-2 * fresh)
+	s.mu.Unlock()
+	for range 2 {
+		began := time.Now()
+		if _, err := s.Known(context.Background(), h.Repo(), false, time.Now()); err != nil || time.Since(began) > patience/2 {
+			t.Errorf("after %v: %v", time.Since(began), err)
+		}
+	}
+	<-asked // it is read again meanwhile
+}
+
 // What the daemon itself writes into the log is news too.
 func TestTheLogOfTheOthersIsNews(t *testing.T) {
 	h := boardtest.New(t, "gitea")

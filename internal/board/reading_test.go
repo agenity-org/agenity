@@ -398,8 +398,12 @@ func TestAHistoryIsAskedWhenItCanSaySomethingNew(t *testing.T) {
 	clock = clock.Add(-10 * time.Minute) // somebody has put the clock of the server right
 	parks(2)
 	reads("one was changed, and the clock goes back", 1, "#2 ticket.parked")
+	parks(5)
+	clock = clock.Add(time.Second)
+	h.Edit(5, func(i *boardtest.Issue) { i.Labels = []string{"points/3"} })
+	reads("another one was changed twice, so it looks as before", 2, "#5 ticket.parked", "#5 ticket.parked back")
 	s.settled()
-	reads("the last time for that one too", 1)
+	reads("the last time for these two", 2)
 
 	clock = time.Now()
 	h.Hides(true)
