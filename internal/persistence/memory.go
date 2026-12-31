@@ -29,6 +29,8 @@ type MemoryRepository interface {
 	Find(ctx context.Context, sets []int64, groups [][]string, limit int) ([]MemoryPassage, error)
 	// Passages returns passages by their ID, or all of one source in their order.
 	Passages(ctx context.Context, sets []int64, ids []int64, source int64) ([]MemoryPassage, error)
+	// Reading is what was kept of a source with MemorySource.Reading, nil when nothing was.
+	Reading(ctx context.Context, sets []int64, source int64) ([]byte, error)
 	// Relations returns what these sources say, or what is said about these addresses.
 	Relations(ctx context.Context, sets []int64, q MemoryRelationQuery) ([]MemoryRelation, error)
 
@@ -64,6 +66,8 @@ type MemorySource struct {
 	Learned   time.Time // when it was read
 	Passages  []MemoryPassage
 	Relations []MemoryRelation
+	// Reading is all that was found in a file whose format takes long to read, as internal/memory packs it. Only Put takes it.
+	Reading []byte
 }
 
 // MemoryPassage is a piece of a source with its place there.

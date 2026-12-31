@@ -20,18 +20,19 @@ const Unread = "unread:"
 
 // The kinds of files that are not read, by their endings, and what a document itself says against it.
 var (
-	unreadKinds = []string{Unread + "picture", Unread + "pdf", Unread + "slides", Unread + "older", Unread + "password", Unread + "broken", Unread + "large"}
+	unreadKinds = []string{Unread + "picture", Unread + "pdf" /* before they were read */, Unread + "slides", Unread + "older", Unread + "password", Unread + "broken", Unread + "large"}
 	fileKinds   = append([]string{Text, Decision, Lesson, Rule}, unreadKinds...)
 
 	notReadYet = map[string]string{
-		".pdf": "pdf", ".pptx": "slides", ".ppt": "slides", ".odp": "slides", ".doc": "older", ".xls": "older", ".rtf": "older", ".odt": "older", ".ods": "older",
+		".pptx": "slides", ".ppt": "slides", ".odp": "slides", ".doc": "older", ".xls": "older", ".rtf": "older", ".odt": "older", ".ods": "older",
 		".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".gif": "picture", ".webp": "picture", ".tif": "picture", ".tiff": "picture", ".heic": "picture", ".bmp": "picture",
 	}
 	ofTests = regexp.MustCompile(`(?i)(^|/)(test|tests|testdata|__tests__|spec|specs|fixtures?|e2e|snapshots?|__snapshots__)/`)
 )
 
 // left counts what a document has and its reader does not give: "changes" that nobody has accepted, "hidden" texts,
-// "comments", "pictures", "sheets", "rows".
+// "comments", "pictures", "sheets", "rows", and of a PDF "scans", which are pages that are a picture, and "pages" for which
+// there was no time. "scanned" are pages whose text a scanner has read: they are given, and letters in them can be wrong.
 type left map[string]int
 
 // reading is what a reader finds in a file.
@@ -48,6 +49,8 @@ func formatOf(name string) func([]byte) (reading, error) {
 		return word
 	case ".xlsx", ".xlsm":
 		return sheets
+	case ".pdf":
+		return paged
 	case ".html", ".htm", ".xhtml":
 		return func(content []byte) (reading, error) {
 			title, pieces := webpage(clean(string(content)))

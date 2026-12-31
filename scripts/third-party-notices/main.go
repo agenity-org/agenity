@@ -1,7 +1,7 @@
 // Command third-party-notices writes THIRD_PARTY_NOTICES: the licence of everything
 // that a release holds besides Agenity's own code. These are the Go modules that are
 // linked into the program, Go itself, the npm packages in the built dashboard, and the
-// program that listens and the letters there. It fails when one of them comes without a licence text.
+// program that listens and the letters there, and PDFium. It fails when one of them comes without a licence text.
 //
 // In the root of the repository, after `npm run build` in web:
 //
@@ -62,10 +62,11 @@ func write() error {
 	if err != nil {
 		return err
 	}
-	// The program that listens in the page and its letters came as they are, and no list knows them.
+	// The program that listens in the page, its letters and the one that reads PDF came as they are, and no list knows them.
 	asTheyAre := []part{
 		{"TinyASR", "as built by its makers", []string{"web/src/lib/ear"}},
 		{"Archivo", "6.0.2 of @fontsource-variable/archivo", []string{"web/src/fonts"}},
+		{"PDFium", "chromium/8193 with what is built into it, inside github.com/klippa-app/go-pdfium", []string{"internal/pdf/licences"}},
 	}
 	text, err := noticesOf(append(append(modules, packages...), asTheyAre...))
 	if err != nil {

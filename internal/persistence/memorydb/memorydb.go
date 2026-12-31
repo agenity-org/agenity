@@ -161,6 +161,11 @@ func (d *DB) Put(ctx context.Context, project string, sources []persistence.Memo
 			if err != nil {
 				return err
 			}
+			if len(s.Reading) > 0 {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO memory_readings (source, reading) VALUES ($1, $2)`, id, s.Reading); err != nil {
+					return err
+				}
+			}
 			for nr, p := range s.Passages {
 				c.passage(set, p.Terms, p.Size, 1)
 				passages = append(passages, []any{id, set, nr, p.Place, p.Head, p.Body, strings.TrimSpace(setWord(set) + " " + p.Terms), p.Size})
@@ -213,7 +218,7 @@ func (d *DB) empty(ctx context.Context, tx *sql.Tx, c change, project, address s
 	if err != nil {
 		return 0, err
 	}
-	for _, q := range []string{`DELETE FROM memory_passages WHERE source = $1`, `DELETE FROM memory_relations WHERE source = $1`} {
+	for _, q := range []string{`DELETE FROM memory_passages WHERE source = $1`, `DELETE FROM memory_relations WHERE source = $1`, `DELETE FROM memory_readings WHERE source = $1`} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {
 			return 0, err
 		}
@@ -293,6 +298,19 @@ func (d *DB) insert(ctx context.Context, tx *sql.Tx, into string, rows [][]any, 
 		}
 	}
 	return nil
+}
+
+func (d *DB) Reading(ctx context.Context, sets []int64, source int64) (reading []byte, err error) {
+	if len(sets) == 0 {
+		return nil, nil
+	}
+	err = read(ctx, d.db, `SELECT r.reading FROM memory_readings r JOIN memory_sources s ON s.id = r.source WHERE r.source = $1 AND s.readers IN `+these(sets), args{source}, func(scan func(...any) error) error {
+		return scan(&reading)
+	})
+	if err != nil {
+		return nil, d.fail("Reading", err)
+	}
+	return reading, nil
 }
 
 func (d *DB) Sources(ctx context.Context, sets []int64, q persistence.MemorySourceQuery) (found []persistence.MemorySource, err error) {
