@@ -104,7 +104,7 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 	}
 	w, name := d.wish, d.spec.Name
 	tells := words != "" && (w.Owes || w.Serves && d.worked.After(w.Told) && d.asked.IsZero() && !r.toldLocked(d, words))
-	r.wishLocked(d, wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told, Of: w.Of})
+	r.wishLocked(d, wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told, Of: w.Of, With: w.With})
 	r.mu.Unlock()
 	if tells {
 		r.HumanInbox(name, words)

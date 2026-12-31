@@ -177,6 +177,7 @@ type firstBefore struct {
 // Change is that somebody else is the first person now.
 type Change struct {
 	Was  string // the ID that they had until now, "" when they had none or when nobody is it at the moment
+	Left string // the ID under which whoever was it until now goes on, "" when nobody was it
 	Text string
 }
 
@@ -237,7 +238,7 @@ func (p *People) leaveFirstLocked() {
 	*first = Person{ID: first.ID, Since: first.Since}
 	p.kept.People = append(p.kept.People, &one)
 	p.kept.Taken, p.kept.Found = time.Time{}, time.Time{}
-	p.news = append(p.news, Change{Text: fmt.Sprintf("AGENITY_FIRST_PERSON names somebody else now: this Agenity does not belong to %s any more. It belongs to whom it names as soon as they sign in.",
+	p.news = append(p.news, Change{Left: one.ID, Text: fmt.Sprintf("AGENITY_FIRST_PERSON names somebody else now: this Agenity does not belong to %s any more. It belongs to whom it names as soon as they sign in.",
 		cmp.Or(one.Name, one.Mail, one.Subject))})
 }
 

@@ -70,6 +70,9 @@ type Message struct {
 	// Person is the ID of the person who wrote it, "" for the first one and where no person did. As with
 	// Talk, no request can say it.
 	Person string `json:"-"`
+
+	// Private says who else reads what a person wrote (docs/adr/0029, 6d). As with Talk, no request can say it.
+	Private string `json:"-"`
 }
 
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
@@ -80,6 +83,8 @@ type SavedMessage struct {
 	Talk string `json:"chepherd_talk,omitempty"`
 	// Person is Message.Person.
 	Person string `json:"agenity_person,omitempty"`
+	// Private is Message.Private. It is "" in a row of an earlier version.
+	Private string `json:"agenity_private,omitempty"`
 	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row
 	// that does not say so: one of a version before, or a task that came another way.
 	Channels []string `json:"chepherd_channels"`

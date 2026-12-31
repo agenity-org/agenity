@@ -297,6 +297,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	known.Hears(func(c people.Change) {
 		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
 		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
+		rt.WasFirst(c.Left)
 		rt.IsFirstNow(c.Was)
 	})
 	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions

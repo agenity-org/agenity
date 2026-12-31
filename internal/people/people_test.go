@@ -346,11 +346,14 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 		var news []Change
 		p.Hears(func(c Change) { news = append(news, c) })
 		if len(news) != 1 || !strings.Contains(news[0].Text, "Person eve") {
-			t.Errorf("the start does not say it: %+v", news)
+			t.Fatalf("the start does not say it: %+v", news)
 		}
 		eve := come(t, p, signIn("eve"), nothing) // before Ada has come
 		if eve == p.First() {
 			t.Fatal("she is still the first person")
+		}
+		if news[0].Left != eve {
+			t.Errorf("it is told that she goes on as %q, and she is %q", news[0].Left, eve)
 		}
 		if ada := come(t, p, signIn("ada"), something); ada != p.First() {
 			t.Fatal("Ada is not the first person")

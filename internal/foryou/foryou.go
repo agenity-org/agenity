@@ -272,6 +272,19 @@ func (l *List) One(id string) (Item, bool) {
 	return Item{}, false
 }
 
+// WasFirst writes down who the first person was when an item came that names nobody: somebody else is it from now on.
+func (l *List) WasFirst(then func(at time.Time) string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	for i := range l.kept.Items {
+		if o := &l.kept.Items[i]; o.Person == "" {
+			o.Person = then(o.At)
+		}
+	}
+	l.saveLocked()
+}
+
 // All are those for which is says so, the oldest first.
 func (l *List) All(is func(Item) bool) (all []Item) {
 	l.mu.Lock()
