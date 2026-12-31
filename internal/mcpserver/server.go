@@ -882,7 +882,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
 			s.rt.HeardPerson(w.Caller)
-			s.rt.AnswersTo(w.Caller, inputMsg.Talk, saved.Person)
+			s.rt.AnswersTo(w.Caller, saved.Talk, saved.Person)
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller, inputMsg.From)
 		}

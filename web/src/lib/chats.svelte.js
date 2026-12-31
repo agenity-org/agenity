@@ -125,3 +125,10 @@ export function nowTalking() {
   const list = all || [], above = list.find((c) => c.itself);
   return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;
 }
+
+// One message that the person wants to see: with whom it is, and its ID. The frame opens the conversation,
+// which goes to the message and says that it did.
+let sought = $state.raw({ name: "", id: "" });
+export const soughtMessage = () => sought;
+export function goToMessage(name, id) { sought = { name, id }; page.showsChat(name); }
+export function messageFound() { sought = { name: "", id: "" }; }

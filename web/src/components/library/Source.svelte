@@ -6,6 +6,7 @@
     onclose
     ongo         (id) open another one
     onbelongs    (id) show how it belongs to the rest
+    onmessage    (chat, id) go to the message in which an agent has shown it
 -->
 <script>
   import Words from '../chat/Words.svelte';
@@ -17,7 +18,7 @@
   import { ask } from '../../lib/setup.js';
   import { lang, w } from '../../words/index.js';
 
-  let { team, id, repo = '', onclose = () => {}, ongo = () => {}, onbelongs = () => {} } = $props();
+  let { team, id, repo = '', onclose = () => {}, ongo = () => {}, onbelongs = () => {}, onmessage = () => {} } = $props();
   const t = w.library;
 
   let has = $state(null), trouble = $state(''), turn = 0;
@@ -29,11 +30,12 @@
   $effect(() => { team; id; has = null; trouble = ''; read(); });
 
   const file = $derived(id.startsWith('file:'));
-  const written = $derived(file && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line
-  const parts = $derived(has && file ? around(has) : ['', '', '']);
+  const written = $derived(file && !has?.passages && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line
+  const parts = $derived(has && file && !has.passages ? around(has) : ['', '', '']);
   const place = $derived(rows(has?.place));
-  // Only some lines stand here: there are others above or below them.
-  const some = $derived(!!place && (has.from > 1 || !!parts[2]));
+  // Only a part stands here: there is more above or below it.
+  const some = $derived(!!has?.part && (!!place || !!has.passages));
+  const message = $derived(has?.kind === 'message' ? has.id : has?.shown?.message);
   const date = (at) => when(at, Date.now(), lang);
   const seen = (e) => { const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; requestAnimationFrame(() => e.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })); };
 </script>
@@ -45,11 +47,12 @@
     {#if has.newer}<p class="state">{t.older} <button onclick={() => ongo(thing(has.newer.id))}>{t.now}</button></p>{/if}
     {#if has.state === 'replaced'}<p class="state">{#if has.by?.there}{t.replacedBy} <button onclick={() => ongo(has.by.id)}>{called(has.by)}</button>{:else}{t.replaced}{/if}</p>
     {:else if has.state === 'source-changed'}<p class="state">{has.moved?.length ? t.movedLines(has.moved) : t.moved}</p>{/if}
+    {#if has.shown}<p class="shown">{has.shown.quote}</p>{/if}
     {#if some}<p class="part">{t.partOf} <button onclick={() => ongo(id.replace(/#.*$/, ''))}>{t.whole}</button></p>{/if}
     <div class="text">
       {#if written}
         <pre tabindex="-1">{#each parts as p, i}{#if p}{#if i === 1}<span class="place" use:seen>{p}</span>{:else}{p}{/if}{'\n'}{/if}{/each}</pre>
-      {:else if file}
+      {:else if file && !has.passages}
         {#each parts as p, i}{#if p.trim()}{#if i === 1}<div class="place" use:seen><Words text={p} {repo} /></div>{:else}<Words text={p} {repo} />{/if}{/if}{/each}
       {:else}
         {#each has.passages || [] as p (p.place)}
@@ -64,6 +67,7 @@
   {#snippet actions()}
     {#if has}
       <Button onclick={() => onbelongs(thing(has.id))}>{t.belongs}</Button>
+      {#if message && has.chat}<Button onclick={() => onmessage(has.chat, message.replace(/^message:/, ''))}>{t.toMessage}</Button>{/if}
       {#if has.url}<Button href={has.url} target="_blank" rel="noopener noreferrer">{t.open(server(has.url))}</Button>{/if}
     {/if}
   {/snippet}
@@ -71,6 +75,7 @@
 
 <style>
   .state { margin-bottom: var(--s3); padding: var(--s2) var(--s3); background: var(--sun-wash); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+  .shown { margin-bottom: var(--s3); padding-inline-start: var(--s3); border-inline-start: 1px solid var(--edge); overflow-wrap: anywhere; }
   .part, .by { color: var(--soft); font-size: var(--small); }
   .part { margin-bottom: var(--s3); }
   .by { margin-bottom: var(--s1); }

@@ -22,7 +22,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, modelOf, ofTheProgram, onNews, page, runsOn, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, messageFound, modelOf, ofTheProgram, onNews, page, runsOn, soughtMessage, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
@@ -119,6 +119,20 @@
   // The news can bring a message before its own answer is here. Then it is in the rows already.
   const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && !r.by && r.body === m.body && !m.before?.has(r.id)));
   const all = $derived([...(rows || []), ...[...mine, ...said].filter((m) => !arrived(m)).sort((a, b) => (a.at < b.at ? -1 : 1))]);
+  // From elsewhere on the page to one message: it comes into sight and stands out. Before the next line, which goes to the end.
+  let sought = $state('');
+  $effect(() => {
+    const { name: whose, id } = soughtMessage();
+    if (whose !== name || !rows) return;
+    untrack(() => {
+      messageFound();
+      const m = all.find((o) => isRow(o, id));
+      sought = m?.id || '';
+      if (!m) { trouble = t.notThere; return; }
+      below = false;
+      tick().then(() => lookAt(m));
+    });
+  });
   $effect(() => { shown; works; helpers.length; if (untrack(() => below)) toEnd(); });
 
   // A message that belongs to an earlier one. When the person has written more since they asked, the answer stands under what they asked, and one
@@ -212,7 +226,7 @@
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
           <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
-          <article id={`m-${m.id}`} tabindex="-1" class:person={m.by_person} class:other={m.by} class:first={m.first} class:late={m.late !== undefined} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
+          <article id={`m-${m.id}`} tabindex="-1" class:person={m.by_person} class:other={m.by} class:first={m.first} class:late={m.late !== undefined} class:waits={m.waits || m.says} class:sought={m.id === sought} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
             {#if m.late !== undefined}<p class="by">{t.late(title, m.late)}</p>
             {:else if m.by && m.first}<p class="by">{m.by}</p>{:else}<span class="heard">{m.by_person ? m.by || t.you : title}:</span>{/if}
             {#if m.about}<button type="button" class="about" title={t.goTo} onclick={() => lookAt(m.about)}>{inOneLine(m.about.body, 90)}</button>{/if}
@@ -325,6 +339,8 @@
   article:focus:not(:focus-visible) { outline: 0; }
   article.first { margin-top: var(--s4); }
   article.person { display: flex; flex-direction: column; align-items: flex-end; }
+  article.sought { padding: var(--s2) var(--s3); margin-inline: calc(-1 * var(--s3)); background: var(--sun-wash); box-shadow: inset 4px 0 0 var(--sun); outline: none; }
+  :global([dir='rtl']) article.sought { box-shadow: inset -4px 0 0 var(--sun); }
   .bubble { max-width: min(86%, 36rem); padding: 10px 14px; border-radius: 18px; border-end-end-radius: 2px; background: var(--tint); white-space: pre-wrap; overflow-wrap: anywhere; }
   .waits .bubble { opacity: 0.75; }
   time { display: block; margin-top: 2px; font-size: var(--tiny); color: var(--soft); }

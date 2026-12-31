@@ -20,7 +20,7 @@ func TestTheCrewSaysWhoIsForWhat(t *testing.T) {
 	git.Add(boardtest.Issue{Title: "The till", Labels: []string{"status/in-progress"}})
 	crew := func() (all []string) {
 		t.Helper()
-		for _, way := range []http.Handler{h.firstPage(), h.person.ForPhones()} {
+		for _, way := range []http.Handler{h.firstPage(), h.person.whatAPhoneAsks()} {
 			var got struct{ Agents []crewMember }
 			rec := h.ask(way.ServeHTTP, http.MethodGet, "/api/v1/crew", nil)
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {

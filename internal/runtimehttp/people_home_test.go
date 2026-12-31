@@ -203,6 +203,54 @@ func TestAQuestionBelongsToOnePerson(t *testing.T) {
 	}
 }
 
+// An agent of Ada reads what Grace has written to it, with its own tool as it does in life. What it asks and says then is
+// for Grace, and stands under her words.
+func TestAnAgentAnswersWhoeverHasWrittenToIt(t *testing.T) {
+	h := theTwo(t, "link")
+	h.can.Store(true)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.itsOwn("ann")
+	reads := func() {
+		t.Helper()
+		_, all := h.rt.WorksForTest("ann")
+		if len(all) == 0 {
+			t.Fatal("nothing waits for ann")
+		}
+		for _, id := range all {
+			if said, refused := h.call("ann", "get_task", map[string]any{"taskID": id}); refused {
+				t.Fatal(said)
+			}
+		}
+	}
+	waits := func(token string) (texts []string) {
+		questions, _ := h.forYouOf(token)
+		for _, q := range questions {
+			texts = append(texts, q.Text)
+		}
+		return texts
+	}
+	last := func(token string) chatRow {
+		t.Helper()
+		var got struct{ Messages []chatRow }
+		answer(t, h.person, token, "GET", "/api/v1/chats/ann/messages", "", 200, &got)
+		return got.Messages[len(got.Messages)-1]
+	}
+	h.writes(h.grace(), "ann", "Can we sell simit?")
+	hers := last(h.grace()).ID
+	reads()
+	h.talkers.tells("ann", "answer", "Yes, from Monday on.")
+	if is := last(h.grace()); is.Body != "Yes, from Monday on." || is.Answers != hers {
+		t.Errorf("Grace reads %q as the answer to %q, and has written %q", is.Body, is.Answers, hers)
+	}
+	h.writes(h.grace(), "ann", "And who bakes them?")
+	reads()
+	h.talkers.tells("ann", "question", "Shall your aunt bake them?", "why=Only you know her.")
+	same(t, "for Grace, who has written to ann", waits(h.grace()), "Shall your aunt bake them?")
+	same(t, "for Ada, for whom ann works", waits(h.ada()))
+	h.nobodyElse("Ada", h.ada(), "aunt")
+}
+
 // A phone in the pocket shows what waits for whoever it belongs to: the note, its buttons and the number at the icon.
 func TestTheNotesOfAPhoneAreForItsPerson(t *testing.T) {
 	h := theShop(t, "link")

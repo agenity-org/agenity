@@ -78,7 +78,7 @@ function Of({ team }: { team: string }) {
 const KINDS = ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'];
 function holds(x: From) {
   const all = KINDS.filter((k) => x.count[k]).map((k) => t.counted(k, x.count[k], x.count[k].toLocaleString())).join(', ');
-  return [all || t.empty, x.read ? t.read(whenWas(x.read)) : x.said ? '' : t.notRead, x.said && t.failedToRead(x.said)].filter(Boolean).join('\n');
+  return [all || t.empty, x.read ? t.read(whenWas(x.read)) : x.said ? '' : t.notRead, x.said].filter(Boolean).join('\n');
 }
 /** The places of one source that speak of it. */
 function Found({ all, onopen }: { all: Hit[]; onopen(id: string): void }) {
