@@ -63,7 +63,8 @@ type Post struct {
 
 	mu      sync.Mutex
 	conn    ssh.Conn
-	why     string // there is no line, for people
+	why     string    // there is no line, for people
+	down    time.Time // since when, zero while there is one
 	changed chan struct{}
 }
 
@@ -160,6 +161,11 @@ func (p *Post) set(c ssh.Conn, why string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.conn, p.why = c, why
+	if c != nil {
+		p.down = time.Time{}
+	} else if p.down.IsZero() {
+		p.down = time.Now()
+	}
 	if p.changed != nil {
 		close(p.changed)
 	}
@@ -171,6 +177,16 @@ func (p *Post) Stands() (is bool, why string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.conn != nil, first(p.why, "It has not called yet.")
+}
+
+// Away is for how long there has been no line now, 0 while there is one and before the first knock.
+func (p *Post) Away() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.down.IsZero() {
+		return 0
+	}
+	return time.Since(p.down)
 }
 
 // Carry passes a connection of a container on to that door of Agenity, and returns when it ends. While

@@ -845,11 +845,18 @@ END
 
 point_8() {
   begin 8 "A check that needs too much, and one that ends our programs"
-  local us fay
+  local us fay big="python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
   begins_fay
   us=$(ourselves) fay=$(pod fay | calm)
   does PUT rounds/settings '{"memory_mib": 1024, "disk_mib": 1024}'
-  pushes memory 'say Hello' <<< "python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
+  # As long as no check has passed within so little, nobody knows whether the change or the limit is wrong.
+  pushes unknown 'say Hello' <<< "$big"
+  comes_out broke 180
+  is_check '.limit == "memory" and .tries == 1 and (.words | contains("1 GB") and contains("No check of this project has passed within that yet"))' > /dev/null ||
+    fail "it does not say that nobody knows whether it was the change"
+  pushes small 'say Hello' <<< "$hello"
+  comes_out green 180
+  pushes memory 'say Hello' <<< "$big"
   comes_out red 180
   is_check '.limit == "memory" and (.words | contains("1 GB"))' > /dev/null || fail "it does not say that it was the memory"
   pushes disk 'say Hello' <<< "head -c 3000000000 /dev/zero > big; sleep 90; $hello"
@@ -872,7 +879,7 @@ END
   [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
   [ "$(pod fay | calm)" = "$fay" ] || fail "fay has another Pod"
   within 30 "no Pod of a round is left" no_box
-  seen "red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. No Pod of Agenity or of an agent noticed"
+  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. No Pod of Agenity or of an agent noticed"
 }
 
 on_step() { is_check '.state == "runs" and .step == "check"'; }
@@ -1105,6 +1112,7 @@ END
   sleep 10
   [ -z "$(beside)" ] || fail "the check runs beside Agenity, where nobody has chosen it to run"
   only "$old" > /dev/null || fail "the check has a second Pod: $(k get pods)"
+  within 120 "the cluster keeps no Pod of a line that stays away" no_box
   is_check '.state == "waits"' > /dev/null || fail "the round waits no more, and nobody was there: $(check)"
   line_cut D
   from=$SECONDS

@@ -695,6 +695,28 @@ func (s Site) lost(ctx context.Context) bool {
 	return places.CodeOf(err) == places.NotReached
 }
 
+// asksAgain is after how long a place that does not answer is asked again to remove a box. Tests change it.
+var asksAgain = 5 * time.Second
+
+// stopsLater removes a box in a place that does not answer just now. It does not go on for long: a cluster
+// somewhere else removes by itself what it has when nobody has called for a minute (pods.Alone), and what
+// an earlier Agenity has left goes before the first box of the next one (Sweep).
+func (s Site) stopsLater(id string, pause time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	for err := error(nil); ; {
+		select {
+		case <-ctx.Done():
+			fmt.Fprintf(os.Stderr, "delivery: a box was not removed: %v\n", err)
+			return
+		case <-time.After(pause):
+		}
+		if err = s.Stop(ctx, id); places.CodeOf(err) != places.NotReached {
+			return
+		}
+	}
+}
+
 // errNoLine: see lost.
 var errNoLine = errors.New("the line to its cluster broke")
 
@@ -724,7 +746,9 @@ func (c *container) close() {
 	c.of.host.Drop(c.id)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if err := c.at.Stop(ctx, c.id); err != nil {
+	if err := c.at.Stop(ctx, c.id); places.CodeOf(err) == places.NotReached {
+		go c.at.stopsLater(c.id, asksAgain)
+	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: a box was not removed: %v\n", err)
 	}
 	<-c.over

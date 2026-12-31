@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -68,7 +69,8 @@ func (b *bench) inBuilding(env ...string) *building {
 	b.t.Helper()
 	at := &building{Cluster: podstest.New(b.t, pods.Audience, append([]string{"CHEPHERD_MISE=" + b.mise}, env...)...)}
 	p := pods.New(&pods.Cluster{Address: at.URL, TokenFile: at.TokenOfPods, Client: at.Client}, pods.Settings{
-		Namespace: podstest.Namespace, Owner: "agenity", AgentImage: "example.org/agent:1", CPUs: 4, MemoryMiB: 8192, Disk: "10Gi", Pods: 20, Say: b.t.Logf})
+		Namespace: podstest.Namespace, Owner: "agenity", AgentImage: "example.org/agent:1", CPUs: 4, MemoryMiB: 8192, Disk: "10Gi", Pods: 20, Say: b.t.Logf,
+		KeepJob: cmp.Or(b.keepJob, 3*time.Second)})
 	host, err := line.NewHost(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32)))
 	if err != nil {
 		b.t.Fatal(err)
@@ -131,6 +133,7 @@ func (b *bench) inBuilding(env ...string) *building {
 	b.t.Cleanup(func() { cancel(); over.Wait() })
 	door := httptest.NewServer(at.post.ServePost("box")) // in the building, for its boxes
 	b.t.Cleanup(door.Close)
+	p.Alone(at.post.Away)
 	at.orders.Door = "ws" + strings.TrimPrefix(door.URL, "http")
 	at.way = places.Called("cellar", func(ctx context.Context) (net.Conn, error) { return host.Orders(ctx, "cellar") })
 	at.up = func() bool { is, _ := host.Line("cellar"); return is }
@@ -202,6 +205,77 @@ func TestTheLineOfABuildingBreaksInTheMiddle(t *testing.T) {
 	if r.Reds != 0 {
 		t.Errorf("a line that broke counts against the change: %+v", r)
 	}
+	at.keepsNothing(t)
+}
+
+// keepsNothing waits until the building has no Pod of ours any more.
+func (at *building) keepsNothing(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); len(at.Left()) > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the building keeps %q", at.Left())
+		}
+	}
+}
+
+// waitsThere pushes something that gets no room in the building, and returns when Agenity knows that its Pod
+// waits there.
+func (b *bench) waitsThere(branch string) (commit string) {
+	b.t.Helper()
+	commit = b.push(branch, "waits (#7)", map[string]string{"waits": branch})
+	b.until(commit, func(r Round) bool {
+		return r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "No computer of the cluster has")
+	})
+	return commit
+}
+
+// Somebody else's cluster keeps nothing of ours, whatever becomes of the line. Each of these Pods still
+// waits for a computer, so none ends by itself.
+func TestABuildingKeepsNoPodOfOurs(t *testing.T) {
+	was := asksAgain
+	asksAgain = 200 * time.Millisecond
+	t.Cleanup(func() { asksAgain = was })
+	t.Run("the line stays away for good", func(t *testing.T) {
+		b := newBench(t)
+		at := b.inBuilding()
+		at.Hold(podstest.NoRoom)
+		b.run()
+		b.choose("cellar")
+		b.waitsThere("feat/7-a")
+		at.cut(true)
+		at.keepsNothing(t)
+	})
+	t.Run("a newer push while the line is away for a moment", func(t *testing.T) {
+		b := newBench(t)
+		b.keepJob = time.Hour // so it is not the building that takes it away
+		at := b.inBuilding()
+		at.Hold(podstest.NoRoom)
+		b.run()
+		b.choose("cellar")
+		old := b.waitsThere("feat/7-a")
+		at.cut(true)
+		commit := b.push("feat/7-a", "newer (#7)", map[string]string{"newer": "x\n"})
+		b.until(old, func(r Round) bool { return r.State == Ended })
+		at.Hold(nil)
+		at.cut(false)
+		b.ends(commit, Green)
+		at.keepsNothing(t)
+	})
+	t.Run("a moment without a line takes nothing away", func(t *testing.T) {
+		b := newBench(t)
+		at := b.inBuilding()
+		at.Hold(podstest.NoRoom)
+		b.run()
+		b.choose("cellar")
+		commit := b.waitsThere("feat/7-a")
+		at.cut(true)
+		at.cut(false)
+		at.Hold(nil)
+		b.ends(commit, Green)
+		if n := len(at.Made()); n != 1 {
+			t.Errorf("%d Pods for one round: what waits for an image would begin anew at each breath of the line", n)
+		}
+	})
 }
 
 // A token of the cluster is asked for at the port also when nobody was named who may come in.
