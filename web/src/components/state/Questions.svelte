@@ -18,7 +18,7 @@
   import Lanes from './Lanes.svelte';
   import { untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
-  import { forYou } from '../../lib/chats.svelte.js';
+  import { calledOf, forYou } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { begunOf, daysAt, lanesOf, linesAt, momentAt, provenOf, tallyAt, ticketsAt, unitOf } from '../../lib/course.js';
   import { costs } from '../../lib/progress.js';
@@ -59,7 +59,7 @@
     const a = alone.get(k.number);
     return {
       id: k.number, name: title(k), value: k.age, says: w.long(k.age), needs: a?.needs, show: a && !['waits', 'gone', 'nobody'].includes(a.why) ? a.who : '', onclick: () => onticket(k.number),
-      more: [a ? w.why(a, now) : w.hasIt(k.name, w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
+      more: [a ? w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now) : w.hasIt(calledOf(k.name), w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
     };
   }));
 
@@ -120,7 +120,7 @@
     <p>{!begun.length ? w.nothingBegun : usual ? w.usually(lines.half * 1000, usual) : w.notUsual}</p>
     {#if begun.length}
       <Bars label={w.begunLabel} bars={shown} line={usual}>
-        {#snippet tail(b)}{#if b.show}<Button onclick={() => onagent(b.show)} data-leads>{w.show(b.show)}</Button>{/if}{/snippet}
+        {#snippet tail(b)}{#if b.show}<Button onclick={() => onagent(b.show)} data-leads>{w.show(calledOf(b.show))}</Button>{/if}{/snippet}
       </Bars>
     {/if}
     {#if begun.length > shown.length}<Button onclick={() => (all = true)} data-leads>{w.showAll(begun.length)}</Button>{/if}

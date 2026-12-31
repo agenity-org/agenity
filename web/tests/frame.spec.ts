@@ -53,6 +53,26 @@ test('the places stand at the left, the way back and a reload lead where one was
   }
 });
 
+test('what stands in an empty box to write in is never cut off', async ({ page }) => {
+  api.sessions = [agent('lead', { team: 'shop', plan: { goal: 'x' } })];
+  await open(page, { to: '#/talk/lead' });
+  for (const width of [320, 390, 760, 960, 1240, 1360]) {
+    await page.setViewportSize({ width, height: 860 });
+    const box = page.getByRole('textbox', { name: /^Message to/ });
+    await expect(box).toBeVisible();
+    // It is drawn anew when the page changes its shape: what is gone has no width.
+    await expect(async () => {
+      const [text, room] = await box.evaluate((e: HTMLTextAreaElement) => {
+        const s = getComputedStyle(e), c = document.createElement('canvas').getContext('2d')!;
+        c.font = s.font;
+        return [c.measureText(e.placeholder).width, e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)];
+      });
+      expect(text, `${width} wide`).toBeGreaterThan(20);
+      expect(text, `${width} wide`).toBeLessThanOrEqual(room);
+    }).toPass({ timeout: 4000 });
+  }
+});
+
 test('beside a project stands the conversation with its own lead, and the head says of which project', async ({ page }) => {
   const lead = (team: string) => agent(`${team}-lead`, { team, repo_url: `https://github.com/example/${team}`, plan: { goal: team } });
   api.sessions = [lead('shop'), lead('blog'), agent('ben', { team: 'shop', repo_url: 'https://github.com/example/shop' })];

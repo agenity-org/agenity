@@ -73,6 +73,8 @@ test('the list has every agent by project, the lead first, and says what is new'
   await open(page);
   const list = page.getByRole('navigation', { name: 'Your conversations' });
   await expect(list.getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']); // the newest message first
+  await expect(list.getByRole('list', { name: 'shop', exact: true }).getByTestId('chat-row'), 'whoever hears the page knows which Tech Lead it is').toHaveText([/Tech Lead/, /tester/, /writer/]);
+  await expect(list.getByRole('list', { name: 'blog', exact: true }).getByTestId('chat-row')).toHaveText([/Tech Lead/]);
   await expect(page.getByTestId('chat-row')).toHaveText([/Tech Lead.*working on it/s, /Tech Lead/, /tester.*Two tests are red/s, /writer.*No messages yet/s]);
   await expect(row(page, 'tester').getByLabel('1 new')).toBeVisible();
   await expect(row(page, 'blog').getByLabel('1 new').or(page.getByTestId('chat-row').first().getByLabel('1 new'))).toBeVisible();

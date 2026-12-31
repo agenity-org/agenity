@@ -332,7 +332,7 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
   await expect(page.getByRole('region', { name: 'work' })).toContainText('lasts about 40 minutes at this speed');
   await expect(page.getByRole('region', { name: 'home' })).toContainText('takes over next');
   await expect(page.getByRole('row', { name: /^helper/ })).toContainText('$0.40 of $2.00');
-  await expect(page.getByRole('row', { name: /^lead/ })).toContainText(/Tech lead.*\$3\.50/);
+  await expect(page.getByRole('row', { name: /^Tech Lead/ })).toContainText(/Tech lead.*\$3\.50/);
   await page.screenshot({ path: info.outputPath('costs.png') });
   expect(await paleTexts(page, '.settings')).toEqual([]);
 });

@@ -4,7 +4,6 @@ import { long } from './state.js';
 export default {
   // The list
   yours: 'Your conversations',
-  noProject: 'Without a project',
   writing: 'writing …',
   working: 'working on it …',
   cannot: 'cannot answer now',

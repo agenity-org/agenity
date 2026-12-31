@@ -17,8 +17,9 @@
   import Pick from '../parts/Pick.svelte';
   import SayBox from '../parts/SayBox.svelte';
   import { ticketLink } from '../frame/does.svelte.js';
+  import { projectName } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
-  import { chatOf } from '../lib/chats.svelte.js';
+  import { calledOf, chatOf } from '../lib/chats.svelte.js';
 
   let { team = '', known = [], sessions = [], onteam = () => {}, only = 0, onall = () => {}, head } = $props();
 
@@ -64,7 +65,7 @@
     const here = names.includes(selectedScope);
     if (here && (chosen || composeBody || has(selectedScope))) return;
     if (!here) chosen = '';
-    const next = ['default', ...names].find((n) => names.includes(n) && has(n));
+    const next = [...names.filter((n) => n !== 'default'), 'default'].find((n) => names.includes(n) && has(n));
     if (next || !here) selectedScope = next || names[0];
   }
   $effect(() => {
@@ -378,11 +379,11 @@
 
   // What became of a message, by the names in its row. A row without any says nothing.
   function became(m) {
-    const all = [];
+    const all = [], names = (of) => of.map((n) => calledOf(n));
     if (m.reached_nobody) all.push({ bad: true, text: r.nobody });
-    if (m.undelivered?.length) all.push({ bad: true, text: r.notTo(m.undelivered) });
-    if (m.failed?.length) all.push({ bad: true, text: r.failed(m.failed) });
-    if (m.delivered?.length) all.push({ bad: false, text: r.delivered(m.delivered) });
+    if (m.undelivered?.length) all.push({ bad: true, text: r.notTo(names(m.undelivered)) });
+    if (m.failed?.length) all.push({ bad: true, text: r.failed(names(m.failed)) });
+    if (m.delivered?.length) all.push({ bad: false, text: r.delivered(names(m.delivered)) });
     for (const text of notAnswered(m, sessions)) all.push({ bad: true, text });
     return all;
   }
@@ -425,12 +426,12 @@
 </script>
 
 {#snippet choice()}
-  <span class="members" role="img" aria-label={members.length ? r.with(members.map((n) => (n === 'operator' ? r.you : n))) : undefined}>
-    {#each members.slice(0, 8) as name (name)}<span title={name === 'operator' ? r.you : name}><Face chat={faceOf(name)} size={30} /></span>{/each}
+  <span class="members" role="img" aria-label={members.length ? r.with(members.map((n) => (n === 'operator' ? r.you : calledOf(n)))) : undefined}>
+    {#each members.slice(0, 8) as name (name)}<span title={name === 'operator' ? r.you : calledOf(name)}><Face chat={faceOf(name)} size={30} /></span>{/each}
     {#if members.length > 8}<small>{r.more(members.length - 8)}</small>{/if}
   </span>
   <Pick label={r.team} value={selectedScope} onchange={(name) => { selectedScope = name; choose(name); }} data-testid="team-picker">
-    {#each teams.length ? teams : [selectedScope] as t (t)}<option value={t}>{t}</option>{/each}
+    {#each teams.length ? teams : [selectedScope] as t (t)}<option value={t}>{projectName(t)}</option>{/each}
   </Pick>
 {/snippet}
 
@@ -452,7 +453,7 @@
           {@const same = isGrouped(msgs, mi)}
           <article class="msg" class:same data-testid="transcript-row" data-kind={m.kind || 'message'} data-message={m.id}>
             {#if !same}<span class="face"><Face chat={faceOf(m.author, m.by)} size={36} /></span>{/if}
-            <p class="who"><b class="chip from" class:heard={same}>{m.author === 'operator' ? m.by || r.you : m.author}</b> <time datetime={m.created_at} title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</time>{#if toOf(m).length} <span>{r.to(toOf(m))}</span>{/if}</p>
+            <p class="who"><b class="chip from" class:heard={same}>{m.author === 'operator' ? m.by || r.you : calledOf(m.author)}</b>{#if m.author !== 'operator' && calledOf(m.author) !== m.author} <span class="handle">@{m.author}</span>{/if} <time datetime={m.created_at} title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</time>{#if toOf(m).length} <span>{r.to(toOf(m).map((n) => calledOf(n)))}</span>{/if}</p>
             <div class="says">
               {#if r.kind[kindOf(m)]}<span class="kind {kindOf(m)}">{r.kind[kindOf(m)]}</span>{/if}
               <span class="body">{@html renderBody(isLong(m.body) && !expanded[m.id] ? { ...m, body: preview(m.body) } : m)}</span>
@@ -464,7 +465,7 @@
       {/each}
     {/each}
     {#if transcript.scope === selectedScope && !sortedMessages.length}<Empty title={only && transcript.messages.length ? r.noneNames(only) : r.empty} />{/if}
-    {#if atWork.length && transcript.messages?.length}<p class="at-work" data-testid="at-work">{r.works(atWork)}</p>{/if}
+    {#if atWork.length && transcript.messages?.length}<p class="at-work" data-testid="at-work">{r.works(atWork.map((n) => calledOf(n)))}</p>{/if}
     {#if old}<p class="bad" role="status">{r.noLine}</p>{/if}
   </div>
 
@@ -478,7 +479,7 @@
           {/each}
         </ul>
       {/if}
-      <SayBox bind:value={composeBody} bind:element={composeEl} label={r.label} placeholder={r.write(defaultTarget)} onsend={send} testid="transcript" data-testid="transcript-compose"
+      <SayBox bind:value={composeBody} bind:element={composeEl} label={r.label} placeholder={r.write(calledOf(defaultTarget))} onsend={send} testid="transcript" data-testid="transcript-compose"
         onkeydown={handleKeydown} oninput={handleInput} onclick={handleClickOrSelect} onkeyup={handleClickOrSelect} onblur={handleBlur}
         aria-autocomplete="list" aria-controls={mentionOpen ? `${id}-names` : undefined} aria-activedescendant={mentionOpen && mentionFiltered.length ? `${id}-${mentionIndex}` : undefined} />
     </div>

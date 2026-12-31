@@ -89,7 +89,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     await expect(home(page).getByRole('heading', { level: 2 })).toHaveText([/^For you\s*2$/, /^To look at\s*1$/, /^At work\s*1$/, /^New since /]);
     await expect(part(page, /^For you/).getByRole('img', { name: '2 things wait for you' })).toHaveText('2');
     await expect(cards(page).first().getByRole('button').first(), 'the first thing under the sentence, also on a phone').toBeInViewport();
-    await expect(cards(page).first()).toContainText('Tech Lead · 20 minutes ago');
+    await expect(cards(page).first()).toContainText('ann · 20 minutes ago');
     await expect(cards(page).first().getByRole('heading')).toHaveText('Which bank account gets the payments?');
     await expect(cards(page).first()).toContainText('The contract with the bank is yours.');
     await expect(cards(page).first()).toContainText('Until then: All but the payment goes on.');
@@ -392,7 +392,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       const first = asked.getByTestId('at-once');
       await expect(first).toContainText('Agenity, for now');
       await expect(first).toContainText('The order page, #12, is in work, and its tests run.');
-      await expect(first).toContainText('Tech Lead answers here when its step is over.');
+      await expect(first).toContainText('ann answers here when its step is over.');
       await expect(number(page)).toHaveCount(0);
       const plain = page.getByTestId('at-once').nth(1);
       await expect(plain.getByText('when its step is over'), 'it says that itself').toHaveCount(0);
@@ -404,10 +404,10 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       api.news();
       const late = page.getByTestId('message').nth(1);
       await expect(late, 'under its question, not under the newer one').toContainText('It is done.');
-      await expect(late).toContainText('Tech Lead, 3 minutes later');
+      await expect(late).toContainText('ann, 3 minutes later');
       await expect(page.getByTestId('message').last()).toContainText('And who pays?');
       await expect(page.getByTestId('message').filter({ hasText: 'It is done.' }), 'it stands there once').toHaveCount(1);
-      await expect(page.getByTestId('answered-above'), 'one line where it came').toHaveText(/^\s*Tech Lead has answered “How far is the order page\?”\s*$/);
+      await expect(page.getByTestId('answered-above'), 'one line where it came').toHaveText(/^\s*ann has answered “How far is the order page\?”\s*$/);
       await expect(first).toContainText('Agenity, for now');
       await expect(first, 'it has answered').not.toContainText('when its step is over');
     });
@@ -558,10 +558,33 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       const done = api.tells('ann', 'finished', 'The menu is online.'), no = api.tells('ann', 'problem', 'The check of the form failed twice.');
       api.home.shop.news = [{ ...no, by: 'ann' }, { ...done, by: 'ann' }];
       await open(page);
-      await expect(part(page, /^New/).getByRole('listitem')).toHaveText([/^\s*A problem: The check/, /^\s*Finished: The menu/]);
+      await expect(part(page, /^New/).getByRole('listitem')).toHaveText([/^\s*Finished: The menu/]);
+      await expect(part(page, 'What went wrong').getByRole('listitem')).toHaveText([/^\s*The check of the form failed twice\./]);
       await expect(number(page)).toHaveCount(0);
       await expect(dot(page)).toHaveCount(0);
       await expect(part(page, 'For you')).toContainText('Nothing waits for you.');
+    });
+
+    test('what went wrong stands first, whatever else waits, and in short', async ({ page }) => {
+      for (let i = 0; i < 4; i++) api.tells('ann', 'question', `Question ${i}: which one is it?`, { choices: ['This one', 'That one'] });
+      shows();
+      const went = ['A card was charged twice.', 'The mail did not go out.', 'The copy of the night is missing.', 'A page was slow.'].map((text) => ({ ...api.tells('ann', 'problem', text), by: 'ann' }));
+      api.home.shop.news = [...went, ...Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, kind: 'finished', team: 'shop', by: 'bob', text: `Piece ${i}`, at: ago(9) }))];
+      await open(page);
+      const wrong = part(page, 'What went wrong'), first = wrong.getByRole('listitem').first(), asked = cards(page).first();
+      await expect(asked).toBeVisible();
+      await expect(first).toContainText('A card was charged twice.');
+      await expect(first, 'without a finger on the page').toBeInViewport({ ratio: 1 });
+      const [a, b] = [(await wrong.boundingBox())!, (await asked.boundingBox())!];
+      if (screen === 'phone') { expect(a.y + a.height).toBeLessThan(b.y); await expect(asked, 'and what is asked begins on the same screen').toBeInViewport(); }
+      await expect(wrong.getByRole('listitem').filter({ visible: true })).toHaveCount(3);
+      await wrong.getByText('And 1 more').click();
+      await expect(wrong.getByRole('listitem').filter({ visible: true })).toHaveCount(4);
+      await expect(part(page, /^New/)).not.toContainText('charged twice');
+      await expect(number(page), 'it asks nothing of the person').toHaveAccessibleName(/^4 /);
+      expect(await wrong.evaluate((e) => { const red = getComputedStyle(document.documentElement).getPropertyValue('--red').trim(); const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: `color:${red}` })); const is = getComputedStyle(probe).color; probe.remove(); return [e, ...e.querySelectorAll('*')].filter((x) => getComputedStyle(x).color === is).length; }), 'nothing of it is red').toBe(0);
+      await first.getByRole('button').click();
+      await expect(page.getByTestId('conversation')).toContainText('A card was charged twice.');
     });
 
     test('a message without a kind stands in the chat and raises no number', async ({ page }) => {
@@ -585,7 +608,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(page.getByTestId('home-says')).toHaveText('One agent is at work in your 2 projects, and 2 questions wait for you.');
       await expect(part(page, /^For you/).getByRole('heading', { level: 2 })).toHaveText(/^For you\s*2$/);
       await expect(cards(page)).toHaveCount(2);
-      await expect(cards(page).last()).toContainText('Tech Lead · blog');
+      await expect(cards(page).last()).toContainText('cem · blog');
       await expect(cards(page).last().getByRole('button')).toHaveText(['Answer …', 'You decide']);
       await expect(page.getByTestId('home-project')).toHaveCount(2);
       await page.getByTestId('home-project').filter({ hasText: 'blog' }).click();

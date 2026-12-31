@@ -12,7 +12,7 @@ const REST = 3000; // an agent at work is news many times a second
 export function projectsOf(sessions) {
   const by = new Map();
   for (const s of sessions) if (s.team && s.team !== "skill-check" && s.role !== "shepherd") by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
-  return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  return [...by].sort((a, b) => (a[0] === "default") - (b[0] === "default") || b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }
 
 const watches = new Set();

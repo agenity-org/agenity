@@ -6,6 +6,7 @@
   import Bar from '../../parts/Bar.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { onMount } from 'svelte';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { roleName } from '../../lib/register.js';
 
@@ -38,7 +39,7 @@
   <h3>Your subscriptions</h3>
   {#each e.subscriptions as s (s.id)}
     <section class="sub" aria-label={s.name}>
-      <p class="name"><b>{s.name}</b> <span>{s.signed_out ? 'signed out' : [s.agents?.length ? s.agents.join(', ') : 'nobody works on it', s.takes_over_next ? 'takes over next' : ''].filter(Boolean).join(' · ')}</span></p>
+      <p class="name"><b>{s.name}</b> <span>{s.signed_out ? 'signed out' : [s.agents?.length ? s.agents.map((name) => calledOf(name, true)).join(', ') : 'nobody works on it', s.takes_over_next ? 'takes over next' : ''].filter(Boolean).join(' · ')}</span></p>
       {#each LIMITS as [id, name] (id)}
         {#if s[id]}
           <Bar label={name} part={s[id].used_per_cent / 100} says={`${Math.round(s[id].used_per_cent)} % used`} more={[s[id].fresh_again && `Fresh ${day.format(new Date(s[id].fresh_again))}`, s[id].lasts_minutes && `lasts about ${lasts(s[id].lasts_minutes)} at this speed`].filter(Boolean).join(', ').replace(/^l/, 'L')} />
@@ -59,7 +60,7 @@
         <tbody>
           {#each agents as a (a.name)}
             <tr>
-              <td><b>{a.name}</b></td>
+              <td><b>{calledOf(a.name, !only)}</b></td>
               <td>{a.roles?.map(roleName).join(', ') || '–'}</td>
               <td>{a.program}{a.model ? `, ${a.model}` : ''}</td>
               {#if paid}<td class="n">{a.usd_used || a.usd_most ? usd(a.usd_used) : '–'}{a.usd_most ? ` of ${usd(a.usd_most)}` : ''}</td>{/if}

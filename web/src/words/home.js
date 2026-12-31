@@ -7,8 +7,10 @@ export default {
   title: 'Home',
   project: 'Project',
   all: 'All projects',
-  noProject: 'Without a project',
-  lead: 'Tech Lead',
+  /** What a project is called. The agents that belong to none are in one that the daemon calls "default". */
+  called: (project) => (project && project !== 'default' ? project : 'Without a project'),
+  /** What an agent is called. "lead", "lead-2" and "shop-lead" are no names that a person gave: such a lead is called what it is. */
+  agent: (name, leads) => (leads && /(^|-)lead(-\d+)?$/.test(name) ? 'Tech Lead' : name),
   of: (who, project) => `${who} · ${project}`,
   the: 'your project',
   theAll: 'your projects',
@@ -74,6 +76,10 @@ export default {
   drop: 'Delete',
   dropSure: 'Press again to delete it',
 
+  // What agents say that did not work, since the person was here. It asks nothing of them.
+  wrong: 'What went wrong',
+  moreWrong: (n) => `And ${n} more`,
+
   // The rest of the page.
   projects: 'Your projects',
   work: 'At work',
@@ -89,7 +95,7 @@ export default {
   sameThen: 'Nothing was new then.',
   more: (n) => `And ${n} more. They stand in the chats and on the board.`,
   // What happened, in one word each.
-  what: { ticket: 'Done', finished: 'Finished', decision: 'Decided', problem: 'A problem', question: 'Needs no answer any more' },
+  what: { ticket: 'Done', finished: 'Finished', decision: 'Decided', question: 'Needs no answer any more' },
   itWas: (what, text) => `${what}: ${text}`,
   takeBack: 'Take back',
   takesBack: 'Taking it back …',

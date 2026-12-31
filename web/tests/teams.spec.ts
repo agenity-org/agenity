@@ -29,15 +29,17 @@ test('Talk stays on the team that the person chose last', async ({ page }) => {
   await joins(a, 'ann', 'solo');
   await opens(page, a);
   await show(page, 'Team room');
-  await expect(chosen(page)).toHaveValue('default');
-  await chosen(page).selectOption('solo');
-  await show(page, 'Agents');
-  await expect(chosen(page)).toHaveCount(0);
-  await show(page, 'Team room');
-  await expect(chosen(page)).toHaveValue('solo');
-  await page.reload();
-  await show(page, 'Team room');
-  await expect(chosen(page)).toHaveValue('solo');
+  await expect(chosen(page), 'a project comes before the agents without one').toHaveValue('solo');
+  for (const team of ['default', 'solo']) {
+    await chosen(page).selectOption(team);
+    await show(page, 'Agents');
+    await expect(chosen(page)).toHaveCount(0);
+    await show(page, 'Team room');
+    await expect(chosen(page)).toHaveValue(team);
+    await page.reload();
+    await show(page, 'Team room');
+    await expect(chosen(page)).toHaveValue(team);
+  }
   // It is gone: the first team that has agents, and not the empty one.
   await call(a, 'DELETE', 'sessions/ann');
   await call(a, 'DELETE', 'teams/solo');
@@ -89,7 +91,7 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await expect(sheet(page)).toHaveCount(0);
   // The next time it opens for the team that was asked.
   await addAgent(page);
-  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent to default');
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Add an agent');
   const r = await fetch(`http://localhost:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'bob', agent: 'sovereign-shell', team: 'solo', roles: ['qa-engineer'], beside: 'ann' }) });
   expect(r.status, await r.clone().text()).toBe(201);
   expect(await r.json()).toMatchObject({ team: 'solo', role: 'qa-engineer', cwd: a.work });

@@ -30,6 +30,7 @@
   import TalkButtons from '../ws/TalkButtons.svelte';
   import { to as address } from '../../lib/here.svelte.js';
   import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -194,13 +195,13 @@
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
 </script>
 
-<section class="conversation" aria-label={t.with(chat.itself ? 'Agenity' : name, chat.lead && chat.team)} data-testid="conversation">
+<section class="conversation" aria-label={t.with(chat.itself ? 'Agenity' : name, title !== name && chat.team)} data-testid="conversation">
   <header class:cornered={!!corner}>
     {#if back}<button class="back" type="button" aria-label={elsewhere ? w.frame.allTalksNew : w.frame.allTalks} onclick={onback}><Icon name="back" size={22} />{#if elsewhere}<i></i>{/if}</button>{/if}
     <Face {chat} />
     <div class="who">
       <h2>{whole}</h2>
-      <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || t.above : [whole === title && chat.team, model].filter(Boolean).join(' · ')}</p>
+      <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || t.above : [whole === title && projectName(chat.team), model].filter(Boolean).join(' · ')}</p>
     </div>
     {#if !chat.itself || seenItself()}<Button quiet onclick={() => onwork(name)}>{t.seeWork}</Button>{/if}
     {@render corner?.()}
@@ -216,7 +217,7 @@
           {#each t.hellos as h (h.name)}<Button onclick={() => { text = h.says ?? h.name; box?.focus(); }}>{h.name}</Button>{/each}
         </div>
       {:else if rows && !all.length}
-        <p class="empty">{t.empty(chat.lead ? t.theLead : title)}</p>
+        <p class="empty">{t.empty(title === name ? title : t.theLead)}</p>
       {/if}
       {#each shown as m (m.id)}
         {#if m.day}<p class="day">{m.day}</p>{/if}

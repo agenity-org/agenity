@@ -31,6 +31,7 @@
   import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { projectName } from '../../lib/project.svelte.js';
   import { say, w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
   import Kept from './Kept.svelte';
@@ -50,10 +51,10 @@
   const when = (at) => whenWas(at, now);
 
   const leads = $derived(new Set([home?.lead, ...(home?.projects || []).map((p) => p.lead)].filter(Boolean)));
-  /** Who it is, for a person: the lead by what it is. On the page above all the project stands there too. */
+  /** Who it is, for a person. On the page above all the project stands there too. */
   function whoIs(name, team) {
-    const is = leads.has(name) ? t.lead : name;
-    return home?.all && team ? t.of(is, team) : is;
+    const is = t.agent(name, leads.has(name));
+    return home?.all && team ? t.of(is, projectName(team)) : is;
   }
   const faceOf = (one) => ({ name: one.name, team: one.team, lead: one.lead });
   const numberOf = (ticket) => (ticket ? t.ticket(ticket.number) : '');
@@ -78,6 +79,9 @@
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
   const calm = $derived(!home?.questions.length && !look.length && !home?.kept); // nothing waits: what is new stands under the sentence that says so
+  // What went wrong is not one of forty lines of news: it stands above all, in short, also where nothing is asked.
+  const SOME = 3;
+  const wrong = $derived((home?.news || []).filter((n) => n.kind === 'problem')), fresh = $derived((home?.news || []).filter((n) => n.kind !== 'problem'));
   const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
@@ -87,17 +91,22 @@
   {:else}<Button busy={!!back[id]} onclick={() => undo(id)}>{back[id] ? t.takesBack : t.takeBack}</Button>{/if}
 {/snippet}
 
+{#snippet went(n)}
+  <Row title={inOneLine(n.text)} more={inLine(n.by ? whoIs(n.by, n.team) : home.all && n.team && projectName(n.team), when(n.at), numberOf(n.ticket))} data-testid="home-wrong"
+    {...(n.by ? { onclick: () => onchat(n.by) } : linkOf(n.ticket, n.team))} />
+{/snippet}
+
 <div class="home" bind:this={top} {@attach stays('home')} data-testid="home">
   <header data-on="sun">
     <div class="in" class:headed class:cornered={!!corner}>
       {@render corner?.()}
       {#if home?.names?.length > 1}
-        <h1 class="heard">{home.all ? t.all : home.name || t.noProject}</h1>
+        <h1 class="heard">{home.all ? t.all : projectName(home.name)}</h1>
         <select data-leads aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
           <option value={ALL}>{t.all}</option>
-          {#each home.names as name (name)}<option value={name}>{name || t.noProject}</option>{/each}
+          {#each home.names as name (name)}<option value={name}>{projectName(name)}</option>{/each}
         </select>
-      {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject}</h1>{/if}
+      {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : projectName(home.name)}</h1>{/if}
       {#if home && !headed}
         <div class:waits inert={waits}>
           {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
@@ -121,6 +130,13 @@
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
       <div class="columns" class:calm class:waits inert={waits}>
         {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</p>{/if}
+        {#if wrong.length}
+          <section class="wrong" aria-labelledby="home-wrong">
+            <h2 id="home-wrong">{t.wrong} <span class="n">{wrong.length}</span></h2>
+            <Rows>{#each wrong.slice(0, SOME) as n (n.id)}{@render went(n)}{/each}</Rows>
+            {#if wrong.length > SOME}<details><summary>{t.moreWrong(wrong.length - SOME)}</summary><Rows>{#each wrong.slice(SOME) as n (n.id)}{@render went(n)}{/each}</Rows></details>{/if}
+          </section>
+        {/if}
         <div class="left">
           <section class="you" aria-labelledby="home-you">
             <h2 id="home-you">{past ? t.forYouThen : t.forYou} {#if !past}<Badge count={home.for_you} />{:else if home.for_you}<span class="n">{home.for_you}</span>{/if}</h2>
@@ -146,8 +162,8 @@
               <h2 id="home-projects">{t.projects}</h2>
               <Rows>
                 {#each home.projects as p (p.name)}
-                  <Row title={p.name || t.noProject} more={p.says} onclick={() => { onproject(p.name); top?.scrollTo(0, 0); }} data-testid="home-project">
-                    {#snippet lead()}<Face chat={{ name: p.name || '?', team: p.name, lead: !!p.name }} size={44} />{/snippet}
+                  <Row title={projectName(p.name)} more={p.says} onclick={() => { onproject(p.name); top?.scrollTo(0, 0); }} data-testid="home-project">
+                    {#snippet lead()}<Face chat={{ name: projectName(p.name), team: p.name, lead: projectName(p.name) === p.name }} size={44} />{/snippet}
                     {#snippet tail()}<Badge count={past ? 0 : p.for_you} />{/snippet}
                   </Row>
                 {/each}
@@ -173,12 +189,12 @@
               {:else}<li class="soft">{past ? t.nothingThen : t.nobody}</li>{/each}
             </Rows>
           </section>
-          {#if home.news.length || older.length}<section class="news" data-testid="home-is-new" aria-label={home.news.length ? isNew : t.decided(older.length)}>
-            {#if home.news.length}
+          {#if fresh.length || older.length}<section class="news" data-testid="home-is-new" aria-label={fresh.length ? isNew : t.decided(older.length)}>
+            {#if fresh.length}
             <h2>{isNew}</h2>
             <Rows>
-              {#each home.news as n (n.id)}
-                <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), numberOf(n.ticket))} data-testid="home-news"
+              {#each fresh as n (n.id)}
+                <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team && projectName(n.team), when(n.at), numberOf(n.ticket))} data-testid="home-news"
                   {...(n.by ? { onclick: () => onchat(n.by) } : linkOf(n.ticket, n.team))}>
                   {#if n.kind === 'decision' && !past}{@render undoes(n.id)}{/if}
                 </Row>
@@ -228,6 +244,7 @@
   .comes { position: absolute; }
   .left, .right { display: contents; }
   /* On a phone the state stands above who is at work. */
+  .wrong { order: 0; }
   .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
   .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
@@ -238,6 +255,7 @@
     .in { padding-inline: var(--size-sideWide); }
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
     .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
+    .wrong { grid-column: 1 / -1; margin-bottom: var(--s6); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
     /* What waits needs the room for a question with its answers and for a picture with what one does about it: it has the
        whole width, and all else stands beside each other under it. */
@@ -245,16 +263,20 @@
     .columns:not(.calm) > .right { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; margin-top: var(--s6); }
     .columns:not(.calm) .charts, .work:last-child { grid-column: 1 / -1; }
     /* Nothing waits: that is one sentence, so what is new stands under it, and who is at work beside both. */
-    .calm { grid-template-rows: auto auto auto 1fr; }
+    .calm { grid-template-rows: auto auto auto auto 1fr; }
     .calm > div { display: contents; }
-    .calm .you { grid-area: 2 / 1; }
-    .calm :is(.charts, .projects) { grid-area: 3 / 1; margin-top: var(--s6); }
-    .calm .news { grid-area: 4 / 1; margin-top: var(--s6); }
-    .calm .work { grid-area: 2 / 2 / span 3; }
+    .calm .wrong { grid-area: 2 / 1 / auto / span 2; }
+    .calm .you { grid-area: 3 / 1; }
+    .calm :is(.charts, .projects) { grid-area: 4 / 1; margin-top: var(--s6); }
+    .calm .news { grid-area: 5 / 1; margin-top: var(--s6); }
+    .calm .work { grid-area: 3 / 2 / span 3; }
   }
   @container (min-width: 1060px) {
     .columns { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
-    .columns:not(.calm) > .left { grid-column: 1; }
-    .columns:not(.calm) > .right { grid-column: 2; display: flex; margin-top: 0; }
+    /* What went wrong stands above who is at work, beside the questions. The last row takes what the left side has more. */
+    .columns:not(.calm) { grid-template-rows: auto auto 1fr; }
+    .columns:not(.calm) > .wrong { grid-area: 2 / 2; }
+    .columns:not(.calm) > .left { grid-area: 2 / 1 / span 2; }
+    .columns:not(.calm) > .right { grid-area: 3 / 2; display: flex; margin-top: 0; }
   }
 </style>

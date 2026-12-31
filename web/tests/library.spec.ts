@@ -84,8 +84,8 @@ test('a ticket opens here, and nothing leads to a Git server that only Agenity r
   await find(page, ASK.allergens);
   await answer(page).getByRole('list', { name: 'Answer' }).locator('> li').first().locator('.text').first().click();
   await expect(sheet(page).getByRole('button', { name: 'How it belongs together' })).toBeVisible();
-  await expect(sheet(page).getByRole('link')).toHaveCount(0);
   expect(await sheet(page).innerText()).not.toMatch(/127\.0\.0\.1|localhost/);
+  expect(await sheet(page).getByRole('link').evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href))).not.toContainEqual(expect.stringContaining(built));
   await page.evaluate(() => { location.hash = '#/document/' + encodeURIComponent('ticket:12'); });
   await sheet(page).getByRole('link', { name: 'Open the ticket' }).click();
   await expect(page).toHaveURL(/#\/ticket\/12$/);

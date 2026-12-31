@@ -32,12 +32,12 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
+  import { calledOf, forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
   import { overThePage } from '../../parts/over.svelte.js';
   import { cameIn, live, refresh, signedIn, signIn, startLive, stays } from '../../lib/live.svelte.js';
-  import { choose, project } from '../../lib/project.svelte.js';
+  import { choose, project, projectName } from '../../lib/project.svelte.js';
   import { says } from '../../lib/says.svelte.js';
   import { stepOfAddress } from '../../lib/setup.js';
   import { follow, seesField, size } from '../../lib/size.svelte.js';
@@ -71,8 +71,8 @@
   });
 
   // The name of the page says where one is, and whoever does not see it hears it.
-  const where = $derived(here.under.place === 'agent' ? here.under.what : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
-  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now, f.agenity].filter(Boolean).join(' · '); });
+  const where = $derived(here.under.place === 'agent' ? calledOf(here.under.what, true) : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
+  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now && projectName(project.now), f.agenity].filter(Boolean).join(' · '); });
   // The icon of an installed page has the number too: how many questions wait for this person.
   $effect(() => { (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {}); });
 

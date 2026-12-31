@@ -26,10 +26,14 @@ export const talksSince = () => talks;
 /** A line of the program itself in a chat: who works on, what Agenity has passed on, and what was for somebody else. */
 export const ofTheProgram = (m) => ["shift", "passed", "theirs"].includes(m.kind);
 
-/** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
-export const titleOf = (c) => (c?.lead ? w.frame.lead : c?.name || "");
+/** What the agent of a chat is called: by its name, or by what it is where nobody gave it one. */
+export const titleOf = (c) => w.home.agent(c?.name || "", c?.lead);
+const unnamed = (c) => titleOf(c) !== (c?.name || "");
 /** The same where several projects have a lead, and nothing beside it says of which one this is. */
-export const wholeTitle = (c) => (c?.lead && c.team && all?.some((o) => o.lead && o.team !== c.team) ? w.frame.leadOf(c.team) : titleOf(c));
+export const wholeTitle = (c) => (unnamed(c) && w.home.called(c.team) === c.team && all?.some((o) => unnamed(o) && o.team !== c.team) ? w.frame.leadOf(c.team) : titleOf(c));
+/** What an agent is called wherever a person reads of it, so that it has one name on all pages (home.js of the words). `whole`: nothing beside it says of which project
+ *  it is. What the others write to it, @lead-2, stands under "About". */
+export const calledOf = (name, whole = false) => (whole ? wholeTitle : titleOf)(chatOf(name) ?? { name });
 /** Agenity itself: the agent above all projects (docs/adr/0019), where it runs or is about to. */
 export const itself = () => (all || []).find((c) => c.itself && c.state !== "off");
 /** The same also when it cannot answer now. */

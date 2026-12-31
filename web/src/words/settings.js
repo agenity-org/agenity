@@ -7,7 +7,7 @@ export default {
   notRead: (why) => `This could not be read: ${why}`,
 
   // One agent
-  of: (role, team) => [role, team && `project ${team}`].filter(Boolean).join(' · '),
+  of: (role, team) => [role, team && (team === 'default' ? 'without a project' : `project ${team}`)].filter(Boolean).join(' · '),
   name: {
     title: 'Its name',
     label: 'New name',

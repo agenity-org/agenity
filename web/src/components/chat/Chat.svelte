@@ -17,6 +17,7 @@
   import { helpersOf } from '../../lib/agent.js';
   import { byProject, chatOf, chats, choose, nowTalking, showsOne, titleOf } from '../../lib/chats.svelte.js';
   import { atWork as works } from '../../lib/lifecycle.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { w } from '../../words/index.js';
   import Conversation from './Conversation.svelte';
   import Face from './Face.svelte';
@@ -50,7 +51,7 @@
       <h1>{w.frame.talk}</h1>
       {#if !one}{@render corner?.()}{/if}
       {#each groups as p, i (p.of[0].itself ? 'itself' : `in ${p.team}`)}
-        {#if !p.of[0].itself}<h2 id={`${id}-${i}`}>{p.team || t.noProject}</h2>{/if}
+        {#if !p.of[0].itself}<h2 id={`${id}-${i}`}>{projectName(p.team)}</h2>{/if}
         <ul aria-labelledby={p.of[0].itself ? undefined : `${id}-${i}`}>
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
