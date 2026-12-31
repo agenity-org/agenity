@@ -49,6 +49,7 @@ type Result struct {
 	// Libraries are so many in the lock files, and Files so many with code.
 	Libraries, Files int
 	Day              string // of the data on libraries
+	Older            bool   // than a day: a newer copy could not be had yet
 	Says             []string
 	// WholeHistory says that all older commits were looked at, if somebody asked for that.
 	WholeHistory bool
@@ -68,6 +69,7 @@ func (r Result) Stop() (some []Finding) {
 func (j *Job) Judge() Result {
 	r := Result{Gaps: j.gaps, Errs: j.errs, Files: j.code, Day: j.dayWord(), Says: append(slices.Clone(j.Says), j.badLines...)}
 	r.WholeHistory = j.ask.History && !j.cut
+	r.Older = !j.day.IsZero() && j.s.now().Sub(j.day) > eachDay
 	j.judgeLibraries(&r)
 	if r.Gaps[Leaks] == "" {
 		j.judgeLeaks(&r)
@@ -148,9 +150,7 @@ func (j *Job) judgeLibraries(r *Result) {
 			r.Findings = append(r.Findings, new)
 		}
 	}
-	if r.Libraries = len(there); r.Libraries == 0 && r.Gaps[Libraries] == "" { // a lock file that names none
-		r.Gaps[Libraries] = Nothing
-	}
+	r.Libraries = len(there)
 	switch {
 	case r.Gaps[Libraries] != "":
 	case here == 0:
@@ -159,6 +159,8 @@ func (j *Job) judgeLibraries(r *Result) {
 		r.Gaps[Libraries] = NoData
 	case j.s.now().Sub(j.day) > tooOld:
 		r.Gaps[Libraries] = OldData
+	case r.Libraries == 0: // a lock file that names none
+		r.Gaps[Libraries] = Nothing
 	}
 }
 

@@ -104,20 +104,26 @@ func (d *Data) about(kind string) (is copied, there bool) {
 }
 
 // Wants makes sure that there is a copy of each of these kinds, and returns the day of the oldest one. A copy that is there counts
-// at once, and a newer one is fetched beside. Without one it waits, as long as ctx lasts. none are the kinds of which there is no copy.
-func (d *Data) Wants(ctx context.Context, some []string) (day time.Time, none []string, err error) {
+// at once, and a newer one is fetched beside. Without one it waits, as long as ctx lasts, and with fresh also for the newer one. none are the
+// kinds of which there is no copy.
+func (d *Data) Wants(ctx context.Context, some []string, fresh bool) (day time.Time, none []string, err error) {
 	for _, kind := range some {
 		is, there := d.about(kind)
-		if !there {
+		old := there && d.now().Sub(is.Seen) > eachDay
+		if !there || old && fresh {
 			g := d.fetches(kind)
 			select {
 			case <-g.over:
 				is, there = d.about(kind)
-				err = cmp.Or(err, g.err)
+				if !there {
+					err = cmp.Or(err, g.err)
+				}
 			case <-ctx.Done():
-				err = cmp.Or(err, context.Cause(ctx))
+				if !there {
+					err = cmp.Or(err, context.Cause(ctx))
+				}
 			}
-		} else if d.now().Sub(is.Seen) > eachDay {
+		} else if old {
 			d.fetches(kind)
 		}
 		if !there {

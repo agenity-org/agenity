@@ -239,7 +239,7 @@ func (r *Rounds) concludes(job *Round, did did) {
 		}
 		p.Tried = append(slices.DeleteFunc(p.Tried, func(t tried) bool { return t.Files == job.files }), one)
 		p.Tried = p.Tried[max(0, len(p.Tried)-mostTried):]
-		if p.Watched != nil && job.Commit == p.Watched.Commit { // it was looked at before its round
+		if p.Watched != nil && job.files == p.Watched.Files { // somebody has looked at the main branch before this round was over
 			p.Watched.Rules = ""
 		}
 	}
@@ -255,17 +255,14 @@ func (r *Rounds) concludes(job *Round, did did) {
 	r.Log.Event(Event{Kind: Measured, Repo: job.Repo, Measures: job.measures})
 }
 
-// ofMain are the measurements of a commit of the main branch: its files counted, and what a check has said of the same files.
-func (r *Rounds) ofMain(ctx context.Context, repo safety.Repo, p project, commit string) []ledger.Measure {
+// ofMain are the measurements of a commit of the main branch: its files counted, and what a check has said of the same files. The project is
+// as it was when the look began: a round that has ended since makes another look due.
+func (r *Rounds) ofMain(ctx context.Context, repo safety.Repo, p project, commit, files string) []ledger.Measure {
 	n := r.counts(ctx, repo, "", commit)
 	all := n.says(commit, "", true)
-	var files bytes.Buffer
-	if err := repo.Git(ctx, nil, &files, "rev-parse", commit+"^{tree}"); err != nil {
-		fmt.Fprintf(os.Stderr, "delivery: the files of %s have no name: %v\n", short(commit), err)
-	}
 	var had []ledger.Measure
 	for _, one := range p.Tried {
-		if one.Files == strings.TrimSpace(files.String()) {
+		if one.Files == files {
 			had = one.Measures
 		}
 	}

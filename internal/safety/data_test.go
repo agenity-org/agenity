@@ -47,7 +47,7 @@ func namesIn(t *testing.T, d *Data, kind string, of ...string) (all []string) {
 // Each search gets the records of its own libraries, whatever way their names are written, and no others.
 func TestTheRecordsOfALibrary(t *testing.T) {
 	d := madeUp(t)
-	day, none, err := d.Wants(t.Context(), []string{"npm", "PyPI", "Hex"})
+	day, none, err := d.Wants(t.Context(), []string{"npm", "PyPI", "Hex"}, false)
 	if err == nil || !slices.Equal(none, []string{"Hex"}) || day.IsZero() {
 		t.Errorf("%v, without %q, %v", day, none, err)
 	}
@@ -88,7 +88,7 @@ func TestACopySaysItsDay(t *testing.T) {
 	wants := func(want string) {
 		t.Helper()
 		for range 200 { // it is renewed beside
-			day, none, _ := d.Wants(t.Context(), []string{"npm"})
+			day, none, _ := d.Wants(t.Context(), []string{"npm"}, false)
 			if len(none) > 0 {
 				t.Fatal("there is no copy")
 			}
@@ -114,7 +114,7 @@ func TestACopySaysItsDay(t *testing.T) {
 	down.Store(true)
 	now.Add(5 * 24 * 3600)
 	was := asked.Load()
-	day, none, err := d.Wants(t.Context(), []string{"npm"})
+	day, none, err := d.Wants(t.Context(), []string{"npm"}, false)
 	if len(none) > 0 || err != nil || day.UTC().Format(time.DateOnly) != "2026-12-02" {
 		t.Errorf("without its server: %v %q %v", day, none, err)
 	}
@@ -137,7 +137,7 @@ func TestABrokenCopyIsNone(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>sign in</html>")) }))
 	defer server.Close()
 	d := &Data{Dir: t.TempDir(), From: server.URL}
-	if _, none, err := d.Wants(t.Context(), []string{"npm"}); len(none) != 1 || err == nil {
+	if _, none, err := d.Wants(t.Context(), []string{"npm"}, false); len(none) != 1 || err == nil {
 		t.Errorf("it counts as a copy: %q %v", none, err)
 	}
 	if left, _ := os.ReadDir(d.folder("npm")); len(left) > 0 {

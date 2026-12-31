@@ -26,12 +26,13 @@ import (
 // watched is how the main branch was when somebody looked at it last.
 type watched struct {
 	Commit string    `json:"commit"`
+	Files  string    `json:"files"` // git's name of all its files together
 	At     time.Time `json:"at"`
 	Rules  string    `json:"rules"`         // of the search
 	Stood  bool      `json:"stood"`         // a round had been green by then, so there were tickets
 	More   bool      `json:"more"`          // not all older commits were looked at yet
 	Fails  int       `json:"fails"`         // in a row
-	Gaps   bool      `json:"gaps"`          // something could not be looked for
+	Gaps   bool      `json:"gaps"`          // something could not be looked for, or not with the data of today
 	Seen   string    `json:"day,omitempty"` // of the data
 }
 
@@ -67,7 +68,7 @@ func (p *project) dueWatch(now time.Time) bool {
 
 // nextWatch returns what looks at the main branch of a project, nil when there is nothing to do. The caller holds nothing.
 func (r *Rounds) nextWatch(ctx context.Context) (run func()) {
-	if r.Safety == nil {
+	if r.Safety == nil || r.off(r.now(ctx)) != "" { // without walls nothing runs here
 		return nil
 	}
 	repos := r.Agents.Repos()
@@ -126,7 +127,12 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 			return is, errors.New("it has another commit by now")
 		}
 	}
-	ask := safety.Ask{Repo: r.repoIn(mirror), Tree: job.Commit, History: true, Memory: r.memoryOf(repo), Jobs: 2}
+	files, err := r.git(ctx, mirror, "rev-parse", job.Commit+"^{tree}")
+	if err != nil {
+		return is, err
+	}
+	files = strings.TrimSpace(files)
+	ask := safety.Ask{Repo: r.repoIn(mirror), Tree: job.Commit, History: true, Fresh: true, Memory: r.memoryOf(repo), Jobs: 2}
 	if p.Watched != nil && r.is(ctx, mirror, p.Watched.Commit) {
 		ask.Base = p.Watched.Commit
 	}
@@ -143,7 +149,7 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 	if ctx.Err() != nil {
 		return is, context.Cause(ctx)
 	}
-	is = watched{Commit: job.Commit, Stood: p.Stands, More: !result.WholeHistory, Seen: result.Day}
+	is = watched{Commit: job.Commit, Files: files, Stood: p.Stands, More: !result.WholeHistory, Gaps: result.Older, Seen: result.Day}
 	for program, why := range result.Gaps {
 		if why == safety.Nothing {
 			continue
@@ -164,7 +170,7 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 	if is.More { // the next piece of the history comes at once, and then all of it is told
 		return is, nil
 	}
-	r.Log.Event(Event{Kind: Measured, Repo: repo, Measures: append(securityOf(result, job.Commit, "", true), r.ofMain(ctx, r.repoIn(mirror), p, job.Commit)...)})
+	r.Log.Event(Event{Kind: Measured, Repo: repo, Measures: append(securityOf(result, job.Commit, "", true), r.ofMain(ctx, r.repoIn(mirror), p, job.Commit, files)...)})
 	if p.Stands { // Agenity checks what is pushed there, so its Board is one that Agenity may write to
 		r.tickets(ctx, repo, job.Commit, &result)
 	}
@@ -461,7 +467,7 @@ func ticketFor(all []safety.Finding) (title, text string, points int) {
 		} else if f.Evil() {
 			repair = f.Repair
 		}
-		title, points = fmt.Sprintf("%s has %s", f.Library, amount(len(all), "known vulnerability", "known vulnerabilities")), 1
+		title, points = fmt.Sprintf("%s has %s", f.Library, amount(len(all), "a known vulnerability", "known vulnerabilities")), 1
 		what, proven = fmt.Sprintf("The project uses `%s` in the version %s.", code(f.Library), code(f.Version)), "Agenity finds none of these in the main branch any more, and the check of the project is green."
 	case safety.Secret:
 		title, points = fmt.Sprintf("Take %s out of %s", amount(len(all), "a secret", "secrets"), f.File), 2

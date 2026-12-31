@@ -35,7 +35,8 @@ to write around the rule. Files of tests are not looked at for insecure code: no
 
 **4. What is known of libraries is a copy that says its day.** Agenity fetches the data of [OSV](https://osv.dev) for the kinds of libraries that its
 projects have, once a day, all of a kind at once. So nobody outside learns which libraries a project has. For each round it takes out only the
-records of those libraries, which makes the search take a tenth of a second and not eleven. The day of the copy stands at each measurement. After
+records of those libraries, which makes the search take a tenth of a second and not eleven. A round does not wait for a newer copy; the daily look at the main branch does.
+A copy is all of a kind: on 31 December 2026 npm had 226 MB, Python 39 MB, Go 13 MB and Rust 4 MB, and it is fetched again only when it has changed. The day of the copy stands at each measurement. After
 two weeks without a new one a copy is no answer any more: it still stops what it knows, and the measurement says `old_data`.
 
 **5. New stops, old counts.** A finding is new when the main branch does not have it, looked at with the same rules and the same data in the same minute.

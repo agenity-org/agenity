@@ -37,10 +37,11 @@ type bench struct {
 	door    string           // where the boxes of a cluster call, see inCluster
 	shut    func()
 	mise    string
-	away    atomic.Bool    // the Git server gives no commits
-	noWalls bool           // this computer closes nothing beside Agenity, as a Mac
-	keepJob time.Duration  // how long a building keeps a box that nobody asks for
-	safety  *safety.Search // see searches
+	away    atomic.Bool            // the Git server gives no commits
+	noWalls bool                   // this computer closes nothing beside Agenity, as a Mac
+	keepJob time.Duration          // how long a building keeps a box that nobody asks for
+	safety  *safety.Search         // see searches
+	later   atomic.Pointer[[]byte] // what osv.dev has for all kinds a day later
 	stop    func()
 }
 

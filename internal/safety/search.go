@@ -74,7 +74,9 @@ type Ask struct {
 	Branch string
 	// History wants all commits before Tree too.
 	History bool
-	Memory  *Memory
+	// Fresh waits for the data of today. Without it a copy of yesterday is good enough, and somebody waits less.
+	Fresh  bool
+	Memory *Memory
 	// Jobs is how many files are looked at for insecure code at once.
 	Jobs int
 }
@@ -160,7 +162,7 @@ func (j *Job) readLocks(ctx context.Context) error {
 		wait, end := context.WithTimeout(ctx, j.s.patience())
 		defer end()
 		var err error
-		if j.day, j.noData, err = j.s.Data.Wants(wait, slices.Compact(some)); len(j.noData) > 0 {
+		if j.day, j.noData, err = j.s.Data.Wants(wait, slices.Compact(some), j.ask.Fresh); len(j.noData) > 0 {
 			j.Says = append(j.Says, fmt.Sprintf("What is known of %s libraries is not here: %v", strings.Join(j.noData, ", "), err))
 		}
 	}
@@ -174,7 +176,7 @@ func (j *Job) readLocks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	j.ask.Memory.locks(j.locks, j.dayWord())
+	j.ask.Memory.locks(j.locks, j.copyOf())
 	for _, one := range j.locks {
 		if one.text == nil {
 			j.Says, one.is = append(j.Says, "The lock file "+one.Path+" is too large to be read."), &locked{}
@@ -191,6 +193,14 @@ func (j *Job) readLocks(ctx context.Context) error {
 }
 
 func (s *Search) now() time.Time { return s.Data.now() }
+
+// copyOf is the copy of the data by which a lock file was read. There can be two on one day.
+func (j *Job) copyOf() string {
+	if j.day.IsZero() {
+		return ""
+	}
+	return j.day.UTC().Format(time.RFC3339)
+}
 
 // dayWord is the day of the data, "" without any.
 func (j *Job) dayWord() string {
@@ -689,7 +699,7 @@ func (j *Job) libraries(ctx context.Context, at Place) error {
 		slices.SortFunc(found[n], func(a, b fault) int {
 			return cmp.Or(ranks[b.Level]-ranks[a.Level], strings.Compare(a.Name, b.Name), strings.Compare(a.IDs[0], b.IDs[0]))
 		})
-		one.is = &locked{Day: j.dayWord(), Libraries: slices.Sorted(maps.Keys(counts[n])), Found: found[n]}
+		one.is = &locked{Day: j.copyOf(), Libraries: slices.Sorted(maps.Keys(counts[n])), Found: found[n]}
 		j.ask.Memory.learnsLock(one)
 	}
 	return nil

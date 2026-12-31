@@ -28,6 +28,10 @@ func (b *bench) searches() {
 	records := map[string][]byte{"npm": standin.Zip(b.t, standin.Record("GHSA-aaaa-aaaa-0001", "npm", "lodash", "HIGH", "4.17.21"), standin.Record("GHSA-aaaa-aaaa-0002", "npm", "lodash", "CRITICAL", "4.17.20"),
 		standin.Record("GHSA-aaaa-aaaa-0003", "npm", "minimist", "HIGH", "1.2.6"), standin.Record("MAL-2026-0004", "npm", "left-pad", "", ""), standin.Record("GHSA-aaaa-aaaa-0009", "npm", "ms", "LOW", "2.1.0"))}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if later := b.later.Load(); later != nil {
+			_, _ = w.Write(*later)
+			return
+		}
 		kind, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		if records[kind] == nil {
 			http.NotFound(w, r)
@@ -36,7 +40,13 @@ func (b *bench) searches() {
 		_, _ = w.Write(records[kind])
 	}))
 	b.t.Cleanup(server.Close)
-	b.safety = &safety.Search{Programs: &safety.Programs{Dir: standin.Programs(b.t, safety.VersionOf)}, Data: &safety.Data{Dir: b.t.TempDir(), From: server.URL}, Patience: 20 * time.Second}
+	b.safety = &safety.Search{Programs: &safety.Programs{Dir: standin.Programs(b.t, safety.VersionOf)}, Patience: 20 * time.Second,
+		Data: &safety.Data{Dir: b.t.TempDir(), From: server.URL, Now: func() time.Time {
+			if b.later.Load() != nil {
+				return time.Now().Add(25 * time.Hour)
+			}
+			return time.Now()
+		}}}
 }
 
 // inEach runs a test beside Agenity and in a box.
@@ -410,6 +420,17 @@ func TestWhatTheCheckSaysIsCounted(t *testing.T) {
 		if _, there := is[ledger.Complex].Parts[ledger.News]; there {
 			t.Error("something is new on the main branch, and nobody has compared it")
 		}
+		// Somebody merges faster than the round: the numbers come when it is over.
+		gitIn(t, b.clone, "checkout", "-q", "main")
+		slow := map[string]string{"web/src/a.ts": "export const a = 7;\n", "tasks/check": "sleep 3\n" + says("8 passed (8)", `SF:src/a.ts\nDA:1,1\n`)}
+		late := b.push("feat/10-d", "d (#10)", slow)
+		b.until(late, func(r Round) bool { return r.State == Runs })
+		gitIn(t, b.clone, "checkout", "-q", "main")
+		b.foreign("main", "d, in a hurry", slow)
+		head = gitIn(t, b.clone, "rev-parse", "main")
+		b.ends(late, Green)
+		b.waits(func() bool { return b.measures(head)[ledger.Tests].Value == 8 })
+
 		b.foreign("main", "something else", map[string]string{"web/src/a.ts": "export const a = 9;\n"})
 		head = gitIn(t, b.clone, "rev-parse", "main")
 		b.waits(func() bool { return len(b.measures(head)) == len(ledger.Measures) })
@@ -417,4 +438,38 @@ func TestWhatTheCheckSaysIsCounted(t *testing.T) {
 			t.Errorf("no round had these files: %+v", m)
 		}
 	})
+}
+
+// News about a library that nobody has touched makes no round red. It stands on the Board, and at the ticket that is there already.
+func TestNewsHoldsUpNobody(t *testing.T) {
+	b := newBench(t)
+	b.searches()
+	b.pushes(false, "main", "a project", map[string]string{"package-lock.json": npmLock("lodash@4.17.20", "minimist@1.2.6")})
+	b.run()
+	b.ends(b.push("feat/7-a", "a (#7)", map[string]string{"src/a.ts": "export const one = 1;\n"}), Green)
+	b.waits(func() bool { return len(b.agents.heard("lead")) == 1 }) // lodash
+	news := standin.Zip(t, standin.Record("GHSA-aaaa-aaaa-0001", "npm", "lodash", "HIGH", "4.17.21"), standin.Record("GHSA-bbbb-bbbb-0001", "npm", "lodash", "CRITICAL", "4.17.22"),
+		standin.Record("GHSA-bbbb-bbbb-0002", "npm", "minimist", "CRITICAL", "1.2.8"))
+	b.later.Store(&news)
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	b.ends(b.push("feat/8-b", "b (#8)", map[string]string{"src/b.ts": "export const two = 2;\n"}), Green) // it does not wait for the news
+	b.rounds.mu.Lock()
+	b.rounds.projectLocked(b.repo).Watched.At = time.Now().Add(-25 * time.Hour)
+	b.rounds.mu.Unlock()
+	b.waits(func() bool { b.server.mu.Lock(); defer b.server.mu.Unlock(); return len(b.server.tickets) == 2 })
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	one := b.ends(b.push("feat/9-c", "c (#9)", map[string]string{"src/c.ts": "export const three = 3;\n"}), Green)
+	if m := b.measures(one.Commit)[ledger.KnownFaults]; m.Value != 3 || m.Parts[ledger.News] != 0 {
+		t.Errorf("a round after the news: %+v", m)
+	}
+	b.server.mu.Lock()
+	defer b.server.mu.Unlock()
+	if !strings.HasPrefix(b.server.tickets[1], "minimist has a known vulnerability\n") {
+		t.Errorf("the ticket of the news: %s", b.server.tickets[1])
+	}
+	if !slices.ContainsFunc(b.server.comments, func(s string) bool {
+		return strings.HasPrefix(s, "1 **Agenity: more is known of it now.**") && strings.Contains(s, "GHSA-bbbb-bbbb-0001") && !strings.Contains(s, "GHSA-aaaa-aaaa-0001")
+	}) {
+		t.Errorf("at the ticket that is there: %q", b.server.comments)
+	}
 }
