@@ -96,6 +96,8 @@ keeps it. The same person again gets the new token; another one is one more acco
 account that it was opened with. Everything that is done for it goes with that account: clone, fetch and push, the name on the commits, the
 Board. A second account opens the same repository in a clone of its own. When an account is removed, its projects take no other one by
 themselves. New work always has a project; a new one is a repository that `POST /api/v1/repositories` makes on the account.
+A repository has one project: new work for one that a project works on already is a message to its lead (`agentsOn` in `web/src/lib/git.js`
+for the page, `leadOf` in `internal/runtimehttp/itself.go` for Agenity itself), and a second project on it begins only when a person has said so.
 Where the installation brings its Git server, that one is chosen already, and each person connects their own account there: with a token,
 or with a sign-in at the server when the entry names a client (`client_id` or `client_id_file`, `client_secret_file`; Gitea and GitLab) and
 Agenity knows its own address (`--public-url`). Such a token ends after an hour or two. `Fresh` in `internal/runtime/git_signin.go` renews

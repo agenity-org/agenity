@@ -71,6 +71,9 @@ go: who has asked an agent for what, and what it has not answered yet, stands at
 **11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
 view it fetches them, so a change of place waits for nothing.
 
+**12. What somebody wants goes to whoever has it already.** Before anything new begins, the form says in one sentence who gets it, and the usual answer is the one that keeps
+one repository in one project: its lead gets a message. The other way, a second project on the same code, is one step deeper (progressive disclosure) and says what it means. Agenity itself has the same rule.
+
 ## What we decided against
 
 | Instead | Why not |
