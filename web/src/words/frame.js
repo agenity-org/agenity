@@ -25,6 +25,8 @@ export default {
   notLoaded: 'This part of the page did not load',
   notLoadedWhy: 'The connection may be gone, or Agenity has a newer version. Load the page again.',
   loadAgain: 'Load again',
+  noAnswer: 'Agenity does not answer. Try again in a moment.',
+  signInThere: 'Sign in to Claude',
   welcome: 'Welcome back',
   pasteToken: ['Paste the sign-in token. It is in the file', '; Agenity says at each start where that is. Did somebody let you in? Then ask them for a new link.'],
   token: 'Sign-in token',

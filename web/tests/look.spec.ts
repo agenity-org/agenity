@@ -295,6 +295,12 @@ test('no text stands in a component: each is in src/words', async () => {
     };
     go(all.fragment.nodes, ''); go(all.instance?.content, ''); go(all.module?.content, '');
   }
+  // What is no component and still says something. Those of the voice (voice.js, speech.js, ear/) come with the next change of the voice.
+  const says = ['frame', 'lib'].flatMap((d) => readdirSync(src + d, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.js')).map((f) => `${d}/${f}`)).filter((f) => !/^lib\/(voice\.js|speech\.js|ear\/)/.test(f));
+  for (const f of says) readFileSync(src + f, 'utf8').replace(/\/\*[^]*?\*\//g, '').split('\n').forEach((line, i) => {
+    for (const [, words] of line.replace(/(^|\s)\/\/ .*$/, '').matchAll(/['"`]([A-Z][a-z]+ [a-z“$][^'"`]*)['"`]/g)) if (!/new RangeError\($/.test(line.slice(0, line.indexOf(words) - 1))) found.push(`${f}:${i + 1} ${words.slice(0, 60)}`);
+  });
+  expect(says.length, 'it reads what is no component').toBeGreaterThan(40);
   // The pages for visitors are written for Astro.
   const pages = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.astro') && !/^pages\/(app|parts)\.astro$/.test(f));
   for (const f of pages) {

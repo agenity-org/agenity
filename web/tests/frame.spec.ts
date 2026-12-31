@@ -1,13 +1,12 @@
 // The frame of the page (docs/adr/0034): the places and their addresses, on a computer and on a phone, the arrangements side by side, More with the
 // settings. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
-import { paleTexts } from './contrast';
+import { paleTexts, rgb } from './contrast';
 import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { ticket } from './tickets';
-import { rgb } from './contrast';
-import { on } from '../src/lib/look.js';
+import { SCHEME, SCHEMES, on } from '../src/lib/look.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -160,7 +159,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that onl
   for (const at of ['#/', '#/board', '#/library', '#/more', '#/team']) {
     await page.goto(`${api.url}/app/${at}`);
     await expect(calls, at).toBeInViewport({ ratio: 1 });
-    expect(await calls.evaluate((e) => getComputedStyle(e).backgroundColor), 'it is red').toBe('rgb(208, 18, 42)');
+    expect(await calls.evaluate((e) => getComputedStyle(e).backgroundColor), 'it is red').toBe(rgb(SCHEMES[SCHEME].badge.light.ground));
   }
   await page.screenshot({ path: test.info().outputPath(`calls-${width}.png`) });
   (api.sessions[2] as any).chat = { needs: undefined }; // it is the subscription of somebody else, who alone can sign in to it

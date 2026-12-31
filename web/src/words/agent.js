@@ -22,6 +22,13 @@ export default {
   verdict: { praise: 'It was praised', coach: 'It got advice', intervene: 'It was stopped and told what to do', silent: 'Nothing had to be said' },
 
   goOnWith: 'Continue with …',
+  openTerminal: 'Open the terminal',
+  again: 'Start again',
+  settings: 'Agent settings',
+  teamSettings: 'Team settings',
+  addAgent: 'Add an agent',
+  deleteTeam: 'Delete team',
+  gone: (name) => `There is no agent “${name}” any more.`,
   handOver: 'Hand over',
   handTo: 'Who goes on with its work?',
   handYes: (name) => (name ? `Hand over to ${name}` : 'Hand over'),

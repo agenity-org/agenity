@@ -20,6 +20,8 @@ export default {
   fileGone: 'This file is not there any more. Refresh the list.',
   agentGone: 'This agent is not there any more.',
   tooLong: 'This took too long and was stopped. Try again.',
+  pageNotShown: 'This page is not written in a way that can be shown here.',
+  pictureNotShown: 'This picture cannot be shown.', // it stands in HTML
   notShown: (why) => (why ? `The changes cannot be shown: ${why}` : 'The changes cannot be shown. Try again.'),
   noLine: 'Agenity does not answer. Try again.',
   notDownloaded: (why) => `It could not be downloaded: ${why}.`,
