@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -99,8 +100,10 @@ func newMovers(t *testing.T) *movers {
 
 func (m *movers) program(name, text string) {
 	m.t.Helper()
-	write(m.t, filepath.Join(m.bin, name), text)
-	if err := os.Chmod(filepath.Join(m.bin, name), 0o755); err != nil {
+	at := filepath.Join(m.bin, name)
+	write(m.t, at+".new", text)
+	// In one step: a container of the Agenity before can be starting it just now.
+	if err := errors.Join(os.Chmod(at+".new", 0o755), os.Rename(at+".new", at)); err != nil {
 		m.t.Fatal(err)
 	}
 }
