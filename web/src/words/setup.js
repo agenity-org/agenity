@@ -1,4 +1,8 @@
 // What is connected, under More and in the first steps: subscriptions, Git accounts, places for agents, and the project of a piece of work.
+import { within } from './lang.js';
+
+const some = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '));
+
 export default {
   again: 'Try again',
   loading: 'Loading…',
@@ -22,7 +26,7 @@ export default {
     places: { name: 'Where agents run', why: 'Your lead chooses one of these places for each agent.', need: 'Choose at least one place first.' },
     voice: { name: 'Voice', why: 'Talk with your agents, or keep typing. You can just go on, and change this later.' },
   },
-  some: (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ')),
+  some: ([first, ...others]) => some([first, ...others.map(within)].filter(Boolean)),
   browser: 'Your browser',
   off: 'Off',
 
@@ -110,7 +114,7 @@ export default {
     down: 'Does not run',
     ended: 'Sign-in ended',
     forNew: 'for new projects',
-    forNewOn: (name) => `New projects on ${name}`,
+    forNewOn: (name) => `New projects on ${within(name)}`,
     signIn: 'Sign in again',
     signInFor: (name) => `Sign in again for ${name}`,
     newToken: 'New token',

@@ -82,7 +82,7 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 		}
 		return all
 	}
-	if got := marked(); !slices.Equal(got, []string{"Claude Code " + usualModel + " of Claude subscription chosen=true usual=true"}) {
+	if got := marked(); !slices.Equal(got, []string{"Claude Code " + ShownModel(usualModel) + " of Claude subscription chosen=true usual=true"}) {
 		t.Errorf("the page offers %q", got)
 	}
 	if err := r.ChooseItself(Choice{"claude-code", "claude-none-1"}, ""); err == nil {
@@ -109,10 +109,10 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	if got := inbox(r); !slices.Equal(got, []string{"Answer to one", "Answer to two"}) {
 		t.Errorf("the person reads %q", got)
 	}
-	if _, model, account := r.ItselfOn(""); model != otherModel || account == "" {
+	if _, model, account := r.ItselfOn(""); model != ShownModel(otherModel) || account == "" {
 		t.Errorf("the page says that it runs on %q, %q", model, account)
 	}
-	if got := marked(); len(got) != 2 || !strings.HasSuffix(got[0], otherModel+" of Claude subscription chosen=true usual=false") {
+	if got := marked(); len(got) != 2 || !strings.HasSuffix(got[0], ShownModel(otherModel)+" of Claude subscription chosen=true usual=false") {
 		t.Errorf("the page offers %q", got)
 	}
 
@@ -229,7 +229,7 @@ func TestThePersonChoosesAModelPaidByUse(t *testing.T) {
 	answers <- errors.New("it answered 402: no money left.")
 	m := &model{t: t, p: p, r: r, lines: p.heard(Itself)}
 	m.answers("three", 1)
-	const note = "[note] Quick, the model that you have chosen for me, gives no answer: it answered 402: no money left. For now I answer on Claude Code with " + usualModel + "."
+	note := "[note] Quick, the model that you have chosen for me, gives no answer: it answered 402: no money left. For now I answer on Claude Code with " + ShownModel(usualModel) + "."
 	if got := inbox(r); !slices.Equal(got, []string{"Answer to one", "Paid answer", note, "Answer to three"}) {
 		t.Errorf("the person reads %q", got)
 	}

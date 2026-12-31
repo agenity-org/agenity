@@ -50,7 +50,7 @@ for (const theme of ['light', 'dark']) {
     await expect(review.getByRole('row', { name: /^Nothing more/ })).toContainText('5 of 9');
     expect(await paleTexts(page, '.skills')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-skills-${theme}.png`) });
-    await page.getByLabel('Model', { exact: true }).selectOption({ label: 'claude-opus-5-6 on claude-code' });
+    await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Opus 5.6 on Claude Code' });
     await expect(review.getByRole('radio', { name: 'Nothing more' })).toBeChecked();
     await expect(review).toContainText('Its maker advises it.');
   });
@@ -66,7 +66,7 @@ test('a person chooses, takes it back, and lets Agenity measure', async ({ page 
   await page.getByRole('checkbox', { name: /Measure a new model by itself/ }).uncheck();
   expect(api.skillFit.checks).toBe(false);
   await page.getByRole('button', { name: 'Measure now' }).click();
-  await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('deepseek-flash is measured now, part 1 of 3.');
+  await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('DeepSeek V4.1 Flash is measured now, part 1 of 3.');
   await expect(page.getByRole('button', { name: 'Measuring…' })).toBeDisabled();
   api.skillFit.trial = { ...api.skillFit.trial, failed: 'the agent check-code-review-none ended before it had an answer' };
   await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('was not measured: the agent', { timeout: 10_000 });

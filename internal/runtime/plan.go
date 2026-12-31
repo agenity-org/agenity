@@ -106,9 +106,22 @@ func (p *Plan) holds() *Plan {
 type PlannedAgent struct {
 	Program string   `json:"program"`
 	Model   string   `json:"model,omitempty"` // as agenity.choices names it
+	Runs    string   `json:"runs,omitempty"`  // both as a person reads them, only for the page
 	Does    string   `json:"does"`
 	Roles   []string `json:"roles,omitempty"`  // what it answers for, see carries.go
 	Skills  []string `json:"skills,omitempty"` // of the library, see skills.go
+}
+
+// named is the plan as the page gets it: beside the programs and the models stand their names.
+func (p Plan) named() Plan {
+	p.Agents = slices.Clone(p.Agents)
+	for i, a := range p.Agents {
+		p.Agents[i].Runs = strings.Join(slices.DeleteFunc([]string{programName(a.Program), modelName(a.Program, a.Model)}, func(s string) bool { return s == "" }), ", ")
+	}
+	if p.Before != nil {
+		p.Before = new(p.Before.named())
+	}
+	return p
 }
 
 const (

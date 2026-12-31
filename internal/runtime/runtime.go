@@ -2312,8 +2312,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 			c.Halt = r.codexHalt(c.ClaudeAccount)
 		}
 		if extras.Model != "" {
-			c.Model, c.ModelName = extras.Model, modelName(c.AgentSlug, extras.Model)
+			c.Model = extras.Model
 		}
+		c.ModelName = modelName(c.AgentSlug, cmp.Or(c.Model, c.StatSheet.ModelTier))
 		if extras.ContextSize != 0 {
 			c.ContextSize = extras.ContextSize
 		}

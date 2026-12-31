@@ -14,6 +14,7 @@ const TYPES: Record<string, string> = {
 };
 
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
+const MODELS = new Map<string, string>(REGISTER.providers.flatMap((p: any) => (p.models ?? []).flatMap((m: any) => [[m.id, m.name], [`${p.id}/${m.id}`, m.name]])));
 const VOICES = JSON.parse(readFileSync(new URL('./voices.json', import.meta.url), 'utf8')); // before anybody has chosen
 const SKILLS = ['Planning', 'Coding', 'Review'].map((name, i) => ({ id: name.toLowerCase(), name, description: name, read_only: true, sort_order: i, stat_sheet: {} }));
 const ROLES = [['backend-developer', 'Backend developer'], ['frontend-developer', 'Frontend developer'], ['qa-engineer', 'QA engineer']]
@@ -230,6 +231,16 @@ export async function standIn() {
   }
 
   async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
+    // What a person reads for a program and a model the daemon makes once and hands on (internal/register, NameOf).
+    const called = (v: any): any => {
+      if (Array.isArray(v)) return v.map(called);
+      if (!v || typeof v !== 'object') return v;
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, called(x)])) as any, program = o.program ?? o.agent, model = o.model || o.stat_sheet?.model_tier;
+      if (typeof program !== 'string') return o;
+      const nameOf = MODELS.get(model) ?? model, programOf = REGISTER.programs.find((p: any) => p.id === program)?.name ?? program;
+      if ('does' in o) return { ...o, runs: [programOf, nameOf].filter(Boolean).join(', ') };
+      return { ...o, program_name: programOf, ...(model && !o.model_name && { model_name: nameOf }) };
+    };
     const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
     if (s.closed && path !== '/healthz') return json({ ...s.closed, closed: true }, 403);
@@ -336,7 +347,7 @@ export async function standIn() {
     }
     const [, goesOn] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/continue$/) ?? [];
     if (goesOn) {
-      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'ann@example.org', now: true };
+      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'Sonnet 5.6', runs: 'Claude Code', from: 'ann@example.org', now: true };
       if (method !== 'POST') return json(s.onto[goesOn] ?? { now: runs, options: [runs] });
       s.continued.push([goesOn, body]);
       return s.continueNo ? json({ error: s.continueNo }, 422) : json({ ok: true, name: goesOn });
@@ -559,7 +570,7 @@ export async function standIn() {
       if (method === 'PUT' && body.checks !== undefined) s.skillFit.checks = body.checks;
       else if (method === 'PUT') s.skillFit.models.find((m: any) => m.model === body.model).fits[body.skill] = body.level ? { level: body.level, by: 'person', on: '2026-03-10', models: [body.model] } : { level: 'full', by: '' };
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
-      return json(s.skillFit);
+      return json(called(s.skillFit));
     }
     const [, flows] = path.match(/^\/api\/v1\/teams\/([^/]+)\/flow$/) ?? [];
     if (flows && method === 'POST') {
@@ -578,7 +589,7 @@ export async function standIn() {
       return json(answer);
     }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
-    if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    if (of) return json((what === 'raci' ? called(s.raci[of]) : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
     if (path === '/api/v1/rounds') return json(s.rounds);
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
@@ -605,9 +616,9 @@ export async function standIn() {
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: called(s.sessions), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
-      '/api/v1/economy': s.economy,
+      '/api/v1/economy': called(s.economy),
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },

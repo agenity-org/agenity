@@ -44,7 +44,7 @@
             <article class="card" class:meant={t.number === meant} data-ticket={t.number}>
               <h4>{t.title || `Ticket ${t.number}`}</h4>
               <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'review'}<span class="strong">{w.handedIn}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
-              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? [calledOf(t.name), t.model].filter(Boolean).join(', ') : '', seen() - sinceWhen(course, t, place))}</p>{/if}
+              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? [calledOf(t.name), course.models[t.model]].filter(Boolean).join(', ') : '', seen() - sinceWhen(course, t, place))}</p>{/if}
             </article>
           {:else}<p class="none">{w.nothingHere}</p>{/each}
           {#if c.cards.length > MOST}<p class="none">{w.others(c.cards.length - shown(c.cards).length)}</p>{/if}

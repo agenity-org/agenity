@@ -86,12 +86,16 @@ type ModelFit struct {
 	Program string               `json:"program"`
 	Model   string               `json:"model"`
 	Fits    map[string]fit.Entry `json:"fits"` // by the ID of the skill
+
+	ProgramName string `json:"program_name"` // both as a person reads them
+	ModelName   string `json:"model_name"`
 }
 
 // Trial is a measurement.
 type Trial struct {
 	Program string    `json:"program"`
 	Model   string    `json:"model"`
+	Name    string    `json:"model_name"` // as a person reads it
 	Since   time.Time `json:"since"`
 	Skill   string    `json:"skill,omitempty"` // the one that is measured now
 	Step    int       `json:"step,omitempty"`
@@ -127,7 +131,7 @@ func (r *Runtime) SkillFit() SkillFit {
 	}
 	table := r.fitTable()
 	for _, m := range r.modelsInUse() {
-		one := ModelFit{Program: m.program, Model: m.model, Fits: map[string]fit.Entry{}}
+		one := ModelFit{Program: m.program, Model: m.model, Fits: map[string]fit.Entry{}, ProgramName: programName(m.program), ModelName: modelName(m.program, m.model)}
 		for _, id := range practices {
 			one.Fits[id] = table.For(id, m.program, m.model)
 		}
@@ -222,9 +226,9 @@ func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
 	r.trials.mu.Lock()
 	defer r.trials.mu.Unlock()
 	if r.trials.now != nil && r.trials.now.Failed == "" {
-		return ErrTrial(fmt.Sprintf("Agenity is measuring %s now. One after the other.", fit.Name(r.trials.now.Model)))
+		return ErrTrial(fmt.Sprintf("Agenity is measuring %s now. One after the other.", r.trials.now.Name))
 	}
-	trial := &Trial{Program: m.program, Model: m.model, Since: time.Now().UTC(), Of: len(todo) * rounds}
+	trial := &Trial{Program: m.program, Model: m.model, Name: modelName(m.program, m.model), Since: time.Now().UTC(), Of: len(todo) * rounds}
 	r.trials.now = trial
 	go func() {
 		err := r.measure(m, todo, func(step int, skill string) {
@@ -331,7 +335,7 @@ func (r *Runtime) tryOnce(m usedModel, e fit.Exercise, level fit.Level, dir stri
 		}
 	}()
 	r.typeTo(info.ID, fit.Task)
-	why := fmt.Errorf("%s gave no answer within %s", fit.Name(m.model), r.trials.wait)
+	why := fmt.Errorf("%s gave no answer within %s", modelName(m.program, m.model), r.trials.wait)
 	for end := time.Now().Add(r.trials.wait); time.Now().Before(end); time.Sleep(r.trials.look) {
 		if _, now := r.Get(name); now == nil || now.Exited {
 			return c, fmt.Errorf("the agent %s ended before it had an answer", name)

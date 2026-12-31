@@ -76,7 +76,7 @@ Two conversations stay: the one with Agenity itself, which is about all projects
 
 **13. An agent and a project have one name.** `agent` and `called` in `web/src/words/home.js` say it, for the page and the phone app, and `calledOf` in `web/src/lib/chats.svelte.js` is how a view asks. "lead", "lead-2" and "shop-lead" are
 handles that nobody chose, so such a lead is called what it is, "Tech Lead", and "Tech Lead of shop" where nothing beside it says of which project. A name that a person gave wins everywhere. The handle stands where one needs it: under About and in the Team room.
-The agents without a project are in one that the daemon calls "default"; no person reads that word.
+The agents without a project are in one that the daemon calls "default"; no person reads that word. A model has one name too, "Opus 5.6": the daemon makes it (`NameOf` in `internal/register`) and hands it on beside each ID, and a page shows no ID.
 
 **14. A late answer moves up under its question** when the person has written something in between, and one line stays where it came in. When nothing of the person stands between, it stays where it is and names the question.
 Moving always would let the newest line jump away from whoever reads at the end.

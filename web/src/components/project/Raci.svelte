@@ -25,7 +25,7 @@
           <th scope="col">
             <span class="name">{called(who)}</span>
             {#if who.leads}<span class="sub">{t.leads}</span>{/if}
-            {#if who.model || who.program}<span class="sub">{who.model_name || (who.model || who.program).split('/').pop()}</span>{/if}
+            {#if who.model_name || who.program_name}<span class="sub">{who.model_name || who.program_name}</span>{/if}
           </th>
         {/each}
       </tr>
