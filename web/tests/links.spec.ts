@@ -111,7 +111,7 @@ test('Agenity itself passes a link on, and it opens the folder of the lead', asy
   await open(page);
   await expect(link(page, 'alone')).toHaveCount(0);
   await link(page, 'index.html').click();
-  await expect(page.getByRole('heading', { name: 'Files of lead' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Files of Tech Lead' })).toBeVisible();
   await expect(shown(page)).toHaveText('Good morning');
 });
 
@@ -119,7 +119,7 @@ test('a file that lies in the copy of a helper is found there', async ({ page },
   says(`The prices are done: ${SHOP}/src/branch/ticket-9/pages/prices.html`);
   await open(page);
   await link(page, 'prices.html').click();
-  await expect(page.locator('.changes').getByRole('alert')).toHaveText('“prices.html” does not lie in the folder of lead. It can still lie with somebody else of this project.');
+  await expect(page.locator('.changes').getByRole('alert')).toHaveText('“prices.html” does not lie in the folder of Tech Lead. It can still lie with somebody else of this project.');
   await expect(page.locator('.changes')).toContainText('What others of this project make lies in a copy of their own until they hand it over: helper');
   await page.screenshot({ path: info.outputPath('helper.png') });
   expect(await paleTexts(page, '.changes')).toEqual([]);

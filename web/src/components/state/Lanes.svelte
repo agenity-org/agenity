@@ -7,6 +7,7 @@
     onticket   (number)
 -->
 <script>
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { ticksOfTime } from '../../lib/time.js';
   import { w as words } from '../../words/index.js';
 
@@ -20,7 +21,7 @@
 <ul class="lanes" role="list" aria-label={w.lanes}>
   {#each lanes as lane (lane.name)}
     <li>
-      <span class="name">{lane.name}<small>{w.points(lane.tickets, 'ticket')}</small></span>
+      <span class="name">{calledOf(lane.name)}<small>{w.points(lane.tickets, 'ticket')}</small></span>
       <div class="lane" style:--rows={lane.rows}>
         {#each lane.bars as b (`${b.number}-${b.from}`)}
           <button data-leads class:open={b.open} style:inset-inline-start={part(b.from)} style:width={`max(3px, calc(${part(from + b.to - b.from)} - 2px))`} style:--row={b.row} aria-label={w.hadIt(b, w.long(b.to - b.from))} title={w.hadIt(b, w.long(b.to - b.from))} onclick={() => onticket(b.number)}></button>

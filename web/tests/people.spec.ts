@@ -318,7 +318,7 @@ test.describe('what each of them sees', () => {
 
     await card(2).click();
     const it = page.getByRole('dialog', { name: 'Lamps' });
-    await expect(it).toContainText('Grace is asked to look whether it works, by lead.');
+    await expect(it).toContainText('Grace is asked to look whether it works, by Tech Lead.');
     await expect(it).toContainText(words); // it stands in the ticket, where everybody reads it
     await expect(it).not.toContainText('Waits for you');
     await expect(it.getByRole('button', { name: 'It works', exact: true })).toBeVisible(); // whoever has seen it may say so

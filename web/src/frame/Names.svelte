@@ -12,7 +12,7 @@
   import Icon from '../components/Icon.svelte';
   import Badge from '../parts/Badge.svelte';
   import { here, plain, to } from '../lib/here.svelte.js';
-  import { choose, project } from '../lib/project.svelte.js';
+  import { choose, project, projectName } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
   import { newWork } from './does.svelte.js';
   import { lastAgent } from './last.svelte.js';
@@ -57,7 +57,7 @@
       {#if project.all.length > 1}
         <div class="projects" role="group" aria-label={f.projects}>
           {#each project.all.slice(0, MOST) as name (name)}
-            <a href={ofProject(name)} aria-current={here.project === name ? 'true' : undefined} onclick={(e) => toProject(e, name)}><i class="sign"><Icon name="project" size={20} /></i><span>{name}</span></a>
+            <a href={ofProject(name)} aria-current={here.project === name ? 'true' : undefined} onclick={(e) => toProject(e, name)}><i class="sign"><Icon name="project" size={20} /></i><span>{projectName(name)}</span></a>
           {/each}
         </div>
       {/if}

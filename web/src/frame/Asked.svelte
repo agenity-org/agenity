@@ -3,6 +3,7 @@
   says nothing: many need none, and nobody knows which. A click shows the whole text.
 -->
 <script>
+  import { calledOf } from '../lib/chats.svelte.js';
   import { ask } from '../lib/setup.js';
   import { w } from '../words/index.js';
   let { name } = $props();
@@ -28,7 +29,7 @@
   {#if all && !all.length}<p>{f.askedNone}</p>{/if}
   {#each all || [] as t (t.id)}
     <details ontoggle={(e) => e.currentTarget.open && read(t)}>
-      <summary><span class="top"><b>{t.from}</b><time datetime={t.createdAt}>{when(t.createdAt)}</time>{#if t.answered || t.unread}<span class="stand" class:waits={!t.answered}>{t.answered ? f.answered : f.unread}</span>{/if}</span><span class="begins">{t.text}</span></summary>
+      <summary><span class="top"><b>{calledOf(t.from)}</b><time datetime={t.createdAt}>{when(t.createdAt)}</time>{#if t.answered || t.unread}<span class="stand" class:waits={!t.answered}>{t.answered ? f.answered : f.unread}</span>{/if}</span><span class="begins">{t.text}</span></summary>
       <p class="whole">{whole[t.id] || t.text}</p>
     </details>
   {/each}

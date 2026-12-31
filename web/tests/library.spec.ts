@@ -74,6 +74,25 @@ test('an answer is the places that say it, each with its source, and a tap opens
   await expect(answer(page)).toBeVisible(); // the answer is still there
 });
 
+test('a ticket opens here, and nothing leads to a Git server that only Agenity reaches', async ({ page }) => {
+  const built = 'http://127.0.0.1:3000', first = BAKERY.search[ASK.allergens].results[0];
+  api.git = built;
+  api.library.shop = JSON.parse(JSON.stringify(BAKERY).replaceAll('https://github.com/example', `${built}/agenity`));
+  api.sessions[0].repo_url = api.library.shop.library.repo;
+  await open(page);
+  expect(api.library.shop.open[first.id].url, 'the Library says where it lies').toContain(built);
+  await find(page, ASK.allergens);
+  await answer(page).getByRole('list', { name: 'Answer' }).locator('> li').first().locator('.text').first().click();
+  await expect(sheet(page).getByRole('button', { name: 'How it belongs together' })).toBeVisible();
+  expect(await sheet(page).innerText()).not.toMatch(/127\.0\.0\.1|localhost/);
+  expect(await sheet(page).getByRole('link').evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href))).not.toContainEqual(expect.stringContaining(built));
+  await page.evaluate(() => { location.hash = '#/document/' + encodeURIComponent('ticket:12'); });
+  await sheet(page).getByRole('link', { name: 'Open the ticket' }).click();
+  await expect(page).toHaveURL(/#\/ticket\/12$/);
+  await expect(page.getByTestId('ticket')).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+});
+
 test('what is not in the project gets no answer, and what comes near only when one wants it', async ({ page }) => {
   await open(page);
   await find(page, ASK.nothing);

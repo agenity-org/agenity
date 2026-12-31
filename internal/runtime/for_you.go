@@ -92,6 +92,10 @@ func (r *Runtime) AnswersTo(by Caller, message, person string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if d := r.desired[by.ID]; d != nil && message != "" {
+		if person != d.spec.For && !slices.Contains(d.others, person) {
+			d.others = append(slices.Clone(d.others), person) // see sharedLocked
+			_ = r.saveLocked(d)
+		}
 		w := d.wish
 		w.Of, w.With = message, person
 		r.wishLocked(d, w)
@@ -130,15 +134,21 @@ func passesKind(kind foryou.Kind, owed bool) bool {
 	return kind == "" || kind == foryou.Question || kind == foryou.Answer || owed && kind != foryou.Progress
 }
 
-// TicketClosed ends the questions about a ticket: nobody needs their answer any more.
-func (r *Runtime) TicketClosed(repo string, number int) {
+// TicketClosed ends the questions about a ticket: nobody needs their answer any more. It returns those that it has
+// ended: whoever asked waits for the answer, so whoever calls this lets them hear that none comes.
+func (r *Runtime) TicketClosed(repo string, number int) []foryou.Item {
 	why := fmt.Sprintf("Ticket #%d is closed, so nobody needs the answer any more.", number)
-	r.endsAll(foryou.Closed, why, func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
+	return r.endsAll(foryou.Closed, why, func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
 }
 
-// NoProof ends the questions whether a ticket works, when it does not wait for that any more.
-func (r *Runtime) NoProof(repo string, number int, why string) {
-	r.endsAll(foryou.Closed, why, func(i foryou.Item) bool { return i.Proof && i.Ticket == number && i.Repo == repo })
+// NoProof does so with the questions whether a ticket works, when it does not wait for that any more.
+func (r *Runtime) NoProof(repo string, number int) []foryou.Item {
+	return r.endsAll(foryou.Closed, NoProofNow(number), func(i foryou.Item) bool { return i.Proof && i.Ticket == number && i.Repo == repo })
+}
+
+// NoProofNow is why nobody needs to know any more whether a ticket works.
+func NoProofNow(number int) string {
+	return fmt.Sprintf("Ticket #%d does not wait for its proof any more.", number)
 }
 
 // NobodyAsks ends the questions of agents that are gone for good.
@@ -146,15 +156,17 @@ func (r *Runtime) NobodyAsks() {
 	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return i.By != "" && r.NameNow(i.By) == "" })
 }
 
-func (r *Runtime) endsAll(how foryou.How, why string, is func(foryou.Item) bool) {
+func (r *Runtime) endsAll(how foryou.How, why string, is func(foryou.Item) bool) (all []foryou.Item) {
 	for _, q := range r.forYou.Waiting(foryou.Question) {
 		if !is(q) {
 			continue
 		}
 		if q, ended := r.forYou.End(q.ID, how, why, time.Now()); ended {
 			r.wakeForPerson(q.Team)
+			all = append(all, q)
 		}
 	}
+	return all
 }
 
 // askedNoMore ends the questions to somebody who was taken out, and returns them: the agents that wait have to hear it.

@@ -196,6 +196,9 @@ type aProject struct {
 	last       time.Time // the newest word of an agent
 }
 
+// isNone holds the agents without a project. That is no project that a person has.
+func (p aProject) isNone() bool { return p.name == "" || p.name == "default" }
+
 func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][]anAgent, all bool, now time.Time, past bool) home {
 	where, one := allProjects, (*string)(nil)
 	if !all {
@@ -209,7 +212,9 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		since = s.rt.ForYou().Since(s.who(ctx), where, now)
 		h.Questions, h.Look = s.waiting(ctx, foryou.Question, one), s.waiting(ctx, foryou.Look, one)
 		h.Waited = s.wasNeeded(ctx, one, now)
-		h.Kept = len(s.kept(ctx))
+		if kept, err := s.keptOnes(s.who(ctx)); err == nil { // else the page says why, when they open it
+			h.Kept = len(kept)
+		}
 	}
 	if h.First = since.IsZero(); h.First {
 		since = now.Add(-24 * time.Hour)
@@ -287,9 +292,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	}
 	slices.Reverse(h.Decided)
 	h.Decided = h.Decided[:min(len(h.Decided), mostDecided)]
-	h.News = onceEach(h.News)
-	h.More = max(len(h.News)-mostNews, 0)
-	h.News = h.News[:len(h.News)-h.More]
+	h.News, h.More = theNewest(onceEach(h.News), mostNews)
 	if !all {
 		h.Projects = []homeInShort{}
 		return h
@@ -301,11 +304,19 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	h.ForYou, h.AtWork, h.ToLookAt = len(h.Questions), len(h.Work), len(h.Look)
 	finished := []string{}
 	for _, p := range projects {
-		if p.isFinished(count(h.Questions, p.name), s.askedToo(ctx, p.name)) && !past && p.name != "" {
+		if p.isFinished(count(h.Questions, p.name), s.askedToo(ctx, p.name)) && !past && !p.isNone() {
 			finished = append(finished, p.name)
 		}
 	}
-	h.Says = howAllStand(len(names), finished, h.AtWork, h.ForYou, past)
+	real, outside := 0, false
+	for _, p := range projects {
+		if p.isNone() {
+			outside = outside || len(p.work) > 0
+		} else {
+			real++
+		}
+	}
+	h.Says = howAllStand(real, finished, h.AtWork, h.ForYou, past, outside)
 	return h
 }
 
@@ -463,6 +474,20 @@ func onceEach(all []news) []news {
 	return all
 }
 
+// theNewest are so many of the news, and how many there are beside them. What went wrong is always among them:
+// after a night with forty finished tickets it would be the first to go.
+func theNewest(all []news, most int) (some []news, more int) {
+	more = max(len(all)-most, 0)
+	for i, out := len(all)-1, more; i >= 0 && out > 0; i-- {
+		if all[i].Kind != string(foryou.Problem) {
+			all = slices.Delete(all, i, i+1)
+			out--
+		}
+	}
+	all = all[:min(len(all), most)]
+	return all, more
+}
+
 // ─── how it stands, in one sentence ──────────────────────────────
 
 // howFar is how much is proven, and of how much. While nobody has sized a ticket the tickets are counted:
@@ -531,13 +556,18 @@ func howItStood(p aProject, forYou int) string {
 }
 
 // howAllStand is the sentence above several projects. The finished ones are named, and the rest of it is of the others.
-func howAllStand(projects int, finished []string, busy, forYou int, past bool) string {
+// outside: some of those at work have no project, so they do not work in one of these.
+func howAllStand(projects int, finished []string, busy, forYou int, past, outside bool) string {
 	if past {
-		return fmt.Sprintf("%s in work in your %s, and %s for you.", capital(someOf(busy, "ticket was", "tickets were")), someOf(projects, "project", "projects"), someOf(forYou, "question waited", "questions waited"))
+		in := ""
+		if projects > 0 && !outside {
+			in = " in your " + someOf(projects, "project", "projects")
+		}
+		return fmt.Sprintf("%s in work%s, and %s for you.", capital(someOf(busy, "ticket was", "tickets were")), in, someOf(forYou, "question waited", "questions waited"))
 	}
 	says, others := "", projects-len(finished)
 	switch n := len(finished); {
-	case n > 0 && others == 0 && forYou == 0:
+	case n > 0 && others == 0 && forYou == 0 && !outside:
 		if n == 1 {
 			return fmt.Sprintf("“%s” is finished.", finished[0])
 		}
@@ -548,6 +578,9 @@ func howAllStand(projects int, finished []string, busy, forYou int, past bool) s
 		says = fmt.Sprintf("“%s” and “%s” are finished. ", finished[0], finished[1])
 	case n > 2:
 		says = fmt.Sprintf("%d of your %d projects are finished. ", n, projects)
+	}
+	if outside {
+		others = 0 // it is said of all of them, wherever they work
 	}
 	says += workIn(others, len(finished) > 0, busy)
 	if forYou == 0 {

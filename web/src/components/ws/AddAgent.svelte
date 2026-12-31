@@ -81,7 +81,7 @@
   }
 </script>
 
-<Sheet title={b.title(team)} fixed onclose={() => onclose()} data-testid="add-agent">
+<Sheet title={w.frame.addAgentTo(team)} fixed onclose={() => onclose()} data-testid="add-agent">
   <div class="setup">
     {#if broken}
       <Trouble title={w.begin.notSaid('')} why={broken} onagain={read} />

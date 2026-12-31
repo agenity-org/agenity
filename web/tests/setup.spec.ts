@@ -60,18 +60,17 @@ for (const [width, height] of [[390, 480], [1280, 480]]) {
       await page.mouse.move(width / 2, height / 2);
       await expect(async () => { await page.mouse.wheel(0, 400); await expect(what, where).toBeInViewport({ ratio: 1, timeout: 200 }); }).toPass({ timeout: 5000 });
     };
+    let n = 0; // another address each time, so that the page begins anew
     isNew();
     await open(page);
     for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
-      await page.goto(`${api.url}/app/${at}`);
-      await page.reload();
+      await page.goto(`${api.url}/app/?load=${++n}${at}`);
       await reaches(setup(page).getByRole('button', { name: /^Voice/ }), `the first steps at ${at}`);
     }
     api.isNew = false;
     api.providers = [ada];
     for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
-      await page.goto(`${api.url}/app/${at}`);
-      await page.reload();
+      await page.goto(`${api.url}/app/?load=${++n}${at}`);
       await reaches(lead(page).getByRole('button', { name: 'Send' }), `new work at ${at}`);
     }
   });

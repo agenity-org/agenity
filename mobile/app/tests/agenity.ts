@@ -38,6 +38,7 @@ export function usual() {
     talks: 0, // when the last conversation aloud began, on whatever device
     homes: homes(), courses: { bookshop: courseOf('shop').answer, 'garden-sensors': { cards: [], days: [] } } as Record<string, any>, // as Home and State get them
     memory: null as null | Memory, // null: an Agenity in which phones cannot ask for it
+    waited: null as null | { open: number; days: { day: string; asked: number; hours: number }[] }, // the same
     sheets: {} as Record<string, object>, // none: this Agenity cannot tell more of a ticket than its way
     pictures: true, // whether the ones that somebody has shown are still there
     answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
@@ -158,6 +159,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me', where: 'in your folder' } } : { id: `p${++count}` });
         }
         if (what === 'teams' && part === 'course' && !state.old) return json(r, 200, state.courses[name] ?? { cards: [], days: [] });
+        if (what === 'teams' && part === 'waited' && state.waited) return json(r, 200, state.waited);
         if (what === 'teams' && path.includes('/pictures/')) { const is = state.pictures; r.writeHead(is ? 200 : 404, { 'content-type': is ? 'image/png' : 'text/plain' }); return r.end(is ? readFileSync(join(__dirname, '../assets/icon.png')) : '404 page not found'); }
         if (what === 'teams' && part === 'tickets' && state.sheets[path.split('/').at(-1)!]) return json(r, 200, state.sheets[path.split('/').at(-1)!]);
         if (what === 'teams' && part === 'memory' && state.memory) {

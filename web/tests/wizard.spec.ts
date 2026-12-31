@@ -563,9 +563,9 @@ test.describe('a lead decides', () => {
       await page.setViewportSize({ width, height: 800 });
       api.sessions = [agent('lead', { plan: { ...plan, uncounted: ['Claude Code'] }, spent: { usd: 0.25 }, spent_below: { usd: 0 }, stat_sheet: { token_budget_usd: 2 } })];
       await open(page, 'light');
-      await expect(page.getByTestId('plan-line')).toContainText('lead has a plan. Say yes in the conversation, or what should be different.');
+      await expect(page.getByTestId('plan-line')).toContainText('Tech Lead has a plan. Say yes in the conversation, or what should be different.');
       await page.getByRole('button', { name: 'Read the plan' }).click();
-      const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
+      const dialog = page.getByRole('dialog', { name: 'The plan of Tech Lead' });
       for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash, with the skills tdd, debugging', 'At most 2 helpers at the same time, and $3.00 in all.', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
       await page.screenshot({ path: info.outputPath('plan.png') });
       expect(await paleTexts(page, 'dialog')).toEqual([]);
@@ -589,12 +589,12 @@ test.describe('a lead decides', () => {
       await open(page, theme);
       const line = page.getByTestId('plan-begun');
       await expect(line).toHaveCount(1);
-      await expect(line).toContainText('lead works by a plan, at most 2 helpers at the same time, and at most $3.00 in all. If something should be different, say so in the conversation.');
+      await expect(line).toContainText('Tech Lead works by a plan, at most 2 helpers at the same time, and at most $3.00 in all. If something should be different, say so in the conversation.');
       await expect(page.getByTestId('plan-line')).toHaveCount(0);
       expect(await paleTexts(page, '[data-testid="plan-begun"]')).toEqual([]);
       await page.screenshot({ path: info.outputPath('begun.png') });
       await line.getByRole('button', { name: 'Read the plan' }).click();
-      const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
+      const dialog = page.getByRole('dialog', { name: 'The plan of Tech Lead' });
       await expect(dialog).toContainText('One writes, I look at it.');
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expect(line).toHaveCount(0);
@@ -602,7 +602,7 @@ test.describe('a lead decides', () => {
       await expect(bar(page)).toBeVisible();
       await expect(line).toHaveCount(0);
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', agents: [], together: 0, usd: 0 } })]; // the next one
-      await expect(line).toContainText('lead works by a plan, alone. If');
+      await expect(line).toContainText('Tech Lead works by a plan, alone. If');
       api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', heard: '2026-01-02T00:01:00Z' } })]; // they have written to it
       await expect(line).toHaveCount(0);
     });
@@ -612,7 +612,7 @@ test.describe('a lead decides', () => {
     api.sessions = [agent('lead', { plan: { ...plan, together: 5, usd: 40, before: { ...plan, state: 'approved', together: 2, usd: 20 } } })];
     await open(page, 'light');
     const line = page.getByTestId('plan-line');
-    await expect(line).toContainText('lead works, and wants more than you have set: at most 5 helpers at the same time, and at most $40.00 in all. Say yes in the conversation');
+    await expect(line).toContainText('Tech Lead works, and wants more than you have set: at most 5 helpers at the same time, and at most $40.00 in all. Say yes in the conversation');
     await line.getByRole('button', { name: 'Read the plan' }).click();
     await expect(page.getByTestId('until-yes')).toHaveText('Until you say yes it works on at most 2 helpers at the same time, and at most $20.00 in all.');
     await page.screenshot({ path: info.outputPath('until.png') });
@@ -654,7 +654,7 @@ test.describe('a lead decides', () => {
     await open(page, 'light');
     const line = page.getByTestId('money-line');
     await expect(line).toHaveCount(1);
-    await expect(line).toContainText('lead has used its $2.00 and waits.');
+    await expect(line).toContainText('Tech Lead has used its $2.00 and waits.');
     expect(await paleTexts(page, '[data-testid="money-line"]')).toEqual([]);
     await line.getByLabel('Up to, in US dollars').fill('1');
     await line.getByRole('button', { name: 'Let it go on' }).click();

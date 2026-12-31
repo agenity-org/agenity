@@ -95,7 +95,7 @@ const HERO = {
 };
 const HOME = {
   'home-you': 'Waited for you then 1 Only what nobody else can answer.',
-  question: `Tech Lead · 21:00 Question of ${T} Why then`,
+  question: `ann · 21:00 Question of ${T} Why then`,
   'home-waited': null, 'home-old': null,
   'home-look': 'To look at 1',
   look: `Drawing of ${T} · 21:00 bob`,
@@ -103,19 +103,19 @@ const HOME = {
   'home-works': 'B bob',
   'home-does': `#9 Work of ${T} since 21:00`,
   'home-is-new': 'What was new then What was new then',
-  'home-news': `Decided: Decision of ${T} Tech Lead · 21:00`,
+  'home-news': `Decided: Decision of ${T} ann · 21:00`,
 };
 const PAGES: Record<string, { place: string; others?: boolean; says: Record<string, string | RegExp | null>; leads: string[] }> = {
   'Home of a project': {
     place: 'Home', says: { home: 'shop', ...HERO, ...HOME },
-    leads: ['Go to a moment of the project', 'Replay', 'bob', 'B bob', `#9 Work of ${T}`, `Decided: Decision of ${T} Tech Lead · 21:00`],
+    leads: ['Go to a moment of the project', 'Replay', 'bob', 'B bob', `#9 Work of ${T}`, `Decided: Decision of ${T} ann · 21:00`],
   },
   'Home of all projects': {
     place: 'Home', others: true, says: {
-      home: 'All projects Project How it was: Thursday, 22:00', 'home-says': `Stood so at ${T}.`, ...HOME, 'home-news': `Decided: Decision of ${T} Tech Lead · shop · 21:00`,
-      question: `Tech Lead · shop · 21:00 Question of ${T} Why then`, look: `Drawing of ${T} · 21:00 bob · shop`, 'home-works': 'B bob · shop', 'home-projects': 'Your projects', 'home-project': `S shop Project of ${T}`,
+      home: 'All projects Project How it was: Thursday, 22:00', 'home-says': `Stood so at ${T}.`, ...HOME, 'home-news': `Decided: Decision of ${T} ann · shop · 21:00`,
+      question: `ann · shop · 21:00 Question of ${T} Why then`, look: `Drawing of ${T} · 21:00 bob · shop`, 'home-works': 'B bob · shop', 'home-projects': 'Your projects', 'home-project': `S shop Project of ${T}`,
     },
-    leads: ['Project', 'bob · shop', `S shop Project of ${T}`, 'B bob · shop', `#9 Work of ${T}`, `Decided: Decision of ${T} Tech Lead · shop · 21:00`],
+    leads: ['Project', 'bob · shop', `S shop Project of ${T}`, 'B bob · shop', `#9 Work of ${T}`, `Decided: Decision of ${T} ann · shop · 21:00`],
   },
   State: {
     place: 'State', says: {

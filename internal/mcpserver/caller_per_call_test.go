@@ -59,7 +59,7 @@ func readAnswer(b []byte) (toolAnswer, error) {
 			IsError bool
 		}
 	}
-	if err := json.Unmarshal(b, &a); err != nil || len(a.Result.Content) != 1 {
+	if err := json.Unmarshal(b, &a); err != nil || len(a.Result.Content) == 0 { // a second one is the card, see own.go
 		return toolAnswer{}, fmt.Errorf("not the answer of a tool (%v): %.300s", err, b)
 	}
 	return toolAnswer{a.Result.Content[0].Text, a.Result.IsError}, nil
