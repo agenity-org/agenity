@@ -308,6 +308,10 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 		open := mustVisit(t, p, was)
 		var news []Change
 		p.Hears(func(c Change) { news = append(news, c) })
+		if len(news) != 2 {
+			t.Errorf("two have come who are not it, and it is told %+v", news)
+		}
+		news = nil
 		if come(t, p, signIn("ada"), something) != p.First() || p.Found(p.First()) {
 			t.Fatal("not the first person, or told that she was the first who came")
 		}
@@ -326,6 +330,26 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 			}
 			if come(t, p, signIn("ada"), something) != p.First() || come(t, p, signIn("grace"), something) != grace {
 				t.Error("another one the next time")
+			}
+		}
+	})
+	t.Run("they come and are not recognised", func(t *testing.T) {
+		notChecked := signIn("ada")
+		notChecked.MailIsTheirs = false
+		for says, one := range map[string]struct {
+			names string
+			is    SignIn
+		}{"has checked it": {"ada@example.org", notChecked}, "who has not come yet": {"adaa@example.org", signIn("ada")}} {
+			p := open(t, t.TempDir(), one.names)
+			var news []Change
+			p.Hears(func(c Change) { news = append(news, c) })
+			for range 2 {
+				if come(t, p, one.is, something) == p.First() {
+					t.Fatal("she is the first person")
+				}
+			}
+			if len(news) != 1 || news[0].Was+news[0].Left != "" || !strings.HasPrefix(news[0].Text, "Person ada has signed in and does not see what is from before") || !strings.Contains(news[0].Text, says) {
+				t.Errorf("it is told %+v, and not once that %q", news, says)
 			}
 		}
 	})

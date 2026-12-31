@@ -174,7 +174,7 @@ type firstBefore struct {
 	Until  time.Time `json:"until"`
 }
 
-// Change is that somebody else is the first person now.
+// Change is that somebody else is the first person now, or with a text alone, that somebody has come who could be meant to be it.
 type Change struct {
 	Was  string // the ID that they had until now, "" when they had none or when nobody is it at the moment
 	Left string // the ID under which whoever was it until now goes on, "" when nobody was it
@@ -756,6 +756,13 @@ func (p *People) bySignIn(is SignIn, nothingBefore bool) (Visit, error) {
 	if v, is := p.visits[was]; is { // what they have open began as somebody else
 		v.end()
 		delete(p.visits, was)
+	}
+	if at < 0 && !named && p.names != "" && first.Subject == "" {
+		why := "names somebody else, who has not come yet. If they are meant, set it to their address"
+		if strings.EqualFold(one.Mail, p.names) {
+			why = "names their address, but the sign-in service of your company does not say that it has checked it (email_verified). Let it say so, or set it to the ID that it has for them (sub)"
+		}
+		p.news = append(p.news, Change{Text: fmt.Sprintf("%s has signed in and does not see what is from before: AGENITY_FIRST_PERSON %s, and start Agenity again. Nothing is lost.", cmp.Or(one.Name, one.Mail, one.Subject), why)})
 	}
 	if named {
 		p.news = append(p.news, Change{Was: was, Text: fmt.Sprintf("This Agenity belongs to %s now, whom AGENITY_FIRST_PERSON names.", cmp.Or(one.Name, one.Mail, one.Subject))})
