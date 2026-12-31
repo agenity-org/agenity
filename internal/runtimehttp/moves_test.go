@@ -62,7 +62,7 @@ func TestThePageMovesAnAgent(t *testing.T) {
 	ask(h.person.setup, http.MethodGet, setup, nil, http.StatusOK, `"on":false`)
 	ask(h.person.changeSetup, http.MethodPut, setup, map[string]any{"moves": true}, http.StatusOK, `"on":true`)
 
-	const why = "It works in no repository that Agenity can send its work to, and what is not on a Git server would be lost there."
+	const why = "It works in no repository that Agenity can send its work to, and what is not on a Git server is lost there when its computer breaks."
 	ask(h.person.sessionByName, http.MethodGet, onto, nil, http.StatusOK, `"places":[{"id":"here","name":"In this installation, with the others","now":true},{"id":"kubernetes","name":"In a container of its own","why":"`+why+`"`)
 	ask(h.person.sessionByName, http.MethodPost, onto, map[string]any{"place": "kubernetes"}, http.StatusUnprocessableEntity, "It cannot move now. "+why)
 	ask(h.person.sessionByName, http.MethodPost, onto, map[string]any{"place": "iogrid"}, http.StatusUnprocessableEntity, "This agent cannot run there.")

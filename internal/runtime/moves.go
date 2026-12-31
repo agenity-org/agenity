@@ -212,7 +212,7 @@ func (r *Runtime) cannotMove(name string) (cluster, why string) {
 	there := r.specThere(spec, name, cluster)
 	login, has := r.loginFor(there)
 	if there.RepoURL == "" || there.noAccount || !has {
-		return cluster, "It works in no repository that Agenity can send its work to, and what is not on a Git server would be lost there."
+		return cluster, "It works in no repository that Agenity can send its work to, and what is not on a Git server is lost there when its computer breaks."
 	} else if why := login.hasEnded(r.stateDir); why != "" {
 		return cluster, why
 	}

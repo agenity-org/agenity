@@ -114,7 +114,7 @@ func (r *Runtime) ownCluster(place string) (is, signIns, apart bool) {
 
 // whoGoesTo says it for people, "" of a place where nobody goes by itself.
 func (r *Runtime) whoGoesTo(place string) string {
-	const rest = " What an agent there has not sent to the Git server is lost when its container goes, so without a repository it stays in this installation."
+	const rest = " When its computer breaks, what an agent there has not sent to the Git server is lost, so without a repository it stays in this installation."
 	switch is, signIns, apart := r.ownCluster(place); {
 	case !is:
 		return ""
