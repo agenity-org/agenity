@@ -46,6 +46,8 @@ export async function standIn() {
     sent: [] as any[], // what the person has sent to an agent, as it came
     asked: [] as string[], // the full address of every request, terminals too
     tokens: [] as string[], // what came with them as a token, in a header or in the address
+    gate: null as { user: string; email: string; preferredUsername?: string } | null, // a sign-in gate in front, and whom it lets in
+    gateNo: false, // it cannot sign out
     auth: 'local', // CHEPHERD_AUTH_MODE: "local" takes the token below, "none" checks nobody
     token: 'x',
     referers: [] as string[], // the page that a call named as its own
@@ -705,11 +707,22 @@ export async function standIn() {
     } catch { res.writeHead(404); res.end(); }
   }
 
+  /** oauth2-proxy v7.15.6 in front (oauthproxy.go, UserInfo, SignOut, Proxy), whose sign-in service still knows the person: it signs in again without a question. */
+  function atGate(req: IncomingMessage, res: ServerResponse, path: string) {
+    const isIn = /gate=in/.test(req.headers.cookie ?? ''), says = (code: number, head: Record<string, string>, body = '') => { res.writeHead(code, head); res.end(body); return true; };
+    if (path === '/oauth2/sign_out') return s.gateNo ? says(500, {}) : says(302, { location: '/', 'set-cookie': 'gate=; Path=/; Max-Age=0' });
+    if (path === '/oauth2/userinfo') return isIn ? says(200, { 'content-type': 'application/json' }, JSON.stringify(s.gate)) : says(401, {}, 'Unauthorized\n');
+    if (!isIn) return path.startsWith('/api') ? says(401, { 'content-type': 'application/json' }, '{}') : says(302, { location: req.url!, 'set-cookie': 'gate=in; Path=/; HttpOnly; SameSite=Lax' });
+    res.setHeader('GAP-Auth', s.gate!.email || s.gate!.user);
+    return false;
+  }
+
   const server = createServer(async (req, res) => {
     const { pathname: path, searchParams } = new URL(req.url!, 'http://x');
     const token = req.headers.authorization?.replace('Bearer ', '') || searchParams.get('token');
     s.asked.push(req.url!);
     if (token) s.tokens.push(token);
+    if (s.gate && atGate(req, res, path)) return;
     if (path === '/') { res.writeHead(302, { location: '/app/?token=word' }); return res.end(); } // as some installations do
     if (path === '/their-git-server') { // it asks the person, and sends them to Agenity, which sends them on
       const at = s.gitServers.find((g) => g.id === searchParams.get('server')), says = searchParams.get('says'), to = '/app/?' + searchParams.get('to');

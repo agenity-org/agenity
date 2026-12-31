@@ -134,6 +134,11 @@
   </div>
 {:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
 {:else if live.closed}<WsClosed {...live.closed} />
+{:else if live.left}
+  <Door title={w.people.signedOut} data-testid="signed-out">
+    <p>{w.people.signedOutWhy}</p>
+    <Button full onclick={() => location.reload()}>{w.people.signIn}</Button>
+  </Door>
 {:else if live.needLogin}
   <Door title={f.welcome} class="login">
     <form onsubmit={(e) => { e.preventDefault(); enter(); }}>
