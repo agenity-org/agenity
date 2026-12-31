@@ -43,6 +43,12 @@ export default {
   noLine: 'No connection to Agenity. Try again.',
   perUse: 'It costs per use',
 
+  // In a terminal
+  terminalOf: (name) => (name ? `Terminal of ${name}` : 'Terminal'),
+  goOut: 'Ctrl+M leaves the terminal',
+  goIn: 'Enter goes into the terminal',
+  goInto: (name) => (name ? `of ${name}` : ''),
+
   // Side by side
   filter: 'Filter agents',
   live: (n) => `${n} live`,

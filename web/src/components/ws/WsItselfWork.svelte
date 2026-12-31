@@ -52,7 +52,7 @@
   }
   // The key goes to where the keyboard is by then.
   function onkeydown(e) {
-    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button')) return;
     e.stopPropagation();
     line?.focus();
   }

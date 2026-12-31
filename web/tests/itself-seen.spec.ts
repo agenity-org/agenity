@@ -77,6 +77,7 @@ test('Agenity itself is the first of the agents, with what a person can do with 
 });
 
 test('a click shows its screen, and what a person types there goes to it as their word', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1080 }); // room for three that one can read
   await open(page);
   await expect.poll(() => panes(page)).toEqual(['lead', 'tester']);
   await card(page).click();

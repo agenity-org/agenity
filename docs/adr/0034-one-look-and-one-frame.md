@@ -65,6 +65,8 @@ of the last agent, one more the list. That is how the bars of phones work, and i
 **10. Side by side is one thing of Team, not the frame of everything.** The panes that can be split, moved and saved stay as they were, at `#/watch`. Until now the whole page was made of them, and
 that is why each view had to carry a head, a menu and a drag. The usual views Chat, Project, Team room and Board are places now and leave the list of arrangements, unless a person has changed them. The panes Mesh and Tasks
 go: who has asked an agent for what, and what it has not answered yet, stands at the agent, in words.
+An arrangement is made on one screen and looked at on others. So as many of its panes are in sight as one can read, which for a terminal is 60 columns and ten lines (`fitTo` in `web/src/components/ws/layoutWs.js`): those without room beside each other
+stand one above the other, and those without room there share a place, one at a time, with their names above it. What was made stays as it is. Only the room counts, never what a terminal measures of itself, so nothing changes back and forth.
 
 **11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
 view it fetches them, so a change of place waits for nothing.
@@ -83,7 +85,10 @@ Moving always would let the newest line jump away from whoever reads at the end.
 are not more than 280 letters, and what was said before stands back. A wave (`web/src/components/chat/Wave.svelte`) moves with the microphone and with the voice that reads. The prototype lays this over the whole screen. Here it stays where the
 conversation stands: so one speaks about the board that one sees, reads back, writes a word that nobody shall hear, and on a phone goes to another place while the conversation goes on.
 
-**16. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
+**16. A terminal takes every key but one.** Tab, Escape and F6 belong to the program in it, and whoever has no mouse still has to get out (WCAG 2.1.2). Ctrl+M leads out, to a button of the same pane from where Tab goes on and Enter leads back in. To a terminal
+Ctrl+M and Enter are the same byte, so no program can miss it. VS Code has the same key, but there it changes what Tab does until it is pressed again: here nobody has to remember in which state the page is. A line below the terminal names the key while the keyboard is in it.
+
+**17. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
 reads from top to bottom. The two pages that the daemon draws by itself (`internal/rooms/page.go`) may load nothing, so they carry the values with them, and `web/tests/look.spec.ts` compares those with `look.js`.
 
 ## What we decided against
