@@ -33,6 +33,22 @@ func (h *Host) Forget() {
 	h.happened = nil
 }
 
+// Hides keeps back from the histories what happens from now on, until it is told false: they come after the list.
+func (h *Host) Hides(yes bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.hides = 0; yes {
+		h.hides = len(h.happened) + 1
+	}
+}
+
+func (h *Host) told() []happening {
+	if h.hides == 0 {
+		return h.happened
+	}
+	return h.happened[:h.hides-1]
+}
+
 // Lose takes an issue away.
 func (h *Host) Lose(number int) {
 	h.mu.Lock()
@@ -115,21 +131,39 @@ func since(r *http.Request, name, changed string) bool {
 // eventsOfAll is as GitHub gives them, the newest first. https://docs.github.com/en/rest/issues/events
 func (h *Host) eventsOfAll() []any {
 	all := []any{}
-	for _, e := range slices.Backward(h.happened) {
-		to := map[string]any{"id": e.id, "event": e.what, "created_at": e.at.UTC().Format(time.RFC3339), "issue": h.hub(h.issues[e.issue-1]), "actor": person(h.Kind, "grace")}
-		if e.label != "" {
-			to["label"] = map[string]any{"name": e.label, "color": "00aabb"}
-		}
+	for _, e := range slices.Backward(h.told()) {
+		to := h.event(e)
+		to["issue"] = h.hub(h.issues[e.issue-1])
 		all = append(all, to)
 	}
 	return all
+}
+
+// eventsOf is what happened to one issue as GitHub gives it: the oldest first, and without the issue.
+// https://docs.github.com/en/rest/issues/events#list-issue-events
+func (h *Host) eventsOf(i *Issue) []any {
+	all := []any{}
+	for _, e := range h.told() {
+		if e.issue == i.Number {
+			all = append(all, h.event(e))
+		}
+	}
+	return all
+}
+
+func (h *Host) event(e happening) map[string]any {
+	to := map[string]any{"id": e.id, "event": e.what, "created_at": e.at.UTC().Format(time.RFC3339), "actor": person(h.Kind, "grace")}
+	if e.label != "" {
+		to["label"] = map[string]any{"name": e.label, "color": "00aabb"}
+	}
+	return to
 }
 
 // timeline is that of an issue as Gitea gives it, the oldest first, the comments among it.
 // https://gitea.com/swagger.v1.json (TimelineComment)
 func (h *Host) timeline(r *http.Request, i *Issue) []any {
 	all := []any{}
-	for _, e := range h.happened {
+	for _, e := range h.told() {
 		if at := e.at.UTC().Format(time.RFC3339); e.issue == i.Number && since(r, "since", at) {
 			to := map[string]any{"id": e.id, "type": map[string]string{"labeled": "label", "unlabeled": "label", "closed": "close", "reopened": "reopen"}[e.what], "body": "", "created_at": at, "label": nil}
 			if e.label != "" {

@@ -56,10 +56,13 @@ type Host struct {
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
 	Bare   bool              // the repository has no commit yet
+	// Before hears of each request before it is answered. What it waits for holds up that one and no other.
+	Before func(r *http.Request)
 	// Guarded is a main branch that takes a change only through a pull request, see files.go.
 	Guarded bool
 
 	held   atomic.Value // see Hold
+	lists  atomic.Value // see HoldLists
 	mu     sync.Mutex
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
@@ -76,6 +79,7 @@ type Host struct {
 	commits []string          // the messages of what was written through the API
 
 	happened []happening
+	hides    int // the histories do not have what came from this one on, see Hides
 }
 
 // People are those who work in the repository.
@@ -157,6 +161,27 @@ func (h *Host) Fail(status int) {
 // Hold keeps each answer back until a channel is closed, nil for not any more.
 func (h *Host) Hold(until <-chan struct{}) { h.held.Store(until) }
 
+var ofAll = regexp.MustCompile(`/app/issues(/events)?$`)
+
+// HoldLists keeps back what tells of all tickets of the project, until goesOn is called: only who reads all of it asks
+// for that. Whoever waits for it longer than anybody should fails the test.
+func (h *Host) HoldLists(t testing.TB) (goesOn func()) {
+	until := make(chan struct{})
+	opens := sync.OnceFunc(func() {
+		h.lists.Store((<-chan struct{})(nil))
+		close(until)
+	})
+	h.lists.Store((<-chan struct{})(until))
+	late := time.AfterFunc(20*time.Second, func() {
+		t.Error("somebody waits until the whole project was read")
+		opens()
+	})
+	return func() {
+		late.Stop()
+		opens()
+	}
+}
+
 func (h *Host) label(name string) int {
 	at := slices.IndexFunc(h.labels, func(l string) bool { return strings.EqualFold(l, name) })
 	if at < 0 {
@@ -199,7 +224,13 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.Before != nil {
+		h.Before(r)
+	}
 	if until, holds := h.held.Load().(<-chan struct{}); holds && until != nil {
+		<-until
+	}
+	if until, holds := h.lists.Load().(<-chan struct{}); holds && until != nil && r.Method == http.MethodGet && ofAll.MatchString(r.URL.Path) {
 		<-until
 	}
 	h.mu.Lock()
@@ -293,6 +324,9 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case h.Kind == "github" && issue == nil && last == "events":
 		a.say(200, page(r, "per_page", 100, h.eventsOfAll()))
+		return
+	case h.Kind == "github" && issue != nil && last == "events":
+		a.say(200, page(r, "per_page", 100, h.eventsOf(issue)))
 		return
 	case h.Kind == "gitea" && issue != nil && last == "timeline":
 		a.say(200, page(r, "limit", h.Largest, h.timeline(r, issue)))

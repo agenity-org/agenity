@@ -163,26 +163,30 @@ func (s *Scribe) Look(ctx context.Context, repo string, number int) {
 	if s == nil {
 		return
 	}
+	if b, err := Open(s.stateDir, repo); err == nil {
+		_, _ = s.look(ctx, repo, b, number) // else the next reading has it
+	}
+}
+
+func (s *Scribe) look(ctx context.Context, repo string, b *Board, number int) (Issue, error) {
+	issue, err := b.read(ctx, number)
+	if err != nil {
+		return issue, err
+	}
 	project := runtime.RepoAddress(repo)
-	b, err := Open(s.stateDir, project)
-	if err != nil {
-		return
-	}
-	i, err := b.read(ctx, number)
-	if err != nil {
-		return // the next reading has it
-	}
-	i.Text = ""
 	k := s.of(project)
 	k.book.Lock()
 	known := !k.asOf.IsZero()
 	if known {
-		k.tickets[number] = i
+		shown := issue
+		shown.Text = ""
+		k.tickets[number], k.looked[number] = shown, time.Now()
 	}
 	k.book.Unlock()
 	if known {
 		s.tells(project)
 	}
+	return issue, nil
 }
 
 // Standing is a ticket as it is now, and all events of its project.
@@ -198,8 +202,18 @@ func (s *Scribe) Standing(ctx context.Context, repo string, of Issue) (ledger.Ti
 // Says writes events of our own about one ticket into the log. They stand after all that the log
 // has of the ticket: the clock of a server can be before ours.
 func (s *Scribe) Says(ctx context.Context, repo string, events ...ledger.Event) error {
-	project := runtime.RepoAddress(repo)
-	log, err := s.events(ctx, project, s.of(project))
+	err := s.says(ctx, runtime.RepoAddress(repo), events)
+	if err == nil && len(events) > 0 {
+		s.tells(runtime.RepoAddress(repo))
+	}
+	return err
+}
+
+func (s *Scribe) says(ctx context.Context, project string, events []ledger.Event) error {
+	k := s.of(project)
+	k.adds.Lock()
+	defer k.adds.Unlock()
+	log, err := s.events(ctx, project, k)
 	if err != nil {
 		return err
 	}
@@ -214,5 +228,5 @@ func (s *Scribe) Says(ctx context.Context, repo string, events ...ledger.Event) 
 		e.ID, e.Project, e.From, e.At = cmp.Or(e.ID, ledger.NewID()), project, ledger.Own, at
 		at = at.Add(time.Millisecond)
 	}
-	return s.Log().Append(ctx, events...)
+	return s.log.Append(ctx, events...)
 }

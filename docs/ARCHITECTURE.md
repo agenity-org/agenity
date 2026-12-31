@@ -177,7 +177,8 @@ goes to the commit as a status, to the ticket, and once to the agent that pushed
 ticket. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
 
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
-to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
+to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `reading.go` for what is new, `scribe.go` for when), whoever did it. Who acts
+on one ticket waits only until that one is read (`readsOne`), and the rest of the project is read after it. Hand-overs, used up
 subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
 
 **One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a

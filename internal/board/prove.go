@@ -56,25 +56,26 @@ func builders(log []ledger.Event, number int, holder ledger.By) []ledger.By {
 	return who
 }
 
-// sees reads a ticket, and what the log says of it. The server is asked first what is new: whatever
-// somebody did a moment ago counts here.
-func (s *Scribe) sees(ctx context.Context, repo string, number int) (*Board, Issue, ledger.Ticket, []ledger.Event, error) {
-	b, err := Open(s.stateDir, repo)
-	if err != nil {
-		return nil, Issue{}, ledger.Ticket{}, nil, err
+// seen is a ticket as it is at this moment, with what the log says of it.
+type seen struct {
+	b     *Board
+	issue Issue
+	is    ledger.Ticket
+	log   []ledger.Event
+}
+
+// sees reads one ticket, and what the log says of it. The server is asked first what is new there: whatever
+// somebody did to it a moment ago counts here. The other tickets of the project have no part in it. Whoever calls it has
+// the turn.
+func (s *Scribe) sees(ctx context.Context, repo string, number int) (at seen, err error) {
+	if at.b, at.issue, err = s.readsOne(ctx, runtime.RepoAddress(repo), number); err != nil {
+		return at, err
 	}
-	if err := s.Read(ctx, repo); err != nil {
-		return nil, Issue{}, ledger.Ticket{}, nil, err
-	}
-	issue, err := b.Read(ctx, number)
-	if err != nil {
-		return nil, issue, ledger.Ticket{}, nil, err
-	}
-	is, log, err := s.Standing(ctx, repo, issue)
-	if err == nil && is.Gone {
+	at.is, at.log, err = s.Standing(ctx, repo, at.issue)
+	if err == nil && at.is.Gone {
 		err = Refusal{http.StatusConflict, fmt.Sprintf("Nobody wants ticket #%d any more: it was dropped.", number)}
 	}
-	return b, issue, is, log, err
+	return at, err
 }
 
 func conflict(words string, about ...any) error {
@@ -88,10 +89,24 @@ func missing(words string, about ...any) error {
 // Prove writes down what somebody saw. A ticket that works is proven and closed, and one that does
 // not goes back into work.
 func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, error) {
-	b, issue, is, log, err := s.sees(ctx, repo, l.Number)
+	ends, err := s.turn(ctx, repo, l.Number)
 	if err != nil {
 		return Judged{}, err
 	}
+	defer ends()
+	at, err := s.sees(ctx, repo, l.Number)
+	if err != nil {
+		return Judged{}, err
+	}
+	did, err := s.proves(ctx, repo, at, l)
+	if err == nil {
+		s.Look(ctx, repo, l.Number)
+	}
+	return did, err
+}
+
+func (s *Scribe) proves(ctx context.Context, repo string, at seen, l Looked) (Judged, error) {
+	b, issue, is, log := at.b, at.issue, at.is, at.log
 	who := builders(log, l.Number, l.Holder)
 	if l.Link = strings.TrimSpace(l.Link); l.Link != "" && link(l.Link) == "" {
 		return Judged{}, missing("“%s” is no address that others can open: it begins with https:// or http://.", l.Link)
@@ -108,6 +123,7 @@ func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, erro
 	}
 
 	did := Judged{Issue: issue, Builders: who}
+	var err error
 	if strings.TrimSpace(l.Seen) != "" || l.shows() != "" { // the person needs no words where it works
 		if did.Note, err = b.once(ctx, issue, l.Sign(l.words())); err != nil {
 			return did, err
@@ -131,11 +147,7 @@ func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, erro
 			return did, err
 		}
 	}
-	if err := s.Says(ctx, repo, e); err != nil {
-		return did, err
-	}
-	s.Look(ctx, repo, l.Number)
-	return did, nil
+	return did, s.Says(ctx, repo, e)
 }
 
 // What the person can choose from when they are asked whether a ticket works.
@@ -316,11 +328,17 @@ func (s *Scribe) back(ctx context.Context, b *Board, repo string, issue Issue, l
 // AsksForProof notes who is to look whether a ticket works: an agent, or the person with what they
 // are to look at. It says what the one who is asked has to know.
 func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, to, holder ledger.By, why string, sign func(string) string) (Issue, error) {
-	b, issue, is, log, err := s.sees(ctx, repo, number)
+	ends, err := s.turn(ctx, repo, number)
+	if err != nil {
+		return Issue{}, err
+	}
+	defer ends()
+	at, err := s.sees(ctx, repo, number)
+	b, issue, is := at.b, at.issue, at.is
 	if err != nil {
 		return issue, err
 	}
-	who := builders(log, number, holder)
+	who := builders(at.log, number, holder)
 	switch {
 	case is.Proven && is.Proof != ledger.Closed:
 		return issue, conflict("Ticket #%d is proven already.", number)

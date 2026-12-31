@@ -30,10 +30,16 @@ func (s *Scribe) Puts(ctx context.Context, repo string, number int, to, said str
 	if !slices.Contains(ledger.Columns, to) {
 		return Put{}, missing("There is no column “%s”.", to)
 	}
-	b, issue, is, _, err := s.sees(ctx, repo, number)
+	ends, err := s.turn(ctx, repo, number)
 	if err != nil {
 		return Put{}, err
 	}
+	defer ends()
+	at, err := s.sees(ctx, repo, number)
+	if err != nil {
+		return Put{}, err
+	}
+	b, issue, is := at.b, at.issue, at.is
 	by, from := ledger.By{Person: true}, is.Column()
 	put := Put{Judged: Judged{Issue: issue}, Column: from, Holder: s.holders(runtime.RepoAddress(repo))[number]}
 	waits := []string{ledger.Wishes, ledger.Ready}
@@ -48,20 +54,19 @@ func (s *Scribe) Puts(ctx context.Context, repo string, number int, to, said str
 
 	put.Failed = to == ledger.InWork && is.Built && strings.TrimSpace(said) != ""
 	if to == ledger.Proven || put.Failed {
-		put.Judged, err = s.Prove(ctx, repo, Looked{Number: number, By: by, Holder: put.Holder, Passed: to == ledger.Proven, Seen: said, Sign: strings.TrimSpace})
+		put.Judged, err = s.proves(ctx, repo, at, Looked{Number: number, By: by, Holder: put.Holder, Passed: to == ledger.Proven, Seen: said, Sign: strings.TrimSpace})
 	} else {
 		err = s.puts(ctx, repo, b, issue, is, to, by)
 	}
 	if err != nil {
 		return put, err
 	}
-	if issue, err = b.Read(ctx, number); err != nil {
-		return put, err
+	if issue, err = s.look(ctx, repo, b, number); err != nil {
+		return put, b.explain(ctx, err, number, false)
 	}
 	if is, _, err = s.Standing(ctx, repo, issue); err != nil {
 		return put, err
 	}
-	s.Look(ctx, repo, number)
 	put.Issue, put.Column = issue, is.Column()
 	return put, nil
 }

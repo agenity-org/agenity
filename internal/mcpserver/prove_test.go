@@ -178,6 +178,32 @@ func TestWhoBuiltItCannotProveIt(t *testing.T) {
 	}
 }
 
+// What an agent does to one ticket does not wait until the whole project was read, which takes long where there are many.
+func TestAToolWaitsForItsOwnTicketAlone(t *testing.T) {
+	for _, kind := range []string{"github", "gitlab", "gitea"} {
+		t.Run(kind, func(t *testing.T) {
+			p := proving(t, kind)
+			works, does := p.made(nil), p.made(nil)
+			goesOn := p.h.HoldLists(t)
+			defer goesOn()
+			for _, n := range []int{works, does} {
+				ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "in-progress"}, nil)
+				ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
+				ok(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "whether the red of the door is the red of your shop, on the first page"}, nil)
+			}
+			ok(t, p.eyes, "prove", map[string]any{"number": works, "passed": true, "seen": saw, "output": "open"}, nil)
+			fails(t, p.lead, "prove", map[string]any{"number": works, "by": "eyes"}, "is proven already")
+			ok(t, p.eyes, "prove", map[string]any{"number": does, "passed": false, "seen": saw}, nil)
+			if waits := p.rt.ForYou().Waiting(foryou.Question); !p.h.See(works).Closed || p.h.See(does).Closed || len(waits) != 0 {
+				t.Errorf("after that: %+v, %+v, and the person is asked %+v", p.h.See(works), p.h.See(does), waits)
+			}
+			goesOn()
+			p.stands("when all was read", works, ledger.Proven)
+			p.stands("when all was read", does, ledger.InWork)
+		})
+	}
+}
+
 // A merged pull request that closes its ticket, as most of them do, proves nothing.
 func TestAMergeProvesNothing(t *testing.T) {
 	p := proving(t, "github")
