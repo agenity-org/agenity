@@ -1,6 +1,7 @@
 // Without a line to Agenity: what stood there stays, with how old it is, the page says once that there is none, and when it is back everything is of
 // now without a reload. Not only the page is asked but the program too: it is stopped under the page and started again.
 import { readFileSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 import { bar, beside, go, more } from './page';
 import { endAll, notBuilt, program, soon } from './program';
@@ -145,6 +146,26 @@ test('what the person does without a line says so at once, where they did it', a
   api.instead = null;
   await expect(sheet.locator('.project'), 'and then the rest of the form is there by itself').toBeVisible(soon);
   await expect(sheet.getByRole('textbox').first()).toHaveValue('Bread for the weekend');
+});
+
+test('a call that was on its way when the line broke tells nothing beside it, and its place is filled when the line is back', async ({ page }) => {
+  await page.goto(`${api.url}/app/?project=shop#/board`);
+  await expect(page.getByText('Choose a time to collect')).toBeVisible();
+  // What the page asks for goes on being answered, but for one call. So that one began before the last answer.
+  let held: ServerResponse | null = null, after = 0;
+  api.instead = (res) => { if (!held && res.req.url!.endsWith('/api/v1/setup')) { held = res; return; } if (held) after++; return false; };
+  await more(page, 'Accounts');
+  await expect.poll(() => after, soon).toBeGreaterThan(3);
+  await page.waitForTimeout(200);
+  cut();
+  held!.destroy();
+  await expect(line(page)).toBeVisible(soon);
+  expect((await troubles(page)).filter((l) => !ONCE.test(l))).toEqual([]);
+  const asked = api.calls.length;
+  api.instead = null;
+  await expect(line(page)).toHaveCount(0, soon);
+  await expect.poll(() => api.calls.slice(asked).some((c) => c.endsWith('/api/v1/setup')), soon).toBe(true);
+  expect(await troubles(page)).toEqual([]);
 });
 
 test('whoever signs out leaves nothing behind for the next one', async ({ page }) => {
