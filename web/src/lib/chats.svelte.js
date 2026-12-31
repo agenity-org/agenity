@@ -18,6 +18,10 @@ export const forYou = () => asks4;
 export const toLookAt = () => looks;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
+/** The agent stands still until whoever looks at the page signs in again or pays. Of several people it is the one who has connected the subscription, so only
+ * the daemon can say it (`needs`, internal/runtimehttp/needs.go). */
+export const needsYou = (s) => !!chatOf(s?.name)?.needs;
+export const oneNeedsYou = () => (all || []).some((c) => c.needs);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
 export const gitHere = () => git;
 

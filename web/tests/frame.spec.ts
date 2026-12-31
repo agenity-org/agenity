@@ -160,6 +160,14 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that onl
     expect(await calls.evaluate((e) => getComputedStyle(e).backgroundColor), 'it is red').toBe('rgb(208, 18, 42)');
   }
   await page.screenshot({ path: test.info().outputPath(`calls-${width}.png`) });
+  (api.sessions[2] as any).chat = { needs: undefined }; // it is the subscription of somebody else, who alone can sign in to it
+  api.news();
+  await expect(calls, 'this person cannot do it').toHaveCount(0);
+  await expect(page.locator('[data-testid="agent"]').filter({ hasText: /sign-in/i }), 'Team says it all the same').toHaveCount(1);
+  await expect(red).toHaveCount(0);
+  Object.assign(api.sessions[2], { chat: {}, halt: { kind: 'plan' } });
+  api.news();
+  await expect(calls, 'a refused subscription is theirs too').toBeVisible();
   delete api.sessions[2].halt;
   api.news();
   await expect(calls, 'it is over').toHaveCount(0);

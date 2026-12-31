@@ -32,9 +32,7 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { needsYou } from '../../lib/agentHalt.js';
-  import { seenItself } from '../../lib/itself.svelte.js';
-  import { calledOf, forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
+  import { calledOf, forYou, goesWith, itself, oneNeedsYou, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
   import { overThePage } from '../../parts/over.svelte.js';
@@ -55,7 +53,7 @@
   const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
 
   // What Team shows in red.
-  const calls = $derived(live.shown.some(needsYou) || seenItself()?.state === 'off');
+  const calls = $derived(oneNeedsYou());
 
   const ofProject = ['state', 'board', 'room', 'library'];
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
