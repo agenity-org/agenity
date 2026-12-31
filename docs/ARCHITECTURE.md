@@ -39,6 +39,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 |---|---|---|
 | Daemon | `cmd/run.go` | Built and used: `agenity run` |
 | Runtime: agents, teams, secrets | `internal/runtime/` | Built and used |
+| Conversations with programs | `internal/drive/` | Built, used for OpenCode ([ADR 0041](adr/0041-agenity-talks-with-a-program-and-does-not-read-its-screen.md)). The daemon talks with the program over ACP: nothing is typed, and no screen is read |
 | Terminals | `internal/ptyhost/session/` | Built and used. The daemon holds the terminal of every agent |
 | Registers: programs, sources of models, places, voices, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
 | Setup: subscriptions, Git accounts, places, voice | `web/src/components/setup/`, `internal/runtimehttp/setup.go`, `internal/runtime/setup.go` | Built and used, before the first agent and in the settings |
@@ -352,6 +353,16 @@ sequenceDiagram
 4. B reads the message with `agenity.get_task`, which gives it only to the agent it was sent to. An answer is a new message back.
 
 More about messages:
+- **An agent on OpenCode is not typed to** ([ADR 0041](adr/0041-agenity-talks-with-a-program-and-does-not-read-its-screen.md)). `agenity speak-acp` (`cmd/speak_acp.go`, `internal/drive/carrier.go`) runs in the
+  agent's terminal, starts the program on pipes, and keeps each line until the daemon has stored it. The daemon (`internal/drive/talk.go`, one goroutine for each conversation) turns the lines into events with numbers
+  (`conversations` and `conversation_events` in the database), and only a stored event has an effect. The agent gets a message whole, also in the middle of a turn. What a stopped turn left unread gets a turn of its own.
+  Each answer that is finished is an event of its own with those whom it is for (`said.all`, `internal/drive/answers.go`), and becomes one message in the chat: also while somebody else writes, and while a helper of the agent works.
+  The end of a turn, a question of the program and a limit are events, and no guess from a screen. Its terminal on the page is written from them (`internal/runtime/over_acp_view.go`), and what a person types there is a message of the
+  chat. It is the same on another computer, where the agent works on while the daemon or the line is away. Which programs go this way stands in their entry in the register (`drive`, `acp`). Where the program or the image does not know it,
+  the agent is in its terminal, as below.
+- **What a Claude Code says to its end** (ADR 0041 too) stands in the file of its conversation, and there the daemon reads it: while a person waits for an answer, after a second and then more seldom, and at the end of each turn, which the hook `Stop`
+  says. Of an agent elsewhere it reads the file over the line. `internal/runtime/claude_answers.go` is one pure function from lines to answers: it knows who waits, what was told with a tool, for whom a helper works, and whether words beside a call are
+  an answer or a remark of the work. `internal/runtime/claude_reads.go` brings the lines, from where it stopped, and at most the last 8 MB. When the file cannot be understood, the last words come from the hook, as before.
 - An agent's message stands under its own name, whatever name it sends: its credential says who it is (section 6).
 - Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
 - The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
@@ -482,7 +493,7 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | It is paused, its money or the day of its source of models is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
 
-Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not.
+Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not. For an agent that is spoken with (OpenCode) it is a message of the chat, and is kept.
 
 | An agent is not started again when | Then |
 |---|---|

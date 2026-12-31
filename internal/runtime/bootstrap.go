@@ -187,6 +187,9 @@ func (r *Runtime) AwaitStart(sess *session.Session, name string) bool {
 	if _, info := r.Get(name); info != nil && register.IsClaude(info.AgentSlug) {
 		return AnswerFirstQuestions(sess)
 	}
+	if o := r.overOf(sess.ID); o != nil {
+		return o.takes()
+	}
 	select {
 	case <-sess.Done():
 		return false
@@ -198,6 +201,9 @@ func (r *Runtime) AwaitStart(sess *session.Session, name string) bool {
 // Poke types body into the terminal of the agent and sends it, as soon as nothing of a
 // person is in the way there.
 func (r *Runtime) Poke(sess *session.Session, body string) {
+	if r.saysOver(sess.ID, body) {
+		return
+	}
 	_ = r.typeWhenFree(sess, body, func() error { typeAndEnter(sess, body); return nil })
 }
 

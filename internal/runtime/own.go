@@ -129,9 +129,12 @@ const (
 // CardFor is what an agent reads about the person beside the answer of its next tool, "" when it has read it.
 //
 // It does not stand in the briefing: that is a file in the clear, or the line of a command that every
-// program on the computer can read. And no program hears a message without a tool, so none begins
-// without the card, whatever it is and whichever model it has.
-func (r *Runtime) CardFor(by Caller) string {
+// program on the computer can read. And no program in its terminal hears a message without a tool, so none begins
+// without the card, whatever it is and whichever model it has. One that is spoken with is told to fetch it, see says.
+func (r *Runtime) CardFor(by Caller) string { return r.card(by, true) }
+
+// card is CardFor, and without reads it only looks whether there is one that the agent has not read.
+func (r *Runtime) card(by Caller, reads bool) string {
 	if r.own == nil || by.ID == "" {
 		return ""
 	}
@@ -164,13 +167,17 @@ func (r *Runtime) CardFor(by Caller) string {
 	if was.session != session {
 		was.card = ""
 	}
-	d.given = given{session, state, shared, card}
+	if reads {
+		d.given = given{session, state, shared, card}
+		if err != nil {
+			d.given.card = was.card
+		}
+	}
 	if err != nil {
-		d.given.card = was.card
 		return ""
 	}
 	knew := d.knows
-	if knows := card != "" && d.id != itselfID; knows != knew { // Agenity itself begins anew for each person, and at each start
+	if knows := card != "" && d.id != itselfID; reads && knows != knew { // Agenity itself begins anew for each person, and at each start
 		d.knows = knows
 		if err := r.saveLocked(d); err != nil {
 			fmt.Fprintf(os.Stderr, "[own] that %q has read what the person wants cannot be written down: %v\n", d.spec.Name, err)

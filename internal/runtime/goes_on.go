@@ -167,10 +167,7 @@ func (r *Runtime) getsMessage(id, from, message string) {
 	if d.far != nil {
 		d.far.Worked = true
 	}
-	if d.typed.session != id {
-		d.typed = typed{session: id}
-	}
-	d.typed.messages = newest(append(d.typed.messages, message), mostUnread)
+	d.gets(id, message)
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
@@ -183,6 +180,15 @@ func (r *Runtime) getsMessage(id, from, message string) {
 type typed struct {
 	session  string
 	messages []string
+}
+
+func (d *desired) gets(session, message string) {
+	if d.typed.session != session {
+		d.typed = typed{session: session}
+	}
+	if !slices.Contains(d.typed.messages, message) {
+		d.typed.messages = newest(append(d.typed.messages, message), mostUnread)
+	}
 }
 
 // HasRead notes that an agent has read a message. It does so in a turn.
@@ -275,6 +281,9 @@ func (r *Runtime) followTurns() {
 		if d.spec.itself || info == nil || info.Exited || sess == nil || act == nil {
 			continue
 		}
+		if act.over != nil {
+			continue // it says so itself
+		}
 		_, _, _, idle := act.snapshot()
 		if still := idle >= stillFor.Seconds(); still != d.work.Turn.IsZero() {
 			all = append(all, one{d, sess, d.turnOver, still})
@@ -346,6 +355,9 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		}
 		if _, starting := answering.Load(sess); starting {
 			continue
+		}
+		if o := r.overLocked(d); o != nil && !o.rests() {
+			continue // what it was told before comes first
 		}
 		if first == nil || d.created.Before(first.created) {
 			first = d
@@ -510,6 +522,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed && !anew && !brought {
 		r.wentOn(d)
+		r.followsAnswers(d) // what it has said while no Agenity was there
 		r.tellWhatIsOpen(info, before)
 		return
 	}
@@ -791,7 +804,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	}
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
-		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told})
+		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
 		r.answersToLocked(d, o.order.Talk, o.order.Person)
 	}
 	r.mu.Unlock()

@@ -116,7 +116,7 @@ this exists: a question by its address gets the answer for something that is not
 The card comes **beside the answer of the first tool** that a session of an agent calls, and again when something in it has changed, then with the sentence that it takes the place of the one
 before. It does not stand in the briefing. That is a file in the clear in the folder of the agent, or the line of a command that every program on the computer can read, so it would lie beside the
 lock. An agent hears what it is to do through a tool of Agenity, so it has the card before it begins, whatever its program and model: the daemon writes it, and no program has to be able to do anything
-for it. What this costs: Agenity itself can answer without any tool, and a program that shortens its own conversation can lose the card until something changes. Both are open.
+for it. An agent that Agenity talks with (0041, point 12) hears the message without a tool, and is told in it to fetch the card first. What this costs: Agenity itself can answer without any tool, and a program that shortens its own conversation can lose the card until something changes. Both are open.
 
 **5a. With several people.** What a sentence says belongs to whoever wrote the message in which it stands, also when the agent works for somebody else. A page, a phone, a search, a count and an address give
 each one what is theirs, and answer to everybody else as if it were not there.

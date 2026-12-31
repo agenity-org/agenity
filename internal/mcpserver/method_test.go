@@ -44,6 +44,10 @@ func TestAHookKeepsAnAgentAtItsWork(t *testing.T) {
 		}
 	}
 	runs("once it hears something", true)
+	if text := ok(t, lead, "said", map[string]any{"text": "A helper looks.", "record": "/talk.jsonl", "beside": `[{"id":"a1","type":"subagent","status":"running"}]`}, nil); text != "{}" {
+		t.Errorf("RED: its helper of Claude Code still works, and it hears: %s", text)
+	}
+	runs("while a helper of it works", true)
 	var said map[string]string
 	ok(t, lead, "said", map[string]any{"text": "The page is there."}, &said)
 	if len(said) != 2 || said["decision"] != "block" || !strings.Contains(said["reason"], "No ticket") || !strings.Contains(said["reason"], "in no commit") {

@@ -80,6 +80,10 @@ func (r *Runtime) beforeOpenCode(slug string, env []string) func(*session.Sessio
 		}
 		go func() {
 			defer r.firstOpenCode.Unlock()
+			if o := r.overOf(s.ID); o != nil {
+				o.takes()
+				return
+			}
 			AnswerFirstQuestions(s) // it returns when the agent takes messages, has ended, or is very slow
 		}()
 	}

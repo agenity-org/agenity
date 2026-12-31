@@ -37,6 +37,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/agenity-org/agenity/deploy"
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/buildings"
@@ -449,6 +450,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnSent(daemonDeliverer.SentSince)
 	rt.OnStartedAgain(daemonDeliverer.SendMissed)
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
+	rt.TalkOverACP(runtime.Spoken{
+		Log:   store.Conversations(),
+		Again: daemonDeliverer.Again,
+		Person: func(m a2a.Message) error {
+			_, err := daemonDeliverer.Deliver(context.Background(), m)
+			return err
+		},
+	})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
 	callers, endCallers := context.WithCancel(context.Background())

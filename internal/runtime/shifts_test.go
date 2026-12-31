@@ -340,6 +340,7 @@ func TestAHandOverGoesOnAfterARestart(t *testing.T) {
 			done = len(steps) < after
 			t.Logf("the last step was: %v", steps[len(steps)-1])
 
+			h.killed(h.r)
 			h.r = h.daemon()
 			loop(t, h.r)
 			if all := h.leads(); len(all) != 1 || all[0] != "lead" {

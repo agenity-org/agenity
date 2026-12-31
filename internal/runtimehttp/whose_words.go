@@ -17,7 +17,7 @@ import (
 // an answer hides nothing with it. "" is a message of an earlier version, see ofBefore.
 const (
 	forEverybody = a2a.ForEverybody
-	anAnswer     = "answer" // to what somebody was asked alone: nobody else reads a word of it
+	anAnswer     = a2a.AnAnswer
 	ownWords     = "words"  // what they told Agenity itself stands in it: the others read only what Agenity made of it
 )
 

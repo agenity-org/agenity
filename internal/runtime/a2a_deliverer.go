@@ -188,6 +188,19 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		sess, info = now, is
 	}
 
+	if text, _ := a2a.ExtractText(msg); text != "" { // it gets all of it, when Agenity talks with it (docs/adr/0041)
+		over, err := d.rt.says(info.ID, task.ID, msg, text)
+		if err != nil {
+			msg.TaskID = task.ID
+			failed := d.failedTask(msg, err.Error())
+			d.persistTask(ctx, msg, failed, "message/send")
+			return failed, err
+		}
+		if over {
+			return task, nil
+		}
+	}
+
 	// #615 knock pattern — write the [agenity-knock] marker line then
 	// the agent's submit sequence so claude-code processes the marker as
 	// a user message. The marker text carries taskID + from so the agent
@@ -537,6 +550,27 @@ func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
 			return
 		}
 	}
+}
+
+// Again brings a message to its agent that has its row already.
+func (d *A2ADeliverer) Again(message string) error {
+	if d.taskStore == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	row, err := d.taskStore.Get(ctx, message)
+	if err != nil || row == nil {
+		return fmt.Errorf("the message %s is not there: %w", message, err)
+	}
+	var saved a2a.SavedMessage
+	if err := json.Unmarshal(row.InputBlob, &saved); err != nil {
+		return err
+	}
+	msg := saved.Message
+	msg.TaskID, msg.Talk, msg.Person, msg.Private = row.ID, saved.Talk, d.rt.WhoIsPerson(saved.Person, row.CreatedAt), saved.Private
+	_, err = d.Deliver(ctx, msg)
+	return err
 }
 
 // submitSequenceFor returns the flavor's submit byte sequence; falls

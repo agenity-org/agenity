@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
@@ -48,8 +49,9 @@ import (
 var (
 	farHome    = "/home/agent"
 	farFolder  = farHome + "/work"
-	farAddress = "http://127.0.0.1:9090" // where it finds Agenity, see line.Guest
-	farClaude  = signInAt                // the folder with the sign-in of its account, where the place has it
+	farAddress = "http://127.0.0.1:9090"   // where it finds Agenity, see line.Guest
+	farClaude  = signInAt                  // the folder with the sign-in of its account, where the place has it
+	farProgram = "/usr/local/bin/chepherd" // Agenity itself, in the agent image
 )
 
 const (
@@ -118,10 +120,14 @@ type farRun struct {
 	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
 	SignIn string `json:"sign_in,omitempty"`
 	Keeps  string `json:"keeps,omitempty"` // see places.Status
-	Moves  bool   `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
+	// Talk is its conversation when Agenity speaks with its program, "" when that is in its terminal.
+	Talk  drive.Conversation `json:"talk,omitempty"`
+	Moves bool               `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
 	// Worked: its program had something to do. Whole: it began with all that the container before it had.
 	Worked bool `json:"worked,omitempty"`
 	Whole  bool `json:"whole,omitempty"`
+	// Record is where the conversation of a Claude Code lies there, as its hooks say.
+	Record string `json:"record,omitempty"`
 
 	brings     *luggage  // what is laid into its folder at the start, see luggage.go
 	began      time.Time // its program, as far as this Agenity has seen that
@@ -527,7 +533,18 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 
 	argv, env := r.farCommand(catalog, program, spec, run)
 	if brings != "" {
-		argv, env = append(argv, "--resume", brings, "--settings", saysHowItBegan()), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+		argv, env = append(argv, "--resume", brings), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+	}
+	if register.IsClaude(spec.AgentSlug) {
+		var began []any
+		if brings != "" {
+			began = saysHowItBegan()
+		}
+		argv = append(argv, "--settings", farHooks(began))
+	}
+	if argv, err = r.overThere(d, spec, program, run, begins, argv, slices.Index(argv, catalog.Binary)); err != nil {
+		_ = r.endFar(run)
+		return fail(err)
 	}
 	if run.files, err = r.farFiles(program, spec, run); err != nil {
 		_ = r.endFar(run)
@@ -558,11 +575,19 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 
 	// The session is there at once, and the program in it when the container has called home.
 	run.terminal = r.far.host.Terminal(run.ID, farTerminal, &line.Command{Argv: argv, Env: env, Dir: farHome, Rows: 24, Cols: 80})
-	s := session.Of(id, run.terminal, session.Spec{RingBytes: spec.RingBytes})
-	source, _ := sourceOf(program, spec.runsOn)
-	answering.Store(s, &underWay{words: readyWords(program, source), begins: run.begins})
-	s.Starting(true)
-	go AnswerFirstQuestions(s)
+	var s *session.Session
+	if run.Talk != "" {
+		if s, err = r.talksWith(id, d, spec, program, run.Talk, farFolder, run.terminal, run.begins); err != nil {
+			_ = r.endFar(run)
+			return fail(err)
+		}
+	} else {
+		s = session.Of(id, run.terminal, session.Spec{RingBytes: spec.RingBytes})
+		source, _ := sourceOf(program, spec.runsOn)
+		answering.Store(s, &underWay{words: readyWords(program, source), begins: run.begins})
+		s.Starting(true)
+		go AnswerFirstQuestions(s)
+	}
 
 	statSheet := DefaultStatSheet(string(spec.Role))
 	statSheet.ModelTier = cmp.Or(spec.StatSheet.ModelTier, statSheet.ModelTier)
