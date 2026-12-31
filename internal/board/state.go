@@ -49,7 +49,8 @@ func (s *Scribe) Known(ctx context.Context, repo string, tickets bool, now time.
 		return Known{}, err
 	}
 	k.book.Lock()
-	waits := answers != nil && k.asOf.IsZero() && (tickets || len(events) == 0)
+	// The list of the tickets is here before the log, and the first reading always leaves something in the log.
+	waits := answers != nil && (tickets && k.asOf.IsZero() || !tickets && len(events) == 0)
 	k.book.Unlock()
 	if waits {
 		select {
