@@ -1,6 +1,8 @@
 package delivery
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -247,6 +249,28 @@ func TestPodmanAnswersLateAfterARestart(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Agenity, or the whole computer, ends while git writes into Agenity's own copy of the repository. What
+// git has locked then stays locked, and no commit of the project could be fetched ever again.
+func TestAGitThatWasEndedInTheMiddle(t *testing.T) {
+	b := newBench(t)
+	b.run()
+	b.ends(b.push("feat/x", "x (#7)", nil), Green)
+	b.stop()
+	mirror := b.rounds.mirrorOf(b.repo)
+	left := []string{"HEAD.lock", "packed-refs.lock", "refs/heads/feat/x.lock", "refs/heads/main.lock", "objects/pack/tmp_pack_x7Yq2a"}
+	for _, name := range left {
+		put(t, mirror, map[string]string{name: "half of it"})
+	}
+	b.open()
+	b.goOn()
+	b.ends(b.push("feat/x", "once more (#7)", map[string]string{"more": "x\n"}), Green)
+	for _, name := range left {
+		if _, err := os.Stat(filepath.Join(mirror, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is there: %v", name, err)
+		}
 	}
 }
 

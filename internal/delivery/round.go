@@ -679,6 +679,7 @@ const gitTakes = 3 * time.Minute
 func (r *Rounds) fetch(ctx context.Context, mirror string, job *Round, main string) error {
 	r.fetches.Lock()
 	defer r.fetches.Unlock()
+	unlock(mirror)
 	if _, err := os.Stat(filepath.Join(mirror, "HEAD")); err != nil {
 		sweep(mirror)
 		if err := os.MkdirAll(mirror, 0o700); err != nil {
@@ -697,6 +698,27 @@ func (r *Rounds) fetch(ctx context.Context, mirror string, job *Round, main stri
 	}
 	_, err := r.git(ctx, mirror, "symbolic-ref", "HEAD", "refs/heads/"+main)
 	return err
+}
+
+// unlock takes away what a git has left in the mirror that was ended in the middle of its work: by a newer
+// push, with its Agenity, or with the whole computer. Its lock would let no other git write there ever
+// again, so no commit of the project could be checked any more; and nobody else removes its half of a
+// pack. Whoever calls it holds fetches, so no git writes there now.
+func unlock(mirror string) {
+	left, _ := filepath.Glob(filepath.Join(mirror, "*.lock"))
+	packs, _ := filepath.Glob(filepath.Join(mirror, "objects", "pack", "tmp_*"))
+	left = append(left, packs...)
+	_ = filepath.WalkDir(filepath.Join(mirror, "refs"), func(at string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && strings.HasSuffix(at, ".lock") { // no branch may be called that
+			left = append(left, at)
+		}
+		return nil
+	})
+	for _, one := range left {
+		if err := os.Remove(one); err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: what an ended git has left stays there: %v\n", err)
+		}
+	}
 }
 
 // merge lays out the files of the commit, merged with the main branch, and notes in job with which

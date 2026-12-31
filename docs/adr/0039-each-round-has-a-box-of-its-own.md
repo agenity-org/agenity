@@ -88,7 +88,7 @@ can close such a round in, it stays unchecked and says why.
 
 The first three are tested with a real podman (`scripts/boxes-real-podman.sh`): two boxes at once, the walls, the limits, what a change tries to be believed, and the end of Agenity.
 
-**11. Where Agenity runs in a cluster, the box is a Pod there.** The small program of 0008 that starts the Pods of agents (`agenity pods`) starts it from the same order, with the same image, the same first process and the same line. The files of a project
+**12. Where Agenity runs in a cluster, the box is a Pod there.** The small program of 0008 that starts the Pods of agents (`agenity pods`) starts it from the same order, with the same image, the same first process and the same line. The files of a project
 do not know the difference. What is different is what a cluster can do and what it must not be asked for:
 
 - **The box calls Agenity.** To hold the standard input of a Pod needs the right to attach to every Pod of the namespace, also to those with a sign-in. So the line is a WebSocket to a port of Agenity's own Pod (9092), at its address. Nothing else is on that
@@ -100,8 +100,8 @@ do not know the difference. What is different is what a cluster can do and what 
 - **There is no key in it.** No token of a service account, no Secret, no volume but empty folders, and no order names a project, a commit or a person. The policy of the chart holds the program that starts Pods to exactly this form for a round: this command, these arguments, an end, no name server.
 - **It takes nothing from an agent.** The cluster keeps for a box all the memory and the disk that it may use, and a quarter of its processors. So a box never makes a computer so full that the cluster ends somebody else.
   What an order for a Pod cannot say is how many processes it may start. That is a setting of each computer of the cluster (`podPidsLimit`), and the page names it.
-- **How it ended comes from the state of the Pod.** Here a limit can end the whole container, and with it our program. The cluster then says that it was the memory or the disk, and the round says that. A box whose computer goes away begins once more. A second time it is red: a change can fill
-  the disk of a computer to have that said.
+- **How it ended comes from the state of the Pod.** Here a limit can end the whole container, and with it our program. The cluster then says that it was the memory or the disk, and the round says that. A box whose computer goes away begins once more. When that happens a second time nobody
+  knows how the change is: it is not red, because computers of a cluster do go away, and its ticket stays open until a round has come to its end, because a change can fill the disk of a computer to have that said. It is tried again later, as everything that nobody knows.
 - **No room means waiting there too.** The Pod stands in the row of the cluster for up to 15 minutes, because a cluster that adds computers does it only for a Pod that waits. After that the round steps back and lets others try. A full quota shows as its own sentence.
 - **What the cluster does before the box calls is nobody's fault.** Nothing of the change has run by then. So a slow image is waited for as long as it is on its way, because whoever ends the Pod begins it anew. An image that cannot be fetched, a computer that goes away and a Pod that somebody
   deletes put the round back into the row with that reason. None of it uses up a try, and the ticket stays open.
@@ -128,5 +128,5 @@ The image is that of the agents, called by its content and not by its name, so o
 - The folders with tools and packages of rounds beside Agenity go away once a box has worked.
 - Docker is not used for boxes yet: the way of 0030 stays there.
 - In a cluster all that a round fetches passes through the Pod of Agenity, and the tools and packages of the main branch go from there into each new box. That costs its network a few hundred MB for each round, and no volume that several computers share.
-- A cluster of its own that adds its rules for Pods has to allow the form of point 11: `command` and `dnsConfig` for the label `agenity.org/runs: job`, and the way to port 9092.
+- A cluster of its own that adds its rules for Pods has to allow the form of point 12: `command` and `dnsConfig` for the label `agenity.org/runs: job`, and the way to port 9092.
 - A cluster in another building is step 3, the runner of a Git server step 4. They are written here when they are built.
