@@ -77,7 +77,7 @@ func (r *Runtime) keeps(run *farRun, talk bool, tries int) (err error) {
 func (r *Runtime) keepsNow(run *farRun, talk bool) error {
 	r.mu.Lock()
 	d := run.agent
-	if !run.Begun || run.gone || r.desired[d.id] != d || d.far != run {
+	if !run.Begun || run.gone || !r.isOfLocked(d, run) {
 		r.mu.Unlock()
 		return nil // its row has all of it, or it is the row of somebody else by now
 	}
@@ -114,9 +114,19 @@ func (r *Runtime) keepsNow(run *farRun, talk bool) error {
 			r.wentAway(run)
 			return nil
 		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if !r.isOfLocked(d, run) {
+			return nil // a save takes minutes, and it went back meanwhile: the same as above
+		}
 		return err
 	}
 	return nil
+}
+
+// isOfLocked says whether the row of d is still about this container.
+func (r *Runtime) isOfLocked(d *desired, run *farRun) bool {
+	return r.desired[d.id] == d && d.far == run
 }
 
 // hasNoFolder says whether an agent has taken its whole folder away, so that nothing is left to save in it.
@@ -134,7 +144,7 @@ func (r *Runtime) namesKept(d *desired, run *farRun, k *luggage) error {
 		k = nil
 	}
 	r.mu.Lock()
-	if r.desired[d.id] != d || d.far != run {
+	if !r.isOfLocked(d, run) {
 		r.mu.Unlock()
 		return notNowError{errors.New("somebody else has it")}
 	}
