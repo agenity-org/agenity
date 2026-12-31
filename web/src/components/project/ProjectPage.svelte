@@ -71,7 +71,7 @@
     {#if isPast()}<!-- what the agents do has no past -->
     {:else if who}
       <section data-testid="who">
-        <div class="line"><h3>{p.who} <span>{p.raci}</span></h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div>
+        <div class="line"><h3>{p.who}</h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div>
         {#if who.goal}<p class="goal">{who.goal}</p>{/if}
         {#if several() && plan?.state === 'approved' && plan.yes}<p class="hint yes" data-testid="whose-yes">{words.people.saidYes(calledBy(plan.by), plan.at)}</p>{/if}
         {#if several()}<Lent {team} />{/if}

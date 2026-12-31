@@ -272,9 +272,9 @@ test('a project: how far it is, its tickets, who does what, and the way to its a
   await expect(page.getByTestId('ticket')).toHaveCount(6);
   await page.getByRole('button', { name: 'All 8' }).click();
   await expect(page.getByTestId('ticket')).toHaveCount(8);
-  await expect(page.getByText('Kim does it, ada has the last word.')).toBeVisible();
-  await expect(page.getByText('Ada does it, you have the last word, asked before: kim.')).toBeVisible();
-  await expect(page.getByText('Ada does it and has the last word, told afterwards: you.')).toBeVisible();
+  await expect(page.getByText('Kim does it, ada answers for it.')).toBeVisible();
+  await expect(page.getByText('Ada does it, you answer for it, kim is asked.')).toBeVisible();
+  await expect(page.getByText('Ada does it and answers for it, you are told.')).toBeVisible();
   await expect(page.getByText('$0.82')).toBeVisible();
   await expect(page.getByText(/^Kimi K2\.5( ·|$)/), 'what kim runs on, for a person').toBeVisible();
   await page.getByRole('button', { name: /Team room/ }).click();

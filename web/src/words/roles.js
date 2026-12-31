@@ -3,7 +3,6 @@ export default {
   role: 'Role',
   you: 'You',
   leads: 'leads',
-  key: 'What the letters mean',
-  parts: { R: 'does the work', A: 'has the last word', C: 'is asked before', I: 'hears about it afterwards' },
-  and: ' and ',
+  /** The daemon says each with a letter (internal/runtime/raci.go). Nobody reads the letters. */
+  parts: { R: 'does it', A: 'answers for it', C: 'is asked', I: 'is told' },
 };
