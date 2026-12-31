@@ -496,7 +496,9 @@ func TestTheAnswerIsTheProof(t *testing.T) {
 	}
 	says := func(way http.Handler, path string, body map[string]any, code int) string {
 		t.Helper()
+		goesOn := git.HoldLists(t) // nobody waits for the other tickets, however many there are
 		rec := h.ask(way.ServeHTTP, http.MethodPost, path, body)
+		goesOn()
 		if rec.Code != code {
 			t.Fatalf("%s %v: %d %s, want %d", path, body, rec.Code, rec.Body, code)
 		}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/ledger"
 )
@@ -23,7 +25,11 @@ import (
 // history is what each kind of Git server does in its own way. A zero since asks for all.
 type history interface {
 	changed(ctx context.Context, since time.Time) ([]Issue, error)
+	// happened is what was done to these tickets. A server that has one list for all of them can also tell of others.
 	happened(ctx context.Context, to []Issue, since time.Time) ([]ledger.Event, error)
+	// about is happened for one ticket, in a number of requests that others have no part in. It can be asked
+	// before the ticket itself is known: that one says why it was closed.
+	about(ctx context.Context, number int, since time.Time) (func(Issue) []ledger.Event, error)
 	works(ctx context.Context, since time.Time) ([]work, error)
 }
 
@@ -217,27 +223,42 @@ func (g github) happened(ctx context.Context, _ []Issue, since time.Time) (event
 		return some, g.ask(ctx, http.MethodGet, fmt.Sprintf("/issues/events?per_page=100&page=%d", page), nil, &some)
 	}, func(some []hubEvent) bool { return some[len(some)-1].CreatedAt.Before(since) })
 	for _, e := range said {
-		if !e.Issue.isIssue() {
-			continue
-		}
-		kind, d := ledger.Kind(""), ledger.Data{}
-		switch e.Event {
-		case "labeled", "unlabeled":
-			kind, d = labelled(e.Label.Name, e.Event == "unlabeled")
-		case "closed":
-			why := e.Reason
-			if e.Issue.State == "closed" { // the event itself does not always say it
-				why = cmp.Or(why, e.Issue.Reason)
-			}
-			kind, d = closed(why)
-		case "reopened":
-			kind = ledger.TicketReopened
-		}
-		if d.Nr = e.ID; kind != "" {
-			events = append(events, ledger.Event{Ticket: e.Issue.Number, At: e.CreatedAt, Kind: kind, Data: d})
+		if e.Issue.isIssue() {
+			events = append(events, e.of(e.Issue.issue())...)
 		}
 	}
 	return events, err
+}
+
+func (g github) about(ctx context.Context, number int, since time.Time) (func(Issue) []ledger.Event, error) {
+	said, err := every(100, func(page int) (some []hubEvent, err error) { // the oldest first
+		return some, g.ask(ctx, http.MethodGet, fmt.Sprintf("/issues/%d/events?per_page=100&page=%d", number, page), nil, &some)
+	}, nil)
+	return func(i Issue) (events []ledger.Event) {
+		for _, e := range said {
+			if !e.CreatedAt.Before(since) {
+				events = append(events, e.of(i)...)
+			}
+		}
+		return events
+	}, err
+}
+
+// of is what it means for the ticket to which it happened, nothing when it means nothing.
+func (e hubEvent) of(i Issue) []ledger.Event {
+	kind, d := ledger.Kind(""), ledger.Data{}
+	switch e.Event {
+	case "labeled", "unlabeled":
+		kind, d = labelled(e.Label.Name, e.Event == "unlabeled")
+	case "closed":
+		kind, d = closed(cmp.Or(e.Reason, i.Why)) // the event itself does not always say it
+	case "reopened":
+		kind = ledger.TicketReopened
+	}
+	if d.Nr = e.ID; kind == "" {
+		return nil
+	}
+	return []ledger.Event{{Ticket: i.Number, At: e.CreatedAt, Kind: kind, Data: d}}
 }
 
 func (p hubPull) work() work {
@@ -277,17 +298,30 @@ type teaEntry struct {
 	Label     *hubLabel `json:"label"`
 }
 
-func (g gitea) happened(ctx context.Context, to []Issue, since time.Time) (events []ledger.Event, err error) {
-	for _, i := range to {
-		if i.Updated.Before(since) {
-			continue
-		}
-		said, err := every(0, func(page int) (some []teaEntry, err error) {
-			return some, g.ask(ctx, http.MethodGet, fmt.Sprintf("/issues/%d/timeline?limit=50&page=%d%s", i.Number, page, after("since", since)), nil, &some)
-		}, nil)
-		if err != nil {
-			return nil, err
-		}
+// happened asks for each ticket by itself, because it has no list for all of them.
+func (g gitea) happened(ctx context.Context, to []Issue, since time.Time) ([]ledger.Event, error) {
+	found := make([][]ledger.Event, len(to))
+	all, ctx := errgroup.WithContext(ctx)
+	all.SetLimit(sideBySide)
+	for n, i := range to {
+		all.Go(func() error {
+			if ctx.Err() != nil {
+				return ctx.Err() // another one was refused
+			}
+			tells, err := g.about(ctx, i.Number, since)
+			found[n] = tells(i)
+			return err
+		})
+	}
+	err := all.Wait()
+	return slices.Concat(found...), err
+}
+
+func (g gitea) about(ctx context.Context, number int, since time.Time) (func(Issue) []ledger.Event, error) {
+	said, err := every(0, func(page int) (some []teaEntry, err error) {
+		return some, g.ask(ctx, http.MethodGet, fmt.Sprintf("/issues/%d/timeline?limit=50&page=%d%s", number, page, after("since", since)), nil, &some)
+	}, nil)
+	return func(i Issue) (events []ledger.Event) {
 		for _, e := range said {
 			kind, d := ledger.Kind(""), ledger.Data{}
 			switch {
@@ -302,8 +336,8 @@ func (g gitea) happened(ctx context.Context, to []Issue, since time.Time) (event
 				events = append(events, ledger.Event{Ticket: i.Number, At: e.CreatedAt, Kind: kind, Data: d})
 			}
 		}
-	}
-	return events, nil
+		return events
+	}, err
 }
 
 func (g gitea) works(ctx context.Context, since time.Time) ([]work, error) {
@@ -325,6 +359,10 @@ func (g gitlab) changed(ctx context.Context, since time.Time) (found []Issue, er
 
 func (g gitlab) happened(context.Context, []Issue, time.Time) ([]ledger.Event, error) {
 	return nil, nil
+}
+
+func (g gitlab) about(context.Context, int, time.Time) (func(Issue) []ledger.Event, error) {
+	return func(Issue) []ledger.Event { return nil }, nil
 }
 
 func (g gitlab) works(ctx context.Context, since time.Time) (all []work, err error) {
