@@ -171,7 +171,7 @@ func TestOnePersonHasItAndNobodyElse(t *testing.T) {
 			}
 		}
 	}
-	if in := onDisk(t, state, []byte("cents"), []byte("sesame"), []byte("marzipan"), []byte("telephones"), []byte("loaf"), []byte("ada"), []byte("k-1"), []byte("example.org"), []byte("PNG")); len(in) != 0 {
+	if in := onDisk(t, state, []byte("cents"), []byte("sesame"), []byte("marzipan"), []byte("telephones"), []byte("loaf"), []byte(`"ada"`), []byte("/ada"), []byte("k-1"), []byte("example.org"), []byte("PNG")); len(in) != 0 {
 		t.Errorf("it stands in the clear in %v", in)
 	}
 }
@@ -550,6 +550,7 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	}
 	lay("0190-a", `{"name":"order/order.html","size":9},{"name":"loaf.png","size":3}`, "", map[string]string{"order/order.html": "<p>Simit with sesame</p>", "loaf.png": "\x89\x00P"})
 	lay("0190-b", "", `,"person":"bob"`, nil)
+	lay("0190-f", `{"name":"till.md","size":9}`, `,"person":"cleo"`, map[string]string{"till.md": "The password is sunflower."})
 	lay("0190-c", `{"name":"gone.md","size":9}`, "", nil)
 	lay("0190-d", `{"name":"../../0190-c/about.json","size":9}`, "", nil)
 	write(t, filepath.Join(old, "0190-e.part", "about.json"), "{}")
@@ -571,7 +572,7 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 		}
 		return id
 	})
-	if n != 2 || err == nil || !strings.Contains(err.Error(), "0190-c") || !strings.Contains(err.Error(), "0190-d") {
+	if n != 3 || err == nil || !strings.Contains(err.Error(), "0190-c") || !strings.Contains(err.Error(), "0190-d") {
 		t.Errorf("%d moved, %v", n, err)
 	}
 	mine := must[[]Thing](t)(o.All(""))
@@ -584,7 +585,11 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	if his := must[[]Thing](t)(o.All("p-9")); len(his) != 1 || his[0].ID != "0190-b" {
 		t.Errorf("he has %+v", his)
 	}
-	if in := onDisk(t, state, []byte("sesame"), []byte("0190-a"), []byte("0190-b")); len(in) != 0 {
+	// It was theirs before anybody looked for passwords in it, and it is not lost.
+	if _, text, err := o.File("cleo", "0190-f", 0); string(text) != "The password is sunflower." || err != nil {
+		t.Errorf("her page: %q %v", text, err)
+	}
+	if in := onDisk(t, state, []byte("sesame"), []byte("sunflower"), []byte("0190-a"), []byte("0190-b")); len(in) != 0 {
 		t.Errorf("it is still in the clear in %v", in)
 	}
 	if left, _ := os.ReadDir(old); len(left) != 3 {

@@ -69,10 +69,11 @@ type chatRow struct {
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
 
-	Answers string        `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
-	Item    *foryou.Item  `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
-	Noted   []own.Thing   `json:"noted,omitempty"`   // what of it holds longer (docs/adr/0042)
-	First   *foryou.First `json:"at_once,omitempty"` // what the person read at once, because the agent was at work
+	Answers  string        `json:"answers,omitempty"`   // the message that this one belongs to: of a chat, or the question of an agent
+	Item     *foryou.Item  `json:"item,omitempty"`      // what the daemon knows about a question, a decision and so on
+	Noted    []own.Thing   `json:"noted,omitempty"`     // what of it holds longer (docs/adr/0042)
+	NotNoted bool          `json:"not_noted,omitempty"` // something of it looks like a password or a key, and nobody notes one
+	First    *foryou.First `json:"at_once,omitempty"`   // what the person read at once, because the agent was at work
 
 	passed bool // Agenity passed it on, with words of its own behind those of the person
 }
@@ -182,7 +183,7 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team)})
+	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team), "off": s.offTheRecord(r.Context())})
 }
 
 // chatRows are the messages between the person and one agent.

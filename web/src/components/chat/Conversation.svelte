@@ -31,6 +31,7 @@
   import { to as address } from '../../lib/here.svelte.js';
   import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -55,12 +56,14 @@
   let paper = $state(), box = $state();
   let below = $state(true); // the newest message is in sight
   let fresh = $state(false); // something came while it was not
+  let unnoted = $state(false); // the person speaks off the record, here and everywhere
 
   async function load() {
     const r = await fetch(at('messages')).catch(() => null);
-    const got = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    const all = r?.ok ? await r.json().catch(() => null) : null, got = all?.messages;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
+    unnoted = !!all.off;
     const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
     rows = got;
     const there = (m) => got.some((g) => g.id === m.id);
@@ -79,6 +82,10 @@
     if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
+
+  async function notes() {
+    try { await ask('/mine/off-the-record', 'PUT', { off: false }); await load(); } catch (e) { trouble = e.message; }
+  }
 
   // What the person has in front of them is read, on every device of theirs.
   let told = '';
@@ -261,7 +268,7 @@
             {:else if m.missed && m.later}<p class="over">{t.soonAsItRuns}</p>
             {:else if m.missed}<p class="wrong">{t.missed}</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
-            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} body={m.body} onchanged={load} />{/if}
+            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} not={m.not_noted} body={m.body} onchanged={load} />{/if}
             {#if m.at_once}
               <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
               <div class="at-once" data-testid="at-once">
@@ -291,6 +298,7 @@
     {:else if chat.why}<p class="note" role="status">{chat.why} <Button quiet onclick={start}>{t.startAgain}</Button> {starts}</p>
     {:else if off}<p class="note">{t.stopped(title)} <Button quiet onclick={start}>{t.start}</Button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
+    {#if unnoted}<p class="note" role="status" data-testid="off-the-record">{w.mine.offHere} <Button quiet onclick={notes}>{w.mine.offEnds}</Button></p>{/if}
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
     {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
     {#if aloud.agent && aloud.agent !== name}
