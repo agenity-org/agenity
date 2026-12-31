@@ -63,7 +63,7 @@ func TestTheDaysOfAProject(t *testing.T) {
 	if got := asks(""); got.Days != nil || got.Repo == "" {
 		t.Errorf("nobody keeps a log, and there are days: %+v", got)
 	}
-	s.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	s.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	got := asks("?zone=UTC")
 	if len(got.Days) != 4 {
 		t.Fatalf("the days: %+v", got)

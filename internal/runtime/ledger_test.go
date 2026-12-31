@@ -122,6 +122,20 @@ func TestWhatATicketUses(t *testing.T) {
 	r.BookUse()
 	expect(t, "after its ticket is closed", log.has(), "#0 tokens by ada on big: planning 1 100 40 5")
 
+	// A lead that begins with a ticket and gives it away works at that one no more, and has built nothing.
+	r.mu.Lock()
+	r.wantedLocked("lead").repo = &repo
+	r.mu.Unlock()
+	r.WorksAt("lead", 5, false)
+	calls(lead.ID)
+	if err := r.GiveTicket("ada", Ticket{thePageOfAnn, 5}); err != nil {
+		t.Fatal(err)
+	}
+	calls(lead.ID)
+	calls(ada.id)
+	r.BookUse()
+	expect(t, "the lead gives a ticket away", log.has(), "#0 tokens by lead on big: planning 2 200 80 10", "#5 tokens by ada on big: build 1 100 40 5")
+
 	// A ticket that was given is the one that it works at, also when nobody has moved it.
 	r.mu.Lock()
 	ada.tickets = []Ticket{{thePageOfAnn, 8}, {thePageOfAnn, 9}}

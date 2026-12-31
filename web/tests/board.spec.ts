@@ -433,6 +433,40 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
   }
 }
 
+// What waits for the person, and what is proven, is never out of sight.
+test('all five columns stand side by side from a tablet on', async ({ page }) => {
+  bakery();
+  for (const width of [720, 960, 1100, 1240, 1280, 1360, 1600]) {
+    await page.setViewportSize({ width, height: 860 });
+    await open(page);
+    await expect(column(page, 'proven').getByTestId('ticket-card').first()).toBeVisible();
+    const cut = await page.getByTestId('board').evaluate((all) => {
+      const room = all.getBoundingClientRect();
+      const out = [...all.querySelectorAll('[data-column]')].filter((c) => { const b = c.getBoundingClientRect(); return b.left < room.left || b.right > room.right + 0.5; }).map((c) => (c as HTMLElement).dataset.column);
+      const words = [...all.querySelectorAll('[data-column] .head h3, .card, .card .line')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+      return [...out, ...words];
+    });
+    expect(cut, `${width} wide`).toEqual([]);
+  }
+});
+
+test('a phone opens the board where something waits for the person, and stays where they go', async ({ page }) => {
+  bakery();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await expect(card(page, 7)).toBeInViewport({ ratio: 1 });
+  await board(page).locator('.board').evaluate((b) => { b.scrollLeft = 0; });
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+  Object.assign(api.board.cards.find((c: any) => c.number === 8), { column: 'built', asked: 'person' }); // one more, while they read
+  api.courseNews();
+  await expect(column(page, 'built').locator('[data-ticket="8"]')).toBeAttached();
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+
+  for (const c of api.board.cards) if (c.asked === 'person') delete c.asked; // nothing waits
+  await open(page);
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+});
+
 test('500 tickets: how fast they stand, and how many pictures while a card is dragged', async ({ browser }, info) => {
   bakery();
   api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'ready', 'work', 'built', 'proven', 'proven', 'proven', 'proven', 'proven'][i % 10], { points: [1, 2, 3, 5, 8][i % 5] }));

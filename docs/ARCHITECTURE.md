@@ -172,7 +172,7 @@ each with the main branch in a folder of its own and runs the commands `setup`, 
 time. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, the commit comes in over it, and
 what its programs fetch goes out over it to a few hosts (`gate.go`). The main branch alone fills the store of tools and packages (`stock.go`). The result
 goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). `agenity.write_ticket` asks `MayClose` before an agent closes a
-ticket. A repository that Agenity makes gets "The line stands" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
+ticket. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
 
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up

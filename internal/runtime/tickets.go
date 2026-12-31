@@ -90,13 +90,17 @@ func (r *Runtime) GiveTicket(name string, t Ticket) error {
 	if r.TicketRepo(is) != t.Repo {
 		return fmt.Errorf("%q does not work in %s, so it cannot get a ticket of it", name, t.Repo)
 	}
-	events, err := r.gives(is.id, name, t)
+	beside := r.worksWithout(t)
+	for _, d := range beside {
+		r.hearsUse(d) // until now it worked at what it worked at
+	}
+	events, err := r.gives(is.id, name, t, beside)
 	_ = r.logs(events...)
 	return err
 }
 
 // gives does it, and returns what the log gets of it.
-func (r *Runtime) gives(id, name string, t Ticket) ([]ledger.Event, error) {
+func (r *Runtime) gives(id, name string, t Ticket, beside []*desired) ([]ledger.Event, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.desired[id]
@@ -121,7 +125,22 @@ func (r *Runtime) gives(id, name string, t Ticket) ([]ledger.Event, error) {
 	if err := r.changeLocked(c); err != nil {
 		return nil, err
 	}
-	return r.givenLocked(t, had, d), nil
+	return r.givenLocked(t, had, d, beside), nil
+}
+
+// Holding is TicketHolders for the log.
+func (r *Runtime) Holding(repo string) map[int]ledger.By {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	all := map[int]ledger.By{}
+	for _, d := range r.desired {
+		for _, t := range d.tickets {
+			if t.Repo == repo {
+				all[t.Number] = byOf(d)
+			}
+		}
+	}
+	return all
 }
 
 // TicketHolders are the agents that were given tickets of a repository, by the number of

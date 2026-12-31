@@ -121,7 +121,7 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 	if err != nil {
 		return Sheet{}, err
 	}
-	sheet.Card = issue.card(is, s.holders(project)[number])
+	sheet.Card = issue.card(is, s.holders(project)[number].Agent)
 	sheet.Text, sheet.Proven, sheet.Rule = WithProvenWhen(issue.Text, ""), issue.Proven, ledger.RuleOf(is.Type).Says
 	sheet.Way, sheet.Steps = append(sheet.Way, ledger.Marks(log, number)...), ledger.Steps(log)
 	sheet.Hands = append(sheet.Hands, ledger.Hands(log, number)...)
