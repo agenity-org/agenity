@@ -65,4 +65,14 @@ export default {
   filterEvents: 'Filter events',
   noEvents: 'No events yet.',
   noEventLike: 'No events match.',
+  toolLog: 'What the agents did with their tools',
+  // In a terminal: its small menu, and what came of it.
+  copyPaste: 'Copy and paste',
+  copy: 'Copy',
+  paste: 'Paste',
+  copied: 'Copied',
+  pasted: 'Pasted',
+  notCopied: 'Not copied: the browser does not allow it.',
+  notPasted: 'Not pasted: the browser does not allow it.',
+  notOpen: 'Not pasted: the terminal is not connected.',
 };

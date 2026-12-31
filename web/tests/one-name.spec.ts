@@ -72,6 +72,7 @@ for (const [size, width, height] of [['a phone', 390, 844], ['a computer', 1360,
       await page.goto(`${api.url}/app/${where.replace('/lead', '/Anna')}`);
       await expect(page.getByText(/\bAnna\b/).filter({ visible: true }).first(), name).toBeVisible();
       if (name === 'Team') await expect(page.locator('[data-agent="Anna"]').first(), 'what it is stands beside its name').toContainText('Tech Lead');
+      if (name === 'Team') await expect(page.locator('[data-agent="Anna"] .face').first(), 'the sign has the letter of the name').toHaveText('A');
       if (name === 'the conversation') await expect(page.getByTestId('conversation').getByRole('heading', { level: 2 })).toHaveText('Anna');
     }
   });
