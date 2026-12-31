@@ -80,7 +80,7 @@ func (o *Own) takesIn(at, name string, address func(string) string, whoIs func(i
 			return err
 		}
 	}
-	if err := o.Keep(is.Person, Thing{ID: is.ID, Text: is.Text, Project: address(is.Repo), Team: is.Team, Ticket: is.Ticket, Message: is.ID, From: is.From, At: is.At, Noted: is.Kept, Here: time.Now().UTC(), Files: is.Files}, files); err != nil {
+	if err := o.keeps(is.Person, Thing{ID: is.ID, Text: is.Text, Project: address(is.Repo), Team: is.Team, Ticket: is.Ticket, Message: is.ID, From: is.From, At: is.At, Noted: is.Kept, Here: time.Now().UTC(), Files: is.Files}, files); err != nil {
 		return err
 	}
 	// From the disk, and not from what is open.

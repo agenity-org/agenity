@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -209,6 +210,12 @@ const between = "|"
 
 // source is one with its passages and what it points to.
 func source(project Project, a Address, kind, title, address, text string, pieces []piece, changed, now time.Time, readers string) persistence.MemorySource {
+	// Nothing of a secret comes into the index, whoever wrote it down where.
+	title = credential.Without(title)
+	pieces = slices.Clone(pieces)
+	for i := range pieces {
+		pieces[i].head, pieces[i].body = credential.Without(pieces[i].head), credential.Without(pieces[i].body)
+	}
 	language := languageOf(text)
 	return persistence.MemorySource{
 		Address: a.Now(), Version: a.Version, Readers: readers, Kind: kind, Title: short(plain(title), 200), Link: address, Sum: sumOf(text), Language: language,

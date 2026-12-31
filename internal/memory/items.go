@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -55,6 +56,19 @@ func Readable(name string, size int64) bool {
 		return size <= longestPage
 	}
 	return size <= longestText && slices.Contains(textEndings, strings.ToLower(path.Ext(name)))
+}
+
+// HasSecret says whether a file that somebody wants to keep gives a secret away, as far as it can be read.
+func HasSecret(name string, content []byte) bool {
+	if !Readable(name, int64(len(content))) {
+		return false
+	}
+	text := clean(string(content))
+	if !isPage(name) {
+		return credential.Written(text)
+	}
+	title, pieces := webpage(text)
+	return credential.Written(title) || slices.ContainsFunc(pieces, func(p piece) bool { return credential.Written(p.head) || credential.Written(p.body) })
 }
 
 func itemSource(i Item) persistence.MemorySource {

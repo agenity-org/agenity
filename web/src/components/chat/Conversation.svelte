@@ -31,6 +31,7 @@
   import { to as address } from '../../lib/here.svelte.js';
   import { doneWith, inOneLine, onHome, saysTo, takeBack } from '../../lib/home.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
@@ -51,17 +52,20 @@
   let rows = $state.raw(null); // null before the first answer
   let mine = $state([]); // written here and not in the rows yet
   const said = $derived(aloud.said.filter((s) => s.to === name)); // the same of what the person says aloud
-  let trouble = $state('');
+  let trouble = $state(''); // the messages cannot be read: gone as soon as they can
+  let wrong = $state(''); // what came of a step of the person: it stays until their next one, whatever news comes
   let text = $state(drafts.get(name) || '');
   let paper = $state(), box = $state();
   let below = $state(true); // the newest message is in sight
   let fresh = $state(false); // something came while it was not
+  let unnoted = $state(false); // the person speaks off the record, here and everywhere
 
   async function load() {
     const r = await fetch(at('messages')).catch(() => null);
-    const got = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    const all = r?.ok ? await r.json().catch(() => null) : null, got = all?.messages;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
+    unnoted = !!all.off;
     const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
     rows = got;
     const there = (m) => got.some((g) => g.id === m.id);
@@ -80,6 +84,11 @@
     if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
+
+  async function notes() {
+    wrong = '';
+    try { await ask('/mine/off-the-record', 'PUT', { off: false }); await load(); } catch (e) { wrong = e.message; }
+  }
 
   // What the person has in front of them is read, on every device of theirs.
   let told = '';
@@ -102,6 +111,7 @@
     const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), answers: to[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
     if (to[0]) saysTo(to[0], m.body);
+    wrong = '';
     toEnd();
     const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body, to) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
@@ -131,7 +141,8 @@
       messageFound();
       const m = all.find((o) => isRow(o, id));
       sought = m?.id || '';
-      if (!m) { trouble = t.notThere; return; }
+      wrong = m ? '' : t.notThere;
+      if (!m) return;
       below = false;
       tick().then(() => lookAt(m));
     });
@@ -275,7 +286,7 @@
             {:else if m.missed && m.later}<p class="over">{t.soonAsItRuns}</p>
             {:else if m.missed}<p class="wrong">{t.missed}</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
-            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} body={m.body} onchanged={load} />{/if}
+            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} not={m.not_noted} body={m.body} onchanged={load} />{/if}
             {#if m.at_once}
               <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
               <div class="at-once" data-testid="at-once">
@@ -305,8 +316,9 @@
     {:else if chat.why}<p class="note" role="status">{chat.why} <Button quiet onclick={start}>{t.startAgain}</Button> {starts}</p>
     {:else if off}<p class="note">{t.stopped(title)} <Button quiet onclick={start}>{t.start}</Button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
+    {#if unnoted}<p class="note" role="status" data-testid="off-the-record">{w.mine.offHere} <Button quiet onclick={notes}>{w.mine.offEnds}</Button></p>{/if}
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
-    {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
+    {#if trouble || wrong}<p class="wrong" role="status">{trouble || wrong}</p>{/if}
     {#if aloud.agent && aloud.agent !== name}
       <p class="note" role="status">{t.speaksWith(fullTitle(chatOf(aloud.agent) ?? { name: aloud.agent }))}
         {#if aloud.live}<Button quiet onclick={() => aloud.start(name, rows, fullTitle(chat), { live: true, goesOn: true })}>{t.speakHere}</Button>{:else}<Button quiet onclick={() => aloud.stop()}>{w.parts.stop}</Button>{/if}</p>

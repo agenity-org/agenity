@@ -25,6 +25,9 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"github.com/agenity-org/agenity/internal/credential"
+	"github.com/agenity-org/agenity/internal/memory"
 )
 
 // Kind is what a thing is.
@@ -158,6 +161,9 @@ func (o *Own) Note(person string, t Thing) (Thing, error) {
 	if t.Text == "" {
 		return Thing{}, errors.New("there are no words")
 	}
+	if credential.Said(t.Text) {
+		return Thing{}, ErrSecret
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	v, err := o.made(person)
@@ -178,6 +184,18 @@ func (o *Own) Note(person string, t Thing) (Thing, error) {
 
 // Keep puts something into what the person has kept, with its files. A second time it changes nothing.
 func (o *Own) Keep(person string, t Thing, files [][]byte) error {
+	if credential.Written(t.Text) {
+		return ErrSecret
+	}
+	for i, f := range t.Files {
+		if i < len(files) && memory.HasSecret(f.Name, files[i]) {
+			return ErrSecret
+		}
+	}
+	return o.keeps(person, t, files)
+}
+
+func (o *Own) keeps(person string, t Thing, files [][]byte) error {
 	if t.ID == "" || len(files) != len(t.Files) {
 		return errors.New("a thing that is kept has a number, and each file its content")
 	}
@@ -218,6 +236,9 @@ func (o *Own) Change(person, id string, text, project, team *string) (Thing, err
 	if text != nil {
 		if t.Text = strings.TrimSpace(*text); t.Text == "" {
 			return Thing{}, errors.New("there are no words")
+		}
+		if credential.Said(t.Text) {
+			return Thing{}, ErrSecret
 		}
 	}
 	if project != nil && team != nil {
@@ -424,12 +445,17 @@ func (o *Own) settles(id string, whoIs func(id string, at time.Time) string) err
 			goes[to] = []Thing{}
 		}
 	}
+	for _, r := range was.not {
+		if to := whoIs(id, later(r.At, r.Here)); to != id && goes[to] == nil {
+			goes[to] = []Thing{}
+		}
+	}
 	for to, things := range goes {
-		if err := o.gives(was, to, things, func(s span) bool { return whoIs(id, later(s.Begin, s.Here)) == to }); err != nil {
+		if err := o.gives(was, to, things, func(at, here time.Time) bool { return whoIs(id, later(at, here)) == to }); err != nil {
 			return err
 		}
 	}
-	if len(goes) == 0 || len(was.things) > 0 || len(was.off) > 0 {
+	if len(goes) == 0 || len(was.things) > 0 || len(was.off) > 0 || len(was.not) > 0 {
 		return nil
 	}
 	return o.ends(was)
@@ -442,9 +468,9 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// gives moves these things of a person, and the times for which hers says so, to another one. They are written
+// gives moves these things of a person, and what is of a time for which hers says so, to another one. They are written
 // anew, because each is bound to whose it is.
-func (o *Own) gives(was *vault, to string, things []Thing, hers func(span) bool) error {
+func (o *Own) gives(was *vault, to string, things []Thing, hers func(at, here time.Time) bool) error {
 	is, err := o.made(to)
 	if err != nil {
 		return err
@@ -469,9 +495,10 @@ func (o *Own) gives(was *vault, to string, things []Thing, hers func(span) bool)
 		}
 		delete(was.things, t.ID)
 	}
-	if slices.ContainsFunc(was.off, hers) {
+	off := func(s span) bool { return hers(s.Begin, s.Here) }
+	if slices.ContainsFunc(was.off, off) {
 		for _, s := range was.off {
-			if hers(s) {
+			if off(s) {
 				s.Here = now
 				is.off = append(is.off, s)
 			}
@@ -480,8 +507,24 @@ func (o *Own) gives(was *vault, to string, things []Thing, hers func(span) bool)
 		if err := is.writeOff(); err != nil {
 			return err
 		}
-		was.off = slices.DeleteFunc(slices.Clone(was.off), hers)
+		was.off = slices.DeleteFunc(slices.Clone(was.off), off)
 		if err := was.writeOff(); err != nil {
+			return err
+		}
+	}
+	not := func(r refusal) bool { return hers(r.At, r.Here) }
+	if slices.ContainsFunc(was.not, not) {
+		for _, r := range was.not {
+			if not(r) {
+				r.Here = now
+				is.not = append(is.not, r)
+			}
+		}
+		if err := is.writeNot(); err != nil {
+			return err
+		}
+		was.not = slices.DeleteFunc(slices.Clone(was.not), not)
+		if err := was.writeNot(); err != nil {
 			return err
 		}
 	}

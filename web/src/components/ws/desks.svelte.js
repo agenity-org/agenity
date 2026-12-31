@@ -3,8 +3,9 @@
 // person saves under a name lies with the daemon. layoutWs.js has the trees, this file says what happens to them.
 //
 // makeDesks() is called once, in frame/Watch.svelte, which also keeps the address and the one that is open together.
+import { appearance } from '../../lib/appearance.svelte.js';
 import { isStopped } from '../../lib/lifecycle.js';
-import { ITSELF, isItself } from '../../lib/itself.svelte.js';
+import { ITSELF, isItself, seenItself } from '../../lib/itself.svelte.js';
 import { live, onAgents, signedIn } from '../../lib/live.svelte.js';
 import { flash } from '../../lib/says.svelte.js';
 import { size } from '../../lib/size.svelte.js';
@@ -13,6 +14,16 @@ import { lastAgent } from '../../frame/last.svelte.js';
 import * as T from './layoutWs.js';
 
 const API = '/api/v1';
+
+// What a pane needs so that one can read it, in pixels: a terminal 60 letters by 10 lines, and beside that its bar, the names
+// above it and the line below it.
+const OTHER = { w: 200, h: 200 }, CHIPS = 80; // the list of the agents above the panes, where it stands
+let paper;
+function terminalNeeds(letters) {
+  paper ??= document.createElement('canvas').getContext('2d');
+  paper.font = `${letters}px ui-monospace, monospace`; // as WidgetTerminal has it
+  return { w: Math.ceil((60 * paper.measureText('W'.repeat(32)).width) / 32) + 24, h: Math.ceil(10 * letters * 1.2) + 131 };
+}
 
 export function makeDesks() {
   // ---- data state ----
@@ -25,12 +36,13 @@ export function makeDesks() {
   let activeId = $state('');
   let wsFocus = $state({});   // workspaceId -> focusedLeafId
   let wsMax = $state({});     // workspaceId -> maximizedLeafId
-  // Per-workspace MRU of TERMINAL leaf ids the operator has focused, newest
-  // first. Used so that clicking an agent in a Sessions pane rebinds the
-  // last terminal the operator actually touched — NOT an arbitrary/first one.
-  // (Clicking a Sessions row moves focus to the Sessions leaf on mousedown,
-  // so focusedLeafId is no longer the terminal by the time we rebind.)
-  let wsTermMru = $state({}); // workspaceId -> [terminalLeafId, …]
+  // Per-workspace MRU of the leaf ids the operator has focused, newest first.
+  // Of panes that share a place it shows the last one. And clicking an agent in
+  // a Sessions pane rebinds the last terminal the operator actually touched —
+  // NOT an arbitrary/first one. (Clicking a Sessions row moves focus to the
+  // Sessions leaf on mousedown, so focusedLeafId is no longer the terminal by
+  // the time we rebind.)
+  let wsMru = $state({}); // workspaceId -> [leafId, …]
   let persistReady = $state(false);
 
   let activeWs = $derived(workspaces.find((w) => w.id === activeId) || null);
@@ -67,17 +79,16 @@ export function makeDesks() {
   function setFocusedLeaf(id) {
     if (!activeWs) return;
     wsFocus = { ...wsFocus, [activeWs.id]: id };
-    // If a TERMINAL leaf just got focus, remember it as most-recent for this
-    // workspace so a later Sessions-row click rebinds THIS terminal.
+    pushLeaf(activeWs.id, id);
     const leaf = T.findLeaf(activeWs.layout, id);
-    if (leaf?.widget === 'terminal') { pushTermMru(activeWs.id, id); pushMRU(leaf.config?.agent); }
+    if (leaf?.widget === 'terminal') pushMRU(leaf.config?.agent);
   }
   function setMaxLeaf(id) { if (activeWs) wsMax = { ...wsMax, [activeWs.id]: id }; }
 
-  function pushTermMru(wsId, leafId) {
+  function pushLeaf(wsId, leafId) {
     if (!wsId || !leafId) return;
-    const prev = wsTermMru[wsId] || [];
-    wsTermMru = { ...wsTermMru, [wsId]: [leafId, ...prev.filter((x) => x !== leafId)].slice(0, 12) };
+    const prev = wsMru[wsId] || [];
+    wsMru = { ...wsMru, [wsId]: [leafId, ...prev.filter((x) => x !== leafId)].slice(0, 24) };
   }
   // Resolve the terminal leaf a Sessions-click should rebind, in priority:
   //   1. the currently-focused leaf IF it is itself a terminal;
@@ -87,7 +98,7 @@ export function makeDesks() {
   function mruTerminalLeafId(layout, focusedId) {
     const focused = T.findLeaf(layout, focusedId);
     if (focused && focused.widget === 'terminal') return focused.id;
-    const mru = activeWs ? (wsTermMru[activeWs.id] || []) : [];
+    const mru = activeWs ? (wsMru[activeWs.id] || []) : [];
     for (const id of mru) {
       const l = T.findLeaf(layout, id);
       if (l && l.widget === 'terminal') return l.id;
@@ -196,13 +207,16 @@ export function makeDesks() {
       const grid = T.gridOf(want.map((n) => ({ agent: n })));   // [] → one empty pane
       const nextLayout = T.setAutoRegionChild(w.layout, grid);
       workspaces = workspaces.map((x) => (x.id === w.id ? { ...x, layout: nextLayout } : x));
+      // The panes are new ones. The same agent counts as looked at as before.
+      const same = (id) => (T.findLeaf(nextLayout, id) ? id : terminalOf(nextLayout, T.findLeaf(w.layout, id)?.config?.agent));
+      wsMru = { ...wsMru, [w.id]: (wsMru[w.id] || []).map(same).filter(Boolean) };
       // Keep focus valid: if the focused leaf vanished in the rebuild, move
       // focus to the first terminal of the fresh grid.
       // The same agent keeps it, if a pane still shows him.
       const focused = wsFocus[w.id];
       if (!focused || !T.findLeaf(nextLayout, focused)) {
         const firstTermId = terminalOf(nextLayout, T.findLeaf(w.layout, focused)?.config?.agent) || firstTerminalLeafId(nextLayout);
-        if (firstTermId) { wsFocus = { ...wsFocus, [w.id]: firstTermId }; pushTermMru(w.id, firstTermId); }
+        if (firstTermId) { wsFocus = { ...wsFocus, [w.id]: firstTermId }; pushLeaf(w.id, firstTermId); }
       }
     }
   }
@@ -311,7 +325,7 @@ export function makeDesks() {
     if (targetId) {
       layout = T.setLeafConfig(layout, targetId, { agent: name });
       wsFocus = { ...wsFocus, [activeWs.id]: targetId };
-      pushTermMru(activeWs.id, targetId);
+      pushLeaf(activeWs.id, targetId);
       if (flashIt) flash(`Focus → ${name}`);
     } else {
       // No terminal anywhere — split a new one off the focused pane so the
@@ -321,12 +335,12 @@ export function makeDesks() {
         const { tree, newId } = T.splitLeaf(layout, base, 'h', 'terminal', { agent: name });
         layout = tree;
         wsFocus = { ...wsFocus, [activeWs.id]: newId };
-        pushTermMru(activeWs.id, newId);
+        pushLeaf(activeWs.id, newId);
       } else {
         layout = T.leaf('terminal', { agent: name });
         const onlyId = T.leaves(layout)[0].id;
         wsFocus = { ...wsFocus, [activeWs.id]: onlyId };
-        pushTermMru(activeWs.id, onlyId);
+        pushLeaf(activeWs.id, onlyId);
       }
       if (flashIt) flash(`Opened ${name}`);
     }
@@ -651,22 +665,42 @@ export function makeDesks() {
       setFocusedLeaf(best.id);
       const leaf = T.findLeaf(activeWs.layout, best.id);
       if (leaf?.widget === 'terminal' && leaf.config?.agent) { selectedAgent = leaf.config.agent; pushMRU(selectedAgent); }
-      try { document.querySelector(`.stage-grid .leaf[data-leaf-id="${CSS.escape(best.id)}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch {}
+      const el = nodes.find((n) => n.dataset.leafId === best.id);
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // Where the keyboard was in a pane it goes along: to where one enters its terminal, else to its first button.
+      if (nodes.some((n) => n.contains(document.activeElement))) (el.querySelector('.term-door') || el.querySelector('button, input'))?.focus();
     }
   }
 
-  // The one pane a phone shows. A desktop with a talk opens on the talk.
-  let phoneLeaf = $derived.by(() => {
-    if (!size.tight || !activeWs) return null;
-    const all = T.leaves(activeWs.layout);
-    return (!phoneChose[activeWs.id] && all.find((l) => l.widget === 'chat' || l.widget === 'transcript'))
-      || all.find((l) => l.id === focusedLeafId) || all[0] || null;
+  // ---- what is shown of it, in the room that there is ----
+  // On a phone one pane, on every other screen as many as one can read (layoutWs.fitTo). Where several share a place they have
+  // their names above it, and each is one tap away. There stand the agents too that have no pane, so that the list of them
+  // above the panes is not needed.
+  let room = $state(null); // { w, h } in pixels; null until the page has measured it
+  let needs = $derived(terminalNeeds(appearance.size));
+  let shown = $derived.by(() => {
+    if (!activeWs || !room) return null;
+    const { layout } = activeWs, all = T.leaves(layout);
+    if (size.tight) return { kind: 'one', id: layout.id, leaves: all };
+    const alone = all.find((l) => l.id === maximizedLeafId);
+    return alone || T.fitTo(layout, room.w, room.h - (showAgentSelector ? CHIPS : 0), (l) => (l.widget === 'terminal' ? needs : OTHER));
   });
-
-  function phonePane(id) {
-    phoneChose = { ...phoneChose, [activeWs.id]: true };
-    showPane(id);
+  let sharing = $derived(shown ? T.shared(shown).find((g) => g.leaves.some((l) => l.widget === 'terminal')) : null); // the place where those without a pane stand
+  let others = $derived.by(() => {
+    if (!sharing) return [];
+    const all = sharing.id === activeWs.layout.id, names = all || showAgentSelector ? workRoster : [];
+    return [...(all && seenItself() ? [ITSELF] : []), ...names].filter((n) => !terminalOf(activeWs.layout, n));
+  });
+  // Which one of those that share a place: the one the person looked at last. A desktop with a talk opens on the talk.
+  function leafOf(group) {
+    const { id } = activeWs, had = (x) => group.leaves.find((l) => l.id === x);
+    return (size.tight && !phoneChose[id] && group.leaves.find((l) => l.widget === 'chat' || l.widget === 'transcript'))
+      || had(focusedLeafId) || (wsMru[id] || []).map(had).find(Boolean) || group.leaves.find((l) => l.widget === 'terminal') || group.leaves[0];
   }
+  const tabs = {
+    leafOf, othersIn: (group) => (group.id === sharing?.id ? others : []),
+    onpane: (id) => { phoneChose = { ...phoneChose, [activeWs.id]: true }; showPane(id); }, onagent: selectAgent,
+  };
 
   // ---------------- persistence ----------------
   // Persist whenever the workspaces array or active id changes (after the
@@ -736,11 +770,13 @@ export function makeDesks() {
     begin,
     get list() { return workspaces; }, get active() { return activeWs; }, get activeId() { return activeId; },
     get selected() { return selectedAgent; }, get focusedSession() { return focusedSession; },
-    get focusedLeaf() { return focusedLeafId; }, get maximizedLeaf() { return maximizedLeafId; }, get phoneLeaf() { return phoneLeaf; },
-    get roster() { return workRoster; }, get selector() { return showAgentSelector; }, get visible() { return visibleAgents; },
+    get focusedLeaf() { return focusedLeafId; }, get maximizedLeaf() { return maximizedLeafId; },
+    /** The room for the panes, and what is shown in it. */
+    set room(is) { room = is; }, get shown() { return shown; }, tabs,
+    get roster() { return workRoster; }, get selector() { return showAgentSelector && !sharing; }, get visible() { return visibleAgents; },
     /** The person has looked at this one on a page of its own. */
     looked: (name) => { if (name) selectedAgent = name; },
-    selectAgent, openAgentInNewPane, phonePane,
+    selectAgent, openAgentInNewPane,
     // the panes
     onFocusLeaf, onSetRatio, onSetFixed, onSplit, onCloseLeaf, onSetAgent, onSetWidget, onMaximizeLeaf, onCollapseLeaf,
     setFocusedLeaf, setMaxLeaf, focusNeighborPane, layout: curLayout,
