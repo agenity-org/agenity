@@ -73,7 +73,7 @@ type Where struct {
 	Most int `json:"most_mib,omitempty"`
 
 	limit time.Duration // Minutes
-	waits string        // why no round can begin now
+	waits waitsFor      // why no round can begin now
 	open  []string      // what the code of a round reaches here, for a person
 	// whole: a box with less disk than the settings say was not enough for this round, so it waits for
 	// one that has all of it. wanted is what the settings say, where a box has got less.
@@ -124,7 +124,10 @@ func (r *Rounds) where(ctx context.Context) Where {
 			later = no.Later || boxed && (no.Code == places.NotReached || r.wayOut())
 		}
 		if err != nil && (no == nil || later) {
-			w.Place, w.waits, w.open = InBox, err.Error(), nil
+			w.Place, w.waits, w.open = InBox, waitsFor{words: err.Error(), help: helpPodman}, nil
+			if no != nil && no.Code == places.NotPossible { // its words say what helps
+				w.waits.help = helpGoesOn
+			}
 			w.Words = "The checks wait. " + err.Error()
 			return w
 		} else if err != nil {
@@ -183,26 +186,26 @@ var freeMemory = func() (mib int, known bool) {
 	return 0, false
 }
 
-// room says why no round can begin now beside so many that run, "" when one can.
-func (w Where) room(running int) string {
+// room says why no round can begin now beside so many that run, nothing when one can.
+func (w Where) room(running int) waitsFor {
 	switch {
-	case w.waits != "":
+	case w.waits.words != "":
 		return w.waits
 	case running >= w.AtOnce && w.AtOnce == 1:
-		return "Another check runs, and here they run one after the other."
+		return waitsFor{words: "Another check runs, and here they run one after the other."}
 	case running >= w.AtOnce:
-		return fmt.Sprintf("%d checks run, and no more run at once.", running)
+		return waitsFor{words: fmt.Sprintf("%d checks run, and no more run at once.", running)}
 	case w.Place == InBox:
 		// What runs may still take all that it is allowed to.
 		if free, known := freeMemory(); known && free-running*w.MemoryMiB < w.MemoryMiB {
-			beside := ""
+			beside, help := "", helpMemory
 			if running > 0 {
-				beside = ", which the checks that run may still take"
+				beside, help = ", which the checks that run may still take", ""
 			}
-			return fmt.Sprintf("A box may use %s of memory, and %s are free on this computer%s.", places.GB(w.MemoryMiB), places.GB(free), beside)
+			return waitsFor{words: fmt.Sprintf("A box may use %s of memory, and %s are free on this computer%s.", places.GB(w.MemoryMiB), places.GB(free), beside), help: help}
 		}
 	}
-	return ""
+	return waitsFor{}
 }
 
 // ─── a box ───────────────────────────────────────────────────────
@@ -221,7 +224,8 @@ type box interface {
 // errBoxGone is the end of a box in the middle of a step. The change can have done that.
 var errBoxGone = errors.New("the box ended in the middle of it")
 
-// waitsFor is an error that says what the round has to wait for, and what helps.
+// waitsFor is an error that says what the round has to wait for, and what helps. Without help it is
+// something that ends by itself: other checks, and each of them has its time.
 type waitsFor struct{ words, help string }
 
 func (w waitsFor) Error() string { return w.words }

@@ -482,11 +482,41 @@ func TestARoundWaitsForRoom(t *testing.T) {
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
-	if one.Waiting.Why != "A box may use 4 GB of memory, and 3 GB are free on this computer." || one.Tries != 0 || len(engine.Left()) != 0 {
+	if one.Waiting.Why != "A box may use 4 GB of memory, and 3 GB are free on this computer." || one.Waiting.Help != helpMemory || one.Tries != 0 || len(engine.Left()) != 0 {
 		t.Errorf("%+v %+v", one, one.Waiting)
 	}
+	// After a while the lead and the person hear of it, once, with since when and what helps.
+	if n := len(b.agents.heard("lead")) + len(b.toPerson()); n != 0 {
+		t.Errorf("%d heard of it at once", n)
+	}
+	one = b.until(commit, func(r Round) bool { return r.Lacks != nil })
+	long := time.Now().Add(-time.Hour)
+	b.rounds.mu.Lock()
+	b.rounds.kept.Rounds[0].Lacks = &long
+	b.rounds.mu.Unlock()
+	b.rounds.wake()
+	b.until(commit, func(r Round) bool { return r.Heard })
+	other := b.push("feat/w", "w (#6)", nil)
+	b.until(other, func(r Round) bool { return r.Lacks != nil })
+	b.rounds.mu.Lock()
+	b.rounds.kept.Rounds[1].Lacks = &long
+	b.rounds.mu.Unlock()
+	b.rounds.wake()
+	b.until(other, func(r Round) bool { return r.Heard })
+	since := "waits since " + long.Format("15:04") + " and cannot begin: A box may use 4 GB of memory, and 3 GB are free on this computer."
+	for who, heard := range map[string][]string{"the lead": b.agents.heard("lead"), "the person": b.toPerson()} {
+		if len(heard) != 1 || !strings.Contains(heard[0], since+" "+helpMemory) || !strings.Contains(heard[0], "what ben pushed on feat/x") {
+			t.Errorf("%s heard %q", who, heard)
+		}
+	}
+	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, since) {
+		t.Errorf("%q", got)
+	}
 	free.Store(64 << 10)
-	b.ends(commit, Green)
+	if one = b.ends(commit, Green); one.Lacks != nil || one.Heard {
+		t.Errorf("%+v", one)
+	}
+	b.ends(other, Green)
 
 	// So many at once, and no more. By the time that the others took, the page says when.
 	if err := b.rounds.Set(Settings{Limits: Limits{AtOnce: 1}}); err != nil {
@@ -496,7 +526,7 @@ func TestARoundWaitsForRoom(t *testing.T) {
 	b.until(slow, func(r Round) bool { return r.State == Runs })
 	next := b.push("feat/z", "z (#9)", map[string]string{"tasks/check": honest})
 	one = b.until(next, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
-	if one.Waiting.Why != "Another check runs, and here they run one after the other." || one.Waiting.Before != 0 {
+	if one.Waiting.Why != "Another check runs, and here they run one after the other." || one.Waiting.Before != 0 || one.Waiting.Help != "" || one.Lacks != nil {
 		t.Errorf("%+v", one.Waiting)
 	}
 	b.ends(slow, Green)

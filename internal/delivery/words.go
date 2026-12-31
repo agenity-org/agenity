@@ -17,6 +17,7 @@ const (
 	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
 	helpMemory  = "Let fewer checks run at once, or let each take less memory, under More, Checks, or close a program that needs much of it."
 	helpRaise   = "If the project really needs more, the person can raise it under More, Checks. Then it is checked again by itself."
+	helpGoesOn  = "Then the checks go on by themselves."
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: State, Checks after each push."
@@ -90,6 +91,62 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	}
 	if job.State == Broke {
 		r.person(job.Agent, "What "+job.Agent+" pushed could not be checked, so nobody knows whether it is good, and its ticket stays open: "+job.Words, job.Help)
+	}
+}
+
+// tellWaiting says once to the lead, and to the person, that a round waits for something that does not
+// end by itself: memory, room on the disk, podman. Those that wait for the same are told together.
+func (r *Rounds) tellWaiting() {
+	type late struct {
+		first Round
+		n     int
+	}
+	all := map[string]*late{} // by the lead
+	var why waitsFor
+	r.mu.Lock()
+	known, changed := map[string]bool{}, false // the leads that have heard of one that still waits
+	for _, one := range r.kept.Rounds {
+		if one.State == Waits && one.Heard {
+			known[cmp.Or(r.Agents.Lead(one.Agent), one.Agent)] = true
+		}
+	}
+	for _, one := range r.kept.Rounds {
+		if one.State != Waits {
+			continue
+		}
+		its := cmp.Or(r.why[one.ID], r.full)
+		switch {
+		case its.help == "":
+			changed = changed || one.Lacks != nil
+			one.Lacks, one.Heard = nil, false
+		case one.Lacks == nil:
+			now := time.Now()
+			one.Lacks, changed = &now, true
+		case !one.Heard && time.Since(*one.Lacks) > r.patient:
+			one.Heard, changed = true, true
+			if lead := cmp.Or(r.Agents.Lead(one.Agent), one.Agent); !known[lead] {
+				if all[lead] == nil {
+					all[lead], why = &late{first: *one}, its
+				}
+				all[lead].n++
+			}
+		}
+	}
+	if changed {
+		_ = r.keepLocked()
+	}
+	r.mu.Unlock()
+	for lead, it := range all {
+		since := it.first.Lacks.Format("15:04")
+		what := fmt.Sprintf("The check of what %s pushed on %s (%s) waits since %s and cannot begin: ", it.first.Agent, it.first.Branch, short(it.first.Commit), since)
+		if it.n > 1 {
+			what = fmt.Sprintf("%d checks wait since %s and cannot begin, the first one of what %s pushed on %s: ", it.n, since, it.first.Agent, it.first.Branch)
+		}
+		text := what + why.words + " " + why.help + " Agenity begins by itself as soon as it can, and its tickets stay open until then. Let nobody push again for that. You hear this once."
+		if err := r.Agents.Tell(lead, text+"\n"+message{Event: "round.waits", Ticket: it.first.Ticket(), Commit: short(it.first.Commit), Branch: it.first.Branch}.String()); err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: nobody hears that the round of %s waits: %v\n", short(it.first.Commit), err)
+		}
+		r.person(it.first.Agent, what+why.words, why.help)
 	}
 }
 

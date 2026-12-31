@@ -84,6 +84,10 @@ type Round struct {
 	// enough. It waits for one that has all of it.
 	Small bool `json:"small,omitempty"`
 
+	// Lacks is since when it waits for something that does not end by itself. Heard: its lead knows.
+	Lacks *time.Time `json:"lacks,omitempty"`
+	Heard bool       `json:"heard,omitempty"`
+
 	// Waiting is there while it waits, and is not kept.
 	Waiting *Waiting `json:"waiting,omitempty"`
 }
@@ -98,6 +102,8 @@ type Took struct {
 type Waiting struct {
 	Before int    `json:"before"`        // so many go first
 	Why    string `json:"why,omitempty"` // a sentence
+	// Help is what a person can do about it, "" where it ends by itself.
+	Help string `json:"help,omitempty"`
 	// Soon is in how many seconds it begins, by how long the last ones of those projects took. It is
 	// not there where that is not known.
 	Soon *int `json:"soon,omitempty"`
@@ -222,9 +228,10 @@ type Rounds struct {
 	looks   sync.Map   // repository → *looking
 	fetches sync.Mutex // one at a time writes into a mirror
 	waits   map[string]time.Time
-	why     map[string]string // a round waits for a reason of its own
-	full    string            // why no other round begins now
-	pause   time.Duration     // before what nobody could run is tried again, see tryAgain. Tests change it
+	why     map[string]waitsFor // a round waits for a reason of its own
+	full    waitsFor            // why no other round begins now
+	pause   time.Duration       // before what nobody could run is tried again, see tryAgain. Tests change it
+	patient time.Duration       // so long a round waits before somebody hears of it, see tellWaiting. The same
 
 	place   Where
 	placed  time.Time
@@ -251,7 +258,7 @@ var (
 // New opens the rounds of an installation. Run starts them.
 func New(o Options) (*Rounds, error) {
 	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
-	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, pause: 5 * time.Minute, walls: WallsHere,
+	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]waitsFor{}, pause: 5 * time.Minute, patient: 10 * time.Minute, walls: WallsHere,
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]bool{}}
 	r.kept.Projects = map[string]*project{}
 	if r.Computer != nil {
@@ -395,6 +402,7 @@ func (r *Rounds) Run(ctx context.Context) {
 				both.Go(func() { run(); r.wake() })
 				continue
 			}
+			r.tellWaiting()
 			select {
 			case <-ctx.Done():
 				return
@@ -655,11 +663,12 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		_ = r.keepLocked()
 		return func() {}
 	}
-	if r.full = where.room(len(r.running)); r.full != "" || where.Place == Beside && len(r.stock) > 0 {
+	if r.full = where.room(len(r.running)); r.full.words != "" || where.Place == Beside && len(r.stock) > 0 {
 		return nil
 	}
 	if one.Tries > 0 && r.stock[one.Repo] != nil { // it would fetch the same beside it, from nothing
-		r.why[one.ID], r.waits[one.ID] = "The tools and packages of the main branch are fetched first, once for all checks of this project.", time.Now().Add(r.Look/4)
+		r.why[one.ID] = waitsFor{words: "The tools and packages of the main branch are fetched first, once for all checks of this project."}
+		r.waits[one.ID] = time.Now().Add(r.Look / 4)
 		return func() {}
 	}
 	if len(r.stock) > 0 && len(r.running)+len(r.stock) >= where.AtOnce {
@@ -720,13 +729,14 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 		one.Tries--
 		one.Small = one.Small || did.small
 		wait(r.pause / 5)
-		r.why[one.ID] = did.words
+		r.why[one.ID] = waitsFor{did.words, did.help}
 		return
 	case did.state == Broke && one.Tries < 2 && did.most == 0: // once more, in a while
 		wait(r.Look * 3)
-		r.why[one.ID] = did.words + " It is tried once more."
+		r.why[one.ID] = waitsFor{words: did.words + " It is tried once more."}
 		return
 	default:
+		one.Lacks, one.Heard = nil, false
 		r.overLocked(one, did.state, did.words)
 		// That nobody knows was told already when it was tried again and that is still so.
 		one.Told = one.Told && one.State == Broke
@@ -771,7 +781,7 @@ func (r *Rounds) nextStock(ctx context.Context) func() {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if where.room(len(r.running)) != "" {
+	if where.room(len(r.running)).words != "" {
 		return nil // after the next round
 	}
 	own, stop := context.WithCancelCause(ctx)
@@ -1010,7 +1020,8 @@ func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
 		if one.State != Waits {
 			continue
 		}
-		w := &Waiting{Before: before, Why: cmp.Or(r.why[one.ID], r.full)}
+		why := cmp.Or(r.why[one.ID], r.full)
+		w := &Waiting{Before: before, Why: why.words, Help: why.help}
 		all[one.ID] = w
 		before++
 		slices.Sort(lanes)
@@ -1092,6 +1103,8 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 		}
 		about := fmt.Sprintf("Ticket #%d is not done: the round of %s (%s)", ticket, one.Branch, short(one.Commit))
 		switch {
+		case one.State == Waits && one.Lacks != nil:
+			return about + " waits since " + one.Lacks.Format("15:04") + " and cannot begin: " + cmp.Or(r.why[one.ID], r.full).words + " Agenity tells " + one.Agent + " what came out, so end your turn and do not wait."
 		case !one.over():
 			return about + " is not over. Agenity tells " + one.Agent + " when it is, so end your turn and do not wait."
 		case one.State == Red && p.Heads[branch] != "":
