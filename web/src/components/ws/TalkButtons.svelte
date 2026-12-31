@@ -64,5 +64,5 @@
     data-testid={aloud.live ? "chat-mute" : "talk-aloud"} />
 {/if}
 {#if itself()}
-  <MicButton wave label={aloud.live ? t.endLive : t.live} pressed={aloud.live} onclick={live} data-testid="talk-live" />
+  <MicButton wave label={aloud.live ? t.endLive : t.live} word={aloud.live && chat ? t.end : ''} pressed={aloud.live} onclick={live} data-testid="talk-live" />
 {/if}

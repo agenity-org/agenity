@@ -500,7 +500,7 @@
       try {
         await navigator.clipboard.writeText(text);
         console.log('[chepherd-term] copy ✓ via navigator.clipboard.writeText');
-        showToast('Copied ' + text.length + ' chars', 'ok');
+        showToast(w.agent.copied, 'ok');
         return;
       } catch (e) {
         console.warn('[chepherd-term] navigator.clipboard.writeText rejected (V2):', e?.message || e);
@@ -530,14 +530,14 @@
       document.body.removeChild(ta);
       if (ok) {
         console.log('[chepherd-term] copy ✓ via document.execCommand');
-        showToast('Copied ' + text.length + ' chars', 'ok');
+        showToast(w.agent.copied, 'ok');
       } else {
         console.error('[chepherd-term] document.execCommand("copy") returned false — browser blocked (V4)');
-        showToast('Copy blocked by browser — check permissions', 'err');
+        showToast(w.agent.notCopied, 'err');
       }
     } catch (e) {
       console.error('[chepherd-term] execCommand fallback threw:', e?.message || e);
-      showToast('Copy failed: ' + (e?.message || 'unknown error'), 'err');
+      showToast(w.agent.notCopied, 'err');
     }
   }
   export function paste() {
@@ -548,12 +548,12 @@
     console.log('[chepherd-term] paste attempt — wsState=' + (ws ? ws.readyState : 'no-ws'));
     if (!typeIn) {
       console.warn('[chepherd-term] paste aborted — no connection');
-      showToast('Paste failed: terminal not connected', 'err');
+      showToast(w.agent.notOpen, 'err');
       return;
     }
     if (!navigator.clipboard || !navigator.clipboard.readText) {
       console.warn('[chepherd-term] navigator.clipboard.readText unavailable (V4)');
-      showToast('Paste blocked: clipboard API unavailable', 'err');
+      showToast(w.agent.notPasted, 'err');
       return;
     }
     try {
@@ -565,10 +565,10 @@
       if (!typeIn) throw new Error('terminal not connected');
       typeIn(txt);
       console.log('[chepherd-term] paste ✓ — sent ' + txt.length + ' chars to PTY');
-      showToast('Pasted ' + txt.length + ' chars', 'ok');
+      showToast(w.agent.pasted, 'ok');
     } catch (e) {
       console.error('[chepherd-term] navigator.clipboard.readText rejected (V2/V4):', e?.message || e);
-      showToast('Paste failed: ' + (e?.message || 'permission denied'), 'err');
+      showToast(typeIn ? w.agent.notPasted : w.agent.notOpen, 'err');
     }
   }
 
@@ -684,27 +684,27 @@
       class="ctx-menu"
       style="left:{menuX}px; top:{menuY}px"
       role="menu"
-      aria-label="Terminal context menu"
+      aria-label={w.agent.copyPaste}
     >
       <button type="button" role="menuitem" onclick={menuCopy} disabled={!menuHasSelection}>
-        Copy <span class="kbd">Ctrl+Shift+C</span>
+        {w.agent.copy} <span class="kbd">Ctrl+Shift+C</span>
       </button>
       <button type="button" role="menuitem" onclick={menuPaste}>
-        Paste <span class="kbd">Ctrl+Shift+V</span>
+        {w.agent.paste} <span class="kbd">Ctrl+Shift+V</span>
       </button>
     </div>
   {/if}
   {#if toast.msg}
     <!-- #245 — clipboard feedback toast. Auto-dismisses after 3s.
          Operator-visible diagnostic for the silent-fail bug from PR #249. -->
-    <div class="clipboard-toast" class:ok={toast.kind === 'ok'} class:err={toast.kind === 'err'} role="status" aria-live="polite">
+    <div class="clipboard-toast" role="status" aria-live="polite">
       {toast.msg}
     </div>
   {/if}
 </div>
 
 <style>
-  .term-pane { --way: 0px; display: flex; flex-direction: column; height: 100%; background: var(--bg); position: relative; }
+  .term-pane { --way: 0px; display: flex; flex-direction: column; height: 100%; background: var(--ground); position: relative; }
   .keys { --way: 24px; }
   /* Below the terminal, and always as high, so that no terminal changes its size when the keyboard comes or goes.
      On the page it stands before it: the next Tab goes on behind the terminal. */
@@ -719,11 +719,11 @@
   /* Over the last lines, so that the screen keeps its size and what is on it. */
   .ended {
     position: absolute; left: 0; right: 0; bottom: var(--way);
-    padding: 0.4rem 0.7rem;
-    font-size: 0.8rem;
-    color: var(--fg, #f5f5f5);
-    background: var(--bg-elevated, #1a1a1a);
-    border-top: 1px solid var(--border, #2a2a2a);
+    padding: var(--s2) var(--s3);
+    font-size: var(--small);
+    color: var(--ink);
+    background: var(--tint);
+    border-top: var(--size-stroke) solid var(--ink);
   }
   .term-body :global(.xterm-viewport) { height: 100% !important; }
   /* #245 — right-click context menu. position: fixed so menuX/menuY
@@ -738,30 +738,27 @@
     position: fixed;
     z-index: 51;
     min-width: 11rem;
-    background: var(--bg-elevated, #1a1a1a);
-    border: 1px solid var(--border, #2a2a2a);
-    border-radius: 6px;
-    padding: 0.25rem;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-    display: flex; flex-direction: column; gap: 0.1rem;
+    background: var(--ground);
+    color: var(--ink);
+    border: var(--size-stroke) solid var(--ink);
+    display: flex; flex-direction: column;
   }
   .ctx-menu button {
-    display: flex; justify-content: space-between; align-items: center; gap: 0.7rem;
-    padding: 0.45rem 0.6rem;
+    display: flex; justify-content: space-between; align-items: center; gap: var(--s4);
+    min-height: var(--size-tap);
+    padding: 0 var(--s3);
     background: transparent;
     border: 0;
-    border-radius: 4px;
-    color: var(--fg, #f5f5f5);
+    color: inherit;
     font: inherit;
-    font-size: 0.85rem;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .ctx-menu button:hover:not(:disabled) {
-    background: rgba(135, 206, 235, 0.12);
+    background: var(--tint);
   }
   .ctx-menu button:disabled {
-    opacity: 0.4;
+    color: var(--soft);
     cursor: not-allowed;
   }
   /* #245 reopen — clipboard feedback toast. Auto-dismisses after 3s
@@ -771,26 +768,17 @@
   .clipboard-toast {
     position: absolute;
     top: 0.5rem;
-    right: 0.7rem;
+    inset-inline-end: var(--s3);
     z-index: 60;
-    padding: 0.4rem 0.7rem;
-    border-radius: 5px;
-    font-size: 0.78rem;
-    font-weight: 500;
-    border: 1px solid;
-    background: var(--bg-elevated, #1a1a1a);
+    padding: var(--s2) var(--s3);
+    font-size: var(--small);
+    font-weight: var(--w-strong);
+    background: var(--ink);
+    color: var(--ground);
     pointer-events: none;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   }
-  .clipboard-toast.ok  { color: var(--success, #4ade80); border-color: var(--success, #4ade80); }
-  .clipboard-toast.err { color: var(--danger, #e74c3c); border-color: var(--danger, #e74c3c); }
   .kbd {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.72rem;
-    color: var(--fg-muted, #888);
-    background: var(--bg, #0a0a0a);
-    padding: 0.1rem 0.35rem;
-    border-radius: 3px;
-    border: 1px solid var(--border, #2a2a2a);
+    font-size: var(--tiny);
+    color: var(--soft);
   }
 </style>

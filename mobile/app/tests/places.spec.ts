@@ -1,11 +1,11 @@
-// The five places: Home, State, Talk, Board, Library. Every number on them is one that the daemon has counted.
+// The five places: Home, Board, Talk, Team, Library, and State below Home. Every number on them is one that the daemon has counted.
 import type { Page } from '@playwright/test';
 import { unpack } from '../../../web/src/lib/course.js';
 import chatWords from '../../../web/src/words/chat.js';
 import libraryWords from '../../../web/src/words/library.js';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
-import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN } from './projects';
+import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN, toBar, toState } from './projects';
 
 const place = (page: Page, name: string) => page.getByRole('tab', { name });
 const far = (l: Record<string, number>) => (l.left ? `${l.proven} of ${l.scope} points proven` : `All ${l.scope} points proven`);
@@ -21,7 +21,87 @@ test('Home of all projects: how they stand, and only what waits for the person h
   agenity.answers('kim', 'It goes on.');
   await page.waitForTimeout(700);
   await expect(place(page, 'Home')).toHaveAccessibleName(/2 things? wait/);
-  for (const name of ['State', 'Talk', 'Board', 'Library']) await expect(place(page, name)).toHaveText(name);
+  await expect(page.getByRole('tab')).toHaveText([/Home$/, 'Board', 'Talk', 'Team', 'Library']);
+});
+
+test('State is the head of Home: a tap on its picture opens it, a finger that goes sideways goes back in time, and a link leads there', async ({ app, page }) => {
+  await app('/');
+  await page.getByTestId('project-row').filter({ hasText: 'bookshop' }).click();
+  const burn = page.getByTestId('burn'), state = page.getByRole('heading', { name: 'State', exact: true });
+  await burn.click({ position: { x: 130, y: 90 } });
+  await expect(state).toBeVisible();
+  await expect(page.getByTestId('questions'), 'with all that it answers').toBeVisible();
+  await expect(page.getByTestId('past-bar'), 'the tap has opened it, and gone to no moment').toHaveCount(0);
+  await toBar(page);
+  const at = (await burn.boundingBox())!;
+  await page.mouse.move(at.x + 200, at.y + 90);
+  await page.mouse.down();
+  for (let x = 190; x >= 90; x -= 10) await page.mouse.move(at.x + x, at.y + 90);
+  await page.mouse.up();
+  await expect(page.getByTestId('past-bar')).toBeVisible();
+  await expect(state, 'who drags stays on Home').toHaveCount(0);
+  await page.getByRole('button', { name: 'How far it is' }).click();
+  await expect(state).toBeVisible();
+  await expect(page.getByTestId('past-bar').last(), 'the moment goes along').toBeVisible();
+  await page.getByTestId('burn').last().click({ position: { x: 60, y: 90 } });
+  await expect(state, 'here a tap goes to that moment').toBeVisible();
+
+  await app('/state'); // an address that somebody has kept
+  await expect(page.getByTestId('questions')).toBeVisible();
+  await toBar(page);
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Team shows who works on a project, and has a red dot only while an agent needs the person', async ({ app, agenity, page }) => {
+  const chats = agenity.state.chats, agent = (name: string) => page.getByTestId('agent').filter({ hasText: name });
+  agenity.state.raci.bookshop.who.find((x: { name: string }) => x.name === 'kim').program = 'codex';
+  await app('/');
+  await expect(place(page, 'Team')).toHaveText('Team');
+  await expect(place(page, 'Team')).not.toHaveAccessibleName(/needs/);
+  await place(page, 'Team').click();
+  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
+  await expect(agent('Tech Lead')).toContainText('Claude Opus 5.6');
+  await expect(agent('kim')).toContainText('Kimi K2.5 · Works now');
+  await expect(agent('Agenity')).toContainText('Above all your projects');
+  await expect(page.getByTestId('needs')).toHaveCount(0);
+
+  // The sign-in of kim ends. Agenity says it, and nothing else on the bar changes.
+  Object.assign(chats.find((c) => c.name === 'kim'), { needs: 'sign_in', state: undefined });
+  agenity.news();
+  await expect(place(page, 'Team')).toHaveAccessibleName('Team, an agent needs you');
+  await expect(place(page, 'Home')).toHaveAccessibleName(/2 things? wait/);
+  await expect(page.getByTestId('needs')).toHaveText(/^Sign-in endedIts ChatGPT sign-in has ended\. The agent goes on after you sign in again\. You do that in Agenity on your computer\.$/);
+  const tab = (name: string) => page.getByRole('tablist', { name: 'Project' }).getByRole('tab', { name });
+  await expect(tab('bookshop')).toHaveAccessibleName('bookshop, an agent needs you');
+  await expect(tab('garden-sensors')).toHaveAccessibleName('garden-sensors');
+
+  // One in another project: the dot leads there.
+  Object.assign(chats.find((c) => c.name === 'kim'), { needs: undefined });
+  Object.assign(chats.find((c) => c.name === 'noor'), { needs: 'plan' });
+  agenity.news();
+  await expect(page.getByTestId('needs')).toHaveCount(0);
+  await expect(tab('garden-sensors')).toHaveAccessibleName('garden-sensors, an agent needs you');
+  await tab('garden-sensors').click();
+  await expect(page.getByTestId('needs')).toContainText('Its subscription is refused');
+  Object.assign(chats.find((c) => c.name === 'noor'), { needs: undefined });
+  agenity.news();
+  await expect(place(page, 'Team'), 'the dot goes by itself').toHaveAccessibleName('Team');
+
+  // An agent without a project has its place there too, and Team does not go back in time.
+  chats.push({ name: 'sol', team: '', unread: 0, needs: 'sign_in' });
+  agenity.news();
+  await expect(page.getByRole('heading', { name: 'Without a project' })).toBeVisible();
+  await expect(page.getByTestId('needs')).toContainText('Sign-in ended');
+  await agent('sol').click();
+  await expect(page.getByTestId('chat-box')).toBeVisible();
+});
+
+test('Team shows who is there now, also while the app shows an earlier moment', async ({ app, page }) => {
+  await app('/state');
+  await page.getByTestId('burn').click({ position: { x: 130, y: 90 } });
+  await toBar(page);
+  await place(page, 'Team').click();
+  await expect(page.getByText('Team shows who is there now.')).toBeVisible();
 });
 
 test('a question is answered with one tap, and the number falls', async ({ app, agenity }) => {
@@ -52,8 +132,15 @@ test('a decision is taken back, and something to look at is kept', async ({ app,
   await page.getByRole('button', { name: 'Take back' }).click();
   await expect(page.getByText('Taken back. The agent undoes it where that is possible.')).toBeVisible();
   await expect(page.getByTestId('look')).toContainText('order.html. One file belongs to it. Open Agenity on your computer to look at it.');
+  const again = page.waitForResponse((r) => r.url().includes('/keep')).then(() => page.waitForResponse((r) => r.url().includes('/api/v1/home'))); // Home reads itself again
   await page.getByRole('button', { name: 'Keep for me' }).click();
   await expect.poll(() => agenity.state.answered.map((a) => [a.id, a.what])).toEqual([['d1', 'take-back'], ['l1', 'keep']]);
+  await again;
+  await expect(page.getByText('Kept for you. On your computer it stands in the library, under Mine.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep for me' })).toHaveCount(0);
+  await place(page, 'Board').click();
+  await place(page, 'Home').click();
+  await expect(page.getByTestId('look'), 'it is gone once they have been elsewhere').toHaveCount(0);
 });
 
 test('the point of the burn-down takes the numbers, the board and Home back, as the daemon has counted them', async ({ app, agenity }) => {
@@ -83,8 +170,9 @@ test('the point of the burn-down takes the numbers, the board and Home back, as 
 
   const at = await stands(), then = countedAt(shop, at)!;
   expect(at).toBeLessThan(now.at);
-  await place(page, 'State').click();
+  await toState(page);
   await expect(page.getByTestId('hero').last().getByRole('heading')).toHaveText(far(then.lines));
+  await toBar(page);
   await place(page, 'Board').click();
   const open = (name: string) => page.getByRole('region', { name });
   const places = Object.fromEntries(words.columns as [string, string[]][]); // each column of the page, by its name
@@ -208,6 +296,7 @@ test('a ticket has its words, what was seen, its changes and what was said, as t
   agenity.state.sheets = { 2: { ...sheetOf(), asked: { to: 'person', by: { agent: 'ada' }, at: new Date().toISOString(), words: 'Look at the basket on a small phone.' } } };
   await app('/state');
   await expect(page.getByTestId('burn')).toBeVisible();
+  await toBar(page);
   const opens = async () => {
     await page.getByRole('tab', { name: 'Board' }).click();
     await page.getByTestId('ticket').filter({ hasText: 'Piece 2' }).click();
@@ -236,9 +325,10 @@ test('a ticket has its words, what was seen, its changes and what was said, as t
 
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toHaveCount(0);
-  await page.getByRole('tab', { name: 'State' }).click();
-  await page.getByTestId('burn').click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
-  await expect(page.getByTestId('past-bar').first()).toBeVisible();
+  await toState(page);
+  await page.getByTestId('burn').last().click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
+  await expect(page.getByTestId('past-bar').last()).toBeVisible();
+  await toBar(page);
   const then = await opens();
   await expect(then).toContainText('The cost is missing.');
   for (const later of ['I saw it in the basket.', 'It counts for all countries.', 'asks you to look', 'The cost stands in the basket']) await expect(then).not.toContainText(later);
@@ -247,8 +337,7 @@ test('a ticket has its words, what was seen, its changes and what was said, as t
 test('where several people use one Agenity, nobody reads that they have seen what one of them has, or that it waits for them', async ({ app, agenity, page }) => {
   const is = sheetOf();
   agenity.state.sheets = { 2: { ...is, several: true, card: { ...is.card, waits_for: 'Grace' }, asked: { to: 'person', by: { agent: 'ada' }, at: new Date().toISOString(), words: 'Look at the basket on a small phone.' } } };
-  await app('/state');
-  await page.getByRole('tab', { name: 'Board' }).click();
+  await app('/board');
   await page.getByTestId('ticket').filter({ hasText: 'Piece 2' }).click();
   const sheet = page.getByRole('dialog', { name: 'Piece 2' });
   await expect(sheet.getByRole('listitem').filter({ hasText: 'It worked' })).toContainText('one of you · ');
@@ -290,8 +379,8 @@ test('the library answers with the places that say it, and says when nothing spe
   await expect(page.getByText('“airline”, “flies”, “Lisbon” stand nowhere in this project.')).toBeVisible();
   await expect(page.getByTestId('hit')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Show what comes near' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'State' }).click();
-  await expect(page.getByTestId('burn')).toBeVisible();
+  await toState(page);
+  await expect(page.getByTestId('burn').last()).toBeVisible();
 });
 
 test('what the library could not read is said, and nobody reads that something stands nowhere', async ({ app, agenity, page }) => {
@@ -314,8 +403,9 @@ test('the library does not go back in time, and says so', async ({ app, agenity,
   agenity.state.memory = memoryOf();
   await app('/library');
   await expect(page.getByText('4 decisions')).toBeVisible();
-  await page.getByRole('tab', { name: 'State' }).click();
-  await page.getByTestId('burn').click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
+  await toState(page);
+  await page.getByTestId('burn').last().click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
+  await toBar(page);
   await page.getByRole('tab', { name: 'Library' }).click();
   await expect(page.getByText('The library shows what is known now.')).toBeVisible();
 });
@@ -505,22 +595,22 @@ test('nothing yet: each place says what comes there', async ({ app, agenity, pag
 test('with 500 tickets and 50,000 events a place stands within 300 ms, and the point follows the finger', async ({ app, agenity, page }) => {
   agenity.state.courses.bookshop = long(50_000, 500);
   const opens = async (name: string, ready: string) => page.evaluate(async ([name, ready]) => {
-    const tab = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find((e) => e.textContent?.includes(name))!, from = performance.now();
+    const tab = [...document.querySelectorAll<HTMLElement>('[role=tab], [data-testid=project-row]')].find((e) => e.textContent?.includes(name))!, from = performance.now();
     tab.click();
     while (![...document.querySelectorAll(`[data-testid=${ready}]`)].some((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().left >= -400 && e.getBoundingClientRect().left < 800)) await new Promise((go) => requestAnimationFrame(go));
     return Math.round(performance.now() - from);
   }, [name, ready] as const);
-  // State with its data, which nobody has asked for before. A slow app is slow each time, a busy machine is not: so the best of three starts counts.
+  // The Home of a project with its data, which nobody has asked for before. A slow app is slow each time, a busy machine is not: so the best of three starts counts.
   let state = Infinity, board = Infinity;
   for (let n = 0; n < 3 && (state >= 300 || board >= 300); n++) {
     await app('/');
     await expect(page.getByTestId('project-row')).toHaveCount(2);
-    state = Math.min(state, await opens('State', 'burn')); board = Math.min(board, await opens('Board', 'ticket'));
+    state = Math.min(state, await opens('bookshop', 'burn')); board = Math.min(board, await opens('Board', 'ticket'));
   }
   expect(await page.getByTestId('ticket').count(), 'only what one can see is drawn').toBeLessThan(80);
-  await place(page, 'State').click();
-  const box = (await page.getByTestId('burn').boundingBox())!;
-  await page.getByTestId('burn').evaluate((e) => { (globalThis as any).drawn = 0; new MutationObserver((all) => { (globalThis as any).drawn += all.length; }).observe(e, { subtree: true, attributes: true, attributeFilter: ['d'] }); });
+  await toState(page);
+  const box = (await page.getByTestId('burn').last().boundingBox())!;
+  await page.getByTestId('burn').last().evaluate((e) => { (globalThis as any).drawn = 0; new MutationObserver((all) => { (globalThis as any).drawn += all.length; }).observe(e, { subtree: true, attributes: true, attributeFilter: ['d'] }); });
   await page.evaluate(() => { const all: number[] = ((globalThis as any).pictures = []); const next = (t: number) => { all.push(t); requestAnimationFrame(next); }; requestAnimationFrame(next); });
   await page.mouse.move(box.x + 250, box.y + 90);
   await page.mouse.down();

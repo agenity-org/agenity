@@ -55,6 +55,7 @@ export default function Root() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground } }}>
           <Stack.Screen name="index" options={{ animation: 'none' }} />
           <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
+          <Stack.Screen name="state" />
           <Stack.Screen name="chats" />
           <Stack.Screen name="chat/[name]" />
           <Stack.Screen name="settings" />

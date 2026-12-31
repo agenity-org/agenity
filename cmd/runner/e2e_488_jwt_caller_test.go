@@ -105,7 +105,7 @@ func TestE2E_488_W4_JWTCallerPropagatesIntoAuditEvent(t *testing.T) {
 	t.Cleanup(daemon.Close)
 
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "e2e-au1-w4-sid"
 
 	cmd := exec.Command(binPath,

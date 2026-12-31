@@ -44,7 +44,7 @@ func TestE2E_465_RunnerPTYToBroker_AndSilenceFinalize(t *testing.T) {
 	}
 
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "e2e-r4-sid"
 
 	daemon := httptest.NewServer((&rh.Server{}).Handler())
