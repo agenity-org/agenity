@@ -59,7 +59,6 @@ func (s *Server) handleModel(w http.ResponseWriter, r *http.Request) {
 	call, err := s.rt.ModelFor(by.Caller, provider)
 	switch {
 	case errors.Is(err, runtime.ErrSpent):
-		s.rt.RecordEvent(runtime.Event{Kind: "money_used_up", Actor: by.Name, Body: err.Error()})
 		refuseModel(w, http.StatusPaymentRequired, "money_used_up", err.Error())
 		return
 	case err != nil:

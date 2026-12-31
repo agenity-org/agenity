@@ -22,6 +22,7 @@ import (
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // This test program is the container too: with asContainer it does what `agenity elsewhere`
@@ -30,6 +31,7 @@ import (
 const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS", "TEST_IS_AGENITY"
 
 func TestMain(m *testing.M) {
+	standin.Main()
 	switch {
 	case len(os.Args) >= 2 && os.Args[1] == delivery.BoxCommand: // a step of a round, see rounds_linux_test.go
 		os.Exit(delivery.ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

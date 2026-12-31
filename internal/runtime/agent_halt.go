@@ -20,20 +20,25 @@ import (
 // and is lost when the daemon does not run at that moment.
 //
 // Of an agent on ChatGPT the daemon knows it from the account, which it asks anyway; see
-// codexHalt. One of another type tells nothing, and then nothing is said about it.
+// codexHalt. Of one that pays for each call it knows it best, because it refuses the calls itself; see
+// used_up.go. One of another type tells nothing, and then nothing is said about it.
 
 const (
 	HaltSignIn = "sign_in" // its sign-in has ended, and its program could not renew it
 	HaltLimit  = "limit"   // the limit of its plan is reached
 	HaltModel  = "model"   // the service has no such model, or not for this account
 	HaltPlan   = "plan"    // the subscription has ended, is not paid, or may not be used with this program
+	HaltDay    = "day"     // all that its source of models may cost in a day is used up, for all agents
+	HaltMoney  = "money"   // its money is used up, or that of the agent above it
 )
 
 // Halt says why an agent does not answer. It goes away by itself: with the next real
-// answer, with a new sign-in, and when the time of a limit has come.
+// answer, with a new sign-in, when the time of a limit has come, and when there is money again.
 type Halt struct {
 	Kind  string     `json:"kind"`
-	Until *time.Time `json:"until,omitempty"` // when the limit ends
+	Until *time.Time `json:"until,omitempty"` // when the limit ends, or the day
+	Of    string     `json:"of,omitempty"`    // HaltDay: the name of the source. HaltMoney: the agent whose money it is
+	Most  float64    `json:"most,omitempty"`  // and how much that was, in US dollars
 	// Answered is when the agent answered last, nil when it never did. What it was told
 	// later has no answer yet.
 	Answered *time.Time `json:"answered,omitempty"`

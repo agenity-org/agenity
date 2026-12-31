@@ -348,12 +348,18 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 		if strings.HasPrefix(version, "-") {
 			return nil, ErrNotHere
 		}
-		var text []byte
-		if err := (repository{dir}).read(ctx, []string{version + ":" + a.Name}, func(_ int, t []byte) { text = t }); err != nil {
+		kept, why, is, err := k.kept(ctx, ids, dir, version, a.Name, s)
+		if err != nil {
 			return nil, err
 		}
-		if text == nil {
-			return nil, ErrNotHere
+		var text []byte
+		if !is {
+			if err := (repository{dir}).read(ctx, []string{version + ":" + a.Name}, func(_ int, t []byte) { text = t }); err != nil {
+				return nil, err
+			}
+			if text == nil {
+				return nil, ErrNotHere
+			}
 		}
 		if s != nil && a.Version != "" && a.Version != s.Version {
 			if changed, err := k.differs(ctx, dir, a.Name, a.Version, s.Version); err != nil {
@@ -373,9 +379,17 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 		case s != nil && strings.HasPrefix(s.Kind, Unread) && format == nil:
 			o.Unread = strings.TrimPrefix(s.Kind, Unread)
 		case format != nil && (isWebpage(a.Name) || isDocument(a.Name)):
-			if len(text) > mostOf(a.Name) {
-				o.Unread = errLarge.Error()
-			} else if r, err := format(text); err != nil {
+			r, err := kept, error(nil)
+			switch {
+			case is:
+			case len(text) > mostOf(a.Name):
+				err = errLarge
+			default:
+				r, err = format(text)
+			}
+			if why != "" {
+				o.Unread = why
+			} else if err != nil {
 				o.Unread = err.Error()
 			} else if len(r.pieces) == 0 {
 				o.Text = "There is nothing to read on this page."

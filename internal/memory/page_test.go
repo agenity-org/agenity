@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
@@ -31,6 +32,10 @@ func TestTheLibraryOfThePage(t *testing.T) {
 	r := newRepo(t)
 	k := keeper(store, map[string]*repo{bakery: r})
 
+	lane, err := os.ReadFile("testdata/pdf/exam-lease.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
 	r.commit("docs: what the bakery needs", map[string]string{
 		"README.md": "# Bread in the morning\n\nCustomers order bread today and fetch it tomorrow. The plan is in [docs/plan.md](docs/plan.md).\n",
 		"docs/plan.md": "# The plan\n\n## Orders\n\nA customer chooses bread, a day and a time, and gets a confirmation.\n\n## Money\n\nHow an order is paid stands in " +
@@ -80,7 +85,8 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		)),
 		"docs/contracts/prices.xlsx": string(excelFile(t, []string{"Prices"}, `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Flour</t></is></c><c r="B1" t="inlineStr"><is><t>Price of a sack</t></is></c><c r="C1" t="inlineStr"><is><t>Since</t></is></c></row>`+
 			`<row r="2"><c r="A2" t="inlineStr"><is><t>Wheat</t></is></c><c r="B2" s="1"><v>18.5</v></c><c r="C2" s="2"><v>46388</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>Rye</t></is></c><c r="B3" s="1"><v>21</v></c><c r="C3" s="2"><v>46388</v></c></row></sheetData>`)),
-		"docs/contracts/lease of the oven room.pdf": "%PDF-1.7",
+		"docs/contracts/lease of the oven room.pdf": string(pdftest.File("", nil, pdftest.Page{Content: pdftest.Picture(0, 0, pdftest.Width, pdftest.Height)})),
+		"docs/contracts/shop in mill lane.pdf":      string(lane),
 		"docs/contracts/the old mill.docx":          "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1",
 		"docs/notes/mill.md":                        "# A morning at the mill\n\nWheat and sesame are ground on the same stone. The miller says that nut flour comes on another day, and that sesame traces stay for a week.\n",
 	})
@@ -148,7 +154,7 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		}
 	}
 	for name, question := range map[string]string{
-		"allergens": "Must allergens be shown before payment?", "paid": "Why is every order paid online?", "times": "Why are times half hours?", "kept": "When does the last basket leave?", "sesame": "sesame in bold letters", "late": "What does the mill pay when flour comes late?", "sack": "What does a sack of rye flour cost?", "lease": "lease of the oven room", "nothing": "Which airline flies to Lisbon?", "near": "Who may pay by cheque in instalments?",
+		"allergens": "Must allergens be shown before payment?", "paid": "Why is every order paid online?", "times": "Why are times half hours?", "kept": "When does the last basket leave?", "sesame": "sesame in bold letters", "late": "What does the mill pay when flour comes late?", "sack": "What does a sack of rye flour cost?", "lease": "lease of the oven room", "roof": "Who repairs the roof of the shop?", "nothing": "Which airline flies to Lisbon?", "near": "Who may pay by cheque in instalments?",
 	} {
 		is.Places[name] = question
 		found, err := k.Search(t.Context(), who, Question{Words: question, Limit: 6})

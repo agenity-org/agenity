@@ -257,6 +257,15 @@ func (r *Runtime) PutThere(repo string, ticket int) {
 	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn})
 }
 
+// Measured notes what was counted of a commit (docs/adr/0046). It can be said again: the same stands there once.
+func (r *Runtime) Measured(repo string, all []ledger.Measure) {
+	var events []ledger.Event
+	for _, one := range all {
+		events = append(events, one.Event(repo))
+	}
+	_ = r.logs(events...)
+}
+
 // limit notes that agents wait for their subscription, or go on after that.
 func (r *Runtime) limit(kind ledger.Kind, agents []*desired) {
 	if !r.keepsLog() {

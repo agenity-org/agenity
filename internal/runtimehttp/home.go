@@ -32,6 +32,7 @@ type home struct {
 	Questions []foryou.Item `json:"questions"` // the oldest first
 	Look      []foryou.Item `json:"look"`      // what there is to look at
 	Work      []worksNow    `json:"work"`      // who is at work
+	Rest      []restsNow    `json:"rest"`      // who cannot go on now, and why
 	News      []news        `json:"news"`      // the newest first
 	More      int           `json:"more_news"` // that are not in the list
 	Since     time.Time     `json:"since"`     // what is new came after that
@@ -53,6 +54,7 @@ type homeInShort struct {
 	Says     string `json:"says"` // how it stands, in one sentence
 	ForYou   int    `json:"for_you"`
 	AtWork   int    `json:"at_work"`
+	AllRest  bool   `json:"all_rest,omitempty"` // each of its agents cannot go on now, see Rest
 	ToLookAt int    `json:"to_look_at"`
 	Proven   int    `json:"proven"`
 	Of       int    `json:"of"`
@@ -72,6 +74,13 @@ type worksNow struct {
 	Since  time.Time   `json:"since,omitzero"` // it works on that ticket, as the log knows it
 	Step   string      `json:"step,omitempty"` // the last one that it has told somebody
 	At     time.Time   `json:"at,omitzero"`
+}
+
+// restsNow is an agent that rests, with the same reason as in State.
+type restsNow struct {
+	Team string `json:"team"`
+	Lead bool   `json:"lead,omitempty"`
+	alone
 }
 
 type homeTicket struct {
@@ -192,6 +201,7 @@ type aProject struct {
 	name, lead string
 	agents     int // that are not stopped
 	work       []worksNow
+	rest       []restsNow
 	issues     []board.Issue // for their titles, columns and ends
 	read       time.Time     // when the server has given them
 	silent     bool          // it does not answer now
@@ -203,6 +213,35 @@ type aProject struct {
 	still      []alone   // tickets in work on which nobody works
 }
 
+// allRest is a project in which nobody can go on now.
+func (p aProject) allRest() bool { return p.agents > 0 && len(p.rest) == p.agents }
+
+// untilWhen is when the first one of a project in which nobody can go on does so by itself, by the clock of now. "" while
+// it needs a person.
+func (p aProject) untilWhen(now time.Time) string {
+	var first *time.Time
+	for _, a := range p.rest {
+		if a.Until != nil && (first == nil || a.Until.Before(*first)) {
+			first = a.Until
+		}
+	}
+	if first == nil {
+		return ""
+	}
+	at := first.In(now.Location())
+	clock, midnight := at.Format("15:04"), time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if now.Location() == time.UTC { // nobody knows where they are
+		clock += " UTC"
+	}
+	switch {
+	case at.Before(midnight.AddDate(0, 0, 1)):
+		return " until " + clock
+	case at.Before(midnight.AddDate(0, 0, 2)):
+		return " until tomorrow, " + clock
+	}
+	return " until " + at.Format("Monday, ") + clock
+}
+
 // isNone holds the agents without a project. That is no project that a person has.
 func (p aProject) isNone() bool { return p.name == "" || p.name == "default" }
 
@@ -212,7 +251,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		where, one = names[0], &names[0]
 	}
 	since := time.Time{}
-	h := home{All: all, Names: s.itsTeams(ctx, agents), Past: past, Now: now, News: []news{}, Work: []worksNow{}, Decided: []foryou.Item{}, Projects: []homeInShort{}, Waited: []foryou.Day{}}
+	h := home{All: all, Names: s.itsTeams(ctx, agents), Past: past, Now: now, News: []news{}, Work: []worksNow{}, Rest: []restsNow{}, Decided: []foryou.Item{}, Projects: []homeInShort{}, Waited: []foryou.Day{}}
 	if past {
 		h.Questions, h.Look = s.waitedThen(ctx, foryou.Question, one, now), s.waitedThen(ctx, foryou.Look, one, now)
 	} else {
@@ -233,10 +272,10 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	if past {
 		then = &now
 	}
-	busy, tasks := s.inAStep(), s.readSent(ctx)
+	busy, doing, tasks := s.inAStep(), s.doing(now), s.readSent(ctx)
 	var under sync.WaitGroup
 	for i, name := range names {
-		under.Go(func() { projects[i] = s.aProject(ctx, name, agents[name], busy, tasks, then) })
+		under.Go(func() { projects[i] = s.aProject(ctx, name, agents[name], busy, doing, tasks, then) })
 	}
 	under.Wait()
 
@@ -250,7 +289,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	}
 	tickets, still := map[string]*homeTicket{}, map[string]bool{}
 	for _, p := range projects {
-		short := homeInShort{Name: p.name, Lead: p.lead, Left: p.left, ForYou: count(h.Questions, p.name), AtWork: len(p.work), ToLookAt: count(h.Look, p.name)}
+		short := homeInShort{Name: p.name, Lead: p.lead, Left: p.left, ForYou: count(h.Questions, p.name), AtWork: len(p.work), AllRest: p.allRest(), ToLookAt: count(h.Look, p.name)}
 		short.Proven, short.Of, short.Unit = howFar(p.counted)
 		if past {
 			short.Says = howItStood(p, short.ForYou)
@@ -262,6 +301,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		}
 		h.Projects = append(h.Projects, short)
 		h.Work = append(h.Work, p.work...)
+		h.Rest = append(h.Rest, p.rest...)
 		for _, i := range p.issues {
 			t := &homeTicket{i.Number, i.Title, i.URL}
 			tickets[fmt.Sprint(p.repo, "#", i.Number)] = t
@@ -312,6 +352,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		return cmp.Or(b.ForYou-a.ForYou, b.AtWork-a.AtWork, strings.Compare(a.Name, b.Name))
 	})
 	h.ForYou, h.AtWork, h.ToLookAt = len(h.Questions), len(h.Work), len(h.Look)
+	h.AllRest = len(h.Rest) > 0 && !slices.ContainsFunc(projects, func(p aProject) bool { return p.agents > len(p.rest) })
 	finished := []string{}
 	for _, p := range projects {
 		if p.isFinished(count(h.Questions, p.name), s.askedToo(ctx, p.name)) && !past && !p.isNone() {
@@ -358,7 +399,7 @@ func (s *Server) askedToo(ctx context.Context, team string) (names []string) {
 }
 
 // aProject looks at all that a project does now, or at what the log knows of a moment before.
-func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, busy map[string]bool, tasks sent, then *time.Time) aProject {
+func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, busy map[string]bool, doing func(string) alone, tasks sent, then *time.Time) aProject {
 	p := aProject{name: team}
 	who := s.rt.Raci(team)
 	p.lead = who.Lead
@@ -385,7 +426,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 			for _, a := range agents {
 				names = append(names, a.name)
 			}
-			p.still = s.leftAlone(ctx, runtime.RepoAddress(p.repo), names, is.State, now)
+			p.still = s.leftAlone(ctx, runtime.RepoAddress(p.repo), names, is.State, doing)
 		}
 		if at >= 0 {
 			p.counted = is.Course.Moments[at].Lines
@@ -417,16 +458,22 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 		if step.At.After(p.last) {
 			p.last = step.At
 		}
+		if why := doing(is.name); why.rests() {
+			why.Who = is.name
+			p.rest = append(p.rest, restsNow{Team: team, Lead: is.name == p.lead, alone: why})
+			continue
+		}
 		if !busy[is.name] {
 			continue
 		}
 		p.work = append(p.work, worksNow{Name: is.name, Team: team, Lead: is.name == p.lead, Model: models[is.name], Ticket: ticketOf(is.name, p.issues, holds), Step: beginning(step.Text), At: step.At})
 	}
+	first := func(lead bool) int { return map[bool]int{true: 0, false: 1}[lead] }
 	slices.SortFunc(p.work, func(a, b worksNow) int {
-		if a.Lead != b.Lead {
-			return map[bool]int{true: -1, false: 1}[a.Lead]
-		}
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(first(a.Lead)-first(b.Lead), strings.Compare(a.Name, b.Name))
+	})
+	slices.SortFunc(p.rest, func(a, b restsNow) int {
+		return cmp.Or(first(a.Lead)-first(b.Lead), strings.Compare(a.Who, b.Who))
 	})
 	return p
 }
@@ -565,6 +612,8 @@ func howItStands(p aProject, forYou int, forOthers []string, now time.Time) stri
 		return fmt.Sprintf("%s, and nobody is at work: %s.", far, waits)
 	case p.agents == 0:
 		return far + ", and its agents are stopped."
+	case p.allRest():
+		return far + map[bool]string{true: ", and its agent rests", false: ", and its agents rest"}[p.agents == 1] + p.untilWhen(now) + "."
 	case len(forOthers) > 0:
 		return fmt.Sprintf("%s, and nobody is at work: it has asked %s something.", far, strings.Join(forOthers, " and "))
 	}

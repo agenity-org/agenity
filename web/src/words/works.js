@@ -12,6 +12,8 @@ export default {
   // Why it does not answer
   halt: {
     limit: (until) => `Limit reached, free again ${until}`,
+    day: (until) => `Daily limit used up, free again ${until}`,
+    money: 'Its money is used up',
     model: 'Its model is not there',
     plan: 'Its subscription is refused',
     signIn: 'Sign-in ended',
@@ -25,6 +27,8 @@ export default {
   silent: {
     from: (names, why) => `No answer yet from ${names.join(', ')}: ${why}`,
     limit: (maker, until) => `the limit of the ${maker} plan is reached, free again ${until}.`,
+    day: (of, until) => `the daily limit of ${of} is used up, free again ${until}.`,
+    money: 'its money is used up.',
     model: 'its account does not have the model that it was started on.',
     plan: (maker) => `${maker} refuses its subscription: it has ended, or a payment is due.`,
     signIn: (maker) => `the ${maker} sign-in has ended. Sign in again to get it.`,

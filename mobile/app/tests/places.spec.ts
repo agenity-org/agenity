@@ -631,6 +631,15 @@ test('where nothing has changed Home says so in one sentence, and has no heading
   await expect(page.getByRole('heading', { name: /^New since/ })).toHaveCount(0);
 });
 
+test('who rests stands on Home, with the reason and until when, instead of that the team goes on', async ({ app, agenity, page }) => {
+  const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
+  Object.assign(agenity.state.homes!.all, { questions: [], for_you: 0, at_work: 0, work: [], all_rest: true, rest: ['ada', 'noor'].map((who) => ({ who, team: 'bookshop', why: 'rests', halt: 'day', of: 'Open models', most: 5, until })) });
+  await app('/home');
+  await expect(page.getByText('Nothing waits for you. The team rests.')).toBeVisible();
+  await expect(page.getByTestId('rests')).toHaveText(/^The daily limit of Open models is used up, so .+ and .+ rest until (today|tomorrow), \d\d:\d\d\. They go on by themselves then\.$/);
+  await expect(page.getByText('The team goes on')).toHaveCount(0);
+});
+
 test('an agent has one name in the whole app: the one that a person gave it, else what it is', async ({ app, agenity, page }) => {
   agenity.state.courses.bookshop = openOf('shop');
   agenity.state.chats.push({ name: 'lead-2', team: 'garden-sensors', lead: true, unread: 0, last: { text: 'I have read the plan.', at: new Date().toISOString() } });

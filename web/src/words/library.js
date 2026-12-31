@@ -4,8 +4,8 @@ const KINDS = { decision: 'Decision', lesson: 'Lesson', rule: 'Rule for agents',
 const MANY = { decision: ['decision', 'decisions'], lesson: ['lesson', 'lessons'], rule: ['rule for agents', 'rules for agents'], text: ['document', 'documents'], code: ['file of code', 'files of code'], commit: ['commit', 'commits'], ticket: ['ticket', 'tickets'], change: ['pull request', 'pull requests'] };
 // Files that Agenity knows by their names only: how they are called, their number, and why.
 const UNREAD = {
-  pdf: ['PDF, not read', ['PDF', 'PDFs'], 'Agenity cannot read PDFs yet. It knows only the name of this one.'],
-  picture: ['Picture', ['picture', 'pictures'], 'Agenity cannot read pictures and scans yet. It knows only the name of this one.'],
+  pdf: ['PDF, not read', ['PDF', 'PDFs'], 'Agenity has not read this PDF yet. It knows only its name.'],
+  picture: ['Scan or picture', ['scan or picture', 'scans or pictures'], 'This file is a picture, also where it shows a text, and Agenity cannot read pictures yet. It knows only its name.'],
   slides: ['Slides, not read', ['file of slides', 'files of slides'], 'Agenity cannot read slides yet. It knows only the name of this file.'],
   older: ['File, not read', ['file in an old format', 'files in an old format'], 'This is an older format, and Agenity cannot read it. Saved as .docx or .xlsx it can.'],
   password: ['Locked file', ['locked file', 'locked files'], 'This file is locked with a password. Agenity knows only its name.'],
@@ -18,6 +18,7 @@ const some = (n, one, more) => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 const LEFT = {
   comments: (n) => some(n, 'comment', 'comments'), pictures: (n) => some(n, 'picture', 'pictures'), hidden: (n) => some(n, 'hidden place', 'hidden places'),
   sheets: (n) => some(n, 'hidden sheet', 'hidden sheets'), rows: (n) => some(n, 'row at the end', 'rows at the end'),
+  scans: (n) => some(n, 'page that is a picture', 'pages that are pictures'), pages: (n) => some(n, 'page at the end', 'pages at the end'),
 };
 
 export default {
@@ -33,6 +34,7 @@ export default {
   cannot: (why) => unread(`unread:${why}`)?.[2] || 'Agenity cannot read this file. It knows only its name.',
   left: (left) => Object.keys(LEFT).filter((k) => left[k]).map((k) => LEFT[k](left[k])),
   leftOut: (all) => `Not shown here: ${all.join(', ')}.`,
+  scanned: (n) => (n === 1 ? 'One page of it was' : `${n} pages of it were`) + ' read by a scanner. Letters and numbers can be wrong there, so look at the file before you rely on them.',
   notAccepted: (n) => (n === 1 ? 'One change in it is not accepted yet.' : `${n} changes in it are not accepted yet.`) + ' What was added stands here, what was deleted does not.',
 
   nothing: 'I find nothing about this',

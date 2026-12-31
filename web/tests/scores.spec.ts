@@ -1,0 +1,391 @@
+// How good a project is (docs/adr/0047): the shape and the list in State, the page of each score, and the one line on Home. The numbers come from
+// scores.json, which the daemon's own counting writes; what is said here beside them was calculated by hand from the rules.
+import { expect, test, type Page } from '@playwright/test';
+import { AXES, changesOf, pieces, scoresAt, unpackScores, wayOf } from '../src/lib/scores.js';
+import { w } from '../src/words/index.js';
+import { paleTexts } from './contrast';
+import { REPO, scoredNow, scoredOf, scoresOf } from './courses';
+import { bar, show } from './page';
+import { agent, standIn, type StandIn } from './stand-in';
+
+test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
+let api: StandIn;
+let pageErrors: string[];
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await api.close();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+type Name = 'shop' | 'young' | 'long';
+async function open(page: Page, name: Name, { to = '#/state', theme = 'light', at = 0, answer = scoredOf(name) as any } = {}) {
+  api.sessions = [agent('lea', { team: 'shop', repo_url: REPO, plan: { goal: 'A shop' } }), agent('ada', { team: 'shop', repo_url: REPO })];
+  api.raci.shop = { team: 'shop', lead: 'lea', goal: 'Build the shop.', who: [{ name: 'person' }, { name: 'lea', leads: true }, { name: 'ada' }], rows: [] };
+  api.progress.shop = { repo: REPO, server: 'GitHub', tickets: [], agents: [] };
+  api.home.shop = { says: 'It goes on.', lead: 'lea', proven: 1, of: 2, work: [], news: [] };
+  api.course.shop = answer;
+  await page.clock.setFixedTime(scoredNow(name));
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
+  await page.goto(`${api.url}/app/?project=shop${at ? `&at=${new Date(at).toISOString()}` : ''}${to}`);
+  await expect(bar(page)).toBeVisible();
+}
+const part = (page: Page) => page.getByTestId('q-scores');
+const row = (page: Page, axis: string) => part(page).getByTestId(`score-${axis}`);
+const sheet = (page: Page) => page.getByTestId('score-sheet');
+const made = (page: Page, id: string) => sheet(page).getByTestId(`part-${id}`);
+const day = (d: number, h = 0, month = 0) => Date.UTC(2027, month, d, h - 4); // on the clock of Muscat
+
+test('six scores stand there with what takes the most from each, and no number over all of them', async ({ page }) => {
+  await open(page, 'shop');
+  await expect(part(page).getByRole('listitem').getByRole('link')).toHaveCount(6);
+  const names = await part(page).getByRole('listitem').getByRole('link').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
+  expect(names).toEqual([
+    'Plan: 69 of 100. Loses most through tickets that do not say when they are proven.',
+    'Code: 79 of 100. Loses most through lines that stand there twice.',
+    'Security: 71 of 100. Loses most through known weak spots in libraries.',
+    'Pace: 62 of 100. Loses most through the time that a ticket takes.',
+    'Tokens: 77 of 100. Loses most through the tokens for what is proven.',
+    'Proof: 62 of 100. Loses most through work that was not right at the first try.',
+  ]);
+  await expect(part(page).getByRole('heading')).toHaveText(['How good is it?']);
+  await expect(part(page)).toContainText('there is no number over all of them');
+  // The table has the same numbers, for each day that is over.
+  await part(page).getByText('The numbers as a table').click();
+  const rows = part(page).getByRole('row');
+  await expect(rows).toHaveCount(1 + 1 + 9);
+  await expect(rows.nth(1)).toHaveText('Now697971627762');
+  await expect(rows.nth(2)).toHaveText('Mon 18 Jan637695625067');
+  await expect(rows.last()).toHaveText('Sun 10 Jan85no scoreno scoreno scoreno scoreno score');
+});
+
+/** Where the points of the shape are, as parts of the way from the middle to the edge. */
+const shape = (page: Page) => page.getByTestId('spider').evaluate((e) => {
+  const rings = [...e.querySelectorAll('path.ring')].map((p) => (p.getAttribute('d') ?? '').match(/-?[\d.]+/g)!.map(Number)), [cx, cy] = rings[4];
+  const edge = Math.hypot(rings[4][2] - cx, rings[4][3] - cy);
+  return {
+    points: [...e.querySelectorAll('circle')].map((c) => [c.dataset.axis!, Math.round((Math.hypot(+c.getAttribute('cx')! - cx, +c.getAttribute('cy')! - cy) / edge) * 100)]),
+    line: e.querySelector('path.line')!.getAttribute('d')!, area: e.querySelector('path.area')!.getAttribute('d')!, middle: `${cx} ${cy}`, hidden: e.querySelector('svg')!.getAttribute('aria-hidden'),
+  };
+});
+
+test('each point of the shape is as far from the middle as its score says', async ({ page }) => {
+  await open(page, 'shop');
+  const is = await shape(page);
+  expect(is.points).toEqual([['plan', 69], ['code', 79], ['security', 71], ['pace', 62], ['tokens', 77], ['proof', 62]]);
+  expect(is.line).toMatch(/^M[^M]*Z$/); // one closed line
+  expect(is.hidden).toBe('true');
+});
+
+test('what is not measured is a gap with its reason: no point, no line over it, no zero', async ({ page }) => {
+  await open(page, 'young');
+  await expect(row(page, 'plan')).toHaveAttribute('aria-label', /^Plan: 23 of 100\./); // 0 and 0 and 100 with the weights 30, 20 and 15
+  for (const [axis, why] of Object.entries({ code: 'No check has measured it yet.', security: 'No check has measured it yet.', pace: 'It takes 3 days of work. So far: 0.', tokens: 'No agent has told how many tokens it used.', proof: 'It takes 5 proven tickets. So far: 0.' })) {
+    await expect(row(page, axis), axis).toContainText(why);
+    await expect(row(page, axis), axis).toHaveAttribute('aria-label', new RegExp(`^${w.scores.axis[axis as 'code']}: no score\\.`));
+  }
+  const is = await shape(page);
+  expect(is.points).toEqual([['plan', 23]]);
+  expect(is.line).toMatch(/^M[\d. ]+L[\d. ]+$/); // from the middle to the one point, and to no other
+  expect(is.area).toBe('');
+  await expect(part(page).locator('.way'), 'one day is no way').toHaveCount(0);
+
+  // One gap between others: the line stops on both sides of it.
+  const answer = scoredOf('shop'), code = answer.scores.now[1];
+  Object.assign(code, { score: null, low: undefined, gap: 'quality.coverage' });
+  Object.assign(code.parts[0], { score: null, why: 'no_tests' });
+  api.course.shop = answer;
+  await page.clock.setFixedTime(scoredNow('shop'));
+  await page.reload();
+  await expect(row(page, 'code')).toContainText('The project has no tests that a program can run.');
+  const open_ = await shape(page);
+  expect(open_.points.map(([axis]) => axis)).toEqual(['plan', 'security', 'pace', 'tokens', 'proof']);
+  const lines = open_.line.split('M').filter(Boolean);
+  expect(lines.filter((l) => !l.startsWith(open_.middle)).length, 'from Security over Pace, Tokens and Proof to Plan').toBe(4);
+  expect(lines.filter((l) => l.startsWith(open_.middle)).length, 'and from the middle to the two beside the gap').toBe(2);
+});
+
+test('the page of a score has its numbers, the rule, its way and the tickets behind it', async ({ page }) => {
+  await open(page, 'shop');
+  await row(page, 'security').click();
+  await expect(page).toHaveURL(/#\/score\/security$/);
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Security');
+  await expect(sheet(page)).toContainText('71 of 100');
+  await expect(sheet(page)).toContainText('A week before: no score.');
+  await expect(sheet(page)).toContainText('One that is critical, or any secret, holds it at 40 or below.');
+  await expect(sheet(page)).toContainText('100 does not mean that nobody can break in.');
+  // 100 less 3 times 20, once 5 and twice 1 is 33; 100; 100 less 5 and twice 1 is 93. With the weights 40, 30 and 30 that is 71.
+  await expect(made(page, 'security.known')).toContainText('33');
+  await expect(made(page, 'security.known')).toContainText('3 high, 1 medium and 2 low, in 84 libraries');
+  await expect(made(page, 'security.known')).toContainText('Weight 40 of 100. Takes away 40 for each critical one, 20 for each high one, 5 for each medium one, 1 for each low one and 5 for each one without a grade.');
+  await expect(made(page, 'security.known')).toContainText('Counted Tue 19 Jan, 15:10 with osv. The list of weak spots is of Tue 19 Jan.');
+  await expect(made(page, 'security.known')).toContainText('#21, in work');
+  await expect(made(page, 'security.secrets')).toContainText('None');
+  await expect(sheet(page)).toContainText('Made by version 1 of the rules.');
+  await made(page, 'security.known').getByRole('button', { name: 'Piece 21' }).click();
+  await expect(page).toHaveURL(/#\/ticket\/21$/);
+
+  await page.goto(`${api.url}/app/?project=shop#/score/code`);
+  // 3,020 of 4,200 lines are 71.9 of 100; between 20 and 80 that is 87. 22 places in 9,800 lines are 2.2 in 1,000; between 20 and none that is 89.
+  await expect(made(page, 'quality.coverage')).toContainText('3,020 of 4,200 lines');
+  await expect(made(page, 'quality.coverage').locator('.score')).toHaveText('87');
+  await expect(made(page, 'quality.lint')).toContainText('22 places in 9,800 lines');
+  await expect(made(page, 'quality.lint')).toContainText('None is 100, 20 in 1,000 lines or more is 0.');
+  await expect(made(page, 'quality.lint').locator('.score')).toHaveText('89');
+  await expect(sheet(page)).toContainText('In which files it is, the checks of the project say, not this page.');
+
+  await page.goto(`${api.url}/app/?project=shop#/score/plan`);
+  await expect(sheet(page)).toContainText('It does not say whether the plan is wise.');
+  await expect(made(page, 'plan.needs')).toContainText('No ticket says yet what it needs.');
+  await expect(made(page, 'plan.needs')).toContainText('No score');
+  await expect(made(page, 'plan.proof').locator('.tickets li')).toHaveText([/^\s*Piece 22\s*#22$/, /^\s*Piece 23\s*#23$/]);
+});
+
+test('a critical weak spot holds Security, and the page says so, also while the rest is not measured', async ({ page }) => {
+  const answer = scoredOf('shop'), is = answer.scores.now[2];
+  Object.assign(is, { score: 40, held: 'security.known', low: 'security.known' });
+  Object.assign(is.parts[0], { score: 60, n: 1, by: { critical: 1 } });
+  Object.assign(is.parts[2], { score: null, why: 'took_too_long' });
+  await open(page, 'shop', { answer });
+  await expect(row(page, 'security')).toContainText('Not over 40 because of a critical weak spot in a library');
+  await row(page, 'security').click();
+  await expect(sheet(page)).toContainText('Not over 40 because of a critical weak spot in a library.');
+  await expect(made(page, 'security.code')).toContainText('It took too long and was ended.');
+});
+
+test('many tickets behind a number: the first ones, then all, and how many more there are', async ({ page }) => {
+  await open(page, 'long', { to: '#/score/proof' });
+  const first = made(page, 'proof.first');
+  await expect(first.locator('.tickets li')).toHaveCount(6);
+  await first.getByRole('button', { name: 'Show all 30' }).click();
+  await expect(first.locator('.tickets li')).toHaveCount(30);
+  await expect(first).toContainText('And 40 more.'); // 70 of the 270 came back
+});
+
+test('the way of a score: each day with the arrow keys, a dashed day where it is counted in another way, and as a table', async ({ page }) => {
+  await open(page, 'long', { to: '#/score/code' });
+  const way = sheet(page).getByRole('group', { name: /^Code on each day from Sat 23 Jan to Sat 20 Mar/ }), says = way.getByRole('status');
+  await expect(way.locator('path.change')).toHaveCount(2);
+  await expect(sheet(page)).toContainText('3 Mar: “Break the rules of the project” is counted in another way. What was before stays as it was.');
+  await expect(sheet(page)).toContainText('11 Mar: new rules for the scores. What was before stays as it was.');
+  await way.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(says).toHaveText('70 of 100Now');
+  await page.keyboard.press('ArrowLeft');
+  await expect(says).toHaveText('68 of 100Fri 19 Mar');
+  await page.keyboard.press('Home');
+  await expect(says).toContainText('Sat 23 Jan');
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
+
+  await page.goto(`${api.url}/app/?project=shop#/score/security`);
+  await expect(sheet(page).locator('path.change')).toHaveCount(1); // the other linter does not count here
+  await sheet(page).getByText('The numbers as a table').click();
+  await expect(sheet(page).getByRole('row')).toHaveCount(1 + 1 + 56);
+});
+
+test('with the keyboard alone: to a score, into its page and back to where one was', async ({ page }) => {
+  await open(page, 'shop');
+  await row(page, 'pace').focus();
+  await page.keyboard.press('Enter');
+  await expect(sheet(page)).toBeVisible();
+  expect(await sheet(page).evaluate((e) => e.contains(document.activeElement) || e.closest('dialog')?.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/state$/);
+  await expect(row(page, 'pace')).toBeFocused();
+  // The shape is for a pointer: it is no stop on the way.
+  expect(await page.getByTestId('spider').locator('a, button, [tabindex]').count()).toBe(0);
+  await page.getByTestId('spider').locator('[data-wedge="tokens"] .name').click();
+  await expect(page).toHaveURL(/#\/score\/tokens$/);
+});
+
+test('at an earlier moment it has the scores of the last day that was over then, and nothing of now', async ({ page }) => {
+  await open(page, 'shop', { at: day(16, 20) });
+  await expect(part(page)).toContainText('As it was when Fri 15 Jan ended.');
+  await expect(row(page, 'pace')).toHaveAttribute('aria-label', 'Pace: 75 of 100.');
+  expect((await shape(page)).points).toEqual([['plan', 63], ['code', 68], ['security', 95], ['pace', 75], ['tokens', 94], ['proof', 89]]);
+  await row(page, 'security').click();
+  await expect(sheet(page)).toContainText('95 of 100');
+  await expect(sheet(page)).toContainText('Which tickets are behind a number is said only for now.');
+  await expect(sheet(page).locator('.tickets')).toHaveCount(0);
+  await expect(sheet(page).getByRole('group', { name: 'Security on each day' })).toHaveAttribute('aria-label', /to Fri 15 Jan, from 0 to 100/);
+  await expect(sheet(page)).not.toContainText(/19 Jan|71 of 100/);
+
+  // A gap of then has its reason too, and no number that nobody noted.
+  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(14, 20)).toISOString()}#/state`);
+  await page.reload();
+  await expect(row(page, 'pace')).toHaveAttribute('aria-label', 'Pace: no score. Too early.');
+  await expect(part(page)).not.toContainText(/NaN|undefined/);
+
+  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(10, 21)).toISOString()}#/state`);
+  await page.reload();
+  await expect(part(page)).toContainText('No day was over by then, so there is no score of it.');
+  await expect(part(page).getByTestId('spider')).toHaveCount(0);
+});
+
+test('a moment that is older than the scores says so', async ({ page }) => {
+  await open(page, 'long', { at: day(15, 20) });
+  await expect(part(page)).toContainText('The scores go back 8 weeks, and this moment is older.');
+});
+
+test('Home has one line, and only when a score fell: which, why, and what is being done', async ({ page }) => {
+  await open(page, 'shop', { to: '#/' });
+  const line = page.getByTestId('home-fell');
+  await expect(line).toHaveText('Security fell from 95 to 71 in 6 days, because of known weak spots in libraries. In work for it: #21. See why');
+  await line.getByRole('link', { name: 'See why' }).click();
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Security');
+
+  const calm = scoredOf('shop');
+  delete calm.scores.fell;
+  api.course.shop = calm;
+  await page.goto(`${api.url}/app/?project=shop#/`);
+  await page.reload();
+  await expect(page.getByTestId('hero')).toContainText('points proven');
+  await expect(line).toHaveCount(0);
+
+  api.course.shop = scoredOf('shop');
+  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(16, 20)).toISOString()}#/`);
+  await page.reload();
+  await expect(page.getByTestId('past')).toBeVisible();
+  await expect(line).toHaveCount(0);
+});
+
+test('a project without a single ticket says how to begin, and shows no empty chart', async ({ page }, info) => {
+  await open(page, 'shop', { answer: { cards: [], repo: REPO, server: 'GitHub', alone: [], course: { at: [], lines: {}, ways: [] } } });
+  await expect(page.getByTestId('hero')).toBeVisible();
+  await expect(part(page)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('scores-empty.png') });
+  await page.goto(`${api.url}/app/?project=shop#/score/plan`);
+  await expect(sheet(page)).toContainText('There is no score yet.');
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: info.outputPath('score-empty.png') });
+});
+
+test('a project whose Agenity knows no scores has no such part, and an address that names none says so', async ({ page }) => {
+  const { scores: _, ...older } = scoredOf('shop');
+  await open(page, 'shop', { answer: older });
+  await expect(page.getByTestId('questions')).toBeVisible();
+  await expect(part(page)).toHaveCount(0);
+  await page.goto(`${api.url}/app/?project=shop#/score/beauty`);
+  await expect(sheet(page)).toContainText('There is no score of this name. State has all six.');
+  await page.goto(`${api.url}/app/?project=shop#/score/plan`);
+  await expect(sheet(page)).toContainText('There is no score yet.');
+});
+
+test('a server that is slow, and one that does not answer: the page of a score waits, and says it', async ({ page }) => {
+  let answers = false, wait = 1500;
+  await page.route('**/api/v1/teams/shop/course*', async (r) => { await new Promise((go) => setTimeout(go, wait)); if (answers) await r.continue(); else await r.abort(); });
+  await open(page, 'shop', { to: '#/score/plan' });
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Plan');
+  await expect(sheet(page)).not.toContainText(/of 100|There is no score/);
+  await expect(sheet(page).getByRole('button', { name: /again/i })).toBeVisible();
+  answers = true; wait = 0;
+  await sheet(page).getByRole('button', { name: /again/i }).click();
+  await expect(sheet(page)).toContainText('69 of 100');
+});
+
+test('the answer goes on: new days come behind the old ones, and an answer without scores changes none', () => {
+  const all = scoresOf('long'), days = all.days;
+  const first = unpackScores({ ...all, days: days.slice(0, 50), rules: all.rules.slice(0, 1).concat(all.rules[1]) });
+  const more = unpackScores({ ...all, days: days.slice(49), rules: undefined }, first);
+  expect(more!.days.map((d: any) => d.day)).toEqual(days.map(([d]: [string]) => d));
+  expect(unpackScores(undefined, more)).toBe(more);
+  expect(unpackScores(undefined)).toBeNull();
+  // Each day has the rules by which it was made.
+  expect(more!.days.find((d: any) => d.day === '2027-03-10')!.version).toBe(1);
+  expect(more!.days.find((d: any) => d.day === '2027-03-11')!.version).toBe(2);
+  expect(scoresAt(more, day(5, 12, 2))!.rule.version).toBe(1);
+  expect(changesOf(more, 'code', 0).map((c: any) => [c.day, c.parts, c.all])).toEqual([['2027-03-03', ['quality.lint'], false], ['2027-03-11', [], true]]);
+  expect(changesOf(more, 'plan', day(5, 12, 2))).toEqual([]);
+});
+
+test('a line stops at a gap and begins behind it', () => {
+  const p = (at: number, score: number | null) => ({ at, score });
+  expect(pieces([p(1, 5), p(2, 6), p(3, null), p(4, null), p(5, 7), p(6, null)])).toEqual([[p(1, 5), p(2, 6)], [p(5, 7)]]);
+  const scores = unpackScores(scoresOf('shop'));
+  expect(wayOf(scores, 'security', 0, scoredNow('shop')).map((d: any) => d.score)).toEqual([null, null, null, 95, 95, 95, 95, 95, 95, 71]);
+});
+
+test('every part, every reason and every axis has its words', () => {
+  const words = w.scores, rules = scoresOf('long').rules.at(-1);
+  expect(rules.axes.map((a: any) => a.axis)).toEqual(AXES);
+  for (const a of rules.axes) {
+    for (const say of [words.axis, words.rule, words.not] as Record<string, string>[]) expect(say[a.axis], a.axis).toBeTruthy();
+    for (const p of a.parts) {
+      expect(words.part(p.part), p.part).not.toBe(p.part);
+      expect(words.low(p.part), p.part).not.toContain('something else');
+      expect(words.scale(p), p.part).not.toMatch(/undefined|NaN/);
+    }
+  }
+  const whys = ['none_open', 'all_done', 'unsaid', 'few', 'young', 'no_usual', 'idle', 'too_far', 'no_tokens', 'no_cache', 'not_yet', 'nothing_here', 'no_tests', 'no_linter', 'no_coverage', 'no_report', 'not_run', 'no_program', 'no_data', 'old_data', 'took_too_long', 'too_little_space', 'broke'];
+  for (const why of whys) expect(words.why({ why, part: 'proof.first', need: 3, have: 1 }), why).not.toMatch(/Nobody has measured|undefined/);
+});
+
+for (const [width, height] of [[390, 844], [720, 1000], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      const shoot = async (name: string, root: string) => {
+        await page.mouse.move(width - 1, 1);
+        await page.waitForTimeout(350);
+        expect(await paleTexts(page, root), name).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
+        expect(await page.evaluate((r) => [...document.querySelectorAll(`${r} :is(a, button, summary)`)].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 2 && b.height < 43.5; }).map((e) => e.textContent!.trim()), root), `${name}: too small to tap`).toEqual([]);
+        // No word of the shape lies on another one or leaves the page.
+        if (root === '[data-testid="q-scores"]') expect(await page.getByTestId('spider').evaluate((s) => {
+          const all = [...s.querySelectorAll('.axis text')].map((e) => e.getBoundingClientRect()), wide = document.documentElement.clientWidth;
+          return all.filter((a, i) => a.left < 0 || a.right > wide || all.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length;
+        }), name).toBe(0);
+        await page.screenshot({ path: info.outputPath(`${name}-${width}-${theme}.png`) });
+      };
+      for (const name of ['long', 'young'] as const) {
+        await open(page, name, { theme });
+        await page.reload();
+        await part(page).scrollIntoViewIfNeeded();
+        await part(page).getByText('The numbers as a table').click();
+        await shoot(`scores-${name}`, '[data-testid="q-scores"]');
+        await page.goto(`${api.url}/app/?project=shop#/score/plan`);
+        await expect(sheet(page)).toBeVisible();
+        await shoot(`score-${name}`, 'dialog');
+      }
+      await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+      await shoot('score-rtl', 'dialog');
+      await page.keyboard.press('Escape');
+      await shoot('scores-rtl', '[data-testid="q-scores"]');
+      await open(page, 'shop', { to: '#/', theme });
+      await page.reload();
+      await expect(page.getByTestId('home-fell')).toBeVisible();
+      await shoot('home-fell', '[data-testid="home-fell"]');
+    });
+  }
+}
+
+test('without colours the shape and the way can still be seen', async ({ page }, info) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await open(page, 'shop');
+  const [line, ground] = await page.getByTestId('spider').evaluate((e) => [getComputedStyle(e.querySelector('.line')!).stroke, getComputedStyle(document.body).backgroundColor]);
+  expect(line).not.toBe(ground);
+  await page.goto(`${api.url}/app/?project=shop#/score/code`);
+  await expect(sheet(page).locator('path.line').first()).toBeVisible();
+  await page.waitForTimeout(350); // it has come up
+  await page.screenshot({ path: info.outputPath('score-forced.png') });
+});
+
+test('in a project of 300 tickets the page of a score is there at once', async ({ page }) => {
+  // A fixed piece of work of this computer is the measure, not a time.
+  await open(page, 'long');
+  await expect(part(page)).toBeVisible();
+  const took = await page.evaluate(async () => {
+    const work = () => { const t = performance.now(); let n = 0; for (let i = 0; i < 2e7; i++) n = (n * 31 + i) | 0; return [performance.now() - t, n][0]; };
+    const unit = Math.min(work(), work(), work());
+    const go = async (hash: string, there: string) => { const t = performance.now(); location.hash = hash; while (!document.querySelector(there)) await new Promise((r) => requestAnimationFrame(r)); return performance.now() - t; };
+    const all = [];
+    for (let i = 0; i < 3; i++) { all.push(await go('#/score/plan', '[data-testid="part-plan.proof"]')); await go('#/state', '[data-testid="q-scores"]'); await new Promise((r) => setTimeout(r, 400)); }
+    return Math.min(...all) / unit;
+  });
+  expect(took).toBeLessThan(5);
+});

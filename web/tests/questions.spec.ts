@@ -49,7 +49,7 @@ test('each question has its answer, and its numbers are those of the example, co
   project(courseOf('shop'));
   api.waited = () => ({ open: 1, days: ['13', '14', '15', '16', '17', '18', '19'].map((d, i) => ({ day: `2027-01-${d}`, asked: i === 5 ? 2 : 0, hours: i === 5 ? 3 : i === 6 ? 1.5 : 0 })) });
   await open(page);
-  await expect(titles(page)).toHaveText(['How fast does it go?', 'What stands still?', 'Is it good?', 'What does it cost?', 'Does it wait for me?', 'Where does work pile up?', 'Who worked on what?', 'How long does a ticket take?']); // everything is proven, so there is no date
+  await expect(titles(page)).toHaveText(['How fast does it go?', 'What stands still?', 'Is it right at the first try?', 'What does it cost?', 'Does it wait for me?', 'Where does work pile up?', 'Who worked on what?', 'How long does a ticket take?']); // everything is proven, so there is no date
   await expect(q(page, 'still')).toContainText('Nothing is in work.');
   await expect(q(page, 'good')).toContainText('8 of 11 proven tickets were right at the first try. Each square is one of them, and a hollow one came back.');
   await expect(q(page, 'good').getByRole('list', { name: /The proven tickets/ }).getByRole('button')).toHaveCount(11);
@@ -131,10 +131,12 @@ const REASONS: [string, object, string, boolean][] = [
   ['whoever had it is gone', { who: 'eve', why: 'gone' }, 'eve had it and is not here any more.', false],
   ['its agent is stopped', { who: 'ben', why: 'stopped' }, 'ben is stopped.', true],
   ['it is paused', { who: 'ben', why: 'paused' }, 'ben is paused.', true],
-  ['its sign-in has ended', { who: 'ben', why: 'halted', halt: 'sign_in', needs: true }, 'The sign-in of ben has ended.', true],
-  ['its model is not there', { who: 'ben', why: 'halted', halt: 'model', needs: true }, 'The model of ben is not there.', true],
-  ['its subscription is refused', { who: 'ben', why: 'halted', halt: 'plan', needs: true }, 'The subscription of ben is refused.', true],
+  ['its sign-in has ended', { who: 'ben', why: 'halted', halt: 'sign_in', needs: true }, 'The sign-in of ben has ended. It goes on after a new one.', true],
+  ['its model is not there', { who: 'ben', why: 'halted', halt: 'model', needs: true }, 'The model of ben is not there. It goes on with another one.', true],
+  ['its subscription is refused', { who: 'ben', why: 'halted', halt: 'plan', needs: true }, 'The subscription of ben is refused: it has ended, or a payment is due. It goes on with another one.', true],
   ['its subscription is used up', { who: 'ben', why: 'rests', until: iso(at(17, 2, 30)) }, 'The subscription of ben is used up until tomorrow, 02:30. It goes on by itself then.', true],
+  ['the day of its models is used up', { who: 'ben', why: 'rests', halt: 'day', of: 'Open models', most: 5, until: iso(at(17, 4)) }, 'The daily limit of Open models is used up, so ben rests until tomorrow, 04:00. It goes on by itself then.', true],
+  ['its money is used up', { who: 'ben', why: 'halted', halt: 'money', of: 'ben', most: 2, needs: true }, 'ben has used its $2.00 and waits. It goes on when you give it more.', true],
   ['it did not start', { who: 'ben', why: 'again', until: iso(at(16, 18, 5)) }, 'ben did not start. Agenity tries again today, 18:05.', true],
   ['it does nothing', { who: 'ben', why: 'quiet', since: iso(ALONE - 40 * 60_000) }, 'ben has done nothing for 40 minutes.', true],
 ];
@@ -144,7 +146,7 @@ test('a ticket in work on which nobody works stands above everything, with the r
     project({ ...courseOf('shop', ALONE), alone: [{ ticket: 7, ...is }] });
     await open(page, { now: ALONE });
     await expect(titles(page).first(), name).toHaveText('What stands still?');
-    await expect(line(page), name).toHaveText(`Nobody works on 1 ticket that is in work. ${says}`);
+    await expect(line(page), name).toHaveText(`Nobody works on 1 ticket that is in work.${['rests', 'halted'].includes((is as any).why) ? '' : ` ${says}`}`); // why an agent rests stands once, under the picture: rests.spec.ts
     const row = q(page, 'still').getByRole('listitem').first();
     await expect(row, name).toContainText('Piece 7');
     await expect(row, name).toContainText(says);

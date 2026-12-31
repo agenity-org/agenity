@@ -24,7 +24,7 @@ type onPage struct {
 
 // inWords is how a person reads the places in the bar and over the page. One that is not here is not said.
 var inWords = map[string]string{
-	"home": "Home", "state": "State", "board": "Board", "ticket": "Board", "team": "Team", "agent": "the page of an agent", "watch": "terminals side by side",
+	"home": "Home", "state": "State", "score": "State, what one of its scores is made of", "board": "Board", "ticket": "Board", "team": "Team", "agent": "the page of an agent", "watch": "terminals side by side",
 	"room": "the messages of the team", "library": "Library", "document": "Library, a document", "mine": "Library, what Agenity knows about them",
 	"own": "Library, what Agenity knows about them", "projects": "Projects", "more": "More", "settings": "Settings", "new": "New work",
 }

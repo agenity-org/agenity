@@ -47,6 +47,7 @@ looked up, and not believed:
 |---|---|---|
 | Story, task, document, deployment | a picture, an address, or what the program printed | |
 | Bug, incident | the same, and the name of the check that holds it from now on | whether something in the code of the main branch is called so, as it is there now. A watch elsewhere has an address instead |
+| Security | a picture, an address, or what the program printed | Agenity's own ones say "gone" at the ticket when the main branch does not have it any more ([0046](0046-each-change-is-looked-through.md)) |
 | Test | what it printed with a fault planted, and what it prints without | that the two are not the same |
 | Debt | the number that was named at the start, and the one of now, as they were counted | that there are numbers, and that they have moved |
 | Spike | the answer: where it stands, or its words. A picture is no answer | |

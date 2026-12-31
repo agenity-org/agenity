@@ -180,9 +180,10 @@ func (s *Server) chatList(ctx context.Context) []chat {
 	return all
 }
 
-// atWork is an agent whose screen has just moved. The page draws the line at the same place.
+// atWork is an agent whose screen has just moved, but none whose model is refused: that one only prints so. The page
+// draws the line at the same place.
 func atWork(is *runtime.SessionInfo) bool {
-	return is != nil && !is.Exited && is.Bytes5m > 0 && is.IdleSeconds < 6
+	return is != nil && !is.Exited && is.Halt == nil && is.Bytes5m > 0 && is.IdleSeconds < 6
 }
 
 func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {

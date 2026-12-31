@@ -123,6 +123,10 @@ func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) 
 		if d.taskTerminalOrGone(taskID) {
 			return
 		}
+		// Its model takes no call now, so it would only be refused once more. It hears of the message later.
+		if d.rt != nil && d.rt.holdsBack(taskID) != "" {
+			return
+		}
 
 		fmt.Fprintf(os.Stderr, "[chepherd-reknock] %s: task %s got no get_task within %s — re-injecting knock (attempt %d/%d)\n",
 			agentSlug, taskID, delay, attempt, max)

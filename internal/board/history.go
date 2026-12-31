@@ -135,6 +135,10 @@ func (i Issue) differs(is ledger.Ticket) (events []ledger.Event) {
 		add(begin, ledger.TicketReady, ledger.Data{Back: is.Named})
 		events[len(events)-1].Data.Estimated = false // it is as near as anybody needs it
 	}
+	if i.Needs != is.Needs {
+		add(begin, ledger.TicketNeeds, ledger.Data{Back: is.Needs})
+		events[len(events)-1].Data.Estimated = false
+	}
 	ended := i.Updated
 	if i.Ended != nil {
 		ended = *i.Ended

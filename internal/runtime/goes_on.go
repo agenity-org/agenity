@@ -363,8 +363,8 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 	if d.pays() {
 		r.planGoesOnLocked(d) // as its next call would, see ModelFor
 	}
-	if err := r.spentLocked(d); err != nil {
-		return strings.TrimPrefix(err.Error(), ErrSpent.Error()+": ")
+	if no := cmp.Or(r.spentLocked(d), r.usedUpLocked(d)); no != nil {
+		return no.says
 	}
 	switch {
 	case d.work.Stands && d.work.Cut != nil && d.work.Cut.Own:

@@ -16,6 +16,7 @@
   import Ends from './Ends.svelte';
   import Flow from './Flow.svelte';
   import Lanes from './Lanes.svelte';
+  import Scores from './Scores.svelte';
   import Sprints from './Sprints.svelte';
   import { untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
@@ -58,7 +59,7 @@
     const a = k.alone;
     return {
       id: k.number, name: title(k), value: k.age, says: w.long(k.age), needs: a?.needs, show: a && !['waits', 'gone', 'nobody'].includes(a.why) ? a.who : '', onclick: () => onticket(k.number),
-      more: [a ? w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now) : w.hasIt(calledOf(k.name), w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
+      more: [a ? w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for), of: a.halt === 'money' ? calledOf(a.of) : a.of }, now) : w.hasIt(calledOf(k.name), w.size(k)), k.place === 'review' ? w.handedInNow : k.place === 'built' ? w.waitsForProof : '', usual && k.age > usual ? w.tooLong : '', k.back ? w.back(k.back) : ''].filter(Boolean).join(' '),
     };
   }));
 
@@ -120,6 +121,12 @@
 {#if course?.many && place >= 0}
   <div class="questions" data-testid="questions">
     {#if alone}{@render still()}{/if}
+    {#if course.scores}
+      <section aria-labelledby="q-scores" data-testid="q-scores">
+        <h3 id="q-scores">{words.scores.title}</h3>
+        <Scores scores={course.scores} {at} {now} />
+      </section>
+    {/if}
     {#if !at && course.when?.ends.length}
       <section aria-labelledby="q-when" data-testid="q-when">
         <h3 id="q-when">{w.whenDone}</h3>

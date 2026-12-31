@@ -17,7 +17,11 @@ import (
 	"github.com/agenity-org/agenity/deploy"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/safety"
+	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // An agent pushes to a private repository at a Gitea, and hears what came out. All of it is real but
@@ -107,6 +111,21 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	t.Cleanup(clusters.Host().Close)
 	var mu sync.Mutex
 	var told []string
+	// The programs that look for what is not safe are stand-ins, and nothing is known of libraries.
+	if err := os.Mkdir(filepath.Join(state, "safety"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(standin.Programs(t, safety.VersionOf), filepath.Join(state, "safety", "programs")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHEPHERD_SAFE_DATA", "http://127.0.0.1:1")
+	store, err := sqlite.NewStore(t.Context(), filepath.Join(state, "persistence.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	log := ledger.Open(store.Ledger())
+	rt.KeepLog(log)
 	rounds := openRounds(rt, func(agent, text string) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -176,7 +195,21 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 			t.Errorf("%s was not said at the Git server:\n%s", want, changes)
 		}
 	}
-	if is := h.See(ticket.Number); len(is.Comments) != 2 || !strings.Contains(is.Comments[0], "red at check") {
+	// What was measured of a commit stands in the log of the project, and a push with a secret does not get in.
+	unsafe := push("feat/key", "a key (#1)", map[string]string{"src/key.ts": "const key = '" + standin.Secret(1) + "';\n"})
+	if got := hears(unsafe); !strings.Contains(got, `"step":"safe"`) || !strings.Contains(got, "src/key.ts:1: A secret stands here (github-pat).") {
+		t.Errorf("it hears %s", got)
+	}
+	events, err := log.Read(ctx, h.Repo(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(events, func(e ledger.Event) bool {
+		return e.Kind == ledger.Measured && e.Data.Measure.Commit == unsafe && e.Data.Measure.Name == ledger.Secrets && e.Data.Measure.Value == 1 && e.From == ledger.Own
+	}) {
+		t.Errorf("the log has no measurement: %+v", events)
+	}
+	if is := h.See(ticket.Number); len(is.Comments) != 3 || !strings.Contains(is.Comments[0], "red at check") {
 		t.Errorf("at the ticket: %q", is.Comments)
 	}
 	for _, one := range rounds.Show(h.Repo()).Rounds {

@@ -61,6 +61,8 @@ func RuleOf(kind string) Rule {
 		return Rule{Says: "Somebody has used what was installed, where it is installed.", Shows: true}
 	case "incident":
 		return Rule{Says: "It works again, and a check watches it.", Shows: true, Holds: true}
+	case "security":
+		return Rule{Says: "The main branch does not have it any more, and nobody can do with it what they could.", Shows: true}
 	case "debt":
 		return Rule{Says: "The number that was named at the start has moved, and all checks are green.", Was: "the number that was named at the start, as it was counted then", Moves: true}
 	}
@@ -68,7 +70,10 @@ func RuleOf(kind string) Rule {
 }
 
 // Types are all types of tickets, in the order in which a person reads them.
-var Types = []string{"story", "bug", "task", "chore", "spike", "test", "document", "review", "pipeline", "deployment", "incident", "debt"}
+var Types = []string{"story", "bug", "task", "chore", "spike", "test", "document", "review", "pipeline", "deployment", "incident", "security", "debt"}
+
+// TypeSecurity is that of the tickets that Agenity itself makes for what is not safe (docs/adr/0046).
+const TypeSecurity = "security"
 
 // Builders are those who built a ticket, the first one first: who began it, handed it in, had it
 // or used tokens to build it. Nobody of them proves it. A person who built it stands there too.

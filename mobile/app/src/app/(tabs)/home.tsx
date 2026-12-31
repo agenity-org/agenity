@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { restsTogether, whyTheyRest } from '../../../../../web/src/lib/agentHalt.js';
 import frame from '../../../../../web/src/words/frame.js';
 import t from '../../../../../web/src/words/home.js';
 import { AsOf } from '../../parts/AsOf';
@@ -124,7 +125,8 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   return (
     <>
       <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : home.questions.length} count={past ? home.questions.length : 0}>
-        {home.questions.length ? <Text of="small" soft>{t.only}</Text> : <Text of="small" soft>{past ? t.nothingThen : home.at_work ? t.goesOn : t.nothing}</Text>}
+        {home.questions.length ? <Text of="small" soft>{t.only}</Text> : past || t.quiet(home) ? <Text of="small" soft>{past ? t.nothingThen : t.quiet(home)}</Text> : null}
+        {past ? null : restsTogether(home.rest ?? []).map((all) => <Text key={all[0].who} testID="rests">{whyTheyRest(all, whoIs)}</Text>)}
         {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
         {past ? null : <Offer />}
       </Part>

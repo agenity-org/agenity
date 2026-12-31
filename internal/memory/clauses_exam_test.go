@@ -2,6 +2,7 @@ package memory
 
 import (
 	"html"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -236,9 +237,25 @@ func asPage(text string) string {
 }
 
 func TestExamOverContracts(t *testing.T) {
+	askAbout(t, map[string]string{"docs/delivery.docx": asWord(t, deliveryAgreement), "docs/lease.html": asPage(shopLease), "docs/staff.docx": asWord(t, staffRules), "docs/haus.docx": asWord(t, hausordnung), "docs/uyelik.docx": asWord(t, uyelik)})
+}
+
+// The same contracts, printed.
+func TestExamOverPrintedContracts(t *testing.T) {
+	files := map[string]string{}
+	for name := range printed {
+		content, err := os.ReadFile("testdata/pdf/" + name + ".pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["docs/"+strings.TrimPrefix(name, "exam-")+".pdf"] = string(content)
+	}
+	askAbout(t, files)
+}
+
+func askAbout(t *testing.T, files map[string]string) {
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
-		files := map[string]string{"docs/delivery.docx": asWord(t, deliveryAgreement), "docs/lease.html": asPage(shopLease), "docs/staff.docx": asWord(t, staffRules), "docs/haus.docx": asWord(t, hausordnung), "docs/uyelik.docx": asWord(t, uyelik)}
 		r.commit("docs: contracts", files)
 		k := keeper(store, map[string]*repo{shop: r})
 		k.mustRead(t, shop)

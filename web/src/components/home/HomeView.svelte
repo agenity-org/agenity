@@ -7,7 +7,7 @@
     onproject(name)    the person wants another one
     onwork(name)       they want to see what an agent does
     pane               it stands beside others, and not beside the conversation
-    hero, state, corner, sheetOf  see Home. The hero stands there only when the project has tickets, else the sentence
+    hero, fell, state, corner, sheetOf  see Home. The hero stands there only when the project has tickets, else the sentence
 -->
 <script>
   import { itself, page } from '../../lib/chats.svelte.js';
@@ -18,7 +18,7 @@
   import { seen } from '../../lib/moment.svelte.js';
   import Home from './Home.svelte';
 
-  let { project = undefined, onproject = () => {}, onwork = () => {}, hero = null, state: charts = null, corner = null, pane = false, sheetOf = undefined } = $props();
+  let { project = undefined, onproject = () => {}, onwork = () => {}, hero = null, fell = null, state: charts = null, corner = null, pane = false, sheetOf = undefined } = $props();
 
   const KEY = 'ws-home';
   let last = $state((() => { try { return localStorage.getItem(KEY); } catch { return null; } })()); // null: all of them
@@ -60,4 +60,4 @@
   $effect(() => follow(one));
 </script>
 
-<Home home={is.home} of={homeAt(chosen)} since={is.at ? 0 : cameAt(homeAt(chosen))} {waits} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
+<Home home={is.home} of={homeAt(chosen)} since={is.at ? 0 : cameAt(homeAt(chosen))} {waits} {trouble} hero={!known || known.course?.many ? hero : null} {fell} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />

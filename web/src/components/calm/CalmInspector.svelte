@@ -49,7 +49,7 @@
 
   // How it is, in one word. Red only where this person has to do something.
   const is = $derived(!s ? '' : s.exited ? 'exited' : isStopped(s) ? 'stopped' : agentHalt(s) ? 'halted' : s.live === false ? 'offline' : s.unknown ? 'unknown' : 'live');
-  const note = $derived(!s ? '' : s.continues ? `${stepOf(s)}.` : s.coming_back ? comingBack(s) : agentHalt(s) ? haltAdvice(s) : s.far?.says && !s.exited ? s.far.says : s.note || '');
+  const note = $derived(!s ? '' : s.continues ? `${stepOf(s)}.` : s.coming_back ? comingBack(s) : agentHalt(s) ? haltAdvice(s, calledOf) : s.far?.says && !s.exited ? s.far.says : s.note || '');
 
   let asking = $state(null);   // { title, text, yes, danger?, onyes }: a question that stands open
 

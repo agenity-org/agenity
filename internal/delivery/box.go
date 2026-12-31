@@ -28,6 +28,8 @@ type Spec struct {
 	Env   []string `json:"env"`   // all of it: nothing of the daemon's goes along
 	Write []string `json:"write"` // the folders that are its own
 	Read  []string `json:"read"`  // what it may read beside the programs of the system
+	// List are folders in which it may see what lies there by its name, all the way down, and read none of it.
+	List  []string `json:"list,omitempty"`
 	Ports []int    `json:"ports"` // of this computer that it does not reach: those of Agenity
 	Must  bool     `json:"must"`  // it does not run where files or sockets cannot be kept from it
 

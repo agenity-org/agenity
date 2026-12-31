@@ -593,6 +593,8 @@ func (r *Runtime) whyItDoesNot(d *desired, h *Halt) string {
 		return "the limit of its subscription is reached"
 	case h != nil && h.Kind == HaltModel:
 		return "its subscription does not have this model"
+	case h != nil && (h.Kind == HaltDay || h.Kind == HaltMoney):
+		return "the money for it is used up"
 	case h != nil:
 		return "its maker does not let agents use this subscription"
 	case d.refused != "" && !d.answered:
