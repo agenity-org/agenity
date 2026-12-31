@@ -64,6 +64,19 @@ test('a person sets how much a box may use, and Agenity chooses again', async ({
   await expect(settings.getByLabel('Checks at once')).toHaveValue('2');
 });
 
+test('two changes one right after the other both hold, however late the first answer comes', async ({ page }) => {
+  api.rounds.settings = { hosts: ['a.example.org', 'b.example.org', 'c.example.org'] };
+  const settings = await opened(page, 'light');
+  await page.route('**/rounds/settings', async (route) => { await new Promise((r) => setTimeout(r, 400)); await route.continue(); });
+  for (const [field, value] of [['Memory, in GB', '6'], ['Checks at once', '3']]) {
+    await settings.getByLabel(field).fill(value);
+    await settings.getByLabel(field).press('Tab');
+  }
+  for (const host of ['a', 'b']) await settings.getByRole('button', { name: `Remove ${host}.example.org` }).click();
+  await expect(settings.getByTestId('checks-hosts').getByRole('listitem')).toHaveText(['c.example.org']);
+  expect(api.rounds.settings).toEqual({ memory_mib: 6144, at_once: 3, hosts: ['c.example.org'] });
+});
+
 test('a host comes in, a wrong one is refused in words, and one goes', async ({ page }) => {
   const settings = await opened(page, 'light');
   const field = settings.getByLabel('Another host');

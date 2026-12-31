@@ -178,6 +178,25 @@ test('the keyboard alone moves a ticket, opens it and comes back to it', async (
   await expect(card(page, 9)).toBeFocused();
 });
 
+test('no short word is parted on a card, however narrow it is', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(20, 'Look after the order after a week, or after two', 'ready'));
+  await open(page);
+  for (const width of [761, 800, 860, 940, 1020, 1100, 1240, 1300, 1360]) {
+    await page.setViewportSize({ width, height: 860 });
+    const parted = await card(page, 20).evaluate((e) => {
+      const all: string[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const m of n.textContent!.matchAll(/[A-Za-z]+/g)) {
+        const r = document.createRange();
+        r.setStart(n, m.index!); r.setEnd(n, m.index! + m[0].length);
+        if (r.getClientRects().length > 1) all.push(m[0]);
+      }
+      return all;
+    });
+    expect(parted, `${width} wide`).toEqual([]);
+  }
+});
+
 test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   bakery();
   await open(page);
@@ -186,14 +205,14 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await expect(it).toContainText('Ticket 7 of bakery, story, 8 points');
   await expect(it).toContainText('Proven when: A guest orders a bread on their phone, and the bakery sees the order with its time.');
   await expect(it).toContainText('What proves a story: Somebody has used it as the one it is made for, and it worked.');
-  await expect(it.getByTestId('ticket-ask')).toContainText('lead asks you to look whether it works.');
+  await expect(it.getByTestId('ticket-ask')).toContainText('Tech Lead asks you to look whether it works.');
   await expect(it.getByTestId('ticket-ask').locator('strong, b').filter({ hasText: 'on your phone' })).toBeVisible();
   await expect(it).toContainText('It is in. Nobody who did not build it has seen it work yet, so its points do not count. It came back once.');
   // What is drawn is also said, for who does not see it.
   await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Waits for proof.');
   await it.getByText('Each step with its time').click();
   await expect(it.getByRole('listitem').filter({ hasText: 'It came back from its review' })).toContainText('28 Dec');
-  await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('lead, Some Model');
+  await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('Tech Lead, Some Model');
   await expect(it).toContainText('GPT 5.5, 930 thousand tokens, begun Mon 28 Dec, 13:00');
   await expect(it).toContainText('building: 730 thousand, repairing: 200 thousand');
   await expect(it).toContainText('Some Model, 61 thousand tokens, looked at it Mon 28 Dec, 19:30');

@@ -1,7 +1,7 @@
 // What a person does with an agent or a team, wherever it stands on the page: the menu of it, the question before something that cannot be taken
 // back, and the sheets. Any view calls it here; Dialogs.svelte shows it once for the whole page.
 import { tick } from 'svelte';
-import { page } from '../lib/chats.svelte.js';
+import { calledOf, page } from '../lib/chats.svelte.js';
 import { askOnto, canContinue } from '../lib/continue.svelte.js';
 import { go, here, open, plain, to } from '../lib/here.svelte.js';
 import { ITSELF, askModel, isItself, seenItself } from '../lib/itself.svelte.js';
@@ -74,9 +74,10 @@ export function added(name = '') { addTo = ''; refresh(); if (name && matchMedia
 async function lifecycleOf(name, kind, anyway = false) {
   await tick(); // the menu or the question is gone, and what lies under it can have the keyboard
   if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
-  flash(doing(kind, name), { stays: true });
+  const called = calledOf(name, true);
+  flash(doing(kind, called), { stays: true });
   const ask = (q) => { asking = { ...q, onyes: () => { asking = null; lifecycleOf(name, kind, true); } }; };
-  flash((await callAgent(name, kind, { anyway, ask })) || done(kind, name));
+  flash((await callAgent(name, kind, { anyway, ask, called })) || done(kind, called));
   refresh();
 }
 
@@ -93,7 +94,7 @@ export function agentMenu(name, x, y) {
   }
   const s = live.sessions.find((one) => one.name === name);
   const pick = (kind) => {
-    const q = question(kind, s);
+    const q = question(kind, s, calledOf(name, true));
     if (q) asking = { ...q, onyes: () => { asking = null; lifecycleOf(name, kind); } };
     else lifecycleOf(name, kind);
   };

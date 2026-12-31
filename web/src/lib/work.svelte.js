@@ -19,6 +19,9 @@ const named = (path) => path.split('/').filter(Boolean).map((part) => { try { re
 /** Whether an address is at the built-in Git server, which only Agenity and its agents reach. */
 export const isHere = (address) => { const at = plain(address), git = plain(gitHere()); return !!at && at.origin === git?.origin; };
 
+/** Whether a person can open an address from where they are. One that means "this computer" means the computer of Agenity here. */
+export const canOpen = (address) => /^https?:\/\//.test(address || '') && !isHere(address) && !/^https?:\/\/(localhost|127\.|\[::1\])/.test(address);
+
 /** The repository of this agent when it is at the built-in Git server, else "". */
 export function repoHere(agent) {
   const repo = sessions.find((s) => s.name === agent)?.repo_url, git = plain(gitHere());
