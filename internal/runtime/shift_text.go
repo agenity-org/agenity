@@ -59,9 +59,11 @@ const (
 // tellToBegin types the first word into an agent that goes on with the work of another one:
 // nobody else tells it that something is open. It is typed after each start until it works.
 func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
+	r.saying.Lock()
 	r.mu.Lock()
 	if d.took == nil || d.took.Worked {
 		r.mu.Unlock()
+		r.saying.Unlock()
 		return
 	}
 	t, on, asRole := *d.took, d.runsOnto(), d.chosen == nil
@@ -76,6 +78,7 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 		}
 		r.mu.Unlock()
 	}
+	r.saying.Unlock()
 	text := ""
 	switch {
 	case t.Moved != nil:

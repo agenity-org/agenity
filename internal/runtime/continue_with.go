@@ -659,7 +659,7 @@ func (r *Runtime) saysWhy(d *desired) {
 	r.tellPerson(d, line)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d.took != nil {
+	if d.took != nil && d.took.Says == line { // else there is something new to say
 		d.took.Says = ""
 	}
 	_ = r.saveLocked(d)
@@ -672,9 +672,11 @@ func (r *Runtime) goesBack(d *desired, why string, now time.Time) {
 	if !ok {
 		return
 	}
+	r.saying.Lock()
 	r.mu.Lock()
 	if r.desired[d.id] != d || d.took == nil || d.took.Back == nil || session == "" && d.state == stateStarting {
 		r.mu.Unlock()
+		r.saying.Unlock()
 		release()
 		return
 	}
@@ -706,6 +708,7 @@ func (r *Runtime) goesBack(d *desired, why string, now time.Time) {
 		*d, left = was, nil
 	}
 	r.mu.Unlock()
+	r.saying.Unlock()
 	if err == nil && session != "" {
 		if err := r.stop(name, session); err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)

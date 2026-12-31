@@ -400,6 +400,7 @@ type Runtime struct {
 	itselfWakes chan struct{}                      // KeepItself looks again
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
+	saying      sync.Mutex                         // held over a line about who goes on, and over the change that makes it wrong; taken before mu
 	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 
