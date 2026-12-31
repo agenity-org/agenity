@@ -148,7 +148,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           (state.said[name] ??= []).push(m); news();
           return json(r, 201, m);
         }
-        if (what === 'chats') return json(r, 200, { messages: state.said[name] ?? [] });
+        if (what === 'chats') return json(r, 200, { messages: state.said[name] ?? [], ...(state.old ? {} : { off: !!state.mineIs.off }) });
         if (what === 'home' && !state.old) {
           if (q.method === 'POST') return json(r, 200, { ok: true });
           const home = state.homes[url.searchParams.get('project') ?? 'all'];

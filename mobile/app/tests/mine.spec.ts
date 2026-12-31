@@ -174,6 +174,63 @@ test('under a message stands what was noted of it, and one tap takes it back', a
   expect(agenity.state.mineSent).toEqual([['PATCH', 'own-a', { team: '' }], ['DELETE', 'own-a', {}]]);
 });
 
+const SECRET = 'The password of the shop is sunflower.';
+const LOOKS = 'This looks like a password, a key or the number of a card. Agenity never notes or keeps one. Passwords and keys belong in the settings of an agent, under “Keys of this installation”.';
+
+test('a password is not noted: under that message stands why, and the phone does not write down which one it is', async ({ app, agenity, page }) => {
+  const m = agenity.state.said.ada.findLast((x: any) => x.by_person)!;
+  m.body = SECRET;
+  await app('/chat/ada');
+  await expect(page.getByText(SECRET)).toBeVisible();
+  await expect(page.getByTestId('not-noted')).toHaveCount(0);
+  m.not_noted = true;
+  agenity.news();
+  await expect(page.getByTestId('message').filter({ hasText: SECRET }).getByTestId('not-noted')).toHaveText(t.notNoted);
+  await expect(page.getByTestId('not-noted')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(Object.values(localStorage))), 'the chat is kept for the time without a line').toContain('sunflower');
+  expect(await page.evaluate(() => JSON.stringify(Object.values(localStorage)))).not.toContain('not_noted');
+});
+
+test('while they speak off the record each conversation says so where they write, and one tap ends it', async ({ app, agenity, page }) => {
+  await app('/chat/ada');
+  const line = page.getByTestId('off-the-record').filter({ visible: true });
+  await expect(page.getByTestId('message').first()).toBeVisible();
+  await expect(line).toHaveCount(0);
+  agenity.state.mineIs.off = true; // on another device
+  agenity.news();
+  await expect(line).toContainText(t.offHere);
+  agenity.state.refuses = 'What you have here is all still there, but its key cannot be opened now. The log says why.';
+  await line.getByRole('button', { name: t.offEnds }).click();
+  await expect(line.getByRole('alert')).toContainText('its key cannot be opened now');
+  await expect(line).toContainText(t.offHere);
+  agenity.state.refuses = '';
+  await line.getByRole('button', { name: t.offEnds }).click();
+  await expect(line).toHaveCount(0);
+  expect(agenity.state.mineSent.at(-1)).toEqual(['PUT', 'off-the-record', { off: false }]);
+  // They begin it on this phone: the place where they speak with Agenity itself says it as well.
+  await app('/library?whose=mine');
+  await page.getByRole('button', { name: t.off, exact: true }).click();
+  await expect(page.getByText(t.isOff)).toBeVisible();
+  await page.getByRole('tab', { name: 'Talk' }).click();
+  await expect(line).toContainText(t.offHere);
+});
+
+test('a password that they write down, or that stands in what they want to keep, is refused in the words of Agenity', async ({ app, agenity, page }) => {
+  agenity.state.refuses = LOOKS;
+  await app('/sentence');
+  await page.getByRole('textbox', { name: t.sentence }).fill(SECRET);
+  await page.getByRole('button', { name: t.save }).click();
+  await expect(page.getByText(LOOKS)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: t.sentence }), 'they can put it into other words').toHaveValue(SECRET);
+  const why = 'This was not kept: something in order.html looks like a password, a key or the number of a card. Ask kim to take it out and to show it again.';
+  agenity.state.refuses = why;
+  await app('/');
+  const look = page.getByTestId('look');
+  await look.getByRole('button', { name: 'Keep for the project' }).click();
+  await expect(look.getByRole('alert')).toHaveText(why);
+  await expect(look.getByRole('button', { name: 'Keep for me' }), 'and it can still be let go').toBeEnabled();
+});
+
 test('an Agenity from before that, and one that does not answer, say so', async ({ app, agenity, page }) => {
   agenity.state.old = true;
   await app('/library?whose=mine');

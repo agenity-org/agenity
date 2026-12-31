@@ -27,6 +27,7 @@ export type Message = {
   item?: Item & { ended?: string; said?: string }; // what Agenity knows about a question, a decision and something to look at
   at_once?: { text: string; by?: string; at: string }; // the first word, because the agent was at work
   noted?: Noted[];
+  not_noted?: boolean; // something of it looks like a password or a key, and nobody notes one
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
   says?: boolean; // the person is still saying it
   place?: Where; // where they were when they began to say it: a message can wait for the line longer than they stay there
@@ -47,10 +48,11 @@ type Now = {
   rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
   forYou: number; // questions that wait for the person, as Agenity counts them
   talks: number; // when the person began the last conversation aloud, on whatever device: a number of Agenity
+  off: boolean; // the person speaks off the record, to every agent; each of their conversations says it
   trouble: string;
 };
 
-const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, forYou: 0, talks: 0, trouble: '' };
+const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, forYou: 0, talks: 0, off: false, trouble: '' };
 let now: Now = NOTHING;
 const ears = new Set<() => void>();
 function change(part: Partial<Now>) {
@@ -212,9 +214,9 @@ export function loadChat(name: string) {
   if (!load) {
     load = paced(async () => {
       try {
-        const got = (await ask<{ messages: Message[] }>('GET', at(name, 'messages'))).messages ?? [];
+        const is = await ask<{ messages: Message[]; off?: boolean }>('GET', at(name, 'messages')), got = is.messages ?? [];
         const mine = (now.mine[name] ?? []).filter((m) => m.says || !arrived(m, got));
-        change({ said: { ...now.said, [name]: got }, mine: { ...now.mine, [name]: mine } });
+        change({ said: { ...now.said, [name]: got }, mine: { ...now.mine, [name]: mine }, off: !!is.off });
         keep(); read(name);
         for (const hear of hears) hear(name, got);
       } catch { /* the line says what is wrong */ }
@@ -342,7 +344,7 @@ function keep() {
   clearTimeout(later);
   later = setTimeout(() => {
     if (now.phase !== 'ready') return;
-    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST).map((m) => ({ ...m, noted: undefined }))]));
+    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST).map((m) => ({ ...m, noted: undefined, not_noted: undefined }))]));
     memory.write('chats', { chats: now.chats, said, forYou: now.forYou });
   }, 1000);
 }

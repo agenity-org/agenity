@@ -127,6 +127,7 @@ things are the phone's own:
 
 - It writes none of it into its folder. It is locked at Agenity, and a copy on the phone would be a second place from which it can be read. Without a line
   the app therefore says that it cannot be shown now. The chats stay on the phone as before, so a message is still there to be read; what was noted of it is not.
+  Neither is that something of it was not noted because it looks like a password: that would say in which message to look for one.
 - One forgets one thing at a time. "Forget all about me" and "Take it along" are not there, and Agenity refuses them to a phone: whoever finds it open can
   neither destroy all of it nor carry it away.
 - A sentence is written on a page of its own, because the keyboard covers half of a sheet.
