@@ -477,6 +477,7 @@ export async function standIn() {
     if (window) return json(s.logins.find((l) => l.id === window) ?? { error: 'This window has ended. Start again.' }, s.logins.some((l) => l.id === window) ? 200 : 404);
     const [, whom] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)$/) ?? [];
     if (whom && method === 'PATCH') { Object.assign(s.claude.find((a) => a.id === whom), 'use' in body ? { use: body.use } : { name: body.name, label: body.name }); return json({ id: whom }); }
+    if (path === '/api/v1/people/links' && method === 'POST') { const l = { id: `l-${(s.people.links ?? []).length + 1}`, for: body.for ?? '', until: new Date(Date.now() + 36e5).toISOString() }; s.people.links = [...(s.people.links ?? []), l]; return json({ ...l, code: 'made-up' }); }
     if (path === '/api/v1/people/me' && method === 'PATCH') {
       if (body.read) s.people.found = false;
       if (body.browsers) s.people.browsers = s.people.browsers.map(({ new: _, ...b }: any) => b);

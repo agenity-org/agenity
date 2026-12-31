@@ -705,7 +705,7 @@ func TestDisconnectWhileAFileIsRead(t *testing.T) {
 	select {
 	case err := <-round:
 		t.Fatalf("the file has an end: %v", err)
-	case <-time.After(6 * time.Second): // it is read by now
+	case <-time.After(2 * time.Second): // it is read by now, for more than four seconds on the fastest machine
 	}
 	from := time.Now()
 	if _, err := h.Disconnect(t.Context(), "mira", id); err != nil || time.Since(from) > time.Second {
