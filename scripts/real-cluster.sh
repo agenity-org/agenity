@@ -58,7 +58,8 @@ trouble() {
   echo "-- the last events"
   k get events --sort-by=.lastTimestamp | tail -25 | cut -c1-400
   echo "-- the agents, as the page shows them"
-  api GET sessions | jq -c '.sessions[] | {name, live, where, far, note, coming_back}'
+  api GET sessions | jq -c '.sessions[] | {name, live, exited, where, far, note, coming_back}'
+  api GET chats | jq -c '.chats[] | {name, state, why}'
   for who in ada ben; do
     echo "-- the chat of $who"
     api GET "chats/$who/messages" | jq -c '.messages[-8:][] | {at, by_person, kind, body: .body[:400]}'
@@ -220,7 +221,7 @@ answer() {
 }
 
 # told <words> is how many lines of the person's inbox have these words.
-told() { api GET inbox | jq --arg w "$1" '[(.inbox // [])[] | select(.body | contains($w))] | length'; }
+told() { api GET inbox | jq --arg w "$1" '[(.inbox // [])[] | select(.from == "runtime" and (.body | contains($w)))] | length'; }
 # twice is what stands more than once in the chat of an agent.
 twice() { api GET "chats/$1/messages" | jq -r '[.messages[].body] | group_by(.)[] | select(length > 1) | .[0]'; }
 
@@ -258,6 +259,7 @@ kubeadmConfigPatches:
     kind: ClusterConfiguration
     apiServer:
       extraArgs:
+        # Only for Pods that say nothing of it themselves: those on a Claude account. By itself it is 300.
         default-not-ready-toleration-seconds: "30"
         default-unreachable-toleration-seconds: "30"
 END
@@ -396,7 +398,7 @@ point_2() {
   say "ada: $says"
   [ "$says" = "I read why: $why 5242880 and flour" ] || fail "ada does not know why, has not what it pushed, or has not ended its work"
   [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET inbox)"
-  say "the person: $(api GET inbox | jq -r --arg w "$why" '.inbox[] | select(.body | contains($w)) | .body')"
+  say "the person: $(api GET inbox | jq -r --arg w "$why" '.inbox[] | select(.from == "runtime" and (.body | contains($w))) | .body')"
   steps=$(answer ben long 90)
   say "ben: $steps"
   at=$(jq '.finishedAt | fromdate' <<< "$how")
@@ -623,7 +625,15 @@ point_5() {
 # there <command...> runs something on the computer that is cut off.
 there() { "$engine" exec "$away" "$@"; }
 # net <I|D>: puts in the rules that let nothing in or out of that computer, or takes them away.
-net() { there iptables -t raw "-$1" PREROUTING -i eth0 -j DROP && there iptables -t mangle "-$1" POSTROUTING -o eth0 -j DROP; }
+# Both kinds of addresses: with one of them left the computer goes on telling the cluster that it is well.
+net() {
+  local ip
+  for ip in iptables ip6tables; do
+    there "$ip" -t raw "-$1" PREROUTING -i eth0 -j DROP && there "$ip" -t mangle "-$1" POSTROUTING -o eth0 -j DROP || return 1
+  done
+}
+# silent is whether the cluster has noticed that this computer says nothing any more.
+silent() { kubectl get node "$away" -o json | jq -e '.status.conditions[] | select(.type == "Ready" and .status == "Unknown")'; }
 # container <uid> is the container of a Pod that runs there, as that computer itself knows it.
 container() { there crictl ps -q --label "io.kubernetes.pod.uid=$1" | grep .; }
 leaves() { k get pod "$1" -o json | jq -e .metadata.deletionTimestamp; }
@@ -637,18 +647,30 @@ point_6() {
   within 90 "cleo asks for a sign-in" asks_sign_in cleo
   kubectl uncordon "$house" > /dev/null
   old_ada=$(uid ada) old_ben=$(uid ben) old_at=$(pod ada | jq -r .metadata.name)
-  # ada is at work, and would push at the end of it.
+  # ada is at work, and something that it has started pushes as soon as it can.
   # shellcheck disable=SC2016
-  asks ada cut 'run: for n in $(seq 100); do date +%s > ~/alive; sleep 1; done; echo old > old.txt; git add old.txt; git commit -qm old; git push -q; echo "says the old one"' \
+  asks ada cut 'run: setsid sh -c "sleep 30; echo old > old.txt; git add old.txt; git commit -qm old; until timeout 10 git push -q 2>> ~/push; do echo refused >> ~/push; date +%s > ~/alive; sleep 2; done" > /dev/null 2>&1 & for n in $(seq 100); do date +%s > ~/alive; sleep 1; done; echo "says the old one"' \
     'smaller: echo "says $(cat list.txt), and $(ls old.txt 2> /dev/null | wc -l) of the old one"'
   # shellcheck disable=SC2016
   within 60 "ada is at work" inside ada sh -c 'test -s ~/alive'
   cid=$(container "$old_ada")
 
-  # Nothing gets in or out any more, as when a cable is pulled. What runs there goes on.
+  says=$(pod ada | jq -c '[.spec.tolerations[] | "\(.key) \(.tolerationSeconds)"]')
+  say "the Pod of ada waits for a silent computer: $says"
+  [ "$(jq -c 'map(split(" ")[1]) | unique' <<< "$says")" = '["60"]' ] || fail "that is not a minute"
+
+  # Nothing gets in or out any more, as when a cable is pulled, and the computer tells the cluster
+  # nothing. What runs there goes on, which a computer that stands still would not show.
+  there systemctl stop kubelet
   net I
   from=$SECONDS cut=$(date +%s)
-  within 240 "ada has a new Pod" another "$old_ada" ada
+  if ! (within 120 "the cluster notices that the computer is silent" silent); then
+    say "how it still speaks:"
+    there sh -c 'ip -br address; ss -tn "dport = :6443"; iptables-save -c | grep DROP; ip6tables-save -c | grep DROP'
+    return 1
+  fi
+  say "the cluster has noticed it after $((SECONDS - from)) s"
+  within 180 "ada has a new Pod" another "$old_ada" ada
   within 60 "ben has a new Pod" another "$old_ben" ben
   say "new Pods $((SECONDS - from)) s after the cut"
   for who in ada ben; do [ "$(on "$who")" = "$house" ] || fail "the new Pod of $who is not on $house"; done
@@ -656,7 +678,10 @@ point_6() {
   container "$old_ada" > /dev/null || fail "the old container of ada does not run any more, so this shows nothing"
   last=$(there crictl exec "$cid" cat /home/agent/alive)
   say "the old container of ada still runs there, and its step went on for $((last - cut)) s after the cut"
-  [ "$((last - cut))" -gt 20 ] || fail "it did not go on"
+  [ "$((last - cut))" -gt 60 ] || fail "it did not go on"
+  says=$(there crictl exec "$cid" cat /home/agent/push) || true
+  [ -n "$says" ] || fail "it did not try to push"
+  say "it tries to push again and again: $(tail -n 2 <<< "$says" | tr "\n" " " | cut -c1-200)"
   went="The computer of the cluster went away with it."
   says=$(answer ada cut 120)
   say "ada: $says"
@@ -671,7 +696,6 @@ point_6() {
   say "the page says of cleo: $(row cleo | jq -c '.far // .coming_back')"
 
   # It is back. The kubelet would end the old container. Without it, that one has to do so itself.
-  there systemctl stop kubelet
   net D
   from=$SECONDS
   within 90 "the old container of ada ends by itself" no container "$old_ada"
