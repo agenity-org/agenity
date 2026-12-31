@@ -543,13 +543,20 @@ func (a *scoring) count(p *Part, r *PartRule) {
 
 func isOpen(t *Ticket) bool { return t.marks()[areOpen] > 0 }
 
-// measure takes what the last round of the main branch said.
+// measure takes what is known last of the main branch. A check that has not run says nothing new: often no round had the very same
+// files, and then the number before it stays, with its own day.
 func (a *scoring) measure(p *Part) {
 	all := a.measures[p.Part]
 	n := sort.Search(len(all), func(i int) bool { return all[i].on.After(a.t) }) - 1
 	if n < 0 {
 		p.Why = WhyNotYet
 		return
+	}
+	for i := n; i >= 0; i-- {
+		if all[i].Why != WhyNotRun {
+			n = i
+			break
+		}
 	}
 	m := all[n]
 	p.At, p.Tool, p.Data, p.Why = m.on, m.Tool, m.Rules, m.Why

@@ -188,8 +188,9 @@ test.describe('with the keyboard alone', () => {
   });
 });
 
-// Each agent writes down which size its terminal has, whenever that changes.
-const saysItsSize = `cat > "$HOME/says" <<'END'
+// Each agent writes down which size its terminal has, whenever that changes. They share one home, so each has a file of its own: one that is
+// written anew while another one starts from it is empty for a moment, and that one ends at once.
+const saysItsSize = `cat > "$HOME/says-$$" <<'END'
 stty -echo
 trap 'new=1' WINCH
 new=1
@@ -201,7 +202,7 @@ while :; do
   sleep 0.2
 done
 END
-exec bash "$HOME/says"
+exec bash "$HOME/says-$$"
 `;
 
 test.describe('at every width, with the real program', () => {

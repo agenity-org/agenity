@@ -41,6 +41,7 @@ const day = (d: number, h = 0, month = 0) => Date.UTC(2027, month, d, h - 4); //
 
 test('six scores stand there with what takes the most from each, and no number over all of them', async ({ page }) => {
   await open(page, 'shop');
+  await expect(part(page).getByRole('listitem').getByRole('link')).toHaveCount(6);
   const names = await part(page).getByRole('listitem').getByRole('link').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
   expect(names).toEqual([
     'Plan: 69 of 100. Loses most through tickets that do not say when they are proven.',

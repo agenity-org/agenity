@@ -28,7 +28,8 @@ way to count looks like progress, and a number that is compared between two peop
 **2. The rules are one file, `internal/ledger/scores.json`,** with a version. The page gets them with the answer and shows them, so what a person reads is what counted. A new version is a new entry, and the old ones stay.
 Agenity writes into the log of a project when a new one begins to count (`scores.ruled`). A day is scored by the version that held when it ended, so old values stay, and the course marks the day.
 
-**3. What is not measured is a gap with its reason.** A part without a number has none, the others make the axis, and when too little of the weight is measured the axis has no number. The chart leaves it out, and the page says why. Two
+**3. What is not measured is a gap with its reason.** A part without a number has none, the others make the axis, and when too little of the weight is measured the axis has no number. The chart leaves it out, and the page says why. A check
+that has not run on the newest files of the main branch says nothing new: the number before it stays, and the page says of which day it is. Two
 exceptions, both to the side of care: Security has a number only when all of it is measured, and one critical finding is said also when the rest is not. What a project cannot have (no library, so
 no weak spot in one) is not missed.
 
