@@ -24,7 +24,7 @@
 -->
 <script>
   import { stays } from '../../lib/here.svelte.js';
-  import { inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
+  import { cardsOf, inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
   import AsOf from '../../parts/AsOf.svelte';
   import Badge from '../../parts/Badge.svelte';
   import Bar from '../../parts/Bar.svelte';
@@ -41,6 +41,7 @@
   import Small from '../state/Small.svelte';
   import Kept from './Kept.svelte';
   import Look from './Look.svelte';
+  import Proofs from './Proofs.svelte';
   import Question from './Question.svelte';
 
   let { home = null, of = '', since = 0, waits = false, trouble = '', hero = null, fell = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
@@ -159,7 +160,10 @@
             <h2 id="home-you">{past ? t.forYouThen : t.forYou} {#if !past}<Badge count={home.for_you} />{:else if home.for_you}<span class="n">{home.for_you}</span>{/if}</h2>
             {#if home.questions.length}
               <p class="soft">{t.only}</p>
-              {#each home.questions as q (q.id)}<Question {q} who={whoIs(q.from, q.team)} when={when(q.at)} {past} {onsent} />{/each}
+              {#each cardsOf(home.questions) as [card, qs] (card)}{@const q = qs[0]}
+                {#if q.proof}<Proofs all={qs} who={whoIs(q.from, q.team)} when={when(q.at)} {past} {onsent} />
+                {:else}<Question {q} who={whoIs(q.from, q.team)} when={when(q.at)} {past} {onsent} />{/if}
+              {/each}
             {:else if past || t.quiet(home)}<p class="soft">{past ? t.nothingThen : t.quiet(home)}</p>{/if}
             {#if home.rest?.length && !past}<div class="rest"><Rests rests={home.rest} called={whoIs} /></div>{/if}
             {#if waited}<p class="soft" data-testid="home-waited">{waited}</p>{/if}

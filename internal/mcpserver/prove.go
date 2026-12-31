@@ -162,22 +162,12 @@ func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, r
 	if err != nil {
 		return nil, s.whoCan(err, me, repo)
 	}
-	why = strings.TrimSpace(why)
 	if to.Person {
-		s.rt.AsksPerson(w.Name, foryou.Item{Text: fmt.Sprintf("Ticket %d, %s: does it work?", number, issue.Title), Why: why, Choices: []string{board.Works, board.WorksNot}, Ticket: number, Repo: runtime.RepoAddress(repo), Proof: true})
+		s.rt.AsksPerson(w.Name, board.AsksThem(repo, issue, why))
 		s.changed(w, "ticket_changed", "the person is asked to look: ticket #%d in %s", number, repo)
 		return map[string]any{"number": number, "url": issue.URL, "did": "it waits for the person under what waits for them, with what you wrote. Their answer is the proof, and you get it as a message. Go on with what needs no answer"}, nil
 	}
-	rule := ledger.RuleOf(issue.Type)
-	text := fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false) and seen (what you did and what you saw). When it does not work, say so: that is worth as much.",
-		number, issue.Title, issue.Proven, rule.Says, number)
-	if needs := rule.Needs(); needs != "" {
-		text += " When it works, it needs " + needs + "."
-	}
-	if why != "" {
-		text += "\n" + why
-	}
-	if no := s.tells(w, by, text); no != nil {
+	if no := s.tells(w, by, board.AsksToLook(issue, why)); no != nil {
 		return nil, no
 	}
 	s.changed(w, "ticket_changed", "%s is asked to look: ticket #%d in %s", by, number, repo)

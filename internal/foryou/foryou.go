@@ -6,6 +6,7 @@
 package foryou
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +87,12 @@ type Item struct {
 	Repo   string `json:"repo,omitempty"`  // of that ticket, and where something to look at can be kept
 	Proof  bool   `json:"proof,omitempty"` // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
 	Plan   string `json:"plan,omitempty"`  // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
+
+	// Of a question about a proof (docs/adr/0052). With is the one that was open when it came: both stand on one card, and
+	// it does not ring. Opens is what there is to open, a file or an address. Shut: its ticket was closed before anybody was asked.
+	With  string   `json:"with,omitempty"`
+	Opens []string `json:"opens,omitempty"`
+	Shut  bool     `json:"shut,omitempty"`
 
 	// Of a question: why nobody else can answer it, what there is to choose from, and what the
 	// agents do until the answer is there.
@@ -201,8 +208,21 @@ func (l *List) Ask(q Item) (Item, Was) {
 	}
 	q.Kind = Question
 	q.Times++
+	if q.Proof {
+		q.With = l.cardLocked(q)
+	}
 	l.addLocked(q)
 	return q, New
+}
+
+// cardLocked is the question whose card another one about a proof joins, "" when none of that agent is open.
+func (l *List) cardLocked(q Item) string {
+	for _, o := range l.kept.Items {
+		if o.Kind == Question && o.Proof && o.Open() && o.Team == q.Team && o.Person == q.Person && o.By == q.By {
+			return cmp.Or(o.With, o.ID)
+		}
+	}
+	return ""
 }
 
 // Add notes something that is no question.

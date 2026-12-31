@@ -29,19 +29,20 @@ type home struct {
 	homeInShort          // its name is "" for all of them, and for the agents without a project
 	Names       []string `json:"names"` // of all projects
 
-	Questions []foryou.Item `json:"questions"` // the oldest first
-	Look      []foryou.Item `json:"look"`      // what there is to look at
-	Work      []worksNow    `json:"work"`      // who is at work
-	Rest      []restsNow    `json:"rest"`      // who cannot go on now, and why
-	News      []news        `json:"news"`      // the newest first
-	More      int           `json:"more_news"` // that are not in the list
-	Since     time.Time     `json:"since"`     // what is new came after that
-	First     bool          `json:"first"`     // they have not been here before, so it is one day
-	Decided   []foryou.Item `json:"decided"`   // that the person can still take back, the newest first
-	Waited    []foryou.Day  `json:"waited"`    // how much the person was needed, today last
-	Kept      int           `json:"kept"`      // so many things they have kept for themselves, of all projects
-	Projects  []homeInShort `json:"projects"`  // only on the page above all
-	Tickets   string        `json:"tickets"`   // "", "none", "old" (the server does not answer) or "not read"
+	Questions []foryou.Item `json:"questions"`        // the oldest first
+	Look      []foryou.Item `json:"look"`             // what there is to look at
+	Work      []worksNow    `json:"work"`             // who is at work
+	Rest      []restsNow    `json:"rest"`             // who cannot go on now, and why
+	Proofs    []looksAt     `json:"proofs,omitempty"` // the tickets that wait for their proof, but those that are asked about above
+	News      []news        `json:"news"`             // the newest first
+	More      int           `json:"more_news"`        // that are not in the list
+	Since     time.Time     `json:"since"`            // what is new came after that
+	First     bool          `json:"first"`            // they have not been here before, so it is one day
+	Decided   []foryou.Item `json:"decided"`          // that the person can still take back, the newest first
+	Waited    []foryou.Day  `json:"waited"`           // how much the person was needed, today last
+	Kept      int           `json:"kept"`             // so many things they have kept for themselves, of all projects
+	Projects  []homeInShort `json:"projects"`         // only on the page above all
+	Tickets   string        `json:"tickets"`          // "", "none", "old" (the server does not answer) or "not read"
 	Read      time.Time     `json:"tickets_read,omitzero"`
 	Now       time.Time     `json:"now"`     // by the clock of Agenity
 	Guessed   int           `json:"guessed"` // of the points: nobody has sized those tickets yet
@@ -287,7 +288,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		}
 		return n
 	}
-	tickets, still := map[string]*homeTicket{}, map[string]bool{}
+	tickets, still, looked := map[string]*homeTicket{}, map[string]bool{}, map[string]bool{}
 	for _, p := range projects {
 		short := homeInShort{Name: p.name, Lead: p.lead, Left: p.left, ForYou: count(h.Questions, p.name), AtWork: len(p.work), AllRest: p.allRest(), ToLookAt: count(h.Look, p.name)}
 		short.Proven, short.Of, short.Unit = howFar(p.counted)
@@ -308,6 +309,10 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			if i.Ended != nil && !i.Dropped && i.Ended.After(since) && !i.Ended.After(now) {
 				h.News = append(h.News, news{ID: fmt.Sprint("ticket ", i.Number, " ", p.name), Kind: "ticket", Team: p.name, Text: i.Title, At: *i.Ended, Ticket: t})
 			}
+		}
+		if p.repo != "" && !past && !looked[p.repo] {
+			looked[p.repo] = true
+			h.Proofs = append(h.Proofs, s.whoLooks(ctx, runtime.RepoAddress(p.repo), now)...)
 		}
 		if !all {
 			h.homeInShort, h.Read = short, p.read

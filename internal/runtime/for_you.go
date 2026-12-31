@@ -40,9 +40,39 @@ func (r *Runtime) AsksPerson(from string, q foryou.Item) (foryou.Item, foryou.Wa
 	q = r.itemFrom(from, foryou.Question, q)
 	q, was := r.forYou.Ask(q) // before the message: whoever hears of that finds the question
 	if was == foryou.New {
-		r.inbox(told{q.ID, from, q.Person, foryou.Question, q.Text, inFull(q)})
+		r.inbox(told{id: q.ID, from: from, person: q.Person, kind: foryou.Question, body: q.Text, heard: inFull(q)})
 	}
 	return q, was
+}
+
+// AsksInPlaceOf puts questions whether tickets work before the person in the name of the one who leads, because that one has not asked
+// (docs/adr/0052). All of them are one message, and none when their card is there already. For the agent nothing is different by that:
+// what the person has asked it is still open, and it waits for no answer.
+func (r *Runtime) AsksInPlaceOf(lead string, all []foryou.Item) {
+	var first foryou.Item
+	var more []string
+	for _, q := range all {
+		q, was := r.forYou.Ask(r.itemFrom(lead, foryou.Question, q))
+		switch {
+		case was != foryou.New:
+		case first.ID == "":
+			first = q
+		default:
+			more = append(more, q.Text)
+		}
+	}
+	switch {
+	case first.ID == "":
+		return
+	case first.With != "":
+		r.wakeForPerson(first.Team)
+		return
+	}
+	heard := inFull(first)
+	if len(more) > 0 {
+		heard += "\nThe same is asked about these, and each has its own answer:\n" + strings.Join(more, "\n")
+	}
+	r.inbox(told{id: first.ID, from: lead, person: first.Person, kind: foryou.Question, body: first.Text, heard: heard, instead: true})
 }
 
 // TellsPerson tells the person something that has a kind, and is no question.
@@ -55,7 +85,7 @@ func (r *Runtime) TellsPerson(from string, kind foryou.Kind, i foryou.Item) fory
 	default:
 		r.forYou.Add(i)
 	}
-	r.inbox(told{i.ID, from, i.Person, kind, i.Text, "[" + string(kind) + "] " + i.Text})
+	r.inbox(told{id: i.ID, from: from, person: i.Person, kind: kind, body: i.Text, heard: "[" + string(kind) + "] " + i.Text})
 	return i
 }
 
@@ -144,8 +174,17 @@ func passesKind(kind foryou.Kind, owed bool) bool {
 // TicketClosed ends the questions about a ticket: nobody needs their answer any more. It returns those that it has
 // ended: whoever asked waits for the answer, so whoever calls this lets them hear that none comes.
 func (r *Runtime) TicketClosed(repo string, number int) []foryou.Item {
-	why := fmt.Sprintf("Ticket #%d is closed, so nobody needs the answer any more.", number)
-	return r.endsAll(foryou.Closed, why, func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
+	return r.endsAll(foryou.Closed, closedNow(number), func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
+}
+
+// TicketShut does so when somebody has closed it at the Git server. That proves nothing: a question whether it works that came
+// when it was closed already goes on.
+func (r *Runtime) TicketShut(repo string, number int) []foryou.Item {
+	return r.endsAll(foryou.Closed, closedNow(number), func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo && !i.Shut })
+}
+
+func closedNow(number int) string {
+	return fmt.Sprintf("Ticket #%d is closed, so nobody needs the answer any more.", number)
 }
 
 // NoProof does so with the questions whether a ticket works, when it does not wait for that any more.
@@ -209,9 +248,12 @@ func (r *Runtime) AnswerFound(by Caller, id, why string) (foryou.Item, error) {
 		return q.Team != me.Team || !own && (!me.Leads() || q.Person != whose)
 	})
 	at := slices.IndexFunc(mine, func(q foryou.Item) bool { return q.ID == id })
-	switch {
-	case at < 0 && len(mine) == 1 && id == "":
+	if at < 0 && len(mine) == 1 && id == "" {
 		at = 0
+	}
+	switch {
+	case at >= 0 && mine[at].Proof:
+		return foryou.Item{}, fmt.Errorf("whether ticket #%d works says somebody who has looked, and then this question ends by itself: you with agenity.prove (number, passed, seen) when you did not build it, or the person", mine[at].Ticket)
 	case at < 0 && len(mine) == 0:
 		return foryou.Item{}, fmt.Errorf("no question of your project waits for the person")
 	case at < 0:

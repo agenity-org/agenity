@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -32,6 +33,8 @@ func (s someRounds) Set(want checks.Settings) error {
 	}
 	return os.WriteFile(filepath.Join(s.dir, "set"), fmt.Append(nil, want), 0o600)
 }
+
+func (s someRounds) Checking(context.Context, string, int) bool { return false }
 
 func (s someRounds) Again(id string) error {
 	switch id {

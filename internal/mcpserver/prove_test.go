@@ -719,8 +719,17 @@ func TestTheLeadHearsWhatWaitsForItsProof(t *testing.T) {
 	if said := ends(p.lead); !strings.Contains(said, fmt.Sprintf("Ticket #%d is in, and nobody has seen it work", n)) || !strings.Contains(said, "agenity.prove") {
 		t.Errorf("the lead hears %q", said)
 	}
+	if who, let, idle := p.rt.LetPass(p.h.Repo(), n, time.Now(), time.Now()); who != "lead" || let || idle {
+		t.Errorf("it has heard it a moment ago, and %s has let it pass: %v, %v", who, let, idle)
+	}
 	if said := ends(p.lead); said != "" { // the end of what it did about that
 		t.Errorf("a second time: %s", said)
+	}
+	if _, let, _ := p.rt.LetPass(p.h.Repo(), n, time.Now(), time.Now()); !let {
+		t.Error("its step is over without a question, and nobody asks in its place")
+	}
+	if _, let, _ := p.rt.LetPass(p.h.Repo(), n+1, time.Now(), time.Now()); let {
+		t.Error("it has let another one pass of which it has never heard")
 	}
 	if said := ends(p.lead); said != "" {
 		t.Errorf("a third time: %s", said)

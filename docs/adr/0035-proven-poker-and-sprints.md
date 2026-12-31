@@ -179,4 +179,4 @@ that would need weeks of each, and the work is never the same.
 - Agenity cannot keep a model from knowing a public repository. In what it is given there is no size and no card.
 - Each ticket needs a second look, by another agent or by the person. That costs tokens, and they are booked as `proof`.
 - An agent that writes past Agenity can change the words of a ticket at the server, also "Proven when". It cannot prove by that.
-- A project whose lead forgets the proof shows a growing column "Waits for proof" and no progress. That is the truth.
+- A project whose lead forgets the proof shows a growing column "Waits for proof" and no progress. That is the truth, and since [0052](0052-somebody-is-asked-whether-it-works.md) not the end of it: Agenity asks in the place of the lead.

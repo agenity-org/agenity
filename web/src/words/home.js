@@ -1,7 +1,22 @@
 // What Home says, and the questions and the things to look at that stand in the chat too.
 import { long } from './state.js';
 const times = (n) => (n === 1 ? 'once' : `${n} times`);
-const NOTHING = 'Nothing waits for you.', GOES_ON = `${NOTHING} The team goes on.`;
+const NOTHING = 'Nothing waits for you.';
+
+/** A ticket that waits for its proof, and with whom that is: somebody, or this person, who was asked and can still say it.
+ *  @typedef {{ ticket: number, who?: string, yours?: boolean }} Looks */
+/** @param {Looks[]} proofs
+ *  @param {boolean} more of several projects, whose tickets can have the same number */
+function whoLooks(proofs, more) {
+  const these = (/** @type {Looks[]} */ some) => (some.length === 1 ? (more ? '1 ticket works' : `ticket ${some[0].ticket} works`)
+    : more || some.length > 4 ? `${some.length} tickets work` : `tickets ${some.slice(0, -1).map((p) => p.ticket).join(', ')} and ${some.at(-1)?.ticket} work`);
+  const nobody = proofs.filter((p) => !p.who && !p.yours), yours = proofs.filter((p) => p.yours);
+  return [
+    ...[...new Set(proofs.map((p) => p.who).filter(Boolean))].map((who) => `${who} looks whether ${these(proofs.filter((p) => p.who === who))}.`),
+    nobody.length ? `Agenity sees to it that somebody looks whether ${these(nobody)}.` : '',
+    yours.length ? `You can still say on the Board whether ${these(yours)}.` : '',
+  ];
+}
 
 export default {
   title: 'Home',
@@ -41,15 +56,18 @@ export default {
   forYou: 'For you',
   forYouThen: 'Waited for you then',
   only: 'Only what nobody else can answer.',
-  /** What stands there while nobody asks them anything. Who rests, and why, stands under it.
-   *  @param {{ at_work?: number, all_rest?: boolean, rest?: { why: string }[] }} home */
-  quiet: ({ at_work: works = 0, all_rest: all = false, rest = [] }) => {
+  /** What stands there while nobody asks them anything, also with whom it is when a ticket waits for its proof. Who rests, and why, stands under it.
+   *  @param {{ all?: boolean, at_work?: number, all_rest?: boolean, rest?: { why: string }[], proofs?: Looks[] }} home */
+  quiet: ({ all: more = false, at_work: works = 0, all_rest: all = false, rest = [], proofs = [] }) => {
     const needs = rest.some((r) => r.why === 'halted'); // it goes on when they do something
-    if (all) return needs ? 'The team rests.' : `${NOTHING} The team rests.`;
-    return needs ? '' : works ? GOES_ON : NOTHING;
+    return [needs ? '' : NOTHING, all ? 'The team rests.' : works && !needs ? 'The team goes on.' : '', ...whoLooks(proofs, more)].filter(Boolean).join(' ');
   },
   nothingThen: 'Nothing.',
   waited: (days, asked, hours) => `${days === 1 ? 'Today' : `In the last ${days} days`} you were asked ${times(asked)}. Something waited for you for ${long(hours * 3_600_000)}.`,
+  lookAt: (n) => `${n} tickets are built. Do they work?`,
+  alsoLook: (n) => (n === 1 ? 'And one more ticket:' : `And ${n} more tickets:`),
+  lookMore: (n) => (n === 1 ? 'Show one more' : `Show ${n} more`),
+  open: (what) => `Open ${what.replace(/^https?:\/\/|\/$/g, '')}`,
   youDecide: 'You decide',
   answer: 'Answer …',
   somethingElse: 'Something else …',
