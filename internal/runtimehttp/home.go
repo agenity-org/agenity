@@ -182,6 +182,7 @@ type aProject struct {
 	read       time.Time     // when the server has given them
 	silent     bool          // it does not answer now
 	counted    ledger.Lines  // as the log has it, see ledger.Fold
+	own        map[int]bool  // the tickets that Agenity itself has put there
 	repo       string
 	last       time.Time // the newest word of an agent
 }
@@ -350,6 +351,10 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 		if at >= 0 {
 			p.counted = is.Course.Moments[at].Lines
 		}
+		p.own = map[int]bool{}
+		for _, way := range is.Course.Ways {
+			p.own[way.Number] = way.Own
+		}
 		holds = s.rt.TicketHolders(p.repo)
 	}
 	if then != nil {
@@ -476,8 +481,10 @@ func (p aProject) far() string {
 	switch {
 	case p.repo != "" && p.read.IsZero() && c.Scope == 0:
 		return "The tickets cannot be read now"
-	case c.Scope == 0 && slices.ContainsFunc(p.issues, func(i board.Issue) bool { return !i.Dropped && i.Column != "parked" }):
+	case c.Scope == 0 && slices.ContainsFunc(p.issues, func(i board.Issue) bool { return !i.Dropped && i.Column != "parked" && !p.own[i.Number] }):
 		return "The tickets are not counted yet"
+	case c.Scope == 0 && c.Own > 0: // what Agenity itself has put there is nothing that they have asked for
+		return "Nothing is planned yet"
 	case c.Scope == 0:
 		return "There is no ticket yet"
 	case of == 1:
@@ -521,7 +528,7 @@ func howItStands(p aProject, forYou int, forOthers []string, now time.Time) stri
 
 // howItStood is the same for a moment that is over.
 func howItStood(p aProject, forYou int) string {
-	far := strings.NewReplacer(" are proven", " were proven", " is proven", " was proven", "There is no ticket", "There was no ticket", "are not counted", "were not counted", "cannot be read now", "cannot be read").Replace(p.far())
+	far := strings.NewReplacer("Nothing is planned yet", "Nothing was planned yet", " are proven", " were proven", " is proven", " was proven", "There is no ticket", "There was no ticket", "are not counted", "were not counted", "cannot be read now", "cannot be read").Replace(p.far())
 	return fmt.Sprintf("%s, %s in work, and %s for you.", far, someOf(len(p.work), "ticket was", "tickets were"), someOf(forYou, "question waited", "questions waited"))
 }
 

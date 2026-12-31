@@ -97,6 +97,10 @@ func (g roundGit) Fetch(ctx context.Context, repo, into string, branches ...stri
 type roundLog struct{ rt *runtime.Runtime }
 
 func (l roundLog) Event(e delivery.Event) {
+	if e.Kind == delivery.Line {
+		l.rt.PutThere(e.Repo, e.Ticket)
+		return
+	}
 	meta := map[string]any{"repo": e.Repo}
 	for k, v := range e.Facts {
 		meta[k] = v

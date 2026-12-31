@@ -632,6 +632,16 @@ func TestANewProjectBeginsWithTheLine(t *testing.T) {
 	if len(b.server.tickets) != 1 || r.kept.Projects[b.repo].Line != 1 {
 		t.Fatalf("%q", b.server.tickets)
 	}
+	line := []Event{{Kind: Line, Repo: b.repo, Ticket: 1}}
+	if fmt.Sprint(b.log.all) != fmt.Sprint(line) {
+		t.Errorf("the log hears %+v, and not that this ticket is of Agenity itself", b.log.all)
+	}
+	// So it hears it of a project that a version before has begun.
+	b.log.all = nil
+	r.tellLines()
+	if fmt.Sprint(b.log.all) != fmt.Sprint(line) {
+		t.Errorf("of a project of before the log hears %+v", b.log.all)
+	}
 	if got := r.MayClose(t.Context(), b.repo, 1); !strings.Contains(got, "no green round") {
 		t.Errorf("the line stands before anything was pushed: %q", got)
 	}

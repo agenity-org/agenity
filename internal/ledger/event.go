@@ -53,6 +53,7 @@ const (
 	TicketDropped  Kind = "ticket.dropped"  // Why
 	TicketReopened Kind = "ticket.reopened" //
 	TicketReady    Kind = "ticket.ready"    // its text says when it is proven. Back when it does not any more
+	TicketOwn      Kind = "ticket.own"      // Agenity itself has put it there: nobody asked for it, and it counts apart
 
 	WorkStarted    Kind = "work.started"
 	WorkHandedOver Kind = "work.handed_over" // To, ToID, ToModel, Why. A lead can have no ticket, and nobody can have had it
@@ -86,7 +87,7 @@ const (
 
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
-	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true,
+	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketOwn: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,

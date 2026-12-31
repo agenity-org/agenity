@@ -27,6 +27,7 @@ export function shown(repo, table) {
     if (!to || to === c.column) return c;
     for (const [sum, by] of [[sums[c.column], -1], [sums[to], 1]]) {
       sum.tickets += by;
+      if (c.own) continue; // it counts apart
       if (c.guessed) sum.unsized += by; else sum.points += by * c.points;
     }
     return { ...c, column: to, moves: true };

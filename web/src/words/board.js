@@ -31,6 +31,7 @@ export default {
   about: 'All types of work count. Points burn only when somebody else has proven it in use.',
   column: (id) => COLUMNS[id],
   sum: state.sum,
+  own: state.own,
   sums: (p, t, unsized) => `${points(p)} in ${many(t, 'ticket')}${unsized ? `, ${say(unsized)} of them without a size` : ''}`,
   empty: 'Empty',
   drop: 'Put it here',
@@ -71,7 +72,7 @@ export default {
   },
 
   // The sheet
-  kicker: (n, project, t, size, guessed) => `Ticket ${n} of ${project}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}`,
+  kicker: (n, project, t, size, guessed, own) => `Ticket ${n} of ${project}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}${own ? '. Agenity itself has put it there, and it counts apart' : ''}`,
   ticket: (n, project) => (project ? `Ticket ${n} of ${project}` : `Ticket ${n}`),
   theTicket: 'the ticket',
   sheetFailed: 'The ticket could not be shown',

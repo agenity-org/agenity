@@ -489,6 +489,8 @@ const cases: [string, any, RegExp[]][] = [
   ['one of them has no size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.created', 2, 'ready', 5, false], [60, 'work.built', 1, 'built', 5]]), [/^0 of 10 points proven$/, /10 left: 5 wait for their proof, 5 not begun\./, /5 of these points are a guess: a ticket without a size counts like the usual one\./]],
   ['only those without a size are left', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 1, false], [60, 'ticket.created', 2, 'ready', 1, false], [60, 'ticket.dropped', 1, '', 1, false]]), [/^0 of 1 ticket proven$/, /1 left: 1 not begun\.\s/, /“Piece 1” was dropped/]],
   ['everything is parked', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.parked', 1, 'parked', 5]]), [/^Nothing is open$/, /Each ticket is parked or dropped\./, /“Piece 1” was parked/]],
+  ['a new project, in which only the ticket of Agenity itself stands', small(at(10, 9), [[0, 'ticket.own', 1, 'ready', 2]], {}, [1]), [/^Nothing is planned yet$/, /Agenity’s own work for the project stands apart: 2 points, not proven yet\./, /“Piece 1” counts apart/]],
+  ['the first wish is done, and that ticket is open', small(at(10, 9), [[0, 'ticket.own', 1, 'ready', 2], [60, 'ticket.created', 2, 'ready', 3], [60, 'proof.passed', 2, 'proven', 3]], {}, [1]), [/^All 3 points proven$/, /Nothing is left\. Agenity’s own work for the project stands apart: 2 points, not proven yet\./]],
   ['a title without an end', { ...ONE, cards: [{ number: 1, title: TITLE, url: '' }] }, [/^0 of 1 ticket proven$/, /Whoever orders for a closed day/]],
   ['the titles are not known yet', { ...ONE, cards: [] }, [/^0 of 1 ticket proven$/, /Ticket 1 came on the board/]],
   ['its server does not answer', { ...ONE, error: 'dial tcp: refused', as_of: new Date(at(10, 10)).toISOString() }, [/^0 of 1 ticket proven$/, /GitHub does not answer now\. The tickets are as they were on Sun,? 10 Jan,? 10:00\./]],
@@ -505,6 +507,30 @@ for (const [name, answer, says] of cases) {
     await page.screenshot({ path: info.outputPath('truth.png') });
   });
 }
+
+for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]])
+  for (const theme of ['light', 'dark'])
+    test(`what nobody asked for stands apart, ${width} wide, ${theme}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      project(small(at(10, 9), [[0, 'ticket.own', 1, 'ready', 2]], {}, [1]));
+      await open(page, { theme, now: at(10, 10) });
+      await expect(title(page)).toHaveText('Nothing is planned yet');
+      await expect(slider(page), 'there is no way to go back on yet').toHaveCount(0);
+      expect(await paleTexts(page, '.project')).toEqual([]);
+      await page.screenshot({ path: info.outputPath(`own-new-${width}-${theme}.png`) });
+      project(small(at(10, 9), [[0, 'ticket.own', 1, 'ready', 2], [60, 'ticket.created', 2, 'ready', 3], [60, 'work.started', 1, 'work', 2], [60, 'ticket.created', 3, 'ready', 5], [90, 'proof.passed', 2, 'proven', 3]], {}, [1]));
+      await page.clock.setFixedTime(at(10, 15));
+      await page.reload();
+      await expect(title(page)).toHaveText('3 of 8 points proven');
+      await expect(hero(page)).toContainText('5 left: 5 not begun. Agenity’s own work for the project stands apart: 2 points, not proven yet.');
+      await page.screenshot({ path: info.outputPath(`own-state-${width}-${theme}.png`) });
+      await go(page, at(10, 13));
+      await show(page, 'Board');
+      const past = page.getByTestId('past-board');
+      await expect(past.locator('[data-ticket="1"]')).toContainText('Agenity’s own');
+      await expect(past.getByRole('region', { name: 'In work' }).locator('.many')).toHaveText('0 points');
+      await page.screenshot({ path: info.outputPath(`own-past-${width}-${theme}.png`) });
+    });
 
 test('a project without tickets, and one without a repository, say what is missing', async ({ page }) => {
   project({ repo: 'https://github.com/example/app', server: 'GitHub', cards: [], course: { at: [], lines: {}, ways: [] } });

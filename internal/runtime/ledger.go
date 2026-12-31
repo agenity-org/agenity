@@ -116,7 +116,7 @@ func (r *Runtime) logs(events ...ledger.Event) error {
 		return nil
 	}
 	for i := range events {
-		events[i].ID, events[i].At, events[i].From = ledger.NewID(), time.Now(), ledger.Own
+		events[i].ID, events[i].At, events[i].From = cmp.Or(events[i].ID, ledger.NewID()), time.Now(), ledger.Own
 	}
 	events = slices.DeleteFunc(events, func(e ledger.Event) bool { return e.Project == "" }) // it works in no repository
 	if len(events) == 0 {
@@ -242,6 +242,11 @@ func (r *Runtime) Checked(name, repo string, ticket int, step string) {
 		e.Kind, e.Data.How = ledger.RoundRed, step
 	}
 	_ = r.logs(e)
+}
+
+// PutThere notes that Agenity itself has made a ticket, for which nobody asked. It can be said again: it stands there once.
+func (r *Runtime) PutThere(repo string, ticket int) {
+	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn})
 }
 
 // limit notes that agents wait for their subscription, or go on after that.

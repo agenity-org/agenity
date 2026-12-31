@@ -21,6 +21,8 @@ export function unpack(answer) {
     }
     return { number, type: c.types[type] || 'story', title: cards.get(number)?.title ?? '', url: cards.get(number)?.url ?? '', steps };
   });
+  const own = new Set(c.own ?? []);
+  for (const t of tickets) if (own.has(t.number)) t.own = true; // Agenity itself has put it there, and it counts apart
   const w = answer?.when ?? {}, when = w.likely || w.no ? { ...w, held: w.held ?? 0, of: w.of ?? 0, hours: w.hours ?? 0, done: w.done ?? 0 } : null;
   if (when) for (const key of ['at', 'likely', 'safe', 'since']) when[key] = w[key] ? +new Date(w[key]) : 0;
   return {

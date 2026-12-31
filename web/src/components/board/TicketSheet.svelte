@@ -102,7 +102,7 @@
   {/if}
 {/snippet}
 
-<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed) : w.ticket(number, of)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
+<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed, card.own) : w.ticket(number, of)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
   {#if !sheet && is?.failed}
     <Trouble title={w.sheetFailed} why={is.failed} onagain={() => askSheet(path)} />
   {:else if !sheet}

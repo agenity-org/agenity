@@ -36,7 +36,7 @@ function soon(at, now) {
   return `${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : WEEKDAY.format(at)}, ${HOUR.format(at)}`;
 }
 
-export default {
+const words = {
   when: (at) => DATE.format(at),
   hour: (at) => HOUR.format(at),
   day: (at) => DAY.format(at),
@@ -48,6 +48,17 @@ export default {
   // The head of Home
   hero: 'How far the project is',
   far: (done, all, unit) => (all === 0 ? 'Nothing is open' : done === all ? `All ${many(all, unit)} proven` : `${say(done)} of ${many(all, unit)} proven`),
+  /** The first thing that somebody reads: how far that is what they have asked for. What Agenity itself has put there is not in it. */
+  head: (l, unit) => (l.scope === 0 && l.own ? 'Nothing is planned yet' : words.far(l.proven, l.scope, unit)),
+  /** And what is left of it, with what stands beside it. */
+  stands: (l, unit, isNow) => [
+    l.scope === 0 ? (l.own ? '' : words.nothingOpen) : l.left === 0 ? words.allDone : words.left(l),
+    isNow && unit === 'point' && l.guessed ? words.notSized(l.guessed) : '',
+    l.own_left ? words.ownLeft(l.own_left, unit) : l.scope === 0 && l.own ? words.ownDone(l.own, unit) : '',
+  ].filter(Boolean).join(' '),
+  ownLeft: (n, unit) => `Agenity’s own work for the project stands apart: ${many(n, unit)}, not proven yet.`,
+  ownDone: (n, unit) => `Agenity’s own work for the project stands apart: ${many(n, unit)}, proven.`,
+  own: 'Agenity’s own',
   nothingOpen: 'Each ticket is parked or dropped.',
   allDone: 'Nothing is left.',
   /** What is left, by where it stands. */
@@ -99,6 +110,7 @@ export default {
       case 'ticket.parked': return s?.place === 'parked' ? `${it} was parked` : `${it} was taken up again`;
       case 'ticket.dropped': return `${it} was dropped`;
       case 'ticket.reopened': return `${it} was opened again`;
+      case 'ticket.own': return `${it} counts apart: Agenity itself has put it there`;
       case 'work.started': return `${by} began ${it}`;
       case 'work.handed_over': return e.ticket ? `${it} went over to ${who || 'another agent'}` : 'The lead went over to another model';
       case 'work.submitted': return `${it} was handed in for review`;
@@ -134,7 +146,7 @@ export default {
   since: (who, ms) => [who, `for ${long(ms)}`].filter(Boolean).join(', '),
   /** What stands in a column of the board: the points that somebody has said, and how many tickets have none. */
   sum: (points, unsized) => [points || !unsized ? many(points, 'point') : '', unsized ? `${say(unsized)} without a size` : ''].filter(Boolean).join(', '),
-  size: (s) => (s.guessed ? 'no size yet' : many(s.points, 'point')),
+  size: (s) => (s.own ? words.own : s.guessed ? 'no size yet' : many(s.points, 'point')),
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,
   columns: [
@@ -163,3 +175,5 @@ export default {
   table: 'The numbers as a table',
   tableHead: ['Day', 'In all', 'Proven', 'Wait for proof', 'Left'],
 };
+
+export default words;

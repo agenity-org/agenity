@@ -28,6 +28,7 @@ type Moment struct {
 type Way struct {
 	Number int
 	Type   string // as it is now
+	Own    bool   // see Ticket
 	Begun  int    // the moment at which the work at it began, by its place, -1 while nobody saw that
 	Steps  []Step
 }
@@ -50,7 +51,8 @@ var told = map[Kind]bool{
 }
 
 func (t *Ticket) stands() Step {
-	return Step{Place: t.Place(), Points: t.counts().scope, Guessed: t.Points == 0, Back: t.Back, Who: t.Who, Model: t.Model}
+	c := t.counts()
+	return Step{Place: t.Place(), Points: c.scope + c.own, Guessed: t.Points == 0, Back: t.Back, Who: t.Who, Model: t.Model}
 }
 
 // step notes the moment of an event of a ticket, unless nothing is different after it.
@@ -109,6 +111,7 @@ type written struct {
 	By     []int            `json:"by"`             // by its place in Names
 	Lines  map[string][]int `json:"lines"`          // by the names of Lines
 	Ways   [][]int          `json:"ways"`           // number, type, then for each step: moments since the one before, place, points, guessed, back, who
+	Own    []int            `json:"own,omitempty"`  // the numbers of those that Agenity itself has put there
 
 	Begun []int `json:"begun"` // for each of Ways: Way.Begun
 	First int   `json:"first"` // Course.Begun
@@ -149,10 +152,10 @@ const thePerson = "\x00person"
 func seconds(t time.Time) int64 { return t.Add(time.Second - 1).Unix() }
 
 // The names of Lines as they are written, and what each one is.
-var lineNames = [...]string{"scope", "left", "ready", "work", "review", "built", "proven", "new", "keep", "repair", "learn", "guessed", "tickets", "done", "first", "half", "usual"}
+var lineNames = [...]string{"scope", "left", "ready", "work", "review", "built", "proven", "new", "keep", "repair", "learn", "guessed", "tickets", "done", "first", "half", "usual", "own", "own_left"}
 
 func (l *Lines) each() [len(lineNames)]int {
-	return [...]int{l.Scope, l.Left, l.Ready, l.Work, l.Review, l.Built, l.Proven, l.New, l.Keep, l.Repair, l.Learn, l.Guessed, l.Tickets, l.Done, l.First, l.Half, l.Usual}
+	return [...]int{l.Scope, l.Left, l.Ready, l.Work, l.Review, l.Built, l.Proven, l.New, l.Keep, l.Repair, l.Learn, l.Guessed, l.Tickets, l.Done, l.First, l.Half, l.Usual, l.Own, l.OwnLeft}
 }
 
 // MarshalJSON writes it for the page.
@@ -206,6 +209,9 @@ func (c Course) MarshalJSON() ([]byte, error) {
 			from = s.From
 		}
 		w.Ways[i], w.Begun[i] = line, way.Begun
+		if way.Own {
+			w.Own = append(w.Own, way.Number)
+		}
 	}
 	names.list[1] = [2]string{}
 	w.Kinds, w.Names, w.Types, w.Places = kinds.list, names.list, types.list, places.list

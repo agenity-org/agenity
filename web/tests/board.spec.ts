@@ -103,6 +103,17 @@ test('each column says what is in it and how many points that is, and what waits
   await expect(column(page, 'proven').getByTestId('ticket-card').first()).toContainText('The page of the bakery'); // the newest first
 });
 
+test('the ticket that Agenity itself has put there says so, and moves no points', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(20, 'Each change is tried out by itself before it counts', 'ready', { type: 'chore', points: 2, own: true }));
+  await open(page);
+  await expect(head(page)).toHaveText(['1 without a size', '10 points', '8 points', '11 points', '8 points']);
+  await expect(card(page, 20)).toContainText('Agenity’s own');
+  await expect(card(page, 20)).not.toContainText('2 points');
+  await card(page, 20).click();
+  await expect(sheet(page, 'Each change is tried out by itself before it counts')).toContainText('chore, 2 points. Agenity itself has put it there, and it counts apart');
+});
+
 test('news of the daemon stands on the board without a hand', async ({ page }) => {
   bakery();
   await open(page);
