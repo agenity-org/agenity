@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
+import { long } from './courses';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -335,6 +336,45 @@ test('on a phone each of the five is one tap away from anywhere, and shows what 
       }
     }
   }
+});
+
+// Counted is the time that the processor gave to the scripts, the styles and the layout of the page: a clock on the wall also counts the other tests of the same machine.
+test('500 tickets, 20 agents and their talk on a phone four times slower: each place stands with the tap', async ({ browser }, info) => {
+  test.setTimeout(120_000);
+  const now = Date.UTC(2026, 2, 10, 12), url = 'https://github.com/example/shop', names = Array.from({ length: 20 }, (_, i) => `helper-${i + 1}`);
+  api.sessions = names.map((name, i) => agent(name, { team: 'shop', repo_url: url, plan: i ? undefined : { goal: 'A shop' }, idle_seconds: i, crew: { ticket: { number: i + 1, title: `Piece ${i + 1}`, url: `${url}/issues/${i + 1}` } } }));
+  api.board = { server: 'GitHub', cards: Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'work', 'built', 'proven'][i % 5], { points: [1, 2, 3, 5, 8][i % 5] })) } as any;
+  api.course = { shop: long(50_000, 500, now) } as any;
+  api.messages = Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, author: i % 2 ? names[i % 20] : 'operator', body: `Piece ${i} is **done**, see #${1 + (i % 500)}, and a longer line about what comes after it.`, created_at: new Date(now - (2000 - i) * 60_000).toISOString(), delivered: i % 2 ? undefined : [names[(i + 1) % 20]] })) as any;
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 } }), page = await context.newPage(), cdp = await context.newCDPSession(page);
+  await page.addInitScript(() => { localStorage.setItem('chepherd-token', 'x'); });
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.goto(`${api.url}/app/?project=shop`);
+  await expect(page.getByTestId('home-says').or(page.getByRole('heading', { name: /points proven/ })).first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(3000); // the pieces of the other places are fetched while the page rests
+  const PARTS = ['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'];
+  const spent = async () => { const all = new Map((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value * 1000])); return PARTS.reduce((sum, n) => sum + all.get(n)!, 0); };
+  const SHOWS: Record<string, string> = { Board: '[data-testid=ticket-card]', Talk: '[data-testid=message]', Team: '.term-pane', Library: '.library, [data-testid=library]', Home: '[data-testid=home] header' };
+  const took: Record<string, { first: number; then: number }> = {};
+  for (let round = 0; round < 4; round++) for (const name of ['Board', 'Talk', 'Team', 'Library', 'Home']) {
+    const before = await spent();
+    await page.evaluate(async ([name, shows]) => {
+      [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim().startsWith(name))!.click();
+      const next = () => new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
+      const from = performance.now();
+      do await next(); while (![...document.querySelectorAll(shows)].some((e) => e.checkVisibility()) && performance.now() - from < 5000);
+      await next();
+    }, [name, SHOWS[name]]);
+    const ms = Math.round((await spent()) - before);
+    await expect(place(page, name)).toHaveAttribute('aria-current', 'page');
+    if (!round) took[name] = { first: ms, then: ms }; else if (round === 1 || ms < took[name].then) took[name].then = ms;
+    await page.waitForTimeout(400);
+  }
+  console.log(`MEASURED places ${JSON.stringify(took)}`);
+  await info.attach('measured', { body: JSON.stringify(took) });
+  for (const [name, { first, then }] of Object.entries(took)) { expect(first, `${name}, the first time`).toBeLessThan(320); expect(then, `${name}, later`).toBeLessThan(170); } // a board that lays out all of its cards at once takes 350 and 210
+  await context.close();
 });
 
 test('a phone opens where the person was, and with Agenity itself when it is alone', async ({ page }, info) => {
