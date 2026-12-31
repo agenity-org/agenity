@@ -49,6 +49,8 @@ type Limits struct {
 // Settings are those of the person.
 type Settings struct {
 	Limits
+	// Minutes are how long a round may take, 0 for the usual time.
+	Minutes int `json:"minutes,omitempty"`
 	// Hosts are those that a box reaches besides the usual ones.
 	Hosts []string `json:"hosts,omitempty"`
 }
@@ -70,12 +72,23 @@ type Where struct {
 	// Most is the memory of this computer.
 	Most int `json:"most_mib,omitempty"`
 
-	waits string   // why no round can begin now
-	open  []string // what the code of a round reaches here, for a person
+	limit time.Duration // Minutes
+	waits string        // why no round can begin now
+	open  []string      // what the code of a round reaches here, for a person
 	// whole: a box with less disk than the settings say was not enough for this round, so it waits for
 	// one that has all of it. wanted is what the settings say, where a box has got less.
 	whole  bool
 	wanted int
+	passed map[string]int // the least of each limit within which a check of this project has passed
+}
+
+// within is what a round had of each limit: MB of memory and of disk, and seconds.
+func (w Where) within() map[string]int {
+	all := map[string]int{limitTime: int(w.limit / time.Second)}
+	if w.Place == InBox {
+		all[limitMemory], all[limitDisk] = w.MemoryMiB, w.DiskMiB
+	}
+	return all
 }
 
 // size says what a round may use, for the log.
@@ -97,9 +110,10 @@ const (
 // where says where the next round runs. It asks the place, so nobody calls it while mu is held.
 func (r *Rounds) where(ctx context.Context) Where {
 	r.mu.Lock()
-	limits, boxed := r.kept.Settings.Limits, r.kept.Boxed
+	limits, boxed, lasts := r.kept.Settings.Limits, r.kept.Boxed, time.Duration(r.kept.Settings.Minutes)*time.Minute
 	r.mu.Unlock()
-	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(r.Limit / time.Minute), open: r.walls().Open()}
+	lasts = cmp.Or(lasts, r.Limit)
+	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(lasts / time.Minute), limit: lasts, open: r.walls().Open()}
 	why := cmp.Or(r.NoComputer, "there is no podman on this computer")
 	if r.Computer != nil {
 		is, err := r.Computer.Facts(ctx)
@@ -116,7 +130,9 @@ func (r *Rounds) where(ctx context.Context) Where {
 		} else if err != nil {
 			why = lower(strings.TrimSuffix(err.Error(), "."))
 		} else {
-			return r.inBox(is, limits)
+			in := r.inBox(is, limits)
+			in.Minutes, in.limit = w.Minutes, w.limit
+			return in
 		}
 	}
 	w.Words = "The checks run beside Agenity, one after the other, because " + why + "."
@@ -132,7 +148,7 @@ func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
 	limits.MemoryMiB = cmp.Or(limits.MemoryMiB, memory)
 	limits.DiskMiB = cmp.Or(limits.DiskMiB, usualDisk)
 	limits.AtOnce = cmp.Or(limits.AtOnce, min(max(is.MemoryMiB/2/limits.MemoryMiB, 1), mostAtOnce))
-	w := Where{Place: InBox, Limits: limits, Cores: max(is.Cores/2, 1), Minutes: int(r.Limit / time.Minute), Most: is.MemoryMiB,
+	w := Where{Place: InBox, Limits: limits, Cores: max(is.Cores/2, 1), Most: is.MemoryMiB,
 		Words: "Each check runs in a box of its own on this computer, because podman is here.",
 		Ran:   "It ran in a box of its own on this computer, because podman is here."}
 	for _, what := range is.NotLimited {
@@ -462,7 +478,7 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "NODE_USE_ENV_PROXY=1")...),
 		Write:  []string{"{box}/tree", "{box}/home", "{box}/tmp", "{box}/cache", "/tmp", "/var/tmp", "/run"}, // all of them in this box alone
 		Read:   []string{"{mise}"},
-		Folder: "{box}", Most: int64(c.where.DiskMiB) << 20, Left: int64(diskLeft) << 20,
+		Folder: "{box}", Most: int64(c.where.DiskMiB) << 20, Left: int64(diskLeft) << 20, Memory: int64(c.where.MemoryMiB) << 20,
 	}
 	if step == stepTools { // only there: the checks do not change the tools
 		spec.Write = append(spec.Write, "{box}/tools")

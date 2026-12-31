@@ -116,7 +116,7 @@ func outside(in io.Reader) (e ending, err error) {
 	if err != nil {
 		return e, err
 	}
-	killed := oomKills()
+	before := memoryNow()
 	child, err := syscall.ForkExec(self, []string{self, BoxCommand, boxInside}, &syscall.ProcAttr{
 		Env: []string{}, Files: []uintptr{nothing.Fd(), 1, 1, reads.Fd(), 2}, Sys: &syscall.SysProcAttr{Setsid: true},
 	})
@@ -154,8 +154,8 @@ func outside(in io.Reader) (e ending, err error) {
 			}
 			if limit, _ := full.Load().(string); limit != "" {
 				e.Limit = limit
-			} else if spec.Folder != "" && oomKills() > killed {
-				e.Limit = limitMemory
+			} else {
+				e.Limit = memoryNow().since(before, spec)
 			}
 			return e, nil
 		case ended == child:
@@ -176,13 +176,53 @@ func outside(in io.Reader) (e ending, err error) {
 	}
 }
 
-// oomKills is how often the system has ended a program of this container because its memory was used
-// up. A computer that does not say it says 0.
-func oomKills() (n int) {
-	text, _ := os.ReadFile("/sys/fs/cgroup/memory.events")
-	for line := range strings.Lines(string(text)) {
-		if count, is := strings.CutPrefix(line, "oom_kill "); is {
-			n, _ = strconv.Atoi(strings.TrimSpace(count))
+// ofContainer and ofComputer are where the kernel counts how often there was no memory. Tests change it.
+var ofContainer, ofComputer = "/sys/fs/cgroup", "/proc/vmstat"
+
+// noMemory is how often there was none left: own when this container was at its limit, killed when one
+// of its programs was ended for memory, by whichever limit, and computer when one was ended anywhere
+// on this computer. A computer that does not say it says 0.
+type noMemory struct{ own, killed, computer int64 }
+
+func memoryNow() noMemory {
+	events := filepath.Join(ofContainer, "memory.events")
+	return noMemory{own: countIn(events, "oom"), killed: countIn(events, "oom_kill"), computer: countIn(ofComputer, "oom_kill")}
+}
+
+// since is the limit of the memory at which a step ended, "" for none.
+func (now noMemory) since(before noMemory, spec Spec) string {
+	if spec.Folder == "" { // beside Agenity, where no program has a limit of its own
+		if now.computer > before.computer {
+			return limitComputer
+		}
+		return ""
+	}
+	switch {
+	case now.own > before.own:
+		return limitMemory
+	case now.killed == before.killed:
+		return ""
+	}
+	// One was ended, and this container was not at its limit: the computer had no memory, or a limit
+	// that lies around this container and that nobody sees from in here. That can be its own.
+	if _, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.max")), 10, 64); err != nil {
+		if most, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.peak")), 10, 64); err == nil && most > spec.Memory/10*9 {
+			return limitMemory
+		}
+	}
+	return limitComputer
+}
+
+func oneLine(file string) string {
+	text, _ := os.ReadFile(file)
+	return strings.TrimSpace(string(text))
+}
+
+// countIn is the number behind a name in a file of the kernel.
+func countIn(file, name string) (n int64) {
+	for line := range strings.Lines(oneLine(file)) {
+		if count, is := strings.CutPrefix(line, name+" "); is {
+			n, _ = strconv.ParseInt(strings.TrimSpace(count), 10, 64)
 		}
 	}
 	return n

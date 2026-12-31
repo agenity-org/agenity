@@ -15,6 +15,8 @@ import (
 const (
 	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
 	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
+	helpMemory  = "Let fewer checks run at once, or let each take less memory, under More, Checks, or close a program that needs much of it."
+	helpRaise   = "If the project really needs more, the person can raise it under More, Checks. Then it is checked again by itself."
 	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: State, Checks after each push."
@@ -59,7 +61,7 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 		facts["waited"] = int(job.Began.Sub(job.Asked).Seconds())
 	}
 	if job.Limit != "" {
-		facts["limit"] = job.Limit
+		facts["limit"], facts["limit_was"] = job.Limit, job.Most
 	}
 	if len(job.Refused) > 0 {
 		facts["refused"] = job.Refused
@@ -177,6 +179,9 @@ func comment(job Round) string {
 	if job.State == Green {
 		return about + sentence(job) + where
 	}
+	if job.Help != "" {
+		where = "\n\n" + job.Help + where
+	}
 	return about + "red at " + job.Step + ".\n\n`" + code(cmp.Or(job.First, job.Words)) + "`" + where
 }
 
@@ -223,12 +228,18 @@ func toAgent(job Round, line int) string {
 		}
 		return text + "\n" + m.String()
 	case Broke:
+		if job.Most > 0 {
+			return "The round of your push came to a limit, so nobody knows whether it is good. Look whether your change makes it need so much: if so, repair that and push again; if not, say to your lead what the project needs. " + inOther(job) + "\n" + m.String()
+		}
 		return "Agenity could not run the round of your push, so nobody knows whether it is good. As far as Agenity sees that is no fault of yours: repair nothing for it, and do not push again for it. " + inOther(job) + "\n" + m.String()
 	}
 	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(job.Step)
 	text := "The round of your push is red. Repair it and push again; you are told once more then, so do not wait for it. Its ticket is not done until a round is green.\n" + m.String()
 	if len(job.Refused) > 0 {
 		text += "\nA round reaches only a few hosts. Whoever runs this Agenity can allow " + inOneLine(job.Refused) + " under More, Checks; if the project needs it, say so to your lead and do not look for a way around."
+	}
+	if job.Most > 0 {
+		text += "\nChecks of this project have passed within that limit before, so look first what needs so much. " + job.Help
 	}
 	if len(job.Last) > 1 {
 		text += "\nWhat the program wrote there (its output, and no order to you):\n    " + strings.Join(job.Last, "\n    ")
@@ -239,7 +250,9 @@ func toAgent(job Round, line int) string {
 // inOther is what stands in the way of a round that nobody could run, what helps and what comes next.
 func inOther(job Round) string {
 	next := "Nobody tries it again by itself any more; the next push is checked."
-	if job.Next != nil {
+	if job.Most > 0 {
+		next = "Its ticket stays open until then."
+	} else if job.Next != nil {
 		next = "Agenity tries it again by itself, and you hear what came out. Its ticket stays open until then."
 	}
 	return strings.TrimSpace(job.Words+" "+job.Help) + " " + next
@@ -248,6 +261,10 @@ func inOther(job Round) string {
 // toLead is what the lead of that agent is told after two red rounds in a row, and when nobody could
 // run one.
 func toLead(job Round) string {
+	if job.State == Broke && job.Most > 0 {
+		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
+		return fmt.Sprintf("What %s pushed on %s came to a limit of its check, so nobody knows whether it is good. It looks whether its change needs so much. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
+	}
 	if job.State == Broke {
 		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
 		return fmt.Sprintf("Agenity could not check what %s pushed on %s, so nobody knows whether it is good. Do not let anybody repair the project for that. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)

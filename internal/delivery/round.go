@@ -28,9 +28,11 @@ type did struct {
 	help                      string // what helps, see Round.Help
 	last                      []string
 	noWalk                    bool
-	limit                     string   // that ended it
-	small                     bool     // its box had less disk than the settings say, see Round.Small
-	refused                   []string // hosts that it wanted and does not reach
+	limit                     string         // that ended it
+	small                     bool           // its box had less disk than the settings say, see Round.Small
+	most                      int            // what it had of the limit that ended it, see Round.Most
+	within                    map[string]int // that a green one had, see Where.within
+	refused                   []string       // hosts that it wanted and does not reach
 }
 
 // workplace is where a round works. Only cache and tools stay for the next one of the same project,
@@ -107,7 +109,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 
 	at(stepTools)
-	opens, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
+	opens, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 	defer end()
 	b, err := r.open(opens, job, w, where, main, r.stockOf(job.Repo), log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
@@ -121,7 +123,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	if its, is := b.(*container); is {
 		where = its.where // it can have less disk than the settings say
 	}
-	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit) // what the box needed to begin is not its fault
+	tools, end := context.WithTimeoutCause(ctx, where.limit, errLimit) // what the box needed to begin is not its fault
 	defer end()
 	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
 		began := time.Now()
@@ -135,9 +137,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return *d
 	}
 
-	whole, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
+	whole, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 	defer end()
-	d := did{state: Green, noWalk: true}
+	d := did{state: Green, noWalk: true, within: where.within()}
 	for _, step := range []string{stepSetup, stepCheck, stepWalk} {
 		if step != stepCheck && !hasTask(text, step) {
 			continue
@@ -183,7 +185,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return *r.came(ctx, job, where, b, stepCheck, e, "", err)
 	case err != nil:
 		d.words = "Whether the check notices a fault was not seen in time."
-	case e.Limit == limitFull:
+	case e.Limit == limitFull || e.Limit == limitComputer && where.Place == InBox:
 		return *r.came(ctx, job, where, b, stepCheck, e, "", nil)
 	case e.Limit != "": // it was within them before, and it can have been one of them that stopped it
 		d.words = "Whether the check notices a fault was not seen: with broken files it came to a limit of its box."
@@ -247,15 +249,31 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		d.help = help
 		return d
 	}
+	// hits is for a limit that a person can raise. Where a check of this project has passed with no more
+	// than that, the change needs too much. Else the box can be too small for the project, and Agenity
+	// has chosen its size by the size of this computer.
+	hits := func(limit, words string) *did {
+		e.Limit = limit
+		had := where.within()[limit]
+		d := over(Red, words, words)
+		if passed := where.passed[limit]; passed == 0 || passed > had {
+			d = over(Broke, words+". No check of this project has passed within that yet, so nobody knows whether this change needs too much or the project needs more", "")
+		}
+		d.most, d.help = had, helpRaise
+		return d
+	}
+	if e.Limit == limitComputer && where.Place != InBox && e.Code != 128+int(syscall.SIGKILL) && !killed.MatchString(said) {
+		e.Limit = "" // it was some other program of this computer
+	}
 	fetches := step == stepTools || step == stepSetup
 	switch {
 	case errors.Is(err, errLimit):
-		e.Limit = limitTime
-		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(r.Limit))
+		words := fmt.Sprintf("%s was not finished after %s, so the round was ended", step, inWords(where.limit))
 		if step == stepTools { // it was only fetching
+			e.Limit = limitTime
 			return unknown(words, helpNetwork)
 		}
-		return over(Red, words, words)
+		return hits(limitTime, words)
 	case err != nil && ctx.Err() != nil: // a newer push, or Agenity ends
 		return over(Broke, step+" was not run to its end", "")
 	case err != nil && step == stepTools && !errors.Is(err, errBoxGone): // nothing of the change has run yet
@@ -265,15 +283,15 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
 		return unknown("the box broke in the middle of "+step, helpBox)
 	case e.Limit == limitMemory:
-		words := fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB))
-		return over(Red, words, words)
+		return hits(limitMemory, fmt.Sprintf("%s needed more than the %s of memory that a box may use", step, places.GB(where.MemoryMiB)))
+	case e.Limit == limitComputer:
+		return unknown("the computer on which Agenity runs had no memory left in the middle of "+step, helpMemory)
 	case e.Limit == limitDisk && where.wanted > 0: // by the settings it would have had more
 		d := over(Waits, fmt.Sprintf("%s needed more than %s of disk, and no more was free on this computer", step, places.GB(where.DiskMiB)), "")
 		d.small, d.help = true, helpDisk
 		return d
 	case e.Limit == limitDisk:
-		words := fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB))
-		return over(Red, words, words)
+		return hits(limitDisk, fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB)))
 	case e.Limit == limitFull:
 		return unknown("the disk of this computer ran full", helpDisk)
 	case e.Code < 0:
@@ -293,6 +311,9 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	d.refused = refused
 	return &d
 }
+
+// killed is what a shell or a package manager writes when the system has ended a program.
+var killed = regexp.MustCompile(`(?i)\bkilled\b|\bSIGKILL\b`)
 
 // refusal is what programs write when a proxy does not let them through.
 var refusal = regexp.MustCompile(`(?i)tunnel|\b403\b|forbidden`)

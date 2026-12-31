@@ -74,8 +74,10 @@ type Round struct {
 	Where string `json:"where,omitempty"`
 	// Took are its steps, in their order.
 	Took []Took `json:"took,omitempty"`
-	// Limit ended it: "time", "memory", "disk", or "full" for the disk of the computer.
+	// Limit ended it: "time", "memory", "disk", or "full" and "computer" for the disk and the memory of
+	// the whole computer. Most is what it had of one of the first three: seconds, or MB.
 	Limit string `json:"limit,omitempty"`
+	Most  int    `json:"most,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.
 	Refused []string `json:"refused,omitempty"`
 	// Small: its box had less disk than the settings say, because no more was free, and that was not
@@ -121,6 +123,7 @@ type project struct {
 	Stands bool              `json:"stands,omitempty"` // a round was green once
 	Mute   string            `json:"mute,omitempty"`   // why no status stands at the commits
 	Stock  string            `json:"stock,omitempty"`  // of what its stock is, see stock.go
+	Passed map[string]int    `json:"passed,omitempty"` // the least of each limit within which a round was green
 }
 
 type kept struct {
@@ -670,7 +673,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	p.Heads = maps.Clone(p.Heads)
 	_ = r.keepLocked()
 	job := *one
-	where.whole = one.Small
+	where.whole, where.passed = one.Small, maps.Clone(p.Passed)
 	return func() {
 		defer stop(nil)
 		step, began := "", time.Now()
@@ -696,7 +699,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 	delete(r.running, one.ID)
 	delete(r.waits, one.ID)
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
-	one.Limit, one.Refused, one.Help = did.limit, did.refused, did.help
+	one.Limit, one.Most, one.Refused, one.Help = did.limit, did.most, did.refused, did.help
 	wait := func(so time.Duration) {
 		one.State, one.Step, one.Began, one.Took, one.Limit = Waits, "", nil, nil, ""
 		r.waits[one.ID] = time.Now().Add(so)
@@ -712,7 +715,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 		wait(r.pause / 5)
 		r.why[one.ID] = did.words
 		return
-	case did.state == Broke && one.Tries < 2: // once more, in a while
+	case did.state == Broke && one.Tries < 2 && did.most == 0: // once more, in a while
 		wait(r.Look * 3)
 		r.why[one.ID] = did.words + " It is tried once more."
 		return
@@ -720,10 +723,20 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 		r.overLocked(one, did.state, did.words)
 		// That nobody knows was told already when it was tried again and that is still so.
 		one.Told = one.Told && one.State == Broke
+		if did.most > 0 { // the same limit ends it again. Set tries it when somebody has raised that
+			one.Next = nil
+		}
 	}
 	if one.State == Green {
-		r.projectLocked(one.Repo).Stands = true
+		p := r.projectLocked(one.Repo)
+		p.Stands = true
 		r.due[one.Repo] = r.Computer != nil
+		if p.Passed == nil {
+			p.Passed = map[string]int{}
+		}
+		for limit, had := range did.within {
+			p.Passed[limit] = min(cmp.Or(p.Passed[limit], had), had)
+		}
 	}
 }
 
@@ -840,6 +853,7 @@ const (
 	leastBox, mostBox = 1 << 10, 256 << 10 // MB
 	mostHosts         = 50
 	mostBoxes         = 16
+	mostMinutes       = 240
 )
 
 // Set takes the settings of the person. The error is a sentence.
@@ -851,6 +865,9 @@ func (r *Rounds) Set(s Settings) error {
 		if one.mib != 0 && (one.mib < leastBox || one.mib > mostBox) {
 			return fmt.Errorf("A box gets between %s and %s of %s.", places.GB(leastBox), places.GB(mostBox), one.what)
 		}
+	}
+	if s.Minutes < 0 || s.Minutes > mostMinutes {
+		return fmt.Errorf("A check may take between 1 and %d minutes.", mostMinutes)
 	}
 	if s.AtOnce < 0 || s.AtOnce > mostBoxes {
 		return fmt.Errorf("Between 1 and %d checks can run at once.", mostBoxes)
@@ -875,8 +892,19 @@ func (r *Rounds) Set(s Settings) error {
 	if err := r.keepLocked(); err != nil {
 		return errors.New("The settings could not be written to the disk.")
 	}
+	r.raisedLocked(map[string]int{limitMemory: s.MemoryMiB, limitDisk: s.DiskMiB, limitTime: s.Minutes * 60})
 	r.wake()
 	return nil
+}
+
+// raisedLocked runs what a limit has ended once more, where there is more of it now and nobody has
+// pushed since.
+func (r *Rounds) raisedLocked(now map[string]int) {
+	for _, one := range slices.Clone(r.kept.Rounds) {
+		if one.over() && one.Most > 0 && now[one.Limit] > one.Most && r.onceMoreLocked(one) == nil {
+			fmt.Fprintf(os.Stderr, "delivery: %s is checked again, with more %s\n", short(one.Commit), one.Limit)
+		}
+	}
 }
 
 // ErrNoRound: there is none with that ID.
@@ -890,8 +918,11 @@ func (r *Rounds) Again(id string) error {
 	if at < 0 {
 		return ErrNoRound
 	}
-	old := r.kept.Rounds[at]
-	for _, one := range r.kept.Rounds[at+1:] {
+	return r.onceMoreLocked(r.kept.Rounds[at])
+}
+
+func (r *Rounds) onceMoreLocked(old *Round) error {
+	for _, one := range r.kept.Rounds[slices.Index(r.kept.Rounds, old)+1:] {
 		if one.Repo == old.Repo && one.Branch == old.Branch {
 			return errors.New("There is a newer check of this branch.")
 		}
@@ -1065,7 +1096,7 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 			return about + " could not be run, so nobody knows whether it works: " + one.Words + " Agenity tries it again by itself and tells " + one.Agent +
 				" what came out, so end your turn and do not wait. Until then only the person can close it."
 		case one.State == Broke && one.Asked.After(good):
-			return about + fmt.Sprintf(" could not be run, so nobody knows whether it works: %s The next push with #%d in the message of a commit is checked. Until then only the person can close it.", one.Words, ticket)
+			return about + fmt.Sprintf(" could not be run, so nobody knows whether it works: %s The next push with #%d in the message of a commit is checked. Until then only the person can close it.", strings.TrimSpace(one.Words+" "+one.Help), ticket)
 		}
 	}
 	if ticket == p.Line && !p.Stands {

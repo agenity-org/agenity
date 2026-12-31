@@ -253,6 +253,7 @@ func TestNobodyBelievesTheChange(t *testing.T) {
 			engine := b.boxed()
 			b.limit = 8 * time.Second
 			b.run()
+			b.passed()
 			if c.stays {
 				c.first, c.unknown = "main.go:1:1", false
 			}
@@ -290,10 +291,79 @@ func TestTheChangeReadsNothingOfOurPrograms(t *testing.T) {
 	}
 }
 
+// A limit says which it was, how much the box had, and that the person can raise it and where. As long
+// as no check of the project has passed within it nobody knows whether the change or the box is wrong.
+func TestALimitThatAPersonCanRaise(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("disk", "65536")
+	b.run()
+	r := b.rounds
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10}, Minutes: 3}); err != nil {
+		t.Fatal(err)
+	}
+	const words = "Check wrote more than the 1 GB that a box may write."
+	commit := b.push("feat/x", "big (#7)", map[string]string{"tasks/check": "truncate -s 2G big; sleep 3; rm big\n" + honest})
+	one := b.ends(commit, Broke)
+	if one.Limit != limitDisk || one.Most != 1<<10 || one.Tries != 1 || one.Next != nil || one.Help != helpRaise || !strings.HasPrefix(one.Words, strings.TrimSuffix(words, ".")) {
+		t.Errorf("%+v", one)
+	}
+	if said := b.toPerson(); len(said) != 1 || !strings.Contains(said[0], "1 GB") || !strings.HasSuffix(said[0], helpRaise) {
+		t.Errorf("the person heard %q", said)
+	}
+	if heard := b.agents.heard("ben"); len(heard) != 1 || !strings.Contains(heard[0], helpRaise) || !strings.Contains(heard[0], "Look whether your change makes it need so much") {
+		t.Errorf("the agent heard %q", heard)
+	}
+	if got := r.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, helpRaise) {
+		t.Errorf("%q", got)
+	}
+	// The person raises another one, and then this one: nobody has to press anything else.
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10, MemoryMiB: 8 << 10}, Minutes: 3}); err != nil || len(r.Show("").Rounds) != 1 {
+		t.Errorf("%v, and %d rounds", err, len(r.Show("").Rounds))
+	}
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}, Minutes: 3}); err != nil {
+		t.Fatal(err)
+	}
+	b.until(commit, func(r Round) bool { return r.ID != one.ID && r.State == Green })
+	if w := r.Show("").Where; w.Minutes != 3 || w.DiskMiB != 4<<10 {
+		t.Errorf("%+v", w)
+	}
+	// Now 4 GB are known to be enough. Whoever needs more is red, and reads the same help.
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	two := b.ends(b.push("feat/y", "bigger (#8)", map[string]string{"tasks/check": "truncate -s 5G big; sleep 60\n"}), Red)
+	if two.First != "check wrote more than the 4 GB that a box may write" || two.Help != helpRaise || two.Most != 4<<10 {
+		t.Errorf("%+v", two)
+	}
+	if !slices.ContainsFunc(b.server.comments, func(s string) bool { return strings.Contains(s, "4 GB") && strings.Contains(s, helpRaise) }) {
+		t.Errorf("the ticket: %q", b.server.comments)
+	}
+}
+
+// The system ends programs also when the whole computer has no memory left. A box takes the first
+// blow then, and has done nothing.
+func TestTheComputerHasNoMemory(t *testing.T) {
+	for name, c := range map[string]struct{ events, state, limit string }{
+		"the computer": {"oom 0\\noom_kill 1\\n", Broke, limitComputer}, "the box": {"oom 1\\noom_kill 1\\n", Red, limitMemory},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.standIn()
+			b.run()
+			b.passed()
+			one := b.ends(b.push("feat/x", "x (#7)", map[string]string{"kernel/memory.max": "4294967296\n", "kernel/memory.events": "oom 0\noom_kill 0\n",
+				"tasks/check": "printf '" + c.events + "' >kernel/memory.events\nkill -9 $$\n"}), c.state)
+			if one.Limit != c.limit || c.state == Broke && (one.Help != helpMemory || one.Words != "The computer on which Agenity runs had no memory left in the middle of check.") {
+				t.Errorf("%+v", one)
+			}
+		})
+	}
+}
+
 func TestABoxThatWritesTooMuch(t *testing.T) {
 	b := newBench(t)
 	b.boxed()
 	b.run()
+	b.passed()
 	b.rounds.mu.Lock()
 	b.rounds.kept.Settings.DiskMiB = 40
 	b.rounds.mu.Unlock()
@@ -330,6 +400,7 @@ func TestABoxWithLessDiskThanTheSettingsSay(t *testing.T) {
 	b.ends(commit, Green)
 
 	// One that has got all that the settings say is red with the true number.
+	b.passed()
 	if err := b.rounds.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}}); err != nil {
 		t.Fatal(err)
 	}

@@ -467,10 +467,18 @@ func TestSaysNothing(t *testing.T) {
 	}
 }
 
+// passed: a check of the project has passed before, within less than any limit of a test.
+func (b *bench) passed() {
+	b.rounds.mu.Lock()
+	defer b.rounds.mu.Unlock()
+	b.rounds.projectLocked(b.repo).Passed = map[string]int{limitTime: 1, limitMemory: 1, limitDisk: 1}
+}
+
 func TestARoundThatHangsIsEnded(t *testing.T) {
 	b := newBench(t)
 	b.limit = 2 * time.Second
 	b.run()
+	b.passed()
 	one := b.ends(b.push("feat/x", "it hangs (#7)", map[string]string{"tasks/check": "echo waiting for a server\nsleep 300 & wait\n"}), Red)
 	if one.First != "check was not finished after 2 seconds, so the round was ended" || !slices.Contains(one.Last, "waiting for a server") {
 		t.Errorf("%+v", one)
