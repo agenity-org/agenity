@@ -251,7 +251,8 @@ func TestAParagraphThatIsTooLong(t *testing.T) {
 	}
 }
 
-// The rules for what refers to what have an end too, whatever somebody puts into one line.
+// The rules for what refers to what have an end too, whatever somebody puts into one line: four times as much of it takes about
+// four times as long, and not sixteen times. That holds on a computer that is busy as well.
 func TestALineFullOfPointers(t *testing.T) {
 	for name, of := range map[string]string{
 		"links":   "a.b.c.[a](https://git.example.org/ada/shop/issues/7) ",
@@ -263,14 +264,20 @@ func TestALineFullOfPointers(t *testing.T) {
 		"Arabic":  "المادة ٧ من القانون رقم ٥ لسنة ٢٠٢٠ ",
 	} {
 		t.Run(name, func(t *testing.T) {
-			from := time.Now()
-			s := source(NewProject(shop, []string{"docs/plan.md", "docs/adr/0003-ovens.md"}), Address{Kind: Document, Name: "m/d/1"}, Text, "a", "", "",
-				[]piece{{place: "art_1", body: strings.Repeat(of, 2<<20/len(of))}}, time.Now(), time.Now(), "mira")
-			if took := time.Since(from); took > 5*tookTooLong {
-				t.Errorf("two megabytes of it take %s", took)
-			} else {
-				t.Logf("%s, %d relations", took.Round(time.Millisecond), len(s.Relations))
+			takes := func(bytes int) time.Duration {
+				from := time.Now()
+				source(NewProject(shop, []string{"docs/plan.md", "docs/adr/0003-ovens.md"}), Address{Kind: Document, Name: "m/d/1"}, Text, "a", "", "",
+					[]piece{{place: "art_1", body: strings.Repeat(of, bytes/len(of))}}, time.Now(), time.Now(), "mira")
+				return time.Since(from)
 			}
+			var quarter, whole time.Duration
+			for range 3 { // something else can get the processor in between
+				if quarter, whole = takes(aLongLine/4), takes(aLongLine); whole < 9*quarter {
+					t.Logf("%s, a quarter of it %s", whole.Round(time.Millisecond), quarter.Round(time.Millisecond))
+					return
+				}
+			}
+			t.Errorf("%d KB of it take %s, and a quarter of it %s", aLongLine>>10, whole, quarter)
 		})
 	}
 }

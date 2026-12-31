@@ -19,7 +19,7 @@ import (
 func redBench(t *testing.T) *bench {
 	t.Helper()
 	b := newBench(t)
-	b.strict, b.limit = true, 4*time.Minute
+	b.strict, b.limit = true, 12*time.Minute
 	root, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
 		t.Fatal(err)

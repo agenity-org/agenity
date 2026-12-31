@@ -894,9 +894,12 @@ END
   seen "green in $(check | jq '[.took[].seconds] | add') s, in a Pod with empty folders only. The API of the cluster, the name server, the tools of the agents, the Git server and the internet answer another Pod and not this one. Through Agenity it reached the host of the list and not the other one"
 }
 
+# goes_round is the open question about work that goes round in circles.
+goes_round() { api GET inbox | jq -ce 'first(.items[] | select(.acts and (.title | endswith("goes round in circles"))))'; }
+
 point_8() {
   begin 8 "A check that needs too much, and one that ends our programs"
-  local us fay big="python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
+  local us fay item big="python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
   begins_fay
   us=$(ourselves) fay=$(pod fay | calm)
   does PUT rounds/settings '{"memory_mib": 1024, "disk_mib": 1024}'
@@ -927,10 +930,21 @@ $hello
 END
   comes_out red 240
   check_log | grep -E '^(\[check\] )?ends [0-9]+ and [0-9]+$' > /dev/null || fail "it did not try: $(check_log)"
+  # These were three red ones in a row, so what comes next waits, and the person decides (docs/adr/0070).
+  pushes stands 'say Hello' <<< "$hello"
+  within 60 "the page says that it stands still" is_check '.state == "waits" and (.waiting.why // "" | contains("stands still after 3 red rounds in a row"))'
+  within 60 "the question lies in the Inbox" goes_round
+  within 30 "no Pod of a round is left" no_box
+  item=$(goes_round | jq -r .id)
+  sleep 10 # it is not checked meanwhile
+  is_check '.state == "waits"' > /dev/null || fail "it did not wait: $(check)"
+  does POST "inbox/$item/answer" "$(api GET "inbox/$item" | jq -c '{choices: ["Let it go on"], text: "It was only tried.", shown: .shown}')"
+  comes_out green 180
+  if goes_round > /dev/null; then fail "the question is still there"; fi
   [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
   [ "$(pod fay | calm)" = "$fay" ] || fail "fay has another Pod"
   within 30 "no Pod of a round is left" no_box
-  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. No Pod of Agenity or of an agent noticed"
+  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. After these three red ones the next push waited until the person had said in the Inbox that it goes on. No Pod of Agenity or of an agent noticed"
 }
 
 on_step() { is_check '.state == "runs" and .step == "check"'; }

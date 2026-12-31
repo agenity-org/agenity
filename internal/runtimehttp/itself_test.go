@@ -40,8 +40,12 @@ func newAboveAll(t *testing.T, first ...func(*Server)) *aboveAll {
 	if err := h.rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	go h.rt.KeepItself(t.Context(), hooks)
-	t.Cleanup(func() { _ = h.rt.Stop(runtime.Itself) })
+	kept := make(chan struct{})
+	go func() { defer close(kept); h.rt.KeepItself(t.Context(), hooks) }()
+	t.Cleanup(func() { // a start that is on its way would write into folders that are being removed
+		<-kept
+		_ = h.rt.Stop(runtime.Itself)
+	})
 	return h
 }
 

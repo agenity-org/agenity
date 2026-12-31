@@ -26,6 +26,7 @@ func TestEachKindOfAgentAsksAboutARepository(t *testing.T) {
 	// OpenCode has run in this home before: else each one here waits until the one before it has
 	// ended, see beforeOpenCode.
 	write(t, filepath.Join(home, ".local", "share", "opencode", "opencode.db"), "")
+	r.memory = func() memoryLeft { return memoryLeft{} } // thirty of them run at once, and none needs any
 	n := 0
 	start := func(slug, dir string) error {
 		t.Helper()
