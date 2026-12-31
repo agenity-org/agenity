@@ -49,6 +49,10 @@ Titles are not in the log, by its own rule. They come from the last answer of th
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
 nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
 picture stays where the hand is. On Home and State each part is of that moment, or it is not there: no limits of today, no button that changes something.
+No part has to remember that. Home, State and Board stand in `components/state/OneMoment.svelte`, and at an earlier moment every button and field in it is held, except a link and what
+says of itself that it only leads somewhere (`data-leads`): a new button that nobody thought of does nothing there, and the page says why. When a place cannot be drawn, all of it goes and it
+says so, for what stood there before is of another moment. A test goes over all parts of these pages by their names, and presses all that can be pressed. The sheet of a ticket says what is now,
+so its address has no earlier moment.
 An answer says of which moment it is, and what was said of another one goes as soon as the page is elsewhere (`HomeView.svelte`): from now to the past and back at once, and while
 somebody drags when the next answer takes longer than 300 ms. It keeps its place, so that nothing moves under the hand. `web/tests/past.spec.ts` goes over every part of both pages and
 has the words of each at an earlier moment: a new part that is not in its list is red. Team, Library and the conversations are of now, and the red bar says so.

@@ -126,6 +126,10 @@ export default {
   pastReadOnly: 'You look at the past. Nothing changes in it.',
   onlyNow: 'Team, Library and the conversations show now.',
   backToNow: 'Back to now',
+  nothingActs: 'Nothing can be changed at an earlier moment. “Back to now” leads back.',
+  notDrawnThen: 'This moment could not be shown',
+  notDrawn: 'This page could not be shown',
+  notDrawnWhy: (error) => `Agenity made a mistake while it drew it: ${error}`,
 
   // In work, and the board as it was
   inWorkNow: 'In work now',

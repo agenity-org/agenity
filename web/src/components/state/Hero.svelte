@@ -77,11 +77,11 @@
       {#if at}<p class="says hides" aria-hidden="true">{stands(last, true)}</p>{/if}
     </div>
     <Burn {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
-      {#snippet side()}<Button onclick={replay}>{plays ? w.stop : w.replay}</Button>{/snippet}
+      {#snippet side()}<Button onclick={replay} data-leads>{plays ? w.stop : w.replay}</Button>{/snippet}
     </Burn>
     <p class="hint">{w.drag}</p>
     {#if event}
-      <button class="event" data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>
+      <button class="event" data-leads data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>
         <b>{at ? w.here : w.last}</b><span title={what}>{what}</span><small>{w.when(event.happened)}</small>
       </button>
     {/if}
@@ -91,7 +91,7 @@
   {:else if course}
     <Empty title={none[0]}>{course.repo && course.error ? w.noServer(course.server, course.asOf) : none[1]}</Empty>
   {:else if known?.failed}
-    <Trouble title={w.failed} why={known.failed} onagain={() => askAgain(team)} />
+    <div data-leads><Trouble title={w.failed} why={known.failed} onagain={() => askAgain(team)} /></div>
   {:else}
     <Waiting what={w.what} />
   {/if}

@@ -92,7 +92,7 @@
       {@render corner?.()}
       {#if home?.names?.length > 1}
         <h1 class="heard">{home.all ? t.all : home.name || t.noProject}</h1>
-        <select aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
+        <select data-leads aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
           <option value={ALL}>{t.all}</option>
           {#each home.names as name (name)}<option value={name}>{name || t.noProject}</option>{/each}
         </select>
@@ -111,10 +111,10 @@
 
   <div class="in">
     {#if home}
-      {#if trouble}<Trouble title={waits ? t.notShown : t.notNew(read)} why={trouble} onagain={onsent} />
+      {#if trouble}<div data-leads><Trouble title={waits ? t.notShown : t.notNew(read)} why={trouble} onagain={onsent} /></div>
       {:else if waits}<div class="comes"><Waiting what={t.the} rows={0} /></div>{/if}
       {#if home.all && !home.projects.length && !waits}
-        <Empty title={t.none}>{t.noneWhy}{#snippet action()}<Button full onclick={() => onchat('')}>{t.begin}</Button>{/snippet}</Empty>
+        <Empty title={t.none}>{t.noneWhy}{#snippet action()}<Button full onclick={() => onchat('')} data-leads>{t.begin}</Button>{/snippet}</Empty>
       {/if}
 
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
@@ -198,7 +198,7 @@
           </section>{/if}
         </div>
       </div>
-    {:else if trouble}<Trouble title={t.notShown} why={trouble} onagain={onsent} />
+    {:else if trouble}<div data-leads><Trouble title={t.notShown} why={trouble} onagain={onsent} /></div>
     {:else}<Waiting what={t.the} rows={5} />{/if}
   </div>
 </div>
