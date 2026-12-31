@@ -112,7 +112,7 @@ test('the limit of the plan is told in the time of the person, until the agent g
   await expect(row(page, 'three')).toContainText('Limit reached, free again on Tue');
   await expect(line(page), 'nothing to connect').toHaveCount(0);
   await details(page, 'one');
-  await expect(inspector(page)).toContainText('Limit reached, free again at 15:08. The agent goes on by itself then.');
+  await expect(inspector(page)).toContainText('The subscription of one is used up until today, 15:08. It goes on by itself then.');
   api.sessions = [agent('one'), agent('three')];
   await expect(page.getByText('Limit reached')).toHaveCount(0);
 });

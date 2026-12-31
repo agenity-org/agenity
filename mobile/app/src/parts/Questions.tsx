@@ -25,7 +25,7 @@ const useStyles = styles((c) => ({
   squares: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }, square: { width: SIZE.tap, height: SIZE.tap, alignItems: 'center', justifyContent: 'center' }, in: { width: 34, height: 34, backgroundColor: c.ink, borderWidth: 3, borderColor: c.ink }, back: { backgroundColor: 'transparent' }, pressed: { opacity: 0.5 },
 }));
 type Lines = Record<string, number>;
-type Ticket = { number: number; title: string; place: string; name: string; points: number; guessed: boolean; back: number; age: number; alone?: { why: string; who: string; for: string; halt: string; needs: boolean; since: number; until: number } };
+type Ticket = { number: number; title: string; place: string; name: string; points: number; guessed: boolean; back: number; age: number; alone?: { why: string; who: string; for: string; halt: string; of?: string; most?: number; needs: boolean; since: number; until: number } };
 type Waited = { open: number; days: { day: string; asked: number; hours: number }[] };
 
 /** How much the person was needed. Asked when something may have changed, and where the finger has come to rest. */

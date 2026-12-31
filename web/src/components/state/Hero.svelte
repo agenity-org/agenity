@@ -69,7 +69,7 @@
       <h2>{place < 0 ? w.before : w.head(lines, unit)}</h2>
       {#if at}<p class="far hides" aria-hidden="true">{w.head(last, unit)}</p>{/if}
     </div>
-    {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1}{' '}{whys[0]}{/if}</p>{/if}
+    {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1 && whys[0]}{' '}{whys[0]}{/if}</p>{/if}
     {#if course.when}
       {@const end = w.done(course.when, now)}
       <div class="both ends">

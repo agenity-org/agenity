@@ -41,9 +41,10 @@ export default {
   forYou: 'For you',
   forYouThen: 'Waited for you then',
   only: 'Only what nobody else can answer.',
-  /** What stands there while nobody asks them anything. Who rests, and why, stands under it. */
-  quiet: ({ at_work: works, all_rest: all, rest }) => {
-    const needs = (rest ?? []).some((r) => r.why === 'halted'); // it goes on when they do something
+  /** What stands there while nobody asks them anything. Who rests, and why, stands under it.
+   *  @param {{ at_work?: number, all_rest?: boolean, rest?: { why: string }[] }} home */
+  quiet: ({ at_work: works = 0, all_rest: all = false, rest = [] }) => {
+    const needs = rest.some((r) => r.why === 'halted'); // it goes on when they do something
     if (all) return needs ? 'The team rests.' : `${NOTHING} The team rests.`;
     return needs ? '' : works ? GOES_ON : NOTHING;
   },
