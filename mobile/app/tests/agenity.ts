@@ -156,7 +156,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           state.answered.push({ id: name, what: part, ...given });
           for (const h of Object.values(state.homes)) for (const list of ['questions', 'look']) h[list] = h[list].filter((x: any) => x.id !== name);
           news();
-          return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me', where: 'in your folder' } } : { id: `p${++count}` });
+          return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me' } } : { id: `p${++count}` });
         }
         if (what === 'teams' && part === 'course' && !state.old) return json(r, 200, state.courses[name] ?? { cards: [], days: [] });
         if (what === 'teams' && part === 'waited' && state.waited) return json(r, 200, state.waited);

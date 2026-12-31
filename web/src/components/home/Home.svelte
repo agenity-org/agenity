@@ -34,6 +34,7 @@
   import { projectName } from '../../lib/project.svelte.js';
   import { say, w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
+  import Small from '../state/Small.svelte';
   import Kept from './Kept.svelte';
   import Look from './Look.svelte';
   import Question from './Question.svelte';
@@ -175,7 +176,7 @@
                 {#each home.projects as p (p.name)}
                   <Row title={projectName(p.name)} more={p.says} onclick={() => { onproject(p.name); top?.scrollTo(0, 0); }} data-testid="home-project">
                     {#snippet lead()}<Face chat={{ name: projectName(p.name), team: p.name, lead: projectName(p.name) === p.name }} size={44} />{/snippet}
-                    {#snippet tail()}<Badge count={past ? 0 : p.for_you} />{/snippet}
+                    {#snippet tail()}{#if p.left}<Small left={p.left} />{/if}<Badge count={past ? 0 : p.for_you} />{/snippet}
                   </Row>
                 {/each}
               </Rows>

@@ -44,6 +44,7 @@ type chat struct {
 	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
 	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped", "ended" when its program ended by itself; and of Agenity itself also "starts" and "off"
 	Why     string `json:"why,omitempty"`     // why it is off or has ended
+	Needs   string `json:"needs,omitempty"`   // for what it waits until the person does it, see needsOf
 	Program string `json:"program,omitempty"` // these three of Agenity itself: on what it runs
 	Model   string `json:"model,omitempty"`
 	Account string `json:"account,omitempty"`
@@ -107,9 +108,13 @@ func (s *Server) chatList(ctx context.Context) []chat {
 	if s.rt.HasItself() {
 		names = append(names, runtime.Itself)
 	}
-	runs := map[string]*runtime.SessionInfo{}
-	for _, is := range s.rt.List() {
+	running, waiting := s.rt.Agents()
+	runs, needs := map[string]*runtime.SessionInfo{}, map[string]string{}
+	for _, is := range running {
 		runs[is.Name] = is
+	}
+	for _, is := range slices.Concat(waiting, running) {
+		needs[is.Name] = s.needsOf(ctx, is)
 	}
 	asks := map[string][]foryou.Item{}
 	for _, q := range s.waiting(ctx, foryou.Question, nil) {
@@ -137,6 +142,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		} else if atWork(runs[name]) {
 			c.State = "works"
 		}
+		c.Needs = needs[name]
 		seen := read.until(s.rt.StateDir(), name)
 		for _, m := range s.linked(ctx, chatWith(rows, name, c.Lead)) {
 			if ofTheProgram(m) {

@@ -89,6 +89,7 @@ with what they had. It lies there, locked, and is there when they come back.
 **6. Forgetting is one step**: the file, the index in memory, the card, and the copy of what was shown that waits under "To look at". Then a receipt says what went, and what could not be reached: the
 message in the conversation, what the maker of a model has received and the program of an agent has written into its log, and copies of the state that somebody made. "Forget all about me" destroys
 the secret and the locked key first and the files after them. Who spoke off the record goes on doing so.
+A phone reads, notes, changes and forgets one thing at a time. "Forget all about me" and "Take it along" are on the page only: whoever finds an open phone can neither destroy all of it nor carry it away.
 
 **7. What was kept before** ("for me" of 0031, in the clear in `<state>/kept-for-me/`) moves in when Agenity starts. The old folder of a thing goes only after the new one was read back and is the same. A version
 before does not find it any more; so "Take it along" writes all of it into one file that opens without Agenity.
