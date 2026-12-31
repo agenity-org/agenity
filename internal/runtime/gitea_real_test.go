@@ -5,13 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
 // TestBuiltInGitWithTheRealProgram runs where AGENITY_REAL_GITEA names a folder with the
-// program gitea: a project is made, code is pushed, and all of it is there after a restart.
+// program gitea: a project is made, code is pushed, a question to the memory of the project finds it,
+// and all of it is there after a restart.
 func TestBuiltInGitWithTheRealProgram(t *testing.T) {
 	bin := os.Getenv("AGENITY_REAL_GITEA")
 	if bin == "" {
@@ -48,7 +53,8 @@ func TestBuiltInGitWithTheRealProgram(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "made.txt"), []byte("done\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "made.txt")
+	put(t, filepath.Join(work, "docs", "adr", "0001-orders.md"), "# 0001: Orders close at 18:00\n\nWhy do orders close at 18:00? The oven needs the night for the sourdough.\n")
+	git("add", "made.txt", "docs")
 	git("commit", "-q", "-m", "one")
 	git("push", "-q", "origin", "HEAD")
 
@@ -62,6 +68,19 @@ func TestBuiltInGitWithTheRealProgram(t *testing.T) {
 		if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
 			t.Errorf("%s answers a stranger with %d", path, resp.StatusCode)
 		}
+	}
+
+	// The memory of the project reads it, with no account of a person.
+	store := must1(sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "memory.db")))(t)
+	defer store.Close()
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: r.Mirror})
+	project := RepoAddress(info.CloneURLForRepo("shop"))
+	if err := knows.Read(t.Context(), project); err != nil {
+		t.Fatal(err)
+	}
+	found := must1(knows.Search(t.Context(), memory.Reader{Project: project}, memory.Question{Words: "Why do orders close at 18:00?"}))(t)
+	if len(found.Results) == 0 || !strings.Contains(found.Results[0].ID, "0001-orders") || slices.ContainsFunc(found.Silent, func(s memory.Silent) bool { return s.Source == memory.Repository }) {
+		t.Errorf("the memory of the project says %+v", found)
 	}
 
 	r.endBuiltInGit()

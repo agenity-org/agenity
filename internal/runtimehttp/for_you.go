@@ -92,6 +92,16 @@ func about(what, text, more string) string {
 	return fmt.Sprintf("(%s “%s”%s)\n", what, short(text, 300), more)
 }
 
+// answersTo stands over an answer of whoever asks to a question that an agent asked them. With several people it says that
+// it is between the two, but for what a ticket keeps in any case: whether it works.
+func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
+	more := ""
+	if between := s.rt.BetweenYou(s.who(ctx)); between != "" && !q.Proof {
+		more = "." + between
+	}
+	return about("Answers your question", q.Text, more)
+}
+
 // answers ends the questions that the person has just answered, and returns them. ids are the ones that
 // they meant. When whoever sends the message does not say it (nil), it is the only open question of that
 // agent, unless the person asks something themselves.
@@ -147,14 +157,14 @@ func (s *Server) belongs(message string, ended []foryou.Item, err error) {
 // answersQuestion sends the answer that the person gave under a question.
 func (s *Server) answersQuestion(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Question, foryou.Answered, func(q foryou.Item, words string) string {
-		return about("Answers your question", q.Text, "") + "\n" + words
+		return s.answersTo(r.Context(), q) + "\n" + words
 	})
 }
 
 // takesBack tells the agent that a decision does not hold any more.
 func (s *Server) takesBack(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Decision, foryou.TakenBack, func(d foryou.Item, words string) string {
-		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again.") + "\n" + words
+		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again."+s.rt.BetweenYou(s.who(r.Context()))) + "\n" + words
 	})
 }
 
