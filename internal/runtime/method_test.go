@@ -306,6 +306,41 @@ func TestWhenNobodyIsReminded(t *testing.T) {
 	}
 }
 
+// Who asks the person whether it works has to have sent it: else they are asked about something that
+// is nowhere. That is all it is told until they have answered.
+func TestWhatThePersonIsAskedAboutIsSent(t *testing.T) {
+	for _, sends := range []bool{true, false} {
+		r, dir, _ := methodHouse(t)
+		hasRemote(t, dir)
+		r.HeardPerson(the("mine"))
+		r.HumanInbox("mine", "What shall it say?")
+		write(t, filepath.Join(dir, "index.html"), "x")
+		wants(t, "nothing is ready", r.StepEnds(t.Context(), the("mine")))
+		git(t, dir, "add", ".")
+		git(t, dir, "commit", "-q", "-m", "a page")
+		r.HumanInbox("mine", "The page is ready. Does it work?")
+		said := r.StepEnds(t.Context(), the("mine"))
+		wants(t, "it asks about the page", said, "1 commit is not sent", "push", "Write the person nothing about it")
+		if strings.Contains(said, "ticket") {
+			t.Errorf("it is told %q while the person thinks", said)
+		}
+		if sends {
+			git(t, dir, "push", "-q", "origin", "main")
+		}
+		wants(t, "its answer to that", r.StepEnds(t.Context(), the("mine")))
+		left := r.Undone(t.Context(), []string{"mine"})
+		if want := !sends; slices.Contains(left, LacksSent) != want {
+			t.Errorf("sent %v, and the project shows %v", sends, left)
+		}
+		r.HeardPerson(the("mine")) // they have answered: now the ticket of all of it is asked for
+		said = r.StepEnds(t.Context(), the("mine"))
+		wants(t, "after the answer", said, "No ticket")
+		if strings.Contains(said, "push") {
+			t.Errorf("sent %v, and it is told again: %q", sends, said)
+		}
+	}
+}
+
 func TestWhatWaitsForThePerson(t *testing.T) {
 	for body, want := range map[string]bool{
 		"Shall it be blue?": true, "**Shall it be blue?**\n": true, "[question] Say which colour.": true, "[stuck] I need a key.": true, "هل أبدأ؟": true,

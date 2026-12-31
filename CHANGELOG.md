@@ -109,6 +109,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **What you are asked about is at the Git server.** An agent that asked you "does it work?" was not reminded to send its work before you had answered. So you were asked about something that the Library, the Board and the other agents could not find yet. Now it sends that first.
 - **What you write right after a restart is done once.** The note that tells an agent to go on named your new message as its last order as well, so the agent could do it twice. It now names only what the restart had cut off.
 - **"This message does not stand here any more" stays until you have read it.** When you went from the Library to a message that was gone, the conversation said so, and the next news took the sentence away, now and then before it was seen.
 - **With the keyboard alone you get out of a terminal again.** Every key went to the program in it, so whoever works without a mouse could not go on to the rest of the page. Now Ctrl+M leads out and Enter leads back in, and a line below the terminal says so as long as you are in it, also to a screen reader. It is the same wherever a terminal stands: alone, side by side, beside a conversation, and in the window in which you sign in to Claude. Tab, Escape and all other keys still belong to the program in the terminal, and no program misses Ctrl+M: to all of them it is the same as Enter.
