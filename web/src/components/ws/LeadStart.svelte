@@ -30,6 +30,7 @@
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { AT_ONCE, free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
   import { haltAdvice } from '../../lib/agentHalt.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { isCut, line } from '../../lib/line.svelte.js';
   import { answeredAt, draft, idAt, sends } from '../../lib/written.svelte.js';
@@ -261,7 +262,7 @@
   {#if leads.length}
     <p class="goes" data-testid="goes-to">
       <span role="status">{goesTo ? b.goesTo(nameOf(goesTo), goesTo.team) : b.second(leads[0].team)}
-        {goesTo && (haltAdvice(goesTo) || { starts: b.startsAgain(nameOf(goesTo)), later: b.readsLater(nameOf(goesTo)) }[takes(goesTo)] || '')}</span>
+        {goesTo && (haltAdvice(goesTo, calledOf) || { starts: b.startsAgain(nameOf(goesTo)), later: b.readsLater(nameOf(goesTo)) }[takes(goesTo)] || '')}</span>
       <Button quiet aria-expanded={asks} label={asks ? b.doneWho : b.changeWho} onclick={() => (asks = !asks)} disabled={busy}>{asks ? w.begin.done : w.begin.change}</Button>
     </p>
     {#if asks}

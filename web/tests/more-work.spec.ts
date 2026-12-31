@@ -138,7 +138,7 @@ test.describe('with answers that are made up', () => {
     const { goes, field, send } = await newWork(page);
     await expect(goes).toContainText('cem does not run at this moment. It reads this as soon as it runs again.');
     api.sessions[0] = lead('cem', 'bakery', { halt: { kind: 'limit', until: '2099-01-01T00:00:00Z' } });
-    await expect(goes).toContainText('Limit reached, free again', soon);
+    await expect(goes).toContainText('The subscription of cem is used up until ', soon);
     await field.fill('Bake more rolls');
     await send.click();
     await expect(said(page, 'Bake more rolls')).toBeVisible();
