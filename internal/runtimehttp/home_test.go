@@ -184,6 +184,9 @@ func TestTheFirstPageOfAllProjects(t *testing.T) {
 	if len(got.Projects) != 2 || got.Projects[0].Name != "blog" || got.Projects[0].ForYou != 1 || got.Projects[1].AtWork != 1 {
 		t.Errorf("what needs the person stands first: %+v", got.Projects)
 	}
+	if shop := got.Projects[1].Left; len(shop) != smallLine || shop[0] != 10 || shop[smallLine-1] != 5 {
+		t.Errorf("what is left of 10 points, as a small line: %v", shop)
+	}
 	if one := h.home(h.firstPage(), "?project=shop"); one.ForYou != 0 || one.Says != "5 of 10 points are proven, and one agent is at work." {
 		t.Errorf("the shop: %+v", one.homeInShort)
 	}
@@ -223,6 +226,40 @@ func TestWhatWentWrongIsNeverCutOff(t *testing.T) {
 		}
 		if got := strings.Join(ids, " "); got != one.want || more != one.more {
 			t.Errorf("%s: %q and %d more, want %q and %d", one.kinds, got, more, one.want, one.more)
+		}
+	}
+}
+
+// Two projects in one repository: on what nobody works there, nobody works in either, and above them that is still one ticket.
+func TestHomeSaysOnWhatNobodyWorks(t *testing.T) {
+	h, git, log := aShop(t)
+	h.asked("cem", "blog", "tech-lead")
+	h.person.steps = func() map[string]bool { return map[string]bool{"bob": true} }
+	h.tells("cem", "question", "Who may write?", "why=These are people that you know.")
+	then := time.Now()
+	if err := log.Append(t.Context(), ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: 3, Kind: ledger.WorkStarted, By: ledger.By{Agent: "eve"}, At: then, From: ledger.Own}); err != nil {
+		t.Fatal(err)
+	}
+	const nobody = " Nobody works on one ticket that is in work."
+	eventually(t, "Home says that nobody works on it", func() bool { return strings.HasSuffix(h.home(h.firstPage(), "").Says, nobody) })
+	got := h.home(h.firstPage(), "")
+	if want := "One agent is at work in your 2 projects, and one question waits for you." + nobody; got.Says != want {
+		t.Errorf("all of them: %q, want %q", got.Says, want)
+	}
+	for _, p := range got.Projects {
+		if strings.Count(p.Says, nobody) != 1 {
+			t.Errorf("%s: %q", p.Name, p.Says)
+		}
+	}
+	if past := h.home(h.firstPage(), "?at="+then.Add(-time.Hour).UTC().Format(time.RFC3339)); strings.Contains(past.Says, "obody works") || past.Projects[0].Left == nil {
+		t.Errorf("nobody knows who worked at an earlier moment, and the line ends there: %q %v", past.Says, past.Projects[0].Left)
+	}
+}
+
+func TestOnWhatNobodyWorks(t *testing.T) {
+	for n, want := range map[int]string{0: "", 1: " Nobody works on one ticket that is in work.", 4: " Nobody works on 4 tickets that are in work."} {
+		if got := standStill(n); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
 		}
 	}
 }

@@ -1,11 +1,11 @@
 // How far a project is, and going back in time with all of the page (docs/adr/0037).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { countedOf, courseOf, datedOf, long, nowOf, small, type Counted } from './courses';
+import { countedOf, courseOf, datedOf, lastOf, long, nowOf, partsOfShop, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
 import { bar, place, show } from './page';
 import { ticksOfTime } from '../src/lib/time.js';
-import { daysAt, drawing, last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
+import { daysAt, drawing, last, linesAt, momentAt, tallyAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -69,6 +69,33 @@ for (const name of ['shop', 'year'] as const) {
     expect(missteps(moments, (t) => looks(momentAt(course, t) - 1))).toBeGreaterThan(100);
   });
 }
+
+/** All that a page can look up in a course. */
+const seen = (c: any) => structuredClone({
+  at: [...c.at], lines: Object.entries<Float64Array>(c.lines).map(([name, list]) => [name, ...list]).sort(), happened: Array.from(c.at, (_, i) => c.event(i)), tickets: c.tickets, numbers: [...c.byNumber].sort(([a], [b]) => a - b),
+  days: c.days, sums: [c.checks, c.cost, c.took].map((t) => [...t.at, 0].map((when: number) => tallyAt(t, when))), said: [c.many, c.error, c.server, c.repo, c.alone],
+});
+
+test('a course that came in parts is the same as all of it at once, and what the page had before stays as it was', () => {
+  const parts = partsOfShop(), had: any[] = [], were: any[] = [];
+  expect(parts.filter((p) => p.after).length).toBeGreaterThan(8);
+  for (const part of parts) { had.push(unpack(part, had.at(-1))); were.push(seen(had.at(-1))); }
+  expect(were.at(-1)).toEqual(seen(unpack({ ...courseOf('shop'), models: {} })));
+  had.forEach((c, i) => expect(seen(c), `the course ${i} after the others`).toEqual(were[i]));
+  parts.forEach((part, i) => expect(seen(unpack(part, had[i - 1])), `the course ${i} once more`).toEqual(were[i]));
+  const c = had.at(-1), nothing = { ...parts.at(-1), after: c.mark, cards: [{ number: 1, title: 'Another title' }], days: c.days.slice(-1), course: { from: 0, at: [], ticket: [], kind: [], by: [], lines: {}, ways: [], begun: [], kinds: [], names: [['', ''], ['', '']], types: [], places: [] }, checks: { names: [], rows: [] }, cost: { names: [], rows: [] }, took: { names: [], rows: [] } };
+  const same = unpack(nothing, c), end = c.at[c.many - 1];
+  expect(drawing(same, end, 330), 'without a new moment the picture is the same').toBe(drawing(c, end, 330));
+  expect([same.byNumber.get(1).title, c.byNumber.get(1).title, same.tickets[1]]).toEqual(['Another title', 'Piece 1', c.tickets[1]]);
+  expect(seen(same)).toEqual({ ...were.at(-1), tickets: same.tickets, numbers: [...same.byNumber].sort(([a]: any, [b]: any) => a - b) });
+  const steps: Parameters<typeof small>[1] = [[0, 'ticket.created', 1, 'ready', 5], [60, 'work.started', 1, 'work', 5]], one = { ...small(at(10, 9), steps.slice(0, 1)), mark: 'one' }, two = small(at(10, 9), steps) as any;
+  two.course.late = [1, 1800]; // it was learned half an hour late
+  const late = lastOf(two, 'one');
+  late.course.late = [0, 1800];
+  expect(seen(unpack(late, unpack(one))).happened).toEqual(seen(unpack(two)).happened);
+  expect(unpack(two).event(1)).toMatchObject({ at: at(10, 10), happened: at(10, 9, 30), kind: 'work.started' });
+  for (const other of [undefined, null, had[0], { ...c, mark: '' }]) expect(() => unpack(nothing, other)).toThrow(RangeError);
+});
 
 test('a day that is not over ends at the moment that is shown', async ({ page }) => {
   project(courseOf('shop'));
@@ -502,6 +529,40 @@ test('news reaches an open page, and who is in the past stays there', async ({ p
   await expect(title(page)).toHaveText(then!);
 });
 
+test('after news the page asks for what is new behind what it has, and for all of it when that does not fit', async ({ page }) => {
+  const parts = partsOfShop(), from = parts.findLastIndex((p) => !p.after), asked: string[] = [], codes: number[] = [];
+  let next = from;
+  project((since: string) => { asked.push(since); return parts[next]; });
+  page.on('response', (r) => { if (r.url().includes('/teams/shop/course')) codes.push(r.status()); });
+  await open(page, { now: NOW });
+  await expect(title(page)).toContainText('proven');
+  expect(asked).toEqual(['']);
+  while (next < parts.length - 1) {
+    next++;
+    api.courseNews();
+    await expect.poll(() => asked.at(-1)).toBe(parts[next - 1].mark);
+  }
+  await expect(title(page)).toHaveText('All 34 points proven');
+  expect(asked).toEqual(['', ...parts.slice(from, -1).map((p) => p.mark)]);
+
+  // Nothing is new: the answer is empty, and the page is as it was.
+  api.courseNews();
+  await expect.poll(() => codes.at(-1)).toBe(304);
+  await expect(title(page)).toHaveText('All 34 points proven');
+  await expect(hero(page).getByRole('status')).toHaveCount(0);
+
+  // It goes on from something that the page does not have: it says nothing false, and asks for all.
+  const other = { ...courseOf('shop', at(15, 12)), mark: 'another.1' };
+  api.course.shop = (since: string) => { asked.push(since); return since ? { ...lastOf(other, 'a third.1'), mark: 'a third.2' } : other; };
+  api.courseNews();
+  const status = hero(page).getByRole('status'), said: string[] = [];
+  await expect.poll(async () => { said.push(...(await status.allTextContents())); return asked.at(-1); }).toBe('');
+  const then = unpack(other), is = linesAt(then, then.many - 1) as any;
+  expect(is.proven).toBeLessThan(34);
+  expect(said, 'and nobody hears of it').toEqual([]);
+  await expect(title(page)).toHaveText(`${is.proven} of ${is.scope} points proven`);
+});
+
 const ONE = small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 1, false]]);
 const TITLE = 'Whoever orders for a closed day hears at once which day is the next one, and can take it with one tap, '.repeat(4);
 const cases: [string, any, RegExp[]][] = [
@@ -625,7 +686,9 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
 // one also counts the other tests of the same machine. The clock is written down beside it.
 test('50,000 events on a phone four times slower: what a change of the view costs, and each picture while the point moves', async ({ browser }, info) => {
   test.setTimeout(120_000);
-  project(long(50_000, 500, NOW));
+  const one = { ...long(50_000, 500, NOW), mark: 'm.1' }, two = { ...long(50_001, 500, NOW + 300_000), mark: 'm.2' };
+  let news: any = one;
+  project(() => news);
   const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
   const page = await context.newPage(), cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
@@ -640,6 +703,14 @@ test('50,000 events on a phone four times slower: what a change of the view cost
     const after = await read();
     return Object.fromEntries(Object.entries(PARTS).map(([name, of]) => [name, Math.round(after.get(of)! - before.get(of)!)]));
   };
+
+  // News: one ticket is a step further. It comes as what is new, and then once more in all of a course.
+  const hears = async (answer: any) => {
+    const before = await title(page).textContent();
+    news = answer;
+    return work(async () => { api.courseNews(); await expect(title(page)).not.toHaveText(before!, { timeout: 20_000 }); await page.waitForTimeout(300); });
+  };
+  const heard = { new: await hears(lastOf(two, 'm.1')), all: await hears({ ...one, mark: 'm.3' }) };
 
   // A finger goes to and fro on the picture.
   const box = (await hero(page).getByRole('img').boundingBox())!, PICTURES = 240;
@@ -672,8 +743,8 @@ test('50,000 events on a phone four times slower: what a change of the view cost
     goes[name].push({ ...is, clock });
   }
   const taps = Object.fromEntries(Object.entries(goes).map(([name, [first, ...then]]) => [name, { first, then: then.sort((a, b) => a.all - b.all)[2] }]));
-  console.log(`MEASURED ${JSON.stringify({ drag, taps })}`);
-  await info.attach('measured', { body: JSON.stringify({ drag, taps }) });
+  console.log(`MEASURED ${JSON.stringify({ drag, taps, heard })}`);
+  await info.attach('measured', { body: JSON.stringify({ drag, taps, heard }) });
   expect(drag.work, 'milliseconds for each picture while the point moves').toBeLessThan(20); // 50 pictures a second have room for that
   for (const [name, { first, then }] of Object.entries(taps)) {
     expect(first.all, `${name}, the first time`).toBeLessThan(140); // a board that lays out all of its cards takes 175 to 215,

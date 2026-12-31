@@ -166,3 +166,32 @@ test('with 500 tickets and 50,000 events on a phone four times slower Home moves
   console.log(`MEASURED ${JSON.stringify({ home_with_the_chart: second, slowest_of_20: Math.round(all[Math.floor(all.length * 0.95)]) })}`);
   expect(second, 'pictures in a second').toBeGreaterThan(30); // 62 where it was measured; a chart that is drawn anew with each answer has 20
 });
+
+// Above all projects each has the line of its own picture, in small.
+for (const [wide, theme] of [[390, 'light'], [390, 'dark'], [720, 'light'], [1360, 'light'], [1360, 'dark']] as const)
+  test(`all projects: each has a small line, ${wide} wide, ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: wide, height: 900 });
+    api.sessions = [agent('ann', { team: 'shop', plan: { goal: 'A shop' } }), agent('cem', { team: 'blog', plan: { goal: 'A blog' } }), agent('dee', { team: 'a-very-long-name-of-a-project-that-somebody-gave', plan: { goal: 'y' } })];
+    Object.assign(api.home, {
+      '': { says: 'One agent is at work in your 3 projects, and one question waits for you. Nobody works on 2 tickets that are in work.' },
+      shop: { lead: 'ann', says: '25 of 35 points are proven, and one agent is at work. Nobody works on 2 tickets that are in work.', work: [{ name: 'ann', team: 'shop', lead: true, model: 'Opus 5.5', ticket: { number: 9, title: 'The list of cakes' }, step: 'I ask the baker which cakes there are on Sunday.', at: new Date().toISOString() }], left: [5, 20, 30, 28, 28, 20, 14, 10] },
+      blog: { lead: 'cem', says: 'There is no ticket yet, and nobody is at work now.' },
+      'a-very-long-name-of-a-project-that-somebody-gave': { lead: 'dee', says: 'Finished: all 12 points are proven.', left: [12, 12, 12, 6, 6, 3, 0, 0] },
+    });
+    await open(page, theme);
+    const rows = home(page).locator('section.projects').getByRole('listitem');
+    await expect(rows).toHaveCount(3);
+    const drawn = await rows.evaluateAll((all) => all.map((li) => {
+      const svg = li.querySelector('.tail svg'), row = li.getBoundingClientRect(), words = li.querySelector('.words')!.getBoundingClientRect();
+      const line = svg?.querySelector<SVGPathElement>('.line'), box = svg?.getBoundingClientRect();
+      return { name: li.querySelector('b')!.textContent, words: words.width, inside: !box || (box.left >= words.right && box.right <= row.right + 1), at: line ? [0, 1].map((part) => Math.round(line.getPointAtLength(line.getTotalLength() * part).y)) : null, hidden: svg?.getAttribute('aria-hidden') };
+    }));
+    const of = (name: string) => drawn.find((d) => d.name!.startsWith(name))!;
+    expect(of('blog').at, 'a project without tickets has no line').toBeNull();
+    expect(of('shop').at, 'it begins at 5 of 30, which was the most, and ends at 10').toEqual([22, 19]);
+    expect(of('a-very').at, 'and what is finished ends on the floor').toEqual([4, 26]);
+    for (const d of drawn) { expect(d.inside, d.name!).toBe(true); expect(d.words, d.name!).toBeGreaterThan(130); }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await rows.first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('all.png'), fullPage: true });
+  });

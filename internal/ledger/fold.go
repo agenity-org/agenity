@@ -19,6 +19,8 @@ const (
 
 // State is a project at one moment, with the way that led there.
 type State struct {
+	Of         string         `json:"-"`               // the counting that gave it, "" of Fold and Show; see Bookmark
+	Events     int            `json:"-"`               // it was counted from so many
 	Opened     time.Time      `json:"opened,omitzero"` // when the log heard of its first ticket
 	Days       []Day          `json:"days,omitempty"`  // each one since the first ticket, the last one until now
 	Estimated  bool           `json:"estimated"`       // some of it has no history at its Git server
@@ -119,7 +121,9 @@ func (c *Counting) Show(events []Event, until time.Time) State {
 	}
 	goesOn := func(f *fold, tickets bool) *fold {
 		if f == nil || !f.follows(news) {
-			return count(events, until, tickets)
+			f = count(events, until, tickets)
+			f.Of = NewID()
+			return f
 		}
 		f.takesIn(news)
 		return f
@@ -181,6 +185,7 @@ func (f *fold) follows(news []*Event) bool {
 
 // takesIn counts these events. They come after all that it has counted.
 func (f *fold) takesIn(events []*Event) {
+	f.Events += len(events)
 	if f.Opened.IsZero() {
 		return
 	}
@@ -220,7 +225,7 @@ func (f *fold) state(until time.Time) State {
 	ways := make([]Way, 0, len(f.ways))
 	s.Course = Course{Moments: slices.Clip(f.Course.Moments), Ways: make([]*Way, len(f.ways)), Begun: -1}
 	for n, w := range f.ways {
-		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps)})
+		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), touched: w.touched})
 	}
 	slices.SortFunc(ways, func(a, b Way) int { return a.Number - b.Number })
 	for i := range ways {
@@ -319,7 +324,11 @@ func (f *fold) add(e *Event, on time.Time) {
 		f.Took.add(on, map[string]int64{Handed + e.Data.Why: 1})
 	}
 	f.move(e, k, was, on)
+	many := len(f.Course.Moments)
 	f.step(e, k, was, on)
+	if w := f.ways[e.Ticket]; w != nil {
+		w.touched = many
+	}
 	if k.used != nil {
 		f.cost(on, cost, k.costs(), nil)
 	}
