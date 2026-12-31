@@ -8,6 +8,7 @@
 
   Props:
     home              what GET /api/v1/home has said, null while there is nothing yet
+    of, since         its address, and when that came
     waits             what it said last is of another moment than the page shows: only the name of the project counts
     trouble           why there is nothing new, "" when there is
     hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
@@ -23,6 +24,7 @@
 <script>
   import { stays } from '../../lib/here.svelte.js';
   import { inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
+  import AsOf from '../../parts/AsOf.svelte';
   import Badge from '../../parts/Badge.svelte';
   import Bar from '../../parts/Bar.svelte';
   import Button from '../../parts/Button.svelte';
@@ -39,7 +41,7 @@
   import Look from './Look.svelte';
   import Question from './Question.svelte';
 
-  let { home = null, waits = false, trouble = '', hero = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
+  let { home = null, of = '', since = 0, waits = false, trouble = '', hero = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
 
   const t = w.home;
   const ALL = '/'; // no project has this name
@@ -139,6 +141,7 @@
 
   <div class="in">
     {#if home}
+      <AsOf {of} at={since} />
       {#if trouble}<div data-leads><Trouble title={waits ? t.notShown : t.notNew(read)} why={trouble} onagain={onsent} /></div>
       {:else if waits}<div class="comes"><Waiting what={t.the} rows={0} /></div>{/if}
       {#if home.all && !home.projects.length && !waits}

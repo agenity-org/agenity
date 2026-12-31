@@ -304,7 +304,7 @@ func TestAHandOverInAContainer(t *testing.T) {
 			m.r.SetVault(&fakeVault{creds: map[string]fakeCred{"k1": {meta: VaultCredMeta{ID: "k1", Provider: "deepseek-api", Label: "mine"}, value: "the-key-of-the-maker"}}})
 			program := strings.NewReplacer("BIN", m.bin, "echo '┃ Build · '", "printf '┃ Build · DeepSeek V4 Pro\\n'").Replace(theProgram)
 			if !works {
-				program = "#!/bin/sh\necho x > made-by-another; echo 'a fault'; exit 7\n"
+				program = "#!/bin/sh\n[ ! -e late.go ] || echo x > made-by-another; echo 'a fault'; exit 7\n"
 			}
 			m.program("opencode", program)
 			m.apart("ada")

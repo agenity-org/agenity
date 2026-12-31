@@ -35,7 +35,7 @@ func (s *Server) skillsRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		all, err := s.skills.List(opts)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"skills": all})
@@ -76,7 +76,7 @@ func (s *Server) skillByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		sk, err := s.skills.Get(id)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		if sk == nil {
@@ -134,6 +134,6 @@ func writeSkillErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, skills.ErrReadOnly):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 	}
 }
