@@ -13,6 +13,7 @@ import (
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/persistence"
 )
 
 // Two people speak with an agent that Agenity talks with. It hears who says what, and what it answers in the chat belongs to the
@@ -35,17 +36,25 @@ func TestASpokenAgentHearsWhoSpeaks(t *testing.T) {
 			return w.Owes && w.Of == message && w.With == person
 		})
 	}
+	joined := func(message string) { // it can only while the program says something, so each turn below begins with a word
+		t.Helper()
+		until(t, "the message is in the turn that runs", func() bool {
+			all, err := h.store.Conversations().Read(t.Context(), string(o.conv), 0, 100000)
+			ok(t, err)
+			return slices.ContainsFunc(all, func(e persistence.ConversationEvent) bool { return e.Kind == drive.SteeredNow && e.About == message })
+		})
+	}
 	first := writes("", "wait 1s\nsay 1")
 	belongs("Ada has written", "talk-", "")
 	h.ended(o, first)
-	second := writes("p-1", "wait 2s\nsay 1")
+	second := writes("p-1", "say 1\nwait 3s\nsay 1")
 	belongs("Grace has written", "talk-p-1", "p-1")
-	writes("", "say 1")
+	joined(writes("", "say 1"))
 	belongs("Ada joins the same turn", "talk-", "")
 	h.ended(o, second)
-	fourth := writes("", "wait 2s\nsay 1")
+	fourth := writes("", "say 1\nwait 3s\nsay 1")
 	belongs("Ada has written again", "talk-", "")
-	writes("p-1", "say 1")
+	joined(writes("p-1", "say 1"))
 	belongs("Grace joins the turn of Ada", "talk-p-1", "p-1")
 	h.ended(o, fourth)
 	until(t, "it is done with all five", func() bool { return len(h.got("bob")) >= 5 && !o.works() })
