@@ -132,7 +132,7 @@
 <style>
   .whose { margin-bottom: var(--s1); font-weight: var(--w-strong); overflow-wrap: anywhere; }
   .how { margin-bottom: var(--s3); color: var(--soft); font-size: var(--small); }
-  .window { height: 19rem; min-height: 9rem; margin-bottom: var(--s3); border: var(--size-stroke) solid var(--ink); overflow: hidden; }
+  .window { height: 20.5rem; min-height: 9rem; margin-bottom: var(--s3); border: var(--size-stroke) solid var(--ink); overflow: hidden; }
   .wait { padding: var(--s3); color: var(--soft); }
   .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
 </style>

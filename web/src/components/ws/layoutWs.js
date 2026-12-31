@@ -330,6 +330,65 @@ export function collapsedSide(split) {
   return '';
 }
 
+// ---------------- how a tree is drawn in the room that there is ----------------
+// An arrangement is made on one screen and looked at on others. The tree that the person made stays as it is, and fitTo
+// says how it is drawn in w by h pixels, so that each pane has at least what it needs (`need(leaf)`: { w, h }). As many
+// panes as can be read are in sight: those with no room beside each other stand one above the other, and those with no
+// room there either share a place, one at a time, with their names above it: { kind: 'one', id, leaves }. The rails at the
+// sides never go above or below something. What comes out depends on the room and on what the person made, never on what a
+// pane measures of itself: so nothing that a terminal does can change it back and forth.
+const NAMES = 49; // the names above a place that several share (PhoneTabs)
+const TURNED = 1, HIDDEN = 100; // what it costs to draw a split the other way round, and for each pane that is not in sight
+
+export function fitTo(tree, w, h, need) {
+  const [best] = ways(tree, w, h, need);
+  return best ? drawn(best, w, h) : { kind: 'one', id: tree.id, leaves: leaves(tree) };
+}
+/** The places in what is drawn that several panes share. */
+export function shared(node) {
+  if (!node || node.kind === 'leaf') return [];
+  return node.kind === 'one' ? [node] : [...shared(node.a), ...shared(node.b)];
+}
+
+// Every way to draw it that has room, with the least that it needs, the nearest to what the person made first.
+function ways(node, w, h, need) {
+  if (node.kind === 'leaf') { const least = need(node); return least.w <= w && least.h <= h ? [{ node, ...least, cost: 0 }] : []; }
+  const found = [];
+  if (!node.b) found.push(...ways(node.a, w, h, need).map((a) => ({ node, a, w: a.w, h: a.h, cost: a.cost })));
+  else {
+    const small = collapsedSide(node);
+    const side = (is) => {
+      if (small === is) return [{ node: node[is], w: node.fixed ? node.fixedPx : Math.ceil(w * 0.04), h: 0, cost: 0 }]; // it shows nothing, and stays so
+      const all = ways(node[is], w, h, need);
+      return node.fixed === is && node[is].kind === 'leaf' && node[is].widget !== 'terminal' ? all.map((x) => ({ ...x, w: Math.min(x.w, node.fixedPx) })) : all; // as narrow as the person made it
+    };
+    const second = side('b');
+    for (const a of side('a')) {
+      for (const b of second) {
+        for (const kind of node.kind === 'h' && !node.fixed ? ['h', 'v'] : [node.kind]) {
+          const least = kind === 'h' ? { w: a.w + b.w + 1, h: Math.max(a.h, b.h) } : { w: Math.max(a.w, b.w), h: a.h + b.h + 1 };
+          if (least.w <= w && least.h <= h) found.push({ node, kind, a, b, ...least, cost: a.cost + b.cost + (kind === node.kind ? 0 : TURNED) });
+        }
+      }
+    }
+  }
+  const all = leaves(node), needs = all.map(need), least = { w: Math.max(...needs.map((n) => n.w)), h: NAMES + Math.max(...needs.map((n) => n.h)) };
+  if (all.length > 1 && least.w <= w && least.h <= h) found.push({ node: { kind: 'one', id: node.id, leaves: all }, ...least, cost: HIDDEN * (all.length - 1) });
+  found.sort((x, y) => x.cost - y.cost);
+  return found.filter((x, i) => !found.slice(0, i).some((y) => y.w <= x.w && y.h <= x.h)); // one that costs more is worth it only for less room
+}
+// The tree of one of these ways. The room between two panes is divided as the person did it, as far as both keep their least.
+function drawn({ node, kind, a, b }, w, h) {
+  if (!a) return node;
+  if (!b) return { ...node, a: drawn(a, w, h) };
+  const across = kind === 'h', room = (across ? w : h) - 1, turned = kind !== node.kind, leastA = across ? a.w : a.h, leastB = across ? b.w : b.h;
+  const wish = node.fixed === 'a' ? node.fixedPx : node.fixed === 'b' ? room - node.fixedPx : turned ? (room * leastA) / (leastA + leastB) : room * (node.ratio ?? 0.5);
+  const first = collapsedSide(node) ? wish : Math.max(leastA, Math.min(room - leastB, wish));
+  const [inA, inB] = across ? [[first, h], [room - first, h]] : [[w, first], [w, room - first]];
+  const out = { ...node, kind, turned, a: drawn(a, ...inA), b: drawn(b, ...inB) };
+  return node.fixed ? { ...out, fixedPx: node.fixed === 'a' ? first : room - first } : { ...out, ratio: first / room };
+}
+
 // ---------------- sanitize (defend persistence loads) ----------------
 export function sanitizeNode(node) {
   if (!node || typeof node !== 'object') return null;

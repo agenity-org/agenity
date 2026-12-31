@@ -100,6 +100,7 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
 });
 
 test('a fifth agent is shown by a click on its name', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 }); // room for four that one can read
   const a = await agenity('none');
   for (const name of ['ann', 'bob', 'cat', 'dan']) await joins(a, name, 'default');
   await opens(page, a);
