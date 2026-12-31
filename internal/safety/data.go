@@ -63,6 +63,26 @@ type getting struct {
 	ended time.Time
 }
 
+// again says that it is over, and that somebody can begin once more. A server that is down is not asked all the time.
+func (g *getting) again() bool {
+	select {
+	case <-g.over:
+		return g.err == nil || time.Since(g.ended) > time.Minute
+	default:
+		return false
+	}
+}
+
+func (g *getting) runs(most time.Duration, fetch func(context.Context) error) {
+	defer close(g.over)
+	ctx, cancel := context.WithTimeout(context.Background(), most)
+	defer cancel()
+	if g.err = fetch(ctx); g.err != nil {
+		fmt.Fprintf(os.Stderr, "safety: %v\n", g.err)
+	}
+	g.ended = time.Now()
+}
+
 // copied is what is known of a copy.
 type copied struct {
 	Tag  string    `json:"tag"`  // of the server, to ask whether there is a newer one
@@ -116,28 +136,17 @@ func (d *Data) fetches(kind string) *getting {
 	if d.gets == nil {
 		d.gets = map[string]*getting{}
 	}
-	if g := d.gets[kind]; g != nil {
-		select {
-		case <-g.over: // a server that is down is not asked all the time
-			if g.err != nil && time.Since(g.ended) < time.Minute {
-				return g
-			}
-		default:
-			return g
-		}
+	if g := d.gets[kind]; g != nil && !g.again() {
+		return g
 	}
 	g := &getting{over: make(chan struct{})}
 	d.gets[kind] = g
-	go func() {
-		defer close(g.over)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
-		if g.err = d.fetch(ctx, kind); g.err != nil {
-			g.err = fmt.Errorf("what is known of %s libraries could not be fetched from osv.dev: %w", kind, g.err)
-			fmt.Fprintf(os.Stderr, "safety: %v\n", g.err)
+	go g.runs(30*time.Minute, func(ctx context.Context) error {
+		if err := d.fetch(ctx, kind); err != nil {
+			return fmt.Errorf("what is known of %s libraries could not be fetched from osv.dev: %w", kind, err)
 		}
-		g.ended = time.Now()
-	}()
+		return nil
+	})
 	return g
 }
 

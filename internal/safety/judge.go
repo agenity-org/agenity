@@ -34,6 +34,7 @@ type Finding struct {
 	Stops  bool   `json:"stops,omitempty"`  // and the change does not get in with it
 	Commit string `json:"commit,omitempty"` // it stands only in this older commit
 	Until  string `json:"until,omitempty"`  // it is set aside until that day
+	Ticket int    `json:"ticket,omitempty"` // that Agenity has made for it
 
 	ids []string // all names of a vulnerability
 }
@@ -49,6 +50,8 @@ type Result struct {
 	Libraries, Files int
 	Day              string // of the data on libraries
 	Says             []string
+	// WholeHistory says that all older commits were looked at, if somebody asked for that.
+	WholeHistory bool
 }
 
 // Stop are the findings with which the change does not get in.
@@ -64,6 +67,7 @@ func (r Result) Stop() (some []Finding) {
 // Judge says what is there and what of it is new.
 func (j *Job) Judge() Result {
 	r := Result{Gaps: j.gaps, Errs: j.errs, Files: j.code, Day: j.dayWord(), Says: append(slices.Clone(j.Says), j.badLines...)}
+	r.WholeHistory = j.ask.History && !j.cut
 	j.judgeLibraries(&r)
 	if r.Gaps[Leaks] == "" {
 		j.judgeLeaks(&r)
@@ -229,7 +233,7 @@ func (j *Job) judgeLeaks(r *Result) {
 	for _, f := range j.older {
 		found, _ := j.ask.Memory.spots(f, Leaks)
 		for _, s := range found {
-			if known[s.Sum] || there[s.Sum] || !real(f, s) {
+			if known[s.Sum] && !j.ask.History || there[s.Sum] || !real(f, s) {
 				continue
 			}
 			there[s.Sum] = true
@@ -261,6 +265,19 @@ func (f Finding) At() string {
 		return fmt.Sprintf("%s:%d", f.File, f.Line)
 	}
 	return f.File
+}
+
+// Evil says that the library itself is made to do harm.
+func (f Finding) Evil() bool { return strings.HasPrefix(f.Rule, "MAL-") }
+
+// Newest is the version of a library that has none of these findings any more, "" where there is none.
+func Newest(all []Finding) (fixed string) {
+	for _, f := range all {
+		if f.Fixed != "" && (fixed == "" || olderThan(fixed, f.Fixed)) {
+			fixed = f.Fixed
+		}
+	}
+	return fixed
 }
 
 // Sentence is all of it in one line, in the form in which the first error of a check is said: where, what, and what repairs it.

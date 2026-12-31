@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -98,6 +99,9 @@ func Zip(t testing.TB, records ...map[string]any) []byte {
 	return b.Bytes()
 }
 
+// Breaks is a line at which the stand-in for the code ends with a fault.
+const Breaks = "// the program breaks here"
+
 // Secret is one that no server knows, the same for the same number. It is put together here, so that nobody finds one in this repository.
 func Secret(n int) string {
 	const letters = "R7tKq2ZxW9bLmV4cYp8HsD3fJg6NnTa5QeUiXoB1"
@@ -175,7 +179,9 @@ func code(args []string) (int, error) {
 		{"py-shell-with-a-value-in-it", ".py", regexp.MustCompile(`subprocess\.run\(f".*shell=True`)},
 		{"go-shell-with-a-value-in-it", ".go", regexp.MustCompile(`exec\.Command\("sh", "-c", .*\+`)},
 	}
+	breaks := false
 	err := each(args[len(args)-1], func(file string, n int, text string) {
+		breaks = breaks || strings.Contains(text, Breaks)
 		for _, r := range rules {
 			if strings.Contains(" "+r.of+" ", " "+filepath.Ext(file)+" ") && r.is.MatchString(text) {
 				at := map[string]int{"line": n}
@@ -185,6 +191,9 @@ func code(args []string) (int, error) {
 	})
 	if err != nil {
 		return 0, err
+	}
+	if breaks {
+		return 2, nil
 	}
 	return 0, writes(option(args, "--json-output")[0], map[string]any{"results": found, "errors": []any{}, "paths": map[string]any{}})
 }
@@ -229,7 +238,7 @@ func libraries(args []string) (int, error) {
 	return end, writes(option(args, "--output-file")[0], map[string]any{"results": results})
 }
 
-// records are those of a library. For the stand-in all versions have a fault but the repaired one.
+// records are those of a library that one of its versions has.
 func records(kind, name, version string) (all, groups []any, err error) {
 	z, err := zip.OpenReader(filepath.Join(os.Getenv("OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY"), "osv-scalibr", kind, "all.zip"))
 	if err != nil {
@@ -248,15 +257,31 @@ func records(kind, name, version string) (all, groups []any, err error) {
 		var is struct {
 			ID       string
 			Aliases  []string
-			Affected []struct{ Package struct{ Name string } }
+			Affected []struct {
+				Package struct{ Name string }
+				Ranges  []struct{ Events []map[string]string }
+			}
 		}
 		if err := json.Unmarshal(text, &is); err != nil {
 			return nil, nil, err
 		}
-		if len(is.Affected) > 0 && strings.EqualFold(is.Affected[0].Package.Name, name) && !bytes.Contains(text, []byte(`"fixed":"`+version+`"`)) {
+		if len(is.Affected) > 0 && strings.EqualFold(is.Affected[0].Package.Name, name) && has(version, is.Affected[0].Ranges[0].Events) {
 			all = append(all, json.RawMessage(text))
 			groups = append(groups, map[string]any{"ids": []string{is.ID}, "aliases": append([]string{is.ID}, is.Aliases...), "max_severity": ""})
 		}
 	}
 	return all, groups, nil
+}
+
+// has says whether a version of three numbers is one before the repair.
+func has(version string, events []map[string]string) bool {
+	number := func(text string) (n int) {
+		for part := range strings.SplitSeq(text, ".") {
+			one, _ := strconv.Atoi(part)
+			n = n*1000 + one
+		}
+		return n
+	}
+	fixed := events[len(events)-1]["fixed"]
+	return fixed == "" || number(version) < number(fixed)
 }

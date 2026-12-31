@@ -72,6 +72,7 @@ type Programs struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+	gets  map[string]*getting // by the folder
 }
 
 // takes is how long it may take to fetch one, and mostProgram how much it may have.
@@ -88,21 +89,42 @@ func (p *Programs) Path(ctx context.Context, name, system, processor string) (st
 		return "", fmt.Errorf("there is no %s for %s on %s", name, system, processor)
 	}
 	folder := filepath.Join(p.Dir, name+"-"+its.version+"-"+system+"-"+processor)
-	defer p.lock(folder)()
 	at := filepath.Join(folder, name)
 	if is, err := os.Stat(at); err == nil && is.Mode().IsRegular() {
 		return at, nil
 	}
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return "", err
+	g := p.fetches(folder, func(ctx context.Context) error {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return err
+		}
+		if err := p.fetch(ctx, its, file, at); err != nil {
+			return fmt.Errorf("%s could not be fetched from github.com: %w", name, err)
+		}
+		p.sweep(name, folder)
+		return nil
+	})
+	select {
+	case <-g.over:
+		return at, g.err
+	case <-ctx.Done():
+		return "", fmt.Errorf("%s is still being fetched from github.com", name)
 	}
-	ctx, cancel := context.WithTimeout(ctx, takes)
-	defer cancel()
-	if err := p.fetch(ctx, its, file, at); err != nil {
-		return "", fmt.Errorf("%s could not be fetched from github.com: %w", name, err)
+}
+
+// fetches begins to fetch a program, unless somebody does already or it went wrong just now. It goes on when whoever asked has gone.
+func (p *Programs) fetches(folder string, fetch func(context.Context) error) *getting {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gets == nil {
+		p.gets = map[string]*getting{}
 	}
-	p.sweep(name, folder)
-	return at, nil
+	if g := p.gets[folder]; g != nil && !g.again() {
+		return g
+	}
+	g := &getting{over: make(chan struct{})}
+	p.gets[folder] = g
+	go g.runs(takes, fetch)
+	return g
 }
 
 // Here is Path for this computer.

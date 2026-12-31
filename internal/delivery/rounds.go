@@ -20,7 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // A round runs the commands of a project on what an agent has pushed, on the merge with the main
@@ -91,6 +93,9 @@ type Round struct {
 	// enough. It waits for one that has all of it.
 	Small bool `json:"small,omitempty"`
 
+	// Found is what is not safe and new with it, when it ended at the step "safe".
+	Found []safety.Finding `json:"found,omitempty"`
+
 	// Lacks is since when it waits for something that does not end by itself. Heard: its lead knows.
 	Lacks *time.Time `json:"lacks,omitempty"`
 	Heard bool       `json:"heard,omitempty"`
@@ -98,7 +103,11 @@ type Round struct {
 	// Waiting is there while it waits, and is not kept.
 	Waiting *Waiting `json:"waiting,omitempty"`
 
-	processor string // of the box in which it ran
+	processor string           // of the box in which it ran
+	measures  []ledger.Measure // of its commit
+	searched  []string         // the programs that have looked it through
+	files     string           // git's name of all its files together, joined with the main branch
+	notes     *notes           // of its quality, see counts.go
 }
 
 // Took is how long a step took.
@@ -139,6 +148,12 @@ type project struct {
 	Mute   string            `json:"mute,omitempty"`   // why no status stands at the commits
 	Stocks map[string]string `json:"stocks,omitempty"` // of what its stock for a processor is, see stock.go
 	Passed map[string]int    `json:"passed,omitempty"` // the least of each limit within which a round was green
+	// Searched is the version of each program that has looked it through once, see safe.go.
+	Searched map[string]string `json:"searched,omitempty"`
+	// Watched is how its main branch was when somebody looked at it last, and Unsafe are the tickets for what is not safe there, see watch.go.
+	Watched *watched                `json:"watched,omitempty"`
+	Unsafe  map[string]*knownTicket `json:"unsafe,omitempty"`
+	Tried   []tried                 `json:"tried,omitempty"` // the newest last, see counts.go
 }
 
 type kept struct {
@@ -190,12 +205,14 @@ type Git interface {
 
 // Event is one thing that happened to a ticket.
 type Event struct {
-	Kind   string // "round.green", "round.red", "round.broke", or Line
+	Kind   string // "round.green", "round.red", "round.broke", Line or Measured
 	Repo   string
 	Ticket int // 0 for none
 	Agent  string
 	Words  string
 	Facts  map[string]any
+	// Measures are those of a commit, in an event of the kind Measured.
+	Measures []ledger.Measure
 }
 
 // Log takes the events. Whoever keeps them for good takes the place of the one that is there.
@@ -215,6 +232,8 @@ type Options struct {
 	// Limit is how long a round may take, 10 minutes when it is 0. What is fetched once for all
 	// rounds of a project has as long again.
 	Limit time.Duration
+	// Safety looks each change through for what is not safe. Nil only in tests: then no round has the step.
+	Safety *safety.Search
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
 	// Site gives each round a container of its own. It has no Boxes where nothing can, and NoSite says
@@ -240,6 +259,7 @@ type Rounds struct {
 	sweeper sync.Mutex
 	work    chan struct{}
 	looks   sync.Map   // repository → *looking
+	memory  sync.Map   // repository → *safety.Memory
 	fetches sync.Mutex // one at a time writes into a mirror
 	waits   map[string]time.Time
 	why     map[string]waitsFor // a round waits for a reason of its own
@@ -402,6 +422,9 @@ func (r *Rounds) firstTicket(ctx context.Context, repo string) {
 
 // Line is the kind of the event that a ticket is the first one of a project, which Agenity itself has made.
 const Line = "line"
+
+// Measured is the kind of the event that has the measurements of a commit. No agent tells it, and it belongs to no ticket.
+const Measured = "measured"
 
 // tellLines says it of those that a version before has made, which did not tell the log.
 func (r *Rounds) tellLines() {
@@ -703,7 +726,10 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		return nil
 	}
 	if none {
-		return r.nextStock(ctx)
+		if run := r.nextStock(ctx); run != nil {
+			return run
+		}
+		return r.nextWatch(ctx)
 	}
 	where := r.findPlace(ctx)
 	r.mu.Lock()
@@ -719,7 +745,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		_ = r.keepLocked()
 		return func() {}
 	}
-	if r.full = where.room(len(r.running)); r.full.words != "" || where.Place == Beside && len(r.stock) > 0 {
+	if r.full = where.room(len(r.running)); r.full.words != "" {
 		return nil
 	}
 	if one.Tries > 0 && r.stock[one.Repo] != nil { // it would fetch the same beside it, from nothing
@@ -727,14 +753,14 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		r.waits[one.ID] = time.Now().Add(r.Look / 4)
 		return func() {}
 	}
-	if len(r.stock) > 0 && len(r.running)+len(r.stock) >= where.AtOnce {
+	if len(r.stock) > 0 && (where.Place == Beside || len(r.running)+len(r.stock) >= where.AtOnce) {
 		for _, stop := range r.stock { // a round goes first
 			stop(errGivesWay)
 		}
 		return nil
 	}
 	now := time.Now()
-	one.State, one.Began, one.Tries, one.Where, one.Cluster, one.Took, one.Over, one.Next = Runs, &now, one.Tries+1, where.Ran, where.site.Name, nil, nil, nil
+	one.State, one.Began, one.Tries, one.Where, one.Cluster, one.Took, one.Over, one.Next, one.Found = Runs, &now, one.Tries+1, where.Ran, where.site.Name, nil, nil, nil, nil
 	own, stop := context.WithCancelCause(ctx)
 	r.running[one.ID] = stop
 	delete(r.why, one.ID)
@@ -756,12 +782,18 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 				if one.Began.After(began) {
 					began = *one.Began // it waited for its box
 				}
-				one.Took = append(one.Took, Took{Step: step, Seconds: time.Since(began).Round(time.Second / 10).Seconds()})
+				took := Took{Step: step, Seconds: time.Since(began).Round(time.Second / 10).Seconds()}
+				if at := slices.IndexFunc(one.Took, func(t Took) bool { return t.Step == step }); at >= 0 { // it is there for the second time
+					one.Took[at].Seconds += took.Seconds
+				} else {
+					one.Took = append(one.Took, took)
+				}
 			}
 			step, began, one.Step = next, time.Now(), next
 		}
 		did := r.runs(own, &job, p, where, at)
 		at("")
+		r.concludes(&job, did)
 		r.ends(ctx, own, one, job, did, where.Place == Beside)
 	}
 }
@@ -809,7 +841,8 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 	}
 	one.Onto = job.Onto
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
-	one.Limit, one.Most, one.Refused, one.Help = did.limit, did.most, did.refused, did.help
+	one.Limit, one.Most, one.Refused, one.Help, one.Found = did.limit, did.most, did.refused, did.help, did.found
+	r.searchedLocked(one.Repo, job.searched)
 	wait := func(so time.Duration) {
 		one.State, one.Step, one.Began, one.Took, one.Limit = Waits, "", nil, nil, ""
 		r.waits[one.ID] = time.Now().Add(so)

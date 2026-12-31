@@ -24,11 +24,11 @@ import (
 type Place interface {
 	// Lay unpacks a .tar.zst there. All names in it begin with Folder.
 	Lay(ctx context.Context, pack io.Reader) error
-	// Bring makes one of the three programs ready.
-	Bring(ctx context.Context, program string) error
-	// Run runs it and gives back its exit code and what it has written into the file out. {safe} stands for Folder in all of them.
+	// Processor is the kind that it has, as Go calls it, and "" for this very computer, where the programs need not be laid anywhere.
+	Processor() string
+	// Run runs one of the three programs: the file at, or the one that was laid into BinFolder when that is "". It gives back its exit code and what it has written into the file out. {safe} stands for Folder in all of them.
 	// The error is ErrMemory where there was too little, and the cause of ctx where that ended.
-	Run(ctx context.Context, program string, env, args []string, out string) (code int, text []byte, err error)
+	Run(ctx context.Context, program, at string, env, args []string, out string) (code int, text []byte, err error)
 }
 
 // Folder is that of the programs, and BinFolder has them.
@@ -53,24 +53,30 @@ const (
 
 // Search looks projects through.
 type Search struct {
-	Data *Data
-	// Patience is how long a search waits for the data when there is no copy at all yet.
+	Programs *Programs
+	Data     *Data
+	// Patience is how long a search waits for the data and for a program while they are fetched for the first time, 2 minutes when it is 0.
 	Patience time.Duration
-	// Jobs is how many files are looked at for insecure code at once.
-	Jobs int
 }
+
+func (s *Search) patience() time.Duration { return cmp.Or(s.Patience, 2*time.Minute) }
+
+// NoCommit is the base of a change with which a project begins: all of it is new.
+const NoCommit = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // git's tree without a file
 
 // Ask is what one search is about. All are commits.
 type Ask struct {
 	Repo Repo
 	Tree string // what is looked at
-	// Base is what is not new, "" for nothing: that is the main branch, as it is before the change.
+	// Base is what is not new: the main branch as it is before the change, or NoCommit. With "" nobody asks what is new.
 	Base string
 	// Branch is the newest commit of the change: what stood in one of its commits since Base is there for everybody who reads it.
 	Branch string
 	// History wants all commits before Tree too.
 	History bool
 	Memory  *Memory
+	// Jobs is how many files are looked at for insecure code at once.
+	Jobs int
 }
 
 // Job is a search that was begun. Prepare reads all that it needs of git, so that nobody asks git again once code of the change runs.
@@ -85,6 +91,7 @@ type Job struct {
 	aside            []aside
 	badLines         []string // of the file with what is set aside
 	pack             string   // what the box gets, "" for nothing
+	cut              bool     // not all older commits were looked at yet
 	code             int      // files that are looked at for insecure code
 
 	day    time.Time // of the data
@@ -110,13 +117,13 @@ func (s *Search) Prepare(ctx context.Context, ask Ask, folder string) (j *Job, e
 	if j.now, err = ask.Repo.List(ctx, ask.Tree); err != nil {
 		return nil, err
 	}
-	if ask.Base != "" {
+	if ask.Base != "" && ask.Base != NoCommit {
 		if j.base, err = ask.Repo.List(ctx, ask.Base); err != nil {
 			return nil, err
 		}
 	}
 	if ask.Branch != "" && ask.Branch != ask.Base {
-		if j.older, err = ask.Repo.Older(ctx, ask.Base, ask.Branch); err != nil {
+		if j.older, err = ask.Repo.Older(ctx, strings.TrimPrefix(ask.Base, NoCommit), ask.Branch); err != nil {
 			return nil, err
 		}
 	}
@@ -150,7 +157,7 @@ func (j *Job) readLocks(ctx context.Context) error {
 	}
 	slices.Sort(some)
 	if len(some) > 0 {
-		wait, end := context.WithTimeout(ctx, cmp.Or(j.s.Patience, time.Minute))
+		wait, end := context.WithTimeout(ctx, j.s.patience())
 		defer end()
 		var err error
 		if j.day, j.noData, err = j.s.Data.Wants(wait, slices.Compact(some)); len(j.noData) > 0 {
@@ -206,12 +213,19 @@ func (j *Job) packs(ctx context.Context, folder string) error {
 	for _, f := range j.now {
 		j.code += btoi(isCode(f.Path))
 	}
-	for _, f := range slices.Concat(j.now, j.base, j.older) {
-		if f.Size > mostText || has[f.key()] {
-			continue
-		}
-		has[f.key()] = true
-		if !j.ask.Memory.knows(f) {
+	var older []string // their blobs, the newest first
+	for i, all := range [][]File{j.now, j.base, j.older} {
+		for _, f := range all {
+			if f.Size > mostText || has[f.key()] {
+				continue
+			}
+			has[f.key()] = true
+			if j.ask.Memory.knows(f) {
+				continue
+			}
+			if i == 2 && byBlob[f.Blob] == nil {
+				older = append(older, f.Blob)
+			}
 			byBlob[f.Blob] = append(byBlob[f.Blob], f)
 		}
 	}
@@ -255,7 +269,7 @@ func (j *Job) packs(ctx context.Context, folder string) error {
 		return err
 	}
 	versions := map[string]int{} // of a name, without its large letters: some disks do not tell them apart
-	err = j.ask.Repo.Read(ctx, slices.Sorted(maps.Keys(byBlob)), mostText, func(blob string, text []byte) error {
+	lays := func(blob string, text []byte) error {
 		if text == nil || isBinary(text) {
 			for _, f := range byBlob[blob] {
 				j.ask.Memory.learns(f, Leaks, nil)
@@ -277,13 +291,37 @@ func (j *Job) packs(ctx context.Context, folder string) error {
 			}
 		}
 		return nil
-	})
+	}
+	last := map[string]bool{}
+	for _, blob := range older {
+		last[blob] = true
+	}
+	first := slices.DeleteFunc(slices.Sorted(maps.Keys(byBlob)), func(blob string) bool { return last[blob] })
+	err = j.ask.Repo.Read(ctx, first, mostText, lays)
+	if err == nil {
+		// A long history is looked at piece by piece, one with each search.
+		left := mostOlder
+		err = j.ask.Repo.Read(ctx, older, mostText, func(blob string, text []byte) error {
+			if left -= len(text); left < 0 {
+				return errEnough
+			}
+			return lays(blob, text)
+		})
+		if j.cut = errors.Is(err, errEnough); j.cut {
+			err = nil
+		}
+	}
 	if err = errors.Join(err, pack.Close()); err != nil {
 		return err
 	}
 	j.pack = file.Name()
 	return nil
 }
+
+// mostOlder is how many bytes of older commits one search looks at. Tests change it.
+var mostOlder = 100 << 20
+
+var errEnough = errors.New("that is enough for one search")
 
 // Idle says that all of it was looked at before, so that no program has to run.
 func (j *Job) Idle() bool { return j.pack == "" }
@@ -332,11 +370,28 @@ func (j *Job) Look(ctx context.Context, at Place) {
 // noProgram: it could not be fetched.
 type noProgram struct{ error }
 
-func bring(ctx context.Context, at Place, program string) error {
-	if err := at.Bring(ctx, program); err != nil {
-		return noProgram{err}
+// brings makes a program ready and says where it lies, "" for BinFolder.
+func (j *Job) brings(ctx context.Context, at Place, program string) (string, error) {
+	wait, end := context.WithTimeout(ctx, j.s.patience())
+	defer end()
+	processor := at.Processor()
+	if processor == "" {
+		file, err := j.s.Programs.Here(wait, program)
+		if err != nil {
+			return "", noProgram{err}
+		}
+		return file, nil
 	}
-	return nil
+	packed, err := j.s.Programs.Packed(wait, program, processor)
+	if err != nil {
+		return "", noProgram{err}
+	}
+	file, err := os.Open(packed)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	return "", at.Lay(ctx, file)
 }
 
 // laidIn are the files in one of the folders.
@@ -361,11 +416,12 @@ func (j *Job) leaks(ctx context.Context, at Place) error {
 	if len(some) == 0 {
 		return nil
 	}
-	if err := bring(ctx, at, Leaks); err != nil {
+	file, err := j.brings(ctx, at, Leaks)
+	if err != nil {
 		return err
 	}
 	// It writes no secret into its report, takes no setting from the files and believes no comment in them.
-	code, text, err := at.Run(ctx, Leaks, nil, []string{"dir", "{safe}/look", "--no-banner", "--no-color", "--log-level", "error", "--redact=100", "--ignore-gitleaks-allow",
+	code, text, err := at.Run(ctx, Leaks, file, nil, []string{"dir", "{safe}/look", "--no-banner", "--no-color", "--log-level", "error", "--redact=100", "--ignore-gitleaks-allow",
 		"--gitleaks-ignore-path", "{safe}/none", "--max-archive-depth", "0", "--report-format", "json", "--report-path", "{safe}/out/leaks.json"}, "leaks.json")
 	if err != nil {
 		return err
@@ -400,11 +456,12 @@ func (j *Job) insecure(ctx context.Context, at Place) error {
 	if len(some) == 0 {
 		return nil
 	}
-	if err := bring(ctx, at, Code); err != nil {
+	file, err := j.brings(ctx, at, Code)
+	if err != nil {
 		return err
 	}
-	code, text, err := at.Run(ctx, Code, []string{"SEMGREP_SEND_METRICS=off", "SEMGREP_ENABLE_VERSION_CHECK=0"}, []string{"scan", "--config", "{safe}/rules", "--json", "--json-output={safe}/out/code.json", "--quiet",
-		"--disable-nosem", "--no-git-ignore", "--no-rewrite-rule-ids", "--project-root={safe}/look/c", "--jobs", strconv.Itoa(max(j.s.Jobs, 1)), "--timeout", "5", "{safe}/look/c"}, "code.json")
+	code, text, err := at.Run(ctx, Code, file, []string{"SEMGREP_SEND_METRICS=off", "SEMGREP_ENABLE_VERSION_CHECK=0"}, []string{"scan", "--config", "{safe}/rules", "--json", "--json-output={safe}/out/code.json", "--quiet",
+		"--disable-nosem", "--no-git-ignore", "--no-rewrite-rule-ids", "--project-root={safe}/look/c", "--jobs", strconv.Itoa(max(j.ask.Jobs, 1)), "--timeout", "5", "{safe}/look/c"}, "code.json")
 	if err != nil {
 		return err
 	}
@@ -520,7 +577,8 @@ func (j *Job) libraries(ctx context.Context, at Place) error {
 	if len(of) == 0 {
 		return nil
 	}
-	if err := bring(ctx, at, Libraries); err != nil {
+	file, err := j.brings(ctx, at, Libraries)
+	if err != nil {
 		return err
 	}
 	asks := func(ctx context.Context, data string, some map[string]*lock) (said osvSays, err error) {
@@ -529,7 +587,7 @@ func (j *Job) libraries(ctx context.Context, at Place) error {
 		for _, n := range slices.Sorted(maps.Keys(some)) {
 			args = append(args, "--lockfile", some[n].called+":{safe}/locks/"+n+"/"+some[n].called)
 		}
-		code, text, err := at.Run(ctx, Libraries, []string{"OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY={safe}/" + data}, args, "libraries.json")
+		code, text, err := at.Run(ctx, Libraries, file, []string{"OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY={safe}/" + data}, args, "libraries.json")
 		if err != nil {
 			return said, err
 		}

@@ -2,10 +2,10 @@ package safety
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -101,23 +101,16 @@ func TestTheLinesForAnAgent(t *testing.T) {
 // broken is a Place where a program ends as somebody says.
 type broken struct {
 	*here
-	bring, run error
-	text       string
-	of         string
+	run  error
+	text string
+	of   string
 }
 
-func (b broken) Bring(ctx context.Context, program string) error {
-	if program == b.of && b.bring != nil {
-		return b.bring
-	}
-	return b.here.Bring(ctx, program)
-}
-
-func (b broken) Run(ctx context.Context, program string, env, args []string, out string) (int, []byte, error) {
+func (b broken) Run(ctx context.Context, program, at string, env, args []string, out string) (int, []byte, error) {
 	if program == b.of && (b.run != nil || b.text != "") {
 		return 0, []byte(b.text), b.run
 	}
-	return b.here.Run(ctx, program, env, args, out)
+	return b.here.Run(ctx, program, at, env, args, out)
 }
 
 // A program that has not looked says so, and the next search looks at the files again: none of them counts as clean.
@@ -128,7 +121,7 @@ func TestAProgramThatDidNotLookSaysSo(t *testing.T) {
 			at  broken
 			why string
 		}{
-			"nobody could fetch it": {broken{bring: errors.New("no network")}, NoProgram},
+			"nobody could fetch it": {broken{}, NoProgram},
 			"no memory":             {broken{run: ErrMemory}, TooSmall},
 			"half a report":         {broken{text: "[{"}, Broken},
 			"another file":          {broken{text: map[string]string{Leaks: `[{"File":"/x"}]`, Code: `{"results":[{"path":"/x","check_id":"js-runs-text-as-code"}]}`, Libraries: `{"results":[{"source":{"path":"/x"}}]}`}[program]}, Broken},
@@ -139,7 +132,15 @@ func TestAProgramThatDidNotLookSaysSo(t *testing.T) {
 				bad := p.commit(map[string]string{"src/run.ts": "export const go = (text: string) => eval(text);\n", "src/key.ts": "const key = '" + standin.Secret(1) + "';\n", "package-lock.json": npmLock("lodash", "4.17.4")})
 				at := c.at
 				at.of, at.here = program, &here{t: t, programs: programs, dir: t.TempDir()}
-				s := &Search{Data: p.data, Jobs: 1}
+				s := &Search{Data: p.data, Programs: programs}
+				if c.why == NoProgram {
+					s.Programs = &Programs{Dir: t.TempDir(), From: t.TempDir()}
+					for _, one := range []string{Libraries, Leaks, Code} {
+						if one != program {
+							_ = os.Symlink(folderOf(programs, one), folderOf(s.Programs, one))
+						}
+					}
+				}
 				ask := Ask{Repo: p.repo(), Tree: bad, Base: main, Branch: bad, Memory: p.memory}
 				j, err := s.Prepare(t.Context(), ask, t.TempDir())
 				if err != nil {
@@ -231,4 +232,8 @@ func TestWhatWasLookedAtIsRemembered(t *testing.T) {
 	if m = (&Memory{File: at}); len(m.open().Files) > 0 {
 		t.Error("a file that nobody has asked for is not forgotten")
 	}
+}
+
+func folderOf(p *Programs, name string) string {
+	return filepath.Join(p.Dir, name+"-"+VersionOf(name)+"-"+runtime.GOOS+"-"+runtime.GOARCH)
 }

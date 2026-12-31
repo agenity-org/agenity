@@ -151,6 +151,9 @@ const mostText = 1 << 20 // bytes of a file that somebody looks at
 // notOurs is what others have written, or a program.
 var notOurs = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist|\.venv|venv|site-packages)/|\.min\.(js|css)$|\.pb\.go$|_pb2(_grpc)?\.py$|(^|/)zz_generated|\.d\.[cm]?ts$`)
 
+// IsOurs says that a file is written in this project, and not by others or by a program.
+func IsOurs(name string) bool { return !notOurs.MatchString(name) }
+
 // aTest are files that run only in a check. testdata is what tests are tried on.
 var aTest = regexp.MustCompile(`(^|/)(tests?|__tests__|testdata|spec|e2e|fixtures|__mocks__|cypress)/|_test\.(go|py|rs|js|ts)$|\.(test|spec|stories|cy)\.[cm]?[jt]sx?$|(^|/)(test_[^/]*|conftest)\.py$`)
 

@@ -513,7 +513,7 @@ func (k *known) comes() string {
 	switch {
 	case k.Cause != "":
 		return k.Cause
-	case k.Type == "bug", k.Type == "incident":
+	case k.Type == "bug", k.Type == "incident", k.Type == TypeSecurity:
 		return Found
 	case k.wish:
 		return Wish

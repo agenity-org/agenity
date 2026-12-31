@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // did is what came out of a round.
@@ -34,6 +35,7 @@ type did struct {
 	within                    map[string]int // that a green one had, see Where.within
 	noBox                     string         // why its box did not start
 	refused                   []string       // hosts that it wanted and does not reach
+	found                     []safety.Finding
 }
 
 // workplace is where a round works. Only cache and tools stay for the next one of the same project,
@@ -125,6 +127,24 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return did{state: Red, step: stepCheck, words: words, first: words}
 	}
 
+	var look *safety.Job
+	if r.Safety != nil {
+		job.files, _ = r.git(ctx, w.tree, "rev-parse", "HEAD^{tree}")
+		job.files = strings.TrimSpace(job.files)
+		job.notes = r.counts(ctx, r.repoIn(w.tree), r.asksWhat(ctx, job, w, where).Base, "HEAD")
+		defer func() { <-job.notes.counted }() // it reads the files of the round
+		at(stepSafe)
+		if look, err = r.prepares(ctx, job, w, where, own); err != nil {
+			return broke(stepSafe, "The files of the commit could not be read.", helpLog, err)
+		}
+		if look.Idle() { // all of it was looked at before
+			if d := r.safe(ctx, job, p, w, nil, look, log); d != nil {
+				return *d
+			}
+			look = nil
+		}
+	}
+
 	at(stepTools)
 	opens, end := ctx, context.CancelFunc(func() {})
 	if where.site.Door == "" { // a cluster may let a box wait, and says what for
@@ -151,6 +171,16 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		where, fetched = its.where, its.gate.came.Load // it can have less disk than the settings say
 		job.processor = its.processor
 	}
+	if look != nil {
+		at(stepSafe)
+		if d := r.safe(ctx, job, p, w, b, look, log); d != nil {
+			return *d
+		}
+		at(stepTools)
+	}
+	if job.notes != nil { // from here on code of the change runs, and git reads nothing there any more
+		<-job.notes.counted
+	}
 	tools, end := lasts(ctx, where.limit, fetched) // what the box needed to begin is not its fault
 	defer end()
 	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
@@ -174,6 +204,10 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		}
 		at(step)
 		e, said, err := run(whole, step, step, "run", step)
+		job.notes.hears(step, said, e, err)
+		if step == stepCheck {
+			job.notes.covers(whole, b)
+		}
 		if err == nil && e.Code == None && e.Limit == "" { // it says so itself, and that is no pass
 			if step == stepCheck {
 				return did{state: Red, step: step, words: "This project has no check yet.", first: "check says that there is none yet"}
@@ -676,6 +710,10 @@ func (r *Rounds) git(ctx context.Context, dir string, args ...string) (string, e
 }
 
 func (r *Rounds) gitTo(ctx context.Context, dir string, out io.Writer, args ...string) error {
+	return r.gitFrom(ctx, dir, nil, out, args...)
+}
+
+func (r *Rounds) gitFrom(ctx context.Context, dir string, in io.Reader, out io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"-c", "advice.detachedHead=false", "-c", "core.fsmonitor=false", "-c", "safe.directory=*", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.Dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
@@ -683,7 +721,7 @@ func (r *Rounds) gitTo(ctx context.Context, dir string, out io.Writer, args ...s
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel, cmd.WaitDelay = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }, 5*time.Second
 	var said bytes.Buffer
-	cmd.Stdout, cmd.Stderr = out, &said
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &said
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
 	}

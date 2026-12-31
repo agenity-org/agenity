@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // bench is a Git server with one repository, an agent with a clone of it, and the rounds. mise is a
@@ -35,9 +37,10 @@ type bench struct {
 	door    string           // where the boxes of a cluster call, see inCluster
 	shut    func()
 	mise    string
-	away    atomic.Bool   // the Git server gives no commits
-	noWalls bool          // this computer closes nothing beside Agenity, as a Mac
-	keepJob time.Duration // how long a building keeps a box that nobody asks for
+	away    atomic.Bool    // the Git server gives no commits
+	noWalls bool           // this computer closes nothing beside Agenity, as a Mac
+	keepJob time.Duration  // how long a building keeps a box that nobody asks for
+	safety  *safety.Search // see searches
 	stop    func()
 }
 
@@ -214,7 +217,7 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety})
 	if err != nil {
 		b.t.Fatal(err)
 	}

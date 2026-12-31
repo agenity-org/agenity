@@ -11,8 +11,8 @@ type Server interface {
 	Name(repo string) (string, error)
 	// Untouched says that the repository has no ticket yet, open or closed.
 	Untouched(ctx context.Context, repo string) (bool, error)
-	// Ticket makes one and returns its number.
-	Ticket(ctx context.Context, repo, title, text string, points int) (int, error)
+	// Ticket makes one and returns its number, also when it has no size or no type then. kind is one of ledger.Types, "" for none.
+	Ticket(ctx context.Context, repo, title, text, kind string, points int) (int, error)
 	// Comment writes under a ticket.
 	Comment(ctx context.Context, repo string, ticket int, text string) error
 	// Say puts a status at a commit: "pending", "success", "failure" or "error", and one sentence.
@@ -35,7 +35,7 @@ func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
 	if fresh, err := at.Untouched(ctx, repo); err != nil || !fresh {
 		return 0, err
 	}
-	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), linePoints)
+	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), "", linePoints)
 }
 
 func isGitLab(server string) bool { return len(server) >= 6 && server[:6] == "GitLab" }

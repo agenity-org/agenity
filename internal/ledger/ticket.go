@@ -32,7 +32,7 @@ func Colour(kind string) string {
 		return New
 	case "task", "chore", "test", "document", "pipeline", "deployment":
 		return Keep
-	case "bug", "incident", "debt":
+	case "bug", "incident", "security", "debt":
 		return Repair
 	case "spike", "review":
 		return Learn

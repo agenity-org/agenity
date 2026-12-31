@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +48,7 @@ type here struct {
 	t        *testing.T
 	programs *Programs
 	dir      string
+	mu       sync.Mutex
 	ran      []string
 }
 
@@ -60,17 +62,13 @@ func (h *here) Lay(_ context.Context, pack io.Reader) error {
 	return err
 }
 
-func (h *here) Bring(ctx context.Context, program string) error {
-	_, err := h.programs.Here(ctx, program)
-	return err
-}
+func (h *here) from() *Programs   { return h.programs }
+func (h *here) Processor() string { return "" }
 
-func (h *here) Run(ctx context.Context, program string, env, args []string, out string) (int, []byte, error) {
+func (h *here) Run(ctx context.Context, program, at string, env, args []string, out string) (int, []byte, error) {
+	h.mu.Lock()
 	h.ran = append(h.ran, program)
-	at, err := h.programs.Here(ctx, program)
-	if err != nil {
-		return 0, nil, err
-	}
+	h.mu.Unlock()
 	root := filepath.Join(h.dir, Folder)
 	real := func(all []string) (some []string) {
 		for _, one := range all {
@@ -152,8 +150,8 @@ func (p *project) repo() Repo {
 // looks is a whole search: tree against base.
 func (p *project) looks(at Place, base, tree string, history bool) Result {
 	p.t.Helper()
-	s := &Search{Data: p.data, Jobs: 2, Patience: 10 * time.Second}
-	ask := Ask{Repo: p.repo(), Tree: tree, Base: base, Branch: tree, Memory: p.memory, History: history}
+	s := &Search{Data: p.data, Programs: at.(interface{ from() *Programs }).from(), Patience: 10 * time.Second}
+	ask := Ask{Jobs: 2, Repo: p.repo(), Tree: tree, Base: base, Branch: tree, Memory: p.memory, History: history}
 	if history {
 		ask.Branch = ""
 	}
@@ -409,8 +407,8 @@ func TestHowLongItTakes(t *testing.T) {
 	at := &here{t: t, programs: programs, dir: t.TempDir()}
 	head := p.git("rev-parse", "HEAD")
 	for _, what := range []string{"the first time", "once more"} {
-		s, began := &Search{Data: p.data, Jobs: 4, Patience: 20 * time.Minute}, time.Now()
-		j, err := s.Prepare(t.Context(), Ask{Repo: p.repo(), Tree: head, Base: p.git("rev-parse", "HEAD~10"), Branch: head, Memory: p.memory}, t.TempDir())
+		s, began := &Search{Data: p.data, Programs: programs, Patience: 20 * time.Minute}, time.Now()
+		j, err := s.Prepare(t.Context(), Ask{Jobs: 4, Repo: p.repo(), Tree: head, Base: p.git("rev-parse", "HEAD~10"), Branch: head, Memory: p.memory}, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}

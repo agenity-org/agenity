@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // openRounds opens the rounds of the projects. It is nil when they are switched off or their state
@@ -36,7 +37,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	r, err := delivery.New(delivery.Options{
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
-		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt},
+		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
 		},
@@ -54,6 +55,16 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 		go func() { _ = (&http.Server{Handler: r.Door(), ReadHeaderTimeout: 10 * time.Second}).Serve(door) }()
 	}
 	return r
+}
+
+// searchIn looks the changes through for what is not safe (docs/adr/0046). Its programs and what is known of libraries are fetched when they
+// are needed, unless the installation brings them: AGENITY_SAFE_PROGRAMS is a folder with the files of internal/safety/programs.go, and
+// AGENITY_SAFE_DATA an address with the lists of osv.dev.
+func searchIn(dir string) *safety.Search {
+	return &safety.Search{
+		Programs: &safety.Programs{Dir: filepath.Join(dir, "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")},
+		Data:     &safety.Data{Dir: filepath.Join(dir, "known"), From: os.Getenv("CHEPHERD_SAFE_DATA")},
+	}
 }
 
 // boxWaits is how long a box waits for a computer of a cluster: one that adds computers takes minutes.
@@ -155,8 +166,12 @@ func (g roundGit) Fetch(ctx context.Context, repo, into string, branches ...stri
 type roundLog struct{ rt *runtime.Runtime }
 
 func (l roundLog) Event(e delivery.Event) {
-	if e.Kind == delivery.Line {
+	switch e.Kind {
+	case delivery.Line:
 		l.rt.PutThere(e.Repo, e.Ticket)
+		return
+	case delivery.Measured:
+		l.rt.Measured(e.Repo, e.Measures)
 		return
 	}
 	meta := map[string]any{"repo": e.Repo}
