@@ -24,7 +24,8 @@ import (
 //	POST   /api/v1/claude-accounts/{id}/hand-over  its agents hand over now
 //	PUT    /api/v1/claude-accounts/{id}/lent/{project}  the work of this project may run on it, whoever ordered it
 //	DELETE /api/v1/claude-accounts/{id}/lent/{project}  and no more
-//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one of a {"kind": ...}
+//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one of a {"kind": ...};
+//	                                               with "there" for the account in the cluster of this installation
 //	GET    /api/v1/claude-logins/{id}              whether it is over, and whether it worked
 //	WS     /api/v1/claude-logins/{id}/attach       its terminal, as that of an agent
 //	DELETE /api/v1/claude-logins/{id}              ends it
@@ -104,6 +105,16 @@ func (s *Server) mayChange(ctx context.Context, id string) bool {
 	return s.People == nil || s.mine(ctx, people.Subscription, id)
 }
 
+// maySignIn is the same for the window of a sign-in. there: it is one in the cluster, where somebody can have an account
+// that this installation does not have.
+func (s *Server) maySignIn(ctx context.Context, id string, there bool) bool {
+	if !there || s.People == nil {
+		return s.mayChange(ctx, id)
+	}
+	whose, _ := s.rt.WhoseThere(id)
+	return whose == s.who(ctx)
+}
+
 // mayRemove is the same for taking it away. What somebody has left who was taken out, the first person takes away: nobody
 // else could.
 func (s *Server) mayRemove(ctx context.Context, id string) bool {
@@ -164,16 +175,25 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		var body struct{ Account, Kind string }
+		var body struct {
+			Account, Kind string
+			There         bool
+		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
-		if body.Account != "" && !s.mayChange(r.Context(), body.Account) {
+		if body.Account != "" && !s.maySignIn(r.Context(), body.Account, body.There) {
 			notTheirs(w)
 			return
 		}
-		l, err := s.rt.StartLogin(body.Kind, body.Account)
+		start := s.rt.StartLogin
+		if body.There {
+			start = func(_, account string) (*runtime.ClaudeLogin, error) {
+				return s.rt.StartLoginThere(s.who(r.Context()), account)
+			}
+		}
+		l, err := start(body.Kind, body.Account)
 		if err == nil && body.Account == "" {
 			if err = s.owns(r.Context(), l.Account); err != nil {
 				l.End()
@@ -187,7 +207,7 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := s.rt.ClaudeLogin(id)
-	if l == nil || !s.mayChange(r.Context(), l.Account) { // in the window stands a sign-in
+	if l == nil || !s.maySignIn(r.Context(), l.Account, l.There) { // in the window stands a sign-in
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "This window has ended. Start again."})
 		return
 	}

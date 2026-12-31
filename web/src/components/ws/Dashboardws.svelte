@@ -145,7 +145,7 @@
     {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
-      <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
+      <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
       <WsPlan sessions={live.sessions} onchanged={refresh} />
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>

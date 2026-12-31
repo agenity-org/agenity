@@ -38,6 +38,9 @@ type Guest struct {
 	// Patience is how long it looks for its Agenity, 12 hours when it is 0. Then it ends, and
 	// with it what the computer costs.
 	Patience time.Duration
+	// Starts can change a command before it is started. With it several containers can be one computer,
+	// each with a home and an address of its own, as in a test.
+	Starts func(*Command)
 	// Arrive is that before its first line, 90 seconds when it is 0. Nothing has begun by then, and
 	// its place tells why only of a container that has ended.
 	Arrive time.Duration
@@ -305,6 +308,9 @@ func (g *Guest) find(a attach) (*kept, error) {
 	if a.Start == nil {
 		return nil, errors.New("the program does not run on the computer any more")
 	}
+	if g.Starts != nil {
+		g.Starts(a.Start)
+	}
 	s, err := session.New(a.Name, session.Spec{
 		Command: a.Start.Argv, Env: environment(a.Start.Env), Cwd: a.Start.Dir,
 		Rows: a.Start.Rows, Cols: a.Start.Cols, RingBytes: session.MaxRingBytes,
@@ -499,6 +505,9 @@ func (g *Guest) command(ctx context.Context, one ssh.NewChannel) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if g.Starts != nil {
+		g.Starts(&c)
+	}
 	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Env, cmd.Dir, cmd.WaitDelay = environment(c.Env), c.Dir, 2*time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // what it started ends with it

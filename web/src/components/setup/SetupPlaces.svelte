@@ -8,6 +8,7 @@
 -->
 <script>
   import Entry from './Entry.svelte';
+  import SignInsThere from '../ws/SignInsThere.svelte';
   import { EMPTY, loadRegister } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
   import './setup.css';
@@ -18,6 +19,8 @@
   let { onchange = () => {} } = $props();
 
   let places = $state(null);
+  let asks = $state([]); // the accounts that need a sign-in in the cluster too
+  let moves = $state(null); // how many agents share one container, and whether they get their own by themselves
   let register = $state(EMPTY); // the accounts of the places
   let vault = $state([]);
   let error = $state('');
@@ -26,6 +29,8 @@
     try {
       const [s, r, v] = await Promise.all([ask('/setup'), loadRegister(), ask('/vault').catch(() => [])]);
       places = s.places.all;
+      asks = s.places.sign_ins || [];
+      moves = s.places.moves || null;
       register = r;
       vault = Array.isArray(v) ? v : v.creds || [];
     } catch (e) {
@@ -37,13 +42,26 @@
   async function allow(id, on) {
     error = '';
     try {
-      places = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places.all;
+      const now = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places;
+      places = now.all;
+      asks = now.sign_ins || [];
+      moves = now.moves || null;
       onchange();
     } catch (e) {
       error = e?.message || String(e);
       places = places.map((p) => ({ ...p })); // the tick goes back
     }
   }
+  async function letMove(on) {
+    error = '';
+    try {
+      moves = (await ask('/setup', 'PUT', { moves: on })).places.moves || null;
+    } catch (e) {
+      error = e?.message || String(e);
+      moves = { ...moves };
+    }
+  }
+  const share = $derived(w.places.share(moves?.share));
 
   let connecting = $state('');
   let key = $state('');
@@ -92,6 +110,16 @@
             {#if p.ready && entry?.by_itself}<p>{entry.by_itself}</p>{/if}
             {#if !p.ready}<p class="needs">{w.places.notYet} {entry?.missing ?? ''}</p>{/if}
           </div>
+          {#if moves?.place === p.id}
+            <div class="moves" data-testid="moves">
+              <p>{share}</p>
+              <label class="tick">
+                <input type="checkbox" checked={moves.on} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = moves.on; letMove(on); }} />
+                {w.places.each}
+              </label>
+            </div>
+          {/if}
+          <SignInsThere asks={asks.filter((a) => a.place === p.id)} onchanged={() => { load(); onchange(); }} />
           {#if entry?.account}
             {#each vault.filter((v) => v.provider === entry.account) as v (v.id)}
               <ul class="entries"><Entry name={v.label || p.name} says={w.connected} remove={remove(v)} /></ul>

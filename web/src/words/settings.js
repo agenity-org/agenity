@@ -97,9 +97,11 @@ export default {
     stays: 'This team always stays. Its agents can be stopped one by one.',
     sure: (name) => `Delete the team “${name}”?`,
     ends: (all) => `This ends its ${all.length === 1 ? 'agent' : `${all.length} agents`}: ${all.join(', ')}. ${all.length === 1 ? 'It does' : 'They do'} not come back. The files stay.`,
+    apart: 'Of an agent in a container of its own the commits stay, and you read first what else goes away.',
     empty: 'No agent is in it.',
     room: 'Its Team room is no longer shown.',
     yes: 'Delete team',
+    anyway: 'Delete team anyway',
     deleting: 'Deleting …',
   },
 };

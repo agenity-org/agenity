@@ -280,8 +280,21 @@ func (r *Runtime) leavesNotTheirs() {
 }
 
 func (r *Runtime) leavesAccount(name string) error {
-	_, err := r.restart(itDoes, name, true, true)
-	if !errors.Is(err, errNoClaudeAccount) {
+	r.mu.Lock()
+	is, far := r.wantedLocked(name), false
+	if is != nil && is.far != nil {
+		if far = true; time.Now().Before(is.far.again) {
+			r.mu.Unlock()
+			return nil
+		}
+		is.far.anew = true // whose subscription it is does not wait for a decision of somebody else
+	}
+	r.mu.Unlock()
+	_, err := r.restart(itDoes, name, true, !far) // memory may be missing for it, and nothing may be lost
+	if not := (*NotKept)(nil); errors.As(err, &not) {
+		r.staysThere(is, not)
+		return nil
+	} else if !errors.Is(err, errNoClaudeAccount) {
 		return err
 	}
 	why := errNoClaudeAccount
@@ -301,7 +314,7 @@ func (r *Runtime) leavesAccount(name string) error {
 			return busy
 		}
 		defer release()
-		if gone := r.stop(name, agents[0].ID); gone != nil {
+		if gone := r.stop(name, agents[0].ID); gone != nil && !errors.As(gone, new(*NotKept)) {
 			return gone
 		}
 		r.notStarted(d, why)

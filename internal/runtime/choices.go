@@ -114,13 +114,13 @@ func (r *Runtime) ownCluster(place string) (is, signIns, apart bool) {
 
 // whoGoesTo says it for people, "" of a place where nobody goes by itself.
 func (r *Runtime) whoGoesTo(place string) string {
-	const rest = " What an agent there has not sent to the Git server is lost when its container goes, so without a repository it stays in this installation."
+	const rest = " When its computer breaks, what an agent there has not sent to the Git server is lost, so without a repository it stays in this installation."
 	switch is, signIns, apart := r.ownCluster(place); {
 	case !is:
 		return ""
 	case apart:
-		return "New agents go there by themselves, so none takes the memory of another. The first one on Claude asks you to sign in in its terminal, once for each account, and the later ones find that. " +
-			"An agent on the same account in this installation needs a sign-in of its own. All agents of one account run on one computer of the cluster. Codex stays in this installation." + rest
+		return "New agents go there by themselves, so none takes the memory of another. One on Claude goes there when you have signed in to its account there, once for each account. Until then it works in this installation. " +
+			"All agents of one account run on one computer of the cluster. Codex stays in this installation." + rest
 	case signIns:
 		return "New agents go there by themselves, so none takes the memory of another. Codex stays in this installation." + rest
 	}

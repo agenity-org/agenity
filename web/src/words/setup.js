@@ -151,7 +151,12 @@ export default {
     price: (usd) => `About $${usd} for each hour.`,
     free: 'It costs nothing more.',
     readers: { own: 'Nobody else can read what runs there.', checked: 'Somebody checked these computers.' },
-    notYet: 'No agent runs there yet.',
+    notYet: 'No agent can start there now.',
+    // How many agents still share the one container of this installation
+    share: (n) => (!n ? 'No agent is in the one container of this installation any more.'
+      : n === 1 ? 'One agent still runs in the one container of this installation.'
+      : `${n} agents still share the one container of this installation, and its memory.`),
+    each: 'Each gets a container of its own when it has nothing to do',
     connect: (name) => `Connect your ${name} account`,
   },
 

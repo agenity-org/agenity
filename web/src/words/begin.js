@@ -91,9 +91,9 @@ export default {
 
   // The window of a sign-in to a subscription
   signIn: {
-    title: (maker, again) => `Sign in to ${maker}${again ? ' again' : ''}`,
+    title: (maker, again, there) => `Sign in to ${maker}${there ? ' in your cluster' : again ? ' again' : ''}`,
     same: (who) => `Sign in to the same account: ${who}`,
-    how: (program, how, first) => [`This is ${program} itself.`, how, 'Agenity keeps no copy of your sign-in.', first].filter(Boolean).join(' '),
+    how: (program, how, first, there) => [`This is ${program} itself.`, how, 'Agenity keeps no copy of your sign-in.', first, there && 'This window runs in a small container of your cluster and opens in a moment. The first time that can take some minutes.'].filter(Boolean).join(' '),
     starting: (program) => `Starting ${program}…`,
     fails: (why) => `The sign-in does not start: ${why}`,
     nobody: 'Nobody is signed in. The window says why.',
@@ -101,6 +101,10 @@ export default {
     name: 'Name (optional)',
     example: 'for example Work',
     paste: 'Paste the code',
+    // For an account that nobody has signed in to in the cluster; its name stands between the two.
+    onceMore: ['Sign in once more for', ', then its agents get containers of their own.'],
+    here: 'Sign in',
+    hereFor: (who) => `Sign in for ${who}`,
   },
 
   // The first steps

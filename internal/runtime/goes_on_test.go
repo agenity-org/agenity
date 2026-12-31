@@ -600,7 +600,7 @@ func TestWhoStaysAfterARestartHearsItOnce(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("it is told %d times", len(got))
 	}
-	has(t, "it", got[0], "Go on where you stopped. The change to another model does not happen, and you stay.")
+	has(t, "it", got[0], "Go on where you stopped. The change does not happen, and you stay.")
 	time.Sleep(100 * time.Millisecond)
 	if all := strings.Join(h.heard("ann"), "\n"); strings.Contains(all, staysText) {
 		t.Errorf("it reads it twice: %s", all)

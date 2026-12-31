@@ -141,7 +141,7 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 			h.continues("helper", one.to) // a second press
 			h.look(aLook)
 			hears(t, h, "helper", "The person wants this work to go on with "+name)
-			if got := h.shows("helper").Continues; got == nil || *got != (Continues{stepNote, name}) {
+			if got := h.shows("helper").Continues; got == nil || *got != (Continues{Step: stepNote, With: name}) {
 				t.Errorf("while it writes, the page shows %+v", got)
 			}
 			steps := h.goesOn("helper", one.to)
@@ -713,8 +713,8 @@ func TestAnAgentOnAnotherComputerContinuesWithAnotherModel(t *testing.T) {
 	if err := r.HandOver(Caller{ID: info.AgentID, Name: "ada"}, "It is pushed."); err != nil {
 		t.Fatal(err)
 	}
-	r.lookAtShifts(time.Now())
-	until(t, "the next one runs", func() bool {
+	until(t, "the next one runs", func() bool { // as soon as it has said its last words
+		r.lookAtShifts(time.Now())
 		now := infoOf(r, "ada")
 		return now != nil && now.AgentID != info.AgentID && now.StatSheet.ModelTier == to.Model && farStateOf(r, "ada").State == "runs"
 	})

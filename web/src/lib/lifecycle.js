@@ -30,12 +30,20 @@ export function lifecycle(s) {
 // is lost, so nothing is asked.
 export function question(kind, s, name = s?.name) {
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
+  // One in a container of its own gets a new container, and its folder goes along (internal/runtime/keeps_work.go).
+  const files = s?.where ? w.files.goAlong : w.files.stay;
   switch (kind) {
-    case 'fresh': return w.asks.fresh(name);
-    case 'delete': return { ...w.asks.delete(name, s?.own_folder ? s.cwd : '', isStopped(s) || s?.exited), danger: true };
-    case 'restart': case 'stop': return goesOn ? null : w.asks[kind](name);
+    case 'fresh': return w.asks.fresh(name, files);
+    case 'delete': return { ...w.asks.delete(name, kept(s), isStopped(s) || s?.exited), danger: true };
+    case 'restart': case 'stop': return goesOn ? null : w.asks[kind](name, files);
     default: return null;
   }
+}
+
+// kept is what stays of an agent that somebody deletes.
+function kept(s) {
+  if (s?.where) return w.kept.there;
+  return s?.own_folder ? w.kept.folder(s.cwd) : w.kept.files;
 }
 
 const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh: ['POST', '/start-fresh'], stop: ['POST', '/stop'], delete: ['DELETE', ''] };
@@ -44,8 +52,8 @@ const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh:
 export const sentence = (text) => text && text[0].toUpperCase() + text.slice(1) + (/[.!?…]$/.test(text) ? '' : '.');
 
 // callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
-// memory is missing and nobody would be ended for it, `ask` gets the question for AskFirst; after a
-// yes the caller comes again with `anyway`.
+// memory is missing and nobody would be ended for it, or something of the agent lies nowhere else, `ask`
+// gets the question for AskFirst; after a yes the caller comes again with `anyway`.
 export async function callAgent(name, kind, { anyway = false, ask, called = name } = {}) {
   const [method, path] = calls[kind];
   try {
@@ -53,8 +61,8 @@ export async function callAgent(name, kind, { anyway = false, ask, called = name
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
-      ask({ ...w.asks.anyway(called), text: sentence(e.error) });
-      return w.notStarted(called);
+      ask({ ...w.asks.anyway[kind](called), text: sentence(e.error), danger: kind === 'delete' });
+      return w.notDone[kind](called);
     }
     return sentence(e.error) || w.didNot(r.status);
   } catch {
