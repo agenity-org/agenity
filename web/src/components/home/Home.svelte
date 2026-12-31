@@ -13,6 +13,7 @@
     trouble           why there is nothing new, "" when there is
     hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
                       its burn-down
+    fell(name)        a snippet with one line, when a score of this project fell
     state(name)       a snippet with the way to all of the state, where the page has no name for it in sight
     corner            a snippet at the end of the first line: where a phone goes on to all else
     onproject(name)   another project, null for all of them
@@ -41,7 +42,7 @@
   import Look from './Look.svelte';
   import Question from './Question.svelte';
 
-  let { home = null, of = '', since = 0, waits = false, trouble = '', hero = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
+  let { home = null, of = '', since = 0, waits = false, trouble = '', hero = null, fell = null, state: charts = null, corner = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {}, sheetOf = () => null } = $props();
 
   const t = w.home;
   const ALL = '/'; // no project has this name
@@ -148,6 +149,7 @@
         <Empty title={t.none}>{t.noneWhy}{#snippet action()}<Button full onclick={() => onchat('')} data-leads>{t.begin}</Button>{/snippet}</Empty>
       {/if}
 
+      {#if fell && !home.all && (waits || !past)}<div class:waits inert={waits}>{@render fell(name)}</div>{/if}
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
       <div class="columns" class:calm class:waits inert={waits}>
         {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(whenWas(home.since, now, true))}</p>{/if}

@@ -1,6 +1,7 @@
 // The course of a project: how it stood at each moment since its first ticket. The daemon counts
 // (internal/ledger, docs/adr/0037) and gives all moments in one answer, GET /api/v1/teams/{name}/course.
 // Here they are only looked up: nothing in this file knows what a point or a proof is.
+import { unpackScores } from './scores.js';
 import { unpackSprints } from './sprints.js';
 
 /**
@@ -41,6 +42,8 @@ export function unpack(answer, had = null) {
     server: answer?.server ?? '', repo: answer?.repo ?? '', estimated: !!answer?.estimated,
     /** In work now, and nobody works on them (internal/runtimehttp/alone.go), each with one reason. */
     alone: (answer?.alone ?? []).map((a) => ({ ...a, since: a.since ? +new Date(a.since) : 0, until: a.until ? +new Date(a.until) : 0 })),
+    /** How good it is (lib/scores.js), null while nobody knows. */
+    scores: unpackScores(answer?.scores, old?.scores),
     sprints: answer?.sprints ? unpackSprints(answer.sprints) : old?.sprints ?? null,
     /** What moves no line (internal/ledger/tally.go), for tallyAt; and what a person reads for a model. */
     checks: tally(answer?.checks, old?.checks), cost: tally(answer?.cost, old?.cost), took: tally(answer?.took, old?.took), models: { ...old?.models, ...answer?.models },

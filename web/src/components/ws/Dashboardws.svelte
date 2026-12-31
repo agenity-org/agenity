@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
+  import ScoreSheet from '../state/ScoreSheet.svelte';
   import NotSent from './NotSent.svelte';
   import WsAloud from './WsAloud.svelte';
   import Door from '../../frame/Door.svelte';
@@ -30,7 +31,7 @@
   import State from '../../frame/State.svelte';
   import Talk from '../../frame/Talk.svelte';
   import Team from '../../frame/Team.svelte';
-  import { closeAll, does, newWork, added, withOthers } from '../../frame/does.svelte.js';
+  import { closeAll, does, newWork, added, showTicket, withOthers } from '../../frame/does.svelte.js';
   import { beside, leads, showTalk } from '../../frame/leads.svelte.js';
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
@@ -172,6 +173,7 @@
 
   <Dialogs />
   {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
+  {#if here.place === 'score' && project.now}{#key here.what}<ScoreSheet team={project.now} axis={here.what} title={projectName(project.now)} onticket={(n) => showTicket(project.now, n)} onclose={away} />{/key}{/if}
   {#if here.place === 'new'}<Sheet title={f.newWork} fixed onclose={away}><Later is="begin" inside sessions={live.sessions} onstarted={onLeadStarted} /></Sheet>{/if}
   {#if overThePage.nothing}{@render toast()}{/if}
 {/if}

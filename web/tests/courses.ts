@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 export type Counted = { at: number; lines: Record<string, number>; where: Record<string, [number, number, number]> };
 type Project = { now: number; answer: any; moments: Counted[]; dated: any[] | null };
 const COURSES: Record<string, Project> = JSON.parse(readFileSync(new URL('./courses.json', import.meta.url), 'utf8'));
-const REPO = 'https://github.com/example/app';
+export const REPO = 'https://github.com/example/app';
 
 /** The answer of the daemon: the course until a time, with the titles of the tickets. */
 export function courseOf(name: 'shop' | 'year', until = COURSES[name].now) {
@@ -50,6 +50,24 @@ export function datedOf(name: 'shop' | 'year', which: 0 | -1) {
   return { now, answer: { ...courseOf(name, now), when } };
 }
 export const countedOf = (name: 'shop' | 'year') => COURSES[name].moments;
+
+/** The scores of three projects as the daemon makes them (scores.json; internal/ledger/scores_page_test.go writes it): "shop", whose security has just fallen, "young",
+ *  one hour old, and "long", with 300 tickets in 70 days, another linter since one day and other rules since another. */
+type Scored = 'shop' | 'young' | 'long';
+const SCORED: Record<Scored, { now: number; answer: any }> = JSON.parse(readFileSync(new URL('./scores.json', import.meta.url), 'utf8'));
+export const scoredNow = (name: Scored) => SCORED[name].now;
+export function scoredOf(name: Scored) {
+  const { answer } = SCORED[name];
+  return structuredClone({
+    repo: REPO, server: 'GitHub', alone: [], models: { 'claude-opus-5-5': 'Opus 5.5', 'glm-5.2': 'GLM 5.2', 'kimi-k2.5': 'Kimi K2.5' },
+    cards: answer.course.ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })), ...answer,
+  });
+}
+/** Its scores alone, without the days after a time. */
+export function scoresOf(name: Scored, until = Infinity) {
+  const scores = structuredClone(SCORED[name].answer.scores);
+  return { ...scores, days: scores.days.filter(([day]: [string]) => +new Date(`${day}T00:00:00+04:00`) + 86_400_000 <= until) };
+}
 
 /** A course by hand: at each moment [minutes since the one before, kind, ticket, place, points, sized].
  *  One that nobody has sized has the points of the usual one, as Fold gives them, and 1 while none is sized. */

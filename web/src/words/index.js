@@ -21,6 +21,7 @@ import people from './people.js';
 import plan from './plan.js';
 import roles from './roles.js';
 import room from './room.js';
+import scores from './scores.js';
 import settings from './settings.js';
 import setup from './setup.js';
 import sprint from './sprint.js';
@@ -30,7 +31,7 @@ import voice from './voice.js';
 import works from './works.js';
 
 export { dir, lang } from './lang.js';
-export const w = { agent, aloud, begin, board, changes, chat, checks, clusters, frame, home, library, mine, more, others, parts, people, plan, roles, room, settings, setup, sprint, state, visitors, voice, works };
+export const w = { agent, aloud, begin, board, changes, chat, checks, clusters, frame, home, library, mine, more, others, parts, people, plan, roles, room, scores, settings, setup, sprint, state, visitors, voice, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

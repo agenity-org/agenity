@@ -9,6 +9,7 @@
 -->
 <script>
   import HomeView from '../components/home/HomeView.svelte';
+  import Fell from '../components/state/Fell.svelte';
   import Hero from '../components/state/Hero.svelte';
   import OneMoment from '../components/state/OneMoment.svelte';
   import Button from '../parts/Button.svelte';
@@ -27,11 +28,12 @@
 </script>
 
 {#snippet hero(team)}{#key team}<Hero {team} onticket={(n) => showTicket(team, n)} />{/key}{/snippet}
+{#snippet fell(team)}<Fell {team} />{/snippet}
 <!-- On a phone State has no name in the bar. -->
 {#snippet onward(team)}<Button href={to('state')} onclick={() => choose(team, { replace: true })}>{f.toState}</Button>{/snippet}
 {#snippet more()}<More />{/snippet}
 
 <OneMoment>
 {#if nobody && !itself()}<Later is="begin" sessions={live.sessions} {onstarted} bind:asks />
-{:else}<HomeView {pane} project={here.project || undefined} onproject={(name) => choose(name || '')} {onwork} sheetOf={ticketLink} {hero} state={bare ? null : onward} corner={bare ? null : more} />{/if}
+{:else}<HomeView {pane} project={here.project || undefined} onproject={(name) => choose(name || '')} {onwork} sheetOf={ticketLink} {hero} {fell} state={bare ? null : onward} corner={bare ? null : more} />{/if}
 </OneMoment>
