@@ -72,7 +72,7 @@
     {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1 && whys[0]}{' '}{whys[0]}{/if}</p>{/if}
     {#if course.when}
       {@const end = w.done(course.when, now)}
-      <div class="both ends">
+      <div class="both ends" class:dated={course.when.likely}>
         <p class="when">{at ? w.fromNow : end}</p>
         <p class="hides" aria-hidden="true">{at ? end : w.fromNow}</p>
       </div>
@@ -110,7 +110,8 @@
   .far { font-weight: var(--w-head); line-height: var(--l-head); text-wrap: balance; }
   .both { display: grid; }
   .both > * { grid-area: 1 / 1; }
-  .ends { max-width: 72ch; font-weight: var(--w-strong); }
+  .ends { max-width: 72ch; }
+  .dated { font-weight: var(--w-strong); } /* a date is what they look for, and why there is none is not */
   .alone { max-width: 60ch; margin: 0 0 var(--s1); font-size: var(--name); font-weight: var(--w-strong); line-height: var(--l-head); }
   .hides { visibility: hidden; }
   .says { min-height: 2.9em; max-width: 60ch; } /* two lines, so that nothing jumps while the point moves */

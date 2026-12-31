@@ -24,6 +24,8 @@ type Rounds interface {
 	Again(id string) error
 	// Checking says whether the checks of a ticket are red, or not over yet.
 	Checking(ctx context.Context, repo string, ticket int) bool
+	// Found is what the last look at the main branch has found that is not safe, false when nobody has looked.
+	Found(repo string) (checks.Found, bool)
 }
 
 // mostLog is how much of a log a page gets: the beginning, where the first error is, and the end.
@@ -36,6 +38,18 @@ func (s *Server) rounds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Rounds.Show(r.URL.Query().Get("repo")))
+}
+
+// teamFound answers GET /api/v1/teams/{name}/found: what is not safe in the project, each with its file and line, the worst
+// first. No secret is in it, see internal/safety. While nobody has looked it is empty, without a time.
+func (s *Server) teamFound(w http.ResponseWriter, r *http.Request, team string) {
+	if repo, _ := s.repoOf(team); repo != "" && s.Rounds != nil {
+		if is, there := s.Rounds.Found(repo); there {
+			writePacked(w, r, is)
+			return
+		}
+	}
+	writePacked(w, r, struct{}{})
 }
 
 // setRounds answers PUT /api/v1/rounds/settings with what holds from now on.

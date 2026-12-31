@@ -139,6 +139,7 @@ type SignInThere struct {
 	Label   string   `json:"label"`            // as the page calls the account
 	Place   string   `json:"place"`            // the cluster, by its ID in the register
 	Agents  []string `json:"agents,omitempty"` // who gets a container of its own after it
+	Waits   []string `json:"waits,omitempty"`  // and which of them do nothing before it: then Home says it too
 }
 
 // WhoseThere is whose an account in the cluster is: only they are asked to sign in to it there, and only
@@ -184,10 +185,14 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 		}
 		if i >= 0 {
 			all[i].Agents = append(all[i].Agents, d.spec.Name)
+			if waits {
+				all[i].Waits = append(all[i].Waits, d.spec.Name)
+			}
 		}
 	}
 	for i := range all {
 		slices.Sort(all[i].Agents)
+		slices.Sort(all[i].Waits)
 	}
 	return all
 }

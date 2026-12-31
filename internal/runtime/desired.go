@@ -102,12 +102,13 @@ type desired struct {
 
 	wish wish // of the person, see last_words.go
 
-	method *method   // what is known of its work, see method.go. Not saved are the next five
-	worked time.Time // it used a tool then, as its program has said
-	over   time.Time // its program said then that its turn is over
-	asked  time.Time // it has asked the person something then, and they have not answered
-	seen   int64     // so much had its screen printed when the end of its last step was looked at
-	looked bool      // that is being done
+	method   *method   // what is known of its work, see method.go. Not saved are the next six
+	worked   time.Time // it used a tool then, as its program has said
+	over     time.Time // its program said then that its turn is over
+	asked    time.Time // it has asked the person something then, and they have not answered
+	seen     int64     // so much had its screen printed when the end of its last step was looked at
+	looked   bool      // that is being done
+	unlooked bool      // another one worked in its folder when its last step ended, so nobody has looked at that yet
 
 	// What it does, for the next Agenity, see goes_on.go. Only work is saved.
 	work     work

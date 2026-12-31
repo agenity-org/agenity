@@ -2800,6 +2800,9 @@ func (r *Runtime) RemoveNow(by Doer, name string, anyway bool) error {
 			err = errors.Join(fmt.Errorf("%q is stopped now, but %w", name, notSaved), err)
 		}
 	}
+	if by != itDoes { // else another one can go on with what this one has asked
+		r.NobodyAsks()
+	}
 	r.broadcast()
 	return err
 }
@@ -4480,12 +4483,16 @@ func (r *Runtime) DeleteTeam(name string) error {
 	r.teamTexts.Lock() // nobody writes a text for a new team of this name before the old one is away
 	defer r.teamTexts.Unlock()
 	path, err := r.deleteTeam(name)
-	if err == nil && path != "" {
+	if err != nil {
+		return err
+	}
+	if path != "" {
 		if err := r.putAside(path); err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-team-canon] the text of the deleted team %s stays: %v\n", name, err)
 		}
 	}
-	return err
+	r.endsWith(func(team string) bool { return team == name })
+	return nil
 }
 
 // deleteTeam returns where the text of the team lies, "" when somebody still needs it.

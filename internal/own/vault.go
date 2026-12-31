@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // vault is what one person has, open. On the disk it is a folder:
@@ -109,6 +110,10 @@ func openVault(dir, person string, places []Secrets) (*vault, error) {
 		return nil, &Closed{l.Place, errors.New("this place is not there now")}
 	}
 	secret, err := places[i].Get(l.Name)
+	_, ends := places[i].(ending)
+	if ends && errors.Is(err, errNone) { // it went with a container, and nothing brings it back
+		return nil, putsAside(dir)
+	}
 	if err != nil {
 		return nil, &Closed{l.Place, err}
 	}
@@ -125,7 +130,7 @@ func openVault(dir, person string, places []Secrets) (*vault, error) {
 	// A better place takes over when nothing protects the key now, or when the installation has named one. A keyring does not
 	// by itself: it is not there each time that Agenity starts, and a file for the user is.
 	better := places[:i]
-	if l.Place != Beside {
+	if l.Place != Beside && !ends {
 		better = slices.DeleteFunc(slices.Clone(better), func(s Secrets) bool { return s.Place() != Mounted && s.Place() != Bao })
 	}
 	if len(better) > 0 {
@@ -136,6 +141,46 @@ func openVault(dir, person string, places []Secrets) (*vault, error) {
 		}
 	}
 	return v, nil
+}
+
+// aside stands in the name of a folder whose key is lost, before the moment when that was found out.
+const (
+	aside     = ".closed-"
+	asideTime = "20060102T150405Z"
+)
+
+// putsAside makes room for a new folder. The old one stays as it is, until the person forgets all.
+func putsAside(dir string) error {
+	to := dir + aside + time.Now().UTC().Format(asideTime)
+	if err := os.Rename(dir, to); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "[own] what lies in %s cannot be opened any more: its key went with a container. It stays there, and a new folder begins.\n", filepath.Base(to))
+	return syncs(filepath.Dir(dir))
+}
+
+// asides are the folders of a person that were put aside, the oldest first.
+func (o *Own) asides(person string) (all []string) {
+	there, _ := os.ReadDir(o.dir)
+	for _, d := range there {
+		if strings.HasPrefix(d.Name(), folderOf(person)+aside) {
+			all = append(all, filepath.Join(o.dir, d.Name()))
+		}
+	}
+	return all
+}
+
+// Lost says when the key of what a person had here was found to be gone the last time, zero when it never was.
+func (o *Own) Lost(person string) time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	all := o.asides(person)
+	if len(all) == 0 {
+		return time.Time{}
+	}
+	_, when, _ := strings.Cut(filepath.Base(all[len(all)-1]), aside)
+	at, _ := time.Parse(asideTime, when)
+	return at
 }
 
 func newVault(dir, person string, places []Secrets) (*vault, error) {

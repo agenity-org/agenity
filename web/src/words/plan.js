@@ -16,6 +16,12 @@ export default {
   different: 'If something should be different, say so in the conversation.',
   spent: (most) => ` has used its ${money(most)} and waits.`,
   upTo: 'Up to, in US dollars',
+  /** Over a page that is about another project, or about none: one line for all that waits elsewhere. */
+  elsewhere: (n, here) => (here ? `${n} agents of other projects need you.` : `${n} agents need you.`),
+  needsMoney: ' needs more money.',
+  hasPlan: ' has a plan.',
+  goThere: 'Show',
+  whoNeeds: 'Who needs you',
   goOn: 'Let it go on',
 
   title: (lead) => `The plan of ${lead}`,

@@ -12,7 +12,7 @@
   import OneMoment from '../state/OneMoment.svelte';
   import { nameOf } from '../../lib/board.svelte.js';
   import { calledOf } from '../../lib/chats.svelte.js';
-  import { projectName } from '../../lib/project.svelte.js';
+  import { byProject, projectName } from '../../lib/project.svelte.js';
   import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
@@ -144,7 +144,7 @@
       });
       out.push({ team: tn, agents: arr });
     }
-    out.sort((a, b) => a.team.localeCompare(b.team));
+    out.sort((a, b) => byProject(a.team, b.team));
     return out;
   });
   $effect(() => { if (node.widget === 'sessions') return followCrew(); });

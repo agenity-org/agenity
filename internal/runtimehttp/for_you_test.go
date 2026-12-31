@@ -453,6 +453,37 @@ func TestAQuestionEndsByItself(t *testing.T) {
 	h.waits("when the agent is gone", "0 0")
 }
 
+// A project that is deleted takes along what waited in it, at once and on every way: the person does not read for another
+// minute, and nothing of it leads to a project that is not there.
+func TestWhatWaitsEndsWithItsProject(t *testing.T) {
+	h := aTeam(t)
+	h.asked("cem", "blog", "tech-lead")
+	h.tells("ann", "question", "Which bank account?", "why=It is your money.")
+	h.tells("ann", "decision", "The header is blue.")
+	h.tells("ann", "problem", "The bank does not answer.")
+	h.tells("cem", "question", "Who may write?", "why=These are people that you know.")
+	h.rt.ForYou().Add(foryou.Item{ID: "seen", Kind: foryou.Look, Team: "shop", By: "gone long ago", Text: "The first page", At: time.Now()})
+	h.waits("before", "2 1")
+	for _, name := range []string{"ann", "bob"} {
+		if rec := h.ask(h.person.sessionByName, http.MethodDelete, "/api/v1/sessions/"+name, nil); rec.Code != http.StatusOK {
+			t.Fatal(rec.Body)
+		}
+	}
+	h.waits("when its agents are gone, and the team is there still", "1 1")
+	if rec := h.ask(h.person.teamByName, http.MethodDelete, "/api/v1/teams/shop", nil); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body)
+	}
+	h.waits("when the project is gone", "1 0")
+	got := h.home(h.firstPage(), "")
+	if fmt.Sprint(got.Names) != "[blog]" || got.ForYou != 1 || len(got.Decided)+len(got.News) > 0 {
+		t.Errorf("Home still shows %v, %q, %+v, %+v", got.Names, got.Says, got.Decided, got.News)
+	}
+	// One that was deleted with an earlier version, and what came while its agent was ending.
+	h.rt.ForYou().Add(foryou.Item{ID: "late", Kind: foryou.Look, Team: "shop", By: "gone long ago", Text: "The second page", At: time.Now()})
+	h.person.endsWhatIsOver(t.Context())
+	h.waits("after the next look", "1 0")
+}
+
 // Whether a ticket works can be a question that only the person answers. Their answer is the proof, whichever
 // way it takes, and nothing that they say otherwise is taken for one.
 func TestTheAnswerIsTheProof(t *testing.T) {

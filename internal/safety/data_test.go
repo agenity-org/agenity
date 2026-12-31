@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -133,6 +135,33 @@ func TestACopySaysItsDay(t *testing.T) {
 }
 
 // What did not come whole, or is no such file, takes the place of nothing.
+// A release page sends on to a signed address. Where that does not answer, the log says the host and the reason.
+func TestASignedAddressStandsInNoError(t *testing.T) {
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	host := strings.TrimPrefix(gone.URL, "http://")
+	for what, to := range map[string]string{
+		"nobody answers there": gone.URL + "/a/file?sp=r&sig=a-signature&jwt=a-token",
+		"it is no address":     "http://[" + host + "/a/file?sp=r&sig=a-signature&jwt=a-token",
+	} {
+		page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusFound)
+		}))
+		t.Cleanup(page.Close)
+		_, _, err := (&Data{Dir: t.TempDir(), From: page.URL}).Wants(t.Context(), []string{"npm"}, true)
+		if err == nil {
+			t.Fatalf("%s: it was fetched", what)
+		}
+		if said := err.Error(); strings.Contains(said, "sig") || strings.Contains(said, "a-token") || !strings.Contains(said, "127.0.0.1:") {
+			t.Errorf("%s: it says %q", what, said)
+		}
+		if what == "nobody answers there" && (!strings.Contains(err.Error(), "osv.dev: "+host+": ") || !strings.Contains(err.Error(), "refused") || !errors.Is(err, syscall.ECONNREFUSED)) {
+			t.Errorf("it does not say the host and the reason: %v", err)
+		}
+	}
+}
+
 func TestABrokenCopyIsNone(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>sign in</html>")) }))
 	defer server.Close()

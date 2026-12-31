@@ -119,6 +119,7 @@
       </section>
     {/if}
 
+    {#if has.lost}<p class="shared" data-testid="mine-lost">{t.lost(when(has.lost, now, lang))}</p>{/if}
     {#if !things.length}<section><Empty title={t.none}>{t.noneWhy}</Empty></section>{/if}
     {#each groups as g (g.project)}
       <section><h2>{g.project ? t.only(g.team) : t.everywhere}</h2><Rows>{#each g.of as x (x.id)}{@render one(x)}{/each}</Rows></section>

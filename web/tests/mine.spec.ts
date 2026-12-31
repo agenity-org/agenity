@@ -299,6 +299,17 @@ test('where the key lies is said as it is', async ({ page }) => {
   await expect(mine(page)).toContainText('from the place where this installation keeps its secrets');
 });
 
+test('when a key was lost, it says since when, and one notes anew', async ({ page }) => {
+  await begins(page);
+  await expect(mine(page)).toBeVisible();
+  await expect(page.getByTestId('mine-lost')).toHaveCount(0);
+  api.mineLost = '2026-12-31T10:46:00Z';
+  api.news();
+  await expect(page.getByTestId('mine-lost')).toContainText('cannot be opened any more');
+  await expect(page.getByTestId('mine-lost')).toContainText('What you kept for a project is all there');
+  await expect(mine(page).getByRole('button', { name: 'Write something down' })).toBeEnabled();
+});
+
 test('it says in which projects no agent gets it, because others take part, and who can see a terminal', async ({ page }) => {
   fills();
   await begins(page);

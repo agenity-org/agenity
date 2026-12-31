@@ -36,8 +36,8 @@ Then 'agenity mise run check' runs the checks. Agenity runs the same ones after 
 
 // miseCmd is mise in the version that Agenity uses, for whoever has none.
 var miseCmd = &cobra.Command{
-	Use:                "mise <argument ...>",
-	Short:              "Run mise, which runs the commands of a project (agenity mise run check); it is fetched the first time",
+	Use:   "mise <argument ...>",
+	Short: "Run mise, which runs the commands of a project (agenity mise run check); it is fetched the first time",
 	Long: `Hands everything on to mise, which runs the commands of a project. It is fetched the first time.
 
 When the tests of the project drive a browser with Playwright, they get it from here too, as in

@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	checks "github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 type someRounds struct{ dir string }
@@ -35,6 +37,16 @@ func (s someRounds) Set(want checks.Settings) error {
 }
 
 func (s someRounds) Checking(context.Context, string, int) bool { return false }
+
+func (s someRounds) Found(repo string) (checks.Found, bool) {
+	if s.dir == "" {
+		return checks.Found{}, false
+	}
+	return checks.Found{Commit: "c1", At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Findings: []safety.Finding{
+		{Kind: safety.Secret, File: "keys.ts", Line: 3, Level: safety.High, Words: "A secret stands here (a-key).", Ticket: 7},
+		{Kind: safety.Insecure, File: "run.ts", Line: 9, Level: safety.Low, Words: "It asks " + repo + "."},
+	}}, true
+}
 
 func (s someRounds) Again(id string) error {
 	switch id {
@@ -88,6 +100,26 @@ func TestWhoChoosesWhereTheChecksRun(t *testing.T) {
 	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"minutes":20}`, 200, nil)
 	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 403, nil)
 	answer(t, h.person, h.ada(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 200, nil)
+}
+
+// The page of Security names each finding of the project with its file and line, in the order in which the daemon has them.
+func TestWhatIsNotSafeInAProjectHasItsFileAndLine(t *testing.T) {
+	h := waitsForProof(t)
+	h.person.Rounds = someRounds{}
+	var got struct {
+		At       *time.Time
+		Findings []safety.Finding
+	}
+	answer(t, h.person, "", "GET", "/api/v1/teams/shop/found", "", 200, &got)
+	if got.At != nil || got.Findings != nil {
+		t.Errorf("nobody has looked: %+v", got)
+	}
+	h.person.Rounds = someRounds{t.TempDir()}
+	answer(t, h.person, "", "GET", "/api/v1/teams/shop/found", "", 200, &got)
+	repo, _ := h.person.repoOf("shop")
+	if got.At == nil || len(got.Findings) != 2 || got.Findings[0].At() != "keys.ts:3" || got.Findings[0].Ticket != 7 || got.Findings[1].At() != "run.ts:9" || repo == "" || got.Findings[1].Words != "It asks "+repo+"." {
+		t.Errorf("it has %+v", got)
+	}
 }
 
 func TestTheRoundsAndTheirLogs(t *testing.T) {
