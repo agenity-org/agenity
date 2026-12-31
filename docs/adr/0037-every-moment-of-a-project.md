@@ -2,8 +2,8 @@
 
 - Status: accepted, 31 December 2026. It builds on [0032](0032-one-log-and-the-rules-of-counting.md) and ends what stayed open there: the page does not count
   any more
-- Patterns: a read model (projection) of an event log, sent whole; column store with differences, packed; conditional GET; stale-while-revalidate; news as
-  a sign that says "ask again", not as a difference; M4 aggregation (first, lowest, highest and last of each pixel) for the lines; for the end a
+- Patterns: a read model (projection) of an event log; column store with differences, packed; conditional GET; stale-while-revalidate; news as a sign that
+  says "ask again"; whoever asks says how much they have and gets what is behind it (a cursor in an append-only list, kept by the asker), else all; M4 aggregation (first, lowest, highest and last of each pixel) for the lines; for the end a
   Monte Carlo simulation over a block bootstrap, with a back-test on the project's own past
 
 ## The problem
@@ -30,7 +30,7 @@ project like this repository, 455 tickets in seven months, is far below that.
 | A request for each moment | 60 a second, and each one late. With a rest between them the board follows the hand after a pause |
 | The events go to the page, and it counts | A second `Fold` in another language, which has to stay the same for ever |
 | Only the days | On most days of a project of agents twenty things happen. What a person looks for lies between two days |
-| News as differences | One lost and the page is wrong until it is loaded again. Asking again costs 9 ms and nothing when nothing changed (`ETag`) |
+| What is new in the stream of events itself | One lost and the page is wrong until it is loaded again. The page asks, and says what it has: see 14 |
 
 **3. A moment shows what was known then.** That is the rule of 0032, and it is why the past never moves. What was learned later stands at the moment at which it
 was learned, and says when it happened. Times go to the page in whole seconds, rounded up, so that nothing is there too early.
@@ -137,6 +137,17 @@ words, nothing is told by a colour alone, red only waits for this person, and bl
   reads neither how often Grace was asked nor what.
 - *What each sprint delivered, and how often a new version goes live and fails,* is not on the page. Nothing writes `sprint.*` or `deploy.*` into the log yet.
 
+**14. After news a page gets what is new** (`internal/ledger/since.go`). Each answer has a mark, and the page asks with it: `?since=`. The mark says which counting the
+answer is of and how much of each of its lists the page has, for these lists only grow at their end while a counting goes on (4). So the daemon keeps nothing about
+any page. It answers with the moments, days and rows behind the mark, with the tickets to which something happened since, and with `after`, the mark that this goes on from. What
+can be another one without news, the end and the tickets on which nobody works, is always whole. The page puts it behind what it has (`unpack` in `web/src/lib/course.js`) and
+has the same then as with all of it at once.
+
+A page gets all of it again when what it has is no part of the course any more: something was learned that happened earlier, a ticket has another title, sizes came to a project that was
+counted in tickets, the daemon was started again. It need not know why. It asks, and `after` is not there. The mark stands for all that is counted, so when nothing is new the
+daemon says so (`304`) before it writes any of it. Of a project with 100,000 events, of which 31,000 are moments, one more event is 1.1 kB and a tenth of a millisecond, and all of it 4.3 MB and
+80 ms; so ten open pages beside forty agents cost next to nothing.
+
 ## What it costs
 
 - The daemon keeps the last answer of the server and the counted state of each project that is looked at in its memory.
@@ -147,6 +158,8 @@ words, nothing is told by a colour alone, red only waits for this person, and bl
 
 - 200 moments of the example of the method, and of a real public history (455 tickets, 2,372 events, other numbers and times, no names), as
   `Fold` counts them when that moment is now, against what the page looks up. The same file (`web/tests/courses.json`) is checked on both sides.
+- What came in parts is compared with all of it at once: after each news of 26 histories for three pages, of which two ask only now and then (`since_test.go`), and on the page with the
+  example as the daemon gives it in parts (`web/tests/course-in-parts.json`). What the page had before must stay as it was.
 - Programs that would be wrong have to be found out by these tests: one that shows today at each moment, one whose board stays behind its numbers, one that is a moment late.
 - What a view costs is measured as the time that the processor gives to the page, with 50,000 events and 500 tickets on a processor four times slower, so the
   neighbours of the test do not count. The picture goes through all moments once for each width and is kept with its course. On a build machine a change to the
