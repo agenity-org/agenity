@@ -83,6 +83,9 @@ Moving always would let the newest line jump away from whoever reads at the end.
 are not more than 280 letters, and what was said before stands back. A wave (`web/src/components/chat/Wave.svelte`) moves with the microphone and with the voice that reads. The prototype lays this over the whole screen. Here it stays where the
 conversation stands: so one speaks about the board that one sees, reads back, writes a word that nobody shall hear, and on a phone goes to another place while the conversation goes on.
 
+**16. The pages for visitors have the same look, and no program of their own.** `web/src/layouts/Layout.astro` puts the head of the app (`Look.astro`) into each of them, and `web/src/styles/visitors.css` holds only what a page has that one
+reads from top to bottom. The two pages that the daemon draws by itself (`internal/rooms/page.go`) may load nothing, so they carry the values with them, and `web/tests/look.spec.ts` compares those with `look.js`.
+
 ## What we decided against
 
 | Instead | Why not |
