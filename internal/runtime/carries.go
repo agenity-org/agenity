@@ -142,6 +142,36 @@ func (r *Runtime) namesOfRoles(names map[string]string, a TeamAgent) (have []str
 	return have
 }
 
+// NamesOfRoles are what each agent is for, as a person reads it, by its name. Of a lead it is that alone. One that was given no
+// role of the library can still be called something in its team, a reviewer for example.
+func (r *Runtime) NamesOfRoles() map[string][]string {
+	names := map[string]string{}
+	for _, one := range r.roleLibrary() {
+		names[one.ID] = one.Name
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	by := map[string][]string{}
+	for _, d := range r.desired {
+		var have []string
+		for _, id := range d.spec.Carries {
+			if names[id] != "" {
+				have = append(have, names[id])
+			}
+		}
+		is, _ := r.standingLocked(d.spec.Name)
+		switch called := string(is.Role); {
+		case d.plan != nil || len(have) == 0 && is.Leads():
+			have = []string{cmp.Or(names[TechLead], "Tech Lead")}
+		case len(have) == 0 && called != "" && is.Role != RoleWorker && is.Role != RoleShepherd:
+			words := strings.ReplaceAll(called, "-", " ")
+			have = []string{cmp.Or(names[called], strings.ToUpper(words[:1])+words[1:])}
+		}
+		by[d.spec.Name] = have
+	}
+	return by
+}
+
 // Answers says whether an agent was given one of the roles.
 func (s Standing) Answers(ids ...string) bool {
 	return slices.ContainsFunc(s.Carries, func(id string) bool { return slices.Contains(ids, id) })

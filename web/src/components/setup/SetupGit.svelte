@@ -13,6 +13,7 @@
   import { ask } from '../../lib/setup.js';
   import { EMBEDDED, hostOf, howItWas, signInAt } from '../../lib/git.js';
   import './setup.css';
+  import Button from '../../parts/Button.svelte';
 
   let { onchange = () => {} } = $props();
 
@@ -85,7 +86,7 @@
 
 <div class="setup" data-testid="setup-git">
   {#if error}
-    <p class="bad" role="alert">{error} <button class="link" type="button" onclick={load}>Try again</button></p>
+    <p class="bad" role="alert">{error} <Button quiet onclick={load}>Try again</Button></p>
   {:else if !git}
     <p role="status">Loading…</p>
   {/if}
@@ -98,9 +99,9 @@
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={`New projects on ${a.name}`} /> for new projects</label>
           {/if}
           {#if door(a)}
-            <button class="link" type="button" aria-label={`Sign in again for ${a.name}`} onclick={() => again(door(a))}>Sign in again</button>
+            <Button quiet aria-label={`Sign in again for ${a.name}`} onclick={() => again(door(a))}>Sign in again</Button>
           {:else if !a.installation}
-            <button class="link" type="button" aria-label={`New token for ${a.name}`} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address }; }}>New token</button>
+            <Button quiet aria-label={`New token for ${a.name}`} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address }; }}>New token</Button>
           {/if}
         </Entry>
       {/each}
@@ -112,7 +113,7 @@
   </div>
 
   {#if git?.accounts.length}
-    <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? 'Close' : 'Add a Git account'}</button></p>
+    <p><Button bind:element={adder} quiet aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? 'Close' : 'Add a Git account'}</Button></p>
   {/if}
   {#if git && adding}
     <div class="choices" role="group" aria-label="Where is your Git account?">

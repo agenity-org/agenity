@@ -1,5 +1,6 @@
 <!--
-  Asked: what other agents wrote to this one, the newest first, and what it has not answered yet. A click shows the whole text.
+  Asked: what other agents wrote to this one, the newest first, and what of it still waits to be read. One that was read and has no answer
+  says nothing: many need none, and nobody knows which. A click shows the whole text.
 -->
 <script>
   import { ask } from '../lib/setup.js';
@@ -27,7 +28,7 @@
   {#if all && !all.length}<p>{f.askedNone}</p>{/if}
   {#each all || [] as t (t.id)}
     <details ontoggle={(e) => e.currentTarget.open && read(t)}>
-      <summary><span class="top"><b>{t.from}</b><time datetime={t.createdAt}>{when(t.createdAt)}</time><span class="stand" class:waits={!t.answered}>{t.answered ? f.answered : f.noAnswer}</span></span><span class="begins">{t.text}</span></summary>
+      <summary><span class="top"><b>{t.from}</b><time datetime={t.createdAt}>{when(t.createdAt)}</time>{#if t.answered || t.unread}<span class="stand" class:waits={!t.answered}>{t.answered ? f.answered : f.unread}</span>{/if}</span><span class="begins">{t.text}</span></summary>
       <p class="whole">{whole[t.id] || t.text}</p>
     </details>
   {/each}
