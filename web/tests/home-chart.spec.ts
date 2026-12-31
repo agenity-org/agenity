@@ -174,7 +174,7 @@ for (const [wide, theme] of [[390, 'light'], [390, 'dark'], [720, 'light'], [136
     api.sessions = [agent('ann', { team: 'shop', plan: { goal: 'A shop' } }), agent('cem', { team: 'blog', plan: { goal: 'A blog' } }), agent('dee', { team: 'a-very-long-name-of-a-project-that-somebody-gave', plan: { goal: 'y' } })];
     Object.assign(api.home, {
       '': { says: 'One agent is at work in your 3 projects, and one question waits for you. Nobody works on 2 tickets that are in work.' },
-      shop: { lead: 'ann', says: '25 of 35 points are proven, and one agent is at work. Nobody works on 2 tickets that are in work.', left: [5, 20, 30, 28, 28, 20, 14, 10] },
+      shop: { lead: 'ann', says: '25 of 35 points are proven, and one agent is at work. Nobody works on 2 tickets that are in work.', work: [{ name: 'ann', team: 'shop', lead: true, model: 'Opus 5.5', ticket: { number: 9, title: 'The list of cakes' }, step: 'I ask the baker which cakes there are on Sunday.', at: new Date().toISOString() }], left: [5, 20, 30, 28, 28, 20, 14, 10] },
       blog: { lead: 'cem', says: 'There is no ticket yet, and nobody is at work now.' },
       'a-very-long-name-of-a-project-that-somebody-gave': { lead: 'dee', says: 'Finished: all 12 points are proven.', left: [12, 12, 12, 6, 6, 3, 0, 0] },
     });
