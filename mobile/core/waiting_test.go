@@ -333,11 +333,11 @@ func TestAnAppThatNobodySeesSaysWhatCalls(t *testing.T) {
 func TestANoteNamesWhatHasNoButton(t *testing.T) {
 	n := &Note{Text: "How?", Choices: "Now\nLater\nNever\nYou decide"}
 	for buttons, want := range map[int]string{2: "How?\n\nOr: Never · You decide", 3: "How?\n\nOr: You decide", 4: "How?"} {
-		if got := n.With(buttons); got != want {
+		if got := n.Says(buttons); got != want {
 			t.Errorf("with %d buttons it says %q", buttons, got)
 		}
 	}
-	if got := (&Note{Text: "Done."}).With(0); got != "Done." {
+	if got := (&Note{Text: "Done."}).Says(0); got != "Done." {
 		t.Errorf("a message says %q", got)
 	}
 }
