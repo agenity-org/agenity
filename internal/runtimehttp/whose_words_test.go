@@ -78,6 +78,14 @@ func TestNobodyElseReadsAnAnswer(t *testing.T) {
 		"through Agenity, in a step":             {does: through(true), waits: true},
 		"through Agenity, one of two, in a step": {does: through(false), two: true, waits: true},
 		"through Agenity, naming one of the two": {does: through(true), two: true},
+		"through Agenity, after an order in the same step": {waits: true, does: func(h *twoPeople, id string) {
+			h.passes(h.ada(), "sell socks", "Sell socks.", &[]string{})
+			through(true)(h, id)
+		}},
+		"through Agenity, with an order out of the same words": {waits: true, does: func(h *twoPeople, id string) {
+			h.passes(h.ada(), quoted, "Sell socks.", &[]string{})
+			through(true)(h, id)
+		}},
 		"through Agenity, when it was ended before": {does: func(h *twoPeople, id string) {
 			h.rt.ForYou().End(id, foryou.Answered, "x", time.Now())
 			through(true)(h, id)
@@ -176,8 +184,14 @@ func oneAlone(t *testing.T) (h *twoPeople, comesIn func(name string) (token, id 
 	h.asked("ann", "shop", "tech-lead")
 	bank := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.")
 	doctor := h.agent("ann", "question", "Which doctor shall the seahorse see?", "why=It is your knee.")
+	h.agent("ann", "question", "Which boat shall the walrus take?", "why=You sail it.")
+	h.person.steps = func() map[string]bool { return map[string]bool{"ann": true} } // so both go out as one message, the order first
+	h.passes(h.ada(), "sell socks", "Sell socks.", &[]string{})
 	h.passes(h.ada(), "The one of my aunt.", "The bank of her aunt.", &[]string{bank})
+	h.person.steps = func() map[string]bool { return nil }
+	h.person.handOverNow(t.Context(), time.Now())
 	answer(t, h.person, h.ada(), "POST", "/api/v1/chats/ann/messages", `{"body":"Miss Petrel","answers":["`+doctor+`"]}`, 201, nil)
+	answer(t, h.person, h.ada(), "POST", "/api/v1/chats/ann/messages", `{"body":"The Kittiwake"}`, 201, nil) // it is the only one that is open
 	h.passes(h.ada(), "make it blue, my doctor says that red is bad for my heart", "Blue.", nil)
 	said := "a shop for my moonbeam, she is ill"
 	h.tells(h.ada(), said)
@@ -190,7 +204,7 @@ func oneAlone(t *testing.T) (h *twoPeople, comesIn func(name string) (token, id 
 	return h, comesIn
 }
 
-var ofOneAlone = []string{"my heart", "starfish", "aunt", "seahorse", "Petrel", "moonbeam"}
+var ofOneAlone = []string{"my heart", "starfish", "aunt", "seahorse", "Petrel", "walrus", "Kittiwake", "moonbeam"}
 
 // What somebody has said while they were alone stays theirs when somebody else comes in.
 func TestWhatOneSaidAloneStaysTheirs(t *testing.T) {
@@ -222,15 +236,16 @@ func TestRowsFromBeforeTheMark(t *testing.T) {
 	h, comesIn := oneAlone(t)
 	h.writes(h.ada(), "ann", "(Answers your question “How are you?”)\n\nI am the pelican.") // by hand, and it hides nothing from her
 	h.writes(h.ada(), "ann", "paint the door")
+	h.talkers.writes("operator", "ann", "(Answers your question “Who are you?”)\n\nI am the sandpiper.") // it stands in its task alone
 	h.forgetsTheMarks()
 	grace, id := comesIn("Grace")
 	h.grace, h.graceID = func() string { return grace }, id
-	h.nobodyElse("Grace, who came later,", grace, append([]string{"pelican"}, ofOneAlone...)...)
+	h.nobodyElse("Grace, who came later,", grace, append([]string{"pelican", "sandpiper"}, ofOneAlone...)...)
 	if got := h.sees(grace, "ann"); !slices.Contains(got, "The first person: paint the door") {
 		t.Errorf("Grace does not read what was for everybody: %q", got)
 	}
 	all := strings.Join(h.sees(h.ada(), "ann"), "\n") + strings.Join(h.sees(h.ada(), "lead"), "\n")
-	for _, word := range append([]string{"I am the pelican", "paint the door"}, ofOneAlone...) {
+	for _, word := range append([]string{"I am the pelican", "I am the sandpiper", "paint the door"}, ofOneAlone...) {
 		if !strings.Contains(all, word) {
 			t.Errorf("Ada does not read %q any more:\n%s", word, all)
 		}
