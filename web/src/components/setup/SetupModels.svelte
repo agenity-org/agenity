@@ -293,6 +293,6 @@
 </div>
 
 <style>
-  .for { display: inline-flex; align-items: center; color: var(--soft); }
+  .for { display: inline-flex; align-items: center; gap: var(--s1); color: var(--soft); }
   .for select { min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
 </style>
