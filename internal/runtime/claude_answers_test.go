@@ -31,7 +31,7 @@ func (c *claudeFile) line(v map[string]any) {
 
 // does writes what a line of a test says:
 //
-//	says <message>: words    called <message>: tool {input}    ran    hears: text    queued: text    ended    helper: words    summary: text
+//	says <message>: words    called <message>: tool {input}    ran    hears: text    queued: text    ended    helper: words    summary: text    meta: text
 func (c *claudeFile) does(line string) {
 	what, rest, _ := strings.Cut(line, ": ")
 	kind, of, _ := strings.Cut(what, " ")
@@ -69,6 +69,8 @@ func (c *claudeFile) does(line string) {
 		c.line(one)
 	case "summary":
 		c.line(map[string]any{"type": "user", "isCompactSummary": true, "message": map[string]any{"role": "user", "content": rest}})
+	case "meta":
+		c.line(map[string]any{"type": "user", "isMeta": true, "message": map[string]any{"role": "user", "content": rest}})
 	default:
 		panic(line)
 	}
@@ -99,7 +101,7 @@ func TestWhatAClaudeCodeHasSaidToItsEnd(t *testing.T) {
 		{"another agent has written, and a person waits for something else", []string{"reads: p1", bash("m1"), "ran", "reads: other", "says m2: That is fine.", bash("m2"), "ran", "says m3: Done.", "stop: Done."}, "Done. for p1"},
 		{"it has told them with a tool", []string{"reads: p1", "says m1: I answer.", "tells operator: It is 42.", "says m2: I have told them.", bash("m2"), "ran", "says m3: They know it.", "stop: They know it."}, "They know it."},
 		{"and another agent is not them", []string{"reads: p1", "tells bob: Is it 42?", "says m2: Bob knows it.", "stop: Bob knows it."}, "Bob knows it. for p1"},
-		{"a helper works, and says more later", []string{"reads: p1", `called m1: Agent {"prompt":"look"}`, "ran", "says m2: It is 42, and a helper looks.", "stop: It is 42, and a helper looks.", "ended", "helper: I look.", "reads: p2", "says m3: Two.", "stop: Two.", "ended",
+		{"a helper works, and says more later", []string{"reads: p1", `called m1: Agent {"prompt":"look"}`, "ran", "says m2: It is 42, and a helper looks.", "stop: It is 42, and a helper looks.", "ended", "reads: p2", "helper: It is 44.", "says m3: Two.", "stop: Two.", "ended",
 			done, "says m4: It has found 43.", "stop: It has found 43."},
 			"It is 42, and a helper looks. for p1|Two. for p2|It has found 43. for p1"},
 		{"Esc", []string{"reads: p1", "says m1: It is", "esc", "reads: p2", "says m2: Both.", "stop: Both."}, "It is\n\n[It was stopped here.] for p1, goes on|Both. for p1 p2"},
@@ -108,6 +110,7 @@ func TestWhatAClaudeCodeHasSaidToItsEnd(t *testing.T) {
 		{"the file is late", []string{"reads: p1", "stop: It is 42.", "says m1: It is 42.", "ended", "reads: p2", "says m2: It is 42.", "stop: It is 42."}, "It is 42. for p1|It is 42. for p2"},
 		{"the hook has no words", []string{"reads: p1", "says m1: Let me look.", bash("m1"), "ran", "says m2: It is 42.", bash("m2"), "ran", "stop: "}, "It is 42. for p1"},
 		{"or only a remark was there", []string{"reads: p1", "says m1: Let me look.", bash("m1"), "ran", "stop: "}, " for p1"},
+		{"a line of Claude Code itself in between", []string{"reads: p1", "says m1: Let me look.", "meta: a reminder", bash("m1"), "ran", "says m2: It is 42.", "stop: It is 42."}, "It is 42. for p1"},
 		{"the conversation was made shorter", []string{"reads: p1", bash("m1"), "ran", "summary: " + aKnock + " It is 41.", "hears: <local-command-stdout>Compacted</local-command-stdout>", "says m2: It is 42.", "stop: It is 42."}, "It is 42. for p1"},
 		{"two parts of one message", []string{"reads: p1", "says m1: It is 42.", "says m1: And 43.", "stop: It is 42.\n\nAnd 43."}, "It is 42.\n\nAnd 43. for p1"},
 	} {
@@ -134,6 +137,9 @@ func TestWhatAClaudeCodeHasSaidToItsEnd(t *testing.T) {
 			f.does(l)
 			for line := range strings.Lines(f.file.String()) {
 				for _, s := range talk.reads([]byte(line)) {
+					if s.ID == "" {
+						t.Errorf("RED: %s: %q has no ID", c.what, s.Text)
+					}
 					says(s.Said)
 				}
 			}

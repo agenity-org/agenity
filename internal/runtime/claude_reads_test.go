@@ -105,6 +105,11 @@ func TestAnAnswerOfClaudeCodeDoesNotWaitForTheEndOfTheTurn(t *testing.T) {
 	if w, _ := h.lead(); w.Owes {
 		t.Error("somebody still waits")
 	}
+	for i, line := range []string{"u6", "u9"} { // the same words have the same ID, however often they are found
+		if got, want := h.kept[i].ID, inTheChat(h.as("lead").ID, line); got != want {
+			t.Errorf("RED: answer %d has the ID %s, want %s", i, got, want)
+		}
+	}
 }
 
 // When nobody can read the file, or it is another one by now, the last words come as they did before.
@@ -169,17 +174,27 @@ func TestAnAnswerFromBeforeAKillIsNotLost(t *testing.T) {
 // Who starts it anew loses nobody's message: the new conversation gets what the old one had not read, and whoever waits for an answer to
 // what it had read hears that there will be none.
 func TestAClaudeCodeThatBeginsAnewLosesNoMessage(t *testing.T) {
-	h := newClaudeAtWork(t)
-	h.reads(h.writes("", "Make it blue"), "")
-	h.puts("says m1: Let me look.", `called m1: Bash {}`)
-	waits := h.writes("p-1", "What is the port?")
-	_, err := h.r.StartNow(Doer{Actor: "ann"}, "lead", false, true)
-	ok(t, err)
-	h.has("[passed] For Ada: I have not answered your message \"Make it blue\". I was started anew while I worked on it, and I do not know it any more. Send it again if you still want it.")
-	until(t, "the new one gets the message that waits", func() bool {
-		s, _ := h.r.Get("lead")
-		return s != nil && strings.Contains(string(s.RingSnapshot()), waits)
-	})
+	for _, stopped := range []bool{false, true} {
+		h := newClaudeAtWork(t)
+		h.reads(h.writes("", "Make it blue"), "")
+		h.puts("says m1: Let me look.", `called m1: Bash {}`)
+		waits := h.writes("p-1", "What is the port?")
+		if stopped {
+			ok(t, h.r.StopNow(Doer{Actor: "ann"}, "lead", true))
+		}
+		_, err := h.r.StartNow(Doer{Actor: "ann"}, "lead", false, true)
+		ok(t, err)
+		h.has("[passed] For Ada: I have not answered your message \"Make it blue\". I was started anew while I worked on it, and I do not know it any more. Send it again if you still want it.")
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if s, _ := h.r.Get("lead"); s != nil && strings.Contains(string(s.RingSnapshot()), waits) {
+				break
+			}
+			if time.Now().After(end) {
+				t.Errorf("RED: stopped before that %v, and the new one does not get the message that waits", stopped)
+				break
+			}
+		}
+	}
 }
 
 // A conversation of 100 MB costs as much as a small one: only its end is read, and then what is new.

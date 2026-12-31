@@ -51,14 +51,13 @@ type saidThen struct {
 }
 
 type claudeLine struct {
-	Type             string    `json:"type"`
-	Subtype          string    `json:"subtype"`
-	UUID             string    `json:"uuid"`
-	Timestamp        time.Time `json:"timestamp"`
-	IsSidechain      bool      `json:"isSidechain"`
-	IsMeta           bool      `json:"isMeta"`
-	IsCompactSummary bool      `json:"isCompactSummary"`
-	Message          struct {
+	Type        string    `json:"type"`
+	Subtype     string    `json:"subtype"`
+	UUID        string    `json:"uuid"`
+	Timestamp   time.Time `json:"timestamp"`
+	IsSidechain bool      `json:"isSidechain"` // a helper inside of it
+	IsMeta      bool      `json:"isMeta"`      // Claude Code itself
+	Message     struct {
 		ID      string          `json:"id"`
 		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
@@ -93,7 +92,7 @@ func (t *claudeTalk) reads(line []byte) []saidThen {
 		return nil
 	}
 	var l claudeLine
-	if json.Unmarshal(line, &l) != nil || l.IsSidechain || l.IsMeta || l.IsCompactSummary {
+	if json.Unmarshal(line, &l) != nil || l.IsSidechain || l.IsMeta {
 		return nil
 	}
 	switch {
