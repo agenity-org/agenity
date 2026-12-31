@@ -570,7 +570,8 @@ test.describe('a lead decides', () => {
       await page.screenshot({ path: info.outputPath('plan.png') });
       expect(await paleTexts(page, 'dialog')).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect(dialog.getByRole('button'), 'nothing is approved here').toHaveText(['Close']);
+      await expect(dialog.getByRole('button'), 'nothing is approved here').toHaveCount(1);
+      await expect(dialog.getByRole('button')).toHaveAccessibleName('Close');
       // The lead proposes another one meanwhile, and then the person has said yes.
       api.sessions = [agent('lead', { plan: { ...plan, at: '2026-01-01T00:01:00Z', how: 'Ten write.' } })];
       await expect(dialog).toContainText('Ten write.');

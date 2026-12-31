@@ -678,12 +678,14 @@ test('where nothing is new one line says so, and who is at work has the place', 
   expect(line.y + line.height, 'under the head').toBeLessThanOrEqual(you.y);
   expect(work.x, 'beside what waits, not under it').toBeGreaterThan(you.x + you.width);
   expect(Math.abs(work.y - you.y)).toBeLessThan(2);
-  // Something comes: it stands under who is at work, and that stays where it is.
+  // Something comes: it stands under the sentence that nothing waits, and who is at work stays where it is.
   api.home.shop.news = [{ id: 'ticket 9 shop', kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(1), ticket: { number: 9, title: 'The list of cakes' } }];
   api.news();
   await expect(home(page).getByRole('heading', { name: /^New since/ })).toBeVisible();
   await expect(says).toHaveCount(0);
   expect((await part(page, /^At work/).boundingBox())!.x).toBe(work.x);
+  const now = (await part(page, /^New since/).boundingBox())!, sentence = (await part(page, /^For you/).boundingBox())!;
+  expect([now.x, now.y > sentence.y + sentence.height], 'no column is empty under one sentence').toEqual([sentence.x, true]);
   // On a phone it does not push the question down.
   await page.setViewportSize({ width: 390, height: 844 });
   api.home.shop.news = [];
@@ -752,34 +754,29 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
   });
 }
 
-test('Home fills the page: two columns only where both have the room and something in them', async ({ page }, info) => {
+test('Home fills the page: what waits has the room it needs, and nothing stands beside an empty column', async ({ page }, info) => {
   api.home.shop.waited = [{ day: '2026-12-31', asked: 1, hours: 0.01 }];
+  api.home.shop.news = [1, 2, 3].map((n) => ({ id: 'ticket ' + n, kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(n), ticket: { number: n, title: 'The list of cakes' } }));
   const laid = () => home(page).locator('.columns').evaluate((columns) => {
     const parts = [...columns.querySelectorAll('section, .charts')].map((e) => e.getBoundingClientRect()).filter((b) => b.height > 0);
     const starts = [...new Set(parts.map((b) => Math.round(b.left)))].sort((a, b) => a - b), all = columns.getBoundingClientRect();
-    return { columns: starts.length, narrowest: Math.min(...parts.map((b) => b.width)), wide: all.width, ends: starts.map((x) => Math.max(...parts.filter((b) => Math.round(b.left) === x).map((b) => b.bottom)) - all.top) };
+    return { columns: starts.length, filled: parts.reduce((n, b) => n + b.width * b.height, 0) / (all.width * all.height) };
   });
-  const q = asks(), it = shows();
-
+  asks();
+  shows();
   for (const width of [390, 720, 1100, 1360, 1700]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 390) await open(page);
     await expect(home(page).getByTestId('home-waited')).toHaveText('Today you were asked once, and that waited 1 minute in all.');
     const now = await laid();
     await page.screenshot({ path: info.outputPath(`home-fills-${width}.png`) });
-    if (now.columns === 1) expect(now.narrowest, `${width}: one column has the whole width`).toBeGreaterThan(now.wide - 2);
-    else expect(now.narrowest, `${width}: a column has the room for a question`).toBeGreaterThanOrEqual(440);
+    expect(now.columns, `${width}: columns`).toBe(width < 720 ? 1 : 2);
+    expect(now.filled, `${width}: how much of the page has something in it`).toBeGreaterThan(0.55);
     if (width < 720) continue;
+    expect((await cards(page).first().boundingBox())!.width, `${width}: the room for a question`).toBeGreaterThan(460);
     const [keep, me, no] = await Promise.all(['Keep for the project', 'Keep for me', 'No'].map(async (name) => (await home(page).getByRole('button', { name, exact: true }).boundingBox())!.y));
     expect([me - keep, no - keep], `${width}: the answers stand beside each other`).toEqual([0, 0]);
   }
-  // Nothing waits: who is at work stands where the question was.
-  for (const one of [q, it]) Object.assign(one, { ended: ago(0), how: 'answered' });
-  api.news();
-  await expect(home(page)).toContainText('Nothing waits for you');
-  const [you, work] = await Promise.all([/^For you/, /^At work/].map(async (name) => (await part(page, name).boundingBox())!));
-  expect(work.x, 'the first column has more than one sentence').toBe(you.x);
-  await page.screenshot({ path: info.outputPath('home-fills-calm.png') });
 });
 
 // Whoever shows the page of a moment that is over gives it that moment. It is all to read, and none to press.

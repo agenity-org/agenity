@@ -48,7 +48,7 @@ func (s *Server) crewOf(ctx context.Context, team string, agents []anAgent, role
 	var issues []board.Issue
 	var holds map[int]string
 	if repo := s.repoOfProject(agents, s.rt.Raci(team).Lead); repo != "" {
-		known, _ := s.Scribe.Known(ctx, repo, false, s.rt.PersonsClock()) // a ticket that cannot be read now is not named
+		known, _ := s.Scribe.Known(ctx, repo, false, s.rt.PersonsClock(s.who(ctx))) // a ticket that cannot be read now is not named
 		issues, holds = known.Issues, s.rt.TicketHolders(repo)
 	}
 	for _, a := range agents {
