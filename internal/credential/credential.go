@@ -30,6 +30,9 @@ func In(text string) [][2]int { return look(text, true) }
 // Written says whether a text of somebody else gives a secret away.
 func Written(text string) bool { return len(look(text, false)) > 0 }
 
+// Key says whether a key stands in a text that is not made of sentences, as a program is: by how it looks, whatever stands around it.
+func Key(text string) bool { return keys.MatchString(text) }
+
 // LeftOut stands in place of a line that gives a secret away.
 const LeftOut = "(Left out here: this line looks as if it held a password or a key.)"
 

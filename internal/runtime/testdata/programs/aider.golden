@@ -7,7 +7,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (3588 bytes, 76175f3ad1e7f0972f539d869dc)
+text state/agents/a1/home/.claude/CLAUDE.md (3938 bytes, aa114655eb969e532884da30986)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -28,6 +28,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in a container, every account, a model and a prompt
 arg /usr/local/bin/aider
@@ -40,7 +41,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENAI_API_KEY=value-of-openai-api
-text state/agents/a1/home/.claude/CLAUDE.md (3588 bytes, 76175f3ad1e7f0972f539d869dc)
+text state/agents/a1/home/.claude/CLAUDE.md (3938 bytes, aa114655eb969e532884da30986)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -61,6 +62,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in the person's home, no account, no model
 arg /usr/local/bin/aider
@@ -96,6 +98,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/aider
@@ -133,4 +136,5 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 

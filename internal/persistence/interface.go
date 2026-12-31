@@ -52,9 +52,15 @@ type Store interface {
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
 	Ledger() LedgerRepository
+	ProjectPeople() ProjectPeopleRepository
 	Memory() MemoryRepository
 	Conversations() ConversationRepository
 	Automations() AutomationRepository
+	Inbox() InboxRepository
+	Library() LibraryRepository
+	Sources() SourceRepository
+	Plans() PlanRepository
+	History() HistoryRepository
 
 	// Close releases the underlying connection pool.
 	Close() error

@@ -141,7 +141,7 @@ func TestTheListOfTheChats(t *testing.T) {
 	// The page opens links to the built-in Git server itself, so it has to know its address, and nothing else of it.
 	writeFile(t, filepath.Join(h.state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
 	var whole map[string]any
-	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 5 { // and when the last conversation aloud began, and how much waits for the person
+	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 6 { // and when the last conversation aloud began, how much waits for the person, and the numbers of the Inbox
 		t.Errorf("the address of the built-in Git server: %v", whole)
 	}
 	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
@@ -174,6 +174,29 @@ func TestTheListOfTheChats(t *testing.T) {
 	h.person.read = readMarks{}
 	if _, by := h.list(); by["ann"].Unread != 1 || by["bob"].Unread != 1 {
 		t.Errorf("after the restart: %+v", by)
+	}
+}
+
+// What somebody has read goes with them when the installation names somebody else as the first person, also while the program runs.
+func TestWhatSomebodyHasReadGoesWithThem(t *testing.T) {
+	dir, began := t.TempDir(), time.Now().Add(-time.Hour).UTC()
+	first, grace := &readMarks{}, &readMarks{of: "p-grace"}
+	for m, name := range map[*readMarks]string{first: "ann", grace: "bob"} {
+		m.begin(dir, began)
+		if _, err := m.mark(dir, name, began.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range [][2]string{{"", "p-ada"}, {"p-grace", ""}, {"p-grace", ""}} { // the last one again, as after a start
+		if err := ReadGoesWith(dir, c[0], c[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for m, name := range map[*readMarks]string{first: "bob", {of: "p-ada"}: "ann"} {
+		other := map[string]string{"ann": "bob", "bob": "ann"}[name]
+		if !m.until(dir, name).Equal(began.Add(time.Minute)) || !m.until(dir, other).Equal(began) {
+			t.Errorf("%q has read %s until %s, and %s until %s", m.of, name, m.until(dir, name), other, m.until(dir, other))
+		}
 	}
 }
 

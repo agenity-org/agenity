@@ -150,13 +150,13 @@ var errItsName = fmt.Errorf("the name %s belongs to Agenity itself. Choose anoth
 
 // ownHomeLocked is the home that a new agent called name gets back when the last agent of
 // this name had one with a number, "" when it had none; see placeLocked. The caller holds mu.
-func (r *Runtime) ownHomeLocked(name string, taken map[string]bool) string {
+func (r *Runtime) ownHomeLocked(name string, taken map[string]bool, spec SpawnSpec) string {
 	for n := 2; ; n++ {
 		place := fmt.Sprintf("%s-%d", name, n)
 		if _, err := os.Lstat(filepath.Dir(r.whose(place))); err != nil {
 			return ""
 		}
-		if of, _ := os.ReadFile(r.whose(place)); string(of) == name && !taken[place] {
+		if of, _ := os.ReadFile(r.whose(place)); string(of) == name && !taken[place] && r.homeGoesTo(place, spec) {
 			return place
 		}
 	}

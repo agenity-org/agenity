@@ -7,6 +7,8 @@
     project   its name, "default" for agents without one
     agent     whose repository it is, only where there is no project
     title     its name above the board, "" where that stands there already
+    bare      the page around it says what it is and how fresh: here are only its columns
+    inSprint  only what the sprint has that runs
     onopen    (card): the person wants to read it
 -->
 <script>
@@ -21,19 +23,21 @@
   import TicketCard from './TicketCard.svelte';
   import { askBoard, boardAt, boardOf, followBoard, put, shown, waitsForMe } from '../../lib/board.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
+  import { mayIn } from '../../lib/rights.svelte.js';
   import { flash } from '../../lib/says.svelte.js';
   import { to as addressOf } from '../../lib/ticket.svelte.js';
   import w from '../../words/board.js';
   import sprint from '../../words/sprint.js';
 
-  let { repo, project, agent = '', title = w.board, onopen = () => {} } = $props();
+  let { repo, project, agent = '', title = w.board, bare = false, inSprint = false, onopen = () => {} } = $props();
 
+  const orders = $derived(mayIn(project, 'work.order')); // who only looks at a project moves nothing
   let every = $state(false); // with each proven one
   const path = $derived(boardAt(repo, every));
   $effect(() => followBoard(path));
   // While all of them come, the page keeps those that it has.
   const is = $derived(boardOf(path) ?? (every ? boardOf(boardAt(repo)) : null)), table = $derived(is?.value);
-  const now = $derived(shown(repo, table));
+  const now = $derived(shown(repo, table, inSprint && !!table?.sprint_columns));
   const columns = $derived(['wishes', 'ready', 'work', 'built', 'proven', 'parked'].map((id) => ({ id, cards: ordered(now.cards.filter((c) => c.column === id), id), ...now.sums[id] })));
   // With the tap that led here come the cards that one sees, and no others: 500 at once take a phone half a second. The rest follow a few at a
   // time, after each picture as many as leave the page free for a finger, and always in the column that has the fewest.
@@ -46,7 +50,7 @@
     return () => { cancelAnimationFrame(next); clearTimeout(after); };
   });
   function more() {
-    const until = performance.now() + 6;
+    const until = performance.now() + 8; // half a picture
     do {
       const { id } = lacks.reduce((a, b) => ((drawn[b.id] ?? 0) < (drawn[a.id] ?? 0) ? b : a));
       flushSync(() => { drawn[id] = (drawn[id] ?? 0) + 5; });
@@ -58,7 +62,7 @@
     await tick();
     return board?.querySelector(`[data-ticket="${number}"]`);
   }
-  const nothing = $derived(!!table && !now.cards.length && !table.left_out);
+  const nothing = $derived(!!table && !table.cards.length && !table.left_out);
 
   /** What waits for the person stands first, and of what is proven the newest. */
   function ordered(cards, id) {
@@ -125,8 +129,11 @@
     if (!board || !opens) return;
     opens = false;
     const first = untrack(() => columns.find((c) => c.cards.some(waitsForMe)));
-    if (first && board.scrollWidth > board.clientWidth) board.querySelector(`[data-column="${first.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
     const room = board.getBoundingClientRect();
+    if (first && board.scrollWidth > board.clientWidth) { // to the side alone: the page stays where it is
+      const col = board.querySelector(`[data-column="${first.id}"]`).getBoundingClientRect();
+      board.scrollBy({ left: (col.left + col.right - room.left - room.right) / 2, behavior: 'instant' });
+    }
     for (const c of board.querySelectorAll('[data-column]')) {
       const at = c.getBoundingClientRect();
       if (at.right > room.left && at.left < room.right) drawn[c.dataset.column] = Math.ceil(room.height / LOW);
@@ -143,14 +150,15 @@
 
 {#if isPast()}<PastBoard team={project === 'default' ? '' : project} />{:else}
 <section class="whole" aria-label={title || w.board} data-testid="board">
-  <header>
+  {#if !bare}<header>
     <div>{#if title}<h2>{title}</h2>{/if}<p>{w.about}</p>{#if table?.sprint}<p data-testid="board-sprint">{sprint.onBoard(table.sprint)}</p>{/if}</div>
     <Button sign="reload" label={w.again} onclick={again} />
-  </header>
+  </header>{/if}
 
   {#if refused}<div class="says"><Trouble title={refused.title} why={refused.why} /></div>{/if}
-  {#if table && is.failed}<p class="says old" role="status">{w.notFresh(is.at)}</p>
-  {:else if table?.error}<p class="says old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of))} {table.error}</p>
+  {#if bare}<!-- the page says it -->
+  {:else if table && is.failed}<p class="says old" role="status">{w.notFresh(is.at)}</p>
+  {:else if table?.error}<p class="says old" role="status">{w.noServer(table.server, table.as_of && new Date(table.as_of), table.error)}</p>
   {:else if table}<div class="says"><AsOf of={path} at={is.at} /></div>{/if}
 
   {#if !table && is?.failed}
@@ -177,13 +185,13 @@
                   <li>
                     <TicketCard
                       {card} meant={meant === card.number} href={addressOf({ project, number: card.number, agent })} onopen={() => onopen(card)}
-                      draggable="true" ondragstart={(e) => takes(e, card.number)} ondragend={() => { held = 0; over = ''; }} oncontextmenu={(e) => menuOf(e, card)}
+                      draggable={orders} ondragstart={(e) => takes(e, card.number)} ondragend={() => { held = 0; over = ''; }} oncontextmenu={orders ? (e) => menuOf(e, card) : undefined}
                     />
                   </li>
                 {/each}
               </ul>
             {:else}<p class="empty">{held ? w.drop : w.empty}</p>{/if}
-            {#if c.id === 'proven' && table.left_out}
+            {#if c.id === 'proven' && table.left_out && !(inSprint && table.sprint_columns)}
               <p class="empty">{w.older(table.left_out)}</p>
               <Button busy={every} onclick={() => (every = true)}>{w.showAll}</Button>
             {/if}

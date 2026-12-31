@@ -143,7 +143,7 @@ func TestAProjectThatWasBegunHalfGoesOnInItsRepository(t *testing.T) {
 	begins("Gloves", "hats", "gloves")
 
 	dir, nobody := h.rt.StateDir(), func(string) bool { return false }
-	half, ok := h.person.begun.find(dir, h.rt.DefaultGitAccount(false), "gloves", "", nobody)
+	half, ok := h.person.begun.find(dir, h.rt.DefaultGitAccount(false, ""), "gloves", "", nobody)
 	if !ok || half.FullName != "ada/gloves" {
 		t.Fatalf("it knows %+v, %v", half, ok)
 	}

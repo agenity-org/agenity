@@ -48,7 +48,7 @@ func ConnectGitProvider(ctx context.Context, stateDir string, p *GitProvider) er
 		address := strings.Replace(strings.ToLower(WithoutUser(q.RepoURL)), "://www.", "://", 1)
 		return string(q.Kind) + ":" + strings.TrimRight(address, "/")
 	}
-	same := func(q *GitProvider) bool { return at(q) == at(p) && !q.OfInstallation() }
+	same := func(q *GitProvider) bool { return at(q) == at(p) && !q.OfInstallation() && q.Person == p.Person }
 	// An account of an earlier version does not say whose it is. One whose token the
 	// server refuses cannot say it any more: the new token is for that one.
 	stored, err := LoadGitProviders(stateDir)
@@ -92,7 +92,11 @@ func ConnectGitProvider(ctx context.Context, stateDir string, p *GitProvider) er
 		p.ID = stored[its].ID
 		stored[its] = p
 	} else {
-		p.ID = at(p) + "#" + p.Login
+		id := at(p) + "#" + p.Login
+		p.ID = id
+		for n := 2; slices.ContainsFunc(stored, func(q *GitProvider) bool { return q.ID == p.ID }); n++ { // of somebody else
+			p.ID = fmt.Sprintf("%s#%d", id, n)
+		}
 		stored = append(stored, p)
 	}
 	if err := SaveGitProviders(stateDir, stored); err != nil {
@@ -161,10 +165,11 @@ type boundAccount struct {
 	Server string `json:"server"`
 	ID     string `json:"id"`
 	Login  string `json:"login,omitempty"`
+	Person string `json:"person,omitempty"` // who has connected it
 }
 
 func (b boundAccount) is(l gitLogin) bool {
-	if GitServer(l.address) != b.Server {
+	if GitServer(l.address) != b.Server || b.Person != l.person {
 		return false
 	}
 	if b.Login != "" && l.login != "" { // also when it was removed and connected again
@@ -220,9 +225,10 @@ func changeProjects(stateDir string, change func(all map[string]*project) bool) 
 
 // loginOf is the login that a project uses for an address: that of the account that it
 // was opened with. When a person has removed that one, the project has none, and not
-// that of another person. A project that has none yet gets that of the server. config is
-// for a clone of an earlier version, whose settings alone name its account.
-func (p *project) loginOf(logins []gitLogin, address, config string) (gitLogin, bool) {
+// that of another person. A project that has none yet gets that of the server, of one of
+// those who have had work begun there. config is for a clone of an earlier version, whose
+// settings alone name its account.
+func (p *project) loginOf(logins []gitLogin, address, config string, begun []string) (gitLogin, bool) {
 	if p != nil {
 		config = ""
 		server := GitServer(address)
@@ -243,15 +249,15 @@ func (p *project) loginOf(logins []gitLogin, address, config string) (gitLogin, 
 	if p == nil || p.Address == "" { // nobody noted of which repository it is, so no login for one is given to it
 		logins = slices.DeleteFunc(slices.Clone(logins), func(l gitLogin) bool { return l.short != nil })
 	}
-	return chooseLogin(logins, address, config)
+	return chooseLogin(thatServe(logins, begun), address, config)
 }
 
 // signedInAt says whether the account of the project at a server is one that gave no token of its own.
-func (p *project) signedInAt(logins []gitLogin, server string) bool {
+func (p *project) signedInAt(logins []gitLogin, server string, begun []string) bool {
 	if p == nil || !slices.ContainsFunc(p.Accounts, func(b boundAccount) bool { return b.Server == server }) {
 		return false
 	}
-	l, found := p.loginOf(logins, server, "")
+	l, found := p.loginOf(logins, server, "", begun)
 	return found && (l.signedIn != nil || l.short != nil)
 }
 
@@ -265,7 +271,7 @@ func bindProject(stateDir, clone string, used []gitLogin) error {
 		}
 		changed := !known
 		for _, l := range used {
-			b := boundAccount{GitServer(l.address), l.id, l.login}
+			b := l.bound()
 			i := slices.IndexFunc(p.Accounts, func(have boundAccount) bool { return have.Server == b.Server })
 			if i < 0 {
 				p.Accounts, changed = append(p.Accounts, b), true
@@ -298,21 +304,31 @@ func rememberLogin(stateDir string, gone *GitProvider) error {
 // Accounts are the stored accounts in the order in which they are asked for a repository: the one
 // that the person takes for new work, then the newest one. A project has its own, and as long as that
 // one is connected it is the only one: when it does not get at the repository, no other one takes its place.
-func (r *Runtime) Accounts(address string) ([]*GitProvider, error) {
+// Only those that this person can take.
+func (r *Runtime) Accounts(address, person string) ([]*GitProvider, error) {
 	accounts, its, err := accountsFor(r.stateDir, address)
-	if err == nil && its != nil {
+	if err != nil {
+		return nil, err
+	}
+	may, err := r.mayTake(person, address)
+	if err != nil {
+		return nil, err
+	}
+	accounts = slices.DeleteFunc(accounts, func(p *GitProvider) bool { return !may(p) })
+	if its != nil {
 		if i := slices.IndexFunc(accounts, func(p *GitProvider) bool { return p.Connected() && its.is(p.login()) }); i >= 0 {
 			return accounts[i : i+1], nil
 		}
 	}
-	return accounts, err
+	return accounts, nil
 }
 
 // GitAccounts are the accounts that the daemon asks with about a repository, for a person, for an
 // agent and for itself, in the order of Accounts. A project that has an account asks with no
-// other one at its server: nothing is written there in the name of somebody else. At the built-in
-// Git server it is the login of the project alone, which sees no other one: so whoever names an
-// address gets no further with the daemon than with that login.
+// other one at its server: nothing is written there in the name of somebody else. For a project that
+// has none yet it is one of somebody who has had work begun there. At the built-in Git server it is
+// the login of the project alone, which sees no other one: so whoever names an address gets no
+// further with the daemon than with that login.
 func GitAccounts(stateDir, address string) ([]*GitProvider, error) {
 	l := giteaLogin(stateDir)
 	if !l.builtIn || GitServer(address) != GitServer(l.address) {
@@ -355,9 +371,16 @@ func connectedAccounts(stateDir, address string) ([]*GitProvider, error) {
 	if err != nil {
 		return nil, err
 	}
+	begun := append(begunBy(stateDir, repoKey(address)), NoPerson)
 	return slices.DeleteFunc(accounts, func(p *GitProvider) bool {
-		return !p.Connected() || its != nil && GitServer(p.RepoURL) == its.Server && !its.is(p.login()) ||
-			p.Short != nil && (GitServer(p.RepoURL) != GitServer(address) || its == nil && !p.Short.Reaches(address))
+		here := GitServer(p.RepoURL) == GitServer(address)
+		switch {
+		case !p.Connected():
+			return true
+		case its != nil && here:
+			return !its.is(p.login())
+		}
+		return !slices.ContainsFunc(begun, p.ServesFor) || p.Short != nil && !(here && p.Short.Reaches(address))
 	}), nil
 }
 

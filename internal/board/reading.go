@@ -236,12 +236,14 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	if whole {
 		asks = time.Time{}
 	}
+	epics := b.epicsMeanwhile(ctx)
 	issues, err := at.changed(ctx, asks)
 	if err != nil {
 		return false, b.explain(ctx, err, 0, false)
 	}
 	issues = b.asWritten(ctx, issues)
 	shown := k.shows(issues, whole, r.now)
+	shown = k.showsEpics(<-epics) || shown
 	if shown { // the history can take its time
 		s.tells(project)
 	}
@@ -291,6 +293,11 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 		k.pulled = later(k.pulled, w.updated)
 	}
 	k.book.Unlock()
+	if epics, err := s.epicsDone(ctx, project, k, r.now); err != nil {
+		fmt.Fprintf(os.Stderr, "ledger: which epics of %s are done could not be written: %v\n", project, err)
+	} else if epics {
+		news = true
+	}
 	return shown || news, nil
 }
 

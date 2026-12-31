@@ -2,7 +2,6 @@ package runtimehttp
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,11 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/artifacts"
 	"github.com/agenity-org/agenity/internal/board"
-	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
@@ -44,6 +42,12 @@ func (s *Server) shownFile(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.Atoi(r.PathValue("n"))
 	if !known || err != nil || n < 0 || n >= len(is.Files) {
 		noFile(w)
+		return
+	}
+	if is.Artifact != nil { // its files lie in the library, or with whoever keeps it for themselves
+		if f, ok := s.artifactOf(w, r, *is.Artifact); ok {
+			s.givesArtifact(w, r, f, is.Artifact.Version, n)
+		}
 		return
 	}
 	f, err := s.rt.ForYou().Shown(is, n)
@@ -116,7 +120,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	}
 	var a struct{ For string }
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&a)
-	how, known := map[string]foryou.How{"project": foryou.Kept, "me": foryou.KeptForMe, "nobody": foryou.NotKept}[a.For]
+	how, known := stayings[a.For]
 	if !known {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "For whom is it? Say project, me or nobody."})
 		return
@@ -136,10 +140,30 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"item": s.asItIsNow(is)})
 		return
 	}
+	if is.Artifact != nil {
+		f, err := s.artifact(r.Context(), is.Artifact.ID)
+		switch gone := errors.Is(err, artifacts.ErrNotThere); {
+		case gone && how == foryou.NotKept: // what is gone stays nowhere
+			list.End(is.ID, how, "", time.Now())
+		case err == nil && f.is.Level != artifacts.Mine:
+			err = s.stays(r, f, how)
+			fallthrough
+		default:
+			if s.noArtifact(w, err) {
+				return
+			}
+			if f.is.Level == artifacts.Mine { // they have said it somewhere else in this moment
+				list.End(is.ID, foryou.KeptForMe, "", time.Now())
+			}
+		}
+		is, _ = list.One(is.ID)
+		writeJSON(w, http.StatusOK, map[string]any{"item": s.asItIsNow(is)})
+		return
+	}
 	where, link := "", ""
 	var err error
 	if how != foryou.NotKept {
-		in, err := s.secretIn(is)
+		in, err := s.ofItem(is).secretIn()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[for-you] whether a password is in something to look at could not be read: %v\n", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("It could not be kept.", err)})
@@ -152,7 +176,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	}
 	switch how {
 	case foryou.Kept:
-		if where, link, err = s.keepsForProject(r.Context(), is); err == nil && s.Memory != nil {
+		if where, link, err = s.keepsForProject(r.Context(), s.ofItem(is)); err == nil && s.Memory != nil {
 			s.Memory.Soon()
 		}
 	case foryou.KeptForMe:
@@ -186,89 +210,6 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 
 // keepTime is how long the Git server has for all files of one message.
 const keepTime = 2 * time.Minute
-
-// keepsForProject puts it into the repository: a single file under its name, several into a folder of
-// their own, and words alone as a text.
-func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, link string, err error) {
-	if is.Repo == "" { // it had none when it was shown, or nobody could tell it then
-		now, _ := s.rt.Standing(s.rt.NameNow(is.By))
-		if is.Repo, err = s.rt.WhichRepo(now); err != nil {
-			return "", "", board.Refusal{Status: http.StatusServiceUnavailable, Words: plain(err)}
-		}
-	}
-	if is.Repo == "" {
-		return "", "", board.Refusal{Status: http.StatusUnprocessableEntity, Words: "This project has no repository at a Git server yet, so there is no place to keep it for the project. Keep it for yourself."}
-	}
-	// It is not cut off when the page goes away: then the half of it would lie there.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keepTime)
-	defer cancel()
-	b, err := board.Open(s.rt.StateDir(), is.Repo)
-	if err != nil {
-		return "", "", err
-	}
-	put := func(path string, content []byte) error {
-		message := "docs: keep " + strings.TrimPrefix(path, keptIn) + "\n\n" + is.From + " has shown this, and the person has kept it for the project: “" + short(strings.Join(strings.Fields(is.Text), " "), 500) + "”\n\nMade-by: " + is.From
-		if is.Ticket > 0 {
-			message += fmt.Sprintf("\nTicket: #%d", is.Ticket)
-		}
-		message += "\n" + memory.ShownIn + is.ID
-		at, to, err := b.Keep(ctx, path, content, message+"\n")
-		if err == nil && where == "" {
-			where, link = at, to
-		}
-		return err
-	}
-	if len(is.Files) == 0 {
-		from := is.From
-		if is.Ticket > 0 {
-			from += fmt.Sprintf(", ticket #%d", is.Ticket)
-		}
-		text := strings.TrimSpace(is.Text) + "\n\n*" + from + ", " + is.At.Format("2 January 2006") + "*\n"
-		err = put(keptIn+foryou.Called(is.Text)+".md", []byte(text))
-		return where, link, err
-	}
-	in := keptIn
-	if len(is.Files) > 1 {
-		in += foryou.Called(is.Text) + "/"
-	}
-	for n, name := range foryou.Names(is.Files) {
-		f, err := s.rt.ForYou().Shown(is, n)
-		if err != nil {
-			return "", "", err
-		}
-		content, err := io.ReadAll(f)
-		f.Close()
-		if err == nil {
-			err = put(in+name, content)
-		}
-		if err != nil {
-			return "", "", err
-		}
-	}
-	return where, link, nil
-}
-
-// secretIn is where in it a password or a key stands, "" when there is none. What is kept is read again by agents, and a
-// repository forgets nothing.
-func (s *Server) secretIn(is foryou.Item) (string, error) {
-	if credential.Written(is.Text) {
-		return "the message", nil
-	}
-	for n, name := range foryou.Names(is.Files) {
-		f, err := s.rt.ForYou().Shown(is, n)
-		if err != nil {
-			return "", err
-		}
-		content, err := io.ReadAll(f)
-		if err = errors.Join(err, f.Close()); err != nil {
-			return "", err
-		}
-		if memory.HasSecret(name, content) {
-			return name, nil
-		}
-	}
-	return "", nil
-}
 
 // keptForMe lists what the person has kept for themselves.
 func (s *Server) keptForMe(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,7 @@
 // with a hook, and everything that asks Agenity goes through here.
 import { useCallback, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import home from '../../../web/src/words/home.js';
+import home from './words/home.js';
 import { closed } from './closed';
 import type { Item } from './home';
 import { liked } from './liked';
@@ -236,8 +236,18 @@ const arrived = (m: Message, all: Message[]) => all.some((r) => r.id === m.id ||
 const looked = new Map<string, number>();
 export function look(name: string) {
   looked.set(name, (looked.get(name) ?? 0) + 1);
-  loadChat(name);
-  return () => { const n = (looked.get(name) ?? 1) - 1; if (n > 0) looked.set(name, n); else looked.delete(name); };
+  loadChat(name); here();
+  return () => { const n = (looked.get(name) ?? 1) - 1; if (n > 0) looked.set(name, n); else looked.delete(name); here(); };
+}
+/** Agenity knows with whom somebody speaks right now: what stands there in front of them does not come into their Inbox too. It
+    forgets that within a minute, so a phone that is gone holds nothing back. */
+const page = `phone-${Math.random().toString(36).slice(2)}`;
+let with_ = '', when = 0;
+function here() {
+  const name = front ? [...looked.keys()].at(-1) ?? '' : '';
+  if (now.phase !== 'ready' || (name === with_ && (!name || Date.now() - when < 15000))) return;
+  with_ = name; when = Date.now();
+  ask('POST', '/here', { page, with: name }).catch(() => { when = 0; });
 }
 const told = new Map<string, string>(); // until when Agenity knows them as read
 let front = true;
@@ -307,7 +317,7 @@ export async function loadRoom(team: string) {
 
 const LOOK = 5000; // nobody says when an agent begins or ends its work, so the list is read again
 let beats: ReturnType<typeof setInterval> | undefined;
-function beat() { clearInterval(beats); beats = setInterval(() => { if (front && now.line.state === 'up') loadChats(); }, LOOK); }
+function beat() { clearInterval(beats); beats = setInterval(() => { if (front && now.line.state === 'up') { loadChats(); here(); } }, LOOK); }
 
 let partner = ''; // with whom one speaks while nobody sees the app
 /** When the newest thing was written that the person has seen in the list. */
@@ -315,13 +325,13 @@ const newest = () => (now.chats ?? []).flatMap((c) => [c.last?.at, c.calls?.at])
 export function toFront() {
   front = true; partner = '';
   if (shut) { shut = ''; return begin(); }
-  if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); }
+  if (now.phase === 'ready') { line.wake(); beat(); here(); for (const name of looked.keys()) read(name); }
 }
 export function toBack() {
   // Who has spoken until now has not seen what came meanwhile.
   const seen = partner ? '' : newest();
   front = false; partner = '';
-  clearInterval(beats);
+  clearInterval(beats); here();
   for (const leave of leaves) leave();
   if (now.phase === 'ready') line.sleep(seen);
 }

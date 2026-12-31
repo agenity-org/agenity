@@ -941,8 +941,17 @@ func TestTheSwitch(t *testing.T) {
 		}
 	}
 	second.spawner = good
+	since := func() time.Time {
+		second.mu.Lock()
+		defer second.mu.Unlock()
+		return second.wantedLocked("b").nameSince()
+	}
+	was := since()
 	if info := p.start(second, SpawnSpec{Name: "b"}); info.CameBack {
 		t.Errorf("a new b came back")
+	}
+	if now := since(); !now.Equal(was) { // it goes on under the name, in the same place
+		t.Errorf("it has the name since %v, and not since %v", now, was)
 	}
 	if n := len(second.Waiting()); n != 0 {
 		t.Errorf("%d still wait", n)
@@ -1514,7 +1523,7 @@ func TestATeamIsRenamedWhileItIsRead(t *testing.T) {
 		defer all.Done()
 		for range 200 {
 			_ = r.UpdateTeam("a", "b", "")
-			_ = r.DeleteTeam("b")
+			_ = r.DeleteTeam("", "b")
 		}
 	}()
 	all.Wait()
@@ -1913,10 +1922,10 @@ func TestATeamWaitsForItsAgents(t *testing.T) {
 	if _, _, err := second.CreateTeam("crew", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.DeleteTeam("crew"); err == nil || !strings.Contains(err.Error(), `"a"`) {
+	if err := second.DeleteTeam("", "crew"); err == nil || !strings.Contains(err.Error(), `"a"`) {
 		t.Errorf("deleted while a waits: %v", err)
 	}
-	if err := errors.Join(second.Stop("a"), second.DeleteTeam("crew")); err != nil {
+	if err := errors.Join(second.Stop("a"), second.DeleteTeam("", "crew")); err != nil {
 		t.Error(err)
 	}
 }

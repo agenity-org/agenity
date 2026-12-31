@@ -183,11 +183,14 @@ func (r *Runtime) endsTurn(by Caller, last saidLast) bool {
 		return r.itselfSaid(words, false)
 	}
 	w, name := d.wish, d.spec.Name
-	m := told{id: cmp.Or(last.id, newMessage(time.Now())), from: name, answers: true, of: w.Of}
+	m := told{id: cmp.Or(last.id, newMessage(time.Now())), from: name, answers: true, of: w.Of, with: w.With}
 	waits := w.Owes
 	if n := len(last.askers); n > 0 { // whoever was told something with a tool since has had the answer
 		waits = slices.ContainsFunc(last.askers, func(a asker) bool { return a.read.After(w.Tool) })
-		m.of = last.askers[n-1].talk
+		m.of, m.with = last.askers[n-1].talk, last.askers[n-1].person
+		for _, a := range last.askers {
+			r.forYou.Gets(a.talk, a.read)
+		}
 	}
 	tells := words != "" && (waits || w.Serves && d.worked.After(w.Told) && d.asked.IsZero() && !r.toldLocked(d, words))
 	if !last.goesOn {

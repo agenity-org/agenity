@@ -246,8 +246,10 @@ func (m *movers) looks(what string, ok func() bool) {
 // settled says that an agent runs in a place, and that nothing of a move is left.
 func (m *movers) settled(name, where string) func() bool {
 	return func() bool {
-		d := m.one(name)
-		return d.spec.Where == where && d.state == stateRuns && d.shift == nil && (d.took == nil || d.took.Worked && d.took.Says == "")
+		m.r.mu.Lock() // what it took along is behind a pointer: a copy of the agent, as one gives it, does not hold it still
+		defer m.r.mu.Unlock()
+		d := m.r.wantedLocked(name)
+		return d != nil && d.spec.Where == where && d.state == stateRuns && d.shift == nil && (d.took == nil || d.took.Worked && d.took.Says == "")
 	}
 }
 

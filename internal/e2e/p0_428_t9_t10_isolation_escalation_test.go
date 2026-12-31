@@ -18,8 +18,8 @@
 //	     /api/v1/memberships?team= query parameter actually scope
 //	     correctly.
 //
-//	T10 — agenity.alert_human MCP tool persists to the human
-//	      inbox surface (GET /api/v1/inbox). Proves the escalation
+//	T10 — agenity.alert_human MCP tool persists to what the
+//	      person reads (GET /api/v1/transcript). Proves the escalation
 //	      pipeline (MCP → Server.toolCall → Runtime.HumanInbox →
 //	      Server.inbox HTTP handler) is wired end-to-end.
 //
@@ -146,23 +146,20 @@ func TestT9_CrossTeamIsolationKeepsBriefingsScoped(t *testing.T) {
 //	worker calls agenity.alert_human{body, kind} → MCP server
 //	dispatches to toolCall → Runtime.HumanInbox appends with
 //	the synthesized "[kind] body" payload → dashboard reads via
-//	GET /api/v1/inbox.
+//	GET /api/v1/transcript.
 //
 // Named assertions:
 //
 //	T10.J1 — tools/call agenity.alert_human returns isError=false
 //	         with {ok: true} inner result
-//	T10.J2 — GET /api/v1/inbox now contains an entry whose body
-//	         matches the synthesized "[kind] body" payload
+//	T10.J2 — GET /api/v1/transcript now contains a message with
+//	         this body and its kind
 //	T10.J3 — entry.from matches the explicit From arg passed in
 //	         the call (proves attribution works for cross-agent
 //	         alerts where the calling agent is identified)
 //	T10.J4 — entry.at is a recent RFC3339 timestamp (within 30s
 //	         of "now") — guards against a clock-init or zero-
 //	         time-marshal regression
-//	T10.J5 — entry.read is false on initial post (read-state
-//	         lifecycle starts at unread; dashboard mark-as-read
-//	         is a separate code path)
 func TestT10_AlertHumanPersistsToInbox(t *testing.T) {
 	h := bootE2EHarness(t)
 	const alertBody = "T10 escalation test body"
@@ -225,11 +222,11 @@ func TestT10_AlertHumanPersistsToInbox(t *testing.T) {
 	// HumanInbox is synchronous so the entry should be visible on
 	// the very next GET. Poll briefly for slack against an HTTP
 	// scheduling hiccup.
-	want := "[problem] " + alertBody // failure is the old word for it, and this old list has the kind in the words (docs/adr/0031)
+	const kind = "alert:problem" // failure is the old word for it (docs/adr/0031)
 	if err := pollAssert(t, 2*time.Second, func() error {
 		entries := h.fetchInbox()
 		for _, e := range entries {
-			if e.Body == want && e.From == alertFrom {
+			if e.Body == alertBody && e.Kind == kind && e.From == alertFrom {
 				// T10.J4 — timestamp recent.
 				ts, perr := time.Parse(time.RFC3339, e.At)
 				if perr != nil {
@@ -238,15 +235,11 @@ func TestT10_AlertHumanPersistsToInbox(t *testing.T) {
 				if time.Since(ts) > 30*time.Second {
 					return fmt.Errorf("T10.J4: entry.at %s is > 30s old (clock skew or zero-time-marshal regression?)", e.At)
 				}
-				// T10.J5 — initial read state is false.
-				if e.Read {
-					return fmt.Errorf("T10.J5: entry.read = true on initial post, want false")
-				}
 				return nil
 			}
 		}
 		return fmt.Errorf("T10.J2/J3: no inbox entry with from=%q body=%q (have %+v)",
-			alertFrom, want, entries)
+			alertFrom, alertBody, entries)
 	}); err != nil {
 		t.Errorf("%v", err)
 	}
@@ -293,20 +286,20 @@ func (h *e2eHarness) fetchMembershipsByTeam(team string) []membershipRow {
 	return body.Memberships
 }
 
-// inboxRow is the JSON shape of GET /api/v1/inbox entries.
+// inboxRow is what the test reads of a message of GET /api/v1/transcript.
 type inboxRow struct {
 	ID   string `json:"id"`
-	From string `json:"from"`
+	From string `json:"author"`
 	Body string `json:"body"`
-	At   string `json:"at"`
-	Read bool   `json:"read"`
+	Kind string `json:"kind"`
+	At   string `json:"created_at"`
 }
 
-// fetchInbox queries GET /api/v1/inbox. Used by T10 to verify
+// fetchInbox reads what agents have told the person. Used by T10 to verify
 // alert_human persisted.
 func (h *e2eHarness) fetchInbox() []inboxRow {
 	h.t.Helper()
-	req, _ := http.NewRequest(http.MethodGet, h.base()+"/inbox", nil)
+	req, _ := http.NewRequest(http.MethodGet, h.base()+"/transcript", nil)
 	if h.bootstrapTok != "" {
 		req.Header.Set("Authorization", "Bearer "+h.bootstrapTok)
 	}
@@ -320,10 +313,10 @@ func (h *e2eHarness) fetchInbox() []inboxRow {
 		h.t.Fatalf("fetchInbox: HTTP %d: %s", resp.StatusCode, raw)
 	}
 	var body struct {
-		Inbox []inboxRow `json:"inbox"`
+		Messages []inboxRow `json:"messages"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		h.t.Fatalf("fetchInbox decode: %v", err)
 	}
-	return body.Inbox
+	return body.Messages
 }

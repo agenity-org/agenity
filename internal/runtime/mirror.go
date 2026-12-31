@@ -44,7 +44,7 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 	var said, user, token string
 	if err := r.withAccount(address, func(u, p string) (err error) {
 		user, token = u, p
-		said, err = gitWith(address, u, p, "", gitReply, "ls-remote", "--", address, "HEAD").answer(address, p)
+		said, err = gitWith(address, u, p, "", gitReply, "ls-remote", "--", address, "HEAD").withoutTheirs(r.forOthers(address, "")).answer(address, p)
 		return err
 	}); err != nil {
 		return "", "", err
@@ -75,7 +75,8 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 			limit = time.Until(end)
 		}
 		// Its own clean-up runs before it ends, so that nothing works on the copy when it is read.
-		err := gitWith(address, user, token, dir, limit, "-C", dir, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "fetch", "--progress", "--no-tags", "--force", "--no-write-fetch-head", "--", address, "+HEAD:"+mirrorBranch).at(address, token)
+		err := gitWith(address, user, token, dir, limit, "-C", dir, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "fetch", "--progress", "--no-tags", "--force", "--no-write-fetch-head", "--", address, "+HEAD:"+mirrorBranch).
+			withoutTheirs(r.forOthers(address, "")).at(address, token)
 		if err != nil {
 			return "", "", err
 		}

@@ -344,7 +344,7 @@ func TestAgenityItselfGoesToTheOtherPlan(t *testing.T) {
 	}
 	r.keepItself()
 	r.EndsTurn(me, "Hello.")
-	if got := inbox(r); !slices.Equal(got, []string{"[note] Plan " + second + " does not let me in any more. Connect it again under More, Accounts. For now I answer on Claude Code with " + ShownModel(usualModel) + ".", "Hello."}) {
+	if got := inbox(r); !slices.Equal(got, []string{"[note] Plan " + second + " does not let me in any more. Connect it again under your picture, My subscriptions. For now I answer on Claude Code with " + ShownModel(usualModel) + ".", "Hello."}) {
 		t.Errorf("the person reads %q", got)
 	}
 	r.isGoodAgain(second)

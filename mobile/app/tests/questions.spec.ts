@@ -1,7 +1,7 @@
 // State answers what a person asks of a project. The project is the one with which the page is tested (web/tests/questions.spec.ts),
 // at its own time, and its numbers were counted by hand there.
 import type { Page } from '@playwright/test';
-import homeWords from '../../../web/src/words/home.js';
+import homeWords from '../src/words/home.js';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
 import { countedOf, openOf, time } from './projects';

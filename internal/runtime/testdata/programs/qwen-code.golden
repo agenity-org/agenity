@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.qwen/QWEN.md (3831 bytes, c8103af8f8da3263c0c17508ab1)
+text state/agents/a1/home/.qwen/QWEN.md (4181 bytes, 865a263b1a521d9dc72bc59827d)
 file state/agents/a1/home/.qwen/settings.json
 {
   "mcpServers": {
@@ -50,6 +50,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in a container, every account, a model and a prompt
 arg /usr/local/bin/qwen-code
@@ -65,7 +66,7 @@ env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env DASHSCOPE_API_KEY=value-of-dashscope-api
 env OPENAI_API_KEY=value-of-openai-api
-text state/agents/a1/home/.qwen/QWEN.md (3831 bytes, c8103af8f8da3263c0c17508ab1)
+text state/agents/a1/home/.qwen/QWEN.md (4181 bytes, 865a263b1a521d9dc72bc59827d)
 file state/agents/a1/home/.qwen/settings.json
 {
   "mcpServers": {
@@ -111,6 +112,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in the person's home, no account, no model
 arg /usr/local/bin/qwen-code
@@ -125,7 +127,7 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.qwen/QWEN.md (3825 bytes, 271227ac360e296c37b3049d265)
+text home/.qwen/QWEN.md (4175 bytes, e536b86722bd8ba9d4dc9fade46)
 file home/.qwen/settings.json
 {
   "mcpServers": {
@@ -171,6 +173,7 @@ file state/sessions/a1/.mcp.json
 }
 also state/shared-home/HASH
 also state/shared-home/HASH
+also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/qwen-code
@@ -191,7 +194,7 @@ env HOME=ROOT/home
 env OPENAI_API_KEY=value-of-openai-api
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.qwen/QWEN.md (3825 bytes, 271227ac360e296c37b3049d265)
+text home/.qwen/QWEN.md (4175 bytes, e536b86722bd8ba9d4dc9fade46)
 file home/.qwen/settings.json
 {
   "mcpServers": {
@@ -239,4 +242,5 @@ file state/sessions/a1/.mcp.json
 }
 also state/shared-home/HASH
 also state/shared-home/HASH
+also state/whose-files.json
 

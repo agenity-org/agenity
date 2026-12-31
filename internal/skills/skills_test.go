@@ -12,8 +12,8 @@ func TestBuiltinSetCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	all, _ := s.List(ListOpts{})
-	if len(all) != 9 {
-		t.Fatalf("expected 9 builtins, got %d", len(all))
+	if len(all) != 10 {
+		t.Fatalf("expected 10 builtins, got %d", len(all))
 	}
 }
 
@@ -21,7 +21,7 @@ func TestBuiltinSetIDs(t *testing.T) {
 	s, _ := NewStore(t.TempDir())
 	all, _ := s.List(ListOpts{})
 	want := []string{
-		"tdd", "code-review", "debugging", "security-review", "planning", "spec-driven", "api-design", "e2e-testing", "token-economy",
+		"tdd", "code-review", "debugging", "security-review", "planning", "spec-driven", "api-design", "e2e-testing", "token-economy", "for-people",
 	}
 	for i, w := range want {
 		if all[i].ID != w {
@@ -161,8 +161,8 @@ func TestPersistAcrossReopen(t *testing.T) {
 	_, _ = s1.Create(Skill{Name: "FinOps", PromptOverride: "..."})
 	s2, _ := NewStore(dir)
 	all, _ := s2.List(ListOpts{})
-	if len(all) != 10 {
-		t.Fatalf("expected 9 builtins + 1 user = 10, got %d", len(all))
+	if len(all) != 11 {
+		t.Fatalf("expected 10 builtins + 1 user = 11, got %d", len(all))
 	}
 }
 

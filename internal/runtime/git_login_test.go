@@ -112,7 +112,7 @@ func TestPasswordOfAnOldCloneIsKept(t *testing.T) {
 	// Somebody replaces a password and removes the old one in the settings: the
 	// clone takes the one that is left. For git the last section counts.
 	for _, id := range []string{"github:https://github.com#2", "github:https://github.com#3"} {
-		if err := DeleteGitProvider(state, id); err != nil {
+		if err := DeleteGitProvider(state, id, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -358,7 +358,7 @@ func TestAPersonChoosesTheServerOfAClone(t *testing.T) {
 	if env := r.prepareWorkspace(dir); len(env) != 0 {
 		t.Fatalf("before: %q", env)
 	}
-	if err := r.CloneRepository(dir, address, "ada", "typed", true); err != nil {
+	if err := r.CloneRepository("", dir, address, "ada", "typed", true); err != nil {
 		t.Fatal(err)
 	}
 	if env := r.prepareWorkspace(dir); len(env) != 1 || !strings.HasSuffix(env[0], "=ada:typed") {

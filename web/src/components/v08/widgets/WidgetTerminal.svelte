@@ -26,6 +26,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { calledOf } from '../../../lib/chats.svelte.js';
   import { comingBack } from '../../../lib/comingBack.js';
+  import { ask } from '../../../lib/setup.js';
   import { w } from '../../../words/index.js';
   // refused: why the page is, and what to do. at: where the terminal is that is no agent's,
   // the window of a sign-in to Claude (ClaudeAccountConnect). looks: nothing can be typed into it.
@@ -331,9 +332,8 @@
         // transient drop) AND only while the session is still live-listed.
         const stillLive = (sessions || []).some(s => s.name === name && s.live !== false);
         if (!everOpened) {
-          const why = stillLive ? 'no connection to this terminal; the output of `agenity run` can say why' : 'session unavailable — it is no longer running';
-          if (term) { try { term.write(`\r\n\x1b[90m[${why}]\x1b[0m\r\n`); } catch {} }
           typeIn = giveUp = null;
+          noScreen(name, stillLive);
           return;
         }
         if (!stillLive) { typeIn = giveUp = null; return; }
@@ -614,6 +614,14 @@
   function goIn() { held = true; term?.focus(); }
 
   $effect(() => { attachTo(myAgent, run); });
+  // A handshake that fails says nothing. An agent that has read documents which not everybody may open shows its screen to nobody
+  // else (docs/adr/0029, 6d), and says so where one asks how it is.
+  async function noScreen(name, live) {
+    const mine = turn;
+    let why = live ? 'no connection to this terminal; the output of `agenity run` can say why' : 'session unavailable — it is no longer running';
+    if (live && !elsewhere) await ask(`/sessions/${encodeURIComponent(name)}/peer-status`).catch((e) => { if (e.answer?.state === 'theirs') why = e.message; });
+    if (mine === turn && term) { try { term.write(`\r\n\x1b[90m[${why}]\x1b[0m\r\n`); } catch {} }
+  }
   // A terminal does not stay open longer than the sign-in, and does not try to come back.
   function signedOut() { giveUp?.(w.agent.isClosed(refused)); }
   $effect(() => { if (refused) signedOut(); });

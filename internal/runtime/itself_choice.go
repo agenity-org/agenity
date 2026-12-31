@@ -103,7 +103,7 @@ func (c Choices) WhoSpeaks() (Choice, bool) {
 }
 
 // itsOrder is what Agenity itself does for a person: it runs on what is theirs, and nobody lends to it.
-func itsOrder(person string) Order { return Order{person, Itself} }
+func itsOrder(person string) Order { return Order{Person: person, Team: Itself} }
 
 // itselfOf is on what it answers this person, nil while they have not chosen.
 func (s Setup) itselfOf(person string) *Choice {
@@ -144,7 +144,7 @@ func (r *Runtime) itselfCouldRun(without string, by Order) (is Choice, lacks str
 	if !ok || mine == other || mine == "" {
 		return is, "", ok
 	}
-	all := forOrder(r.rooms(time.Now()), by)
+	all := r.forOrder(r.rooms(time.Now()), by)
 	first := map[string]int{} // choosePlan takes no other one of a maker that wants it so
 	for _, s := range all {
 		if at, is := first[s.maker]; !is || s.nth < at {

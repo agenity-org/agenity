@@ -4,13 +4,15 @@
 
     sheet     see board.Sheet of the daemon
     onsize    the person has chosen a card. It may take its time, and the row stays until it is done
+    lies      the cards lie there from the start: whoever came here came to say it
+    may       their word counts here; who only looks at a project reads what others said
 -->
 <script>
   import { tick } from 'svelte';
   import Button from '../../parts/Button.svelte';
   import w from '../../words/board.js';
 
-  let { sheet, onsize = async () => {} } = $props();
+  let { sheet, onsize = async () => {}, lies = false, may = true } = $props();
   const card = $derived(sheet.card), poker = $derived(sheet.poker);
   const talked = $derived(!!poker?.cards.some((c) => c.round > 1));
   const first = $derived(talked ? poker.cards.filter((c) => c.round === 1) : []);
@@ -31,7 +33,7 @@
     sends = points;
     const done = await onsize(points);
     sends = 0;
-    if (done !== false) await ends();
+    if (done !== false && !lies) await ends();
   }
 </script>
 
@@ -58,13 +60,14 @@
     {#if poker.like}<p class="gap">{w.like(poker.like)}</p>{/if}
   {:else if !sheet.yours}<p class="soft">{card.guessed ? w.noVote(card, sheet.voices) : w.notVoted}</p>{/if}
 
-  {#if card.column !== 'proven'}
-    {#if asks}
+  {#if !may}{#if lies}<p class="gap">{w.sizeOthers}</p>{/if}
+  {:else if card.column !== 'proven'}
+    {#if asks || lies}
       <div class="asks" role="group" aria-labelledby="ticket-size" aria-describedby="ticket-size-why">
         <p id="ticket-size"><b>{w.sizeAsk}</b></p>
         <div class="row" bind:this={row}>
           {#each w.cards as p (p)}<Button aria-pressed={sheet.yours && card.points === p} label={w.points(p)} busy={sends === p} disabled={!!sends && sends !== p} onclick={() => says(p)}>{p}</Button>{/each}
-          <Button disabled={!!sends} onclick={ends}>{w.cancel}</Button>
+          {#if !lies}<Button disabled={!!sends} onclick={ends}>{w.cancel}</Button>{/if}
         </div>
         <p id="ticket-size-why" class="soft">{w.sizeWhy}</p>
       </div>

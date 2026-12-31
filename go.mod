@@ -11,6 +11,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/klauspost/compress v1.20.2
+	github.com/neo4j/neo4j-go-driver/v6 v6.4.0
 	github.com/pion/logging v0.2.4
 	github.com/pion/turn/v5 v5.1.5
 	github.com/pion/webrtc/v4 v4.2.30

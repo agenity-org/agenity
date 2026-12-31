@@ -362,7 +362,7 @@ func TestARepositoryIsClonedWhereNoAgentComes(t *testing.T) {
 	const address = "https://git.example.org/o/r.git"
 	dir := WorkspaceDir(r.stateDir, address)
 	for n, password := range []string{"", "typed", "typed"} {
-		if err := r.CloneRepository(dir, address, "ada", password, true); err != nil {
+		if err := r.CloneRepository("", dir, address, "ada", password, true); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".git", "config")); err != nil {

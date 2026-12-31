@@ -61,7 +61,7 @@ type kept struct {
 }
 
 var (
-	errLink = errors.New("This is not a code of Agenity. Open Agenity on your computer, choose More, then Phones.")
+	errLink = errors.New("This is not a code of Agenity. Open Agenity on your computer, press your picture and choose My devices.")
 	errName = errors.New("Agenity did not take the name of this phone.")
 )
 
@@ -200,7 +200,7 @@ func sentence(err error) string {
 	case errors.Is(err, line.ErrLate):
 		return "This code is too old. Let Agenity show a new one."
 	case out(err):
-		return "This phone is not connected any more. Connect it again: in Agenity, choose More, then Phones."
+		return "This phone is not connected any more. Connect it again: in Agenity, press your picture and choose My devices."
 	case errors.Is(err, line.ErrSomebody):
 		return "Somebody else answers in the place of your Agenity. Nothing was sent to them."
 	case errors.Is(err, rooms.ErrNotThere):

@@ -72,6 +72,7 @@ const (
 // WorkHooks is what only others know or can do.
 type WorkHooks struct {
 	Talked  func() []SentMessage                                           // the newest messages to and from agents, the oldest first
+	Message func(id string) (SentMessage, error)                           // one of them, however old it is
 	Told    func(agentID, team string) []SentMessage                       // what an agent told the person last, the same
 	Tickets func(ctx context.Context, address string) ([]TicketNow, error) // of a repository
 	Tell    func(name, text string) error                                  // gives an agent a message that stands in no chat
@@ -260,6 +261,9 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 		return
 	}
 	tookLocked(d)
+	if !runs {
+		r.castsLocked(d, d.work.Turn)
+	}
 	d.work.Turn = time.Time{}
 	if runs {
 		d.work.Turn = time.Now()
@@ -714,6 +718,9 @@ func (r *Runtime) readsTalkLocked(o *open, d *desired, talked, told []SentMessag
 	name := d.spec.Name
 	var orders []SentMessage
 	for _, m := range talked {
+		if m.At.Before(d.nameSince()) {
+			continue // that was to or from another one, whose name it has now
+		}
 		if slices.Contains(o.cut.Unread, m.ID) && m.To == name {
 			o.unread = append(o.unread, m)
 		}
@@ -754,7 +761,7 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage, several b
 	for _, d := range r.agentsOfLocked(lead) {
 		one, info := agentNow{name: d.spec.Name, tickets: d.tickets}, r.info[r.byName[d.spec.Name]]
 		for i := range talked {
-			if talked[i].To == one.name && r.ordersLocked(d, talked[i].From) {
+			if talked[i].To == one.name && !talked[i].At.Before(d.nameSince()) && r.ordersLocked(d, talked[i].From) {
 				one.order, one.alone = &talked[i], several && talked[i].alone()
 			}
 		}

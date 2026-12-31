@@ -3,9 +3,11 @@
 import { readFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
-import { bar, beside, go, more } from './page';
+import { bar, go, newWork, signsOut, tab, tells } from './page';
 import { endAll, notBuilt, program, soon } from './program';
+import { courseOf, nowOf } from './courses';
 import { agent, standIn, type StandIn } from './stand-in';
+import { MADE } from './stand-in/artifacts';
 import { ticket } from './tickets';
 import { w as words } from '../src/words/index.js';
 
@@ -17,7 +19,10 @@ test.beforeEach(async ({ page }) => {
   api = await standIn();
   api.sessions = [agent('lead', { team: 'shop', repo_url: REPO, plan: { goal: 'A bakery' } }), agent('ann', { team: 'shop', repo_url: REPO })];
   api.library.shop = structuredClone(BAKERY);
-  api.home.shop = { says: '24 of 32 points are proven.', lead: 'lead', proven: 24, of: 32, work: [], waited: [] };
+  api.course.shop = courseOf('shop');
+  api.of.plan.now = nowOf('shop');
+  api.of.plan.projects.shop = { of: 32, done: 24, left: 8 };
+  api.of.artifacts.has = MADE();
   api.board = { server: 'GitHub', cards: [ticket(11, 'Pay with a card', 'ready', { points: 8 }), ticket(9, 'Choose a time to collect', 'work', { points: 5, agent: 'ann' }), ticket(3, 'The door says when it is open', 'proven', { points: 3 })] };
   api.messages = [{ id: 'm1', author: 'operator', body: '@lead Bake bread', created_at: new Date().toISOString() }];
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
@@ -38,8 +43,10 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     await page.goto(`${api.url}/app/?project=shop#/board`);
     await expect(page.getByText('Choose a time to collect')).toBeVisible();
     await go(page, 'Home');
-    await expect(page.getByText('24 of 32 points are proven.')).toBeVisible();
+    await expect(page.getByText('8 of 32 points left')).toBeVisible();
     await go(page, 'Library');
+    await expect(page.getByRole('link', { name: /What the front page could look like/ })).toBeVisible();
+    await tab(page, 'Relations').click();
     await expect(page.getByTestId('library-map')).toBeVisible();
     await go(page, 'Board');
     cut();
@@ -48,7 +55,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
 
     // From place to place: none is empty, and none says it again.
     for (const [where, there] of [
-      ['Home', page.getByText('24 of 32 points are proven.')], ['Library', page.getByTestId('library-map')],
+      ['Home', page.getByText('8 of 32 points left')], ['Library', page.getByRole('link', { name: /What the front page could look like/ })],
       ['Team', page.getByText('ann').first()], ['Board', page.getByText('Choose a time to collect')],
     ] as const) {
       await go(page, where);
@@ -56,6 +63,10 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
       await page.waitForTimeout(600);
       expect(await troubles(page), where).toEqual([expect.stringMatching(ONCE)]);
       await expect(page.getByRole('alert'), where).toHaveCount(0);
+      if (where !== 'Library') continue;
+      await tab(page, 'Relations').click();
+      await expect(page.getByTestId('library-map')).toBeVisible();
+      expect(await troubles(page), 'Relations').toEqual([expect.stringMatching(ONCE)]);
     }
     await page.screenshot({ path: info.outputPath('without-a-line.png') });
 
@@ -67,21 +78,21 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
 
     // Meanwhile the world went on. The line is back, and nobody reloads.
     api.board.cards.push(ticket(12, 'Bread for tomorrow', 'ready', { points: 2 }));
-    api.home.shop.says = '27 of 34 points are proven.';
+    api.of.plan.projects.shop = { of: 34, done: 27, left: 7 };
     api.instead = null;
     await expect(page.getByRole('dialog').getByText('The door says when it is open')).toBeVisible(soon);
     await expect(line(page)).toHaveCount(0, soon);
     await page.keyboard.press('Escape');
     await expect(page.getByText('Bread for tomorrow')).toBeVisible();
     await go(page, 'Home');
-    await expect(page.getByText('27 of 34 points are proven.')).toBeVisible();
+    await expect(page.getByText('7 of 34 points left')).toBeVisible();
     expect(await troubles(page)).toEqual([]);
   });
 
   test('what is older says from when it is, until the new one is there', async ({ page }) => {
     await page.clock.install({ time: new Date(2026, 11, 30, 22, 0) });
     await page.goto(`${api.url}/app/?project=shop#/home`);
-    await expect(page.getByText('24 of 32 points are proven.')).toBeVisible();
+    await expect(page.getByText('8 of 32 points left')).toBeVisible();
     await go(page, 'Board');
     await expect(page.getByText('Choose a time to collect')).toBeVisible();
     await page.clock.fastForward('03:00:00');
@@ -94,7 +105,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     await expect(page.getByTestId('as-of'), 'the board was asked for again since').toHaveCount(0);
     await go(page, 'Home');
     await expect(page.getByTestId('as-of')).toHaveText(/^This is how it was yesterday, (22:0\d|10:0\d PM)\.$/);
-    await expect(page.getByText('24 of 32 points are proven.')).toBeVisible();
+    await expect(page.getByText('8 of 32 points left')).toBeVisible();
     api.instead = null;
     await page.clock.fastForward(3000);
     await expect(page.getByTestId('as-of')).toHaveCount(0, soon);
@@ -135,10 +146,10 @@ test('one call that finds nobody is no news', async ({ page }) => {
 test('what the person does without a line says so at once, where they did it', async ({ page }) => {
   await page.goto(`${api.url}/app/?project=shop#/board`);
   await expect(page.getByText('Choose a time to collect')).toBeVisible();
-  await more(page, 'Accounts');
+  await tells(page, 'My subscriptions');
   cut();
   await expect(line(page)).toBeVisible(soon);
-  await bar(page).getByRole('button', { name: 'New work' }).click();
+  await newWork(page);
   const sheet = page.getByRole('dialog', { name: 'New work' });
   await sheet.getByRole('textbox').first().fill('Bread for the weekend');
   await expect(sheet.locator('.project')).toHaveCount(0);
@@ -154,7 +165,7 @@ test('a call that was on its way when the line broke tells nothing beside it, al
   // What the page asks for goes on being answered, but for one call. So that one began before the last answer.
   let held: ServerResponse | null = null, after = 0;
   api.instead = (res) => { if (!held && res.req.url!.endsWith('/api/v1/setup')) { held = res; return; } if (held) after++; return false; };
-  await more(page, 'Accounts');
+  await tells(page, 'Places');
   await expect.poll(() => after, soon).toBeGreaterThan(3);
   await page.waitForTimeout(200);
   cut();
@@ -169,20 +180,20 @@ test('a call that was on its way when the line broke tells nothing beside it, al
 test('whoever signs out leaves nothing behind for the next one', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 860 });
   await page.goto(`${api.url}/app/?project=shop#/home`);
-  await expect(page.getByText('24 of 32 points are proven.')).toBeVisible();
-  await more(page, 'Sign out');
+  await expect(page.getByText('8 of 32 points left')).toBeVisible();
+  await signsOut(page);
   await expect(bar(page)).toHaveCount(0);
-  api.home.shop.says = 'Another one is here.';
+  api.of.plan.projects.shop = { of: 5, done: 0, left: 5 };
   let holds = () => {};
   const waits = new Promise<void>((go) => { holds = go; });
-  await page.route('**/api/v1/home?*', async (route) => { await waits; await route.continue(); });
+  await page.route('**/api/v1/progress?*', async (route) => { await waits; await route.continue(); });
   await page.getByLabel(/token/i).fill('x');
   await page.getByRole('button', { name: words.frame.enter }).click();
   await go(page, 'Home');
   await page.waitForTimeout(500);
-  await expect(page.getByText('24 of 32 points are proven.')).toHaveCount(0);
+  await expect(page.getByText('8 of 32 points left')).toHaveCount(0);
   holds();
-  await expect(page.getByText('Another one is here.')).toBeVisible();
+  await expect(page.getByText('5 of 5 points left')).toBeVisible();
 });
 
 test.describe('with the program', () => {

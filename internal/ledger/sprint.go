@@ -65,6 +65,11 @@ type Sprint struct {
 	Reviewed bool `json:"reviewed,omitempty"` // whoever leads has said whether there is one
 }
 
+// Has says whether a ticket belongs to it: it is promised, or somebody has begun with it in between.
+func (s *Sprint) Has(ticket int) bool {
+	return s != nil && (slices.Contains(s.Promised, ticket) || slices.Contains(s.Added, ticket))
+}
+
 // Short says that there is something to learn from it.
 func (s Sprint) Short() bool { return s.Over && (s.Kept < s.Promise || len(s.Back) > 0) }
 
@@ -269,7 +274,7 @@ func Due(events []Event, is State, now time.Time, or *time.Location) (due []Even
 	if !isZone(d.Zone) { // the clock of this computer, and another one can read the log
 		d.Zone = ""
 	}
-	d.Tickets, d.Goal = promise(is.Course, from, all, until.Sub(from))
+	d.Tickets, d.Goal = promise(is.Course, from, all, until.Sub(from), nil)
 	says(SprintOpened, from, d)
 	return due
 }
@@ -287,8 +292,8 @@ func runs(c Course, at time.Time) bool {
 }
 
 // promise is what one promises that lasts so long: what is begun first, then what is ready, as much of it as the last ones let
-// us expect. Its goal is the biggest of them.
-func promise(c Course, from time.Time, all []Sprint, long time.Duration) (tickets []int, goal int) {
+// us expect. Its goal is the biggest of them. only leaves out all others, nil leaves out none.
+func promise(c Course, from time.Time, all []Sprint, long time.Duration, only func(w *Way, place string) bool) (tickets []int, goal int) {
 	if len(all) == 0 {
 		return nil, 0
 	}
@@ -306,7 +311,7 @@ func promise(c Course, from time.Time, all []Sprint, long time.Duration) (ticket
 	for place, i := c.At(from), 0; i < len(c.Ways); i++ {
 		w := c.Ways[i]
 		is := w.At(place)
-		if order := slices.Index([]string{Unproven, InReview, InWork, Ready}, is.Place); order >= 0 && !w.Own {
+		if order := slices.Index([]string{Unproven, InReview, InWork, Ready}, is.Place); order >= 0 && !w.Own && (only == nil || only(w, is.Place)) {
 			can = append(can, one{w.Number, is.Points, order})
 		}
 	}

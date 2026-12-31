@@ -384,7 +384,7 @@ func (p *Projects) Join(ctx context.Context, id, name, team string, self bool) e
 	if err := p.keepJoinedLocked(j); err != nil {
 		return err
 	}
-	p.recordLocked("project_joined", "operator", "this Agenity has joined the project “%s” of %s", j.Local, v.Lead)
+	p.recordLocked(j.Team, "project_joined", "operator", "this Agenity has joined the project “%s” of %s", j.Local, v.Lead)
 	j.now.stop()
 	p.beginJoinedLocked(j)
 	return nil
@@ -433,7 +433,7 @@ func (p *Projects) Leave(id string) error {
 		p.forgetJoinedLocked(j)
 		return nil
 	}
-	was := j.State
+	was, team := j.State, j.Team
 	j.State, j.Since = leaving, time.Now().UTC()
 	j.Out, j.In, j.Wishes, j.Team = nil, inbox{Seq: j.In.Seq}, nil, ""
 	if err := p.keepJoinedLocked(j); err != nil {
@@ -443,7 +443,7 @@ func (p *Projects) Leave(id string) error {
 		j.now.stop()
 		p.beginJoinedLocked(j)
 	} else {
-		p.recordLocked("project_left", "operator", "this Agenity has left the project “%s”", j.Local)
+		p.recordLocked(team, "project_left", "operator", "this Agenity has left the project “%s”", j.Local)
 	}
 	return nil
 }
@@ -526,7 +526,7 @@ func (p *Projects) stay(j *joined) {
 			j.Why = fmt.Sprintf("“%s” has ended the project, or taken this Agenity out of it.", j.View.Lead)
 			j.In.news("%s Stop the work for it.", j.Why)
 			_ = p.keepJoinedLocked(j)
-			p.recordLocked("project_left", j.View.Lead, "this Agenity is not in the project “%s” any more", j.Local)
+			p.recordLocked(j.Team, "project_left", j.View.Lead, "this Agenity is not in the project “%s” any more", j.Local)
 			p.mu.Unlock()
 			return
 		case errors.Is(err, rooms.ErrNotThere), errors.Is(err, line.ErrBroken), err == nil:
@@ -781,7 +781,7 @@ func (p *Projects) Take(ctx context.Context, w Writer, project string, number in
 			if err := p.keepJoinedLocked(j); err != nil {
 				return Taken{}, err
 			}
-			p.recordLocked(Wished, w.Agent, "%s wants to take ticket #%d of the project “%s”. You decide under Projects", w.Agent, number, j.Local)
+			p.recordLocked(j.Team, Wished, w.Agent, "%s wants to take ticket #%d of the project “%s”. You decide under Projects", w.Agent, number, j.Local)
 		}
 		return Taken{Number: number, Asks: true, What: "Your person decides, under Projects on their page. You get a message then. Do not begin before it."}, nil
 	}

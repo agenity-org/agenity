@@ -9,7 +9,7 @@
 </script>
 
 <div class="room"><TeamTranscript only={here.under.place === 'room' ? Number(here.under.what) || 0 : 0} onall={() => go(to('room'))} team={here.project} known={live.teams} sessions={live.sessions} onteam={(name) => choose(name, { replace: true })}>
-  {#snippet head(team)}<Head title={w.frame.room} back={{ to: to('talk'), name: w.frame.talk }} actions={team} />{/snippet}
+  {#snippet head(team)}<Head title={w.frame.room} back={{ to: to('chat'), name: w.frame.chat }} actions={team} />{/snippet}
 </TeamTranscript></div>
 
 <style>

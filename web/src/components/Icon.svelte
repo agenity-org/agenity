@@ -1,7 +1,6 @@
 <!-- Icon: every sign of the page, in one hand: lines of one width in the colour of the text beside them. The word beside it, or the label of the button, says what it means. -->
-<script>
-  let { name, size = 18 } = $props();
-  const LINES = {
+<script module>
+  const LINES = { // once for the page, not for each sign
     chat: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L8 21v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
     project: 'M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l2.3 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z',
     room: 'M9.5 4 7.5 20M16.5 4l-2 16M4 9.2h16.5M3.5 14.8H20',
@@ -41,11 +40,37 @@
     phone: 'M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3zM11 17.8h2',
     cluster: 'M9 3.5h6v5H9zM3.5 15.5h6v5h-6zM14.5 15.5h6v5h-6zM12 8.5V12M6.5 15.5V12h11v3.5',
     check: 'M5 12.5l4.5 4.5L19 7.5',
+    inbox: 'M4 13.5 6.5 5h11L20 13.5V19H4zM4 13.5h4.5L10 16h4l1.5-2.5H20',
+    bell: 'M12 3.5a5.5 5.5 0 0 1 5.5 5.5c0 5 2 6.5 2 6.5h-15s2-1.5 2-6.5A5.5 5.5 0 0 1 12 3.5zM10 19a2.2 2.2 0 0 0 4 0',
+    plug: 'M9 3.5v5M15 3.5v5M6.5 8.5h11V12a5.5 5.5 0 0 1-11 0zM12 17.5v3',
+    records: 'M12 3.5 19 6v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6zM9 10h6M9 13.5h4',
+    think: 'M9.5 20.5h5M10 17.5h4M9.7 17.5c0-1.6-.6-2.5-1.5-3.6a5.8 5.8 0 1 1 7.6 0c-.9 1.1-1.5 2-1.5 3.6',
+    question: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM9.5 9.7a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2 1-1.2 1.8M12 16.5h.01',
+    approve: 'M12 3.5 19 6v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6zM8.8 11.8l2.3 2.3 4.2-4.4',
+    task: 'M5 4.5h14v15H5zM8.5 12l2.4 2.4 4.6-4.9',
+    reply: 'M9 7 4 12l5 5M4.5 12H14a5.5 5.5 0 0 1 5.5 5.5V19',
+    look: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 14.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6z',
+    news: 'M4 10v4h3.5l7 4V6l-7 4zM18 9.5a3.6 3.6 0 0 1 0 5',
+    lock: 'M6 10.5h12v9H6zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5',
+    story: 'M6.5 4h11v16L12 15.8 6.5 20z',
+    bug: 'M8 9.5h8V15a4 4 0 0 1-8 0zM9 9.5a3 3 0 0 1 6 0M4 7.5 8 10M20 7.5 16 10M3.5 13.5H8M16 13.5h4.5M4.5 19.5 8.3 16.8M19.5 19.5l-3.8-2.7M12 10v8.5',
+    test: 'M9 3.5h6M10 3.5V10l-5 8.5A1.3 1.3 0 0 0 6.2 20.5h11.6a1.3 1.3 0 0 0 1.2-2L14 10V3.5M7.5 15h9',
+    research: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20.5 20.5M8 10.5h5',
+    epic: 'M13.5 3 5.5 13.5h6L10.5 21l8-10.5h-6z',
+    calendar: 'M4.5 6h15v13.5h-15zM4.5 10.5h15M8.5 3.5V8M15.5 3.5V8',
+    event: 'M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+    tag: 'M4 4.5h7.5l8.5 8.5-7 7L4.5 11.5zM8.3 8.3h.01',
+    find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20.5 20.5',
+    starred: 'M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8L7 19l1.1-5.5L4 9.7 9.6 9z',
     info: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 11v5M12 7.9h.01',
   };
 </script>
 
-<svg class="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width={name === 'more' ? 3 : name === 'wave' ? 2.4 : 2} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={LINES[name] || LINES.view} /></svg>
+<script>
+  let { name, size = 18 } = $props();
+</script>
+
+<svg class="icon" viewBox="0 0 24 24" width={size} height={size} fill={name === 'starred' ? 'currentColor' : 'none'} stroke="currentColor" stroke-width={name === 'more' ? 3 : name === 'wave' ? 2.4 : 2} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={LINES[name] || LINES.view} /></svg>
 
 <style>
   .icon { flex: 0 0 auto; display: block; }

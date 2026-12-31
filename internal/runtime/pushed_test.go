@@ -151,3 +151,40 @@ func TestBranchesAndTheirCommits(t *testing.T) {
 		t.Error("a branch that is not there was fetched")
 	}
 }
+
+// Whoever runs beside Agenity is the same user, whatever runs elsewhere (docs/adr/0059).
+func TestAgentsAreContainedWhenNoneIsBeside(t *testing.T) {
+	agent := func(where string, stopped bool) *desired {
+		return &desired{spec: SpawnSpec{Name: "ann", Where: where}, stopped: stopped}
+	}
+	for name, is := range map[string]struct {
+		wanted []*desired
+		runs   []*SessionInfo
+		far    int
+		want   bool
+	}{
+		"nobody has a container":             {wanted: []*desired{agent("", false)}, runs: []*SessionInfo{{Name: "ann"}}},
+		"nobody is there":                    {},
+		"all have one":                       {wanted: []*desired{agent("k8s", false)}, runs: []*SessionInfo{{Name: "ann", Where: "k8s"}}, far: 1, want: true},
+		"one of two has one":                 {wanted: []*desired{agent("k8s", false), agent("", false)}, runs: []*SessionInfo{{Name: "ann", Where: "k8s"}, {Name: "bob"}}, far: 1},
+		"one beside comes back in a moment":  {wanted: []*desired{agent("k8s", false), agent("", false)}, runs: []*SessionInfo{{Name: "ann", Where: "k8s"}}, far: 1},
+		"one that nobody wants still runs":   {wanted: []*desired{agent("k8s", false)}, runs: []*SessionInfo{{Name: "ann", Where: "k8s"}, {Name: "bob"}}, far: 1},
+		"one beside was stopped":             {wanted: []*desired{agent("k8s", false), agent("", true)}, runs: []*SessionInfo{{Name: "ann", Where: "k8s"}, {Name: "bob", Exited: true}}, far: 1, want: true},
+		"Agenity itself and a seat are none": {wanted: []*desired{agent("k8s", false), {spec: SpawnSpec{Name: Itself, itself: true}}}, runs: []*SessionInfo{{Name: Itself, AgentID: itselfID}, {Name: seatName + "1"}}, far: 1, want: true},
+	} {
+		r := &Runtime{containerRuntime: &beside{}, desired: map[string]*desired{}, info: map[string]*SessionInfo{}}
+		r.far.runs = map[string]*farRun{}
+		for i := range is.far {
+			r.far.runs[fmt.Sprint(i)] = &farRun{}
+		}
+		for i, d := range is.wanted {
+			r.desired[fmt.Sprint(i)] = d
+		}
+		for i, info := range is.runs {
+			r.info[fmt.Sprint(i)] = info
+		}
+		if got := r.AgentsAreContained(); got != is.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

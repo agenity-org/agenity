@@ -1,8 +1,10 @@
 package memory
 
 import (
+	"context"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -20,19 +22,21 @@ const Unread = "unread:"
 
 // The kinds of files that are not read, by their endings, and what a document itself says against it.
 var (
-	unreadKinds = []string{Unread + "picture", Unread + "pdf" /* before they were read */, Unread + "slides", Unread + "older", Unread + "password", Unread + "broken", Unread + "large"}
+	unreadKinds = []string{Unread + "scan", Unread + "empty", Unread + "figure", Unread + "picture", Unread + "pdf" /* before they were read */, Unread + "slides", Unread + "older", Unread + "password", Unread + "broken", Unread + "large"}
 	fileKinds   = append([]string{Text, Decision, Lesson, Rule}, unreadKinds...)
 
 	notReadYet = map[string]string{
 		".pptx": "slides", ".ppt": "slides", ".odp": "slides", ".doc": "older", ".xls": "older", ".rtf": "older", ".odt": "older", ".ods": "older",
-		".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".gif": "picture", ".webp": "picture", ".tif": "picture", ".tiff": "picture", ".heic": "picture", ".bmp": "picture",
+		".gif": "picture", ".webp": "picture", ".tif": "picture", ".tiff": "picture", ".heic": "picture", ".bmp": "picture",
 	}
 	ofTests = regexp.MustCompile(`(?i)(^|/)(test|tests|testdata|__tests__|spec|specs|fixtures?|e2e|snapshots?|__snapshots__)/`)
 )
 
 // left counts what a document has and its reader does not give: "changes" that nobody has accepted, "hidden" texts,
-// "comments", "pictures", "sheets", "rows", and of a PDF "scans", which are pages that are a picture, and "pages" for which
-// there was no time. "scanned" are pages whose text a scanner has read: they are given, and letters in them can be wrong.
+// "comments", "pictures", "sheets", "rows", and of a PDF "scans", which are pages that are a picture and not read yet, and
+// "pages" for which there was no time. "scanned" are pages whose text a scanner has read, "read" those that Agenity has read
+// from their picture: they are given, and letters in them can be wrong. "dark" are lines on them that nobody could make out,
+// and "failed" are pages that could not be read at all.
 type left map[string]int
 
 // reading is what a reader finds in a file.
@@ -40,24 +44,42 @@ type reading struct {
 	title  string
 	pieces []piece
 	left   left
+	waits  []int // pages that are a picture and wait to be read
 }
 
+// format reads a file. pages are those of its pages that were read from their pictures.
+type format func(content []byte, pages scanned) (reading, error)
+
 // formatOf is the reader of a document by the ending of its name, nil for a text file.
-func formatOf(name string) func([]byte) (reading, error) {
+func formatOf(name string) format {
+	alone := func(read func([]byte) (reading, error)) format {
+		return func(content []byte, _ scanned) (reading, error) { return read(content) }
+	}
 	switch strings.ToLower(path.Ext(name)) {
 	case ".docx", ".docm", ".dotx":
-		return word
+		return alone(word)
 	case ".xlsx", ".xlsm":
-		return sheets
+		return alone(sheets)
 	case ".pdf":
 		return paged
 	case ".html", ".htm", ".xhtml":
-		return func(content []byte) (reading, error) {
+		return alone(func(content []byte) (reading, error) {
 			title, pieces := webpage(clean(string(content)))
 			return reading{title: title, pieces: pieces}, nil
-		}
+		})
+	}
+	if isPhoto(name) {
+		return photo
 	}
 	return nil
+}
+
+// photos are the kinds of pictures that can be the page of a document.
+var photos = []string{".png", ".jpg", ".jpeg"}
+
+// isPhoto says whether a file is the picture of a page. Elsewhere than among the documents it is a part of a program.
+func isPhoto(name string) bool {
+	return slices.Contains(photos, strings.ToLower(path.Ext(name))) && documents.MatchString(name)
 }
 
 func isDocument(name string) bool { return formatOf(name) != nil && !isPage(name) }
@@ -85,10 +107,10 @@ func mostOf(name string) int {
 	return longestText
 }
 
-// read takes a file apart, by what it is. text is all of it as somebody reads it.
-func read(name string, content []byte) (r reading, text string, err error) {
-	if format := formatOf(name); format != nil {
-		if r, err = format(content); err != nil {
+// read takes a file apart, by what it is. text is all of it as somebody reads it. Of an error whyNot says whether it is one of the file.
+func read(ctx context.Context, name string, content []byte, pages scanned) (r reading, text string, err error) {
+	if formatOf(name) != nil {
+		if r, err = apart(ctx, name, content, pages); err != nil {
 			return r, "", err
 		}
 		return r, wholeOf(r.pieces), nil

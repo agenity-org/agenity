@@ -18,7 +18,7 @@ export default {
 
     goes: 'How it goes',
     say: { title: 'You say it', text: 'You write or you speak. Your lead asks what it needs to know and begins. When there is no project yet, Agenity makes one on your Git server.', picture: 'New work on a phone: a field for what you want to get done, and below it the leads that are there already.' },
-    answer: { title: 'You answer what only you can', text: 'Your questions stand on Home, with the answers to tap. Until you answer, the lead says what goes on without it.', picture: 'Home on a phone: how your projects stand, and one question with four answers to tap.' },
+    answer: { title: 'You answer what only you can', text: 'Your questions stand in the Inbox, with the answers to tap. Until you answer, the lead says what goes on without it.', picture: 'The Inbox on a phone: one question that waits for you, with its answers to tap.' },
     proven: { title: 'It is done when it was seen to work', text: 'A ticket counts only when an agent that did not build it has used it, or you have. It says what was seen, and you can say that it does not work.', picture: 'A ticket on a phone: when it is proven, how far it is, and two buttons, It works and It does not work.' },
 
     runs: 'What it runs on',
@@ -57,7 +57,7 @@ export default {
     clusterToday: 'Claude Code and OpenCode run in a cluster today, Codex does not.',
 
     page: 'Then, in the page',
-    pageWhy: 'Four steps, and each one shows what is connected already. You can change all of it later under More.',
+    pageWhy: 'Four steps, and each one shows what is connected already. You can change all of it later.',
     wants: 'Then say what you want to get done',
     wantsWhy: 'Your lead asks what it needs to know, makes the tickets and begins. You can close the page: the work goes on, and Home says what waits for you when you come back.',
 
@@ -87,7 +87,7 @@ export default {
     windows: { title: 'Windows', text: 'There is no build for Windows.' },
     releases: 'All releases',
     phone: 'On your phone',
-    phoneWhy: 'Write and speak with your agents, answer their questions, and see how far your projects are. In Agenity open More, then Phones, and scan the code with the app.',
+    phoneWhy: 'Write and speak with your agents, answer their questions, and see how far your projects are. In Agenity open My devices, behind your picture, and scan the code with the app.',
     android: { title: 'Android', text: 'Android 8 or newer. The file Agenity-android.apk is in each release. The app is in no store.' },
     iphone: { title: 'iPhone', text: 'You build it yourself on a Mac. The app is in no store.', how: 'How to build it' },
     cluster: { title: 'In a cluster', text: 'The chart lies in the repository.', how: 'Install the chart' },
@@ -104,11 +104,11 @@ export default {
 
     colours: 'The colours',
     coloursWhy: 'A colour is named after its job and not after its hue, so the look can change and every rule stays. The number is the contrast: 4.5 is enough for text, and 3 for a border.',
-    colourSets: (first, others) => `Whoever uses Agenity chooses the colours under More, Appearance. Here are those of ${first}, with which it begins. The others are ${others}.`,
+    colourSets: (first, others) => `Whoever uses Agenity chooses the colours under their picture, Appearance. Here are those of ${first}, with which it begins. The others are ${others}.`,
     looks: { light: 'Light', dark: 'Dark' },
     jobs: {
       ground: 'What everything lies on', ink: 'What one reads first, and full buttons', soft: 'What one reads second', sun: 'Agenity itself, and the place where one is',
-      red: 'Only what needs this person', sea: 'Work that is going on', tint: 'A part that stands back a little', edge: 'The border of what one can use', line: 'Between two things, for decoration only',
+      red: 'Only what needs this person', sea: 'Work that is going on', good: 'What is done and right', warn: 'What is worth a look', tint: 'A part that stands back a little', edge: 'The border of what one can use', line: 'Between two things, for decoration only',
     },
     contrast: { ground: 'ink on it', tint: 'ink on it', sun: 'letters on it', other: 'on the ground' },
 
@@ -153,7 +153,7 @@ export default {
       is: ['A service that gives you hundreds of models at one address, and goes over to another one by itself when one does not answer.'],
       sources: [['Quickstart', 'https://openrouter.ai/docs/quickstart']],
       with: [
-        'You connect it under More, Accounts, as an address of your own, and choose the model that an agent runs on.',
+        'You connect it under Connectors, as an address of your own, and choose the model that an agent runs on.',
         'What that costs you read at OpenRouter: Agenity does not know its prices. Write a price into a file, as the README shows, and an agent stops at the sum that you set.',
       ],
       enough: 'A program of your own that calls a model.',

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -70,7 +71,15 @@ func (s *Server) rounds(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, checks.Shown{Rounds: []checks.Round{}, Off: "The checks after each push are switched off in this installation."})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Rounds.Show(r.URL.Query().Get("repo")))
+	is := s.Rounds.Show(r.URL.Query().Get("repo"))
+	sees := map[string]bool{}
+	is.Rounds = slices.DeleteFunc(is.Rounds, func(one checks.Round) bool {
+		if _, asked := sees[one.Repo]; !asked {
+			sees[one.Repo] = s.seesRepository(r.Context(), one.Repo)
+		}
+		return !sees[one.Repo]
+	})
+	writeJSON(w, http.StatusOK, is)
 }
 
 // teamFound answers GET /api/v1/teams/{name}/found: what is not safe in the project, each with its file and line, the worst

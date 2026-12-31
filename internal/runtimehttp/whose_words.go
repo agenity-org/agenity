@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -17,6 +18,7 @@ import (
 // an answer hides nothing with it. "" is a message of an earlier version, see ofBefore.
 const (
 	forEverybody = a2a.ForEverybody
+	aComment     = "comment" // of somebody who orders no work in the project: everybody reads it, and it gives no agent work
 	anAnswer     = a2a.AnAnswer
 	ownWords     = "words" // what they told Agenity itself stands in it: the others read only what Agenity made of it
 )
@@ -49,7 +51,13 @@ const theirs, gone = "theirs", "gone"
 //
 // It is what an agent has put before one person alone (foryou.OfOne), what they have answered to it, and what they have told
 // Agenity itself. The line says for whom it was, so that everybody sees why a project waits.
+//
+// And it is what an agent says that has got words of documents which not everybody may open (runtime.OnlyFor).
 func (s *Server) withoutWords(ctx context.Context, row *transcriptRow) (left bool) {
+	if !s.isAmong(ctx, row.private, row.CreatedAt) {
+		row.Kind, row.Body = theirs, s.notYours(row.private, row.CreatedAt)
+		return true
+	}
 	kind, _ := foryou.KindOf(strings.TrimPrefix(row.Kind, "alert:"))
 	asks := strings.HasPrefix(row.Kind, "alert:") && foryou.OfOne(kind)
 	said := row.Kind == "message" && (row.Author == "" || runtime.IsPerson(row.Author))
@@ -58,7 +66,8 @@ func (s *Server) withoutWords(ctx context.Context, row *transcriptRow) (left boo
 		row.Kind, row.Body = gone, ""
 		return true
 	}
-	if name == "" || !asks && (!said || row.private == forEverybody || row.private == "") {
+	_, only := a2a.WhoReads(row.private)
+	if name == "" || !asks && (!said || only || row.private == forEverybody || row.private == aComment || row.private == "") {
 		return false
 	}
 	if at := strings.LastIndex(row.Body, passedOn); row.private == ownWords && at >= 0 {
@@ -80,6 +89,49 @@ func (s *Server) withoutWords(ctx context.Context, row *transcriptRow) (left boo
 	}
 	row.Kind = theirs
 	return true
+}
+
+// readers are the persons of a mark that was written down at a time, by the IDs that they have now. only is false when there is none.
+func (who whoNow) readers(private string, at time.Time) (persons []string, only bool) {
+	written, only := a2a.WhoReads(private)
+	for _, id := range written {
+		persons = append(persons, who(id, at))
+	}
+	return persons, only
+}
+
+// isAmong says whether whoever asks is one of them. That comes after the rights (mayRead), and only takes away.
+func (s *Server) isAmong(ctx context.Context, private string, at time.Time) bool {
+	return s.reads(s.who(ctx), private, at)
+}
+
+// reads is isAmong for a person whom somebody knows by the ID.
+func (s *Server) reads(person, private string, at time.Time) bool {
+	persons, only := whoNow(s.whoIs).readers(private, at)
+	return !only || slices.Contains(persons, person)
+}
+
+// notYours stands in the place of words that whoever asks may not read.
+func (s *Server) notYours(private string, at time.Time) string {
+	return "This can have words of documents that not everybody here may open. " + s.onlyThese(private, at)
+}
+
+// onlyThese names them for the others.
+func (s *Server) onlyThese(private string, at time.Time) string {
+	var names []string
+	persons, _ := whoNow(s.whoIs).readers(private, at)
+	for _, id := range persons {
+		if s.People != nil && s.People.IsHere(id) {
+			names = append(names, s.People.NameOf(id))
+		}
+	}
+	switch slices.Sort(names); len(names) {
+	case 0:
+		return "Nobody who is here now reads it."
+	case 1:
+		return "Only " + names[0] + " reads it."
+	}
+	return "Only " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " read it."
 }
 
 // ofBefore says whether an earlier version has kept this between a person and an agent. There was one person then, who did not
@@ -104,6 +156,9 @@ func (s *Server) isTheirs(ctx context.Context, t *persistence.Task) bool {
 	if saved.Talk == a2a.AgentAlone {
 		return true
 	}
+	if !s.isAmong(ctx, saved.Private, t.CreatedAt) {
+		return true
+	}
 	if !runtime.IsPerson(saved.From) {
 		return false
 	}
@@ -115,10 +170,21 @@ func (s *Server) isTheirs(ctx context.Context, t *persistence.Task) bool {
 }
 
 // privateOf is the mark of several things that go out as one message: one that is an answer makes all of it one. A version
-// before has not written down what one that waits is, so it counts as an answer.
-func privateOf(all []point) string {
-	if slices.ContainsFunc(all, func(one point) bool { return one.Private != forEverybody }) {
-		return anAnswer
+// before has not written down what one that waits is, so it counts as an answer. Of marks with persons it has those who are in each.
+func privateOf(who whoNow, all []point) string {
+	mark := forEverybody
+	for _, one := range all {
+		if one.Private == forEverybody {
+			continue
+		}
+		persons, only := who.readers(one.Private, one.At)
+		if !only {
+			return anAnswer
+		}
+		if before, had := a2a.WhoReads(mark); had {
+			persons = slices.DeleteFunc(persons, func(p string) bool { return !slices.Contains(before, p) })
+		}
+		mark = a2a.OnlyFor(persons)
 	}
-	return forEverybody
+	return mark
 }

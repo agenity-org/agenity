@@ -32,7 +32,7 @@
   label { display: block; }
   span { display: block; margin-bottom: var(--s1); font-weight: var(--w-strong); }
   /* From 16 pixels on a phone does not go nearer to what one writes in. */
-  label > :global(:is(input, select, textarea)) { display: block; width: 100%; min-width: 0; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); line-height: 1.4; }
+  label > :global(:is(input, select, textarea)) { display: block; width: 100%; min-width: 0; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); line-height: 1.4; }
   label > :global(textarea) { resize: vertical; }
   label > :global(select) { text-overflow: ellipsis; cursor: pointer; }
   label > :global(:is(input, select, textarea):focus-visible) { border-color: var(--ink); outline: var(--size-ring) solid var(--ink); outline-offset: 0; }

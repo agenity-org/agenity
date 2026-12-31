@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
 import { signInWindow } from './claude';
-import { openSettings } from './page';
+import { tells } from './page';
 
 const installed = () => { try { return /Claude Code/.test(execFileSync('claude', ['--version'], { encoding: 'utf8' })); } catch { return false; } };
 
@@ -21,9 +21,9 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     const accounts = async () => (await (await page.request.get(address + '/api/v1/claude-accounts')).json()).accounts;
     await page.setViewportSize({ width: 1280, height: 800 });
     await dashboard(page, a, address);
-    await openSettings(page, 'Accounts');
+    await tells(page, 'My subscriptions');
     await page.setViewportSize(size);
-    await page.getByRole('region', { name: 'Subscriptions' }).getByRole('button', { name: 'Claude' }).click();
+    await page.getByTestId('setup-models').getByRole('button', { name: 'Claude' }).click();
 
     const shown = signInWindow(page).locator('.xterm-rows');
     await expect(shown).toContainText('Paste code here if prompted >', soon);

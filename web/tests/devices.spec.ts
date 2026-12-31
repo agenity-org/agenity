@@ -9,7 +9,7 @@ import { paleTexts } from "./contrast";
 import { silence, voice, withVoice } from "./browser-voice";
 import { canHearChosen } from "../src/lib/devices.js";
 import { wav } from "../src/lib/speech.js";
-import { openSettings, show } from "./page";
+import { show, tells } from "./page";
 
 const FILE = join(tmpdir(), `agenity-quiet-microphone-${process.pid}.wav`);
 writeFileSync(FILE, Buffer.from(wav(Float32Array.from([...silence(8), ...voice(3), ...silence(30)]))));
@@ -48,7 +48,7 @@ async function talks(page: Page, can = {}) {
   await page.getByTestId("talk-aloud").click();
 }
 async function settings(page: Page) {
-  await openSettings(page, 'Voice');
+  await tells(page, 'Voice');
 }
 
 for (const width of [1280, 390]) {
@@ -57,7 +57,7 @@ for (const width of [1280, 390]) {
     await talks(page);
     expect(await from(page), "it listens in the click already").toEqual(["its own"]);
     await begins(page);
-    await expect(note(page)).toContainText("so far. If you are speaking, choose another microphone under More, Voice, or look whether it is muted.", { timeout: 7000 });
+    await expect(note(page)).toContainText("so far. If you are speaking, choose another microphone under your picture, Voice, or look whether it is muted.", { timeout: 7000 });
     await page.screenshot({ path: info.outputPath("silent.png") });
     expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "nothing sticks out").toBeLessThanOrEqual(0);
@@ -69,6 +69,7 @@ for (const width of [1280, 390]) {
     await row(page, "Microphone").selectOption(ONE);
     await expect.poll(() => from(page)).toEqual([ONE]);
     await expect(rows(page)).toContainText("Microphone");
+    await expect(row(page, "Microphone"), "a list has the corners of the other controls").not.toHaveCSS("border-top-left-radius", "0px");
     await page.screenshot({ path: info.outputPath("rows.png") });
     expect(await paleTexts(page, '[data-testid="voice-rows"]')).toEqual([]);
     expect(await rows(page).evaluate((e) => e.scrollWidth - e.clientWidth), "nothing sticks out").toBeLessThanOrEqual(0);

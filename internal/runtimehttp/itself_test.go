@@ -699,17 +699,17 @@ func TestThePersonHearsWhereTheCodeLies(t *testing.T) {
 		ids[p.Login] = p.ID
 	}
 	for named, usual := range map[string]string{host: "ada", git.url + "/": "ben", "gitea": "ada", "Gitea": "ben"} {
-		if id, err := s.accountAt(named, ids[usual]); err != nil || id != ids[usual] || id == "" {
+		if id, err := s.accountAt("", named, ids[usual]); err != nil || id != ids[usual] || id == "" {
 			t.Errorf("%s: %q, %v, want that of %s", named, id, err, usual)
 		}
 	}
-	if where := s.whereCodeLies("nobody has it"); where != "" {
+	if where := s.whereCodeLies("", "nobody has it"); where != "" {
 		t.Errorf("it guesses that the code lies %q", where)
 	}
-	if id, err := s.accountAt("Agenity", ids["ada"]); err != nil || id != "embedded" {
+	if id, err := s.accountAt("", "Agenity", ids["ada"]); err != nil || id != "embedded" {
 		t.Errorf("Agenity's own one: %q, %v", id, err)
 	}
-	if _, err := s.accountAt("github.com", ids["ada"]); err == nil || !strings.Contains(err.Error(), "no Git account of the person is at github.com") {
+	if _, err := s.accountAt("", "github.com", ids["ada"]); err == nil || !strings.Contains(err.Error(), "no Git account of the person is at github.com") {
 		t.Errorf("a server without an account: %v", err)
 	}
 }

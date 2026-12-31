@@ -9,7 +9,7 @@ import { View } from 'react-native';
 import { agentHalt, haltAdvice } from '../../../../web/src/lib/agentHalt.js';
 import { costs } from '../../../../web/src/lib/progress.js';
 import frame from '../../../../web/src/words/frame.js';
-import home from '../../../../web/src/words/home.js';
+import home from '../words/home.js';
 import { useHome, type Works } from '../home';
 import { runsOn } from '../names';
 import { itself, loadProgress, loadRaci, titleOf, useApp, useCalled, type Chat, type Raci } from '../store';

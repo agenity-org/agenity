@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +21,8 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/auth/issuertest"
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 const firstToken = "the-sign-in-token-of-the-first-person"
@@ -33,6 +36,7 @@ func onAPC(t *testing.T, s *Server) (comesIn func(name string) (token, id string
 	}
 	s.People, s.AuthToken = known, firstToken
 	s.rt.KnowPeople(known)
+	withBook(t, s)
 	return func(name string) (token, id string) {
 		t.Helper()
 		var link struct{ Code string }
@@ -41,6 +45,22 @@ func onAPC(t *testing.T, s *Server) (comesIn func(name string) (token, id string
 		answer(t, s, "", "POST", "/api/v1/people/come-in", `{"code":"`+link.Code+`","name":"`+name+`"}`, 201, &in)
 		return in.Token, in.ID
 	}
+}
+
+// withBook gives the server the book of who is in which project, as every daemon has it.
+func withBook(t *testing.T, s *Server) {
+	t.Helper()
+	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "rights.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	book, err := rights.Open(t.Context(), store.ProjectPeople())
+	if err != nil {
+		t.Fatal(err)
+	}
+	book.Before = func(string) bool { return false }
+	s.rt.KnowRights(book)
 }
 
 // answer is what somebody with a token gets. code 0 is any.
@@ -99,12 +119,14 @@ func TestEveryRouteSaysWhoMayCallIt(t *testing.T) {
 		}
 	}
 	// Once more, so that nobody opens a route to everybody by one word in the table.
-	open := []string{"/", "/healthz", "/v0.9.2/", "/a2a/", "/jsonrpc", a2a.AgentCardPath, a2a.AgentCardAliasPath, a2a.JWKSPath, "GET " + gitSignInBack, "GET " + gitAppMade, "GET " + gitAppSeen, "POST /api/v1/people/come-in",
+	open := []string{"/", "/healthz", "/v0.9.2/", "/a2a/", "/jsonrpc", a2a.AgentCardPath, a2a.AgentCardAliasPath, a2a.JWKSPath, "GET " + gitSignInBack, "GET " + gitAppMade, "GET " + gitAppSeen, "GET " + sourcesBack, "POST /api/v1/people/come-in",
 		"GET " + BuildingPath, "GET " + BuildingPath + "/{file}",
 		// These ask for the secret of the one automation: TestAnAutomationIsCalledFromOutside.
 		"POST /api/v1/automations/{id}/call", "GET /a2a/automations/{id}/.well-known/agent-card.json", "POST /a2a/automations/{id}"}
 	first := []string{"DELETE /api/v1/people/{id}", "GET /api/v1/people/{id}/git", "POST /api/v1/people/{id}/back", "/api/v1/peers/register", "/api/v1/peers/",
-		"POST /api/v1/clusters", "POST /api/v1/clusters/{id}/again", "DELETE /api/v1/clusters/{id}"}
+		"POST /api/v1/clusters", "POST /api/v1/clusters/{id}/again", "DELETE /api/v1/clusters/{id}",
+		"PUT /api/v1/sources/registration",
+		"/api/v1/jwt/mint", "/api/v1/federation/jwt", "/api/v1/runners/register", "/webrtc/offer", "/webrtc/ice"}
 	for route, may := range whoMay {
 		want := aPerson
 		if slices.Contains(open, route) {
@@ -255,7 +277,15 @@ func TestWhatIsOpenEndsWithThePerson(t *testing.T) {
 	server := httptest.NewServer(s.Handler())
 	t.Cleanup(server.Close) // after what is open there is closed
 	token, id := comesIn("Grace")
-	stays, _ := comesIn("Alan")
+	stays, alan := comesIn("Alan")
+	b, _ := json.Marshal(map[string]any{"name": "ann", "agent": "sovereign-shell", "team": "shop", "cwd": t.TempDir()})
+	answer(t, s, firstToken, "POST", "/api/v1/sessions", string(b), 201, nil)
+	t.Cleanup(func() { _ = s.rt.Stop("ann") })
+	for _, who := range []string{id, alan} {
+		if err := s.rt.Rights().Let("shop", rights.Who{Person: who, May: rights.Looks}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stream := func(token string) *bufio.Reader {
 		resp, err := http.Get(server.URL + "/api/v1/events/stream?token=" + token)
 		if err != nil || resp.StatusCode != 200 {
@@ -265,7 +295,7 @@ func TestWhatIsOpenEndsWithThePerson(t *testing.T) {
 		return bufio.NewReader(resp.Body)
 	}
 	socket := func(token string) *websocket.Conn {
-		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/api/v1/runners/register?token="+token, nil)
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/api/v1/sessions/ann/attach?token="+token, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,6 +352,7 @@ func atACompany(t *testing.T, s *Server, names string) (issuer *issuertest.Issue
 	}
 	s.People, s.Company = known, company
 	s.rt.KnowPeople(known)
+	withBook(t, s)
 	return issuer, func(subject string) string { return key.Sign(t, nil, issuer.Says(subject, nil)) }
 }
 

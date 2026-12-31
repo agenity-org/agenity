@@ -601,14 +601,14 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		return
 	}
 	at.fails = 0
-	mains := "" // the agent that pushed to the main branch
+	mains := ""  // the agent that pushed to the main branch
+	theirs := "" // what a person has on it since the look before
 	if !p.Seen && !p.New {
 		p.Heads = before(heads, main)
 		if off { // an agent can have pushed the others: they stay new until the rounds run
 			heads = p.Heads
 		}
 	}
-	p.Good = cmp.Or(p.Good, p.Heads[main])
 	r.guard(ctx, at, repo, main, p, heads)
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]
@@ -632,8 +632,8 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		delete(at.odd, key)
 		if ours && branch == main {
 			mains = who.Agent
-		} else if branch == main && p.Good == p.Heads[branch] {
-			p.Good = commit // a person has it so. What agents did before it stays as it was
+		} else if branch == main {
+			theirs = commit
 		}
 		if ours && (HasLine(who.Line) || p.Stands) && !off {
 			one := &Round{Repo: repo, Branch: branch, From: p.Heads[branch], Commit: commit, Agent: who.Agent, AgentID: who.ID}
@@ -667,14 +667,18 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 			}
 		}
 	}
-	changed := !now.Seen || now.Main != main || len(now.Heads) != len(heads) || now.Good != p.Good
+	good := cmp.Or(now.Good, p.Heads[main]) // a round can have ended since the look began: what it has said counts
+	if theirs != "" && good == p.Heads[main] {
+		good = theirs // a person has it so. What agents did before it stays as it was
+	}
+	changed := !now.Seen || now.Main != main || len(now.Heads) != len(heads) || now.Good != good
 	for branch, commit := range heads {
 		changed = changed || now.Heads[branch] != commit
 	}
 	if now.Main == main {
 		now.arrives(heads[main], mains)
 	}
-	if now.Seen, now.Heads, now.Main, now.Good = true, heads, main, p.Good; now.Good == heads[main] {
+	if now.Seen, now.Heads, now.Main, now.Good = true, heads, main, good; now.Good == heads[main] {
 		now.usedLocked(nil, heads)
 	}
 	if changed {

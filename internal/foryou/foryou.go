@@ -8,17 +8,14 @@ package foryou
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/agenity-org/agenity/internal/persistence"
 )
 
 // Kind is what a message is for the person.
@@ -32,20 +29,29 @@ const (
 	Finished Kind = "finished" // a piece of the work
 	Problem  Kind = "problem"  // that the agents solve themselves
 	Progress Kind = "progress" // is never a message to the person
+	Approval Kind = "approval" // something that reaches people, costs money or deletes, and needs their yes
+	Task     Kind = "task"     // only a person can do it
+	News     Kind = "news"     // of Agenity itself, once: an epic is done, a date moves
+	Asked    Kind = "asked"    // what the person has asked an agent. Its answer stands on it, see Replied
 )
 
 // OfOne says whether a message of this kind is for one person alone (docs/adr/0029): nobody else reads it, answers it
 // or takes it back. All others of a project are for everybody there.
-func OfOne(k Kind) bool { return k == Question || k == Decision || k == Look }
+func OfOne(k Kind) bool {
+	return k == Question || k == Decision || k == Look || k == Approval || k == Task || k == Asked
+}
 
-// Kinds are all of them, in the order in which an agent reads them.
-var Kinds = []Kind{Question, Answer, Decision, Look, Finished, Problem, Progress}
+// Asks says whether somebody waits for an answer in words to one of this kind.
+func Asks(k Kind) bool { return k == Question || k == Approval || k == Task }
+
+// Kinds are all that an agent can name, in the order in which it reads them.
+var Kinds = []Kind{Question, Approval, Task, Answer, Decision, Look, Finished, Problem, Progress}
 
 // earlier are the names that the tool alert_human has had since before there were these kinds, and
 // words that models write for them.
 var earlier = map[string]Kind{
 	"stuck": Question, "blocked": Question, "accomplishment": Finished, "done": Finished, "failure": Problem, "error": Problem,
-	"status": Progress, "update": Progress, "artifact": Look, "reply": Answer,
+	"status": Progress, "update": Progress, "artifact": Look, "reply": Answer, "permission": Approval, "todo": Task,
 }
 
 // KindOf reads what a model wrote. ok is false when that is no kind: then the message is one
@@ -79,15 +85,17 @@ type Item struct {
 	ID     string `json:"id"` // of the message
 	Kind   Kind   `json:"kind"`
 	Person string `json:"person,omitempty"` // for whom it is, "" for the first person
-	Team   string `json:"team"`
-	By     string `json:"by"`   // the lasting ID of the agent
-	From   string `json:"from"` // its name when it wrote this
-	Text   string `json:"text"`
-	Ticket int    `json:"ticket,omitempty"`
-	Repo   string `json:"repo,omitempty"`   // of that ticket, and where something to look at can be kept
-	Proof  bool   `json:"proof,omitempty"`  // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
-	Plan   string `json:"plan,omitempty"`   // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
-	Checks string `json:"checks,omitempty"` // the question is whether what this check found may stay as it is (docs/adr/0049)
+	// Private says who else reads it, as in a2a.Message; "" is as its kind says.
+	Private string `json:"private,omitempty"`
+	Team    string `json:"team"`
+	By      string `json:"by"`   // the lasting ID of the agent
+	From    string `json:"from"` // its name when it wrote this
+	Text    string `json:"text"`
+	Ticket  int    `json:"ticket,omitempty"`
+	Repo    string `json:"repo,omitempty"`   // of that ticket, and where something to look at can be kept
+	Proof   bool   `json:"proof,omitempty"`  // the question is whether that ticket works, and what they answer is its proof (docs/adr/0035)
+	Plan    string `json:"plan,omitempty"`   // the question is whether this plan of the agent may hold, see AsksAboutPlans in internal/runtime
+	Checks  string `json:"checks,omitempty"` // the question is whether what this check found may stay as it is (docs/adr/0049)
 
 	Ask string `json:"ask,omitempty"` // the question is what to do about this ask, of which nothing comes (docs/adr/0054)
 
@@ -114,7 +122,41 @@ type Item struct {
 	Files []File `json:"files,omitempty"`
 	Where string `json:"where,omitempty"` // in words for the person
 	Link  string `json:"link,omitempty"`
+
+	// Of the Inbox (docs/adr/0065), see inbox.go.
+	Title   string               `json:"title,omitempty"` // Text begins with it where nobody has given one
+	Form    Form                 `json:"form,omitempty"`  // see FormOf
+	Facts   []Fact               `json:"facts,omitempty"`
+	Number  *Number              `json:"number,omitempty"`
+	Over    string               `json:"over,omitempty"`    // the way on which it came, see ByRule
+	Key     string               `json:"key,omitempty"`     // the same thing is there once, see Put
+	Does    string               `json:"does,omitempty"`    // what follows from the answer, by its name: see WhenSaid in internal/runtime
+	Exactly json.RawMessage      `json:"exactly,omitempty"` // what it is done with
+	Chose   []string             `json:"chose,omitempty"`   // of Choices, when it is answered
+	Trouble string               `json:"trouble,omitempty"` // why what they answered could not be done
+	Did     time.Time            `json:"did,omitzero"`      // since then it is
+	Owes    bool                 `json:"owes,omitempty"`    // it is answered, and the agent that asked has not got the answer yet
+	Due     time.Time            `json:"due,omitzero"`
+	Later   time.Time            `json:"later,omitzero"`  // the person has put it off until then
+	Reads   map[string]time.Time `json:"reads,omitempty"` // when each person has read it
+	Thread  []Line               `json:"thread,omitempty"`
+	Of      string               `json:"of,omitempty"` // of an answer: the message of the person that it answers
+	Got     time.Time            `json:"got,omitzero"` // of what the person has asked: when the agent has read it
+	// Talking: it was asked while they were in that conversation, and stands there until they leave it. Nobody is in one after a start.
+	Talking bool `json:"-"`
+	// InChat: it was asked in a conversation, so its words belong there. What came by itself stands in the Inbox alone, see Apart.
+	InChat bool `json:"in_chat,omitempty"`
+	// Artifact is what there is to look at in the Library: then its files lie there, and not here.
+	Artifact *Artifact `json:"artifact,omitempty"`
 }
+
+// The ways on which something comes to a person.
+const (
+	ByTool   = "mcp"
+	ByAsking = "acp" // the program itself asks for a permission
+	ByAgent  = "a2a"
+	ByRule   = "rule" // of Agenity itself
+)
 
 // Open is whether it waits for the person.
 func (i Item) Open() bool { return i.Ended.IsZero() }
@@ -123,9 +165,10 @@ func (i Item) Open() bool { return i.Ended.IsZero() }
 type Was int
 
 const (
-	New   Was = iota
-	Same      // it stands there already
-	Known     // the person has just answered it
+	New     Was = iota
+	Same        // it stands there already
+	Known       // the person has just answered it
+	Changed     // it stood there with other words, see Put
 )
 
 const (
@@ -137,21 +180,25 @@ const (
 	stillKnown = time.Hour
 )
 
-// List is all of it, in one small file.
+// List is all of it, in memory and in the database, see kept_in.go.
 type List struct {
-	path string
+	in  persistence.InboxRepository // nil where there is no database: then it holds until the program ends
+	dir string                      // of this Agenity
 
 	mu    sync.Mutex
 	known bool
+	wrote map[string]map[string]string // what stands in the database, by what it is and its ID
 	kept  struct {
 		Items []Item `json:"items"` // the oldest first
 		// Of is which message another one belongs to: an answer to what was asked.
 		Of map[string]string `json:"of,omitempty"`
 		// Late are the newest keys of Of last, so that the oldest can go.
-		Late   []string         `json:"late,omitempty"`
-		Steps  map[string]Step  `json:"steps,omitempty"`  // by the ID of the agent
-		Visits map[string]Visit `json:"visits,omitempty"` // see visitOf
-		Firsts map[string]First `json:"firsts,omitempty"` // by the message of the person, see First
+		Late   []string                 `json:"late,omitempty"`
+		Steps  map[string]Step          `json:"steps,omitempty"`  // by the ID of the agent
+		Visits map[string]Visit         `json:"visits,omitempty"` // see visitOf
+		Firsts map[string]First         `json:"firsts,omitempty"` // by the message of the person, see First
+		Once   map[string]time.Time     `json:"once,omitempty"`   // the keys of news, see Put
+		Tells  map[string]map[Kind]Tell `json:"tells,omitempty"`  // by the person, see tells.go
 	}
 }
 
@@ -165,8 +212,9 @@ type First struct {
 
 // Step is what an agent has said last about its work.
 type Step struct {
-	Text string    `json:"text"`
-	At   time.Time `json:"at"`
+	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
+	Private string    `json:"private,omitempty"` // as in Item
 }
 
 // Visit is when the person was at a page last, and the time before.
@@ -175,8 +223,10 @@ type Visit struct {
 	Last   time.Time `json:"last"`
 }
 
-// In is the list that lies in this folder.
-func In(dir string) *List { return &List{path: filepath.Join(dir, "for-you.json")} }
+// In is the list of the Agenity that lies in this folder.
+func In(dir string, in persistence.InboxRepository) *List {
+	return &List{in: in, dir: dir}
+}
 
 // Ask puts a question before a person. The same one of a project is there only once for each of them: it
 // returns that one then, and what it was.
@@ -184,6 +234,9 @@ func (l *List) Ask(q Item) (Item, Was) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
+	if !Asks(q.Kind) {
+		q.Kind = Question
+	}
 	words := meaning(q.Text)
 	for i, o := range slices.Backward(l.kept.Items) {
 		if q.Plan != "" { // each plan is asked about once, whatever words it has
@@ -192,7 +245,7 @@ func (l *List) Ask(q Item) (Item, Was) {
 			}
 			continue
 		}
-		if o.Kind != Question || o.Plan != "" || o.Checks != q.Checks || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
+		if o.Kind != q.Kind || o.Plan != "" || o.Checks != q.Checks || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words || q.Kind == Approval && o.Sign() != q.Sign() {
 			continue
 		}
 		switch {
@@ -200,7 +253,7 @@ func (l *List) Ask(q Item) (Item, Was) {
 			l.kept.Items[i].Times++
 			l.saveLocked()
 			return l.kept.Items[i], Same
-		case o.How == Answered && !q.Proof && q.Checks == "" && q.At.Sub(o.Ended) < stillKnown: // what was repaired is looked at again
+		case o.How == Answered && q.Kind == Question && !q.Proof && q.Checks == "" && q.At.Sub(o.Ended) < stillKnown: // what was repaired is looked at again
 			return o, Known
 		case o.How == InTheChat && q.At.Sub(o.Ended) < stillKnown:
 			// What the person wrote was no answer to it. So it has waited all the time.
@@ -209,7 +262,6 @@ func (l *List) Ask(q Item) (Item, Was) {
 		}
 		break
 	}
-	q.Kind = Question
 	q.Times++
 	if q.Proof {
 		q.With = l.cardLocked(q)
@@ -242,14 +294,14 @@ func (l *List) addLocked(i Item) {
 	}
 	old := func(o Item) bool {
 		at := o.Ended
-		if o.Kind != Question && o.Kind != Look { // nobody ends the others
+		if !o.Acts() { // nobody ends the others
 			at = o.At
 		}
 		return !at.IsZero() && i.Asked.Sub(at) > keeps
 	}
 	l.kept.Items = append(slices.DeleteFunc(l.kept.Items, old), i)
 	for over := len(l.kept.Items) - most; over > 0; over-- {
-		at := slices.IndexFunc(l.kept.Items, func(o Item) bool { return o.Kind != Question || !o.Open() })
+		at := slices.IndexFunc(l.kept.Items, func(o Item) bool { return !o.Acts() || !o.Open() })
 		if at < 0 {
 			break
 		}
@@ -299,9 +351,13 @@ func (l *List) Again(id string) {
 	defer l.mu.Unlock()
 	l.loadLocked()
 	if i := l.atLocked(id); i >= 0 {
-		l.kept.Items[i].Ended, l.kept.Items[i].How, l.kept.Items[i].Said = time.Time{}, "", ""
+		l.kept.Items[i].waitsAgain()
 		l.saveLocked()
 	}
+}
+
+func (i *Item) waitsAgain() {
+	i.Ended, i.How, i.Said, i.Chose, i.Reads, i.Did, i.Owes = time.Time{}, "", "", nil, nil, time.Time{}, false
 }
 
 func (l *List) atLocked(id string) int {
@@ -346,6 +402,11 @@ func (l *List) All(is func(Item) bool) []Item {
 	return all
 }
 
+// Asking are the open questions, approvals and tasks, the oldest first: an agent waits for each of them.
+func (l *List) Asking() []Item {
+	return l.All(func(i Item) bool { return Asks(i.Kind) && i.Open() })
+}
+
 // Waiting are the open ones of a kind, the oldest first.
 func (l *List) Waiting(kind Kind) []Item {
 	return l.All(func(i Item) bool { return i.Kind == kind && i.Open() })
@@ -366,6 +427,9 @@ func (l *List) Belongs(message, to string) {
 		l.kept.Late = append(l.kept.Late, message)
 	}
 	l.kept.Of[message] = to
+	if i := l.atLocked(to); i >= 0 {
+		l.kept.Items[i].Owes = false
+	}
 	for len(l.kept.Late) > mostLinks {
 		delete(l.kept.Of, l.kept.Late[0])
 		l.kept.Late = l.kept.Late[1:]
@@ -406,7 +470,7 @@ func (l *List) To(message string) string {
 }
 
 // Went notes what an agent says about its work.
-func (l *List) Went(agent, text string, now time.Time) {
+func (l *List) Went(agent string, is Step) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
@@ -414,11 +478,11 @@ func (l *List) Went(agent, text string, now time.Time) {
 		l.kept.Steps = map[string]Step{}
 	}
 	for id, s := range l.kept.Steps {
-		if now.Sub(s.At) > keeps {
+		if is.At.Sub(s.At) > keeps {
 			delete(l.kept.Steps, id)
 		}
 	}
-	l.kept.Steps[agent] = Step{text, now}
+	l.kept.Steps[agent] = is
 	l.saveLocked()
 }
 
@@ -568,33 +632,4 @@ func Meaning(text string) string {
 	}
 	slices.Sort(weigh)
 	return strings.Join(slices.Compact(weigh), " ")
-}
-
-// ─── the file ────────────────────────────────────────────────────
-
-func (l *List) loadLocked() {
-	if l.known {
-		return
-	}
-	l.known = true
-	b, err := os.ReadFile(l.path)
-	if err == nil {
-		err = json.Unmarshal(b, &l.kept)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(os.Stderr, "[for-you] what waits for the person is not known any more: %v\n", err)
-	}
-}
-
-// saveLocked writes it down. When that does not work, it holds until the daemon ends, and the log says why.
-func (l *List) saveLocked() {
-	b, err := json.Marshal(l.kept)
-	if err == nil {
-		if err = os.WriteFile(l.path+".tmp", b, 0o600); err == nil {
-			err = os.Rename(l.path+".tmp", l.path)
-		}
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[for-you] what waits for the person cannot be noted: %v\n", err)
-	}
 }

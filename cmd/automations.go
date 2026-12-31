@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,10 +14,12 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 )
@@ -26,8 +29,12 @@ import (
 // are those with agents, see automations.Options.
 func openAutomations(store persistence.AutomationRepository, rt *runtime.Runtime, stateDir string,
 	tell func(agent, text string) error, sent func(agent string, since time.Time) []runtime.SentMessage, known *people.People, events automations.Source, projects func() (map[string]bool, bool)) *automations.Engine {
-	e, err := automations.New(context.Background(), automations.Options{Store: store, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Projects: projects, Ticket: ticketWords(stateDir),
-		Others: agentsOfOthers{colleague.Client(), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second},
+	e, err := automations.New(context.Background(), automations.Options{Store: store, Over: func(a automations.Automation, r automations.Run) { keepsRun(rt, a, r) }, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Projects: projects, Ticket: ticketWords(stateDir),
+		Orders: func(person, project string) bool {
+			may, _, sure := rt.RightAt(project, runtime.Asker{Person: person})
+			return may.Has(rights.OrderWork) || !sure || rt.Rights() == nil
+		},
+		Others: agentsOfOthers{colleague.Client(), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second, intoTheLibrary(rt)},
 		Tell:   func(a automations.Automation, line string) { rt.ItselfTells(a.Owner, line) }})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: no automation runs: %v\n", err)
@@ -49,6 +56,46 @@ func (o ownersOfAutomations) Whose(a automations.Automation) (person string, her
 		return runtime.NoPerson, false
 	}
 	return o.known.WhoIs(person, time.Time{}), here
+}
+
+// keepsRun puts a run that is over beside the agents that have ended (docs/adr/0069).
+func keepsRun(rt *runtime.Runtime, a automations.Automation, r automations.Run) {
+	is := history.Past{ID: "run-" + r.ID, Project: a.Project, Person: a.Owner, Name: a.Name, Of: a.ID, Began: r.Began, Ended: r.Ended, Tokens: r.Tokens,
+		Kind: history.Scheduled, How: history.Failed, Program: a.On.Program, Model: a.On.Model, Account: a.On.Account}
+	switch {
+	case a.When.Event != "":
+		is.Kind = history.Event
+	case a.When.Call:
+		is.Kind = history.Call
+	}
+	switch r.State {
+	case automations.Done:
+		is.How = history.Done
+	case automations.Stopped:
+		is.How = history.Halted
+	}
+	talk := &history.Talk{}
+	talk.WasTold(r.Began, a.Does)
+	for _, s := range r.Steps {
+		talk.Did(s.At, s.What)
+	}
+	if r.Result != nil {
+		if r.Result.Ticket > 0 {
+			is.Tickets = []int{r.Result.Ticket}
+			talk.HasMade(r.Ended, r.Result.Ticket, r.Result.Title)
+		}
+		talk.HasSaid(r.Ended, cmp.Or(r.Result.Text, r.Result.Title))
+	} else if r.Says != "" {
+		talk.HasSaid(r.Ended, r.Says)
+	}
+	talk.Ends()
+	rt.KeepsRun(is, talk, func(is *history.Past) {
+		is.AccountOf = rt.AccountOwner(is.Account)
+		if is.ProgramName = r.On; is.Program != "" {
+			is.ProgramName = runtime.ProgramCalled(is.Program)
+		}
+		is.Team = rt.ProjectOf(a.Project, a.Owner)
+	})
 }
 
 // programsHere runs them on the programs that Agenity starts.
@@ -83,7 +130,7 @@ type automationPost struct {
 
 func (p automationPost) Deliver(ctx context.Context, a automations.Automation, r automations.Run) (automations.Result, error) {
 	is := *r.Result
-	lead := p.rt.LeadsRepo(a.Project)
+	lead, nobody := p.rt.LeadsRepo(a.Project, a.Owner)
 	switch is.Kind {
 	case automations.Ticket:
 		return p.ticket(ctx, a, r)
@@ -95,8 +142,8 @@ func (p automationPost) Deliver(ctx context.Context, a automations.Automation, r
 		p.rt.AutomationAsks(a.Owner, lead, a.Name, foryou.Item{Text: is.Text, Choices: is.Choices, Why: "An automation of yours has this question.", Repo: a.Project})
 		return is, nil
 	case automations.Lead:
-		if lead == "" {
-			return is, errors.New("nobody leads this project now. It is told as soon as somebody does")
+		if nobody != nil {
+			return is, nobody
 		}
 		is.Where = "told " + lead
 		if slices.ContainsFunc(p.sent(lead, r.Ended.Add(-time.Minute)), func(m runtime.SentMessage) bool { return !m.Failed && strings.Contains(m.Text, r.ID) }) {

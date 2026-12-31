@@ -5,11 +5,15 @@ const MANY = { decision: ['decision', 'decisions'], lesson: ['lesson', 'lessons'
 // Files that Agenity knows by their names only: how they are called, their number, and why.
 const UNREAD = {
   pdf: ['PDF, not read', ['PDF', 'PDFs'], 'Agenity has not read this PDF yet. It knows only its name.'],
-  picture: ['Scan or picture', ['scan or picture', 'scans or pictures'], 'This file is a picture, also where it shows a text, and Agenity cannot read pictures yet. It knows only its name.'],
+  scan: ['Scan, not read yet', ['scan that is still to be read', 'scans that are still to be read'], 'The pages of this file are pictures, and none of them is read yet. Until then Agenity knows only its name.'],
+  empty: ['Picture without text', ['picture without text', 'pictures without text'], 'Agenity has looked at this file and found no text on it that it could read.'],
+  figure: ['Picture in a text', ['picture in a text', 'pictures in texts'], 'A text of this project shows this picture, so it belongs to that text. What stands on it is not read.'],
+  picture: ['Picture, not read', ['picture in another format', 'pictures in another format'], 'Agenity cannot read this kind of picture. Saved as JPG, PNG or PDF it can.'],
   slides: ['Slides, not read', ['file of slides', 'files of slides'], 'Agenity cannot read slides yet. It knows only the name of this file.'],
   older: ['File, not read', ['file in an old format', 'files in an old format'], 'This is an older format, and Agenity cannot read it. Saved as .docx or .xlsx it can.'],
   password: ['Locked file', ['locked file', 'locked files'], 'This file is locked with a password. Agenity knows only its name.'],
   broken: ['Damaged file', ['damaged file', 'damaged files'], 'This file is damaged, so nothing of it can be read.'],
+  other: ['File, not read', ['file of another kind', 'files of another kind'], 'Agenity cannot read files of this kind. It knows only the name of this one.'],
   large: ['File, not read', ['file that is too large', 'files that are too large'], 'This file is too large to be read. Agenity knows only its name.'],
 };
 const unread = (kind) => UNREAD[/^unread:(.*)$/.exec(kind)?.[1]];
@@ -18,7 +22,8 @@ const some = (n, one, more) => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 const LEFT = {
   comments: (n) => some(n, 'comment', 'comments'), pictures: (n) => some(n, 'picture', 'pictures'), hidden: (n) => some(n, 'hidden place', 'hidden places'),
   sheets: (n) => some(n, 'hidden sheet', 'hidden sheets'), rows: (n) => some(n, 'row at the end', 'rows at the end'),
-  scans: (n) => some(n, 'page that is a picture', 'pages that are pictures'), pages: (n) => some(n, 'page at the end', 'pages at the end'),
+  scans: (n) => some(n, 'page that is a picture and not read yet', 'pages that are pictures and not read yet'), failed: (n) => some(n, 'page that could not be read', 'pages that could not be read'),
+  dark: (n) => some(n, 'line that could not be made out', 'lines that could not be made out'), pages: (n) => some(n, 'page at the end', 'pages at the end'),
 };
 
 export default {
@@ -35,6 +40,23 @@ export default {
   left: (left) => Object.keys(LEFT).filter((k) => left[k]).map((k) => LEFT[k](left[k])),
   leftOut: (all) => `Not shown here: ${all.join(', ')}.`,
   scanned: (n) => (n === 1 ? 'One page of it was' : `${n} pages of it were`) + ' read by a scanner. Letters and numbers can be wrong there, so look at the file before you rely on them.',
+  fromPicture: (n) => (n === 1 ? 'Agenity has read one page of it from its picture.' : `Agenity has read ${n} pages of it from their pictures.`) + ' Letters and numbers can be wrong there, so look at the file before you rely on them.',
+  since: 'More of it was read since.',
+  showSince: 'Show it',
+  scans: {
+    title: 'Scans',
+    ofProject: 'Pages that are pictures',
+    ofFile: 'Pages of this file that are pictures',
+    says: (read, pages) => `${read} of ${pages} read`,
+    reads: 'Agenity reads them one after the other, behind the work of the agents. What is read can be found at once.',
+    tight: 'The memory is nearly used up where Agenity runs, so these pages wait. It goes on by itself as soon as there is room.',
+    never: 'This Agenity came without what it takes to read pictures, so it knows only the names of these files.',
+    needs: (size) => `To read them, Agenity needs ${size} MB more, once. They come from where Agenity itself comes from, and your files stay where they are.`,
+    fetch: (size) => `Fetch ${size} MB and read them`,
+    fetches: 'Is being fetched',
+    megabytes: (came, size) => `${came} of ${size} MB`,
+    goesOn: 'It goes on when you leave this page.',
+  },
   notAccepted: (n) => (n === 1 ? 'One change in it is not accepted yet.' : `${n} changes in it are not accepted yet.`) + ' What was added stands here, what was deleted does not.',
 
   nothing: 'I find nothing about this',
@@ -51,7 +73,9 @@ export default {
   soonReads: 'Agenity still reads the project. Your question is asked again by itself.',
   asOf: (when) => `From what was read ${when}.`,
   other: 'This answer is new.',
-  notAsked: (source, why) => `Not everything was looked through: ${source === 'tickets' ? 'the tickets' : 'the repository'}. ${why}`,
+  meant: 'In other words',
+  meantHow: 'These places use other words and may mean the same. Look yourself whether they answer it.',
+  notAsked: (source, why) => `Not everything was looked through: ${{ tickets: 'the tickets', documents: 'what you have connected' }[source] || 'the repository'}. ${why}`,
 
   replaced: 'Does not hold any more.',
   replacedBy: 'Replaced by',
@@ -61,7 +85,6 @@ export default {
   movedLines: (names) => `Changed since this was written: ${names.join(', ')}`,
   why: 'It is here because of this sentence:',
 
-  newest: 'Decided last',
   together: 'How things belong together',
   togetherHow: 'Tap one to go there. Each line was found in a text and shows its sentence.',
   alone: 'No text speaks of it, and it names nothing else.',
@@ -82,13 +105,46 @@ export default {
   says: { replaces: 'replaces', 'replaced-by': 'is replaced by', repeals: 'takes back', 'based-on': 'rests on', implements: 'carries out', refers: 'points to', amends: 'amends', names: 'names', defines: 'explains', changes: 'changed', 'shown-in': 'was shown in' },
   isSaid: { replaces: 'is replaced by', 'replaced-by': 'replaces', repeals: 'is taken back by', 'based-on': 'is the ground for', implements: 'is carried out by', refers: 'is mentioned in', amends: 'is amended by', names: 'is named in', defines: 'is explained in', changes: 'was changed by', 'shown-in': 'was kept by' },
 
+  newest: 'Decided last', // the phone app
+  furtherOpen: 'Follow it over several steps',
+  furtherClose: 'Close the steps',
+  further: {
+    what: 'What it leads to',
+    over: 'Through what',
+    to: { text: 'To which documents', rule: 'To which rules and laws', decision: 'To which decisions', ticket: 'To which tickets', company: 'To which companies' },
+    through: { '': 'through anything', company: 'through companies', law: 'through laws', number: 'through numbers' },
+    way: (through, n) => [through && `through ${through}`, n === 1 ? '1 step' : `${n} steps`].filter(Boolean).join(', '),
+    wayTo: (title) => `The way to ${title}`,
+    page: (n) => `Page ${n}`,
+    nothing: 'Nothing of this kind is reached in four steps.',
+    more: (n) => `These are the nearest. At least ${n} more were found.`,
+    by: (store) => `Followed by ${store}.`,
+    look: 'It says that these texts name each other, and not yet that one applies to the other. Open them before you rely on it.',
+    failed: 'The steps could not be followed',
+  },
+
+  stores: {
+    title: 'Databases that help',
+    lede: 'Agenity keeps what it has read in a database of its own, and that is enough to begin with. Two others can help it with many documents. Nobody sees through them what they may not open.',
+    name: { relations: 'Neo4j', meaning: 'PostgreSQL with pgvector' },
+    does: {
+      relations: 'Follows how things belong together over several steps, faster when there are thousands of documents.',
+      meaning: 'Finds what means the same in other words, also in another language.',
+    },
+    connected: 'Connected.',
+    fills: (n, number) => (n ? `Is being filled, and ${n === 1 ? '1 text is' : `${number} texts are`} still to come.` : 'Is getting ready.') + ' Until then Agenity uses its own database.',
+    silent: (when) => `Does not answer${when && ` since ${when}`}. Until it does, Agenity uses its own database. What it misses, it gets when it is back.`,
+    wrong: (why) => `Cannot be connected as it is named in the settings: ${why}`,
+    none: 'Not connected. Whoever runs this Agenity can install it together with Agenity in Kubernetes, or connect one that you have.',
+  },
+
   sources: 'Sources',
   from: { repository: 'Repository', tickets: 'Tickets' },
   read: (when) => `Read ${when}`,
   notRead: 'Not read yet',
   empty: 'nothing in it yet',
-  noRepository: 'This project has no library yet',
-  noRepositoryWhy: 'The library reads the repository and the tickets of a project. This one has no repository at a Git server.',
+  noRepository: 'This project has no repository yet',
+  noRepositoryWhy: 'Files, relations and the map of the code come from the repository and the tickets of a project. This one has no repository at a Git server.',
   starts: 'Agenity is starting',
   startsWhy: 'Its Git server is not there yet. What the project knows stands here in a moment, by itself.',
   startsBefore: 'Its Git server is not there yet. Here stands what was read before. What is new comes by itself.',
@@ -104,6 +160,7 @@ export default {
   older: 'This is how it stood then. It has changed since.',
   now: 'Show it as it is now',
   cut: 'Only the beginning stands here. All of it is at the Git server.',
+  cutThere: 'Only the beginning stands here. All of it is at Microsoft.',
   partOf: 'This is the part around the place.',
   whole: 'Show all of it',
   toMessage: 'Go to the message',

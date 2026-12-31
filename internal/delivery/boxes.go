@@ -259,7 +259,7 @@ func (r *Rounds) where(ctx context.Context) Where {
 	at, away := r.chosen()
 	waits := func(what waitsFor) Where {
 		w.Place, w.Kind, w.site, w.waits, w.open = InBox, at.Kind, at, what, nil
-		w.Words, w.Help = "The checks wait. "+what.words, strings.Replace(what.help, " under More, Checks.", ".", 1)
+		w.Words, w.Help = "The checks wait. "+what.words, strings.Replace(what.help, " under Places.", ".", 1)
 		return w
 	}
 	if away.words != "" {

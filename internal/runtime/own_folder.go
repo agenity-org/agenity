@@ -43,6 +43,7 @@ func (r *Runtime) makeOwnFolder(name string) (string, error) {
 	dir := filepath.Join(in, name+ownFiles)
 	for n := 2; ; n++ {
 		if err := os.Mkdir(dir, 0o755); err == nil {
+			r.isMade(cloneKey(dir))
 			return dir, os.Chmod(dir, 0o755) // the agent may be another user, whatever the umask is
 		} else if !errors.Is(err, fs.ErrExist) {
 			return "", err

@@ -72,9 +72,9 @@
   }
 </script>
 
-{#snippet choose()}<Button href={to('settings', 'checks')}>{t.choose}</Button>{/snippet}
+{#snippet choose()}<Button href={to('places', 'all', 'checks')}>{t.choose}</Button>{/snippet}
 
-<h2>{t.title}</h2>
+<h2 id="places-clusters">{t.title}</h2>
 <p class="lede">{t.lede}</p>
 {#if error}<Trouble title={t.notShown} why={error} onagain={load} />
 {:else if !is}<Waiting what={t.what} />
@@ -172,6 +172,6 @@
   .bad, .who .bad { color: var(--red); }
   label { display: block; margin-bottom: var(--s1); font-weight: var(--w-strong); }
   form div { display: flex; flex-wrap: wrap; gap: var(--s2); }
-  input { box-sizing: border-box; flex: 1 1 12rem; min-width: 0; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); background: var(--ground); color: var(--ink); font-size: max(16px, 1em); }
+  input { box-sizing: border-box; flex: 1 1 12rem; min-width: 0; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--ground); color: var(--ink); font-size: max(16px, 1em); }
   input::placeholder { color: var(--soft); opacity: 1; }
 </style>

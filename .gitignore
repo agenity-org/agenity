@@ -42,3 +42,7 @@ graphify-out/
 # Python bytecode from scripts/test_lean_coder.py
 __pycache__/
 *.pyc
+
+# What reads scans, built and fetched for a release
+/internal/ocr/engine/target/
+/scan-files/

@@ -2,7 +2,7 @@
 // all; then it says where it lies. A file is looked at on the computer: an agent made it, and the app runs nothing of it.
 import { useState } from 'react';
 import { View } from 'react-native';
-import t from '../../../../web/src/words/home.js';
+import t from '../words/home.js';
 import { keepIt, type Item } from '../home';
 import { SPACE, styles } from '../theme';
 import { w } from '../words';

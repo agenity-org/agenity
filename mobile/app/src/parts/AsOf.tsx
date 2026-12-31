@@ -2,7 +2,7 @@
 //
 //   at   when it came
 import { View } from 'react-native';
-import t from '../../../../web/src/words/home.js';
+import t from '../words/home.js';
 import { whenWas } from '../said';
 import { useApp } from '../store';
 import { SIZE, SPACE, styles } from '../theme';

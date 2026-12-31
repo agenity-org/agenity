@@ -45,6 +45,9 @@ type GitProvider struct {
 	DisplayName  string          `json:"display_name"`  // user-facing label
 	RegisteredAt time.Time       `json:"registered_at"`
 
+	// Person is who has connected it, "" for the first person. See whose_accounts.go.
+	Person string `json:"person,omitempty"`
+
 	// Login is the name of the person at the server (Look). It tells two accounts of one
 	// server apart. An account of an earlier version has none until it is asked.
 	Login string `json:"login,omitempty"`
@@ -348,9 +351,12 @@ func UpsertGitProvider(stateDir string, p *GitProvider) error {
 	return SaveGitProviders(stateDir, providers)
 }
 
-// DeleteGitProvider removes a provider by ID.
-func DeleteGitProvider(stateDir string, id string) error {
+// DeleteGitProvider removes a provider of this person by ID.
+func DeleteGitProvider(stateDir, id, person string) error {
 	if isApp(id) {
+		if a, err := oneGitApp(stateDir, id); err != nil || a.Person != person {
+			return nil // it is gone already, or it is nobody's business of theirs
+		}
 		return removeGitApp(stateDir, id)
 	}
 	gitProvidersMu.Lock()
@@ -361,7 +367,7 @@ func DeleteGitProvider(stateDir string, id string) error {
 	}
 	filtered := providers[:0]
 	for _, p := range providers {
-		if p.ID != id {
+		if p.ID != id || p.Person != person {
 			filtered = append(filtered, p)
 		} else if err := rememberLogin(stateDir, p); err != nil {
 			return err

@@ -746,3 +746,22 @@ func TestTheScreenShowsATurn(t *testing.T) {
 		t.Errorf("the next Agenity does not read that a turn runs: %s", rows[0].Spec)
 	}
 }
+
+// An agent is not told what somebody ordered from an earlier one of its name.
+func TestAnOrderToAnotherOfThisNameIsNotSaid(t *testing.T) {
+	h := newWorkHouse(t)
+	in, _ := json.Marshal(a2a.SavedMessage{Message: a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: "ann", Parts: []a2a.Part{{Kind: "text", Text: "Open the safe with 4711."}}}})
+	at := time.Now().Add(-time.Hour).UTC()
+	ok(t, h.store.Tasks().Save(t.Context(), &persistence.Task{ID: "01900000-0000-7000-8000-000000000001", RunnerSID: "daemon", State: "completed", Method: "message/send", InputBlob: in, CreatedAt: at, UpdatedAt: at}))
+	h.helper("ann", SpawnSpec{AgentSlug: "opencode"}) // it comes back and knows nothing, so it is told more than the last order
+	h.says("lead", "ann", "Measure the page.", true)
+	h.says("lead", "ann", "Then make it faster.", true)
+	h.again("told to stop")
+	h.settled()
+	heard := h.hears("ann")
+	if len(heard) == 0 {
+		t.Fatal("ann is told nothing")
+	}
+	has(t, "ann", heard[0], "Then make it faster.", "## Your orders before that one", "Measure the page.")
+	hasNot(t, "ann", heard[0], "4711")
+}

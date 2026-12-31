@@ -12,20 +12,34 @@ import (
 // Whose subscription a piece of work runs on (docs/adr/0029, 6).
 //
 // Subscriptions of different people are never pooled. Each agent carries who ordered its work
-// (SpawnSpec.For): the person who started it, or who started the one that started it. It runs on a
-// subscription of that person, or on one that its owner has lent to the project, and on no other
+// (SpawnSpec.For): the person who started it, or who started the one that started it, or who has
+// taken the work over (whose_project.go). It runs on a subscription of that person, and on no other
 // one: not at its start, not when a shift changes, and not because somebody names one. The same
 // holds for keys of models that a person has stored. What the installation brings belongs to
 // nobody, and everybody's work may use it.
+//
+// So everybody who orders work in a project can tell an agent what to do that runs on what the
+// installation pays for, or on nothing, as a shell does. What such an agent has others do, any of
+// them can have wanted. That goes with the work (SpawnSpec.words), from an agent to all that it
+// starts: it runs on nobody's own subscription, until one person takes it over.
 
-// Order is who ordered a piece of work, "" for the first person, and in which project it is.
-type Order struct{ Person, Team string }
+// Order is who ordered a piece of work, "" for the first person, and in which project it is. All: any of those who order
+// work there can have ordered it.
+type Order struct {
+	Person, Team string
+	All          bool
+}
+
+const (
+	wordsOfAll = "all" // of everybody who orders work in its project
+	wordsOfOne = "one" // of one person, who has taken it over
+)
 
 func (s SpawnSpec) order() Order {
 	if s.seat != nil { // it is in no project, and works for one
 		return s.seat.by
 	}
-	return Order{s.For, s.Team}
+	return Order{Person: s.For, Team: s.Team, All: s.words == wordsOfAll}
 }
 
 // orderOf is who ordered what an agent works on, by its ID.
@@ -76,28 +90,29 @@ func (r *Runtime) SomebodysSubscription() bool {
 	return slices.ContainsFunc(all, func(s Subscription) bool { return !strings.HasPrefix(s.ID, ofInstallation("")) })
 }
 
-// says makes what is lent known to MayRunOn. Whoever has changed it calls this, with mu.
-func (s *shifts) says() {
-	now := make(map[string][]string, len(s.Lent))
-	for account, teams := range s.Lent {
-		now[account] = slices.Clone(teams)
-	}
-	s.lent.Store(&now)
-}
-
 // MayRunOn says whether work of this order may run on a subscription or a stored key. It is asked
 // wherever work gets an account, with mu and without it, so it never waits for mu.
 func (r *Runtime) MayRunOn(account string, by Order) bool {
-	if strings.HasPrefix(account, ofInstallation("")) || by.Person != "" && account == firstAccountOf(by.Person) {
+	if strings.HasPrefix(account, ofInstallation("")) {
+		return r.mayOrder(by)
+	}
+	if !r.onTheirs(by) {
+		return false
+	}
+	if by.Person != "" && account == firstAccountOf(by.Person) {
 		return true
 	}
 	owner, here := r.ownerOf(account)
-	return here && (owner == by.Person || slices.Contains(r.LentTo()[account], by.Team))
+	return here && owner == by.Person
+}
+
+// onTheirs says whether work of this order runs on what a person has connected at all.
+func (r *Runtime) onTheirs(by Order) bool {
+	return r.mayOrder(by) && !(by.All && r.severalOrder(by.Team))
 }
 
 // onlyTheirs takes out of spec what this work may not run on. A new agent for which somebody names
-// such a one is refused. One that is there already has it from before, or its owner has taken it
-// back: it gets another one, or waits.
+// such a one is refused. One that is there already has it from before: it gets another one, or waits.
 func (r *Runtime) onlyTheirs(spec *SpawnSpec) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -114,20 +129,17 @@ func (r *Runtime) onlyTheirs(spec *SpawnSpec) error {
 	return nil
 }
 
-// forOrder are those of all on which this work may run: first those of the person who ordered it,
-// then what was lent to the project.
-func forOrder(all []room, by Order) []room {
-	var own, lent []room
-	for _, s := range all {
-		switch {
-		case !s.here:
-		case s.owner == by.Person:
-			own = append(own, s)
-		case slices.Contains(s.lent, by.Team):
-			lent = append(lent, s)
+// forOrder are those of all on which this work may run: those of the person who ordered it, while that one may order work
+// in its project.
+func (r *Runtime) forOrder(all []room, by Order) []room {
+	var mine []room
+	if r.onTheirs(by) {
+		for _, s := range all {
+			if s.here && s.owner == by.Person {
+				mine = append(mine, s)
+			}
 		}
 	}
-	mine := append(own, lent...)
 	first := map[string]int{} // by the maker; see room.first
 	for _, s := range mine {
 		if at, is := first[s.maker]; s.nth > 0 && (!is || s.nth < at) {
@@ -141,11 +153,20 @@ func forOrder(all []room, by Order) []room {
 }
 
 // needsTheirs is why work waits: the person who ordered it has no subscription here that can take
-// it, and nobody has lent one.
-type needsTheirs struct{ who string }
+// it, or orders no work in this project any more.
+type needsTheirs struct {
+	who       string
+	left, all bool
+}
 
 func (e needsTheirs) Error() string {
-	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one under More, Accounts, or somebody lends theirs to this project", e.who, e.who)
+	if e.left {
+		return fmt.Sprintf("%s ordered this work, and orders none in this project any more. It goes on as soon as somebody who does takes it over", e.who)
+	}
+	if e.all {
+		return "Everybody who orders work in this project can have ordered this, so it runs on no subscription of a single person, and nothing that the installation pays for can take it. It goes on as soon as one of them takes it over"
+	}
+	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one under their picture, My subscriptions, or somebody else who orders work here takes it over", e.who, e.who)
 }
 
 func (needsTheirs) Is(target error) bool { return target == errNoClaudeAccount }
@@ -159,106 +180,71 @@ func waitsForOwnSignIn(err error) bool {
 // noneFor is that error, as soon as there are several people. Else it is what one person reads.
 func (r *Runtime) noneFor(by Order, alone error) error {
 	if who := r.NameOfPerson(by.Person); who != "" {
-		return needsTheirs{who}
+		return needsTheirs{who, !r.mayOrder(by), !r.onTheirs(by)}
 	}
 	return alone
 }
 
-// Lend lets the work of a project run on a subscription, whoever ordered it, or ends that. Whether
-// it is the owner who asks says the caller.
-func (r *Runtime) Lend(account, team string, on bool) error {
+// forAll says whether everybody who orders work in its project can tell an agent what to do.
+func (r *Runtime) forAll(spec SpawnSpec) bool {
+	return spec.words == wordsOfAll || spec.words == "" && r.houseRuns(spec)
+}
+
+// notesForAll writes that down at each agent, and at those that such a one has started. What a person has taken over stays
+// that person's.
+func (r *Runtime) notesForAll() {
+	if r.rights.Load() == nil {
+		return
+	}
+	var open []*desired
+	var specs []SpawnSpec
 	r.mu.Lock()
-	known := r.teams[team] != nil
-	if on && !known && len(r.agentsInLocked(team)) > 0 { // one that nobody made. What is lent goes with it from now on
-		known = r.changeLocked(changed{teams: []*Team{r.newTeamLocked(team, "", "")}}) == nil
+	for _, d := range r.desired {
+		if d.spec.words == "" && !d.spec.itself && d.spec.seat == nil && d.spec.Team != trialTeam {
+			open, specs = append(open, d), append(specs, d.spec)
+		}
 	}
 	r.mu.Unlock()
-	switch {
-	case on && !r.hasSubscription(account) && !r.hasKey(account):
-		return ErrNoSuchAccount
-	case on && !known:
-		return fmt.Errorf("there is no project %q", team)
+	house := make([]bool, len(open))
+	for i, spec := range specs {
+		house[i] = r.houseRuns(spec)
 	}
-	defer r.wakeShifts()
-	err := r.changeShiftBook(func(b *shiftBook) {
-		now := without(b.Lent[account], team)
-		if on {
-			now = append(now, team)
-		}
-		if b.Lent == nil {
-			b.Lent = map[string][]string{}
-		}
-		if b.Lent[account] = now; len(now) == 0 {
-			delete(b.Lent, account)
-		}
-	})
-	if err == nil && on {
-		r.TriesWaiting()
-	}
-	return err
-}
-
-// hasKey says whether a key of this ID is stored.
-func (r *Runtime) hasKey(id string) bool {
-	if r.vault == nil {
-		return false
-	}
-	_, err := r.vault.GetValue(id)
-	return err == nil
-}
-
-// NotLent forgets to whom a subscription was lent, because it is gone.
-func (r *Runtime) NotLent(account string) {
 	r.mu.Lock()
-	_, was := r.shifts.Lent[account]
-	r.mu.Unlock()
-	if was {
-		_ = r.changeShiftBook(func(b *shiftBook) { delete(b.Lent, account) }) // a line about something that is gone does no harm
-	}
-}
-
-// LentTo are the projects to which each subscription is lent. Nobody changes what it answers.
-func (r *Runtime) LentTo() map[string][]string {
-	if now := r.shifts.lent.Load(); now != nil {
-		return *now
-	}
-	return map[string][]string{}
-}
-
-// lentWithTeamLocked keeps what was lent with its project: under its new name, or no more when now is
-// "". Else the next project of that name would have it.
-func (r *Runtime) lentWithTeamLocked(was, now string) {
-	changed := false
-	for account, teams := range r.shifts.Lent {
-		if !slices.Contains(teams, was) {
-			continue
-		}
-		changed, teams = true, without(teams, was)
-		if now != "" {
-			teams = append(teams, now)
-		}
-		if r.shifts.Lent[account] = teams; len(teams) == 0 {
-			delete(r.shifts.Lent, account)
+	defer r.mu.Unlock()
+	is := func(d *desired) {
+		if d.spec.words == "" && r.desired[d.id] == d {
+			d.spec.words = wordsOfAll
+			_ = r.saveLocked(d)
 		}
 	}
-	if changed {
-		r.shifts.says()
-		if err := r.shifts.write(r.stateDir); err != nil {
-			fmt.Fprintf(os.Stderr, "[agenity-shifts] to whom a subscription is lent is not kept: %v\n", err)
+	for i, d := range open {
+		if house[i] {
+			is(d)
+		}
+	}
+	for _, d := range open {
+		for _, id := range d.above() {
+			if up := r.desired[id]; up != nil && up.spec.words != "" {
+				if up.spec.words == wordsOfAll {
+					is(d)
+				}
+				break
+			}
 		}
 	}
 }
 
-// leavesNotTheirs ends every run on a subscription on which that work may not run any more: its owner
-// has taken it back, was taken out, or a version before had them in common. The agent goes on with
-// its conversation on another one of its order, or it waits for one and says so.
+// leavesNotTheirs ends every run that may not go on: on a subscription whose owner was taken out, that somebody else has taken
+// the work over from, or that a version before had in common with others, and all work of somebody who orders none in the
+// project any more. The agent goes on with its conversation on another one of its order, or it waits for one and says so.
 func (r *Runtime) leavesNotTheirs() {
+	r.notesForAll()
 	r.mu.Lock()
 	var itself *desired
 	var names []string
 	for _, d := range r.desired {
 		may := func(on string) bool { return on == "" || r.MayRunOn(on, d.spec.order()) }
-		if d.state != stateRuns || d.stopped || may(d.spec.ClaudeAccount) && may(d.spec.ClaudeTokenID) {
+		if d.state != stateRuns || d.stopped || r.mayOrder(d.spec.order()) && may(d.spec.ClaudeAccount) && may(d.spec.ClaudeTokenID) {
 			continue
 		}
 		if d.spec.itself {
@@ -326,9 +312,10 @@ func (r *Runtime) leavesAccount(name string) error {
 // TriesWaiting starts those anew that wait for a subscription.
 func (r *Runtime) TriesWaiting() {
 	r.mu.Lock()
+	now := time.Now()
 	for _, d := range r.desired {
 		if d.state == stateWaiting {
-			d.next = time.Now()
+			d.next = now
 		}
 	}
 	r.mu.Unlock()

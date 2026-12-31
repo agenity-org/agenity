@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -28,11 +30,14 @@ type Scribe struct {
 	// Outside is the branch that has the change of a ticket while the main branch does not have it, "" for none or when nobody
 	// knows. What was pushed before merged is in. Nil where no work is checked. See internal/delivery.
 	Outside func(ctx context.Context, repo string, number int, merged time.Time) string
+	Plans   persistence.PlanRepository // see KeepPlans
+	Desk    PlanDesk
 
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
-	clock *time.Location // see Clock
+	done  func(project string, epic Epic, tickets int) // see OnEpicDone
+	clock *time.Location                               // see Clock
 }
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
@@ -58,6 +63,7 @@ type kept struct {
 	pulled  time.Time                   // when the newest pull request was changed that was read with the project
 	tickets map[int]Issue               // as the server showed them last, without their text
 	looked  map[int]time.Time           // when one of them was read alone, see Look
+	epics   map[int]Epic                // as the server showed them last, by their numbers
 	asOf    time.Time                   // when that was
 	logged  bool                        // all that had happened was read once, and is in the log
 	said    string                      // what went wrong the last time
@@ -70,6 +76,8 @@ type kept struct {
 
 	judges sync.Mutex
 	scored map[string]*scored // by where a day ends, see Scores
+
+	plans planned // see KeepPlans
 }
 
 type scored struct {
@@ -273,6 +281,9 @@ func (s *Scribe) Read(ctx context.Context, repo string) error {
 	s.mu.Unlock()
 
 	news, err := s.read(ctx, project, k)
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return err // whoever asked has gone, or Agenity ends: that says nothing about the server
+	}
 	if err == nil {
 		k.read = began
 	}
@@ -329,7 +340,7 @@ func (k *kept) shows(issues []Issue, all bool, asked time.Time) (news bool) {
 		i.Text = "" // nobody needs it here, and it can be long
 		was, there := before[i.Number]
 		news = news || !there || was.Title != i.Title || was.Column != i.Column || was.Closed != i.Closed || was.Points != i.Points ||
-			was.Type != i.Type || was.Proven != i.Proven || was.Comments != i.Comments || len(was.Labels) != len(i.Labels) || !slices.Equal(was.Assignees, i.Assignees)
+			was.Type != i.Type || was.Proven != i.Proven || was.Comments != i.Comments || len(was.Labels) != len(i.Labels) || !slices.Equal(was.Assignees, i.Assignees) || was.epic() != i.epic()
 		k.tickets[i.Number] = i
 	}
 	return news || all && len(k.tickets) != had

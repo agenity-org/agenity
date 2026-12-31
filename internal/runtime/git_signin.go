@@ -82,7 +82,7 @@ func (p *GitProvider) Fresh(stateDir string) error {
 	_, host, _ := strings.Cut(discovery.Home(discovery.Kind(p.Kind), p.RepoURL), "://")
 	switch {
 	case p.SignIn.Ended:
-		return &GitRefusal{Private: true, Words: "Your sign-in at " + host + " has ended. Sign in there again, under More, Accounts."}
+		return &GitRefusal{Private: true, Words: "Your sign-in at " + host + " has ended. Sign in there again, under Connectors."}
 	case err == nil:
 		return nil
 	}
@@ -177,7 +177,7 @@ func (r *Runtime) GitLoginFor(by Caller, server string) (user, password string, 
 	if its := projects[filepath.Base(clone)]; its != nil {
 		if i := slices.IndexFunc(its.Accounts, func(b boundAccount) bool { return b.Server == server }); i >= 0 {
 			var has bool
-			if login, has = its.loginOf(gitLogins(r.stateDir), server, ""); !has || !its.Accounts[i].is(login) {
+			if login, has = its.loginOf(gitLogins(r.stateDir), server, "", nil); !has || !its.Accounts[i].is(login) {
 				return "", "", none
 			}
 		}

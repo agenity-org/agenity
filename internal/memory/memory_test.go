@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -369,6 +370,8 @@ func TestTicketsAndPullRequests(t *testing.T) {
 	})
 }
 
+var aTime = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)`)
+
 // Somebody has written a password into a file, a page and a ticket. The memory finds all around it, and never says it:
 // not to a search, not when the file is opened, and not in its database.
 func TestNoSecretComesIntoIt(t *testing.T) {
@@ -424,7 +427,7 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 			if o := says(k.Open(t.Context(), who, "file:"+file.name)); !strings.Contains(o, file.near) || !strings.Contains(o, credential.LeftOut) {
 				t.Errorf("%s: %s", file.name, o)
 			}
-			if !HasSecret(file.name, file.content) || HasSecret(file.name, file.content[:len(file.content)/2]) {
+			if !HasSecret(t.Context(), file.name, file.content) || HasSecret(t.Context(), file.name, file.content[:len(file.content)/2]) {
 				t.Errorf("%s may be kept, or a broken one may not", file.name)
 			}
 		}
@@ -445,6 +448,7 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 		if says(sources, err); len(sources) < 4 {
 			t.Errorf("there are %d", len(sources))
 		}
+		all = aTime.ReplaceAllString(all, "a time") // one of 58.840555 seconds has a PIN in it, too
 		for _, no := range secrets {
 			if i := strings.Index(all, no); i >= 0 {
 				t.Errorf("it says %s: …%s", no, all[max(0, i-200):i+20])

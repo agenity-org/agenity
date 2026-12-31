@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -21,8 +20,11 @@ const (
 )
 
 func (s *Server) gitOf(person string) ([]gitLeft, error) {
-	uses, err := runtime.UseOfGitAccounts(s.rt.StateDir(), s.People.Of(people.GitAccount, person))
 	all := []gitLeft{}
+	if person == s.People.First() { // they never leave
+		return all, nil
+	}
+	uses, err := runtime.UseOfGitAccounts(s.rt.StateDir(), person)
 	for _, use := range uses {
 		all = append(all, gitLeft{use, use.Organization})
 	}
@@ -43,7 +45,8 @@ func (s *Server) gitOfPerson(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"accounts": all})
 }
 
-// leavesGit settles the Git accounts of somebody who is out, as the first person has said, or else as Agenity proposes.
+// leavesGit settles the Git accounts of somebody who is out, as the first person has said, or else as Agenity proposes. It
+// has to come before PersonLeft, which makes the projects forget the accounts that are still theirs.
 func (s *Server) leavesGit(person string, said map[string]string) error {
 	if s.rt == nil {
 		return nil
@@ -55,22 +58,19 @@ func (s *Server) leavesGit(person string, said map[string]string) error {
 			stays = word == gitStays
 		}
 		if stays {
-			err = errors.Join(err, s.People.Own(people.GitAccount, runtime.WithoutUser(one.ID), s.People.First()))
+			err = errors.Join(err, s.rt.GitStays(one.ID, person))
 		} else {
-			err = errors.Join(err, s.disconnectGit(one.ID))
+			err = errors.Join(err, s.disconnectGit(one.ID, person))
 		}
 	}
 	return errors.Join(err, runtime.ForgetCommitName(s.rt.StateDir(), person))
 }
 
-// disconnectGit takes an account out, and then it is nobody's.
-func (s *Server) disconnectGit(id string) error {
-	if err := s.rt.DisconnectGit(id); err != nil {
+// disconnectGit takes an account of a person out.
+func (s *Server) disconnectGit(id, person string) error {
+	if err := s.rt.DisconnectGit(id, person); err != nil {
 		return err
 	}
 	s.discovery.Forget(id)
-	if s.People != nil {
-		s.People.Disown(people.GitAccount, runtime.WithoutUser(id))
-	}
 	return nil
 }

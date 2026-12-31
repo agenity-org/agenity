@@ -376,7 +376,7 @@ func TestARefusalLeavesTheIssueWhereItWas(t *testing.T) {
 			t.Fatalf("%+v %v", list, err)
 		}
 		words := map[string]string{"github": "“repo”, or “Issues: read and write”", "gitlab": "“api”", "gitea": "“issue: read and write”"}[h.Kind]
-		words = fmt.Sprintf("The connected account at %s (Ada) may not change the issues of this repository. Connect one that may, with a token for %s, under More, Accounts.", b.Server, words)
+		words = fmt.Sprintf("The connected account at %s (Ada) may not change the issues of this repository. Connect one that may, with a token for %s, under Connectors.", b.Server, words)
 		h.Changes()
 		refused(t, b.Move(context.Background(), 1, "status/uat"), http.StatusUnprocessableEntity, words)
 		if asked := h.Changes(); len(asked) != 1 || strings.HasPrefix(asked[0], "DELETE") {
@@ -405,7 +405,7 @@ func TestTheBoardSaysWhatHelps(t *testing.T) {
 			t.Errorf("the server is called %q", at)
 		}
 		_, _, err := b.List(ctx, "")
-		refused(t, err, http.StatusUnprocessableEntity, at+" does not accept the stored token any more. Connect your account there again under More, Accounts.")
+		refused(t, err, http.StatusUnprocessableEntity, at+" does not accept the stored token any more. Connect your account there again under Connectors.")
 
 		b = open(t, h, h.Token)
 		other, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token, DisplayName: "Work"}), h.URL+"/ada/other")
@@ -561,7 +561,7 @@ func TestWhoIsAsked(t *testing.T) {
 	}
 	for address, words := range map[string]string{
 		"https://bitbucket.org/ada/app":            "The Board cannot show the issues of Bitbucket. It works with repositories on GitHub, GitLab and Gitea.",
-		"https://elsewhere.example.org/ada/app":    "To see the issues of this repository, connect your account at elsewhere.example.org under More, Accounts.",
+		"https://elsewhere.example.org/ada/app":    "To see the issues of this repository, connect your account at elsewhere.example.org under Connectors.",
 		"https://github.com.example.org/ada/app":   "connect your account at github.com.example.org",
 		"https://code.example.com/ada/app":         "connect your account at code.example.com", // not in the folder of its GitLab
 		"https://github.com/ada/app/../../user":    "This is not the address of a repository on GitHub.",

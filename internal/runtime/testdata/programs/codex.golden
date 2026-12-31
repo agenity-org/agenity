@@ -1,16 +1,20 @@
 ##### in a container, no account, no model
-does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under More, Accounts
+does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under your picture, My subscriptions
 also state/agents-folders.json
+also state/whose-files.json
 
 ##### in a container, every account, a model and a prompt
-does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under More, Accounts
+does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under your picture, My subscriptions
 also state/agents-folders.json
+also state/whose-files.json
 
 ##### in the person's home, no account, no model
-does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under More, Accounts
+does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under your picture, My subscriptions
 also state/agents-folders.json
+also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
-does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under More, Accounts
+does not start: runtime.Spawn: no ChatGPT subscription is signed in. Connect it under your picture, My subscriptions
 also state/agents-folders.json
+also state/whose-files.json
 

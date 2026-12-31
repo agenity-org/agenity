@@ -51,6 +51,14 @@ func anyway(r *http.Request) bool { return r.URL.Query().Get("anyway") == "true"
 
 // refuse answers with the reason, in words that the page can show as they are.
 func refuse(w http.ResponseWriter, err error) {
+	if no := (refused{}); errors.As(err, &no) {
+		writeJSON(w, no.status, map[string]any{"error": no.why})
+		return
+	}
+	if errors.As(err, new(runtime.NotYours)) {
+		notYours(err).write(w)
+		return
+	}
 	says := map[string]any{"error": plain(err)}
 	if no := (*runtime.NoMemory)(nil); errors.As(err, &no) {
 		says["anyway"] = no.Anyway

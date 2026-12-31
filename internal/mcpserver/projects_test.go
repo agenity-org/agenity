@@ -18,7 +18,7 @@ type alone struct{ rt *runtime.Runtime }
 
 func (alone) Lead(string) (string, bool)                                 { return "", false }
 func (alone) Tell(context.Context, string, string, string, string) error { return nil }
-func (alone) Record(string, string, string)                              {}
+func (alone) Record(string, string, string, string)                      {}
 func (a alone) Holder(repo string, number int) string                    { return a.rt.TicketHolders(repo)[number] }
 
 // The lead of a project says which ticket others may take, and never one that somebody has.

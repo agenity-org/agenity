@@ -1,12 +1,12 @@
 package runtimehttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/auth/issuertest"
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -71,8 +72,8 @@ func TestOnlyWhatAgenityMadeOfItGoesToAProject(t *testing.T) {
 		t.Errorf("what a new conversation of Grace knows: %s", said)
 	}
 	// The model is told so, too, and not when there is one person.
-	if !strings.Contains(h.person.whatGoesOut(h.graceID), "everybody reads the projects") {
-		t.Error("Agenity does not know that everybody reads a project")
+	if !strings.Contains(h.person.whatGoesOut(h.graceID), "a project is read by all who are in it") {
+		t.Error("Agenity does not know who reads a project")
 	}
 }
 
@@ -88,7 +89,8 @@ func TestWordsFromBeforeOthersCameStayWithTheirPerson(t *testing.T) {
 	_, err := h.above.PassOn(t.Context(), "ann", "Blue.", nil, nil, false)
 	h.works("passes it on", err)
 	h.ends("It waits.")
-	token, _ := comesIn("Grace")
+	token, id := comesIn("Grace")
+	h.lets("shop", id, rights.Looks)
 	h.person.steps = func() map[string]bool { return nil }
 	h.person.handOverNow(t.Context(), time.Now())
 	same(t, "ann, for Grace", h.sees(token, "ann"), "The first person: (Agenity passed this on, in short: Blue.)")
@@ -159,6 +161,7 @@ func TestAPhoneWaitsForASignInOfTheCompany(t *testing.T) {
 		s.PhoneLasts = 4 * time.Second
 	})}
 	h.can.Store(true)
+	h.ada = func() string { return comes("ada") }
 	h.asked("ann", "shop", "tech-lead")
 	hub := httptest.NewServer(rooms.NewHub())
 	defer hub.Close()
@@ -466,11 +469,13 @@ func TestTheAccountForAVoiceBelongsToWhoeverConnectedIt(t *testing.T) {
 
 // ─── subscriptions, over the page ────────────────────────────────
 
-func TestOnlyWhoeverConnectedASubscriptionLendsIt(t *testing.T) {
+// A subscription pays for the orders of whoever connected it, and of nobody else: also not in a project of both, and also
+// not for the first person.
+func TestASubscriptionIsForWhoeverConnectedIt(t *testing.T) {
 	s, _ := claudeServer(t, "sleep 60")
 	comesIn := onAPC(t, s)
 	grace, graceID := comesIn("Grace")
-	eve, _ := comesIn("Eve")
+	eve, eveID := comesIn("Eve")
 	for _, id := range []string{"adas", "graces"} {
 		signedInTo(t, s.rt.StateDir(), id)
 	}
@@ -480,64 +485,46 @@ func TestOnlyWhoeverConnectedASubscriptionLendsIt(t *testing.T) {
 	if _, _, err := s.rt.CreateTeam("shop", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	const lent = "/api/v1/claude-accounts/graces/lent/shop"
+	for _, who := range []string{graceID, eveID} {
+		if err := s.rt.Rights().Let("shop", rights.Who{Person: who, May: rights.Orders}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for who, token := range map[string]string{"Ada": firstToken, "Eve": eve} {
-		for _, one := range []struct{ method, path, body string }{{"PUT", lent, ""}, {"DELETE", lent, ""}, {"PATCH", "/api/v1/claude-accounts/graces", `{"use":"self"}`}, {"PATCH", "/api/v1/claude-accounts/graces", `{"name":"mine"}`},
+		for _, one := range []struct{ method, path, body string }{{"PATCH", "/api/v1/claude-accounts/graces", `{"use":"self"}`}, {"PATCH", "/api/v1/claude-accounts/graces", `{"name":"mine"}`},
 			{"POST", "/api/v1/claude-accounts/graces/hand-over", "{}"}, {"DELETE", "/api/v1/claude-accounts/graces", ""}, {"POST", "/api/v1/claude-logins", `{"account":"graces"}`}} {
 			if w := answer(t, s, token, one.method, one.path, one.body, 403, nil); !strings.Contains(w.Body.String(), "Somebody else has connected this one") {
 				t.Errorf("%s, %s %s: %s", who, one.method, one.path, w.Body)
 			}
 		}
 	}
-	starts := func(token, name, team string) *httptest.ResponseRecorder {
-		b, _ := json.Marshal(map[string]any{"name": name, "agent": "claude-code", "cwd": t.TempDir(), "team": team, "claude_token_id": "graces"})
+	starts := func(person, name string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(map[string]any{"name": name, "agent": "claude-code", "cwd": t.TempDir(), "team": "shop", "claude_token_id": "graces"})
 		t.Cleanup(func() { _ = s.rt.Stop(name) })
-		return answer(t, s, token, "POST", "/api/v1/sessions", string(b), 0, nil)
+		w, r := httptest.NewRecorder(), httptest.NewRequest("POST", "/api/v1/sessions", bytes.NewReader(b))
+		s.sessionsRoot(w, r.WithContext(s.inNameOf(r.Context(), person)))
+		return w
 	}
-	if w := starts(eve, "one", "shop"); w.Code != 403 || !strings.Contains(w.Body.String(), "This subscription belongs to somebody else") {
-		t.Errorf("Eve names it: %d %s", w.Code, w.Body)
+	for i, person := range []string{"", eveID} {
+		if w := starts(person, fmt.Sprintf("other-%d", i)); w.Code != 403 || !strings.Contains(w.Body.String(), "This subscription belongs to somebody else") {
+			t.Errorf("%q names it: %d %s", person, w.Code, w.Body)
+		}
 	}
-	answer(t, s, grace, "PUT", lent, "", 200, nil)
-	var seen struct {
-		Lent   map[string][]string
-		Owners map[string]string
-		Yours  []string
-		Rules  bool
+	if w := starts(graceID, "hers"); w.Code/100 != 2 {
+		t.Errorf("Grace names it: %d %s", w.Code, w.Body)
 	}
-	answer(t, s, eve, "GET", "/api/v1/claude-accounts", "", 200, &seen)
-	if !slices.Equal(seen.Lent["graces"], []string{"shop"}) || seen.Owners["graces"] != "Grace" || len(seen.Yours) > 0 || seen.Rules {
-		t.Errorf("Eve sees %+v", seen)
-	}
-	var list struct{ Events []runtime.Event }
-	answer(t, s, eve, "GET", "/api/v1/events", "", 200, &list)
-	if !slices.ContainsFunc(list.Events, func(e runtime.Event) bool {
-		return e.Kind == "subscription_lent" && e.By == "Grace" && strings.Contains(e.Body, "shop")
-	}) {
-		t.Errorf("the project does not say who has lent it: %+v", list.Events)
-	}
-	if w := starts(eve, "two", "shop"); w.Code/100 != 2 {
-		t.Errorf("Eve in the project that has it: %d %s", w.Code, w.Body)
-	}
-	if w := starts(eve, "three", "other"); w.Code != 403 {
-		t.Errorf("Eve in another project: %d %s", w.Code, w.Body)
-	}
-	// What an agent can run on, as the page shows it: what is theirs, and what is lent to this project.
-	offers := func(token, team string) bool {
-		w := answer(t, s, token, "GET", "/api/v1/register?team="+url.QueryEscape(team), "", 200, nil)
-		return strings.Contains(w.Body.String(), `"graces"`)
-	}
-	if !offers(eve, "shop") || offers(eve, "other") || offers(firstToken, "") || !offers(grace, "other") {
-		t.Errorf("offered: Eve in the shop %v, elsewhere %v, Ada %v, Grace %v", offers(eve, "shop"), offers(eve, "other"), offers(firstToken, ""), offers(grace, "other"))
-	}
-	answer(t, s, grace, "DELETE", lent, "", 200, nil)
-	if w := starts(eve, "four", "shop"); w.Code != 403 {
-		t.Errorf("after Grace has taken it back: %d %s", w.Code, w.Body)
+	// What an agent can run on, as the page shows it: what is theirs alone.
+	for token, offered := range map[string]bool{firstToken: false, eve: false, grace: true} {
+		w := answer(t, s, token, "GET", "/api/v1/register?team=shop", "", 200, nil)
+		if strings.Contains(w.Body.String(), `"graces"`) != offered {
+			t.Errorf("the subscription of Grace is offered to her and to nobody else, but: %v", !offered)
+		}
 	}
 	// The first person takes away what somebody has left, and only then.
 	answer(t, s, firstToken, "DELETE", "/api/v1/people/"+graceID, "", 200, nil)
 	answer(t, s, eve, "DELETE", "/api/v1/claude-accounts/graces", "", 403, nil)
 	answer(t, s, firstToken, "PATCH", "/api/v1/claude-accounts/graces", `{"use":"self"}`, 403, nil)
-	if err := s.rt.Stop("two"); err != nil { // else it leaves the subscription at the next look at the shifts
+	if err := s.rt.Stop("hers"); err != nil {
 		t.Fatal(err)
 	}
 	answer(t, s, firstToken, "DELETE", "/api/v1/claude-accounts/graces", "", 200, nil)
@@ -582,13 +569,14 @@ func TestWhoDidSomethingToAnAgent(t *testing.T) {
 	do(h.grace(), "DELETE", "/api/v1/sessions/eva", ``)
 	last("agent_removed", "Grace")
 	do(h.ada(), "POST", "/api/v1/sessions/bob/rename", `{"new_name":"tom"}`)
-	last("agent_renamed", "") // herself
-	do(h.grace(), "PUT", "/api/v1/canon", `{"body":"Be kind.","updated_by":"Ada"}`)
+	last("agent_renamed", "")                                                               // herself
+	answer(t, h.person, h.grace(), "PUT", "/api/v1/canon", `{"body":"Be kind."}`, 403, nil) // they hold for all projects
+	do(h.ada(), "PUT", "/api/v1/canon", `{"body":"Be kind.","updated_by":"Grace"}`)
 	var rules struct {
 		UpdatedBy string `json:"updated_by"`
 	}
 	answer(t, h.person, h.ada(), "GET", "/api/v1/canon", "", 200, &rules)
-	if rules.UpdatedBy != "Grace" {
+	if rules.UpdatedBy == "Grace" || rules.UpdatedBy == "" {
 		t.Errorf("%q has written them", rules.UpdatedBy)
 	}
 }

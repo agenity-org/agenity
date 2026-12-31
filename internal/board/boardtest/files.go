@@ -70,11 +70,25 @@ func (h *Host) answerFile(a answer, r *http.Request, rest string, sent map[strin
 		a.say(200, map[string]any{"type": "file", "path": path, "sha": id, "html_url": link})
 	case r.Method == http.MethodGet && h.Kind != "gitlab" && h.isFolder(path):
 		a.say(200, []any{map[string]any{"type": "file"}})
-	case r.Method == http.MethodGet || r.Method != method:
+	case r.Method == http.MethodGet || r.Method != method && r.Method != http.MethodDelete || r.Method == http.MethodDelete && !there:
 		a.no(404)
 	case h.Guarded:
 		a.w.WriteHeader(forbidden)
 		_, _ = io.WriteString(a.w, guarded)
+	case r.Method == http.MethodDelete:
+		text := func(name string) string { s, _ := sent[name].(string); return s }
+		message := text("message") + text("commit_message")
+		if message == "" || h.Kind == "gitlab" && text("branch") != "main" || h.Kind != "gitlab" && text("sha") != id {
+			a.w.WriteHeader(422)
+			return true
+		}
+		delete(h.files, path)
+		h.commits = append(h.commits, message)
+		if h.Kind == "gitlab" {
+			a.w.WriteHeader(http.StatusNoContent)
+		} else {
+			a.say(200, map[string]any{"content": nil, "commit": map[string]any{"sha": id}})
+		}
 	case there:
 		a.w.WriteHeader(status)
 		_, _ = io.WriteString(a.w, exists)

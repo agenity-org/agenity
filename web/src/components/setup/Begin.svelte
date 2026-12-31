@@ -12,6 +12,7 @@
   import SetupWizard from './SetupWizard.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { loadChats } from '../../lib/chats.svelte.js';
+  import { line } from '../../lib/line.svelte.js';
   import { ask, onSetupChanged, stepOfAddress } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
@@ -37,7 +38,7 @@
 <div class:whole={!inside}>
   {#if setup && asks}
     <SetupWizard {setup} {inside} onfinish={async () => { await loadChats(); asks = false; setup = null; look(); }} />
-  {:else if setup || silent}
+  {:else if setup || silent || (line.cut && sessions.length)}<!-- without a line one can write down already what there is to do -->
     <LeadStart {sessions} {onstarted} {inside} />
   {:else}<div class="looks"><Waiting what={w.begin.whatIsThere} /></div>
   {/if}

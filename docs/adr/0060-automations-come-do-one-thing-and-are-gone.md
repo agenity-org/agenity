@@ -81,12 +81,19 @@ What an outsider has written is not even in what the run is told: that names the
 
 What stays possible: a run says something wrong, because somebody outside wrote something wrong. So its results are tickets, pages to look at and questions, and nothing that happens by itself.
 
-**10. On what it runs.** On the plan of the person who made it, also when others have lent theirs to the project: nobody else is there at night to notice. Or on a model that is paid by use, with the key that this person can use. When that
+**10. On what it runs.** On the plan of the person who made it, and on that of nobody else. Or on a model that is paid by use, with the key that this person can use. When that
 plan has no room the run waits, and after a day it is dropped with that reason. The list of the people (`internal/people`) says whose an automation is, as it does for phones and subscriptions, and not the ID in its record. So it stays
-with its human when somebody else becomes the first person, and what they have pays for it. When its owner is not here any more, or nobody has been in its project for a quarter of an hour, it is switched off with that reason. Its owner hears
-one line about that, and when they are gone, whoever is first. Who changes an automation of somebody else can do so only as far as it does not run on what is theirs: what it does and on what it runs is for its owner. Everybody of the project can switch it off or stop a run.
+with its human when somebody else becomes the first person, and what they have pays for it. Who changes an automation of somebody else can do so only as far as it does not run on what is theirs: what it does and on what it runs is for its
+owner. Whoever orders work in the project can switch it off or stop a run, and whoever owns the project can remove it. Whoever only looks sees it with its runs, and not on which subscription it runs. An automation belongs to a repository, so it
+is seen by those who are in a project that works there ([0062](0062-a-project-belongs-to-people.md)).
 
-**11. An agent can propose one** (`agenity.propose_automation`). It stands there switched off, and the person reads one line about it. On what it runs and what it may cost is not for an agent to say. Only a person switches on, and it is theirs from then on. Until then everybody here can change it. So a proposed one has a version (`version`, over all that can be changed), and the yes names the one that the person has
+It rests, switched off with that reason, when its owner is not here any more, when they may no longer order work there, or when nobody has been in its project for a quarter of an hour. In the first two cases Agenity looks for that before anything
+else: its run ends, and what waits or was not yet brought goes to nobody. Its owner hears one line about it, and when they are gone, whoever is first.
+
+What it says to the lead of the project are words of its owner. So only a lead that works for its owner, or for all on what the installation pays for, hears them, and what that one starts is work for all
+([0062](0062-a-project-belongs-to-people.md), 3). When there is none the result waits, and says for whom the lead works. A question and a page of it come from Agenity itself then.
+
+**11. An agent can propose one** (`agenity.propose_automation`). It stands there switched off, and the person who has ordered the work of that agent reads one line about it. On what it runs and what it may cost is not for an agent to say. Only a person switches on, and it is theirs from then on. Until then whoever orders work in that project can change it. So a proposed one has a version (`version`, over all that can be changed), and the yes names the one that the person has
 looked at (`seen`). When it is another one by then, nothing is switched on and they look again. A secret for its calls that somebody has made before the yes opens nothing after it.
 
 **12. Agents of others, over A2A 1.0.** An automation can run on an agent that Agenity does not start; kagent is the first. The person gives the address of its card, and a key when it wants one. `internal/colleague` is the wall to A2A: beyond it

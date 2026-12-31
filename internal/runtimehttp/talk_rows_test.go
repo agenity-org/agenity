@@ -24,16 +24,22 @@ type talkers struct {
 	deliverer *runtime.A2ADeliverer
 }
 
-func newTalkers(t *testing.T) *talkers {
+func newTalkers(t *testing.T) *talkers { return newTalkersIn(t, true) }
+
+// newTalkersIn gives the daemon the database too, or lets it work with files alone.
+func newTalkersIn(t *testing.T, database bool) *talkers {
 	t.Helper()
-	h := newHousehold(t)
 	path := filepath.Join(t.TempDir(), "agenity.db")
 	store, err := sqlite.NewStore(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	all := &talkers{household: h, store: store, path: path}
+	var given persistence.Store
+	if database {
+		given = store
+	}
+	all := &talkers{household: newHouseholdWith(t, given), store: store, path: path}
 	all.stores()
 	return all
 }

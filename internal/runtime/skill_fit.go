@@ -206,7 +206,7 @@ func (r *Runtime) MeasureSkills(program, model string, all bool, person string) 
 	if len(todo) == 0 {
 		return ErrTrial("All of it is measured.")
 	}
-	if m.by = (Order{person, trialTeam}); !r.MayRunOn(m.account, m.by) {
+	if m.by = (Order{Person: person, Team: trialTeam}); !r.MayRunOn(m.account, m.by) {
 		m.account = "" // the start takes one of theirs, or says that there is none
 	}
 	return r.begin(m, todo)

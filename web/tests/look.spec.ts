@@ -35,13 +35,13 @@ for (const [name, scheme] of Object.entries(SCHEMES)) test(`every colour of ${na
       const c = on(surface, look, name as keyof typeof SCHEMES) as Record<string, string>;
       least(4.5, `letters on the sun, ${surface}, ${look}`, onSunOf(surface, look, name as keyof typeof SCHEMES), c.sun);
       for (const ground of ['ground', 'tint']) {
-        for (const text of ['ink', 'soft', 'red', 'sea']) least(4.5, `${text} on ${ground}, ${surface}, ${look}`, c[text], c[ground]);
+        for (const text of ['ink', 'soft', 'red', 'sea', 'good', 'warn']) least(4.5, `${text} on ${ground}, ${surface}, ${look}`, c[text], c[ground]);
         least(3, `edge on ${ground}, ${surface}, ${look}`, c.edge, c[ground]);
       }
     }
     const pick = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16);
     const wash = (c: string, part: number) => '#' + [1, 3, 5].map((i) => Math.round(pick(c, i) * part + pick(here.ground, i) * (1 - part)).toString(16).padStart(2, '0')).join('');
-    for (const c of ['red', 'sea'] as const) for (const text of [c, 'ink', 'soft'] as const) least(4.5, `${text} on the wash of ${c}, ${look}`, here[text], wash(here[c], 0.1));
+    for (const c of ['red', 'sea', 'good', 'warn'] as const) for (const text of [c, 'ink', 'soft'] as const) least(4.5, `${text} on the wash of ${c}, ${look}`, here[text], wash(here[c], 0.1));
     for (const text of ['ink', 'soft'] as const) least(4.5, `${text} on the wash of the sun, ${look}`, here[text], wash(here.sun, scheme.wash / 100));
     least(3, `the badge on the ground, ${look}`, badge.ground, here.ground);
     least(4.5, `the number in the badge, ${look}`, badge.ink, badge.ground);
@@ -266,10 +266,10 @@ test('a sentence that sends somebody to a place calls it as the page does', () =
   let read = 0;
   for (const folder of ['web/src', 'internal', 'mobile/app/src', 'mobile/core']) for (const file of readdirSync(root + folder, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(js|ts|tsx|svelte|astro|go)$/.test(f) && !f.includes('node_modules'))) {
     read++;
-    for (const found of readFileSync(`${root}${folder}/${file}`, 'utf8').match(/(?:in the settings,? under|\bSettings(?:,| ▸|, then)) [“"]?(?:Accounts|Voice|Phones|All agents|Roles|Skills)/g) ?? []) wrong.push(`${file}: ${found}`);
+    for (const found of readFileSync(`${root}${folder}/${file}`, 'utf8').match(/(?:under [“\"\\]*More[”\"\\]*,|\bunder State\b|\bState, Checks\b|\bMore, then\b|\bMore, (?:Accounts|Checks|Clusters|Phones|Appearance)|(?:in the settings,? under|\bSettings(?:,| ▸|, then)) [“"]?(?:Accounts|Voice|Phones|All agents|Roles|Skills))/g) ?? []) wrong.push(`${file}: ${found}`);
   }
   expect(read, 'it reads the files').toBeGreaterThan(500);
-  expect(wrong).toEqual([]); // the place is called "More" since docs/adr/0034
+  expect(wrong).toEqual([]); // since docs/adr/0064 each of them has a page of its own
 });
 
 // Whoever translates the page finds all of it in one folder, and nothing stays English in the middle of another language.

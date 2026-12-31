@@ -61,7 +61,7 @@ func (s *Server) proposes(args json.RawMessage, w who) (any, *rpcErr) {
 	ctx, end := context.WithTimeout(context.Background(), 20*time.Second)
 	defer end()
 	v, err := s.Automations.Propose(ctx, automations.Automation{Name: a.Name, Does: a.Does, Project: runtime.RepoAddress(repo), May: a.May,
-		When: automations.When{Clock: a.Clock, Event: automations.Event(a.Event), Zone: a.Zone}}, w.Name)
+		When: automations.When{Clock: a.Clock, Event: automations.Event(a.Event), Zone: a.Zone}}, w.Name, s.rt.OrderOf(w.Caller).Person)
 	if err != nil {
 		code := -32000
 		if errors.As(err, new(automations.ErrNo)) {

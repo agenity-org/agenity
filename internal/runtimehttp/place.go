@@ -27,6 +27,7 @@ var inWords = map[string]string{
 	"home": "Home", "state": "State", "score": "State, what one of its scores is made of", "board": "Board", "ticket": "Board", "team": "Team", "agent": "the page of an agent", "watch": "terminals side by side",
 	"room": "the messages of the team", "library": "Library", "document": "Library, a document", "mine": "Library, what Agenity knows about them",
 	"own": "Library, what Agenity knows about them", "projects": "Projects", "waits": "Who waits for whom", "more": "More", "settings": "Settings", "new": "New work",
+	"inbox": "Inbox", "chat": "Chat", "map": "Library", "people": "People", "connectors": "Connectors", "places": "Places", "records": "Records", "me": "their own pages",
 }
 
 // stands says in a word where a ticket is.
@@ -53,9 +54,12 @@ func (s *Server) inFront(ctx context.Context, p *onPage) string {
 		At      string  `json:"as_it_was_on,omitempty"`
 	}{Place: inWords[p.Place], Before: p.Before}
 	project := p.Project
-	if one, known := s.rt.Standing(p.Agent); known && !one.Itself() {
+	if one, known := s.rt.Standing(p.Agent); known && !one.Itself() && s.seesAgent(ctx, p.Agent) {
 		is.Agent = p.Agent
 		project = cmp.Or(one.Team, project)
+	}
+	if !s.sees(ctx, project) {
+		project = ""
 	}
 	clock := s.rt.PersonsClock(s.who(ctx))
 	if repo, names, _ := s.repoOf(project); project != "" && len(names) > 0 {
@@ -75,7 +79,7 @@ func (s *Server) inFront(ctx context.Context, p *onPage) string {
 			}
 		}
 	}
-	if project == "" && slices.Contains([]string{"home", "team", "watch", "projects"}, p.Place) {
+	if project == "" && slices.Contains([]string{"home", "inbox", "team", "watch", "projects"}, p.Place) {
 		is.Project = "all of them"
 	}
 	if !p.At.IsZero() {

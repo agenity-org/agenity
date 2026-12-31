@@ -61,16 +61,18 @@ type desired struct {
 	place                string // see placeLocked
 	claudeHome           string // in the state folder, "" for its home; see Runtime.claudeHome
 	created              time.Time
-	argsLost             bool // see savedSpec
-	unread               bool // its row cannot be read, so nobody knows which container it has
-	stopped              bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
-	out                  bool // it was taken out of the team of its start; see LeaveTeam
+	named, moved         time.Time // since when it has its name, and is in its projects, zero when that is since created
+	argsLost             bool      // see savedSpec
+	unread               bool      // its row cannot be read, so nobody knows which container it has
+	stopped              bool      // somebody stopped it or it ended by itself, and it does not run until somebody starts it
+	out                  bool      // it was taken out of the team of its start; see LeaveTeam
 
-	given   given    // what it has read about the person, see own.go
-	knows   bool     // that it has read something about them. A conversation that goes on after a restart still has it
-	repo    *string  // the one whose tickets it may read, nil until its first start; see noteRepo
-	tickets []Ticket // that it was given
-	tokens  []string // the accounts whose tokens are in its environment since its last start, see hasTokensOf
+	given   given     // what it has read about the person, see own.go
+	knows   bool      // that it has read something about them. A conversation that goes on after a restart still has it
+	repo    *string   // the one whose tickets it may read, nil until its first start; see noteRepo
+	tickets []Ticket  // that it was given
+	tokens  []string  // the accounts whose tokens are in its environment since its last start, see hasTokensOf
+	only    *[]string // who reads what it says, nil for everybody; see only.go
 
 	attempts  int // starts since it last ran for a while; counted before each start
 	stops     int // since then: how often Agenity was told to stop before that
@@ -148,6 +150,8 @@ type savedSpec struct {
 	Member        *MembershipRole `json:"member,omitempty"` // Role once more, none while it is no member of Team; see desiredOf
 	MemberBrief   string          `json:"member_brief,omitempty"`
 	MemberSince   time.Time       `json:"member_since,omitzero"`
+	Named         time.Time       `json:"named,omitzero"`
+	Moved         time.Time       `json:"moved,omitzero"`
 	OtherTeams    []savedMember   `json:"other_teams,omitempty"`
 	Out           *bool           `json:"out,omitempty"` // see desired.out, nil in a row of 0.11.0 and before
 	Cwd           string          `json:"cwd,omitempty"`
@@ -163,9 +167,11 @@ type savedSpec struct {
 	Args          []string        `json:"args,omitempty"`
 	ArgsLost      bool            `json:"args_lost,omitempty"`
 	NoGraphify    bool            `json:"no_graphify,omitempty"`
-	For           string          `json:"for,omitempty"` // see SpawnSpec.For, "" in a row of a version before
+	For           string          `json:"for,omitempty"`   // see SpawnSpec.For, "" in a row of a version before
+	Words         string          `json:"words,omitempty"` // see SpawnSpec.words
 	Others        []string        `json:"others,omitempty"`
 	Knows         bool            `json:"knows_the_person,omitempty"`
+	Only          *[]string       `json:"only_for,omitempty"`
 	ClaudeTokenID string          `json:"claude_token_id,omitempty"`
 	ClaudeAccount string          `json:"claude_account,omitempty"`
 	Icon          string          `json:"icon,omitempty"`
@@ -261,7 +267,8 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
-		For: d.spec.For, Others: d.others, Knows: d.knows, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
+		Named: d.named, Moved: d.moved,
+		For: d.spec.For, Words: d.spec.words, Others: d.others, Knows: d.knows, Only: d.only, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
@@ -353,18 +360,18 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	}
 	d := &desired{
 		work: *s.Work, older: older,
-		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, knows: s.Knows, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
+		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, knows: s.Knows, only: s.Only, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
 		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, owed: s.Owed, last: s.Last, chosen: s.Chosen, volume: s.Volume,
-		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
+		created: row.CreatedAt, named: s.Named, moved: s.Moved, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
 			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
-			For: s.For, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
+			For: s.For, words: s.Words, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
 	}
@@ -432,6 +439,9 @@ func (r *Runtime) changeLocked(c changed) error {
 		}
 	}
 	for _, gone := range c.gone {
+		if r.desired[gone.id] != nil {
+			r.isGoneLocked(gone.spec.Name)
+		}
 		delete(r.desired, gone.id)
 		if r.wantedLocked(gone.spec.Name) == nil {
 			gone.memberships = r.takeMembershipsLocked(gone.spec.Name)
@@ -664,9 +674,20 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 				return nil, no
 			}
 		}
+		if !spec.itself && spec.seat == nil {
+			if err := r.worksInLocked(spec.Team, spec.For); err != nil {
+				return nil, err
+			}
+		}
 		var instead *desired
+		var named, moved time.Time
 		if old := r.wantedLocked(spec.Name); old != nil {
+			if old.spec.Team == spec.Team && (spec.Team != "" || old.spec.For == spec.For) { // it goes on under the name
+				named, moved = old.nameSince(), old.moved
+			}
 			switch {
+			case !r.fallsTo(homeKey(old.home), []string{old.spec.Team}, true, spec.Team, r.decides(spec)...): // it is an agent of others, and what it does is not said
+				return nil, fmt.Errorf("the name %q is taken. Choose another one", spec.Name)
 			case r.restarting[spec.Name]:
 				return nil, r.busyLocked(spec.Name)
 			case old.stopped:
@@ -677,12 +698,13 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 				_ = r.saveLocked(nil, old)
 				old = nil
 			default:
+				r.isGoneLocked(old.spec.Name)
 				delete(r.desired, old.id) // its row goes when the new one has its own
 				old.memberships = r.takeMembershipsLocked(old.spec.Name)
 			}
 			instead = old
 		}
-		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead, moves: moves{Stays: spec.Stays}}
+		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), named: named, moved: moved, instead: instead, moves: moves{Stays: spec.Stays}, only: spec.only}
 		if spec.itself && spec.seat == nil {
 			d.id = itselfID
 		}
@@ -698,6 +720,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			return nil, fmt.Errorf("the last agent called %q is still being stopped; %w", spec.Name, ErrBusy)
 		}
 		d.home = cmp.Or(d.home, d.place)
+		if !spec.itself && spec.seat == nil && spec.Team != trialTeam {
+			r.nowHas(spec.Team, spec.For, homeKey(d.home))
+		}
 		d.spec.ByPerson, d.spec.Anyway, d.spec.account = false, false, ""
 		if spec.Goal != "" {
 			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal, Named: Named{USD: spec.named}}, ""
@@ -729,8 +754,8 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 // the agent that was renamed. Before 0.12.2 two such agents got one home. They keep it,
 // because both have their conversations there.
 //
-// An agent that is gone leaves its home for the next one of its name. In a folder with a
-// number a file says which name that is.
+// An agent that is gone leaves its home for the next one of its name in the same project, see
+// goesTo. In a folder with a number a file says which name that is.
 func (r *Runtime) placeLocked(d *desired) string {
 	taken := map[string]bool{}
 	for _, other := range r.everybodyLocked() {
@@ -742,12 +767,12 @@ func (r *Runtime) placeLocked(d *desired) string {
 	name := cmp.Or(d.home, d.spec.Name)
 	place := name
 	if d.home == "" {
-		if own := r.ownHomeLocked(name, taken); own != "" {
+		if own := r.ownHomeLocked(name, taken, d.spec); own != "" {
 			return own
 		}
 	}
 	for n := 2; ; n++ {
-		if !taken[place] {
+		if !taken[place] && (d.home != "" || r.homeGoesTo(place, d.spec)) {
 			if place == name || d.home != "" {
 				return place
 			}
@@ -784,6 +809,7 @@ func (r *Runtime) giveBack(name, session string, d *desired, first bool) {
 		return
 	}
 	c := changed{gone: []*desired{d}}
+	r.isGoneLocked(name)
 	delete(r.desired, d.id)
 	r.takeMembershipsLocked(name)
 	if d.instead != nil {

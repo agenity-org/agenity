@@ -32,12 +32,19 @@ const (
 // Kinds are all of them.
 var Kinds = []string{Replaces, ReplacedBy, Amends, BasedOn, Implements, Repeals, Refers, Names, Defines, Called, Shown, Changes}
 
+// pictured is the rule that finds a picture that a text shows.
+const pictured = "picture"
+
 // States of a relation. More come with models and with persons who say yes or no.
 const Checked = "checked"
 
 const (
-	mostQuote     = 320 // letters of a sentence
-	mostRelations = 300 // of one source
+	mostQuote     = 320    // letters of a sentence
+	mostRelations = 300    // of one source
+	mostLooked    = 10_000 // pointers of one source, most of them to the same
+	longParagraph = 8_000  // letters. The rules look at each paragraph as a whole, so a longer one comes in parts
+	near          = 4 * mostQuote
+	mostTogether  = 50 // pointers in a row, of which the words before the first one speak
 )
 
 // Project is what the rules know of the project whose texts they read.
@@ -69,6 +76,7 @@ var (
 	decisionNumber = regexp.MustCompile(`^\d{1,4}\b`)
 
 	mdLink   = regexp.MustCompile(`\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)`)
+	imgTag   = regexp.MustCompile(`(?i)<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["'][^>]*>`)
 	webLink  = regexp.MustCompile(`https?://[^\s<>()\[\]"']+`)
 	filePath = regexp.MustCompile(`(?:[\w.@-]+/)+[\w.@-]*\w(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)?`)
 	ticketNr = regexp.MustCompile(`(?:^|[\s(\[,;:/])#([1-9]\d{0,5})\b`)
@@ -111,10 +119,20 @@ func byPart(pieces []piece) (all []piece) {
 			all = append(all, p)
 		}
 		for _, one := range p.parts {
-			all = append(all, piece{place: one.Place, head: p.head, body: one.Text})
+			all = append(all, piece{place: one.Place, head: p.head, body: one.Text, pages: [][2]int{{0, one.Page}}})
 		}
 	}
 	return all
+}
+
+// page is the one on which a line of the body stands, 0 when there are none.
+func (p piece) page(line int) (is int) {
+	for _, at := range p.pages {
+		if at[0] <= line {
+			is = at[1]
+		}
+	}
+	return is
 }
 
 func paragraphs(p piece) (all []paragraph) {
@@ -143,6 +161,18 @@ func paragraphs(p piece) (all []paragraph) {
 		if trimmed == "" || heading.MatchString(line) || listPoint.MatchString(line) || strings.HasPrefix(trimmed, "|") {
 			flush()
 		}
+		if len(now.text)+len(trimmed) > longParagraph {
+			flush()
+		}
+		for len(trimmed) > longParagraph {
+			at := longParagraph
+			for !utf8.RuneStart(trimmed[at]) {
+				at--
+			}
+			now = paragraph{text: trimmed[:at], lines: [][2]int{{0, p.line + i}}}
+			flush()
+			trimmed = trimmed[at:]
+		}
 		if now.text != "" {
 			now.text += " "
 		}
@@ -155,13 +185,17 @@ func paragraphs(p piece) (all []paragraph) {
 
 // sentence is the one around a place in a paragraph.
 func (p paragraph) sentence(from, to int) string {
-	begin, end := 0, len(p.text)
-	for i, r := range p.text {
-		if !strings.ContainsRune(".!?؟:;", r) {
+	begin, end := max(0, from-near), min(len(p.text), to+near)
+	for begin > 0 && !utf8.RuneStart(p.text[begin]) {
+		begin--
+	}
+	first := begin
+	for i, r := range p.text[begin:end] {
+		if i += first; !strings.ContainsRune(".!?؟:;", r) {
 			continue
 		}
 		after := i + utf8.RuneLen(r)
-		if r == '.' && shortened.MatchString(p.text[:i]) { // "No. 1", "Miller & Sons Ltd. agree"
+		if r == '.' && shortened.MatchString(lastWord(p.text[:i])) { // "No. 1", "Miller & Sons Ltd. agree"
 			continue
 		}
 		rest := strings.TrimLeft(p.text[after:], ")*_\"”")
@@ -177,15 +211,21 @@ func (p paragraph) sentence(from, to int) string {
 	}
 	s := strings.TrimSpace(strings.TrimLeft(p.text[begin:end], ")*_\"” "))
 	if utf8.RuneCountInString(s) > mostQuote { // around the place, so that it stands in it
-		near := from - begin - mostQuote/3
-		if near > 0 {
-			for !utf8.RuneStart(p.text[begin+near]) {
-				near--
+		skip := from - begin - mostQuote/3
+		if skip > 0 {
+			for !utf8.RuneStart(p.text[begin+skip]) {
+				skip--
 			}
-			s = "…" + p.text[begin+near:end]
+			s = "…" + p.text[begin+skip:end]
 		}
 	}
 	return short(plain(strings.TrimLeft(s, "-*+|>#• ")), mostQuote)
+}
+
+// lastWord is the end of a text from the last space on.
+func lastWord(text string) string {
+	from := max(0, len(text)-20) // none that is shortened is longer
+	return text[from+strings.LastIndexAny(text[from:], " \t\n(")+1:]
 }
 
 // begins says whether a sentence can begin so: "e.g. this" goes on.
@@ -203,13 +243,13 @@ type pointer struct {
 }
 
 func relations(project Project, of Address, title string, pieces []piece) (all []persistence.MemoryRelation) {
-	known := map[string]int{} // by the target, where it is in all
+	known, looked := map[string]int{}, 0 // by the target, where it is in all
 	var d *document
-	if of.Kind == File {
+	if of.Kind == File || of.Kind == Document {
 		if title == of.Name { // it has none
 			title = ""
 		}
-		d = documentOf(formatOf(of.Name) != nil, title, pieces)
+		d = documentOf(of.Kind == Document || formatOf(of.Name) != nil, title, pieces)
 		all = d.ownNames()
 	}
 	for _, p := range byPart(pieces) {
@@ -218,13 +258,16 @@ func relations(project Project, of Address, title string, pieces []piece) (all [
 				d.defining = articleIn(p.place)
 			}
 			found := project.cites(of, d, para.text, p.place, project.pointers(of, para.text))
+			if looked += len(found); looked > mostLooked {
+				return all
+			}
 			for i, f := range found {
 				own := f.at.Now() == of.Now()
 				if own && f.rule != "clause" {
 					continue
 				}
 				r := persistence.MemoryRelation{Kind: f.kind, Place: p.place, Quote: para.sentence(f.from, f.to),
-					Target: f.at.Now(), TargetPlace: f.at.Place, MadeBy: "rule:" + f.rule, State: Checked}
+					Target: f.at.Now(), TargetPlace: f.at.Place, MadeBy: "rule:" + f.rule, State: Checked, Page: p.page(para.line(0) - p.line)}
 				if r.Kind == "" && f.rule == "clause" {
 					r.Kind = Refers // a clause that is replaced is no document that is
 				}
@@ -261,17 +304,20 @@ func kindOf(of Address, text string, found []pointer) string {
 		return Repeals
 	}
 	from := last.from
-	for i := len(found) - 2; i >= 0 && together.MatchString(text[found[i].to:from]); i-- {
+	for i := len(found) - 2; i >= max(0, len(found)-mostTogether) && together.MatchString(text[found[i].to:from]); i-- {
 		from = found[i].from
 	}
-	before := text[:from]
+	before, whole := text[:from], from <= near
+	if !whole { // what says it stands right before it
+		before = before[from-near:]
+	}
 	if i := strings.LastIndexAny(before, "[("); i >= 0 && i == len(strings.TrimRight(before, " "))-1 {
 		before = before[:i]
 	}
 	switch {
-	case wholeNew.MatchString(before), last.at.Kind == Name && thisNew.MatchString(before):
+	case whole && (wholeNew.MatchString(before) || last.at.Kind == Name && thisNew.MatchString(before)):
 		return Replaces
-	case wholeOld.MatchString(before):
+	case whole && wholeOld.MatchString(before):
 		return ReplacedBy
 	case builds.MatchString(before):
 		return BasedOn
@@ -297,10 +343,17 @@ func (p Project) pointers(of Address, text string) (found []pointer) {
 		}
 	}
 	for _, m := range mdLink.FindAllStringSubmatchIndex(text, -1) {
-		add(m[0], m[1], p.linked(of, text[m[2]:m[3]]), "link")
+		rule := "link"
+		if strings.HasSuffix(text[:m[0]], "!") {
+			rule = pictured
+		}
+		add(m[0], m[1], p.linked(of, text[m[2]:m[3]]), rule)
 		if !taken(m[0], m[1]) { // a link to the outside: the words in it are not ours either
 			found = append(found, pointer{from: m[0], to: m[1]})
 		}
+	}
+	for _, m := range imgTag.FindAllStringSubmatchIndex(text, -1) {
+		add(m[0], m[1], p.linked(of, text[m[2]:m[3]]), pictured)
 	}
 	for _, m := range webLink.FindAllStringIndex(text, -1) {
 		if !taken(m[0], m[1]) {

@@ -81,7 +81,7 @@ function bakery() {
 async function open(page: Page, { theme = 'light', where = '' } = {}) {
   await page.clock.setFixedTime(NOW);
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
-  await page.goto(`${api.url}/app/${where || '#board'}`);
+  await page.goto(`${api.url}/app/${where || '#/board/sprint'}`);
 }
 const board = (page: Page) => page.getByTestId('board');
 const column = (page: Page, id: string) => page.locator(`[data-column="${id}"]`);
@@ -102,7 +102,7 @@ test('each column says what is in it and how many points that is, and what waits
   await expect(card(page, 9)).toContainText('ann works on it');
   await expect(card(page, 8)).toContainText('Handed in');
   await expect(card(page, 12)).toContainText('No size yet');
-  await expect(card(page, 10)).toContainText('Question');
+  await expect(card(page, 10)).toContainText('Research');
   await expect(board(page).getByText('Waits for you')).toHaveCount(1);
   // It is red because the person has to do something, and nothing else is.
   const is = await theRed(page), red = (n: number) => card(page, n).evaluate((e, is) => getComputedStyle(e).boxShadow.includes(is), is);
@@ -335,7 +335,7 @@ test('the person says how big a ticket is, and the cards of the others stay besi
   await mine.getByRole('button', { name: '2 points' }).click();
   await expect(poker).toContainText('You have said it, so nobody else was asked.');
   await page.keyboard.press('Escape');
-  await expect(column(page, 'ready').locator('[data-ticket="12"]')).toContainText('2 points');
+  await expect(card(page, 12)).toContainText('2 points'); // in the backlog, which is behind the ticket
 });
 
 // Seven boxes without a name say nothing to who sees them for the first time.
@@ -423,6 +423,15 @@ test('the person says that it works, or what they saw when it does not', async (
   await expect(it.getByLabel('What did you see?')).toHaveValue('No mail came.');
 });
 
+test('a ticket that is proven does not say that nobody has begun it', async ({ page }) => {
+  bakery();
+  await open(page, { where: '?project=bakery#/ticket/3' });
+  api.sheets[3] = { hands: [] };
+  await page.reload();
+  await expect(sheet(page)).toContainText('Agenity knows of no agent that worked at it.');
+  await expect(sheet(page)).not.toContainText('Nobody has begun');
+});
+
 test('what a person has seen is "you" only where there is one', async ({ page }) => {
   bakery();
   api.sheets[3] = { proofs: [{ id: 'own:3:a', at: at(28, 9), by: { person: true }, passed: true, how: 'person', words: 'I stood at the door.' }], way: [{ step: 'proven', at: at(28, 9), by: { person: true }, how: 'person' }], hands: [{ person: true, built: true, since: at(28, 8), until: at(28, 9) }] };
@@ -458,7 +467,7 @@ test('a ticket has an address: it opens there, and the way back leads to where o
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
-  await expect(board(page)).toBeVisible();
+  await expect(page.getByTestId('backlog')).toBeVisible();
   await page.goForward();
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
   await page.reload();
@@ -477,21 +486,26 @@ test('an agent without a project has a board and sheets too, those of its own re
   await expect(board(page)).toBeVisible();
   await card(page, 11).click();
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
-  expect(api.asked.some((a) => /\/api\/v1\/teams\/default\/tickets\/11\?agent=(ada|solo)$/.test(a))).toBe(true);
+  await expect.poll(() => api.asked.some((a) => /\/api\/v1\/teams\/default\/tickets\/11\?agent=(ada|solo)$/.test(a))).toBe(true);
 });
 
 test('it says what is missing: no tickets, no server, no answer, and a slow one', async ({ page }) => {
   bakery();
+  const board = (page: Page) => page.getByTestId('board-page');
   const all = api.board.cards;
   api.board.cards = [];
   await open(page);
   await expect(board(page).getByRole('heading', { name: 'No tickets yet' })).toBeVisible();
+  await expect(board(page).getByRole('navigation'), 'four tabs would all say the same').toHaveCount(0);
   await expect(column(page, 'ready')).toHaveCount(0);
 
   api.board = { server: 'GitHub', cards: [all[1]], error: 'It says 502.', as_of: at(29, 13) }; // one ticket, and it is from before
   api.courseNews();
   await expect(card(page, 11)).toBeVisible();
   await expect(board(page).getByRole('status')).toContainText('GitHub does not answer now. The tickets are as they were on Tue 29 Dec, 13:00. It says 502.');
+  api.board.error = 'GitHub does not answer. Try again in a few minutes.';
+  api.courseNews();
+  await expect(board(page).getByRole('status'), 'it is said once').toHaveText('GitHub does not answer. Try again in a few minutes. The tickets are as they were on Tue 29 Dec, 13:00.');
   await expect(column(page, 'work')).toContainText('Empty');
 
   // Without an answer the board of before stays, and says from when it is.
@@ -636,7 +650,7 @@ test('of 500 tickets a phone lays out those that one sees, and one that somebody
   await expect(place(page, 'Board')).toBeVisible();
   const { stood, there } = await page.evaluate(async () => {
     const cards = () => document.querySelectorAll('[data-testid=ticket-card]').length;
-    [...document.querySelectorAll<HTMLElement>('nav a')].find((t) => t.textContent!.trim() === 'Board')!.click();
+    location.hash = '#/board/sprint';
     while (!cards()) await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
     const stood = cards(), there = !!document.querySelector('[data-ticket="254"]');
     window.dispatchEvent(new CustomEvent('chepherd-ticket-focus', { detail: { num: 254 } }));
@@ -659,9 +673,9 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
     await page?.close();
     page = await browser.newPage({ viewport: { width: 1360, height: 860 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
     const speed = await speedOf(page);
-    await open(page, { where: '#chat' });
-    await expect(place(page, 'Board')).toBeVisible();
-    const stood = await speed.weighs(() => speed.tap('Board', '[data-testid=ticket-card]', 350));
+    await open(page, { where: '#/board/backlog' });
+    await expect(page.getByTestId('ticket-row').first()).toBeVisible();
+    const stood = await speed.weighs(() => speed.tap('Sprint', '[data-testid=ticket-card]', 350));
     expect(stood.is.stands).toBe(true);
     stands.push(stood.pieces);
     clocks.push(+(stood.is.clock / stood.one).toFixed(1));

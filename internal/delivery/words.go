@@ -16,33 +16,33 @@ import (
 // the way. Each is said to the person once in a while and not at each round, see person.
 const (
 	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
-	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
-	helpMemory  = "Let fewer checks run at once, or let each take less memory, under More, Checks, or close a program that needs much of it."
-	helpUnclear = "If it ends there each time, let a check take more memory under More, Checks. If not, let fewer run at once."
-	helpRaise   = "If the project really needs more, the person can raise it under More, Checks. Then it is checked again by itself."
+	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under Places."
+	helpMemory  = "Let fewer checks run at once, or let each take less memory, under Places, or close a program that needs much of it."
+	helpUnclear = "If it ends there each time, let a check take more memory under Places. If not, let fewer run at once."
+	helpRaise   = "If the project really needs more, the person can raise it under Places. Then it is checked again by itself."
 	helpGoesOn  = "Then the checks go on by themselves."
-	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
+	helpServer  = "Look whether the Git server of this project answers, and whether its account under Connectors still works."
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
-	helpLog     = "The log of this check says how far it came: State, Checks after each push."
+	helpLog     = "The log of this check says how far it came: Home, Quality, Checks after each push."
 	helpNoEnd   = "The security rules of the computer on which the box runs (AppArmor) forbid the programs of a container to end each other. Whoever looks after that computer allows it."
-	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under State, Checks after each push."
+	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under Home, Quality, Checks after each push."
 	helpOff     = "Once the way for them is open again, they are checked by themselves."
 	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
 
 	// The same in a cluster. Whoever runs it is often somebody else than the person.
 	helpCluster  = "Whoever runs the cluster looks at the program that starts Pods, beside Agenity, and at the events of its namespace."
 	helpImage    = "Whoever runs the cluster looks at the name of the image, its registry and the sign-in there. Then the checks go on by themselves."
-	helpNode     = "Whoever runs the cluster makes room there, or let a check take less of it under More, Checks."
-	helpBoxThere = "If it always breaks at the same place, the check itself ends it, or the cluster does: its log says how far it came, under State, Checks after each push."
-	helpMost     = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it in the chart of Agenity (elsewhere.kubernetes.most), and then the person under More, Checks."
+	helpNode     = "Whoever runs the cluster makes room there, or let a check take less of it under Places."
+	helpBoxThere = "If it always breaks at the same place, the check itself ends it, or the cluster does: its log says how far it came, under Home, Quality, Checks after each push."
+	helpMost     = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it in the chart of Agenity (elsewhere.kubernetes.most), and then the person under Places."
 
 	// The same in a cluster that the person has chosen. Whoever runs it is not always the person either.
-	helpBuilding  = "Look whether the cluster runs and gets out to Agenity. It calls again by itself, and then the checks go on. Or choose another place for them under More, Checks."
-	helpNoStart   = "Whoever runs the cluster looks at the Pods and the events of the namespace agenity there. Or choose another place for the checks under More, Checks."
-	helpNotCalled = "Type the command for it that stood under More, Clusters, or make a new one there. Or choose another place for the checks under More, Checks."
-	helpChoose    = "Choose another place for them under More, Checks."
-	helpWall      = "Whoever runs the cluster gives it a network that holds a NetworkPolicy, such as Calico or Cilium. Then the checks go on by themselves. Or choose another place for them under More, Checks."
-	helpMostThere = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it there (elsewhere.kubernetes.most of what the command has installed), and then the person under More, Checks."
+	helpBuilding  = "Look whether the cluster runs and gets out to Agenity. It calls again by itself, and then the checks go on. Or choose another place for them under Places."
+	helpNoStart   = "Whoever runs the cluster looks at the Pods and the events of the namespace agenity there. Or choose another place for the checks under Places."
+	helpNotCalled = "Type the command for it that stood under Places, or make a new one there. Or choose another place for the checks under Places."
+	helpChoose    = "Choose another place for them under Places."
+	helpWall      = "Whoever runs the cluster gives it a network that holds a NetworkPolicy, such as Calico or Cilium. Then the checks go on by themselves. Or choose another place for them under Places."
+	helpMostThere = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it there (elsewhere.kubernetes.most of what the command has installed), and then the person under Places."
 )
 
 // tellAll says what came out of each round that is over and that nobody has heard of.
@@ -346,7 +346,7 @@ func toAgent(job Round, line int) string {
 		text += "\nIt also changes what says whether the work is good, and that needs a yes of somebody else, also when it is green. Put it back, or say why with agenity.change_checks (branch and why):\n" + Listed(job.Changes)
 	}
 	if len(job.Refused) > 0 {
-		text += "\nA round reaches only a few hosts. Whoever runs this Agenity can allow " + inOneLine(job.Refused) + " under More, Checks; if the project needs it, say so to your lead and do not look for a way around."
+		text += "\nA round reaches only a few hosts. Whoever runs this Agenity can allow " + inOneLine(job.Refused) + " under Places; if the project needs it, say so to your lead and do not look for a way around."
 	}
 	if job.Most > 0 {
 		text += "\nChecks of this project have passed within that limit before, so look first what needs so much. " + job.Help

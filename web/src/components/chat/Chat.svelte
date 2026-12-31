@@ -5,12 +5,11 @@
 
   Props:
     sessions        of GET /api/v1/sessions
-    list            the list alone: the conversation stands beside the page
+    project         only the agents of this project and Agenity itself, '' for all of them
     one             the agent whose conversation the address names, '' for none. Without it the page remembers by itself which one is open
     onopen(name)    the person wants this conversation, '' the list
     onwork(name)    the person wants to see what an agent does
     room            where one reads what the agents write each other
-    corner          a snippet in the corner of the list, or of the only conversation: where a phone goes on to all else
 -->
 <script>
   import { aloud } from '../../lib/aloud.svelte.js';
@@ -23,18 +22,18 @@
   import Conversation from './Conversation.svelte';
   import Face from './Face.svelte';
 
-  let { sessions = [], list: alone = false, one: named = undefined, onopen = (name) => { choose(name); if (name) aloud.opens(name); }, onwork = () => {}, room = '', corner = null } = $props();
+  let { sessions = [], project = '', one: named = undefined, onopen = (name) => { choose(name); if (name) aloud.opens(name); }, onwork = () => {}, room = '' } = $props();
   const t = w.chat, id = $props.id();
   let wide = $state(1000);
-  const narrow = $derived(alone || wide < 640);
+  const narrow = $derived(wide < 640);
   const list = $derived(chats());
   const above = $derived((list || []).find((c) => c.itself)); // Agenity itself
   const by = $derived(new Map(sessions.map((s) => [s.name, s])));
-  const groups = $derived([...(above ? [{ team: '', of: [above] }] : []), ...byProject(list)]);
+  const groups = $derived([...(above ? [{ team: '', of: [above] }] : []), ...byProject(list).filter((p) => !project || (p.team || 'default') === project)]);
 
   const last = $derived(nowTalking()), only = $derived(list?.length === 1);
   const asked = $derived(named === undefined ? showsOne() : !!chatOf(named));
-  const one = $derived(!alone && !!last && (!narrow || asked || only));
+  const one = $derived(!!last && (!narrow || asked || only));
   const now = $derived((one && chatOf(named)) || last);
 
   function when(at) {
@@ -49,21 +48,20 @@
 <div class="chat" bind:clientWidth={wide} data-testid="chat">
   {#if !narrow || !one}
     <nav aria-label={t.yours} class:alone={narrow}>
-      <h1>{w.frame.talk}</h1>
-      {#if !one}{@render corner?.()}{/if}
+      <h1>{w.frame.chat}</h1>
       {#each groups as p, i (p.of[0].itself ? 'itself' : `in ${p.team}`)}
         {#if !p.of[0].itself}<h2 id={`${id}-${i}`}>{projectName(p.team)}</h2>{/if}
         <ul aria-labelledby={p.of[0].itself ? undefined : `${id}-${i}`}>
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
             <li>
-              <button type="button" aria-current={(alone || !narrow) && now === c ? 'true' : undefined} onclick={() => onopen(c.name)} data-testid="chat-row">
+              <button type="button" aria-current={!narrow && now === c ? 'true' : undefined} onclick={() => onopen(c.name)} data-testid="chat-row">
                 <Face chat={c} />
                 <span class="text">
                   <span class="top"><strong>{titleOf(c)}</strong>{#if c.last}<time datetime={c.last.at}>{when(c.last.at)}</time>{/if}</span>
                   <span class="top">
                     <span class="last">{#if c.itself ? c.state === 'works' && c.last : c.state === 'works' || works(s)}{c.itself ? t.writing : t.working}{:else if c.state === 'off' || c.state === 'ended'}{t.cannot}{:else if c.last}{c.last.by_person ? `${c.last.by || t.you}: ` : ''}{plain(c.last.text)}{:else}{c.itself ? t.aboutAll : t.noMessages}{/if}</span>
-                    {#if c.unread && !((one || alone) && now === c)}<b aria-label={t.fresh(c.unread)}>{c.unread > 99 ? '99+' : c.unread}</b>{/if}
+                    {#if c.unread && !(one && now === c)}<b aria-label={t.fresh(c.unread)}>{c.unread > 99 ? '99+' : c.unread}</b>{/if}
                   </span>
                 </span>
               </button>
@@ -75,7 +73,7 @@
     </nav>
   {/if}
   {#if one}
-    {#key now.name}<Conversation chat={now} session={by.get(now.name)} {helpers} back={narrow && list.length > 1} corner={narrow && list.length > 1 ? null : corner} onback={() => onopen('')} {onwork} />{/key}
+    {#key now.name}<Conversation chat={now} session={by.get(now.name)} {helpers} back={narrow && list.length > 1} onback={() => onopen('')} {onwork} />{/key}
   {/if}
 </div>
 
@@ -89,7 +87,7 @@
   ul { list-style: none; margin: 0; padding: 0; }
   button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 64px; padding: var(--s2) var(--side); border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
   @media (hover: hover) { button:hover { background: var(--tint); } }
-  button[aria-current] { background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
+  button[aria-current] { background: var(--tint); box-shadow: inset 4px 0 0 var(--sun); }
   button:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
   .text { flex: 1; min-width: 0; display: grid; gap: 0.12rem; }
   .top { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }

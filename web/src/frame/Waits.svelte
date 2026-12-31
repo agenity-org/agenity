@@ -84,7 +84,7 @@
 {/snippet}
 
 <div class="waits" {@attach stays('waits')} data-testid="waits">
-  <Head title={t.title} about all back={{ to: to('home'), name: w.frame.home }} />
+  <Head title={t.title} back={{ to: to('home'), name: w.frame.home }} />
   <div class="in">
     {#if !all}
       {#if is?.failed}<Trouble title={t.failed} why={is.failed} onagain={() => askAsks(path)} />{:else}<Waiting what={t.the} rows={4} />{/if}

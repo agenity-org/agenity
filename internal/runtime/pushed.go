@@ -132,8 +132,8 @@ func (r *Runtime) LeadOf(name string) string {
 	return ""
 }
 
-// AgentsAreContained says that agents run in containers of their own, here or elsewhere.
-func (r *Runtime) AgentsAreContained() bool {
+// SomeAreContained says that agents run in containers of their own, here or elsewhere. Others can run beside Agenity.
+func (r *Runtime) SomeAreContained() bool {
 	if !r.sharedHome() {
 		return true
 	}
@@ -149,7 +149,7 @@ func (r *Runtime) BranchesOf(ctx context.Context, repo string) (heads map[string
 	address := strings.TrimSuffix(repo, "/") + ".git"
 	err = r.withAccount(address, func(user, password string) error {
 		out = firstBytes{most: 8 << 20}
-		return gitTo(ctx, &out, address, user, password, "", gitReply, "ls-remote", "--symref", "--", address, "HEAD", "refs/heads/*")
+		return r.gitTo(ctx, &out, address, user, password, "", gitReply, "ls-remote", "--symref", "--", address, "HEAD", "refs/heads/*")
 	})
 	if err != nil {
 		return nil, "", err
@@ -174,7 +174,7 @@ func (r *Runtime) FetchBranches(ctx context.Context, repo, into string, branches
 		for _, b := range branches {
 			args = append(args, "+refs/heads/"+b+":refs/heads/"+b)
 		}
-		return gitTo(ctx, io.Discard, address, user, password, into, fetchLimit, args...)
+		return r.gitTo(ctx, io.Discard, address, user, password, into, fetchLimit, args...)
 	})
 }
 
@@ -191,8 +191,8 @@ func (r *Runtime) withAccount(address string, do func(user, password string) err
 }
 
 // gitTo is gitFrom with the output of git, and with an end from outside.
-func gitTo(ctx context.Context, out io.Writer, address, user, password, grows string, limit time.Duration, args ...string) error {
-	g := gitWith(address, user, password, grows, limit, args...)
+func (r *Runtime) gitTo(ctx context.Context, out io.Writer, address, user, password, grows string, limit time.Duration, args ...string) error {
+	g := gitWith(address, user, password, grows, limit, args...).withoutTheirs(r.forOthers(address, ""))
 	g.ctx, g.out = ctx, out
 	return g.at(address, password)
 }

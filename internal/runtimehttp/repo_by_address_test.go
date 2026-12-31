@@ -116,7 +116,7 @@ func TestAnAddressIsCheckedBeforeTheLaunch(t *testing.T) {
 func TestWhichAccountOpensARepository(t *testing.T) {
 	s, _, state := bareServer(t)
 	h := newGitHost(t, "ada", leak)
-	_, err := s.rt.RepositoryAccess(h.url + "/ada/demo.git")
+	_, err := s.rt.RepositoryAccess(h.url+"/ada/demo.git", "")
 	if err == nil || !strings.Contains(err.Error(), "This repository is private, or there is none at this address.") {
 		t.Errorf("without an account: %v", err)
 	}
@@ -127,18 +127,18 @@ func TestWhichAccountOpensARepository(t *testing.T) {
 	if err := runtime.SaveGitProviders(state, accounts); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.rt.RepositoryAccess(h.url + "/ada/demo.git"); err == nil || !strings.Contains(err.Error(), "does not accept the token of your account any more") {
+	if _, err = s.rt.RepositoryAccess(h.url+"/ada/demo.git", ""); err == nil || !strings.Contains(err.Error(), "does not accept the token of your account any more") {
 		t.Errorf("with an old token: %v", err)
 	}
 	accounts = append(accounts, &runtime.GitProvider{ID: "good", Kind: runtime.GitProviderGitea, RepoURL: h.url + "/", User: "ada", Token: leak})
 	if err := runtime.SaveGitProviders(state, accounts); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := s.rt.RepositoryAccess(h.url + "/ada/demo.git"); err != nil || p == nil || p.ID != "good" {
+	if p, err := s.rt.RepositoryAccess(h.url+"/ada/demo.git", ""); err != nil || p == nil || p.ID != "good" {
 		t.Errorf("with a good one: %+v %v", p, err)
 	}
 	u, _ := url.Parse(h.url)
-	if _, err := s.rt.RepositoryAccess("http://" + u.Host + "/ada/none.git"); err == nil || strings.Contains(err.Error(), "fatal") {
+	if _, err := s.rt.RepositoryAccess("http://"+u.Host+"/ada/none.git", ""); err == nil || strings.Contains(err.Error(), "fatal") {
 		t.Errorf("a repository that is not there: %v", err)
 	}
 	noPassword(t, s, h, state)

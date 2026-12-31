@@ -17,7 +17,10 @@
   import Pick from '../parts/Pick.svelte';
   import SayBox from '../parts/SayBox.svelte';
   import { ticketLink } from '../frame/does.svelte.js';
+  import { dayOf } from '../lib/day.js';
   import { projectName } from '../lib/project.svelte.js';
+  import { mayIn } from '../lib/rights.svelte.js';
+  import TakeOver from './project/TakeOver.svelte';
   import { w } from '../words/index.js';
   import { calledOf, chatOf } from '../lib/chats.svelte.js';
   import { answeredAt, draft, goingFrom, idAt, writer } from '../lib/written.svelte.js';
@@ -34,6 +37,8 @@
   let transcript = $state({ scope: '', channel: null, messages: [] });
   const place = () => `room ${selectedScope}`, typed = draft(place); // what they began to write in this room
   let composeError = $state('');
+  let refused = $state([]);          // the agents that did not get it: { agent, says, take_over }
+  const comments = $derived(!mayIn(selectedScope, 'work.order')); // they look at this project: what they write gives nobody work
   let old = $state(false);           // it could not be read again
   let messagesEl = $state(null);
   let composeEl = $state(null);
@@ -125,6 +130,7 @@
   $effect(() => { const was = !sends && goingFrom(place()); if (was) untrack(() => { typed.value ||= was; }); }); // the page went away before anybody had answered
   async function send(body) {
     composeError = '';
+    refused = [];
     sends = true;
     mentionOpen = false;
     const here = place(), box = draft(here);
@@ -140,6 +146,7 @@
       if (!got.ok) return back(says.error || r.notSent);
       await refresh();
       if (says.stopped?.length) composeError = r.stopped(says.stopped);
+      refused = says.refused ?? [];
     } catch { back(w.agent.noLine); }
     finally { sends = false; }
   }
@@ -166,17 +173,17 @@
   const groupedMessages = $derived.by(() => {
     const groups = new Map();
     for (const m of sortedMessages) {
-      const day = new Date(m.created_at).toLocaleDateString();
+      const day = dayOf(m.created_at);
       if (!groups.has(day)) groups.set(day, []);
       groups.get(day).push(m);
     }
     return [...groups.entries()];
   });
 
-  // 14:02, everywhere of the same width. The day stands in its title.
+  // As the clock of the person says it, like everywhere else. The day stands in its title.
   function timeHM(ts) {
     if (!ts) return '';
-    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
   // Consecutive same-author messages within 3 min group under one chip.
   const faceOf = (name, by) => (name === 'operator' ? { name: by || r.you } : chatOf(name) || { name }); // by: another person
@@ -486,17 +493,19 @@
           {/each}
         </ul>
       {/if}
-      <SayBox bind:value={typed.value} bind:element={composeEl} label={r.label} placeholder={r.write(calledOf(defaultTarget))} onsend={send} testid="transcript" data-testid="transcript-compose"
+      <SayBox bind:value={typed.value} bind:element={composeEl} label={comments ? w.people.inProject.commentAt : r.label} placeholder={comments ? w.people.inProject.comment : r.write(calledOf(defaultTarget))} onsend={send} testid="transcript" data-testid="transcript-compose"
         onkeydown={handleKeydown} oninput={handleInput} onclick={handleClickOrSelect} onkeyup={handleClickOrSelect} onblur={handleBlur}
         aria-autocomplete="list" aria-controls={mentionOpen ? `${id}-names` : undefined} aria-activedescendant={mentionOpen && mentionFiltered.length ? `${id}-${mentionIndex}` : undefined} />
     </div>
     <p class="to">
-      {#if goesTo.length}<span data-testid="goes-to">{r.goesTo(goesTo)}</span>
+      {#if comments}<span data-testid="goes-to">{w.people.inProject.commentWhy}</span>
+      {:else if goesTo.length}<span data-testid="goes-to">{r.goesTo(goesTo)}</span>
       {:else if named.length && named[0] !== 'everyone'}<span data-testid="goes-to">{r.noSuch(named[0])}</span>
       {:else if defaultTarget && inTeam.length}<span data-testid="default-target-hint">{r.goesTo([defaultTarget])}</span>
       {:else if !inTeam.length}{r.noAgent}{/if}
     </p>
     {#if composeError}<p class="bad" role="alert">{composeError}</p>{/if}
+    {#each refused as one (one.agent)}{#if one.take_over}<TakeOver agent={one.agent} says={one.says} />{:else}<p class="bad" role="alert">{one.says}</p>{/if}{/each}
   </footer>
 </section>
 

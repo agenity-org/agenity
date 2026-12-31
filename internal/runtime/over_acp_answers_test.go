@@ -352,11 +352,12 @@ func TestWordsBeforeALastCallAreTheAnswer(t *testing.T) {
 	h.chatHas("each once", "5 words", "7 words")
 }
 
-// Of an answer that is too long for the chat its beginning is there, and where the rest is.
+// Of an answer that is too long for the chat its beginning is there, and where the rest is. It comes as fast as its program can
+// say it: with a pause after each word the 9,000 pauses alone took ten of the twenty seconds that it has here.
 func TestAVeryLongAnswerBeginsAtItsBeginning(t *testing.T) {
 	h := newSpokenHouse(t)
 	o := h.bob()
-	h.writes("", "say 9000")
+	h.writes("", "quickly 9000")
 	until(t, "the answer is there", func() bool { return len(h.chat()) > 0 })
 	h.isDone(o)
 	body := h.kept[0].Body

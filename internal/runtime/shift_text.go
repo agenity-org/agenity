@@ -259,6 +259,12 @@ func (r *Runtime) LookBack(by Caller, words string) ([]string, error) {
 	var before []earlier
 	if d := r.desired[by.ID]; d != nil && by.ID != "" {
 		before = slices.Clone(d.before)
+		if d.took != nil && r.desired[d.took.From] != nil { // that one still leads, and can have opened something since
+			if err := r.opensLocked(d, r.desired[d.took.From].only); err != nil {
+				r.mu.Unlock()
+				return nil, err
+			}
+		}
 	}
 	r.mu.Unlock()
 	look := strings.Fields(strings.ToLower(words))

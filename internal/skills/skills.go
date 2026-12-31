@@ -76,6 +76,9 @@ type Skill struct {
 	// each one gets it that carries a role with it (docs/adr/0014).
 	House bool `json:"house,omitempty"`
 
+	// Everybody says that each agent gets it, whatever its roles are.
+	Everybody bool `json:"everybody,omitempty"`
+
 	// TeamOnly is left from earlier versions. What a person stored may have it.
 	TeamOnly bool `json:"team_only,omitempty"`
 

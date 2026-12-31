@@ -22,7 +22,7 @@
 </svelte:element>
 
 <style>
-  .card { display: block; width: 100%; padding: var(--s3); border: 0; background: var(--ground); color: var(--ink); box-shadow: 0 0 0 1px var(--line); text-align: start; text-decoration: none; overflow-wrap: anywhere; }
+  .card { display: block; width: 100%; padding: var(--s4); border: 0; border-radius: var(--round); background: var(--ground); color: var(--ink); box-shadow: 0 0 0 1px var(--line); text-align: start; text-decoration: none; overflow-wrap: anywhere; }
   .card[tabindex='-1']:focus { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; } /* something led here */
   .opens { cursor: pointer; }
   @media (hover: hover) { .opens:hover { box-shadow: 0 0 0 2px var(--ink); } }

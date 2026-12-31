@@ -7,7 +7,7 @@ import { Pressable, View } from 'react-native';
 import { daysAt, lanesOf, linesAt, momentAt, provenOf, tallyAt, ticketsAt, unitOf } from '../../../../web/src/lib/course.js';
 import { costOf, named, provedOf, stillOf, tookOf } from '../../../../web/src/lib/questions.js';
 import board from '../../../../web/src/words/board.js';
-import home from '../../../../web/src/words/home.js';
+import home from '../words/home.js';
 import t from '../../../../web/src/words/state.js';
 import { useCourse, type Course } from '../course';
 import { useFocused } from '../focus';

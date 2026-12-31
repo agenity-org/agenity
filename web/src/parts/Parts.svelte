@@ -8,22 +8,34 @@
   import Button from './Button.svelte';
   import Card from './Card.svelte';
   import Empty from './Empty.svelte';
+  import Face from './Face.svelte';
   import Field from './Field.svelte';
+  import Find from './Find.svelte';
   import Fold from './Fold.svelte';
+  import KindSign from './KindSign.svelte';
   import Menu from './Menu.svelte';
+  import MessageSign from './MessageSign.svelte';
+  import Of from './Of.svelte';
+  import Popover from './Popover.svelte';
+  import ProjectMark from './ProjectMark.svelte';
   import Row from './Row.svelte';
   import Rows from './Rows.svelte';
   import SayBox from './SayBox.svelte';
   import Sheet from './Sheet.svelte';
+  import Side from './Side.svelte';
   import Switch from './Switch.svelte';
+  import Tabs from './Tabs.svelte';
+  import Tile from './Tile.svelte';
+  import Tiles from './Tiles.svelte';
   import Trouble from './Trouble.svelte';
+  import WaitStrip from './WaitStrip.svelte';
   import Waiting from './Waiting.svelte';
   import { LOOKS } from '../lib/look.js';
 
   let look = $state(''), place = $state('b'), open = $state('one');
   let sheet = $state(''), menu = $state(null);
   let text = $state(''), said = $state([]), pressed = $state(0), reads = $state(true);
-  let picked = $state('');
+  let picked = $state(''), tab = $state('open'), asked = $state(''), kind = $state(''), pop = $state(null), aside = $state(false);
   const paint = (id) => { if (id) document.documentElement.dataset.theme = id; else delete document.documentElement.dataset.theme; };
   const MENU = [
     { label: 'Continue with …', icon: 'reload', onpick: () => (picked = 'continue') },
@@ -51,6 +63,33 @@
         {#each Object.keys(LOOKS.light) as name (name)}<span><i style:background="var(--{name})"></i>{name}</span>{/each}
       </div>
       <p>What one reads. <small>What one reads second.</small> <strong class="red">What needs this person.</strong> <strong class="sea">What is in work.</strong></p>
+    </section>
+
+    <section data-testid="tabs">
+      <h2>Tabs, and how much waits</h2>
+      <Tabs label="Made up" value={tab} tabs={[{ id: 'open', label: 'Open', href: '#open', count: 12 }, { id: 'asked', label: 'I asked', href: '#asked' }, { id: 'done', label: 'Done', href: '#done' }]} />
+      <WaitStrip n={12} href="#open" items={[{ id: 'a', kind: 'question', title: 'Which bank account gets the payments?', href: '#a' }, { id: 'b', kind: 'approval', title: 'May I send the price list?', href: '#b' }, { id: 'c', kind: 'task', title: LONG, href: '#c' }]} />
+      <Find value={asked} label="Look for a ticket" onfind={(t) => (asked = t)} lists={[{ label: 'Kind', value: kind, options: [{ id: '', label: 'Every kind' }, { id: 'bug', label: 'Bugs' }], onchange: (id) => (kind = id) }]} />
+      <p>{asked ? `Looks for “${asked}”` : 'Looks for nothing'}{kind ? `, only ${kind}` : ''}</p>
+    </section>
+
+    <section data-testid="signs">
+      <h2>Signs</h2>
+      <div class="some">{#each ['story', 'bug', 'test', 'text', 'research', 'epic'] as k (k)}<KindSign kind={k} type={k} named />{/each}</div>
+      <div class="some">{#each ['question', 'approval', 'task', 'reply', 'look', 'news'] as k (k)}<MessageSign kind={k} named />{/each}</div>
+      <div class="some"><ProjectMark name="shop" /><ProjectMark name="blog" /><Face person name="Ada Lovelace" letters="AL" /><Face name="ann" /></div>
+      <Of n={12} all={44} unit={(n) => `${n} points`} label="The sprint" />
+      <Of n={12} unit={(n) => `${n} points`} label="Nobody has said how much it is" />
+    </section>
+
+    <section data-testid="tiles">
+      <h2>Tile</h2>
+      <Tiles label="Made up">
+        <Tile title="GitHub" more="github.com" state="Connected" tone="good" href="#git" />
+        <Tile title="A long name" more={LONG} state="Rests until noon" tone="warn" onclick={() => (picked = 'tile')} />
+        <Tile title="A search" more="Nobody has set it up" state="Not reached" tone="bad" />
+      </Tiles>
+      <div class="some"><Button onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); pop = { x: r.left, y: r.bottom + 6 }; }}>What is new</Button><Button onclick={() => (aside = true)}>Beside the list</Button></div>
     </section>
 
     <section data-testid="buttons">
@@ -131,6 +170,8 @@
       <p><small data-testid="picked">{picked}</small></p>
     </section>
   </div>
+  {#if pop}<Popover label="What is new" at={pop} onclose={() => (pop = null)}><p>Nothing waits for you.</p><Button href="#open">To the Inbox</Button></Popover>{/if}
+  <Side open={aside} title="One thing" kicker="Story #7" onclose={() => (aside = false)}><p>What belongs to one thing of a list stands beside it.</p></Side>
 </main>
 
 {#if sheet === 'ticket'}

@@ -167,7 +167,7 @@
   .shared { margin-top: var(--s3); padding-inline-start: var(--s3); border-inline-start: var(--size-stroke) solid var(--edge); }
   .ask { margin-top: var(--s4); }
   .answer h2 { overflow-wrap: anywhere; }
-  .passage { white-space: pre-line; }
+  .passage { white-space: pre-line; unicode-bidi: plaintext; }
   mark { background: var(--sun-wash); color: inherit; font-weight: var(--w-strong); }
   .lies p + p { margin-top: var(--s2); }
   .lies .open { padding: var(--s2) var(--s3); border: var(--size-stroke) solid var(--red); }

@@ -33,6 +33,7 @@ type hubIssue struct {
 	ClosedAt    *time.Time      `json:"closed_at"`
 	Reason      string          `json:"state_reason"` // at GitHub
 	PullRequest json.RawMessage `json:"pull_request"`
+	Milestone   *hubMilestone   `json:"milestone"`
 }
 
 type hubUser struct {
@@ -67,6 +68,10 @@ func (i hubIssue) issue() Issue {
 	}
 	for _, user := range i.Assignees {
 		to.Assignees = append(to.Assignees, user.Login)
+	}
+	if i.Milestone != nil {
+		epic := i.Milestone.epic(i.HTMLURL)
+		to.Epic = &epic
 	}
 	return to
 }
@@ -193,6 +198,9 @@ func (g github) change(ctx context.Context, number int, to Change) (Issue, error
 	if to.Assignee != nil && *to.Assignee == "" {
 		send["assignees"] = []string{}
 	}
+	if to.Epic != nil && *to.Epic == 0 {
+		send["milestone"] = nil
+	}
 	var said hubIssue
 	err := g.ask(ctx, http.MethodPatch, fmt.Sprintf("/issues/%d", number), send, &said)
 	if err == nil {
@@ -220,6 +228,9 @@ func hubChange(to Change) map[string]any {
 	}
 	if to.Assignee != nil && *to.Assignee != "" {
 		send["assignees"] = []string{*to.Assignee}
+	}
+	if to.Epic != nil {
+		send["milestone"] = *to.Epic // a Gitea takes 0 for none
 	}
 	return send
 }

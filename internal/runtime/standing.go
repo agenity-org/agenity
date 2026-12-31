@@ -222,6 +222,9 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 			if c.Roles, c.Skills = d.spec.Carries, d.spec.Skills; d.loaded != nil {
 				c.Skills = d.loaded
 			}
+			if d.only != nil {
+				c.LastOutput = "" // everybody gets the list
+			}
 			if d.spent != (Spent{}) || d.below != (Spent{}) {
 				c.Spent, c.SpentBelow = new(d.spent), new(d.below)
 			}
@@ -235,7 +238,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 				c.Halt = h
 			}
 			c.Continues, c.Chosen = r.continuesLocked(d), d.chosen != nil
-			c.ModelName = modelName(d.spec.AgentSlug, cmp.Or(d.spec.StatSheet.ModelTier, d.runsOn))
+			c.ModelName, c.ProgramName = modelName(d.spec.AgentSlug, cmp.Or(d.spec.StatSheet.ModelTier, d.runsOn)), programName(d.spec.AgentSlug)
 		}
 	}
 	return c

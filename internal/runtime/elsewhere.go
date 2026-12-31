@@ -413,7 +413,7 @@ func (r *Runtime) checkFar(ctx context.Context, spec *SpawnSpec) (FarPlace, plac
 		address, user, password := CutUserPart(spec.RepoURL)
 		repo := normalizeRepoURL(withoutPassword(address))
 		if password != "" { // that somebody typed: it goes where all the others are
-			if _, err := keepGitLogin(r.stateDir, repo, user, password); err != nil {
+			if _, err := keepGitLogin(r.stateDir, repo, user, password, spec.For); err != nil {
 				return place, order, fmt.Errorf("the password in the address of the repository cannot be stored: %w", err)
 			}
 		}
@@ -441,6 +441,9 @@ func (r *Runtime) spawnFar(spec SpawnSpec) (*SessionInfo, *session.Session, erro
 	defer cancel()
 	spec.Cwd, spec.folder = "", folder{}
 	place, order, err := r.checkFar(ctx, &spec)
+	if err == nil {
+		err = r.comesInto(&spec)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
@@ -494,7 +497,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	begins := !goes || run.Moves && !run.Begun // its program is not there yet
 	if !goes {
 		if err := r.signInThere(&spec, place); err != nil {
-			if errors.Is(err, errNoClaudeAccount) {
+			if waitsForOwnSignIn(err) {
 				r.waitsForSignIn(d, "", spec)
 			}
 			return fail(err)
@@ -638,6 +641,9 @@ func (r *Runtime) orders(run *farRun, order places.Order, word string) (err erro
 // Agenity names the folder, and neither opens the file nor sends anything of it. Without such
 // folders, and with an account that no order can name, somebody signs in in the terminal.
 func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
+	if by := spec.order(); !r.mayOrder(by) {
+		return r.noneFor(by, errNoClaudeAccount)
+	}
 	if !place.SignIns || place.Stranger || !register.IsClaude(spec.AgentSlug) {
 		return nil
 	} else if place.Apart {
@@ -683,6 +689,9 @@ func (r *Runtime) accountThere(spec *SpawnSpec) error {
 		return err
 	}
 	if !named(spec.account) { // nobody is signed in here, or to this computer only
+		if by := spec.order(); !r.onTheirs(by) {
+			return r.noneFor(by, errNoClaudeAccount)
+		}
 		spec.account = mine
 	}
 	return nil
@@ -979,7 +988,7 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 				r.noteThere(run.SignIn, false)
 			}
 			r.farSays(run, "sign_in", run.asksSignIn())
-			r.tell("agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), run.asksSignIn()))
+			r.tell(r.farAgent(run), "agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), run.asksSignIn()))
 		case at == "/begins" && req.Method == http.MethodPost:
 			r.mu.Lock()
 			if !run.Begun {
@@ -1312,7 +1321,7 @@ func (r *Runtime) payPlace(run *farRun) {
 	go func() {
 		not := (*NotKept)(nil)
 		if err := r.StopAndKeep(itDoes, name); !errors.As(err, &not) {
-			r.tell("agent_money_used_up", fmt.Sprintf("agent %q is stopped, because its computer costs money: %v", name, spent))
+			r.tell(name, "agent_money_used_up", fmt.Sprintf("agent %q is stopped, because its computer costs money: %v", name, spent))
 			return
 		}
 		r.mu.Lock()
@@ -1320,7 +1329,7 @@ func (r *Runtime) payPlace(run *farRun) {
 		d.moves.Said = not.Why
 		r.mu.Unlock()
 		if !said { // it is tried again each minute
-			r.tell("agent_money_used_up", fmt.Sprintf("agent %q was to be stopped, because its computer costs money: %v. But %s", name, spent, sentence(not)))
+			r.tell(name, "agent_money_used_up", fmt.Sprintf("agent %q was to be stopped, because its computer costs money: %v. But %s", name, spent, sentence(not)))
 		}
 	}()
 }
@@ -1418,7 +1427,7 @@ func (r *Runtime) stopRun(run *farRun) error {
 				return
 			}
 		}
-		r.tell("container-stop-failure", fmt.Sprintf("[failure] the container of %q could not be stopped (%v). It may still run and cost money. Agenity tries again at its next start.", r.farAgent(run), err))
+		r.tell(r.farAgent(run), "container-stop-failure", fmt.Sprintf("[failure] the container of %q could not be stopped (%v). It may still run and cost money. Agenity tries again at its next start.", r.farAgent(run), err))
 	}()
 	return fmt.Errorf("%w. Agenity goes on trying: %w", errStillRuns, err)
 }

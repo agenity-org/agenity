@@ -83,6 +83,9 @@ func (x *index) of(v *vault) (*memory.Keeper, error) {
 func (v *vault) item(t Thing) memory.Item {
 	i := memory.Item{ID: t.ID, Kind: string(t.Kind), Text: t.Text, Changed: t.At, Readers: readers(t), Message: t.Message}
 	for n, f := range t.Files {
+		if f.Old {
+			continue
+		}
 		in := memory.ItemFile{Name: f.Name}
 		if memory.Readable(f.Name, f.Size) {
 			if b, err := v.read(t.number + "." + strconv.Itoa(n)); err == nil && utf8.Valid(b) {

@@ -89,7 +89,7 @@ func (h *home) Tell(_ context.Context, agent, id, from, text string) error {
 	return nil
 }
 
-func (h *home) Record(kind, actor, text string) {
+func (h *home) Record(_, kind, actor, text string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.events = append(h.events, kind+" "+actor+": "+text)

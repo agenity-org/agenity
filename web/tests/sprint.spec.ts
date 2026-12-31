@@ -1,9 +1,9 @@
-// The sprints of a project on State and on the Board: stretches of the clock, and nothing waits for them (docs/adr/0035).
+// The sprints of a project on State and on its Board: stretches of the clock, and nothing waits for them (docs/adr/0035).
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { small } from './courses';
 import { paleTexts } from './contrast';
-import { bar, show } from './page';
+import { bar, go, show, tab } from './page';
 import { unpack } from '../src/lib/course.js';
 
 let api: StandIn;
@@ -183,6 +183,8 @@ test('the Board says until when the sprint runs and how much of it is proven', a
   project(morning());
   api.board.sprint = { from: iso(at(12)), until: iso(at(16)), promise: 9, kept: 3 };
   await open(page);
-  await show(page, 'Board');
-  await expect(page.getByTestId('board-sprint')).toHaveText('Sprint until 16:00: 3 of 9 points proven that it promises');
+  await go(page, 'Board');
+  await tab(page, 'Sprint').click();
+  await expect(page.getByTestId('sprint')).toContainText('This sprint, until 16:00');
+  await expect(page.getByTestId('sprint').getByText('3 of 9 points proven')).toBeVisible();
 });

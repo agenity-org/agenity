@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -32,7 +33,7 @@ func KeepAnswers(rt *runtime.Runtime, channels persistence.ChannelRepository) fu
 		}
 		if err == nil {
 			err = channels.SaveMessage(ctx, &persistence.ChannelMessage{
-				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Person: e.Person, Private: forEverybody, Body: e.Body, CreatedAt: e.At.UTC()})
+				ID: e.ID, ChannelID: ch.ID, Author: e.From, AuthorID: e.By, Person: e.Person, Private: cmp.Or(e.Private, forEverybody), Body: e.Body, CreatedAt: e.At.UTC()})
 		}
 		if err != nil && !isKept(ctx, channels, ch, e.ID) { // an agent that is spoken with says the same once more after a restart
 			fmt.Fprintf(os.Stderr, "[talk] what %s told the person is there only until the daemon ends: %v\n", e.From, err)

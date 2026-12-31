@@ -25,7 +25,7 @@ type NewProject struct {
 // forgotten it, and that must not take the person's own words away from the lead: their newest message
 // of this turn goes along as it is, because it made the model act.
 //
-// With several people there is none: what somebody says to Agenity is theirs, and the project everybody reads.
+// With several people there is none: what somebody says to Agenity is theirs, and a project is read by all who are in it.
 func (r *Runtime) Quoted(quote *string) []string {
 	t := &r.itself
 	t.mu.Lock()

@@ -33,10 +33,108 @@ type MemoryRepository interface {
 	Reading(ctx context.Context, sets []int64, source int64) ([]byte, error)
 	// Relations returns what these sources say, or what is said about these addresses.
 	Relations(ctx context.Context, sets []int64, q MemoryRelationQuery) ([]MemoryRelation, error)
+	// Steps are the relations of these kinds from and to these addresses of one project, without their text. It gives those of
+	// all these sets, and of these sources whatever their set is.
+	Steps(ctx context.Context, project string, sets, sources []int64, addresses, kinds []string) ([]MemoryStep, error)
+
+	// PutScans notes pages of files that are a picture. One without a reading waits, and takes the place of none that is there.
+	PutScans(ctx context.Context, project string, pages []MemoryScan) error
+	// Scans are the pages of the file with this sum. It is for who reads the files, never for who asks: it knows no readers.
+	Scans(ctx context.Context, project, sum string) ([]MemoryScan, error)
+	// ScansOf says of each file with such pages how many it has, and how many of them wait.
+	ScansOf(ctx context.Context, project string) ([]MemoryScans, error)
+	// DropScans forgets the pages of files that are no source of the project any more.
+	DropScans(ctx context.Context, project string) error
+
+	// PutLesson writes what an agent has learned, in place of what was there of it.
+	PutLesson(ctx context.Context, project string, l MemoryLesson) error
+	// Lessons are all of a project, the newest first, also those that nobody has confirmed: it is for who decides about them.
+	Lessons(ctx context.Context, project string) ([]MemoryLesson, error)
+	// PutLessonWord notes what somebody says about a lesson, or that they got it. The same once more changes only why and when.
+	PutLessonWord(ctx context.Context, project string, w MemoryLessonWord) error
+	// LessonWords are all of a project, the oldest first.
+	LessonWords(ctx context.Context, project string) ([]MemoryLessonWord, error)
 
 	// Origins says how far each place was read from which the sources of a project come.
 	Origins(ctx context.Context, project string) ([]MemoryOrigin, error)
 	SetOrigin(ctx context.Context, project string, o MemoryOrigin) error
+
+	MemoryOutbox
+}
+
+// MemoryOutbox says what other stores do not have yet that are filled from the index (docs/adr/0061). Put and Remove write
+// into it in the step in which they change the index, so nothing is forgotten when a store is away or Agenity ends. Each change
+// comes at least once, and says only which source it was: what it is now, whoever fills the store reads from the index.
+type MemoryOutbox interface {
+	// Fill begins to note what changes for a store, with everything that there is now. When it is noted already and is filled in
+	// the same way, it stays as it is, unless it has to be filled anew.
+	Fill(ctx context.Context, home, made string, anew bool) (MemoryFilling, error)
+	// Forget ends it.
+	Forget(ctx context.Context, home string) error
+	// Waiting gives the oldest changes that the store does not have, and how many there are in all. Whoever gets some is the only
+	// one for a minute: another one gets none.
+	Waiting(ctx context.Context, home, by string, limit int) (some []MemoryChange, all int, err error)
+	// Lacks says how many sources of a project the store does not have as they are now.
+	Lacks(ctx context.Context, home, project string) (int, error)
+	// Took says that the store has these.
+	Took(ctx context.Context, home, index string, changes []MemoryChange) error
+}
+
+// MemoryFilling is how far a store is filled.
+type MemoryFilling struct {
+	Index string // the name of the index in the store. It is another one each time that it is filled anew
+	Old   string // the one before, when it is filled anew now
+	Taken int64  // the newest change that the store has said it has
+	Given int64  // the newest one that waits
+}
+
+// MemoryChange is a source that changed or went.
+type MemoryChange struct {
+	Nr      int64
+	Project string
+	Address string
+}
+
+// MemoryStep is a relation without its text.
+type MemoryStep struct {
+	ID     int64
+	Source int64
+	From   string
+	Kind   string
+	Target string
+	MadeBy string
+	Is     string // the kind of its source
+	Title  string // and what that is called
+}
+
+// MemoryLesson is something that an agent has learned (docs/adr/0036, 12). When somebody else has confirmed it, its text is in
+// the repository, and this only says where, and who it was.
+type MemoryLesson struct {
+	ID      string    `json:"id"`
+	State   string    `json:"state"`
+	Title   string    `json:"title"`
+	Text    string    `json:"text"`
+	RestsOn []string  `json:"rests_on"`          // addresses, as they were when it was written
+	Strange bool      `json:"strange,omitempty"` // it rests only on what a stranger has written
+	By      string    `json:"by"`                // the agent that has learned it
+	Model   string    `json:"model,omitempty"`   // of that agent then
+	Ticket  int       `json:"ticket,omitempty"`  // at which it was at work
+	Made    time.Time `json:"made"`
+	File    string    `json:"file,omitempty"`   // in the repository, once it is confirmed
+	Judge   string    `json:"judge,omitempty"`  // who has confirmed it, refused it or taken it away
+	Person  bool      `json:"person,omitempty"` // that was a person
+	Judged  time.Time `json:"judged,omitzero"`
+	Why     string    `json:"why,omitempty"`
+}
+
+// MemoryLessonWord is what one says about a lesson.
+type MemoryLessonWord struct {
+	Lesson string // its file
+	Who    string // the name of an agent, "" for a person
+	Word   string // given, helped, wrong or outdated
+	Ticket int    // at which, 0 for none
+	Why    string
+	At     time.Time
 }
 
 // Everybody is the set of readers of what everybody sees who may read the project.
@@ -70,6 +168,19 @@ type MemorySource struct {
 	Reading []byte
 }
 
+// MemoryScan is a page of a file that is a picture. Reading is what stands on it, nil while it waits.
+type MemoryScan struct {
+	Sum     string // of the file
+	Page    int
+	Reading []byte
+}
+
+// MemoryScans says how far a file is read.
+type MemoryScans struct {
+	Sum            string
+	Pages, Waiting int
+}
+
 // MemoryPassage is a piece of a source with its place there.
 type MemoryPassage struct {
 	ID     int64
@@ -95,6 +206,7 @@ type MemoryRelation struct {
 	HoldsUntil  string
 	MadeBy      string
 	State       string
+	Page        int // of the place, 0 when the source has none
 }
 
 // MemorySourceQuery says which sources. What is empty does not count.
@@ -107,6 +219,7 @@ type MemorySourceQuery struct {
 
 // MemoryRelationQuery says which relations: those of these sources, or those that point to these addresses.
 type MemoryRelationQuery struct {
+	IDs   []int64 // or exactly these
 	Of    []int64
 	To    []string
 	Kinds []string // none is all

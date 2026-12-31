@@ -5,7 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
 import { addAgent, sheet } from './start';
 import { paleTexts } from './contrast';
-import { bar, openSettings } from './page';
+import { bar, tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -327,20 +327,20 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
     agents: [{ name: 'lead', roles: ['tech-lead'], program: 'claude-code', model: 'claude-opus-5-6', runs: true, worth_usd: 3.5 }, { name: 'helper', program: 'opencode', model: 'deepseek/deepseek-flash', runs: true, usd_used: 0.4, usd_most: 2 }],
   };
   await open(page, 'light');
-  await openSettings(page, 'Costs and limits');
-  await expect(page.getByRole('region', { name: 'work' })).toContainText('62 % used');
-  await expect(page.getByRole('region', { name: 'work' })).toContainText('lasts about 40 minutes at this speed');
+  await tells(page, 'Costs and limits');
+  await expect(page.getByRole('region', { name: 'work', exact: true })).toContainText('62 % used');
+  await expect(page.getByRole('region', { name: 'work', exact: true })).toContainText('lasts about 40 minutes at this speed');
   await expect(page.getByRole('region', { name: 'home' })).toContainText('takes over next');
   await expect(page.getByRole('row', { name: /^helper/ })).toContainText('$0.40 of $2.00');
   await expect(page.getByRole('row', { name: /^Tech Lead/ })).toContainText(/Tech lead.*\$3\.50/);
   await page.screenshot({ path: info.outputPath('costs.png') });
-  expect(await paleTexts(page, '.settings')).toEqual([]);
+  expect(await paleTexts(page, '#content')).toEqual([]);
 });
 
 test('the person writes what every agent has to know about the place', async ({ page }, info) => {
   api.place = { installation: 'You work on a cloud platform.', tools: ['platform'] };
   await open(page, 'light');
-  await openSettings(page, 'All agents');
+  await tells(page, 'All agents');
   await expect(page.getByText('You work on a cloud platform.')).toBeVisible();
   await expect(page.getByText('with the tools of platform')).toBeVisible();
   const about = page.getByLabel('What every agent has to know about this place');
@@ -349,7 +349,7 @@ test('the person writes what every agent has to know about the place', async ({ 
   await expect(page.getByText('Saved. An agent hears it from its next start on.')).toBeVisible();
   expect(api.chosen).toMatchObject({ about: 'The test server is staging.example.org.' });
   await page.screenshot({ path: info.outputPath('about.png') });
-  expect(await paleTexts(page, '.settings')).toEqual([]);
+  expect(await paleTexts(page, '#content')).toEqual([]);
 });
 
 test.describe('on a phone', () => {

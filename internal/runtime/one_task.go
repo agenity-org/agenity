@@ -109,7 +109,7 @@ func (r *Runtime) seatFor(t OneTask, now time.Time) (Seat, error) {
 	if all[at].paid {
 		return seat, nil
 	}
-	for _, s := range forOrder(r.rooms(now), by) {
+	for _, s := range r.forOrder(r.rooms(now), by) {
 		named := s.id == t.Account
 		if s.maker != seat.Maker || t.Account != "" && !named || !s.works || s.closed || s.barred || !named && (!s.allows(false) || s.alone && !s.first) {
 			continue

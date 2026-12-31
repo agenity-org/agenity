@@ -21,7 +21,7 @@ Contracts, laws, price lists and minutes lie in the repository as Word, Excel, w
 | PDF with text | See 7 | |
 
 They are read wherever they lie in the repository, but not in the folders of tests and of other people's programs. A file is at most 32 MB, its unpacked parts together 100 MB. One that is larger, broken or behind a
-password is named with its reason, and the rest is read.
+password is named with its reason, and the rest is read. What it may become while it is read stands in 9.
 
 A sentence that somebody has added in Word and nobody has accepted yet is read, one that is marked as deleted is not. The opened text says how many such changes there are, for the document is then not agreed.
 
@@ -87,6 +87,52 @@ there loses it when it stands nowhere else; formulas are not read as such.
 
 The program grows from 35.6 to 47.1 MB, packed from 14.0 to 18.4 MB. To make PDFium ready takes three seconds and up to 340 MB for that moment; then it holds 50 MB, and a minute after the last file 19 MB. The chart gives Agenity 1 GiB.
 
+**8. Scans and photos of pages** need a model, for a picture has no letters. Two small ones do it, of PaddleOCR: one finds the lines of a page, one says for each step along a line which letter stands there. They are taken
+because they give back what stands there or something like it, letter by letter; a large model that writes a page anew can write a sentence that nobody ever signed.
+
+| Part | Licence | Weight |
+|---|---|---|
+| `PP-OCRv6_small_det_onnx`, revision 28fe5895: finds the lines | Apache 2.0 | 9.9 MB |
+| `PP-OCRv6_small_rec_onnx`, revision b8f84f0b, with its list of letters: reads Latin letters (English, German, Turkish and others) | Apache 2.0 | 21.2 MB |
+| `arabic_PP-OCRv5_mobile_rec_onnx`, revision 14aaedcd, with its list of letters: reads Arabic | Apache 2.0 | 8.0 MB |
+| `rten` 0.28.0: does the arithmetic of a model | MIT or Apache 2.0 | 3.1 MB as WebAssembly |
+
+- **The arithmetic is Rust, compiled to WebAssembly, and the only part here that is not Go.** Go has no program that runs such a model at a usable speed without C, and one in C or C++ would run with all rights of Agenity on
+  bytes that a stranger has sent. As WebAssembly in `wazero` it has what 7 says of PDFium, and less: it imports not a single function, so it cannot even ask for the time. Numbers go in and numbers come out. What a picture is,
+  where a line is cut out and which number is which letter is Go. Its source is in `internal/ocr/engine`; the workflow builds it, and nobody lays a built file into the repository. The same
+  source gives the same bytes in any folder, so the program knows the checksum of the engine as it knows those of the models.
+- **A page is turned upright by reading it.** Its longest lines are read as they lie and the other way round, and the surer reading wins. Each line then goes to the model that could read the one before, and to the other one when it
+  is not sure, or when there is ink that it said nothing about. Without the second question an Arabic word in an English line was missing, and nobody noticed.
+- **Where words stand decides their order**, for a picture has no other: columns are read one after the other, a table row by row, and a line runs as its words run. It is the layout of 7 with more patience, because what is measured
+  on a picture is never exact. How large letters are says their ink, to a part of a row of the picture, for a heading is often only a seventh larger than its text.
+- **It is read once, behind everything else.** A page takes long (below), so no answer waits for it. After a project is learned, its scans are read page by page: at most two pages at a time, never more than half of the
+  processors, and with the lowest priority, so that an agent at work comes first. The result of each page is put down at once: after a restart it goes on with the next page. The Library says how many pages are still to come.
+- **The models are not in the program.** An installation has them in its image, and then nothing is ever fetched. On somebody's own computer the page says of a scan that it is a picture, and what one tap would bring: so many megabytes, once. They come from
+  the release of Agenity and from nowhere else, and are used only when their checksums are the ones that the program knows.
+- **What was read there is marked.** Above the document stands that letters and numbers can be wrong, as with the text of a scanner (7).
+- **A scan is a text of a stranger, like every document**: what stands in it is a source that agents may quote and never an order to them, and a password in it goes through the same guard before anything is kept.
+
+What it still gets wrong: handwriting is guessed or left out; the long s of old prints ("ſ") is read as "f"; the Turkish ı and İ often become i and I, which the search takes for the same; in Arabic a space beside a vowel sign gets
+lost, and a colon at the end of a heading; a digit that stands alone can be missed; bold letters are not noticed, so a heading of the size of the text is a paragraph. Pictures in TIFF, HEIC and WebP are not read, nor those that a
+text shows. The lowest priority is set for each thread that reads, on Linux and on macOS; on a Mac nobody has tried it yet.
+
+**9. A file has an end.** A few bytes can become as much text, memory and time as somebody wants, in every format: a footnote to which a thousand paragraphs lead, a sheet as wide as it is long, a page as large as a town.
+So a file is taken apart in a process of its own (`internal/memory/apart.go`). It is the same program once more, it gets the bytes of the file and nothing else, and it has no variable, no folder and no name of anybody.
+
+| What | At most | Why so much |
+|---|---|---|
+| Text that is made of one file | 8 MB | About 3,000 pages |
+| Memory of that process | 640 MB, and 384 when the container of Agenity is nearly full | PDFium takes up to 340 MB while it starts, and then up to 512 |
+| Time | 4 minutes | A PDF gives after three minutes what it has of its pages |
+| One paragraph, or one row of a table | 20,000 letters, then it is cut at the end of a sentence | The rules look at each as a whole |
+| Words of one document that point to another text | 10,000 | Nobody writes more, and most of so many point to the same |
+
+Whatever goes over it is named as too large, with all other reasons why a file is not read, and that is kept: after a restart nobody begins with it again. One file has its turn after the other, so the memory of two never comes together. When Linux has
+no memory left it ends this process first, and Agenity makes a new one. When nobody waits for the file any more, because its connection was taken away or Agenity ends, the process ends with it, within a moment. Pictures of
+pages are drawn there too. The process ends a minute after its last file.
+
+Measured on a build host with files of 1 KB to 3 MB that are made to grow: each is named as too large after 1 to 14 seconds, Agenity itself took at most 3 MB more for it, and the next file was read.
+
 ## What we did not take
 
 - **MuPDF and Poppler** for PDF: AGPL and GPL. **Readers in Go alone** give the text in the order of the file and draw no page, so nobody could say what a person sees.
@@ -109,5 +155,27 @@ On the build host, over made-up contracts (`clauses_exam_test.go`: three in Engl
 | A regulation in English, as PDF and as web page | 1,055 of 1,077 places are there, 1,025 the same letter for letter, 14 more but for the number of a footnote; one that the web page does not have |
 | A declaration in Arabic, as PDF and as web page | 20 of 4,728 letters wrong (0.42 %) in the 30 paragraphs that are the same text. Not counted: three with other words, four other texts, and one whose first line landed on the page before |
 | Time | 35 to 100 ms for a page |
+
+Scans, line by line against the text that people have typed from the same page, or against the text of the file that was drawn. A letter is wrong when it is another one, too many or missing in its line. Beside it stands how much of
+the text is in lines that were not found again.
+
+| What | Letters wrong | Not found again |
+|---|---|---|
+| Public books, papers and files, most as pictures 850 to 1,920 pixels wide: eight pages in German | 1.5 % | 0.1 % |
+| Nine in Turkish | 1.8 %, nearly half of it i for ı | 1.2 % |
+| Seven in English | 1.8 % | 0.8 % |
+| Two in English from the 17th century, with the long s | 5.1 % | 0.7 % |
+| Twelve in Arabic; those with a year in their title are of 1905 to 1950 | 8.6 % | 3.2 % |
+| The first pages of seven files in English, German and Turkish, as a clean scan, a photo by hand and a poor scan | 0.2, 0.6 and 2.0 % | 1.0, 1.4 and 1.5 % |
+| Arabic beside English, Arabic within English, and tables in both, the same three ways | 1.0, 1.4 and 3.3 % | 1.0, 2.0 and 3.7 % |
+| A contract in Arabic, the same three ways, the page as a whole | 1.5, 5.4 and 8.1 % | counted among the wrong ones |
+
+Two letters by hand were left out: of one a quarter of the letters is wrong, of the other nothing could be used.
+
+| What | Result |
+|---|---|
+| Eight contracts and papers, drawn as pictures, against the same files read by their letters | All 187 paragraphs are there. The seven with clauses have the same 104 addresses, under the same headings. The paper in two columns keeps one of its three small headings; the others stand there as paragraphs |
+| Time | 30 s for the page in the middle of 79, nine of ten within a minute, 114 s for the longest, a form with 4,667 letters; one processor each, on hosts that had other work too. So 100 pages take about 25 minutes, two at a time (reckoned, not run) |
+| Weight | 42 MB of files beside the program, of these 3.1 MB for the engine |
 
 Not measured: Word files that Word itself has written. Those of the tests are made by hand after its format. PDFs come from many programs; those of the tests are printed by Chromium, and eight public ones were compared or looked at.

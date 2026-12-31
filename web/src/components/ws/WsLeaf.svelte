@@ -210,7 +210,7 @@
         {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WsAgentWork name={boundName} session={boundSession} {sessions} {node} {refused} />{/if}
       {/key}
     {:else if node.widget === 'home'}
-      <div class="full-host"><Home pane onwork={onpickagent} /></div>
+      <div class="full-host"><Home /></div>
     {:else if node.widget === 'project'}
       <div class="full-host"><State /></div>
     {:else if node.widget === 'kanban'}

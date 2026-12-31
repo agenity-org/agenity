@@ -23,6 +23,7 @@ code, pre, kbd, .mono { font-family: var(--code); }
 :root, [data-on] {
   --red-wash: color-mix(in srgb, var(--red) 10%, var(--ground)); --sea-wash: color-mix(in srgb, var(--sea) 10%, var(--ground));
   --sun-wash: color-mix(in srgb, var(--sun) var(--sun-part), var(--ground));
+  --good-wash: color-mix(in srgb, var(--good) 10%, var(--ground)); --warn-wash: color-mix(in srgb, var(--warn) 10%, var(--ground));
 }
 
 /* The ring of what the keyboard is on. It has the colour of the letters: that one is seen on every ground, and red stays for what needs the person. */

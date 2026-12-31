@@ -71,7 +71,7 @@ func TestTheChatsSayWhichAgentNeedsThePerson(t *testing.T) {
 	if got := home(h.grace()); len(got.Rest) != 1 || got.Rest[0].Who != "ann" || got.Rest[0].Halt != runtime.HaltSignIn || got.Says != "Nobody is at work now in your 2 projects, and one agent needs you." {
 		t.Errorf("Home tells Grace %q, %+v", got.Says, got.Rest)
 	}
-	if got := home(h.ada()); len(got.Rest) != 1 || got.Says != "Nobody is at work now in your 2 projects, and nothing waits for you." {
+	if got := home(h.ada()); len(got.Rest) != 1 || got.Says != "Nobody is at work now in your 2 projects, and no question waits for you." {
 		t.Errorf("Home tells Ada %q, %+v", got.Says, got.Rest)
 	}
 	if got := needs(h.ada()); got != "" {

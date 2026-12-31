@@ -5,7 +5,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (3593 bytes, e17b47a5a4be855fd4f764bb026)
+text state/agents/a1/home/.claude/CLAUDE.md (3943 bytes, cc29f725dea5429c7ec5df21fac)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -26,6 +26,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in a container, every account, a model and a prompt
 arg /usr/local/bin/lean-coder
@@ -38,7 +39,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GROQ_API_KEY=value-of-groq-api
-text state/agents/a1/home/.claude/CLAUDE.md (3593 bytes, e17b47a5a4be855fd4f764bb026)
+text state/agents/a1/home/.claude/CLAUDE.md (3943 bytes, cc29f725dea5429c7ec5df21fac)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -59,6 +60,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in the person's home, no account, no model
 arg /usr/local/bin/lean-coder
@@ -92,6 +94,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/lean-coder
@@ -129,4 +132,5 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 

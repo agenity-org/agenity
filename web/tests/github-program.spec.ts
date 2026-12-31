@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { endAll, notBuilt, program, soon } from './program';
-import { bar, openSettings } from './page';
+import { bar, tells } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 test.describe.configure({ timeout: 240_000 });
@@ -36,7 +36,7 @@ test('a person connects an organization, and an agent there pushes with a login 
 
     await page.goto(`http://127.0.0.1:${a.port}/app/`);
     await expect(bar(page)).toBeVisible(soon);
-    await openSettings(page, 'Accounts');
+    await tells(page, 'Git accounts');
     const git = page.getByTestId('setup-git');
     if (await git.getByRole('button', { name: 'Add a Git account' }).isVisible()) await git.getByRole('button', { name: 'Add a Git account' }).click();
     await git.getByRole('group').getByRole('button', { name: 'GitHub' }).click();

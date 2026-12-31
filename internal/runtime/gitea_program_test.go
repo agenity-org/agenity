@@ -310,7 +310,7 @@ func TestTheAccountForNewProjects(t *testing.T) {
 	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &BareExecRuntime{}}
 	is := func(want string) {
 		t.Helper()
-		if got := r.DefaultGitAccount(true); got != want {
+		if got := r.DefaultGitAccount(true, ""); got != want {
 			t.Errorf("a new project goes to %q, want %q", got, want)
 		}
 	}

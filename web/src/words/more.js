@@ -1,4 +1,4 @@
-// The pages under More, and the page of a project.
+// The person's own devices, the checks, clusters and costs, and the page of a project.
 import { lang } from './lang.js';
 
 const day = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -90,7 +90,8 @@ export default {
   },
 
   skills: {
-    why: 'What good work has is the same for every agent. How much more a model has to be told differs: Agenity measures it, and measures again when a new model comes.',
+    why: 'What good work has is the same for every agent.',
+    differs: 'How much more a model has to be told differs: Agenity measures it, and measures again when a new model comes.',
     levels: { none: 'Nothing more', light: 'Light', full: 'Whole text' },
     chosen: (when) => `You chose this${on(when)}.`,
     here: (when) => `Measured here${on(when)}.`,
@@ -132,7 +133,7 @@ export default {
     unknown: 'You see how full it is once an agent works on it.',
     none: 'There is no subscription here.',
     handsOver: 'Agents on one that is nearly full hand over to the next one by themselves.',
-    stays: 'Agents stay on their subscription. You can change that under “Accounts”.',
+    stays: 'Agents stay on their subscription. You can change that under “My subscriptions”.',
     agents: 'Your agents',
     agentsHere: 'The agents of this project',
     agent: 'Agent',

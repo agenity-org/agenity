@@ -92,9 +92,11 @@ type Waiting struct {
 	one   sync.Mutex // one line at a time: the hub knows this phone by one key
 	shown shown
 
-	mu    sync.Mutex
-	ends  context.CancelFunc // the waiting at the hub, nil while it does not
-	since time.Time          // when that began, by the clock on the wall: the other one stands still in a phone that sleeps
+	mu      sync.Mutex
+	ends    context.CancelFunc // the waiting at the hub, nil while it does not
+	since   time.Time          // when that began, by the clock on the wall: the other one stands still in a phone that sleeps
+	answers int                // of the person, on their way
+	stale   bool               // they have answered since the last look: the number at the icon is from before that
 }
 
 // Listen begins to wait, with what Connect returned, and with what the last one gave to Keep, or "".
@@ -164,10 +166,16 @@ const overdue = 5 * time.Minute
 func (w *Waiting) Answer(chat, question, text string) error {
 	path, body := reply(chat, question, text)
 	w.mu.Lock()
+	w.answers++
 	if w.ends != nil {
 		w.ends() // the hub knows this phone by one key, so it can do one thing at a time
 	}
 	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.answers, w.stale = w.answers-1, true
+		w.mu.Unlock()
+	}()
 	err := w.with(func(ctx context.Context, client *http.Client) error {
 		a, err := ask(ctx, client, http.MethodPost, path, body)
 		if err != nil {
@@ -274,7 +282,8 @@ func (w *Waiting) keep() {
 	}
 }
 
-// rung waits for the bell. An error is a way that broke, also by Nudge.
+// rung waits for the bell. It does not begin while there is something to see already: an answer of the person may come at any
+// moment between the last look and here. An error is a way that broke, also by Nudge.
 func (w *Waiting) rung() (bool, error) {
 	select { // the other network was there before this began
 	case <-w.nudge:
@@ -285,6 +294,10 @@ func (w *Waiting) rung() (bool, error) {
 	w.one.Lock()
 	defer w.one.Unlock()
 	w.mu.Lock()
+	if w.answers > 0 || w.stale {
+		w.mu.Unlock()
+		return true, nil
+	}
 	w.ends, w.since = cancel, time.Now().Round(0)
 	w.mu.Unlock()
 	defer func() {
@@ -300,6 +313,9 @@ func (w *Waiting) rung() (bool, error) {
 func (w *Waiting) look() error {
 	var got chats
 	err := w.with(func(ctx context.Context, client *http.Client) error {
+		w.mu.Lock()
+		w.stale = false
+		w.mu.Unlock()
 		a, err := ask(ctx, client, http.MethodGet, "/api/v1/chats", "")
 		if err != nil {
 			return err

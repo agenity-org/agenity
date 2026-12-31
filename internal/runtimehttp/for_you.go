@@ -17,7 +17,6 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // What waits for a person (docs/adr/0031): the questions of all projects, and the ways on which
@@ -31,7 +30,9 @@ func (s *Server) forYouRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
 	mux.HandleFunc("GET /api/v1/asks", s.askedOf)
+	s.inboxRoutes(mux)
 	s.lookRoutes(mux)
+	s.artifactRoutes(mux)
 	s.mineRoutes(mux)
 }
 
@@ -44,18 +45,25 @@ func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {
 }
 
 // isFor says whether whoever asks may see what an agent has put before one person. What is for everybody in a project
-// is for them too.
+// is for them too. Whoever is not in it any more sees neither.
 func (s *Server) isFor(ctx context.Context, i foryou.Item) bool {
-	return !foryou.OfOne(i.Kind) || s.isMine(ctx, i.Person, i.At)
+	switch one := foryou.OfOne(i.Kind) || i.Kind == foryou.Answer; {
+	case !s.isAmong(ctx, i.Private, i.At), one && !s.isMine(ctx, i.Person, i.At):
+		return false
+	case i.Team != "":
+		return s.sees(ctx, i.Team)
+	default:
+		return one || s.isTold(ctx, cmp.Or(i.By, i.From), i.Person, i.At)
+	}
 }
 
-// oneFor is the one with this ID, when it is for whoever asks.
+// oneFor is the one with this ID as whoever asks reads it, when it is for them.
 func (s *Server) oneFor(ctx context.Context, id string) (foryou.Item, bool) {
 	is, known := s.rt.ForYou().One(id)
 	if !known || !s.isFor(ctx, is) {
 		return foryou.Item{}, false
 	}
-	return is, true
+	return s.asRead(ctx, is), true
 }
 
 // waiting are the open ones of a kind for whoever asks, the oldest first, with the names that the agents have now.
@@ -64,7 +72,7 @@ func (s *Server) waiting(ctx context.Context, kind foryou.Kind, project *string)
 	all := []foryou.Item{}
 	for _, i := range s.rt.ForYou().Waiting(kind) {
 		if (project == nil || i.Team == *project) && s.isFor(ctx, i) {
-			all = append(all, s.asItIsNow(i))
+			all = append(all, s.asRead(ctx, s.asItIsNow(i)))
 		}
 	}
 	return all
@@ -82,7 +90,7 @@ func (s *Server) asksNow(ctx context.Context, name string) []foryou.Item {
 
 // itsAnswer is what the agent reads before the words of the person, so that it knows what they are
 // about. The chat shows the question over them instead.
-var itsAnswer = regexp.MustCompile(`^(?:\((?:Answers your question|Takes back your decision) “[^”]*”[^\n]*\)\n)+\n`)
+var itsAnswer = regexp.MustCompile(`^(?:\((?:Answers your question|Takes back your decision|Asks back about your question|Asks about what waits in their Inbox|Goes on about what they had asked|Says something to) “[^”]*”[^\n]*\)\n)+\n`)
 
 func about(what, text, more string) string {
 	text = strings.ReplaceAll(strings.Join(strings.Fields(text), " "), "”", "\"")
@@ -103,7 +111,21 @@ func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 	if q.Ask != "" {
 		more = ". Agenity does what they say about it, so do nothing about it yourself" + more
 	}
-	return about("Answers your question", q.Text, more)
+	text := q.Text
+	if q.Title != "" {
+		text = q.Title + ". " + text
+	}
+	if q.Kind == foryou.Approval {
+		says := ". They say no, so do not do it"
+		switch {
+		case !q.OursToRead():
+			says = ". What they have chosen stands below, in your own words. If it allows something, it does so once, and only for exactly what you have shown"
+		case q.Agreed():
+			says = ". It counts once, and for exactly this"
+		}
+		more = says + more
+	}
+	return about("Answers your question", text, more)
 }
 
 // answers ends the questions that the person has just answered, and returns them. ids are the ones that
@@ -222,30 +244,12 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 		writeJSON(w, http.StatusConflict, map[string]any{"error": over(is), "item": s.asItIsNow(is)})
 		return
 	}
-	if verdict, passed, seen := board.Verdict(a.Text); is.Proof && verdict {
-		if err := s.judges(r.Context(), is, passed, seen); err != nil {
-			list.Again(is.ID)
-			boardSays(w, err)
-			return
-		}
-	}
-	if err := s.saysToPlan(r.Context(), is, a.Text); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "Your answer does not count: " + err.Error() + "."})
+	sent, no := s.follows(r.Context(), is, to, a.Text, body)
+	if no != nil {
+		no(w)
 		return
 	}
-	if err := s.saysToChecks(is, a.Text); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
-		return
-	}
-	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
-	if err != nil {
-		s.belongs("", []foryou.Item{is}, err)
-		fmt.Fprintf(os.Stderr, "[for-you] an answer to %s: %v\n", to, err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("The answer could not be kept.", err)})
-		return
-	}
-	s.belongs(sent["id"].(string), []foryou.Item{is}, nil)
-	writeJSON(w, http.StatusCreated, map[string]any{"id": sent["id"], "at": sent["created_at"], "to": to, "missed": len(sent["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(to)})
+	writeJSON(w, http.StatusCreated, sent)
 }
 
 // saysToPlan lets a plan hold, or takes it away, when that is what the person has answered to the question about it. Other
@@ -282,14 +286,17 @@ func over(i foryou.Item) string {
 	return cmp.Or(i.Said, "This is over already.")
 }
 
-// toAgent is a message of the person to this agent alone, about something that only they were asked.
-func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any, error) {
-	is, _ := s.chatPartner(ctx, name)
+// toAgent is a message of the person to this agent alone, about something that only they were asked. id is "" when nobody has made one.
+func (s *Server) toAgent(ctx context.Context, id, name, body string) (map[string]any, error) {
+	is, _ := s.rt.Standing(name)
+	if name == runtime.Itself {
+		is, _ = s.chatPartner(ctx, name)
+	}
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
 		return nil, err
 	}
-	return s.postTo(ctx, "", ch, is.Team, "operator", body, name, anAnswer)
+	return s.postTo(ctx, id, ch, is.Team, "operator", body, name, anAnswer)
 }
 
 // ─── what ends by itself ─────────────────────────────────────────
@@ -330,6 +337,14 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NoProject()
 	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
+	if s.rt.ForYou().ComesBack(time.Now()) && s.transcripts != nil {
+		s.transcripts.notify(allTeams)
+	}
+	if l := s.rt.Artifacts(); l != nil {
+		if err := l.Sweep(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "[artifacts] what is over could not be removed: %v\n", err)
+		}
+	}
 	s.endsChecks()
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
 	s.asksInPlace(ctx, time.Now())
@@ -340,7 +355,7 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 // that: somebody can have closed the ticket at the Git server, and an agent that waits for an answer waits for good.
 func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 	looked := map[string]bool{}
-	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+	for _, q := range s.rt.ForYou().Asking() {
 		ticket := fmt.Sprint(q.Repo, "#", q.Ticket)
 		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 || !these(q) {
 			continue
@@ -376,7 +391,7 @@ func (s *Server) noAnswer(ctx context.Context, ended []foryou.Item, why string) 
 	for _, q := range ended {
 		if to := s.rt.NameNow(q.By); !heard[to] {
 			heard[to] = true
-			if err := s.fromItself(ctx, to, why); err != nil {
+			if err := s.fromItself(ctx, to, why, forEverybody); err != nil {
 				fmt.Fprintf(os.Stderr, "[for-you] %s does not hear that nobody answers about ticket #%d: %v\n", to, q.Ticket, err)
 			}
 		}
@@ -411,12 +426,24 @@ func isRead(kind string) bool {
 	return !named || k == foryou.Question || k == foryou.Answer
 }
 
-// answersThem says whether a message is an answer that the person waits for. What Agenity itself says is one,
-// but for what it says about the question of an agent, which has called them already.
-func (s *Server) answersThem(m chatRow, itself bool) bool {
-	if !itself || m.Kind == "note" {
-		return m.Kind == string(foryou.Answer)
+// calls is the newest thing that calls whoever asks, by the name of the agent in whose chat it stands. What Agenity itself has
+// laid there stands in its own.
+func (s *Server) calls(ctx context.Context) map[string]*calling {
+	all := map[string]*calling{}
+	for _, i := range s.rt.ForYou().Calling(s.who(ctx), time.Now(), func(i foryou.Item) bool { return s.isFor(ctx, i) }) {
+		i = s.asRead(ctx, i)
+		name := cmp.Or(s.rt.NameNow(i.By), i.From)
+		if c := all[name]; c != nil && c.At.After(i.Asked) {
+			continue
+		}
+		c := &calling{beginning(i.Text), i.Asked, i.Kind == foryou.Question, i.Choices}
+		if title := i.Title; title != "" {
+			c.Text = beginning(title)
+		}
+		if i.Kind == foryou.Asked {
+			c.Text = beginning(i.Said)
+		}
+		all[name] = c
 	}
-	about, known := s.rt.ForYou().One(m.Answers)
-	return !known || about.Kind != foryou.Question
+	return all
 }

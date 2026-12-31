@@ -123,7 +123,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	own, ok := g.allows(r.Host)
 	if !ok {
 		g.note(&g.refused, r.Host)
-		http.Error(w, "A box does not reach "+r.Host+". The person who runs this Agenity can allow it: More, Checks.", http.StatusForbidden)
+		http.Error(w, "A box does not reach "+r.Host+". The person who runs this Agenity can allow it under Places.", http.StatusForbidden)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), reachTime)

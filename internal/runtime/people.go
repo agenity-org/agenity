@@ -2,11 +2,15 @@ package runtime
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/artifacts"
+	"github.com/agenity-org/agenity/internal/foryou"
 )
 
 // Who the people are says internal/people (docs/adr/0029). Here a person is an ID, and "" is the first
@@ -21,8 +25,6 @@ type People interface {
 	WhoIs(id string, at time.Time) string
 	// WhoseSubscription is who has connected a subscription or stored a key. here is false when they were taken out.
 	WhoseSubscription(id string) (person string, here bool)
-	// WhoseAccount is who has connected a Git account.
-	WhoseAccount(id string) (person string)
 }
 
 // NoPerson has the conversation of Agenity itself with the agents, as soon as there are several people. It
@@ -192,7 +194,7 @@ func (r *Runtime) itselfCan(person string) bool {
 }
 
 // needsForItself is what somebody reads who has nothing on which Agenity itself could answer them.
-const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one under More, Accounts, and I answer what you have written."
+const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one under your picture, My subscriptions, and I answer what you have written."
 
 // putsAside keeps what nobody can answer now out of the way of what can be answered, and brings it back as soon as a
 // subscription is there: what one person lacks holds up nobody else. An agent does not wait: it hears what it can do
@@ -288,18 +290,32 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 		return nil
 	}
 	r.personLeavesItself(person)
+	r.starsEnd(person)
+	r.accountsLeave(person, func(string) bool { return true })
 	defer r.wakeShifts() // nothing runs on their subscriptions any more, see leavesNotTheirs
 	defer r.AsksAboutPlans()
 	name := r.nameOfGone(person)
-	for _, q := range r.askedNoMore(person) { // everybody reads what an agent hears, so it says when that was, and not what was asked
+	return r.answersNoMore(person, name+" is not here any more.", func(string) bool { return true }, func(q foryou.Item) string {
+		return fmt.Sprintf("%s, whom you asked something at %s, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, clock(q.At))
+	}, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Agenity asks somebody who is.", name))
+}
+
+// answersNoMore ends what the agents of some projects have asked a person who answers nothing there any more, and forgets
+// what that one has said to a plan that is still open. why is for the page, asked and plan are what the agents hear.
+func (r *Runtime) answersNoMore(person, why string, in func(team string) bool, asked func(foryou.Item) string, plan string) (waits []Unanswered) {
+	r.libraryFollows("what waits for somebody who is gone", func(ctx context.Context, l *artifacts.Library) error { return l.NobodySays(ctx, person, in) })
+	for _, q := range r.askedNoMore(person, why, func(i foryou.Item) bool { return in(i.Team) }) { // everybody reads what an agent hears, so it says when that was, and not what was asked
 		if q.Plan != "" { // Agenity asks somebody who is here
 			continue
 		}
-		waits = append(waits, Unanswered{q.By, fmt.Sprintf("%s, whom you asked something at %s, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, clock(q.At))})
+		waits = append(waits, Unanswered{q.By, asked(q)})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
+		if is, _ := r.standingLocked(d.spec.Name); !in(is.Team) {
+			continue
+		}
 		if slices.Contains(d.through, person) {
 			d.through = without(d.through, person)
 			_ = r.saveLocked(d)
@@ -311,7 +327,7 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 		if p.Voices = without(p.Voices, person); len(p.Voices) == 0 {
 			p.Heard = time.Time{}
 			if p.State == PlanWaits || p.partly() {
-				waits = append(waits, Unanswered{d.id, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Agenity asks somebody who is.", name)})
+				waits = append(waits, Unanswered{d.id, plan})
 			}
 		}
 		_ = r.planLocked(d, &p)
@@ -326,6 +342,8 @@ func (r *Runtime) IsFirstNow(was string) {
 		return
 	}
 	defer r.wakeShifts()
+	r.starsGoTo(was, "")
+	r.projectsGoTo(was, "")
 	if _, chose := r.Setup().ItselfOf[was]; chose {
 		if err := r.changeSetup(func(s *Setup) error {
 			if is, chose := s.ItselfOf[was]; chose {
@@ -347,8 +365,10 @@ func (r *Runtime) IsFirstNow(was string) {
 			if all[i].On == was {
 				all[i].On = ""
 			}
+			all[i].only = firstNow(all[i].only, was)
 		}
 	}
+	t.only = firstNow(t.only, was)
 	if t.on == was {
 		t.on = ""
 	}
@@ -359,10 +379,11 @@ func (r *Runtime) IsFirstNow(was string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
-		through, others := slices.Contains(d.through, was), slices.Contains(d.others, was)
-		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through && !others {
+		through, others, reads := slices.Contains(d.through, was), slices.Contains(d.others, was), d.only != nil && slices.Contains(*d.only, was)
+		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through && !others && !reads {
 			continue
 		}
+		d.only = firstNow(d.only, was)
 		if d.wish.With == was {
 			d.wish.With = ""
 		}
@@ -384,10 +405,18 @@ func (r *Runtime) IsFirstNow(was string) {
 	}
 }
 
-// WasFirst is for whoever was the first person until the installation named somebody else, and goes on under this ID. The work
-// stays with the first person, whoever that is. What somebody waits for does not: the agents that have heard them and have not
-// answered yet answer them, their questions are theirs, and so is what they have said to a plan. What is from before them
-// stays with the first person too. Say it once, before the next one is here.
+// firstNow is IsFirstNow for the mark of only.go.
+func firstNow(only *[]string, was string) *[]string {
+	if only == nil || !slices.Contains(*only, was) {
+		return only
+	}
+	return new(append(without(without(*only, was), ""), ""))
+}
+
+// WasFirst is for whoever was the first person until the installation named somebody else, and goes on under this ID. Their
+// projects go with them, and so does what they have ordered there: it runs on their subscriptions, which are theirs under the new
+// ID too (docs/adr/0062). The agents that have heard them and have not answered yet answer them, their questions are theirs, and
+// so is what they have said to a plan. Say it once, before the next one is here.
 func (r *Runtime) WasFirst(id string) {
 	r.itself.mu.Lock()
 	people := r.itself.people
@@ -395,6 +424,8 @@ func (r *Runtime) WasFirst(id string) {
 	if id == "" || people == nil {
 		return
 	}
+	r.starsGoTo("", id)
+	r.projectsGoTo("", id)
 	then := func(at time.Time) string { return people.WhoIs("", at) }
 	r.forYou.WasFirst(then)
 	r.mu.Lock()
@@ -429,8 +460,11 @@ func (r *Runtime) WasFirst(id string) {
 			d.wish.With = id
 		}
 		d.through, d.plan, d.others = named(d.through, id), saidTo(d.plan), named(d.others, id)
-		if d.id != itselfID && d.spec.For == "" && !slices.Contains(d.others, id) {
-			d.others = append(d.others, id) // it was their project, and its agents can know what is theirs alone, see sharedLocked
+		if d.only != nil {
+			d.only = new(named(*d.only, id))
+		}
+		if d.id != itselfID && d.spec.For == "" {
+			d.spec.For = id
 		}
 		if err := r.saveLocked(d); err != nil {
 			fmt.Fprintf(os.Stderr, "[people] whom %q answers cannot be written down: %v\n", d.spec.Name, err)

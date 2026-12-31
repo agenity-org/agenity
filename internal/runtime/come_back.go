@@ -252,7 +252,8 @@ func (r *Runtime) BringBack(ctx context.Context) {
 
 // nextBack is the agent to start now, or how long there is nothing to do. The one
 // with the fewest attempts comes first: one that takes the daemon down does so
-// when most of the others are back.
+// when most of the others are back. Among equals it is the one that waits longest for its
+// turn: else two whose person is gone, tried again and again, keep a third one from its start.
 func (r *Runtime) nextBack() (*desired, time.Duration) {
 	m := r.memoryNow()
 	r.mu.Lock()
@@ -288,7 +289,7 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 	}
 	first := due[0]
 	for _, d := range due[1:] {
-		if cmp.Or(cmp.Compare(d.attempts+d.stops, first.attempts+first.stops), d.created.Compare(first.created)) < 0 {
+		if cmp.Or(cmp.Compare(d.attempts+d.stops, first.attempts+first.stops), d.next.Compare(first.next), d.created.Compare(first.created)) < 0 {
 			first = d
 		}
 	}

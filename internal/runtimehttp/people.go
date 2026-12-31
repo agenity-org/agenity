@@ -1,7 +1,6 @@
 package runtimehttp
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,7 +105,7 @@ type seenPerson struct {
 }
 
 func (s *Server) seen(is visitor, one people.Person) seenPerson {
-	one.Issuer, one.Subject, one.Checked, one.MailChecked = "", "", time.Time{}, false // it says nothing to a person
+	one.Issuer, one.Subject, one.Checked, one.MailChecked, one.MailAt = "", "", time.Time{}, false, time.Time{} // it says nothing to a person
 	return seenPerson{Person: one, Shown: s.People.NameOf(one.ID), First: one.ID == s.People.First(), Me: one.ID == is.Person, Out: !one.Out.IsZero()}
 }
 
@@ -270,13 +269,7 @@ func (s *Server) afterwards(id string) {
 		s.People.Disown(people.Phone, phone)
 	}
 	if s.rt != nil {
-		for _, one := range s.rt.PersonLeft(id) {
-			if to := s.rt.NameNow(one.Agent); to != "" {
-				if err := s.fromItself(context.Background(), to, one.Text); err != nil {
-					fmt.Fprintf(os.Stderr, "[people] %s does not hear that nobody answers it any more: %v\n", to, err)
-				}
-			}
-		}
+		s.tellsWaiting(s.rt.PersonLeft(id))
 		s.points.forget(s.rt.StateDir(), s.whoIs, id)
 		if err := runtime.ForgetGitAppsBegun(s.rt.StateDir(), func(person string) bool { return s.whoIs(person, time.Time{}) == s.whoIs(id, time.Time{}) }); err != nil {
 			fmt.Fprintf(os.Stderr, "[people] one is out, and what they began at GitHub is still noted: %v\n", err)
@@ -294,11 +287,11 @@ func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
 	if errors.Is(err, people.ErrNobody) || errors.Is(err, people.ErrFirst) {
 		return err
 	}
-	s.afterwards(id)
 	left := s.leavesGit(id, req.Git)
+	s.afterwards(id)
 	if err == nil && left != nil {
 		fmt.Fprintf(os.Stderr, "[people] one is out, and their Git accounts are not settled: %v\n", left)
-		return refused{http.StatusInternalServerError, "They are out. But what they connected at a Git server is still here: take it out under More, Accounts. " + trouble.NotKept(left)}
+		return refused{http.StatusInternalServerError, "They are out. But what they connected at a Git server is still here: take it out under Connectors. " + trouble.NotKept(left)}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[people] one is out, but it cannot be written down: %v\n", err)

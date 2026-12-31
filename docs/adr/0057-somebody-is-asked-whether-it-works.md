@@ -39,7 +39,7 @@ joins one that is still open carries the ID of that one (`with`). It stands on t
 **6. When nobody is asked.** The ticket is Agenity's own. A round of its checks is red or still runs: that is with the agent that pushed. A chore is in for less than a day, or no other change has gone through a
 pipeline yet: nobody could say it. The person has answered in other words, such as "You decide", or somebody has closed the ticket while they were asked: then only an agent is asked, and the person not again.
 
-**7. Home says who looks.** While nothing waits for the person, and a ticket waits for its proof, the sentence under "For you" says with whom that is. So it does not contradict the number above it.
+**7. Home says who looks.** While nothing waits for the person, and a ticket waits for its proof, the sentence under "For you" (now the Inbox, 0065) says with whom that is. So it does not contradict the number above it.
 
 **8. A question about a proof ends when the ticket is proven or goes back**, and not because the ticket was closed before anybody was asked. A merge closes a ticket and proves nothing (0035), and a question about it was gone after a minute.
 For the same reason a lead cannot end it with `agenity.close_question`: it says itself what it saw, or somebody else looks.

@@ -42,6 +42,7 @@ Library (what is known). Talk belongs to all of them: from 1,240 pixels on the c
 own, on a phone in the middle of the bar. On a phone the chart of State is the head of Home and the rest of it one tap below, because five places are what a thumb can tell apart. A project without a ticket has no chart; there Home says in a sentence how it stands (record 0031). Projects and
 More come after a line. Two places say from afar that something waits: Home has the number of the questions, and Team a red dot while an agent goes on only when this person does something, such as signing in again (`needs` in the list of the conversations, `internal/runtimehttp/needs.go`, for the page and the phone app; of several people only the one hears it who has connected the subscription). What is only new, a black dot on Talk says. No place has a second row of tabs. What stands on a place is not repeated beside it: while Home shows the card of a question or of something
 to look at, the conversation has its words and a line that leads there (`onHome` in `web/src/lib/home.svelte.js`). Home says itself what it shows, so no width of the screen is asked.
+Since record [0064](0064-a-page-for-each-reason.md) the places are Home, Inbox, Chat, Board, Team and Library, with People, Connectors, Places and Records below them.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the
 whole page, the project and the moment (record 0037), behind "#/" the place. Every link is a plain link, so it can be opened beside, sent and gone back to, and a reload stands
@@ -61,6 +62,7 @@ a ticket has no sheet, for the sheet says what is now; the board of that moment 
 
 **9. A second tap on a place leads to its beginning.** The bar remembers where one was in Talk and in Team: one tap from anywhere shows the last conversation or the terminal
 of the last agent, one more the list. That is how the bars of phones work, and it keeps the promise of one tap without a sixth place.
+Since record [0064](0064-a-page-for-each-reason.md) this holds for Chat in the bar of a phone; every other name leads to the beginning of its page.
 
 **10. Side by side is one thing of Team, not the frame of everything.** The panes that can be split, moved and saved stay as they were, at `#/watch`. Until now the whole page was made of them, and
 that is why each view had to carry a head, a menu and a drag. The usual views Chat, Project, Team room and Board are places now and leave the list of arrangements, unless a person has changed them. The panes Mesh and Tasks
@@ -73,6 +75,7 @@ view it fetches them, so a change of place waits for nothing.
 
 **12. What stands beside a place is about the same project.** The conversation at the right is the one with the lead of the project on the page, and changes with it (`goesWith` in `web/src/lib/chats.svelte.js`).
 Two conversations stay: the one with Agenity itself, which is about all projects, and one that the person opened while the page was about this project. Beside a project in which nobody is stands Agenity itself, or nobody, never the lead of another one. What was begun to write is kept for each agent.
+Since record [0064](0064-a-page-for-each-reason.md) the conversation opens beside a page when a person begins one there, and not by itself on a wide screen.
 
 **13. An agent and a project have one name.** `agent` and `called` in `web/src/words/home.js` say it, for the page and the phone app, and `calledOf` in `web/src/lib/chats.svelte.js` is how a view asks. "lead", "lead-2" and "shop-lead" are
 handles that nobody chose, so such a lead is called what it is, "Tech Lead", and "Tech Lead of shop" where nothing beside it says of which project. A name that a person gave wins everywhere. The handle stands where one needs it: under About and in the Team room.

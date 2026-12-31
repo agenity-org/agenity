@@ -46,8 +46,8 @@ for (const theme of ['light', 'dark']) {
   test(`Talk shows with whom one speaks, and one look tells who said what, ${theme}`, async ({ page }, info) => {
     await page.addInitScript((t) => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); }, theme);
     await open(page);
-    await expect(place(page, 'Talk')).toHaveAttribute('aria-current', 'page');
-    await expect(place(page, 'Talk')).toHaveAccessibleName('Talk Something new'); // from two others, and the open one is read. The number is that of Home
+    await expect(place(page, 'Chat')).toHaveAttribute('aria-current', 'page');
+    await expect(place(page, 'Chat')).toHaveAccessibleName('Chat Something new'); // from two others, and the open one is read. The number is that of the Inbox
     await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
     // Only what the person and this agent wrote each other.
     await expect(messages(page)).toHaveCount(5);
@@ -106,6 +106,7 @@ test('a message goes to this one agent, and what was begun is not lost', async (
   api.messages.push(from('shop-lead', 'I do.'));
   api.news();
   await expect(messages(page).last()).toContainText('I do.');
+  await expect(row(page, 'I do.')).toBeVisible(); // until then the row of the lead names the tester too
 
   await box(page).fill('half a thought');
   await row(page, 'tester').click();
@@ -141,7 +142,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`what one would sa
   api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });
   api.news();
   await expect(page.getByTestId('conversation')).toContainText('Which bank account gets the payments?');
-  await expect(offers).toHaveCount(0);
+  await expect.poll(all).toEqual(['The one of the shop', 'A new one']);
 });
 
 test('a message that the news brings before its own answer is there once', async ({ page }) => {
@@ -247,7 +248,7 @@ test('the chat with a lead whose program ended says why, and starts it again', a
   await expect(messages(page)).toHaveCount(1);
   await expect(messages(page)).not.toContainText('It gets this message');
   await page.screenshot({ path: info.outputPath('lead-started-phone.png') });
-  expect(api.calls.filter((c) => c.startsWith('POST') && !c.endsWith('/read'))).toEqual(['POST /api/v1/sessions/shop-lead/start']);
+  expect(api.calls.filter((c) => c.startsWith('POST') && !c.endsWith('/read') && !c.endsWith('/here'))).toEqual(['POST /api/v1/sessions/shop-lead/start']);
 
   api.sessions = [agent('shop-lead', { team: 'shop', live: false, coming_back: { state: 'stopped' }, chat: { state: 'stopped', why: 'Its program has ended.' } })];
   api.news();

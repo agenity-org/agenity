@@ -147,7 +147,7 @@ func (a roundAgents) Pushed(ctx context.Context, repo, branch, commit string) (d
 func (a roundAgents) Tickets(agent, repo string) []int { return a.rt.TicketsIn(agent, repo) }
 func (a roundAgents) Lead(agent string) string         { return a.rt.LeadOf(agent) }
 func (a roundAgents) Tell(agent, text string) error    { return a.tell(agent, text) }
-func (a roundAgents) Contained() bool                  { return a.rt.AgentsAreContained() }
+func (a roundAgents) Contained() bool                  { return a.rt.SomeAreContained() }
 
 // Person is a quiet line in the talk with the team: Agenity itself says it, and no agent.
 func (a roundAgents) Person(agent, text string) {

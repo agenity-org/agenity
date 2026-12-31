@@ -32,7 +32,8 @@ text for ever, and opens also when it has changed since.
 
 **3. Three tables: sources, passages, relations.** They are the same in SQLite and PostgreSQL, and the same code asks both; only the index of the words is
 each one's own (FTS5, GIN). No graph database and no other store: a relation, its text and its rights are written in one transaction. That was measured before
-it was decided, with up to 53 million relations.
+it was decided, with up to 53 million relations. *Since [0061](0061-neo4j-and-pgvector-beside-the-own-database.md) a Neo4j and a PostgreSQL with pgvector can stand
+beside it and hold a copy; what is written here stays the truth, and stays enough.*
 
 - A **relation** is a sentence that somebody wrote. It has a kind, the words, the place where they stand, and what it points to, by address. What it points to
   need not be there: then it is a gap, and closes by itself when the source arrives.
@@ -120,6 +121,25 @@ often a web page. So web pages are read, up to 4 MB, when they lie in a folder o
 
 **11. A model that reads** (scans, and later meaning) is not there yet, and two things about it are settled. In an installation it comes with an image or a volume; a running
 Agenity never fetches one. And without it the page says in plain words what it cannot read, by kind and number, so that nobody takes "I find nothing" for "it is not there".
+
+**12. What was learned the hard way.** An agent runs into something that nobody could know, and repairs it. The next one, perhaps of another maker, runs into it again. So agents have two more
+tools, `agenity.learn` and `agenity.judge_lesson`. Patterns: one source of truth, in Git; a draft is a state of its own and never served; a second pair of eyes before anything is believed (four eyes); an
+append-only list of reports beside it, and what it says is counted at each reading.
+
+- **A lesson is a text in the repository**, `docs/lessons/<its title>.md`: a title that says the whole of it, at most 120 words, and what it rests on. Everybody can read it without Agenity, change it and
+  take it away, and it is found and opened like every other source. There is no second place that could say something else.
+- **It rests on something that is there**: lines of a file, a commit, a ticket, a clause. The daemon opens each of them before it takes the lesson, and writes down what it has seen, not what the agent
+  says about it. Without one it is refused, and so is one that gives a password away, or that says what another lesson says already: then the agent gets that one.
+- **At first it is a draft**, in the database, and nobody is served by it. It becomes a lesson when somebody else says that it is right: the lead, who reads the draft with the tickets, or a person, on the page
+  Library. Nobody confirms their own. What rests only on a document of somebody else, such as a PDF or a web page, can be confirmed by a person alone, for a stranger's text could be written to become a rule here. Then the daemon puts it into the repository, as it does with what is kept (10). Where the
+  main branch takes nothing without a pull request, it says so and gives the text, and the lead brings it in with the ticket; from there on it is the same.
+- **It comes to who needs it.** Whoever opens a ticket gets with it the titles of at most five lessons that fit, by the files that the ticket names and by its rare words, and no text. It is the same tool for the
+  agents of every maker, so it does not matter who works. A word counts by how few passages of the project have it, and what the shared words must weigh together does not grow with the project.
+  An overview at the start stays out (below): these are about this ticket, or there are none.
+- **It is checked when somebody reads it**: a lesson that rests on lines that have changed says so (7), and comes after the others.
+- **It can be wrong.** An agent says `helped`, `wrong` or `outdated`, and why. One such word marks it as doubted, and it comes with that mark; the second, from another agent, or one from the lead or a person, takes it away: out of
+  the repository, by a commit that says who and why, and every agent that had got it hears one line. In Git it can still be read, and brought back.
+- **What is counted is shown**: how often a lesson went with a ticket, and how often it helped. One that nobody has got for 90 days says so on the page. Nothing goes away by itself.
 
 ## What we did not take
 

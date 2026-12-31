@@ -9,6 +9,7 @@
     onmessage    (chat, id) go to the message in which an agent has shown it
 -->
 <script>
+  import Scans from './Scans.svelte';
   import Words from '../chat/Words.svelte';
   import Button from '../../parts/Button.svelte';
   import Sheet from '../../parts/Sheet.svelte';
@@ -31,12 +32,24 @@
     try { const answer = await ask(about(team, 'open', { id })); if (mine === turn) { has = answer; trouble = ''; } }
     catch (e) { if (mine === turn) trouble = e.message; }
   }
-  $effect(() => { has = known(about(team, 'open', { id }))?.value ?? null; trouble = ''; read(); });
-  $effect(() => onBack(read));
+  $effect(() => { has = known(about(team, 'open', { id }))?.value ?? null; later = null; trouble = ''; read(); });
+  $effect(() => onBack(() => (has && !trouble ? readAgain() : read())));
+  // Pages that are pictures come one after the other. How many is said at once, but the text under somebody's eyes stays until they want the new one.
+  let later = $state(null);
+  const same = (a, b) => JSON.stringify([a.text, a.passages]) === JSON.stringify([b.text, b.passages]);
+  async function readAgain() {
+    const mine = turn, answer = await ask(about(team, 'open', { id })).catch(() => null);
+    if (!answer || mine !== turn || !has) return;
+    if (has.unread || same(has, answer)) { has = answer; later = null; }
+    else { has.scans = answer.scans; later = answer; }
+  }
+  const waits = $derived(has?.scans?.waiting ? (has.scans.fetches ? 2000 : 10_000) : 0);
+  $effect(() => { if (!waits) return; const again = setInterval(() => { if (!document.hidden) readAgain(); }, waits); return () => clearInterval(again); });
 
-  const file = $derived(id.startsWith('file:'));
-  const written = $derived(file && !has?.passages && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line
-  const parts = $derived(has && file && !has.passages ? around(has) : ['', '', '']);
+  const elsewhere = $derived(id.startsWith('document:')); // it lies at Microsoft
+  const file = $derived(id.startsWith('file:') || elsewhere);
+  const written = $derived(file && !elsewhere && !has?.passages && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line
+  const parts = $derived(has && file && !elsewhere && !has.passages ? around(has) : ['', '', '']);
   const place = $derived(rows(has?.place));
   // Only a part stands here: there is more above or below it.
   const some = $derived(!!has?.part && (!!place || !!has.passages));
@@ -57,6 +70,9 @@
     {#if has.changed?.length}<p class="state">{t.changedBy} {#each has.changed as c, i (c.id)}{i ? ', ' : ''}<button onclick={() => ongo(c.id)}>{called(c)}</button>{/each}</p>{/if}
     {#if has.left?.changes}<p class="state">{t.notAccepted(has.left.changes)}</p>{/if}
     {#if has.left?.scanned}<p class="state">{t.scanned(has.left.scanned)}</p>{/if}
+    {#if has.left?.read}<p class="state">{t.fromPicture(has.left.read)}</p>{/if}
+    {#if later}<p class="state" role="status">{t.since} <button onclick={() => { has = later; later = null; }}>{t.showSince}</button></p>{/if}
+    {#if has.scans?.waiting}<Scans scans={has.scans} file onfetch={async () => { await ask(about(team, 'scans'), 'POST'); await readAgain(); }} />{/if}
     {#if has.shown}<p class="shown">{has.shown.quote}</p>{/if}
     {#if some}<p class="part">{t.partOf} <button onclick={() => ongo(id.replace(/#.*$/, ''))}>{t.whole}</button></p>{/if}
     <div class="text">
@@ -64,7 +80,7 @@
         <p>{t.cannot(has.unread)}</p>
       {:else if written}
         <pre tabindex="-1">{#each parts as p, i}{#if p}{#if i === 1}<span class="place" use:seen>{p}</span>{:else}{p}{/if}{'\n'}{/if}{/each}</pre>
-      {:else if file && !has.passages}
+      {:else if file && !elsewhere && !has.passages}
         {#each parts as p, i}{#if p.trim()}{#if i === 1}<div class="place" use:seen><Words text={p} {repo} /></div>{:else}<Words text={p} {repo} />{/if}{/if}{/each}
       {:else}
         {#each has.passages || [] as p, i (i)}
@@ -76,7 +92,7 @@
         {:else}<Words text={has.text} {repo} />{/each}
       {/if}
     </div>
-    {#if has.cut}<p class="part">{t.cut}</p>{/if}
+    {#if has.cut}<p class="part">{elsewhere ? t.cutThere : t.cut}</p>{/if}
     {#if left.length}<p class="part left">{t.leftOut(left)}</p>{/if}
   {/if}
   {#snippet actions()}
@@ -84,7 +100,7 @@
       <Button onclick={() => onbelongs(thing(has.id))}>{t.belongs}</Button>
       {#if message && has.chat}<Button onclick={() => onmessage(has.chat, message.replace(/^message:/, ''))}>{t.toMessage}</Button>{/if}
       {#if has.kind === 'ticket'}<Button {...ticketLink({ number: +thing(has.id).split(':')[1], title: has.title }, team)}>{t.toTicket}</Button>{/if}
-      {#if canOpen(has.url)}<Button href={has.url} target="_blank" rel="noopener noreferrer">{t.open(server(has.url))}</Button>{/if}
+      {#if canOpen(has.url)}<Button href={has.url} target="_blank" rel="noopener noreferrer">{t.open(elsewhere ? 'Microsoft' : server(has.url))}</Button>{/if}
     {/if}
   {/snippet}
 </Sheet>
@@ -98,6 +114,7 @@
   .left { margin-top: var(--s4); }
   p button { min-height: 28px; border: 0; background: none; color: var(--ink); font-weight: var(--w-strong); text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .text > :global(* + *) { margin-top: var(--s3); }
+  .shown, .text :global(:is(p, li, th, td, pre)) { unicode-bidi: plaintext; } /* an Arabic clause begins at the right, also on an English page */
   .place { padding: var(--s2) var(--s3); margin-inline: calc(-1 * var(--s3)); background: var(--sun-wash); box-shadow: inset 4px 0 0 var(--sun); }
   .text > .place + :global(.place) { margin-top: 0; }
   :global([dir='rtl']) .place { box-shadow: inset -4px 0 0 var(--sun); }

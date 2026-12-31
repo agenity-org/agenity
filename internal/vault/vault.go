@@ -60,9 +60,13 @@ var KnownProviders = map[string]ProviderMeta{
 		DefaultEnv:  "GITEA_TOKEN",
 		Description: "Gitea personal access token",
 	},
+	"document-source": {
+		Label:       "Documents that lie elsewhere",
+		Description: "The key with which a sign-in at OneDrive or SharePoint is renewed. No agent gets it, see internal/sources",
+	},
 	"voice-service": {
 		Label:       "Your own voice service",
-		Description: "The key of the service that listens and speaks for you, see Voice under More",
+		Description: "The key of the service that listens and speaks for you, see Voice behind your picture",
 	},
 	"custom": {
 		Label:       "Custom env var",
@@ -231,6 +235,25 @@ func (v *Vault) SetFor(id, provider, label, envVar, plaintext string, note func(
 		return "", err
 	}
 	return newID, nil
+}
+
+// ErrGone says that what was to be replaced is not there any more.
+var ErrGone = errors.New("the credential is not there any more")
+
+// Replace gives one that is there another value. It never makes a new one: whoever has destroyed a key meanwhile has destroyed it.
+func (v *Vault) Replace(id, plaintext string) error {
+	ciphertext, err := v.encrypt(plaintext)
+	if err != nil {
+		return fmt.Errorf("encrypt: %w", err)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	i := slices.IndexFunc(v.creds, func(c Cred) bool { return c.ID == id })
+	if i < 0 {
+		return ErrGone
+	}
+	v.creds[i].Cipher, v.creds[i].UpdatedAt = ciphertext, time.Now().UTC()
+	return v.save()
 }
 
 // Delete removes a credential by ID.

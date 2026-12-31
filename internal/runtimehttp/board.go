@@ -135,7 +135,7 @@ func (s *Server) takesIn(ctx context.Context, repo string, number int, put board
 	if lead == "" {
 		return // it stands in the ticket for whoever comes
 	}
-	if err := s.fromItself(ctx, lead, fmt.Sprintf("Ticket #%d “%s” works, and it counts as proven. Its change lies on the branch %s, and the main branch does not have it: take it in, so that people get it.", number, put.Issue.Title, put.Outside)); err != nil {
+	if err := s.fromItself(ctx, lead, fmt.Sprintf("Ticket #%d “%s” works, and it counts as proven. Its change lies on the branch %s, and the main branch does not have it: take it in, so that people get it.", number, put.Issue.Title, put.Outside), forEverybody); err != nil {
 		fmt.Fprintf(os.Stderr, "[board] %s does not hear that ticket #%d is not in the main branch: %v\n", lead, number, err)
 	}
 }
@@ -203,14 +203,24 @@ func (s *Server) judges(ctx context.Context, q foryou.Item, passed bool, seen st
 // gets what they saw, and is returned.
 //
 // Whoever had asked somebody else hears how it stands, and not that they have answered: they have said nothing, and what
-// they were asked nobody else reads (docs/adr/0029).
+// they were asked nobody else reads (docs/adr/0029). And an agent that works for somebody else hears it from Agenity, without
+// what the person says about it: that stands in the ticket, and only whoever it works for gives it work (docs/adr/0062).
 func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board.Put, seen, knows string) (repairs string) {
 	repo = runtime.RepoAddress(repo)
 	words, heard := board.Works, []string{knows}
 	stands := fmt.Sprintf("Ticket #%d “%s” works.", number, put.Issue.Title)
+	fact := stands
 	if put.Failed {
 		words = board.WorksNot + ": " + seen
 		stands = fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", number, put.Issue.Title, seen)
+		fact = fmt.Sprintf("Ticket #%d “%s” does not work yet. What was seen stands in the ticket.", number, put.Issue.Title)
+	}
+	hears := func(team, to string) bool {
+		if s.mayTell(ctx, team, to) != nil {
+			return s.fromItself(ctx, to, fact, forEverybody) == nil
+		}
+		there, err := s.tell(ctx, team, to, stands, forEverybody)
+		return err == nil && there
 	}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
 		if !q.Proof || q.Ticket != number || q.Repo != repo || !put.Failed && put.Column != ledger.Proven {
@@ -219,7 +229,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		if !s.isFor(ctx, q) {
 			_, first := s.rt.ForYou().End(q.ID, foryou.Closed, runtime.NoProofNow(number), time.Now())
 			if to := s.rt.NameNow(q.By); first && to != "" && !slices.Contains(heard, to) {
-				if there, err := s.tell(ctx, q.Team, to, stands, forEverybody); err == nil && there {
+				if hears(q.Team, to) {
 					heard = append(heard, to)
 				}
 			}
@@ -227,7 +237,13 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		}
 		q, first := s.rt.ForYou().End(q.ID, foryou.Answered, words, time.Now())
 		if to := s.rt.NameNow(q.By); first && to != "" {
-			sent, err := s.toAgent(ctx, to, about("Answers your question", q.Text, "")+"\n"+words)
+			if s.mayTell(ctx, q.Team, to) != nil { // its work was taken over meanwhile
+				if hears(q.Team, to) {
+					heard = append(heard, to)
+				}
+				continue
+			}
+			sent, err := s.toAgent(ctx, "", to, about("Answers your question", q.Text, "")+"\n"+words)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[board] the answer about ticket #%d to %s: %v\n", number, to, err)
 				continue
@@ -257,7 +273,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		return repairs
 	}
 	_, info := s.rt.Get(repairs)
-	if there, err := s.tell(ctx, info.Team, repairs, stands, forEverybody); err != nil || !there {
+	if !hears(info.Team, repairs) {
 		return ""
 	}
 	return repairs

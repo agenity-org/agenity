@@ -247,7 +247,7 @@ func (s *Server) a2aSessionCardHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, info := s.rt.GetByContextID(sid)
-	if info == nil {
+	if info == nil || info.ID != sid && !s.alone() { // a name can be guessed, and says who works for whom
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such session", "sid": sid})
 		return
 	}

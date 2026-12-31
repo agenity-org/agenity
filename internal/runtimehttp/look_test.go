@@ -58,9 +58,10 @@ func (h *talkers) looksInto(dir string) {
 }
 
 // What an agent shows stays as it was shown, whatever the agent does with its files, and it goes where
-// the person says: into the repository with who made it, to what is their own, or nowhere.
+// the person says: into the repository with who made it, to what is their own, or nowhere. So it is where there is no
+// library, and so was what waits since before there was one. See TestItWaitsForWhoeverAskedForIt for the others.
 func TestWhatAnAgentShowsIsKept(t *testing.T) {
-	h, git, _ := aShop(t)
+	h, git, _ := aShopIn(t, false)
 	in, outside := filepath.Join(h.repos, "a"), t.TempDir()
 	h.looksInto(in)
 	h.lays(map[string]string{

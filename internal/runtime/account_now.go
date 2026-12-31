@@ -17,7 +17,7 @@ import (
 
 // same says whether two are one account.
 func (b boundAccount) same(other boundAccount) bool {
-	if b.Server != other.Server {
+	if b.Server != other.Server || b.Person != other.Person {
 		return false
 	}
 	if b.Login != "" && other.Login != "" { // see is
@@ -37,8 +37,9 @@ func (p *project) at(server string) *boundAccount {
 // accountNow is the account with which work on a repository goes on that began with one, or for which a person
 // has picked one. It is that one as long as a project here has it. When the project has another one since, it is
 // that, and an account that gives a login for this repository alone goes before one that reaches more. It is
-// empty where nobody picked one and no project has one.
-func accountNow(stateDir, address string, began boundAccount) (boundAccount, error) {
+// empty where nobody picked one and no project has one. may says with which accounts this work can go on: that of
+// a project of others is not looked at (docs/adr/0062, 5).
+func accountNow(stateDir, address string, began boundAccount, may func(boundAccount) bool) (boundAccount, error) {
 	projects, err := readProjects(stateDir)
 	if err != nil {
 		return boundAccount{}, err
@@ -58,7 +59,7 @@ func accountNow(stateDir, address string, began boundAccount) (boundAccount, err
 			continue
 		}
 		now := p.at(server)
-		if now == nil {
+		if now == nil || !may(*now) {
 			continue
 		}
 		if began.Server != "" && now.same(began) {
@@ -81,7 +82,9 @@ func accountNow(stateDir, address string, began boundAccount) (boundAccount, err
 	}
 	// No project here has it, as for a repository that is opened on another computer alone. An App takes it over as it
 	// takes a project over, and then keeps it: when the App fails, the token is not good for it again.
-	apps := slices.DeleteFunc(accounts, func(p *GitProvider) bool { return p.Short == nil || GitServer(p.RepoURL) != server })
+	apps := slices.DeleteFunc(accounts, func(p *GitProvider) bool {
+		return p.Short == nil || GitServer(p.RepoURL) != server || !may(p.login().bound()) || began.Server != "" && !p.insteadOf(began)
+	})
 	i := slices.IndexFunc(apps, func(p *GitProvider) bool { return p.Short.Took(address) })
 	if i < 0 && began.Server != "" {
 		if i = slices.IndexFunc(apps, func(p *GitProvider) bool { return p.Short.Enough(address) }); i >= 0 {
@@ -91,23 +94,33 @@ func accountNow(stateDir, address string, began boundAccount) (boundAccount, err
 	if i < 0 {
 		return began, nil
 	}
-	return boundAccount{server, apps[i].ID, apps[i].Login}, nil
+	return apps[i].login().bound(), nil
+}
+
+// insteadOf says whether an App can take the place of an account: of one of the same person, or of one that comes with the
+// installation, which is nobody's.
+func (p *GitProvider) insteadOf(b boundAccount) bool {
+	return p.Person == b.Person || (gitLogin{id: b.ID}).ofInstallation()
 }
 
 // WorksWith is the account with which a person opens a repository for which they picked one. Two accounts are two
-// projects (ProjectDir). But a project whose account gives a login for this repository alone is not opened with
-// another one beside it, neither a token nor the App of somebody else, who would then say for all what agents may do
-// there: whoever wants that takes the account out.
-func (r *Runtime) WorksWith(address string, picked *GitProvider) (*GitProvider, error) {
+// projects (ProjectDir). But a project in which this person orders work, and whose account gives a login for this
+// repository alone, is not opened with another one beside it, neither a token nor the App of somebody else, who would
+// then say for all what agents may do there: whoever wants that takes the account out.
+func (r *Runtime) WorksWith(person, address string, picked *GitProvider) (*GitProvider, error) {
 	if GitServer(address) == "" || GitServer(address) != GitServer(picked.RepoURL) {
 		return picked, nil
 	}
 	accounts, its, err := accountsFor(r.stateDir, address)
+	if err != nil || its == nil {
+		return picked, err
+	}
+	may, err := r.mayTake(person, address)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range accounts {
-		if its != nil && p.Short != nil && its.is(p.login()) {
+		if p.Short != nil && its.is(p.login()) && may(p) {
 			return p, nil
 		}
 	}
@@ -117,11 +130,12 @@ func (r *Runtime) WorksWith(address string, picked *GitProvider) (*GitProvider, 
 // tokenNow says whose token an agent gets into its environment, "" when it gets none, and of which kinds of Git
 // servers no other token may be there: a key that somebody keeps here for all agents is not the login of a project.
 // A folder that is no clone of ours is no project, so there it is what the person picked. short says that its project
-// has a login of its own at GitHub, or may have one: then nothing else that signs in there goes to it.
+// has a login of its own at GitHub, or may have one: then nothing else that signs in there goes to it. The token of
+// somebody who orders no work in the project is not for it, see stillHas.
 func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther []GitProviderKind, short bool) {
 	clone, is := r.cloneOf(spec.folder.real)
 	if !is {
-		return spec.GitProvider, nil, false
+		return r.stillHas(spec, spec.GitProvider), nil, false
 	}
 	every := []GitProviderKind{GitProviderGitHub, GitProviderGitLab, GitProviderGitea}
 	projects, err := readProjects(r.stateDir)
@@ -136,15 +150,15 @@ func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther []GitProvide
 	}
 	its := projects[filepath.Base(clone)]
 	if its == nil {
-		return spec.GitProvider, nil, false
+		return r.stillHas(spec, spec.GitProvider), nil, false
 	}
 	bound := its.Accounts // of a clone of which nobody noted the repository, those at each server that it names
 	if its.Address != "" {
 		server := GitServer(its.Address)
 		if b := its.at(server); b != nil {
 			bound = []boundAccount{*b}
-		} else if l, has := its.loginOf(gitLogins(r.stateDir), its.Address, ""); has { // this start binds it, see prepareClone
-			bound = []boundAccount{{server, l.id, l.login}}
+		} else if l, has := its.loginOf(gitLogins(r.stateDir), its.Address, "", begunBy(r.stateDir, cloneKey(clone))); has { // this start binds it, see prepareClone
+			bound = []boundAccount{l.bound()}
 		} else {
 			return "", nil, false
 		}
@@ -167,7 +181,7 @@ func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther []GitProvide
 			account = cmp.Or(id, account)
 		}
 	}
-	return account, noOther, short
+	return r.stillHas(spec, account), noOther, short
 }
 
 // WithToken are the names of the agents that run and still have the token of an account in their environment. A

@@ -186,7 +186,7 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 	outside := s.Scribe.NotIn(ctx, repo, t.Number)
 	if _, said := s.toMerge.Load(ticket); outside != "" && !said {
 		s.toMerge.Store(ticket, now)
-		return nil, s.fromItself(ctx, next.lead, fmt.Sprintf("Ticket #%d “%s” is handed in, and its change lies on the branch %s: the main branch does not have it. Merge it when its checks are green, or delete that branch at the Git server when nobody needs it. Until then no agent can prove the ticket.", t.Number, issue.Title, outside))
+		return nil, s.fromItself(ctx, next.lead, fmt.Sprintf("Ticket #%d “%s” is handed in, and its change lies on the branch %s: the main branch does not have it. Merge it when its checks are green, or delete that branch at the Git server when nobody needs it. Until then no agent can prove the ticket.", t.Number, issue.Title, outside), forEverybody)
 	} else if outside == "" {
 		s.toMerge.Delete(ticket)
 	}
@@ -202,7 +202,7 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 			if len(opens) > 0 {
 				why = whatToOpen(opens)
 			}
-			return nil, s.fromItself(ctx, name, board.AsksToLook(is, why))
+			return nil, s.fromItself(ctx, name, board.AsksToLook(is, why), forEverybody)
 		}
 	}
 	if !next.person {
@@ -261,7 +261,11 @@ func (s *Server) toOpen(ctx context.Context, repo, lead string, is board.Issue, 
 		}
 		return its, others
 	}
-	rows := s.chatRows(s.inNameOf(ctx, ""), lead, who.Team)
+	by, known := s.rt.OrderIn(lead)
+	if !known {
+		by.Person = ""
+	}
+	rows := s.chatRows(s.inNameOf(ctx, by.Person), lead, who.Team)
 	for _, own := range []bool{true, false} { // first what is said of this ticket, then what can only be about it
 		for _, m := range slices.Backward(rows) {
 			if m.ByPerson || ofTheProgram(m) || m.Item != nil && (m.Item.Proof || m.Item.Checks != "") {

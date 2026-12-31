@@ -33,8 +33,6 @@
   }
 </script>
 
-<h2>{more.places.rules}</h2>
-<p class="lede">{w.why}</p>
 {#if !name}
   <Empty title={w.none}>{w.noneWhy}</Empty>
 {:else}

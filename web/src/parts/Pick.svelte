@@ -17,6 +17,6 @@
 <style>
   .pick { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: min(18rem, 60vw); }
   .pick > :global(.icon) { position: absolute; inset-inline-end: 10px; pointer-events: none; }
-  select { appearance: none; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding-block: 0; padding-inline: 12px 34px; border: 1px solid var(--edge); border-radius: 0; background: transparent; color: var(--ink); font-size: max(1rem, 16px); font-weight: var(--w-strong); text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
+  select { appearance: none; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding-block: 0; padding-inline: 12px 34px; border: 1px solid var(--edge); border-radius: var(--round-s); background: transparent; color: var(--ink); font-size: max(1rem, 16px); font-weight: var(--w-strong); text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
   select > :global(option) { background: var(--ground); color: var(--ink); }
 </style>

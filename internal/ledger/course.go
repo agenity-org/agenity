@@ -36,8 +36,9 @@ type Way struct {
 	Steps  []Step
 
 	waited  waited
-	apart   int // the moment from which on it counts apart, see Ticket.Own, -1 while it does not
-	touched int // so many moments there were before the last event of it, which can be none itself
+	into    []int // it was cut into these
+	apart   int   // the moment from which on it counts apart, see Ticket.Own, -1 while it does not
+	touched int   // so many moments there were before the last event of it, which can be none itself
 }
 
 // Step is how a ticket stood from a moment on.

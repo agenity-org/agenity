@@ -132,7 +132,9 @@ func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string
 		}
 	}
 	for _, one := range spec.skills {
-		b.WriteString("\n" + skillFile(one))
+		if !one.Everybody { // it is about a tool that such an agent does not get, see opencodeMeshTools
+			b.WriteString("\n" + skillFile(one))
+		}
 	}
 	b.WriteString("\n## Team canon (snapshot — refresh with agenity_agenity_read_canon)\n\n")
 	if strings.TrimSpace(canon) == "" {
@@ -206,6 +208,8 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	b.WriteString("- A check that is red is a fault of the program: never take a test away, switch it off or let a check do less to make it green. Agenity sees that and sends it back. Where such a change is right as it is, say why with `agenity.change_checks`, and somebody who has not written it says yes or no.\n")
 	b.WriteString("- `agenity.merge` brings a branch whose check is green into the main branch, where the project is at the Git server that Agenity runs itself. There nobody else merges.\n")
 	b.WriteString("- `agenity.search` finds what the project knows: its decisions, texts, commits and tickets, each with its source. Ask it before you ask the person why something is as it is, and before you decide it again.\n")
+	b.WriteString("- What costs the next one time when they do not know it, write down with `agenity.learn`. When a lesson that came with your ticket saves you a mistake, or is wrong, say so with `agenity.judge_lesson`.\n")
+	b.WriteString("- `agenity.artifact` puts what you have made for a person to look at or to keep into the Library: a page, a picture, a document, a table, a drawing.\n")
 	b.WriteString("- `agenity.read_canon` is what the team has agreed on.\n")
 	if Leads(spec.Role) {
 		b.WriteString("- `agenity.ask` is for what you need of another project here, an answer or work, and for what they ask of yours. The answer comes by itself at the end of a turn: go on with another ticket until then.\n")

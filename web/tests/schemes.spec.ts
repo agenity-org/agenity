@@ -1,8 +1,8 @@
-// The colours that a person chooses under More, Appearance (docs/adr/0034, 21).
+// The colours that a person chooses behind their picture, Appearance (docs/adr/0034, 21).
 import { expect, test, type Page } from '@playwright/test';
 import { SCHEME, SCHEMES } from '../src/lib/look.js';
 import { paleTexts, rgb } from './contrast';
-import { openSettings } from './page';
+import { tells } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 let api: StandIn;
@@ -19,7 +19,7 @@ const ground = (page: Page) => page.evaluate(() => getComputedStyle(document.bod
 for (const [width, height] of [[1360, 860], [390, 844]] as const) test(`one tap changes the colours of the whole page, and they stay, ${width}`, async ({ page }, info) => {
   await page.setViewportSize({ width, height });
   await page.goto(api.url + '/app/');
-  await openSettings(page, 'Appearance');
+  await tells(page, 'Appearance');
   const all = page.getByRole('radiogroup', { name: 'Colours' });
   await expect(all.getByRole('radio')).toHaveCount(Object.keys(SCHEMES).length);
   await expect(all.locator(`[data-scheme-of=${SCHEME}] input`)).toBeChecked();
@@ -34,15 +34,16 @@ for (const [width, height] of [[1360, 860], [390, 844]] as const) test(`one tap 
     }
     await page.screenshot({ path: info.outputPath(`schemes-${width}-${look}.png`) });
   }
-  // A question lies on ink, with the colours of the other look.
+  // What waits has the colours of its kind.
   for (const [id, scheme] of Object.entries(SCHEMES)) for (const look of ['light', 'dark'] as const) {
     await page.evaluate(([s, t]) => { localStorage.setItem('ws-scheme', s); localStorage.setItem('chepherd-theme', t); }, [id, look]);
-    await page.goto(api.url + '/app/?project=shop');
-    await expect(page.getByTestId('question').first()).toBeVisible();
+    await page.goto(api.url + '/app/?project=shop#/inbox');
+    await page.reload(); // the same address again draws nothing anew
+    await expect(page.getByTestId('in-row').first()).toBeVisible();
     expect(await ground(page)).toBe(rgb(scheme[look].ground));
-    expect(await paleTexts(page, 'body'), `Home, ${id}, ${look}`).toEqual([]);
+    expect(await paleTexts(page, 'body'), `Inbox, ${id}, ${look}`).toEqual([]);
   }
-  await openSettings(page, 'Appearance');
+  await tells(page, 'Appearance');
   // The keyboard goes through them too, and the choice holds after the page was closed.
   await all.locator('[data-scheme-of=ocean]').click();
   await page.keyboard.press('ArrowRight');
@@ -55,7 +56,7 @@ for (const [width, height] of [[1360, 860], [390, 844]] as const) test(`one tap 
 test('a name that this version does not know shows the colours of who has chosen none', async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('ws-scheme', 'constructor'); localStorage.setItem('chepherd-theme', 'light'); });
   await page.goto(api.url + '/app/');
-  await openSettings(page, 'Appearance');
+  await tells(page, 'Appearance');
   await expect(page.locator(`[data-scheme-of=${SCHEME}] input`)).toBeChecked();
   expect(await ground(page)).toBe(rgb(SCHEMES[SCHEME].light.ground));
 });

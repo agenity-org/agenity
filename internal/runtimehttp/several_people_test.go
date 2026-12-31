@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -14,8 +15,11 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
 )
@@ -25,6 +29,61 @@ type twoPeople struct {
 	*aboveAll
 	ada, grace func() string
 	graceID    string
+	apart      bool // neither is let into the projects that the other one begins
+}
+
+// asked lets Ada start an agent, and Grace orders work in its project too.
+func (h *twoPeople) asked(name, team, role string) {
+	h.t.Helper()
+	h.starts("", team, name, map[string]any{"roles": []string{role}})
+}
+
+// begins is asked for a project with a goal, see aboveAll.begins.
+func (h *twoPeople) begins(team, lead, goal string) {
+	h.t.Helper()
+	h.starts("", team, lead, map[string]any{"goal": goal})
+}
+
+func (h *twoPeople) sells() (*boardtest.Host, ledger.Log) {
+	h.t.Helper()
+	defer h.both("shop")
+	return h.aboveAll.sells()
+}
+
+// starts lets somebody start an agent that works in the folder a or in cwd, as if it were a clone. "" is Ada.
+func (h *twoPeople) starts(person, team, name string, with map[string]any) {
+	h.t.Helper()
+	with["name"], with["agent"], with["team"] = name, "sovereign-shell", team
+	if with["cwd"] == nil {
+		with["cwd"] = filepath.Join(h.repos, "a")
+	}
+	body, _ := json.Marshal(with)
+	w, r := httptest.NewRecorder(), httptest.NewRequest("POST", "/api/v1/sessions", bytes.NewReader(body))
+	h.person.sessionsRoot(w, r.WithContext(h.person.inNameOf(r.Context(), person)))
+	if w.Code != 201 {
+		h.t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+	}
+	h.container()
+	if h.apart {
+		h.itsOwn(name) // the token of the daemon is that of the first person, who is not in each project
+	}
+	h.both(team)
+}
+
+// both lets each of them order work in a project of the other one.
+func (h *twoPeople) both(team string) {
+	h.t.Helper()
+	for _, who := range []string{"", h.graceID} {
+		if book := h.rt.Rights(); !h.apart && h.graceID != "" && book.Set(team, who) == rights.None {
+			h.works("letting them in", book.Let(team, rights.Who{Person: who, May: rights.Orders}))
+		}
+	}
+}
+
+func (h *twoPeople) lets(team, who string, may rights.Set) {
+	h.t.Helper()
+	body, _ := json.Marshal(map[string]any{"who": who, "may": may})
+	answer(h.t, h.person, h.ada(), "POST", "/api/v1/teams/"+team+"/people", string(body), 200, nil)
 }
 
 // theTwo lets both in: "link" is a PC, "company" an installation behind the sign-in of one.
@@ -268,8 +327,8 @@ func TestWhatWaitsForAnAgentStaysWithItsPerson(t *testing.T) {
 	if len(since) != 2 {
 		t.Fatalf("what waits: %v", since)
 	}
-	for person, not := range map[string]string{"": "Red.", h.graceID: "Blue.", runtime.NoPerson: "."} {
-		all := h.person.itsProjects(t.Context(), itsLook{when: ago}, person)
+	for person, not := range map[string]string{"": "Red.", h.graceID: "Blue."} {
+		all := h.person.itsProjects(h.person.inNameOf(t.Context(), person), itsLook{when: ago})
 		if b, _ := json.Marshal(all[0].Agents[0].Waits); strings.Contains(string(b), not) {
 			t.Errorf("in the conversation of %q it reads %s", person, b)
 		}
@@ -404,9 +463,9 @@ func TestAChatOpensOnlyForWhoAsked(t *testing.T) {
 		t.Error("the list of what happened tells Ada of it")
 	}
 	// What somebody did says who it was.
-	answer(t, h.person, h.grace(), "POST", "/api/v1/folders/trusted", `{"folder":"`+filepath.Join(h.repos, "a")+`"}`, 200, nil)
+	answer(t, h.person, h.grace(), "POST", "/api/v1/sessions/ann/pause", `{"paused":true}`, 200, nil)
 	answer(t, h.person, h.ada(), "GET", "/api/v1/events", "", 200, &list)
-	if i := slices.IndexFunc(list.Events, func(e runtime.Event) bool { return e.Kind == "folder_trusted" }); i < 0 || list.Events[i].By != "Grace" {
+	if i := slices.IndexFunc(list.Events, func(e runtime.Event) bool { return e.Kind == "agent_paused" }); i < 0 || list.Events[i].By != "Grace" {
 		t.Errorf("nobody knows that it was Grace: %+v", list.Events)
 	}
 }
@@ -451,12 +510,14 @@ func TestWhatWasThereBelongsToTheFirstPerson(t *testing.T) {
 	}
 
 	token, grace := onAPC(t, h.person)("Grace")
-	two := &twoPeople{aboveAll: h, graceID: grace}
+	two := &twoPeople{aboveAll: h, graceID: grace, ada: func() string { return firstToken }}
 	for name, want := range before {
 		same(t, name+", for the first person", two.sees(firstToken, name), want...)
 	}
 	same(t, "Agenity, for somebody new", two.sees(token, runtime.Itself))
-	same(t, "ann, for somebody new", two.sees(token, "ann"), "The first person: begin", "ann: I begin.")
+	answer(t, h.person, token, "GET", "/api/v1/chats/ann/messages", "", 404, nil) // the project is not hers
+	two.lets("shop", grace, rights.Orders)
+	same(t, "ann, for somebody who is let in", two.sees(token, "ann"), "The first person: begin", "ann: I begin.")
 	if c := two.chatOf(token, "ann"); c.Unread != 0 {
 		t.Errorf("for somebody new all of before is new: %d", c.Unread)
 	}

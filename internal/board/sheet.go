@@ -17,6 +17,8 @@ type Sheet struct {
 	Repo   string        `json:"repo"`
 	Server string        `json:"server"`
 	Card   Card          `json:"card"`
+	Epic   *Epic         `json:"epic,omitempty"` // that it belongs to
+	Epics  []EpicName    `json:"epics"`          // the open ones of the project, by their names: it can be put into each
 	Text   string        `json:"text,omitempty"` // without the line below
 	Proven string        `json:"proven_when,omitempty"`
 	Rule   string        `json:"rule"` // what a ticket of this type needs
@@ -141,6 +143,7 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 		return Sheet{}, err
 	}
 	sheet.Card = issue.card(is, s.holders(project)[number].Agent)
+	sheet.Epic, sheet.Epics = issue.Epic, k.openEpics()
 	sheet.Text, sheet.Proven, sheet.Rule = WithProvenWhen(issue.Text, ""), issue.Proven, ledger.RuleOf(is.Type).Says
 	sheet.Way, sheet.Steps = append(sheet.Way, ledger.Marks(log, number)...), ledger.Steps(log)
 	sheet.Hands = append(sheet.Hands, ledger.Hands(log, number)...)

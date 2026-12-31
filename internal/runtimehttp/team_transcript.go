@@ -49,6 +49,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/google/uuid"
 )
@@ -407,6 +408,7 @@ type transcriptRow struct {
 	Undelivered     []string  `json:"undelivered,omitempty"`
 	Failed          []string  `json:"failed,omitempty"`
 	ReachedNobody   bool      `json:"reached_nobody,omitempty"`
+	Comment         bool      `json:"comment,omitempty"` // it gives no agent work, see aComment
 
 	person, private string // whose it is and who else reads it, see withoutWords
 }
@@ -490,7 +492,10 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	if private {
 		msgs = s.onlyMine(ctx, person, msgs)
 	}
-	msgs = append(msgs, s.answersOfNoTeam(ctx)...)
+	if team == "" { // the same lines, each for whoever may know of its agent
+		msgs = nil
+	}
+	msgs = append(msgs, slices.DeleteFunc(s.answersOfNoTeam(ctx), func(m *persistence.ChannelMessage) bool { return !s.readsAlone(ctx, m) })...)
 	names := s.authors(msgs)
 	for _, m := range msgs {
 		if m.AuthorID != "" {
@@ -515,6 +520,11 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			private:       m.Private,
 		}
 		s.withoutWords(ctx, &row)
+		if m.Private == aComment {
+			row.Comment, row.Recipients = true, nil
+			rows = append(rows, row)
+			continue
+		}
 		tasks.state(&row, m)
 		// #662 — operator-authored row with no explicit @-mentions was
 		// auto-routed to the team lead at POST time. Mirror that in the
@@ -537,7 +547,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	// 2. A2A TaskStore rows (agent↔agent + human↔agent comms via
 	//    agenity.send_to_session / A2A message/send).
 	for _, m := range tasks.own {
-		if m.in(ch, team) {
+		if m.in(ch, team) && (team != "" && len(m.channels) > 0 || s.seesAll(ctx, append([]string{m.row.Author}, m.row.Recipients...), m.row.person, m.row.CreatedAt)) {
 			m.row.Team, m.row.TeamGitHubURL = team, teamURL
 			s.withoutWords(ctx, &m.row)
 			rows = append(rows, m.row)
@@ -548,15 +558,15 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	//    same pane with kind="alert:<kind>" so the UI can render the colored
 	//    stripe. A row belongs to the team that its author had when it wrote.
 	//    Without one (e.g., from non-agent callers like "runtime") it
-	//    surfaces on every team's feed so the operator always sees it.
+	//    surfaces on every team's feed so whoever may know of it always sees it.
 	//    What is kept stands among the rows of 1.
 	if s.rt != nil {
 		for _, e := range s.rt.Inbox() {
-			if e.Kept || e.Team != "" && e.Team != team {
+			if e.Kept || e.Team != "" && e.Team != team || e.Team == "" && !s.readsInbox(ctx, e) {
 				continue
 			}
 			row := answerRow(e.ID, e.From, e.Body, e.At)
-			row.Team, row.TeamGitHubURL, row.person = team, teamURL, e.Person
+			row.Team, row.TeamGitHubURL, row.person, row.private = team, teamURL, e.Person, e.Private
 			s.withoutWords(ctx, &row)
 			rows = append(rows, row)
 		}
@@ -662,9 +672,14 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 // is who else reads it: whoever calls this knows it.
 func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel, team, author, body, only, private string) (map[string]any, error) {
 	// Parse @-mentions and resolve to concrete recipients.
-	mentions := mentionsIn(body, s.allAgents())
+	mentions := mentionsIn(body, s.agentsSeen(ctx))
 	teamMembers := s.teamMembersOf(team)
-	recipients := resolveRecipients(mentions, teamMembers, s.teamMembersOf)
+	recipients := resolveRecipients(mentions, teamMembers, func(other string) []string {
+		if other != team && !s.right(ctx, other).Has(rights.OrderWork) {
+			return nil
+		}
+		return s.teamMembersOf(other)
+	})
 	if only != "" {
 		mentions, recipients = []string{only}, []string{only}
 	}
@@ -676,7 +691,10 @@ func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel,
 	// lead and delivers a knock.
 	routedToDefault := false
 	defaultTarget := ""
-	if (author == "operator" || author == "") && len(mentions) == 0 {
+	comment := author == "operator" && only == "" && s.comments(ctx, team)
+	if comment {
+		recipients, private = nil, aComment
+	} else if (author == "operator" || author == "") && len(mentions) == 0 {
 		lead := s.resolveTeamLead(team)
 		if lead != "" && lead != "operator" {
 			recipients = []string{lead}
@@ -726,6 +744,8 @@ func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel,
 	}
 	delivered := []string{}
 	undelivered := []string{}
+	unknown := map[string]bool{}
+	refused := []map[string]any{} // those who work for somebody else: why, and whether the person can take their work over
 	for _, rcpt := range recipients {
 		if rcpt == "operator" || rcpt == author {
 			continue
@@ -733,11 +753,19 @@ func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel,
 		if s.rt == nil {
 			continue
 		}
-		if author == "operator" {
-			s.rt.PersonSaid(rcpt, person) // before it hears it: it may answer at once
-		}
 		out := out
 		out.ContextID = rcpt
+		if author == "operator" {
+			if err := s.mayTell(ctx, team, rcpt); err != nil {
+				s.became(ctx, out, a2a.TaskStateFailed)
+				undelivered = append(undelivered, rcpt)
+				if unknown[rcpt] = errors.Is(err, errNobody); !unknown[rcpt] {
+					refused = append(refused, map[string]any{"agent": rcpt, "says": err.Error(), "take_over": errors.As(err, new(runtime.NotYours))})
+				}
+				continue
+			}
+			s.rt.PersonSaid(rcpt, person) // before it hears it: it may answer at once
+		}
 		// #669 — when the recipient is an externally-registered A2A peer
 		// (no chepherd-managed session), deliver via HTTP POST to its
 		// /jsonrpc endpoint instead of the in-process PTY Deliverer.
@@ -780,10 +808,15 @@ func (s *Server) postTo(ctx context.Context, id string, ch *persistence.Channel,
 		"recipients":  recipients,
 		"delivered":   delivered,
 		"undelivered": undelivered,
-		"stopped":     s.stoppedOf(undelivered), // why: somebody stopped them
+		"stopped":     s.stoppedOf(slices.DeleteFunc(slices.Clone(undelivered), func(name string) bool { return unknown[name] })), // why: somebody stopped them
 		"created_at":  msg.CreatedAt,
 	}
-	if len(delivered)+len(undelivered) == 0 && forAgents(msg) {
+	if len(refused) > 0 {
+		resp["refused"] = refused
+	}
+	if comment {
+		resp["comment"] = true
+	} else if len(delivered)+len(undelivered) == 0 && forAgents(msg) {
 		s.became(ctx, out, a2a.TaskStateFailed)
 		resp["reached_nobody"] = true
 	}
@@ -831,7 +864,7 @@ func (s *Server) transcriptMultiTeamHandler(w http.ResponseWriter, r *http.Reque
 	if requested == "" || requested == "all" {
 		if s.rt != nil {
 			for _, t := range s.rt.ListTeams() {
-				if t != nil && t.Name != "" {
+				if t != nil && t.Name != "" && s.mayRead(r.Context(), t.Name) {
 					teams = append(teams, t.Name)
 				}
 			}

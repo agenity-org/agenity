@@ -51,7 +51,7 @@ func TestWhatAProjectAsksOfGitHub(t *testing.T) {
 		}
 		return news
 	}
-	if news := asks("the first reading", 3); len(news) < 40 {
+	if news := asks("the first reading", 4); len(news) < 40 {
 		t.Errorf("%d in the log", len(news))
 	}
 	asks("the second one, now it knows from when on", 3)

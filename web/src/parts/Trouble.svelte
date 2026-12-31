@@ -4,7 +4,7 @@
 
     title     what did not work: "The board could not be shown"
     why       the reason
-    onagain   tries again; while its promise runs, the button says so
+    onagain   reads it again; while its promise runs, the button says so. It changes nothing, so it can be pressed at an earlier moment too
     actions   what else helps
 -->
 <script>
@@ -18,7 +18,7 @@
 <div class="trouble" role="alert">
   <h3>{title}</h3>
   {#if why}<p>{why}</p>{/if}
-  {#if onagain || actions}<div>{#if onagain}<Button busy={tries} onclick={again}>{tries ? w.parts.trying : w.parts.tryAgain}</Button>{/if}{@render actions?.()}</div>{/if}
+  {#if onagain || actions}<div>{#if onagain}<Button busy={tries} onclick={again} data-leads>{tries ? w.parts.trying : w.parts.tryAgain}</Button>{/if}{@render actions?.()}</div>{/if}
 </div>
 
 <style>

@@ -38,6 +38,7 @@ type Identity struct {
 	Issuer  string            // "chepherd-local", or the address of the company's sign-in
 	Claims  map[string]any    // raw token claims (for richer authz logic later)
 	Expiry  time.Time         // absolute expiry — handlers can short-circuit early
+	Made    time.Time         // when the company's sign-in has said this
 	Extra   map[string]string // implementation-specific attributes
 }
 

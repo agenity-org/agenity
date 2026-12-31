@@ -16,21 +16,29 @@ import (
 // agent, and never from what they send.
 type Reader struct {
 	Project string // the one in which they ask, and which they may read
-	Person  string // the ID, "" for an agent: it sees what everybody sees who may read the project
+	// Person is the ID, "" when there is none: then it is what everybody sees who may read the project. When others read along it has
+	// the IDs of all of them with a space between, as persistence.MemorySet.Who, and it is what every one of them may see.
+	Person string
 }
 
-// sees are the sets of readers in which somebody is.
-func (k *Keeper) sees(ctx context.Context, who Reader) (sets []persistence.MemorySet, ids []int64, err error) {
+// sees are the sets of readers in which somebody is, and the Keeper that gives them only what they may open now. Whoever asks
+// uses no other one from then on.
+func (k *Keeper) sees(ctx context.Context, who Reader) (_ *Keeper, sets []persistence.MemorySet, ids []int64, err error) {
 	if who.Project == "" {
-		return nil, nil, nil
+		return k, nil, nil, nil
 	}
 	all, err := k.o.Store.Sets(ctx, who.Project)
+	persons := strings.Fields(who.Person)
 	for _, s := range all {
-		if s.Who == persistence.Everybody || who.Person != "" && slices.Contains(strings.Fields(s.Who), who.Person) {
+		in := strings.Fields(s.Who)
+		if s.Who == persistence.Everybody || len(persons) > 0 && !slices.ContainsFunc(persons, func(p string) bool { return !slices.Contains(in, p) }) {
 			sets, ids = append(sets, s), append(ids, s.ID)
 		}
 	}
-	return sets, ids, err
+	if g := k.gate(who, sets); len(g.closed) > 0 {
+		k = k.behind(g)
+	}
+	return k, sets, ids, err
 }
 
 // Question is what somebody wants to know.
@@ -42,11 +50,13 @@ type Question struct {
 }
 
 // Answer has the passages, the best first. Without any, Unknown says which words no text has, and
-// Near is what has only some of them: no answer, but maybe a way to one.
+// Near is what has only some of them: no answer, but maybe a way to one. Meant are passages that mean something near and are in
+// neither list: maybe the answer in other words or in another language, and maybe nothing.
 type Answer struct {
 	Results []Hit      `json:"results"`
 	Unknown []string   `json:"unknown,omitempty"`
 	Near    []Hit      `json:"near,omitempty"`
+	Meant   []Hit      `json:"meant,omitempty"`
 	Silent  []Silent   `json:"not_asked,omitempty"`
 	Read    *time.Time `json:"read,omitempty"` // when the repository was read the last time
 }
@@ -71,6 +81,7 @@ type Hit struct {
 	By    *Thing    `json:"by,omitempty"`    // what holds now instead of it
 	Moved []string  `json:"moved,omitempty"` // lines that it speaks of and that are not there any more
 	Why   string    `json:"why,omitempty"`   // it is here though its words are not: the sentence that points to it
+	Doubt string    `json:"doubt,omitempty"` // of a lesson: what speaks against it, see internal/lessons
 
 	source persistence.MemorySource
 }
@@ -164,7 +175,7 @@ type scored struct {
 // Search finds the passages that answer a question.
 func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, error) {
 	answer := &Answer{Results: []Hit{}}
-	sets, ids, err := k.sees(ctx, who)
+	k, sets, ids, err := k.sees(ctx, who)
 	if err != nil {
 		return nil, err
 	}
@@ -196,11 +207,31 @@ func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, e
 			about = append(about, at.Now())
 		}
 	}
-	words := wordsOf(rest)
-	ranked, err := k.weigh(ctx, sets, ids, words, q.Kinds)
+	var words []asked
+	var ranked []*found
+	g, gated := k.o.Store.(*gate)
+	for again := true; again; { // until nobody refuses one of the best
+		words = wordsOf(rest)
+		if ranked, err = k.weigh(ctx, sets, ids, words, q.Kinds); err != nil {
+			return nil, err
+		}
+		if again = gated; gated {
+			if again, err = g.first(ctx, ranked); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if gated {
+		if err := g.vouches(ctx, words, ranked); err != nil {
+			return nil, err
+		}
+		defer func() { answer.Silent = append(answer.Silent, g.silent...) }()
+	}
+	near, err := k.near(ctx, ids, who.Project, q.Words, q.Kinds, answer)
 	if err != nil {
 		return nil, err
 	}
+	lift(near, ranked)
 	answers := slices.DeleteFunc(slices.Clone(ranked), func(f *found) bool { return f.cover < enough })
 	for _, w := range words {
 		if w.in == 0 && !w.extra {
@@ -216,10 +247,13 @@ func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, e
 	if len(answers) > 0 {
 		answer.Unknown = nil
 		answer.Results, err = k.show(ctx, ids, p, answers, words, q.Limit)
-		return answer, err
+	} else {
+		answer.Near, err = k.show(ctx, ids, p, ranked[:min(len(ranked), 3)], words, 3)
 	}
-	answer.Near, err = k.show(ctx, ids, p, ranked[:min(len(ranked), 3)], words, 3)
-	return answer, err
+	if err != nil {
+		return nil, err
+	}
+	return answer, k.besides(ctx, ids, p, near, words, answer)
 }
 
 // Starting says of all that a project has that it could not be asked, because its Git server starts.
@@ -392,7 +426,7 @@ func (k *Keeper) inOrder(ctx context.Context, ids []int64, ranked []*found, word
 	for i, s := range best {
 		of[i] = s.ID
 	}
-	texts, err := k.o.Store.Passages(ctx, ids, of, 0)
+	texts, err := raw(k.o.Store).Passages(ctx, ids, of, 0)
 	if err != nil {
 		return err
 	}
@@ -423,7 +457,7 @@ func (k *Keeper) only(ctx context.Context, ids []int64, ranked []*found, kinds [
 		for _, f := range some {
 			of = append(of, f.source)
 		}
-		sources, err := k.o.Store.Sources(ctx, ids, persistence.MemorySourceQuery{IDs: of, Kinds: kinds})
+		sources, err := raw(k.o.Store).Sources(ctx, ids, persistence.MemorySourceQuery{IDs: of, Kinds: kinds})
 		if err != nil {
 			return nil, err
 		}

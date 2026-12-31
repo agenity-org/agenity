@@ -240,7 +240,7 @@ func (f *fold) state(until time.Time) State {
 	ways := make([]Way, 0, len(f.ways))
 	s.Course = Course{Moments: slices.Clip(f.Course.Moments), Ways: make([]*Way, len(f.ways)), Begun: -1}
 	for n, w := range f.ways {
-		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), apart: w.apart, touched: w.touched, waited: w.waited})
+		ways = append(ways, Way{Number: n, Type: f.tickets[n].Type, Own: f.tickets[n].Own, Begun: w.Begun, Steps: slices.Clip(w.Steps), apart: w.apart, touched: w.touched, waited: w.waited, into: w.into})
 	}
 	slices.SortFunc(ways, func(a, b Way) int { return a.Number - b.Number })
 	for i := range ways {
@@ -351,6 +351,9 @@ func (f *fold) add(e *Event, on time.Time) {
 	f.step(e, k, was, on)
 	if w := f.ways[e.Ticket]; w != nil {
 		w.touched = many
+		if e.Kind == TicketSplit {
+			w.into = append(slices.Clip(w.into), e.Data.Into...)
+		}
 	}
 	if k.used != nil {
 		f.cost(on, cost, k.costs(), nil)

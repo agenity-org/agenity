@@ -24,6 +24,7 @@ type Kagent struct {
 	NotTaken  int    // so many sends are not accepted yet
 	Silent    int    // so many are accepted, and whoever sent them does not hear it
 	PublicURL string // what the card says, when that is another one
+	Brings    []any  // artifacts that come with the words of a task that is done
 }
 
 // Task is one that it has.
@@ -171,7 +172,7 @@ func (k *Kagent) rpc(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case is.Words == "":
 	case is.State == "COMPLETED":
-		task["artifacts"] = []map[string]any{{"artifactId": "a", "parts": part}}
+		task["artifacts"] = append([]any{map[string]any{"artifactId": "a", "parts": part}}, k.Brings...)
 	default:
 		task["status"] = map[string]any{"state": "TASK_STATE_" + is.State, "message": map[string]any{"messageId": "m", "role": "ROLE_AGENT", "parts": part}}
 	}

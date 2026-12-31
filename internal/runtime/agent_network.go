@@ -251,7 +251,7 @@ func (r *Runtime) portGone(id string) {
 	}
 	r.mu.Unlock()
 	if name != "" {
-		r.tell("tools-gone", fmt.Sprintf("agent %q: %s", name, what))
+		r.tell(name, "tools-gone", fmt.Sprintf("agent %q: %s", name, what))
 		r.broadcast()
 	}
 }

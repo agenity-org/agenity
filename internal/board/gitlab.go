@@ -29,6 +29,8 @@ type labIssue struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	ClosedAt    *time.Time `json:"closed_at"`
+
+	Milestone *labMilestone `json:"milestone"`
 }
 
 type labUser struct {
@@ -63,6 +65,10 @@ func (i labIssue) issue() Issue {
 	}
 	for _, user := range i.Assignees {
 		to.Assignees = append(to.Assignees, user.Username)
+	}
+	if i.Milestone != nil {
+		epic := i.Milestone.epic()
+		to.Epic = &epic
 	}
 	return to
 }
@@ -146,6 +152,9 @@ func (g gitlab) change(ctx context.Context, number int, to Change) (Issue, error
 			id = found[0].ID
 		}
 		send["assignee_ids"] = []int64{id}
+	}
+	if to.Epic != nil {
+		send["milestone_id"] = *to.Epic // 0 for none
 	}
 	return g.put(ctx, number, send)
 }

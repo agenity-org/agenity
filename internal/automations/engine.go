@@ -45,8 +45,12 @@ type Options struct {
 	Post   Post
 	Events Source
 	// Tell says one line to the owner of an automation.
-	Tell   func(a Automation, line string)
+	Tell func(a Automation, line string)
+	// Over is told of every run that had begun and is over now, also of one that is written again. It waits for nothing.
+	Over   func(Automation, Run)
 	Owners Owners // without them an automation is that of the ID in it
+	// Orders says whether this person orders work in this project.
+	Orders func(person, project string) bool
 	// Projects are the addresses of those in which there are agents. known is false when nobody can say it now.
 	Projects func() (here map[string]bool, known bool)
 
@@ -177,6 +181,9 @@ func New(ctx context.Context, o Options) (*Engine, error) {
 	if o.Owners == nil {
 		o.Owners = asWritten{}
 	}
+	if o.Orders == nil {
+		o.Orders = func(string, string) bool { return true }
+	}
 	o.Look, o.Step = cmp.Or(o.Look, usualLook), cmp.Or(o.Step, usualStep)
 	e := &Engine{o: o, wake: make(chan struct{}, 1), all: map[string]*Automation{}, runs: map[string]*Run{}, work: map[string]*working{}, made: map[string]*Run{}, rest: map[string]time.Time{}}
 	rows, err := o.Store.Automations(ctx)
@@ -260,8 +267,8 @@ func (e *Engine) soon() {
 	}
 }
 
-// Once does all that is to do now. The results go first: what a run has made is known before the events
-// are read that come from it.
+// Once does all that is to do now. What nobody may run any more ends before anything else, and then the results go: what a run
+// has made is known before the events are read that come from it.
 func (e *Engine) Once(ctx context.Context) {
 	e.setsRight(ctx)
 	e.rests(ctx)
@@ -329,6 +336,10 @@ func (e *Engine) saveLocked(ctx context.Context, a *Automation, runs ...*Run) er
 		}
 		if !slices.Contains(open, r.State) && e.work[r.ID] == nil {
 			delete(e.runs, r.ID)
+		}
+		if of := e.all[r.Automation]; of != nil && e.o.Over != nil && !r.Began.IsZero() && !slices.Contains(open, r.State) {
+			now, _ := e.ownedNow(*of)
+			e.o.Over(now, *r)
 		}
 		if r.State == Done && r.Result != nil && r.Result.Ticket > 0 {
 			e.made[ticketAt(project, r.Result.Ticket)] = at
@@ -452,30 +463,49 @@ func (e *Engine) restsYet(run string, now time.Time) bool {
 	return left > 0 && left <= againSoon
 }
 
-// rests switches off what has nobody any more on whose things it could run, or no project.
+// rests switches off what nobody may run any more, or what has no project: its owner is not here, or orders no work there. Then
+// its agent goes too, and what it has said and nobody has heard yet goes nowhere.
 func (e *Engine) rests(ctx context.Context) {
-	left := e.leftNow()
+	left, busy := e.leftNow(), map[string]bool{}
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	for _, id := range slices.Sorted(maps.Keys(e.all)) {
-		a, here := e.ownedNow(*e.all[id])
-		if !a.Active {
-			continue
-		}
-		who := ""
-		switch {
+	for _, r := range e.runs {
+		busy[r.Automation] = true
+	}
+	e.mu.Unlock()
+	for _, a := range e.copies(func(a Automation) bool { return a.Proposed == "" && (a.Active || busy[a.ID]) }) {
+		const anew = "Somebody else can make it anew, on what is theirs."
+		why, then, drops := "", anew, true
+		switch _, here := e.ownedNow(a); {
 		case !here:
-			who, a.Off = "owner", "Its owner is not here any more. Somebody else can make it anew, on what is theirs."
-		case left[a.Project]:
-			who, a.Off = "project", "Its project is not here any more. When it is back, switch this on again."
+			why = "its owner is not here any more"
+		case !e.o.Orders(a.Owner, a.Project):
+			why = "its owner orders no work in this project any more"
+		case a.Active && left[a.Project]:
+			why, then, drops = "its project is not here any more", "When it is back, switch this on again.", false
 		default:
 			continue
 		}
-		a.Active, a.Tell = false, fmt.Sprintf("The automation “%s” rests now. %s", a.Name, a.Off)
-		err := e.saveLocked(ctx, &a)
-		if e.complain("the automation "+a.Name, err); err == nil {
-			e.stopsLocked(a.ID, errOff)
-			e.dropsLocked(ctx, a, "Dropped: its "+who+" is not here any more.")
+		e.mu.Lock()
+		if is := e.all[a.ID]; is != nil {
+			if now, _ := e.ownedNow(*is); now.Owner == a.Owner {
+				e.restsLocked(ctx, now, why, then, drops)
+			}
+		}
+		e.mu.Unlock()
+	}
+}
+
+func (e *Engine) restsLocked(ctx context.Context, a Automation, why, then string, drops bool) {
+	if a.Active {
+		a.Active, a.Off = false, sentence(why)+" "+then
+		a.Tell = fmt.Sprintf("The automation “%s” rests now. %s", a.Name, a.Off)
+		e.complain("the automation "+a.Name, e.saveLocked(ctx, &a))
+	}
+	e.stopsLocked(a.ID, errLeft{why})
+	for _, is := range slices.Collect(maps.Values(e.runs)) {
+		if r := *is; r.Automation == a.ID && (r.State == Waits || r.State == Said) && (drops || r.State == Waits && r.Cause != byPerson(r.ID)) {
+			r.State, r.Says, r.Ended = Dropped, "Dropped: "+why+".", e.o.Now().UTC()
+			e.complain("a run of "+a.Name, e.saveLocked(ctx, nil, &r))
 		}
 	}
 }
@@ -694,6 +724,16 @@ func (e *Engine) Called(ctx context.Context, id string, c Call) (Run, error) {
 	}
 	e.soon()
 	return *all[0], nil
+}
+
+// ProjectOf is the project of an automation, "" when there is none.
+func (e *Engine) ProjectOf(id string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if is := e.all[id]; is != nil {
+		return is.Project
+	}
+	return ""
 }
 
 // Calls says whether an automation is started by a call, and whether it is on.

@@ -47,8 +47,16 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("Answers", func(t *testing.T) { answers(t, store.Channels()) })
 	t.Run("Ledger", func(t *testing.T) { ledger(t, store.Ledger()) })
 	t.Run("Automations", func(t *testing.T) { automations(t, store.Automations()) })
+	t.Run("Plans", func(t *testing.T) { plans(t, store.Plans()) })
+	t.Run("Inbox", func(t *testing.T) { inbox(t, store.Inbox()) })
+	t.Run("Library", func(t *testing.T) { library(t, store.Library()) })
+	t.Run("ProjectPeople", func(t *testing.T) { projectPeople(t, store.ProjectPeople()) })
 	t.Run("Memory", func(t *testing.T) { memory(t, store.Memory()) })
 	t.Run("Conversations", func(t *testing.T) { talks(t, store.Conversations()) })
+	t.Run("Outbox", func(t *testing.T) { outbox(t, store.Memory()) })
+	t.Run("Steps", func(t *testing.T) { steps(t, store.Memory()) })
+	t.Run("Sources", func(t *testing.T) { sources(t, store.Sources()) })
+	t.Run("History", func(t *testing.T) { history(t, store.History(), store.Ledger()) })
 }
 
 func sessions(t *testing.T, r persistence.SessionRepository) {

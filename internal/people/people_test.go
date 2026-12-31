@@ -755,3 +755,49 @@ func TestAPersonSeesWhereTheyAreSignedIn(t *testing.T) {
 		t.Errorf("she ends it: %v, %+v", err, p.Browsers(grace, desk))
 	}
 }
+
+// An address can move to somebody else: it is theirs of whom the company has said it last, also while a page of the one who had
+// it before still brings what was so then.
+func TestAnAddressIsOfWhoeverHasItNow(t *testing.T) {
+	dir := t.TempDir()
+	p := open(t, dir, "")
+	at := time.Now().Add(-time.Hour).UTC()
+	comes := func(who, mail string, theirs bool, made time.Time) string {
+		t.Helper()
+		v, err := p.BySignIn(SignIn{Issuer: "https://id.example.org", Subject: who, Name: who, Mail: mail, MailIsTheirs: theirs, Made: made}, nothing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Person
+	}
+	has := func(when, want string) {
+		t.Helper()
+		for what, p := range map[string]*People{"now": p, "after a restart": open(t, dir, "")} {
+			if one, _ := p.ByAddress(" Desk@example.org "); one.ID != want {
+				t.Errorf("%s, %s: %q (%s) has the address, want %q", when, what, one.ID, one.Name, want)
+			}
+		}
+	}
+	comes("ada", "ada@example.org", true, at)
+	has("before anybody comes with it", "")
+	cat := comes("cat", "desk@example.org", true, at)
+	has("cat has it", cat)
+	comes("eve", "desk@example.org", false, at.Add(time.Minute))
+	has("the company has not checked that it is hers", cat)
+	dan := comes("dan", "desk@example.org", true, at.Add(10*time.Minute))
+	has("dan has it now", dan)
+	comes("cat", "desk@example.org", true, at.Add(5*time.Minute))
+	has("a page of cat from before", dan)
+	comes("cat", "cat@example.org", true, at.Add(20*time.Minute))
+	comes("cat", "desk@example.org", true, at.Add(5*time.Minute))
+	if one, _ := p.Get(cat); one.Mail != "cat@example.org" {
+		t.Errorf("what was so before counts again: %+v", one)
+	}
+	if err := p.TakeOut(dan); err != nil {
+		t.Fatal(err)
+	}
+	has("dan has no access any more", dan)
+	if _, is := p.ByAddress(""); is {
+		t.Error("somebody has no address")
+	}
+}

@@ -43,8 +43,7 @@
 </script>
 
 <div class="skills">
-<h2>{more.places.skills}</h2>
-<p class="lede">{w.why}</p>
+<p class="lede">{w.differs}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if f}
   {#if model}

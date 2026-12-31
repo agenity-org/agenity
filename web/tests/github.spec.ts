@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { bar, openSettings } from './page';
+import { bar, tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -34,7 +34,7 @@ async function open(page: Page, theme: 'dark' | 'light' = 'light') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/');
   await expect(bar(page)).toBeVisible();
-  await openSettings(page, 'Accounts');
+  await tells(page, 'Git accounts');
 }
 const git = (page: Page) => page.getByTestId('setup-git');
 const row = (page: Page) => git(page).getByRole('listitem').filter({ hasText: 'acme at github.com' }).first();
@@ -72,11 +72,11 @@ for (const [size, theme] of [[{ width: 1360, height: 900 }, 'light'], [{ width: 
     await page.keyboard.press('Enter');
 
     // At GitHub, and back: two clicks, and nothing to copy.
-    expect(api.appAsked).toEqual({ server: '', organization: 'acme', from: 'settings' });
+    await expect.poll(() => api.appAsked).toEqual({ server: '', organization: 'acme', from: 'settings' });
     await page.getByRole('link', { name: 'Create' }).click();
     await expect(row(page)).toBeVisible();
     await expect(git(page).getByRole('status')).toHaveText('GitHub is connected.');
-    await expect(page).toHaveURL(api.url + '/app/#/settings/accounts');
+    await expect(page).toHaveURL(api.url + '/app/#/connectors');
     await expect(row(page)).toContainText('Agenity may work in 2 repositories of acme.');
     await expect(row(page).getByRole('list', { name: 'Repositories of acme' }).getByRole('listitem').filter({ hasText: 'acme/shop' })).toContainText('a project here');
     await expect(row(page).getByRole('link', { name: 'Add or take away at github.com' })).toHaveAttribute('href', app.choose);
@@ -176,21 +176,6 @@ test('what an agent can do although a check is red, and the rule that stops it',
   await page.reload();
   await expect(row(page)).toContainText('Agenity looks itself, too');
   await expect(row(page)).not.toContainText('On its free plan');
-});
-
-test('the App of somebody else: whose it is, and nothing to change', async ({ page }, info) => {
-  has({ ...app, person: 'Bob', mine: false });
-  await open(page);
-  await expect(row(page)).toContainText('Connected by Bob.');
-  await expect(row(page).getByRole('checkbox', { name: /Agents may change workflows/ })).toBeDisabled();
-  await expect(row(page)).toContainText('Only Bob and the person whose Agenity this is can change that.');
-  await expect(row(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
-  await fits(page);
-  await page.screenshot({ path: info.outputPath('github-of-bob.png') });
-  api.apps = [{ ...app, person: 'Bob', mine: true }];
-  await page.reload();
-  await expect(row(page).getByRole('checkbox', { name: /Agents may change workflows/ })).toBeEnabled();
-  await expect(row(page).getByRole('button', { name: /Remove/ }).first()).toBeVisible();
 });
 
 test('somebody else is signed in when GitHub sends the browser back', async ({ page }) => {

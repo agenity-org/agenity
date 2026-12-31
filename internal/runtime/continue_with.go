@@ -213,7 +213,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 	if hasNoModel(is.Program) {
 		return ContinueOptions{Now: r.optionOf(is, nil, nil), Options: []AgentOption{}}, nil
 	}
-	c, rooms, table, now := r.Choices(by), forOrder(r.rooms(time.Now()), by), r.fitTable(), time.Now()
+	c, rooms, table, now := r.Choices(by), r.forOrder(r.rooms(time.Now()), by), r.fitTable(), time.Now()
 	c.Programs = slices.DeleteFunc(c.Programs, func(p ProgramChoice) bool { return p.Hidden })
 	all := ContinueOptions{Options: []AgentOption{}}
 	for _, p := range c.Programs {
@@ -248,7 +248,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				case far && !p.AnySource && !(signIns && register.IsClaude(p.ID)): // it has a sign-in of its own there, and the next one gets another computer
 					o.Why = "On another computer it needs a sign-in of its own. Add an agent for that."
 				case apart && register.IsClaude(p.ID) && o.Why == "" && !r.signedInThere(o.Account):
-					o.Why = "Nobody has signed in to it in the cluster yet. Settings, \"Where agents run\", asks for it."
+					o.Why = "Nobody has signed in to it in the cluster yet. Places, \"Where agents run\", asks for it."
 				}
 				for _, m := range s.Models {
 					o := o
@@ -285,7 +285,7 @@ func hasNoModel(program string) bool {
 	return known && len(p.Speaks) == 0
 }
 
-const connectAgain = "It has to be connected again, under More, Accounts."
+const connectAgain = "It has to be connected again, under your picture, My subscriptions."
 
 // whyNotOn is why an agent cannot go on with the subscription s now, "" when it can. Of the one that
 // it is on already it is known that it goes: whoever wants another model there gets it.

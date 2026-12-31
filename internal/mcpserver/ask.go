@@ -14,6 +14,7 @@ import (
 	"github.com/agenity-org/agenity/internal/asks"
 	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/memory"
+	people "github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -56,10 +57,14 @@ func (h hours) after(now time.Time) time.Time {
 	return now.Add(time.Duration(float64(h) * float64(time.Hour)))
 }
 
-// mayAsk is which projects one can ask. All that are in one Agenity are common to those who may sign in there
-// (docs/adr/0029), so it is every other one. A right for each project belongs here.
-func (s *Server) mayAsk(project string) []string {
-	return slices.DeleteFunc(s.rt.ProjectNames(), func(p string) bool { return p == project })
+// mayAsk is which projects an agent can ask: the others in which each of those may comment who read in its own (docs/adr/0062). An
+// ask is a word and no order, and the lead that is asked decides. Whoever comments there also reads what is written down there.
+// The names of all others stay unknown to it.
+func (s *Server) mayAsk(w who, project string) []string {
+	reach := s.reach(w)
+	return slices.DeleteFunc(s.rt.ProjectNames(), func(p string) bool {
+		return p == project || !reach.Allows("team "+p, people.CommentProject)
+	})
 }
 
 func (s *Server) askCall(args json.RawMessage, w who) (any, *rpcErr) {
@@ -106,7 +111,7 @@ func (s *Server) askCall(args json.RawMessage, w who) (any, *rpcErr) {
 	}
 	switch a.Do {
 	case "":
-		return s.asksOf(project), nil
+		return s.asksOf(w, project), nil
 	case "offer":
 		list.Offers(project, a.Text, now)
 		s.changed(w, "ask_changed", "%s says what it does for other projects", project)
@@ -142,12 +147,12 @@ func (s *Server) askCall(args json.RawMessage, w who) (any, *rpcErr) {
 
 // asksProject is an ask of a project. to is the name of another one, or what is needed.
 func (s *Server) asksProject(w who, a asks.Ask, to string) (any, *rpcErr) {
-	list, others := s.rt.Asks(), s.mayAsk(a.From)
+	list, others := s.rt.Asks(), s.mayAsk(w, a.From)
 	switch {
 	case strings.TrimSpace(a.What) == "":
 		return nil, &rpcErr{Code: -32602, Message: "what is needed: the one thing that you want of the other project. Nobody was asked."}
 	case len(others) == 0:
-		return nil, &rpcErr{Code: -32000, Message: "There is no other project here. Nobody was asked."}
+		return nil, &rpcErr{Code: -32000, Message: "There is no other project here that the person for whom you work is in. Nobody was asked."}
 	}
 	if strings.TrimSpace(to) == "" {
 		to = a.What
@@ -201,8 +206,11 @@ func (s *Server) asksProject(w who, a asks.Ask, to string) (any, *rpcErr) {
 			note += " Go on with another ticket."
 		}
 	}
-	if circle := asks.CircleOf(list.All(asks.Ask.Open), is.ID); circle != nil {
-		note += " But look: " + asks.SaysCircle(circle) + " When yours can go first, answer what they wait for now."
+	reach := s.reach(w)
+	if circle := asks.SaysCircle(asks.CircleOf(list.All(asks.Ask.Open), is.ID), func(p string) bool {
+		return p == is.From || reach.Allows("team "+p, people.SeeProject)
+	}); circle != "" {
+		note += " But look: " + circle + " When yours can go first, answer what they wait for now."
 	}
 	answer["note"] = note
 	s.rt.AsksMoved()
@@ -248,7 +256,7 @@ func (s *Server) waiting(repo string) map[int][]string {
 }
 
 // asksOf is what a lead reads without do.
-func (s *Server) asksOf(project string) any {
+func (s *Server) asksOf(w who, project string) any {
 	type row struct {
 		ID     string     `json:"id"`
 		From   string     `json:"from,omitempty"`
@@ -278,7 +286,7 @@ func (s *Server) asksOf(project string) any {
 	}
 	offers := map[string]string{}
 	offered := s.rt.Asks().Offered()
-	for _, p := range s.mayAsk(project) {
+	for _, p := range s.mayAsk(w, project) {
 		offers[p] = offered[p].Text
 	}
 	answer := map[string]any{"you_asked": yours, "asked_of_you": theirs, "projects": offers}

@@ -54,11 +54,10 @@
     const [vault, signed] = await Promise.all([ask('/vault'), ask('/claude-accounts')].map((p) => p.catch(() => ({}))));
     if (mine !== turn) return;
     const own = (signed.accounts || []).filter((a) => !a.maker || a.sign_in); // the others are in the vault
-    const lent = new Set(register.providers.flatMap((p) => p.accounts.map((a) => a.id))); // what somebody else has connected is there only when they have lent it to this project
     there = [...(Array.isArray(vault) ? vault : vault.entries || []), ...own.map((a) => (a.sign_in
       ? { id: a.id, label: a.label, provider: register.providers.find((p) => p.id === a.maker)?.account, provider_label: a.plan }
       : { id: a.id, label: a.label, provider: 'claude-oauth', provider_label: a.plan ? `${a.plan} plan` : 'Claude', used: Math.max(a.five_hours?.used ?? 0, a.week?.used ?? 0) + (a.use === 'itself' ? 1000 : 0) }))]
-      .filter((a) => !(a.owner || signed.owners?.[a.id]) || lent.has(a.id));
+      .filter((a) => !(a.owner || signed.owners?.[a.id])); // what somebody else has connected is theirs alone
     ended = own.filter((a) => a.ended).map((a) => a.id);
     settle();
     settling = false;

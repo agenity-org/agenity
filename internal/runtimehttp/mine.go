@@ -225,7 +225,7 @@ func (s *Server) mineForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	receipt, err := s.rt.Own().Forget(s.asks(r), r.PathValue("id"))
-	if s.noMine(w, err) || s.noMine(w, s.dropsShown(receipt)) {
+	if s.noMine(w, err) || s.noMine(w, s.dropsShown(r.Context(), receipt)) {
 		return
 	}
 	s.newsOfMine()
@@ -242,7 +242,7 @@ func (s *Server) mineForgetAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	receipt, err := s.rt.Own().ForgetAll(s.asks(r))
-	if s.noMine(w, err) || s.noMine(w, s.dropsShown(receipt)) {
+	if s.noMine(w, err) || s.noMine(w, s.dropsShown(r.Context(), receipt)) {
 		return
 	}
 	s.newsOfMine()
@@ -250,10 +250,13 @@ func (s *Server) mineForgetAll(w http.ResponseWriter, r *http.Request) {
 }
 
 // dropsShown takes the copies away from which something was kept: they lie in the clear until their time is over.
-func (s *Server) dropsShown(of *own.Receipt) (err error) {
+func (s *Server) dropsShown(ctx context.Context, of *own.Receipt) (err error) {
 	for _, t := range of.Of {
 		if t.Kind == own.Kept {
 			err = errors.Join(err, s.rt.ForYou().Drops(t.ID))
+			if l := s.rt.Artifacts(); l != nil { // and the empty place that it left in the library
+				err = errors.Join(err, l.Forgets(ctx, t.ID))
+			}
 		}
 	}
 	return err
@@ -288,8 +291,8 @@ func (s *Server) saidTo(agent string) []runtime.SaidByPerson {
 	for _, person := range s.everybody() {
 		ctx := s.inNameOf(ctx, person)
 		is, known := s.chatPartner(ctx, agent)
-		if !known {
-			return nil
+		if !known { // they are not in its project
+			continue
 		}
 		rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, s.readSent(ctx))
 		asked := ""

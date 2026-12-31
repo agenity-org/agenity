@@ -1,0 +1,21 @@
+[package]
+name = "engine"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Runs a reading model over numbers, inside of Agenity and without any right (docs/adr/0044, 8)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "=0.28.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

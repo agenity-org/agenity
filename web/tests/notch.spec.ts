@@ -47,7 +47,7 @@ const under = (page: Page, insets: Insets) => page.evaluate((k) => {
 for (const [how, width, height, insets] of PHONES) test(`nothing lies under the notch or the line at the bottom, a phone ${how}`, async ({ page }, info) => {
   await page.setViewportSize({ width, height });
   await takes(page, insets);
-  for (const at of ['#/', '#/board', '#/state', '#/talk', '#/team', '#/library', '#/more', '#/projects', '#/agent/builder', '#/new', '#/ticket/3']) {
+  for (const at of ['#/', '#/board', '#/state', '#/talk', '#/team', '#/team/agents', '#/team/scheduled', '#/team/finished', '#/library', '#/more', '#/projects', '#/agent/builder', '#/new', '#/ticket/3']) {
     await page.goto(`${api.url}/app/?project=bakery${at}`);
     await expect(page.locator('#content')).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -57,7 +57,7 @@ for (const [how, width, height, insets] of PHONES) test(`nothing lies under the 
     await page.screenshot({ path: info.outputPath(`notch-${width}-${at.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'home'}.png`) });
   }
   // A menu, and what the page says for a moment.
-  await page.goto(`${api.url}/app/?project=bakery#/team`);
+  await page.goto(`${api.url}/app/?project=bakery#/team/agents`);
   await page.getByRole('button', { name: /^More for / }).first().click();
   await expect(page.getByRole('menu')).toBeVisible();
   await page.waitForTimeout(350);

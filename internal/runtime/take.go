@@ -95,7 +95,7 @@ func (r *Runtime) give(ctx context.Context, name, what, file string, begin func(
 		return ErrTooBig
 	}
 	called := filepath.Base(file)
-	if what == "show" {
+	if what != "take" {
 		called = path.Clean(h.Name)
 	}
 	if _, err := io.Copy(begin(called, h.Size), files); err != nil {

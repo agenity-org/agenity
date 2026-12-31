@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/agenity-org/agenity/internal/automations"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -90,11 +91,11 @@ func (s *Server) automationsHere(w http.ResponseWriter) *automations.Engine {
 }
 
 func (s *Server) whoAutomates(r *http.Request) automations.Who {
-	return automations.Who{Person: s.who(r.Context()), First: askedBy(r.Context()).first}
+	return automations.Who{Person: s.who(r.Context())}
 }
 
-// automations answers GET /api/v1/automations: those of a project (?team= or ?repo=), or of all, and what there
-// is to choose from for a new one.
+// automations answers GET /api/v1/automations: those of a project (?team= or ?repo=), or of all in which whoever asks reads
+// along, and what there is to choose from for a new one.
 func (s *Server) automations(w http.ResponseWriter, r *http.Request) {
 	e := s.automationsHere(w)
 	if e == nil {
@@ -117,9 +118,17 @@ func (s *Server) automations(w http.ResponseWriter, r *http.Request) {
 		noAutomation(w, err)
 		return
 	}
-	all := []seenAutomation{}
+	all, reads := []seenAutomation{}, map[string]bool{}
 	for _, v := range found {
-		all = append(all, s.seenAutomation(v))
+		may, asked := reads[v.Project]
+		if !asked && project == "" {
+			at, _ := s.rightAt(r.Context(), v.Project)
+			may = at.Has(rights.ReadHistory)
+			reads[v.Project] = may
+		}
+		if may || project != "" { // that one was asked before the route answered
+			all = append(all, s.seenAutomation(v))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"automations": all, "choices": map[string]any{
 		"models": s.rt.TaskModels(who.Person), "events": automations.Events, "may": automations.Ways, "limits": automations.Usual()}})
@@ -200,7 +209,10 @@ func (s *Server) removeAutomation(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		return
 	}
-	if err := e.Remove(r.Context(), r.PathValue("id"), s.whoAutomates(r)); err != nil {
+	who := s.whoAutomates(r)
+	may, _ := s.rightAt(r.Context(), e.ProjectOf(r.PathValue("id")))
+	who.Owns = may.Has(rights.ChangeProject)
+	if err := e.Remove(r.Context(), r.PathValue("id"), who); err != nil {
 		noAutomation(w, err)
 		return
 	}

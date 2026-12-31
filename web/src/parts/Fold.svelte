@@ -22,7 +22,7 @@
 
 <section class="fold" {...rest}>
   <svelte:element this={`h${level}`} class="head">
-    <button bind:this={head} type="button" id="{id}-head" aria-expanded={open} aria-current={step && open ? 'step' : undefined} aria-controls="{id}-in" onclick={() => onopen(!open)}>
+    <button bind:this={head} type="button" data-leads id="{id}-head" aria-expanded={open} aria-current={step && open ? 'step' : undefined} aria-controls="{id}-in" onclick={() => onopen(!open)}>
       {#if mark}<span class="mark" aria-hidden="true">{mark}</span>{/if}
       <span class="words"><b id="{id}-title">{title}</b> {#if says}<span class="says" class:one={!open}>{says}</span>{/if}</span>
       <Icon name="down" size={20} />

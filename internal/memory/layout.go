@@ -2,6 +2,7 @@ package memory
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -137,22 +138,76 @@ func inOrder(all []stretch) (out []stretch) {
 	return out
 }
 
+// inColumns puts lines that were read from a picture in the order in which a person reads them: one column after the
+// other, and what goes over both of them before or after.
+func inColumns(all []stretch, width float64) (out []stretch) {
+	all = slices.Clone(all)
+	slices.SortStableFunc(all, func(a, b stretch) int { return cmp.Compare(a.base, b.base) })
+	fromRight := 0
+	for _, s := range all {
+		switch {
+		case pdf.RightToLeft(s.text):
+			fromRight++
+		case strings.ContainsFunc(s.text, unicode.IsLetter): // a number stands in both
+			fromRight--
+		}
+	}
+	for from := 0; from < len(all); { // what stands on one line
+		to := from + 1
+		for to < len(all) && all[to].base-all[to-1].base < 0.3*all[from].size && all[to].base-all[from].base < 0.5*all[from].size {
+			to++
+		}
+		slices.SortStableFunc(all[from:to], func(a, b stretch) int {
+			if fromRight > 0 {
+				a, b = b, a
+			}
+			return cmp.Compare(a.left, b.left)
+		})
+		from = to
+	}
+	split := gutter(all, width, true)
+	if split == 0 {
+		return all
+	}
+	var before, after []stretch
+	flush := func() {
+		out = append(append(out, inColumns(before, width)...), inColumns(after, width)...)
+		before, after = nil, nil
+	}
+	for _, s := range all {
+		switch {
+		case s.left < split && s.right > split:
+			flush()
+			out = append(out, s)
+		case (s.left < split) == (fromRight <= 0):
+			before = append(before, s)
+		default:
+			after = append(after, s)
+		}
+	}
+	flush()
+	return out
+}
+
 const mostBeside = 6 // lines of a cell that others stand beside; with more it is a column of text
 
 // rows puts beside each other what stands on one line, also when the file draws a table cell by cell.
-func rows(all []stretch, page int, width, height float64) (out []row) {
-	split := gutter(all, width)
+func rows(all []stretch, page int, width, height float64, read bool) (out []row) {
+	split := gutter(all, width, read)
 	columns := func(a, b stretch) bool { // both are lines of a page with two columns of text
 		return split > 0 && (a.left < split) != (b.left < split) && (ofColumn(a, width) || ofColumn(b, width))
 	}
-	after := func(a, b stretch) bool { // b stands behind a
+	after := func(a, b stretch) bool { // b stands behind a. On a page that was read, inColumns has seen to that
 		d := distance(a.left, a.right, b.left, b.right)
-		return a.turn == b.turn && d > 0 && (b.left > a.left) != pdf.RightToLeft(a.text)
+		return a.turn == b.turn && d > 0 && (read || (b.left > a.left) != pdf.RightToLeft(a.text))
 	}
 next:
 	for _, s := range all {
 		for back := 1; back <= min(len(out), mostBeside); back++ {
 			r := &out[len(out)-back]
+			if columns(r.cells[len(r.cells)-1], s) {
+				break
+			}
 			same := math.Abs(r.base()-s.base) <= 0.3*max(s.size, r.size())
 			if !after(r.cells[len(r.cells)-1], s) || !same && r.base() < s.base {
 				if back > 1 && r.base() < s.base && r.cells[0].turn == s.turn { // beside them, and on no line of theirs
@@ -161,7 +216,7 @@ next:
 				}
 				break
 			}
-			if same && !columns(r.cells[len(r.cells)-1], s) {
+			if same {
 				r.cells = append(r.cells, s)
 				continue next
 			}
@@ -181,11 +236,13 @@ func ofColumn(s stretch, width float64) bool {
 	return s.right-s.left > 0.25*width && strings.Count(s.text, " ") >= 4
 }
 
-// gutter is where the space between two columns of text lies, 0 on a page without them.
-func gutter(all []stretch, width float64) float64 {
+// gutter is where the space between two columns of text lies, 0 on a page without them. Rows of a table stand on one height
+// on both sides, and lines of two columns soon do not. On a page that was read from its picture that counts, because there
+// is no file that says what comes after what.
+func gutter(all []stretch, width float64, read bool) float64 {
 	type column struct {
 		left, right float64
-		lines       int
+		at          []stretch
 	}
 	var columns []column
 	for _, s := range all {
@@ -194,32 +251,77 @@ func gutter(all []stretch, width float64) float64 {
 		}
 		at := slices.IndexFunc(columns, func(c column) bool { return math.Abs(c.left-s.left) < 3 || math.Abs(c.right-s.right) < 3 })
 		if at < 0 {
-			columns = append(columns, column{s.left, s.right, 1})
+			columns = append(columns, column{s.left, s.right, []stretch{s}})
 			continue
 		}
 		c := &columns[at]
-		c.left, c.right, c.lines = min(c.left, s.left), max(c.right, s.right), c.lines+1
+		c.left, c.right, c.at = min(c.left, s.left), max(c.right, s.right), append(c.at, s)
 	}
-	const many = 8
-	columns = slices.DeleteFunc(columns, func(c column) bool { return c.lines < many })
-	slices.SortFunc(columns, func(a, b column) int { return cmp.Compare(a.left, b.left) })
+	const many, few = 8, 4
+	enough := func(lines int) bool { return lines >= many || read && lines >= few }
+	columns = slices.DeleteFunc(columns, func(c column) bool { return !enough(len(c.at)) })
+	// Where most lines of a column begin and end. A heading over both columns begins where the first one does.
+	begins := func(c column) float64 { return quarter(c.at, func(s stretch) float64 { return s.left }) }
+	ends := func(c column) float64 { return -quarter(c.at, func(s stretch) float64 { return -s.right }) }
+	slices.SortFunc(columns, func(a, b column) int { return cmp.Compare(begins(a), begins(b)) })
 	for i := 1; i < len(columns); i++ {
-		if columns[i-1].right < columns[i].left {
-			return (columns[i-1].right + columns[i].left) / 2
+		end, begin := ends(columns[i-1]), begins(columns[i])
+		a := slices.DeleteFunc(slices.Clone(columns[i-1].at), func(s stretch) bool { return s.right >= begin })
+		b := slices.DeleteFunc(slices.Clone(columns[i].at), func(s stretch) bool { return s.left <= end })
+		if end >= begin || !enough(len(a)) || !enough(len(b)) {
+			continue
+		}
+		if len(a) < many || len(b) < many {
+			short, long := a, b
+			if len(b) < len(a) {
+				short, long = b, a
+			}
+			beside, alone := 0, 0
+			for _, s := range short {
+				if s.base < long[0].base-s.size || s.base > long[len(long)-1].base+s.size {
+					continue // it stands above all of them or below
+				}
+				beside++
+				if !slices.ContainsFunc(long, func(o stretch) bool { return math.Abs(o.base-s.base) < 0.15*s.size }) {
+					alone++
+				}
+			}
+			if beside < few || 4*alone < beside {
+				continue
+			}
+		}
+		for _, s := range a {
+			end = max(end, s.right)
+		}
+		for _, s := range b {
+			begin = min(begin, s.left)
+		}
+		if end < begin {
+			return (end + begin) / 2
 		}
 	}
 	return 0
 }
 
-// withNumber puts a number that stands far before its paragraph back to it.
+// quarter is the number that a quarter of them lies below.
+func quarter(all []stretch, of func(stretch) float64) float64 {
+	numbers := make([]float64, len(all))
+	for i, s := range all {
+		numbers[i] = of(s)
+	}
+	slices.Sort(numbers)
+	return numbers[len(numbers)/4]
+}
+
+// withNumber puts a number that stands far before its paragraph back to it. With more beside it, it is the cell of a table.
 func withNumber(cells []stretch) []stretch {
-	if len(cells) < 2 || !onlyNumber.MatchString(cells[0].text) || distance(cells[0].left, cells[0].right, cells[1].left, cells[1].right) > 6*cells[0].size {
+	if len(cells) != 2 || !onlyNumber.MatchString(cells[0].text) || distance(cells[0].left, cells[0].right, cells[1].left, cells[1].right) > 6*cells[0].size {
 		return cells
 	}
 	a, b := cells[0], cells[1]
 	b.text, b.first = a.text+" "+b.text, a.first
 	b.left, b.right = min(a.left, b.left), max(a.right, b.right)
-	return append([]stretch{b}, cells[2:]...)
+	return []stretch{b}
 }
 
 var (
@@ -329,7 +431,7 @@ func tableAt(all []row, i int) (text string, next int) {
 	if len(first.cells) < 2 {
 		return "", i
 	}
-	many, pitch := 0, math.Inf(1)
+	pitch, widest := math.Inf(1), 0.0
 	end := i
 	for ; end < len(all); end++ {
 		r := all[end]
@@ -341,21 +443,35 @@ func tableAt(all []row, i int) (text string, next int) {
 			if down > 4*max(r.size(), first.size()) || down < 0 {
 				break
 			}
+			if len(r.cells) == 1 && r.size() > 1.12*all[end-1].size() && end+1 < len(all) && r.size() > 1.12*all[end+1].size() { // a heading, and then another table
+				break
+			}
 			if down > 0 {
 				pitch = min(pitch, down)
 			}
 		}
 		now, is := fit(r)
+		if !is && len(r.cells) > 1 && end-i > 3 && all[end-1].base()-all[end-2].base() > 1.2*widest {
+			end-- // another table begins here, and the row above is its head
+			break
+		}
 		if !is || len(now) > 30 {
 			break
 		}
-		if len(r.cells) > 1 {
-			many++
+		if end > i+1 {
+			widest = max(widest, all[end-1].base()-all[end-2].base())
 		}
 		columns = now
 	}
 	for end > i && len(all[end-1].cells) < 2 && !within1(all[end-1], all[i:end]) { // lines after the table
 		end--
+	}
+	many := 0
+	columns = nil
+	for _, r := range all[i:end] { // without those that go to the next one
+		if columns, _ = fit(r); len(r.cells) > 1 {
+			many++
+		}
 	}
 	if many < 2 || len(columns) < 2 {
 		return "", i
@@ -380,14 +496,28 @@ func tableAt(all []row, i int) (text string, next int) {
 	used := map[int]bool{}
 	for k, r := range all[i:end] {
 		texts := make([]string, len(columns))
+		in := make([][]stretch, len(columns))
 		for _, c := range r.cells {
 			for n, col := range columns {
 				if distance(col.left, col.right, c.left, c.right) < 0 {
-					texts[n] = strings.TrimSpace(texts[n] + " " + c.text)
+					in[n] = append(in[n], c)
 					used[n] = true
 					break
 				}
 			}
+		}
+		for n, cells := range in { // parts of one cell stand in the order of their own language, whatever that of the table is
+			if len(cells) == 0 {
+				continue
+			}
+			back := pdf.RightToLeft(row{cells: cells}.text())
+			slices.SortStableFunc(cells, func(a, b stretch) int {
+				if back {
+					a, b = b, a
+				}
+				return cmp.Compare(a.left, b.left)
+			})
+			texts[n] = row{cells: cells}.text()
 		}
 		// A row that has little and stands close under the one before goes on with it.
 		if k > 0 && (spaced || 2*len(r.cells) <= len(columns)) && r.base()-all[i+k-1].base() <= 1.1*pitch {
@@ -609,7 +739,7 @@ func (p *paper) flush() {
 	for _, l := range p.now {
 		text = joined(text, l.text)
 	}
-	b := block{text: strings.TrimSpace(text)}
+	b := block{text: strings.TrimSpace(text), page: p.now[0].page}
 	if p.isHeading(p.now) {
 		b.depth = -int(math.Round(p.now[0].size * 2)) // which depth that is, is known at the end
 	}
@@ -644,13 +774,72 @@ func upright(words []pdf.Word) (text, aside []pdf.Word) {
 	return text, aside
 }
 
+// evenSizes gives letters of nearly the same size the same one, on pages that were read from their picture. There a size is
+// measured, a little larger or smaller in each line, and which depth a heading has depends on it.
+func evenSizes(pages []pdf.Page) []pdf.Page {
+	const near = 0.08
+	tenth := func(size float64) float64 { return math.Round(size*10) / 10 }
+	letters := map[float64]int{}
+	for _, p := range pages {
+		for _, w := range p.Words {
+			if p.Read {
+				letters[tenth(w.Size)] += 1 + utf8.RuneCountInString(w.Text)
+			}
+		}
+	}
+	even := map[float64]float64{}
+	sizes := slices.Sorted(maps.Keys(letters))
+	for len(sizes) > 0 { // the one with the most letters around it takes those with it
+		best, most := 0.0, 0
+		for _, s := range sizes {
+			n := 0
+			for _, o := range sizes {
+				if math.Abs(o-s) <= near*s {
+					n += letters[o]
+				}
+			}
+			if n > most {
+				best, most = s, n
+			}
+		}
+		sum := 0.0
+		for _, s := range sizes {
+			if math.Abs(s-best) <= near*best {
+				sum += s * float64(letters[s]) / float64(most)
+			}
+		}
+		sizes = slices.DeleteFunc(sizes, func(s float64) bool {
+			if math.Abs(s-best) > near*best {
+				return false
+			}
+			even[s] = sum
+			return true
+		})
+	}
+	out := slices.Clone(pages)
+	for i, p := range out {
+		if !p.Read {
+			continue
+		}
+		out[i].Words = slices.Clone(p.Words)
+		for j, w := range p.Words {
+			out[i].Words[j].Size = even[tenth(w.Size)]
+		}
+	}
+	return out
+}
+
 // layout reads the pages of a document as a person does.
 func layout(pages []pdf.Page) (title string, blocks []block) {
 	var all []row
-	for _, page := range pages {
+	for _, page := range evenSizes(pages) {
 		text, aside := upright(page.Words)
-		all = append(all, rows(inOrder(stretches(text)), page.Nr, page.Width, page.Height)...)
-		for _, r := range rows(stretches(aside), page.Nr, page.Height, page.Width) {
+		order := inOrder
+		if page.Read {
+			order = func(all []stretch) []stretch { return inColumns(all, page.Width) }
+		}
+		all = append(all, rows(order(stretches(text)), page.Nr, page.Width, page.Height, page.Read)...)
+		for _, r := range rows(stretches(aside), page.Nr, page.Height, page.Width, page.Read) {
 			r.edge, r.aside = true, true
 			all = append(all, r)
 		}
@@ -686,7 +875,7 @@ func layout(pages []pdf.Page) (title string, blocks []block) {
 		}
 		if text, next := tableAt(all, i); next > i {
 			p.flush()
-			p.blocks = append(p.blocks, block{text: text, table: true})
+			p.blocks = append(p.blocks, block{text: text, table: true, page: all[i].page})
 			i = next - 1
 			continue
 		}

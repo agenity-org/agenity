@@ -1,42 +1,67 @@
-// The addresses of the page (docs/adr/0034): what each says, where an old one leads, and what one with a mistake does. No page is needed for it.
+// The addresses of the page (docs/adr/0034, 0064): what each says, where an old one leads, and what one with a mistake does. No page is needed for it.
 import { expect, test } from '@playwright/test';
-import { PLACES, lead, read, write } from '../src/lib/address.js';
+import { PLACES, below, lead, read, write } from '../src/lib/address.js';
 
 const is = (place: string, what = '', part = '') => ({ place, what, part });
+const places = Object.entries(PLACES) as [string, { bar: string; what?: true | 'must'; tabs?: string[]; parts?: string[] | 'any'; over?: string }][];
 
 test('what is written is read again, whatever a name holds', () => {
   for (const name of ['tester', 'my agent', 'a/b', 'ä ö', '100%', '#7', '?x=1', '..', 'home', "it's"]) {
     expect(read(write('agent', name)), name).toEqual(is('agent', name));
     expect(read(write('agent', name, 'files')), name).toEqual(is('agent', name, 'files'));
+    expect(read(write('inbox', 'asked', name)), name).toEqual(is('inbox', 'asked', name));
     expect(new URL(write('watch', name), 'http://x/app/?project=shop').search, 'it stays behind the #').toBe('?project=shop');
   }
-  for (const [what, part] of [['why rial', ''], ['why rial', 'adr/0034'], ['', 'adr/0034']]) expect(read(write('library', what, part)), `${what} ${part}`).toEqual(is('library', what, part));
+  for (const [what, part] of [['why rial', ''], ['why rial', 'adr/0034'], ['', 'adr/0034']]) expect(read(write('map', what, part)), `${what} ${part}`).toEqual(is('map', what, part));
   expect(write('home')).toBe('#/');
+  expect(write('home', 'cost')).toBe('#/home/cost');
   expect(write('board')).toBe('#/board');
-  for (const [place, has] of Object.entries(PLACES) as [string, { what?: true | 'must' }][]) {
+  for (const [place, has] of places) {
     const what = has.what === 'must' ? 'x' : '';
     expect(read(write(place, what)), place).toEqual(is(place, what));
   }
 });
 
+test('each tab has an address, and the first one has that of its page', () => {
+  for (const [place, { tabs = [], parts }] of places) for (const [i, tab] of tabs.entries()) {
+    expect(write(place, tab), `${place} ${tab}`).toBe(i ? `#/${place}/${tab}` : write(place));
+    expect(read(write(place, tab)), `${place} ${tab}`).toEqual(is(place, i ? tab : ''));
+    if (parts === 'any') expect(read(write(place, tab, 'a/7')), `${place} ${tab}`).toEqual(is(place, tab, 'a/7'));
+  }
+  expect(write('inbox', '', 'q7'), 'one thing in the first tab names it').toBe('#/inbox/open/q7');
+});
+
+test('what lies over a page says over which one, and each name that is lit is one of the menu', () => {
+  for (const [place, { over, bar }] of places) {
+    if (over) expect(read(write(below(place).place, below(place).what)), place).not.toBeNull();
+    expect(['home', 'inbox', 'chat', 'board', 'team', 'library', 'people', 'connectors', 'places', 'records', 'me', 'more'], place).toContain(bar);
+  }
+});
+
 test('an address that names no place is none', () => {
-  for (const wrong of ['', '#board', '#/nothing', '#/agent', '#/agent/', '#/ticket', '#/board/7', '#/agent/ann/costs', '#/agent/ann/files/more', '#/constructor', '#/toString/x']) expect(read(wrong), wrong).toBeNull();
+  for (const wrong of ['', '#board', '#/nothing', '#/agent', '#/agent/', '#/ticket', '#/board/7', '#/agent/ann/costs', '#/agent/ann/files/more', '#/constructor', '#/toString/x', '#/places/all/x', '#/connectors/x', '#/me/x']) expect(read(wrong), wrong).toBeNull();
   expect(read('#/agent/%E0%A4%A')).toEqual(is('agent', '%E0%A4%A')); // cut off in the middle of a letter
 });
 
-test('an address of before leads to where the same stands now', () => {
-  const now: [string, object][] = [
-    ['', is('home')], ['#', is('home')], ['#chat', is('talk')], ['#project', is('state')], ['#team-room', is('room')], ['#talk', is('room')], ['#board', is('board')],
-    ['#agents', is('watch', 'agents')], ['#work', is('watch', 'agents')], ['#terminal', is('watch', 'terminal')], ['#changes', is('watch', 'changes')], ['#My-Corner', is('watch', 'my-corner')],
-    ['#mesh', is('team')], ['#tasks', is('team')], ['#settings', is('more')],
-  ];
-  for (const [old, place] of now) expect(lead(old), old).toEqual(place);
-});
+const MOVED: [string, object][] = [
+  // until 0.38.1
+  ['#/state', is('home')], ['#/talk', is('chat')], ['#/talk/my%20agent', is('chat', 'my agent')], ['#/mine', is('library', 'memory')], ['#/mine/prices', is('library', 'memory', 'prices')],
+  ['#/library', is('library')], ['#/library/why%20rial', is('map', 'why rial')], ['#/library/why%20rial/adr%2F0034', is('map', 'why rial', 'adr/0034')], ['#/library//adr%2F0034', is('map', '', 'adr/0034')],
+  ['#/inbox/q7', is('inbox', 'open', 'q7')], ['#/settings', is('more')], ['#/settings/nothing', is('more')], ['#/settings/constructor', is('more')],
+  ['#/settings/appearance', is('me', 'appearance')], ['#/settings/voice', is('me', 'voice')], ['#/settings/accounts', is('me', 'subscriptions')], ['#/settings/phones', is('me', 'devices')],
+  ['#/settings/people', is('people')], ['#/settings/roles', is('people', 'roles')], ['#/settings/clusters', is('places', 'all', 'clusters')], ['#/settings/checks', is('places', 'all', 'checks')], ['#/settings/costs', is('home', 'cost')],
+  ['#/settings/runtime', is('places', 'agents')], ['#/settings/skills', is('places', 'skills')], ['#/settings/rules', is('places', 'rules')], ['#/settings/about', is('places', 'about')],
+  // before 0.38
+  ['', is('home')], ['#', is('home')], ['#chat', is('chat')], ['#project', is('home')], ['#team-room', is('room')], ['#talk', is('room')], ['#board', is('board')],
+  ['#agents', is('watch', 'agents')], ['#work', is('watch', 'agents')], ['#terminal', is('watch', 'terminal')], ['#changes', is('watch', 'changes')], ['#My-Corner', is('watch', 'my-corner')],
+  ['#mesh', is('team')], ['#tasks', is('team')], ['#settings', is('more')],
+];
+for (const [old, place] of MOVED) test(`an address of before leads to where the same stands now: ${old || '(none)'}`, () => { expect(lead(old)).toEqual(place); });
 
 test('with a mistake in it, it leads as far as it can be read', () => {
   const near: [string, object][] = [
     ['#/board/7', is('board')], ['#/agent/ann/costs', is('agent', 'ann')], ['#/agent', is('team')], ['#/ticket', is('board')], ['#/document', is('library')],
-    ['#/settings', is('more')], ['#/nothing/x', is('home')], ['#/constructor', is('home')], ['#/home', is('home')],
+    ['#/nothing/x', is('home')], ['#/constructor', is('home')], ['#/home', is('home')], ['#/people/nobody', is('people')], ['#/me/nothing', is('me')], ['#/records/audit/a/b', is('records')],
   ];
   for (const [wrong, place] of near) expect(lead(wrong), wrong).toEqual(place);
 });

@@ -15,6 +15,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -115,6 +116,7 @@ func (s *Server) homeRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/home", s.home)
 	mux.HandleFunc("POST /api/v1/home/visit", s.visitsHome)
 	mux.HandleFunc("GET /api/v1/crew", s.crew)
+	mux.HandleFunc("GET /api/v1/progress", s.numbers)
 }
 
 // momentOf is the moment that ?at= names, on the clock of whoever asks, or now. Where it names none it has said so.
@@ -143,7 +145,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	agents := s.whoIsWhere()
+	agents := s.whoIsWhere(r.Context())
 	all := s.itsTeams(r.Context(), agents)
 	if name := r.URL.Query().Get("project"); r.URL.Query().Has("project") {
 		if !slices.Contains(all, name) {
@@ -171,11 +173,15 @@ func (s *Server) visitsHome(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// itsTeams are the projects that somebody works in, and those that still have something for whoever asks.
+// itsTeams are the projects that somebody works in, those that still have something for whoever asks, and where several people
+// use Agenity also those that they were let into and in which nobody works.
 func (s *Server) itsTeams(ctx context.Context, agents map[string][]anAgent) []string {
 	all := slices.Collect(maps.Keys(agents))
 	for _, i := range slices.Concat(s.waiting(ctx, foryou.Question, nil), s.waiting(ctx, foryou.Look, nil)) {
 		all = append(all, i.Team)
+	}
+	if s.rt.Rights() != nil && !s.alone() {
+		all = append(all, slices.DeleteFunc(s.rt.AllProjects(), func(name string) bool { return name == "default" || !s.sees(ctx, name) })...)
 	}
 	slices.Sort(all)
 	return slices.Compact(all)
@@ -186,12 +192,12 @@ type anAgent struct {
 	runtime.Standing
 }
 
-// whoIsWhere are the agents of each project that a person sees there.
-func (s *Server) whoIsWhere() map[string][]anAgent {
+// whoIsWhere are the agents of each project that whoever asks sees there.
+func (s *Server) whoIsWhere(ctx context.Context) map[string][]anAgent {
 	in := map[string][]anAgent{}
 	for _, name := range s.allAgents() {
 		is, known := s.rt.Standing(name)
-		if known && !is.Itself() && is.Led == "" && is.Takes == "" && runtime.KindOf(is.Role) != runtime.RoleMemberShepherd {
+		if known && !is.Itself() && is.Led == "" && is.Takes == "" && runtime.KindOf(is.Role) != runtime.RoleMemberShepherd && s.rightWhere(ctx, name, is).Has(rights.SeeProject) {
 			in[is.Team] = append(in[is.Team], anAgent{name, is})
 		}
 	}
@@ -290,6 +296,11 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		}
 		return n
 	}
+	more := []foryou.Item{} // what else only they can allow or do
+	if !past {
+		more = append(s.waiting(ctx, foryou.Approval, one), s.waiting(ctx, foryou.Task, one)...)
+	}
+	waits := func(team string) forThem { return forThem{count(h.Questions, team), count(more, team)} }
 	tickets, still, looked := map[string]*homeTicket{}, map[string]bool{}, map[string]bool{}
 	for _, p := range projects {
 		short := homeInShort{Name: p.name, Lead: p.lead, Left: p.left, ForYou: count(h.Questions, p.name), AtWork: len(p.work), AllRest: p.allRest(), ToLookAt: count(h.Look, p.name)}
@@ -297,7 +308,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		if past {
 			short.Says = howItStood(p, short.ForYou)
 		} else {
-			short.Says = howItStands(p, short.ForYou, s.askedToo(ctx, p.name), now) + standStill(len(p.still))
+			short.Says = howItStands(p, waits(p.name), s.askedToo(ctx, p.name), now) + standStill(len(p.still))
 		}
 		for _, a := range p.still { // two projects can be in one repository
 			still[fmt.Sprint(p.repo, "#", a.Ticket)] = true
@@ -335,7 +346,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	for _, i := range s.rt.ForYou().All(func(i foryou.Item) bool {
 		return (one == nil && there(i.Team) || one != nil && i.Team == *one) && s.isFor(ctx, i)
 	}) {
-		i = s.asItIsNow(i)
+		i = s.asRead(ctx, s.asItIsNow(i))
 		ticket := tickets[fmt.Sprint(i.Repo, "#", i.Ticket)]
 		if ticket == nil && i.Ticket > 0 {
 			ticket = &homeTicket{Number: i.Ticket}
@@ -351,7 +362,12 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		}
 	}
 	if !past {
-		h.Waits = s.waitsNow(one)
+		h.Waits = s.waitsNow(func(name string) bool {
+			if one != nil {
+				return name == *one
+			}
+			return s.sees(ctx, name)
+		})
 	}
 	slices.Reverse(h.Decided)
 	h.Decided = h.Decided[:min(len(h.Decided), mostDecided)]
@@ -368,7 +384,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	h.AllRest = len(h.Rest) > 0 && !slices.ContainsFunc(projects, func(p aProject) bool { return p.agents > len(p.rest) })
 	finished := []string{}
 	for _, p := range projects {
-		if p.isFinished(count(h.Questions, p.name), s.askedToo(ctx, p.name)) && !past && !p.isNone() {
+		if p.isFinished(waits(p.name), s.askedToo(ctx, p.name)) && !past && !p.isNone() {
 			finished = append(finished, p.name)
 		}
 	}
@@ -380,7 +396,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			real++
 		}
 	}
-	h.Says = howAllStand(real, finished, h.AtWork, h.ForYou, s.needThem(ctx, h.Rest), past, outside) + standStill(len(still))
+	h.Says = howAllStand(real, finished, h.AtWork, forThem{len(h.Questions), len(more)}, s.needThem(ctx, h.Rest), past, outside) + standStill(len(still))
 	return h
 }
 
@@ -395,6 +411,7 @@ func (s *Server) waitedThen(ctx context.Context, kind foryou.Kind, team *string,
 		return i.Kind == kind && s.isFor(ctx, i) && (team == nil || i.Team == *team) && !i.At.After(at) && (i.Open() || i.Ended.After(at))
 	})
 	for n := range all {
+		all[n] = s.asRead(ctx, all[n])
 		all[n].How, all[n].Ended, all[n].Said = "", time.Time{}, ""
 	}
 	return all
@@ -403,7 +420,7 @@ func (s *Server) waitedThen(ctx context.Context, kind foryou.Kind, team *string,
 // askedToo are the others for whom a question of a project waits. What it says nobody else reads, but a project that
 // stands still for one of them has a reason.
 func (s *Server) askedToo(ctx context.Context, team string) (names []string) {
-	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+	for _, q := range s.rt.ForYou().Asking() {
 		if name := s.notMeThen(ctx, q.Person, q.At); q.Team == team && name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -466,6 +483,9 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 			p.agents++
 		}
 		step := s.rt.LastStep(is.name)
+		if !s.isAmong(ctx, step.Private, step.At) {
+			step = foryou.Step{}
+		}
 		if step.At.Before(said[is.name].At) {
 			step = said[is.name]
 		}
@@ -604,25 +624,38 @@ func (p aProject) far() string {
 	return fmt.Sprintf("%d of %d %s are proven", proven, of, unit)
 }
 
+// forThem is what waits for whoever reads a sentence about their work: questions, and what else only they can allow or do.
+type forThem struct{ questions, more int }
+
+func (w forThem) any() bool { return w.questions+w.more > 0 }
+
+// wait says how much it is. Where some of it is no question, it says the number that the Inbox has.
+func (w forThem) wait() string {
+	if w.more > 0 {
+		return someOf(w.questions+w.more, "thing waits", "things wait") + " for you"
+	}
+	return someOf(w.questions, "question waits", "questions wait") + " for you"
+}
+
 // isFinished is a project in which all that was planned is proven, where nobody works any more and
 // nothing waits for a person, whoever that is.
-func (p aProject) isFinished(forYou int, forOthers []string) bool {
-	return p.counted.Scope > 0 && p.counted.Left == 0 && len(p.work) == 0 && forYou == 0 && len(forOthers) == 0
+func (p aProject) isFinished(forYou forThem, forOthers []string) bool {
+	return p.counted.Scope > 0 && p.counted.Left == 0 && len(p.work) == 0 && !forYou.any() && len(forOthers) == 0
 }
 
 // forOthers are the names of those who were asked something too.
-func howItStands(p aProject, forYou int, forOthers []string, now time.Time) string {
+func howItStands(p aProject, forYou forThem, forOthers []string, now time.Time) string {
 	far := p.far()
-	waits := someOf(forYou, "question waits", "questions wait") + " for you"
+	waits := forYou.wait()
 	busy := len(p.work)
 	switch {
 	case p.isFinished(forYou, forOthers):
 		return "Finished: " + strings.ToLower(far[:1]) + far[1:] + "."
-	case busy > 0 && forYou > 0:
+	case busy > 0 && forYou.any():
 		return fmt.Sprintf("%s, %s at work, and %s.", far, someOf(busy, "agent is", "agents are"), waits)
 	case busy > 0:
 		return fmt.Sprintf("%s, and %s at work.", far, someOf(busy, "agent is", "agents are"))
-	case forYou > 0:
+	case forYou.any():
 		return fmt.Sprintf("%s, and nobody is at work: %s.", far, waits)
 	case p.agents == 0:
 		return far + ", and its agents are stopped."
@@ -658,17 +691,17 @@ func howItStood(p aProject, forYou int) string {
 // howAllStand is the sentence above several projects. The finished ones are named, and the rest of it is of the others.
 // needs are the agents that stand still until whoever reads this does something. outside: some of those at work have no
 // project, so they do not work in one of these.
-func howAllStand(projects int, finished []string, busy, forYou, needs int, past, outside bool) string {
+func howAllStand(projects int, finished []string, busy int, forYou forThem, needs int, past, outside bool) string {
 	if past {
 		in := ""
 		if projects > 0 && !outside {
 			in = " in your " + someOf(projects, "project", "projects")
 		}
-		return fmt.Sprintf("%s in work%s, and %s for you.", capital(someOf(busy, "ticket was", "tickets were")), in, someOf(forYou, "question waited", "questions waited"))
+		return fmt.Sprintf("%s in work%s, and %s for you.", capital(someOf(busy, "ticket was", "tickets were")), in, someOf(forYou.questions, "question waited", "questions waited"))
 	}
 	says, others := "", projects-len(finished)
 	switch n := len(finished); {
-	case n > 0 && others == 0 && forYou+needs == 0 && !outside:
+	case n > 0 && others == 0 && !forYou.any() && needs == 0 && !outside:
 		if n == 1 {
 			return fmt.Sprintf("“%s” is finished.", finished[0])
 		}
@@ -684,18 +717,18 @@ func howAllStand(projects int, finished []string, busy, forYou, needs int, past,
 		others = 0 // it is said of all of them, wherever they work
 	}
 	says += workIn(others, len(finished) > 0, busy)
-	if forYou+needs == 0 {
-		return says + ", and nothing waits for you."
+	if !forYou.any() && needs == 0 {
+		return says + ", and no question waits for you."
 	}
-	if forYou > 0 && needs > 0 {
+	if forYou.any() && needs > 0 {
 		says += ", "
 	} else {
 		says += ", and "
 	}
-	if forYou > 0 {
-		says += someOf(forYou, "question waits", "questions wait") + " for you"
+	if forYou.any() {
+		says += forYou.wait()
 	}
-	if forYou > 0 && needs > 0 {
+	if forYou.any() && needs > 0 {
 		says += ", and "
 	}
 	if needs > 0 {

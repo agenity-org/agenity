@@ -60,7 +60,8 @@ type Heard struct {
 	// On is on whose subscription it is answered: that person's, and for an agent that of who ordered its work.
 	On string
 
-	first *first // Person asks From, who is at work, and Agenity answers first; see first_answer.go
+	first *first    // Person asks From, who is at work, and Agenity answers first; see first_answer.go
+	only  *[]string // who may have the words of From, nil for everybody; see only.go
 }
 
 // forPerson says whether the person waits for what Agenity says about it.
@@ -123,6 +124,7 @@ type itself struct {
 	steps   []ItselfStep              // what it did without a program
 	clocks  map[string]*time.Location // of each person, none while nobody has said it
 	shown   string                    // the projects, as this conversation has got them last
+	only    *[]string                 // who reads what goes out of this conversation, see only.go
 }
 
 // said are the words of a person since something was passed on.
@@ -329,7 +331,7 @@ func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 	r.mu.Lock()
 	on, by := d.spec.ClaudeAccount, d.spec.order()
 	r.mu.Unlock()
-	all := forOrder(r.rooms(time.Now()), by)
+	all := r.forOrder(r.rooms(time.Now()), by)
 	is := roomOf(all, on)
 	return (is.closed || is.barred) && itselfCanLeave(all, on)
 }
@@ -685,6 +687,9 @@ func (t *itself) nextTurnLocked(projects string) string {
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
 	t.since, t.did = time.Now(), &did{person: t.now[0].Person}
+	for _, h := range t.now {
+		t.only = both(t.only, h.only)
+	}
 	if t.now[0].From != "" {
 		projects = ""
 	}
@@ -773,7 +778,7 @@ func (t *itself) begins() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.hearsAgainLocked()
-	t.typed, t.why, t.ends, t.shown = 0, "", false, ""
+	t.typed, t.why, t.ends, t.shown, t.only = 0, "", false, "", nil
 	t.instead.missed = t.instead.answers // this conversation does not know that answer
 }
 
@@ -796,7 +801,7 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 	if !instead && len(t.now) > 0 { // not the late words of a turn that was given up
 		t.instead.told = false
 	}
-	now, passed, answer := t.now, t.did.some(), t.hooks.Answer
+	now, passed, answer, only := t.now, t.did.some(), t.hooks.Answer, t.only
 	t.now, t.refused = nil, nil
 	t.typed += len(words)
 	t.mu.Unlock()
@@ -809,9 +814,10 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 		return false
 	}
 	if now[0].forPerson() {
-		id := newMessage(time.Now())
-		r.forYou.Belongs(id, now[len(now)-1].Of)
-		r.inbox(told{id: id, from: Itself, person: now[0].Person, body: words, heard: words})
+		for _, one := range now {
+			r.forYou.Gets(one.Of, time.Now())
+		}
+		r.inbox(told{id: newMessage(time.Now()), from: Itself, person: now[0].Person, body: words, heard: words, only: only, of: now[len(now)-1].Of, with: now[0].Person})
 		return true
 	}
 	if !passed && answer != nil { // else that agent hears from whom it was passed on to
@@ -859,7 +865,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	}
 	fmt.Fprintf(os.Stderr, "[agenity-itself] its model gave no answer: %s\n", kindOfFault(reason, shown))
 
-	t, all := &r.itself, forOrder(r.rooms(time.Now()), order)
+	t, all := &r.itself, r.forOrder(r.rooms(time.Now()), order)
 	maker := roomOf(all, on).maker
 	t.mu.Lock()
 	if t.refused == nil {
@@ -934,7 +940,7 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 		name, says := cmp.Or(a.Label, a.of.Name), "Under Agents you can change my model."
 		switch reason {
 		case "authentication_failed":
-			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under More, Accounts.", ""
+			return fmt.Sprintf("%s does not let me in any more.", name), "Connect it again under your picture, My subscriptions.", ""
 		case "rate_limit":
 			return fmt.Sprintf("On %s there is no room left.", name), says, ""
 		case "model_not_found":
@@ -944,11 +950,11 @@ func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	}
 	switch reason {
 	case "authentication_failed":
-		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under More, Accounts.", ""
+		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under your picture, My subscriptions.", ""
 	case "rate_limit":
 		return fmt.Sprintf("On %s there is no room left.", name), "", ""
 	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
-		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under More, Accounts.", ""
+		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under your picture, My subscriptions.", ""
 	}
 	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
 }

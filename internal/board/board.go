@@ -64,6 +64,7 @@ type Issue struct {
 	Ended   *time.Time `json:"closed_at,omitempty"`   // when it was closed
 	Dropped bool       `json:"dropped,omitempty"`     // closed, but not because it was done
 	Why     string     `json:"-"`                     // it was closed, as GitHub says it
+	Epic    *Epic      `json:"epic,omitempty"`        // that it belongs to, nil for none
 }
 
 // Comment is one at an issue.
@@ -80,6 +81,7 @@ type Change struct {
 	Closed      *bool
 	Dropped     bool    // with Closed: nobody wants it any more. Only GitHub keeps that
 	Assignee    *string // the name at the Git server, "" for nobody
+	Epic        *int    // its number, 0 for none
 }
 
 // issues is what each kind of Git server does in its own way.
@@ -100,6 +102,9 @@ type issues interface {
 	// label gives an issue a label, and unlabel takes one away.
 	label(ctx context.Context, number int, l Label) error
 	unlabel(ctx context.Context, number int, l Label) error
+	// epics are those of the repository, also the closed ones. epic makes one that has no number, and changes another one.
+	epics(ctx context.Context) ([]Epic, error)
+	epic(ctx context.Context, number int, to EpicChange) (Epic, error)
 }
 
 // Board is the board of one repository. Each error of it is a Refusal.
@@ -186,6 +191,9 @@ func (b *Board) Change(ctx context.Context, number int, to Change) error {
 	issue, err := b.change(ctx, number, to)
 	if to.Assignee != nil && (status(err) == http.StatusUnprocessableEntity || err == nil && !strings.EqualFold(strings.Join(issue.Assignees, " "), *to.Assignee)) {
 		err = b.at.nobody(*to.Assignee)
+	}
+	if to.Epic != nil && err == nil && issue.epic() != *to.Epic {
+		err = b.at.mayNot()
 	}
 	return b.explain(ctx, err, number, true)
 }

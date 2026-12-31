@@ -32,6 +32,7 @@ type Issue struct {
 	Assignees   []string
 	Comments    []string
 	Reason      string // why GitHub says that it was closed, "completed" when it is empty
+	Milestone   int    // its place among those of the host, from 1, 0 for none
 
 	Created, Updated, Ended time.Time   // with a Clock
 	said                    []time.Time // when each comment came
@@ -56,6 +57,8 @@ type Host struct {
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
 	Bare   bool              // the repository has no commit yet
+	// Silent leaves out in silence the milestone of an issue, as each server does for an account that may not set it.
+	Silent bool
 	// Before hears of each request before it is answered. What it waits for holds up that one and no other.
 	Before func(r *http.Request)
 	// Guarded is a main branch that takes a change only through a pull request, see files.go.
@@ -69,6 +72,7 @@ type Host struct {
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
 	labels []string // of the repository; the number of one is its place and 101
+	stones []*Milestone
 	asked  []string // method, path and body of each change
 	came   int      // requests of any kind
 	down   int      // the status of all answers
@@ -299,7 +303,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.say(201, map[string]any{"id": 1})
 		return
 	}
-	if h.answerFile(a, r, rest, sent) {
+	if h.answerFile(a, r, rest, sent) || !h.Off && h.answerMilestone(a, r, rest, sent) {
 		return
 	}
 	if h.Off {
@@ -421,7 +425,7 @@ func (h *Host) hub(i *Issue) map[string]any {
 	for _, name := range i.Assignees {
 		assignees = append(assignees, person(h.Kind, name))
 	}
-	to["assignees"] = assignees
+	to["assignees"], to["milestone"] = assignees, h.stoneOf(i)
 	if i.Pull {
 		to["pull_request"] = map[string]any{"html_url": "x"}
 	} else if h.Kind == "gitea" {
@@ -451,6 +455,7 @@ func (h *Host) hubChange(i *Issue, sent map[string]any) {
 			i.Reason = why
 		}
 	}
+	h.puts(i, sent, "milestone")
 }
 
 func comments(kind string, i *Issue) (all []any) {
@@ -565,7 +570,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		for _, name := range i.Assignees {
 			assignees = append(assignees, person("gitlab", name))
 		}
-		to["labels"], to["assignees"] = labels, assignees
+		to["labels"], to["assignees"], to["milestone"] = labels, assignees, h.stoneOf(i)
 		return to
 	}
 	switch {
@@ -605,6 +610,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 				}
 			}
 		}
+		h.puts(i, sent, "milestone_id")
 		add, _ := sent["add_labels"].(string)
 		for l := range strings.SplitSeq(add, ",") { // "If a label does not already exist, this creates a new project label"
 			if l != "" {

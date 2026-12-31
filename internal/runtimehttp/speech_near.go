@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"path"
@@ -23,15 +24,18 @@ const (
 )
 
 // namesToSay are the names that the person can say, the likeliest first: Agenity, the projects,
-// the agents, their teams and what they answer for. None is of a project of somebody else.
-func (s *Server) namesToSay() []string {
+// the agents, their teams and what they answer for. None is of a project that they are not in.
+func (s *Server) namesToSay(ctx context.Context) []string {
 	names := []string{runtime.Itself}
 	projects, _ := s.rt.Projects() // without them the others still help
 	for _, p := range projects {
+		if !s.seesRepository(ctx, p.Address) {
+			continue
+		}
 		names = append(names, strings.TrimSuffix(path.Base(strings.TrimRight(p.Address, "/")), ".git"))
 	}
 	runs, waits := s.rt.Agents()
-	agents := append(runs, waits...)
+	agents := slices.DeleteFunc(append(runs, waits...), func(a *runtime.SessionInfo) bool { return !s.seesAgent(ctx, a.Name) })
 	slices.SortFunc(agents, func(a, b *runtime.SessionInfo) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	for _, a := range agents {
 		names = append(names, a.Name)

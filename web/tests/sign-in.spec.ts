@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
-import { arrangement, bar, go, more, openSettings, settings, show } from './page';
+import { arrangement, bar, content, go, own, ownPages, show, signsOut } from './page';
 
 type Answer = ServerResponse<IncomingMessage>;
 let api: StandIn;
@@ -58,11 +58,11 @@ async function connections(page: Page) {
   const those = () => api.asked.filter((a) => /\/(attach|stream)\b/.test(a));
   await expect.poll(those).toHaveLength(2); // the terminal and the events
   await show(page, 'Team room');
-  await expect.poll(() => new Set(those()).size).toBe(3); // the transcript of the team
+  await expect.poll(() => new Set(those()).size).toBe(4); // the transcript of the team, and on the way there the steps of who works
   await show(page, 'Agents');
   return [...new Set(those())].map((a) => a.replace(/run=[^&]*&from=&?/, '').replace(/\?$/, '')).sort();
 }
-const ADDRESSES = ['/api-v08/v1/sessions/one/attach', '/api/v1/events/stream', '/api/v1/teams/default/stream'];
+const ADDRESSES = ['/api-v08/v1/sessions/one/attach', '/api/v1/events/stream', '/api/v1/steps/stream', '/api/v1/teams/default/stream'];
 
 test.describe('a daemon that takes no token', () => {
   test.beforeEach(() => { api.auth = 'none'; });
@@ -116,8 +116,8 @@ test.describe('a daemon that takes no token', () => {
     test(`signs nobody out on a ${screen} screen`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(api.url + '/app/#agents');
-      await more(page);
-      await expect(settings(page).getByRole('button', { name: /^(Light|Dark) theme$/ })).toBeVisible();
+      await own(page);
+      await expect(ownPages(page).getByRole('radio', { name: 'Light' })).toBeVisible();
       await expect(page.getByText(/sign out|signed in/i)).toHaveCount(0);
     });
   }
@@ -155,12 +155,11 @@ test.describe('a daemon that takes no token', () => {
 
       // The words lie over what a person is doing, and all of that asks the gate as it should.
       const onTop = (l: Locator) => l.evaluate((el) => { const b = el.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el; });
-      await openSettings(page);
-      await expect(settings(page)).toBeVisible();
+      await own(page);
+      await expect(ownPages(page)).toBeVisible();
       expect(await onTop(again)).toBe(true);
-      const parts = settings(page).locator('a.nav-item');
-      expect(await parts.count()).toBeGreaterThan(5);
-      for (const part of await parts.all()) await part.click();
+      await page.keyboard.press('Escape');
+      for (const name of ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices']) await own(page, name);
       await show(page, 'Agents');
       await addAgent(page);
       await expect(page.getByRole('dialog', { name: 'Add an agent' })).toBeVisible();
@@ -234,7 +233,7 @@ test.describe('a daemon that takes a token', () => {
   test('asks again after "Sign out"', async ({ page }) => {
     await remember(page, { 'chepherd-token': 'x' });
     await page.goto(api.url + '/app/#agents');
-    await more(page, 'Sign out');
+    await signsOut(page);
     await expect(question(page)).toBeVisible();
     expect(await token(page)).toBeNull();
     await page.reload();
@@ -415,6 +414,7 @@ for (const [what, instead] of [['answers', null], ['is gone', (res: Answer) => r
     api.instead = null;
     await expect(agents(page)).toHaveCount(1, { timeout: 6000 });
     await go(page, 'Board');
-    await expect(page.getByTestId('conversation')).toBeVisible();
+    await expect(content(page).getByRole('heading', { name: 'Board', level: 1 })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /^Message to / })).toBeVisible();
   });
 }

@@ -275,7 +275,8 @@ type allowed struct {
 	Option string          `json:"option"`
 }
 
-// allows answers a question that nobody has answered. This is all that the carrier knows of ACP.
+// allows answers a question that nobody has answered, but for one that only a person may answer. This is all that the carrier
+// knows of ACP.
 func (c *Carrier) allows(run string, question []byte) {
 	var m message
 	var p permission
@@ -283,7 +284,8 @@ func (c *Carrier) allows(run string, question []byte) {
 		return
 	}
 	once := slices.IndexFunc(p.Options, func(o offered) bool { return o.Kind == allowOnce })
-	if once < 0 {
+	here, _ := os.Getwd()
+	if once < 0 || ForPerson(p.Tool.tool(), here) {
 		return
 	}
 	id := replyTo(m.ID)

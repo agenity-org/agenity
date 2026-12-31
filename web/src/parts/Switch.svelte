@@ -19,11 +19,11 @@
 </div>
 
 <style>
-  .switch { display: flex; border: var(--size-stroke) solid var(--ink); }
-  label { position: relative; flex: 1 1 0; min-width: 0; display: grid; place-items: center; min-height: var(--size-tap); padding: var(--s1) var(--s2); font-weight: var(--w-strong); line-height: 1.2; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
-  label + label { border-inline-start: var(--size-stroke) solid var(--ink); }
+  .switch { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid var(--edge); border-radius: var(--round-s); overflow: clip; }
+  label { position: relative; min-width: 0; display: grid; place-items: center; min-height: var(--size-tap); padding: var(--s1) var(--s2); font-weight: var(--w-strong); line-height: 1.2; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+  label + label { border-inline-start: 1px solid var(--edge); }
   @media (hover: hover) { label:hover:not(.on) { background: var(--tint); } }
-  .on { background: var(--ink); color: var(--ground); }
+  .on { background: var(--sun); color: var(--on-sun); }
   label:has(:disabled) { cursor: progress; }
   input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   label:has(:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 4px; z-index: 1; }

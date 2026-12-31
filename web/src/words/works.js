@@ -20,7 +20,7 @@ export default {
   },
   advice: {
     model: (model) => `Its account does not have the model ${model}. Its lead was told. An agent on another model can take its place.`,
-    plan: (maker) => `${maker} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under More, Accounts.`,
+    plan: (maker) => `${maker} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under your picture, My subscriptions.`,
     limit: (halt) => `${halt}. The agent goes on by itself then.`,
     signIn: (maker) => `Its ${maker} sign-in has ended. The agent goes on after you sign in again.`,
   },
@@ -106,8 +106,8 @@ export default {
     slash: 'A name cannot have / or \\ in it.',
     taken: (name) => `The name "${name}" is taken. Choose another one.`,
   },
-  noSubscription: 'Connect a subscription first, under More, Accounts.',
-  noAccountAt: (host) => `The repository of this project is at ${host}. Connect your account there first, under More, Accounts.`,
+  noSubscription: 'Connect a subscription first, under your picture, My subscriptions.',
+  noAccountAt: (host) => `The repository of this project is at ${host}. Connect your account there first, under Connectors.`,
 
   // Its work goes on with another model. `model` is the one that it goes on with.
   continue: {
@@ -180,7 +180,7 @@ export default {
     nothing: 'Nothing is connected that Agenity could answer on.',
     subscription: (name, program) => `On your ${name}, with ${program}`,
     untriedWhy: '“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.',
-    more: 'To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.',
+    more: 'To have more to choose from, connect another subscription under your picture, or a source of models that cost per use under Connectors.',
     yes: 'Use this model',
     said: (model) => `Agenity answers on ${model} from your next message on.`,
   },

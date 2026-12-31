@@ -46,6 +46,10 @@ var inAddress = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
 // is fast enough that serial execution doesn't bottleneck. HA backends
 // (postgres) don't have this constraint and use the default pool size.
 //
+// `_pragma=secure_delete(1)` writes zeros over what is deleted. Without it a
+// sentence that somebody has taken away stands in the file until something else
+// needs its place (docs/adr/0050, 6).
+//
 // Schema migrations are NOT run here; call migrate.Run after Open.
 //
 // Refs #208 #296.
@@ -57,7 +61,7 @@ func Open(path string) (*sql.DB, error) {
 		// package should not own. Document and let it bubble up.
 	}
 	dsn := fmt.Sprintf(
-		"file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
+		"file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=secure_delete(1)",
 		inAddress.Replace(path),
 	)
 	db, err := sql.Open("sqlite", dsn)

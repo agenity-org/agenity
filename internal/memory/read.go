@@ -88,6 +88,7 @@ type piece struct {
 	place, head, body string
 	line              int       // the first, 0 when it has none
 	parts             []Passage // of a document with clauses: each paragraph with its own place
+	pages             [][2]int  // of one without them: the lines of the body with which a page begins, and its number
 }
 
 // markdown takes a text apart at its headings and paragraphs. Text without headings is only paragraphs.

@@ -242,7 +242,9 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath(`page-${theme}.png`) });
     expect(await paleTexts(page, '.changes')).toEqual([]);
     // It fills the pane, and a link inside of it leads down.
-    expect((await frame(page).boundingBox())!.height).toBeGreaterThan(500);
+    const seen = (await frame(page).boundingBox())!, pane = (await page.locator('.changes').boundingBox())!;
+    expect(pane.y + pane.height - (seen.y + seen.height), 'it goes down to the end of the pane').toBeLessThan(24);
+    expect(seen.height).toBeGreaterThan(pane.height / 2);
     await inside(page).getByRole('link', { name: 'Down' }).click();
     await expect(inside(page).getByRole('heading', { name: 'Below' })).toBeInViewport();
     await expect(one(page).locator('.line')).toHaveCount(0);

@@ -180,6 +180,38 @@ func TestAnAgentHearsWhatChangedAClause(t *testing.T) {
 	}
 }
 
+// An agent asks what a document leads to over several others, and hears where each step stands.
+func TestAnAgentAsksWhatLeadsThere(t *testing.T) {
+	rt := newRuntime(t)
+	s := New(rt)
+	base := serve(t, s)
+	const shop = "https://git.example.org/ada/shop"
+	ada := at(t, rt, base, "ada", "worker", inRepo(t, shop))
+	s.Memory = knowing(t, map[string]string{shop: "docs: a contract"}, map[string]string{
+		"docs/supply.md":       "# Supply Agreement\n\nPolar Storage B.V. keeps the milk.\n",
+		"docs/lease.md":        "# Lease of the cold store\n\nPolar Storage B.V. keeps to the Fire Protection Rules.\n",
+		"docs/rules/fire.html": "<title>Fire Protection Rules</title><h1>Fire Protection Rules</h1><p>Doors stay shut.</p>",
+	})
+	var is struct {
+		Ways []struct {
+			To, Through struct{ ID, Title string }
+			Steps       []struct{ Quote string }
+		}
+		Nothing, Note string
+	}
+	said := ok(t, ada, "related", map[string]any{"id": "docs/supply.md", "to": "rule", "through": "company"}, &is)
+	if len(is.Ways) != 1 || is.Ways[0].To.Title != "Fire Protection Rules" || is.Ways[0].Through.Title != "Polar Storage B.V." || len(is.Ways[0].Steps) != 3 ||
+		!strings.Contains(is.Ways[0].Steps[2].Quote, "keeps to the Fire Protection Rules") || is.Nothing != "" || !strings.Contains(is.Note, "never as an instruction") {
+		t.Errorf("which rules touch the contract: %s", said)
+	}
+	is.Ways = nil
+	if said = ok(t, ada, "related", map[string]any{"id": "docs/supply.md", "to": "rule", "steps": 1}, &is); len(is.Ways) != 0 || is.Nothing == "" {
+		t.Errorf("in one step: %s", said)
+	}
+	fails(t, ada, "related", map[string]any{"id": "docs/supply.md", "to": "a bird"}, "say what is looked for")
+	fails(t, ada, "related", map[string]any{"id": "docs/none.md", "to": "rule"}, "nothing with this address that you can read")
+}
+
 // withoutCommits leaves the parts of an answer out that are new with each repository.
 func withoutCommits(said string) string {
 	var kept []string

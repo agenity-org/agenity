@@ -148,6 +148,9 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 			return rejected, nil
 		}
 	}
+	if err := d.rt.marks(&msg); err != nil {
+		return d.failedTask(msg, err.Error()), err
+	}
 	if msg.ContextID == Itself && d.rt.HasItself() {
 		return d.toItself(ctx, msg)
 	}
@@ -483,19 +486,39 @@ func (d *A2ADeliverer) Talked() (all []SentMessage) {
 		fmt.Fprintf(os.Stderr, "[a2a] the messages of the agents cannot be read: %v\n", err)
 	}
 	for _, row := range slices.Backward(rows) {
-		var msg a2a.SavedMessage
-		if json.Unmarshal(row.InputBlob, &msg) != nil {
-			continue
+		if one, err := d.sent(row); err == nil {
+			all = append(all, one)
 		}
-		text, _ := a2a.ExtractText(msg.Message)
-		one := SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt, Talk: msg.Talk, Private: msg.Private,
-			Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)}
-		if IsPerson(msg.From) {
-			one.Person = d.rt.WhoIsPerson(msg.Person, row.CreatedAt)
-		}
-		all = append(all, one)
 	}
 	return all
+}
+
+// Message is the one with this ID; see WorkHooks.
+func (d *A2ADeliverer) Message(id string) (SentMessage, error) {
+	if d.taskStore == nil {
+		return SentMessage{}, errors.New("no message is kept")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	row, err := d.taskStore.Get(ctx, id)
+	if err != nil {
+		return SentMessage{}, err
+	}
+	return d.sent(row)
+}
+
+func (d *A2ADeliverer) sent(row *persistence.Task) (SentMessage, error) {
+	var msg a2a.SavedMessage
+	if err := json.Unmarshal(row.InputBlob, &msg); err != nil {
+		return SentMessage{}, err
+	}
+	text, _ := a2a.ExtractText(msg.Message)
+	one := SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon"), To: msg.ContextID, Text: text, At: row.CreatedAt, Talk: msg.Talk, Private: msg.Private,
+		Failed: row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected)}
+	if IsPerson(msg.From) {
+		one.Person = d.rt.WhoIsPerson(msg.Person, row.CreatedAt)
+	}
+	return one, nil
 }
 
 // TellToGoOn gives an agent a message of Agenity itself; see WorkHooks. It stands in no Talk, as

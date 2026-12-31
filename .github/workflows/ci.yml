@@ -96,6 +96,102 @@ jobs:
           fi
           scripts/git-server-move.sh
 
+  scans:
+    # A release builds the engine that reads scans from its source, and takes it only with the checksum in
+    # internal/ocr/files.go. Whoever changes one of them sees here that they fit, and that it reads: the pages of a test, and
+    # two scanned contracts in the page of the whole program.
+    name: what reads scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change what reads scans?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/ocr internal/pdf internal/memory cmd/scans.go scripts/scan-files .github/workflows/ci.yml; then
+            echo "Not run: this pull request does not change what reads scans." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - if: steps.changes.outputs.yes
+        run: |
+          (cd internal/ocr/engine && rustup toolchain install --no-self-update)
+          engine=$(internal/ocr/engine/build.sh)
+          go run ./scripts/scan-files "$engine" "$RUNNER_TEMP/scan-files"
+          AGENITY_SCAN_FILES=$RUNNER_TEMP/scan-files go test -count=1 -run TestTheModelsRead ./internal/ocr
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.yes
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - if: steps.changes.outputs.yes
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          (cd .. && go run ./scripts/third-party-notices && go build -tags dashboard -o chepherd .)
+          npx playwright install --with-deps chromium
+          AGENITY_SCAN_FILES=$RUNNER_TEMP/scan-files npm run test:page -- library.spec.ts -g "somebody has scanned"
+
+  stores:
+    # The memory with the other databases that it can be connected to (docs/adr/0061), as they are: a Neo4j that follows the
+    # relations, and a PostgreSQL with pgvector and the model that says what a text means. The tests above have stand-ins.
+    name: the memory with Neo4j and pgvector
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/only-for-this-test
+        ports: ['7687:7687']
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p only-for-this-test 'RETURN 1'" --health-interval 5s --health-retries 30
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: only-for-this-test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change the memory?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/memory internal/meaning internal/pinned internal/persistence cmd/stores.go scripts/meaning-files .github/workflows/ci.yml; then
+            echo "Not run: this pull request does not change the memory." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - if: steps.changes.outputs.yes
+        run: |
+          go run ./scripts/meaning-files "$RUNNER_TEMP/meaning-files"
+          AGENITY_MEANING_FILES=$RUNNER_TEMP/meaning-files go test -count=1 -timeout 25m ./internal/meaning ./internal/memory/... ./internal/persistence/...
+        env:
+          NEO4J_URI: bolt://localhost:7687
+          NEO4J_USERNAME: neo4j
+          NEO4J_PASSWORD: only-for-this-test
+          AGENITY_TEST_POSTGRES: postgres://postgres:only-for-this-test@localhost:5432/postgres?sslmode=disable
+
   real-cluster:
     # The tests above have a stand-in for the cluster, or an API server without a computer. This is
     # a Kubernetes with a real kubelet, real limits and a real network, made of containers (kind).

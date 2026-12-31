@@ -43,21 +43,26 @@ import (
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/scrummaster"
+	"github.com/agenity-org/agenity/internal/sources"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/web"
 )
@@ -282,6 +287,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("the people who use this Agenity: %w", err)
 	}
 	rt.KnowPeople(known)
+	// Who may do what in which project, too: without the book all projects would be the first person's.
+	book, err := rights.Open(context.Background(), store.ProjectPeople())
+	if err != nil {
+		return fmt.Errorf("who is in which project: %w", err)
+	}
+	book.Before = func(project string) bool { return isLeftOf(stateDir, store.Channels(), project) }
+	rt.KnowRights(book)
 	phoneLasts, err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"))
 	if err != nil {
 		return err
@@ -307,12 +319,24 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	for _, was := range known.IDsOf(known.First()) { // also when the program ended while they became it
 		rt.IsFirstNow(was)
+		readGoesWith(stateDir, was, "")
+	}
+	if loadErr == nil {
+		if err := book.FromBefore(rt.Orderers()); err != nil {
+			return fmt.Errorf("the people of the projects from before: %w", err)
+		}
 	}
 	known.Hears(func(c people.Change) {
 		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
 		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
 		rt.WasFirst(c.Left)
 		rt.IsFirstNow(c.Was)
+		if c.Left != "" {
+			readGoesWith(stateDir, "", c.Left)
+		}
+		if c.Was != "" {
+			readGoesWith(stateDir, c.Was, "")
+		}
 		if mine := rt.Own(); mine != nil { // else it is not open yet, and settles then
 			settles(mine, known)
 		}
@@ -457,7 +481,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnAnswer(runtimehttp.KeepAnswers(rt, store.Channels()))
 	rt.OnSent(daemonDeliverer.SentSince)
 	rt.OnStartedAgain(daemonDeliverer.SendMissed)
-	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
+	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Message: daemonDeliverer.Message, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	rt.TalkOverACP(runtime.Spoken{
 		Log:   store.Conversations(),
 		Again: daemonDeliverer.Again,
@@ -483,6 +507,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
+	keepsPlans(scribe, store.Plans(), rt)
+	if err := rt.KeepHistory(history.Book{Store: store.History()}); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: what agents do is not kept: %v\n", err)
+	}
 	mcpSrv.Scribe = scribe
 	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })) // docs/adr/0042
 	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
@@ -491,7 +519,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	settles(mine, known) // also when the program ended while somebody became the first person
 	rt.KeepOwn(mine)
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
-	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
+	remembers := memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon, Scans: scanFiles(stateDir, rt)}
+	connectStores(&remembers, stateDir)
+	knows := memory.New(remembers)
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	reposHere := rt.ReposHere
 	if loadErr != nil { // then it looks as if nobody was in any of them
@@ -499,6 +529,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian), reposHere)
 	mcpSrv.Automations = automated
+	knows.Behind(sources.Closed{}) // until the keys to the sources are there, see documentsElsewhere
+	mcpSrv.Readers, mcpSrv.Opens = runtimehttp.ReadersOf(rt, known), runtimehttp.OpensFor(rt, known)
+	learned := lessons.New(lessons.Options{Store: store.Memory(), Memory: knows, Put: board.Puts(stateDir), Remove: board.Removes(stateDir), NeedsPull: board.NeedsPull, Tell: daemonDeliverer.TellToGoOn})
+	mcpSrv.Lessons = learned
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
 			return fmt.Errorf("--invitation: %w", err)
@@ -545,7 +579,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 	}()
 	go rt.FollowUse(shepCtx)
+	if loadErr == nil { // else all agents would look as if they had ended
+		go rt.FollowSteps(shepCtx)
+	}
 	go librarian.Work(shepCtx)
+	go knows.Fill(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -572,7 +610,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.SessionStore = store.Sessions()
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
 		rs.Scribe = scribe
-		rs.Memory = knows
+		rs.Memory, rs.Lessons = knows, learned
 		rs.Automations, rs.AutomationSecrets = automated, keychain.Active()
 		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
@@ -751,6 +789,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.Vault = vlt
 			// The agents get their keys from it.
 			rt.SetVault(newRuntimeVaultAdapter(vlt))
+			if lie, err := documentsElsewhere(shepCtx, store, vlt, knows, known, rt); err != nil {
+				fmt.Fprintf(os.Stderr, "warn: documents that lie elsewhere: %v (nothing can be connected)\n", err)
+			} else {
+				rs.Sources = lie
+				go lie.Follow(shepCtx)
+			}
 		}
 		rs.Auth = authProvider
 		rs.AuthToken = authToken
@@ -807,6 +851,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.StartBuiltInGit(false)
 	go scribe.Follow(shepCtx, rt.TicketRepos)
 	go knows.Follow(shepCtx, rt.TicketRepos)
+	go knows.ReadScans(shepCtx, rt.TicketRepos)
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}
@@ -865,6 +910,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	go dealer.Work(shepCtx, rt.TicketRepos)
 	rt.KeepReviews(scribe.ToReview)
 	go scribe.KeepSprints(shepCtx, rt.TicketRepos)
+	go scribe.KeepPlans(shepCtx, rt.TicketRepos)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if rounds != nil {
 		go rounds.Run(shepCtx)
@@ -920,7 +966,24 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 }
 
+// isLeftOf says whether something of a project of this name is still here from a version that did not write down whose it is:
+// what was said in it, or its files. In doubt it does.
+func isLeftOf(stateDir string, talks persistence.ChannelRepository, project string) bool {
+	all, err := talks.List(context.Background())
+	if err != nil || slices.ContainsFunc(all, func(talk *persistence.Channel) bool { return talk.Name == "#"+project }) {
+		return true
+	}
+	_, err = os.Lstat(filepath.Join(stateDir, "teams", project))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // settles puts what each person has said for themselves under the ID that they have now.
+func readGoesWith(stateDir, from, to string) {
+	if err := runtimehttp.ReadGoesWith(stateDir, from, to); err != nil {
+		fmt.Fprintf(os.Stderr, "[people] what somebody has read cannot go with them: %v\n", err)
+	}
+}
+
 func settles(mine *own.Own, known *people.People) {
 	ids := []string{""}
 	for _, one := range known.List() {

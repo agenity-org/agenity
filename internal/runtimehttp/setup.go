@@ -40,6 +40,7 @@ func (s *Server) setupRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/people/{id}/git", s.gitOfPerson)
 	mux.HandleFunc("GET "+gitAppMade, s.madeGitApp)
 	mux.HandleFunc("GET "+gitAppSeen, s.seenGitApp)
+	s.sourceRoutes(mux)
 }
 
 // brought says of an entry that the installation brings it. The page marks it.
@@ -141,7 +142,7 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 	}
 	v.Subscriptions.Done = len(can.Programs) > 0
 
-	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	accounts, err := s.rt.GitAccountsOf(who)
 	if err != nil {
 		return v, err
 	}
@@ -161,7 +162,7 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, "", false})
 		}
 	}
-	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin)
+	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin, who)
 
 	v.Places.All = []setupPlace{}
 	for _, p := range choices.Places {
@@ -224,13 +225,13 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
-	if req.Finished != nil && *req.Finished && s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt)) == string(runtime.GitProviderEmbedded) {
+	if req.Finished != nil && *req.Finished && s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt), s.who(r.Context())) == string(runtime.GitProviderEmbedded) {
 		s.rt.StartBuiltInGit(true) // the lead asks for a project there in a moment
 	}
 	s.setup(w, r)
 }
 
-func (s *Server) repositories(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) repositories(w http.ResponseWriter, r *http.Request) {
 	list, err := s.rt.Projects()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
@@ -239,6 +240,7 @@ func (s *Server) repositories(w http.ResponseWriter, _ *http.Request) {
 	if !reachesEmbeddedGiteaFn(s.rt) {
 		list = slices.DeleteFunc(list, func(p runtime.Project) bool { return p.Account == string(runtime.GitProviderEmbedded) })
 	}
+	list = slices.DeleteFunc(list, func(p runtime.Project) bool { return !s.seesRepository(r.Context(), p.Address) })
 	writeJSON(w, http.StatusOK, map[string]any{"projects": list})
 }
 
@@ -271,7 +273,7 @@ func (s *Server) newRepository(w http.ResponseWriter, r *http.Request) {
 
 // makeRepository makes a repository on one of the accounts. An error is a sentence for the person.
 func (s *Server) makeRepository(ctx context.Context, account, name string, private bool) (*discovery.Repo, int, error) {
-	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	accounts, err := s.rt.GitAccountsOf(s.who(ctx))
 	if err != nil {
 		return nil, http.StatusInternalServerError, errors.New(plain(err))
 	}
@@ -282,7 +284,7 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	p := accounts[i]
 	if p.Short != nil { // it may make none: see docs/adr/0053
 		return nil, http.StatusUnprocessableEntity, errors.New("A new project at " + p.Name() + " is made there: " + discovery.Home(discovery.KindGitHub, p.RepoURL) + "/new?name=" + url.QueryEscape(name) +
-			". Then Agenity is let in there, under More, Accounts, and the project is chosen in the list.")
+			". Then Agenity is let in there, under Connectors, and the project is chosen in the list.")
 	}
 	if err := p.Fresh(s.rt.StateDir()); err != nil {
 		return nil, http.StatusUnprocessableEntity, err

@@ -129,6 +129,15 @@ if [ "$(helm template chepherd deploy/chart --set own.secret=k | grep -cE "$own|
 	exit 1
 fi
 
+# The databases that help the Library: each with its address and its password as a file, only where one is named.
+stores='name: (AGENITY_(NEO4J|PGVECTOR)_[A-Z_]+|neo4j|pgvector)$|value: "?(bolt|postgres)://|value: /etc/agenity/(neo4j|pgvector)/password$|mountPath: /etc/agenity/(neo4j|pgvector)$'
+if [ "$(helm template chepherd deploy/chart --set knowledge.neo4j.address=bolt://n:7687 --set knowledge.neo4j.secret=k --set knowledge.pgvector.address=postgres://a@p/d --set knowledge.pgvector.secretProviderClass=c | grep -cE "$stores|secretName: k$|secretProviderClass: c$")" != 17 ] ||
+	[ "$(helm template chepherd deploy/chart --set knowledge.neo4j.address=bolt://n:7687 | grep -cE "$stores")" != 3 ] ||
+	helm template chepherd deploy/chart --set knowledge.neo4j.secret=k | grep -qE "$stores"; then
+	echo "FAIL: the databases that help the Library do not get to Agenity as they are named"
+	exit 1
+fi
+
 # A sign-in at a Git server comes back to the address that the installation names.
 if ! helm template chepherd deploy/chart --set chepherd.publicURL=https://a.example.com | grep -qE '^ +- --public-url=https://a.example.com$' || helm template chepherd deploy/chart | grep -q -- --public-url; then
 	echo "FAIL: chepherd.publicURL does not get to Agenity"

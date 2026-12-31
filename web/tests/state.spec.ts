@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, openSettings, show } from './page';
+import { bar, show, tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -37,7 +37,7 @@ async function open(page: Page) {
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
 const line = (page: Page) => page.locator('.notice');
 async function accounts(page: Page) {
-  await openSettings(page, 'Accounts');
+  await tells(page, 'My subscriptions');
 }
 
 test.describe('the Claude sign-in of an agent has ended', () => {
@@ -200,7 +200,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await expect(became('late')).toHaveText(['delivered to one, two, three, seven77, four']);
 });
 
-test.describe('More, Accounts', () => {
+test.describe('the subscriptions of a person', () => {
   test('an agent gets another model of its program', async ({ page }) => {
     api.sessions = [agent('one'), agent('three', { agent: 'opencode', stat_sheet: { model_tier: 'groq/an-older-one' } })];
     api.vault = [{ id: 'd', label: 'mine', provider: 'deepseek-api' }];
@@ -229,7 +229,7 @@ test.describe('More, Accounts', () => {
   test('a key for a source of models is stored here', async ({ page }) => {
     await open(page);
     await accounts(page);
-    const models = page.getByRole('region', { name: 'Subscriptions' });
+    const models = page.getByTestId('setup-models');
     await models.getByRole('button', { name: 'Other model services' }).click();
     await models.getByRole('button', { name: 'DeepSeek' }).click();
     await models.getByLabel('The key for DeepSeek').fill('bad');
@@ -262,7 +262,7 @@ test.describe('More, Accounts', () => {
   test('has a way to connect a first one, and one more', async ({ page }) => {
     await open(page);
     await accounts(page);
-    const models = page.getByRole('region', { name: 'Subscriptions' });
+    const models = page.getByTestId('setup-models');
     await models.getByRole('button', { name: 'Claude' }).click();
     await signsIn(page);
     await expect(entry(page, 'work')).toContainText('Connected');

@@ -77,10 +77,10 @@ export async function speedOf(page: Page) {
   return {
     cdp,
     weighs,
-    /** From the tap on the name of a place until so many of what it shows stand there. */
+    /** From the tap on the name of a place, or of a tab of the page, until so many of what it shows stand there. */
     tap: (name: string, shows: string, many = 1) => page.evaluate(async ([name, shows, many]) => {
       const w = window as any, from = performance.now(), all = () => document.querySelectorAll(shows), there = () => all().length >= many && [...all()].some((e) => e.checkVisibility());
-      [...document.querySelectorAll<HTMLElement>('nav.bar a, nav.rail a')].filter((a) => a.checkVisibility()).find((a) => a.textContent!.trim().startsWith(name))!.click();
+      ['nav.bar a, nav.rail a', 'nav.tabs a'].flatMap((navs) => [...document.querySelectorAll<HTMLElement>(navs)]).filter((a) => a.checkVisibility()).find((a) => a.textContent!.trim().startsWith(name))!.click();
       do await w.picture(); while (!there() && performance.now() - from < 10_000);
       w.still = true;
       return { stands: there(), count: all().length, clock: Math.round(performance.now() - from) };

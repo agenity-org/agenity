@@ -578,6 +578,11 @@ func (s repositorySettings) held(has map[string]string) (env map[string]string, 
 	return env, helper, left
 }
 
+// ownArtifacts lets claude-code put what it makes on a page at the maker of its model, in the account of the subscription
+// that it works on. Nobody else in the project comes there, and it is gone with that account. So it is off where Agenity
+// keeps such things itself (docs/adr/0068), unless the person has said it in the arguments of the agent.
+const ownArtifacts = "enableArtifact"
+
 // holdSettings gives claude-code the settings that hold its sign-in where the person
 // wants it, beside those that are in argv. They go into a file: an address can have a
 // password in it, and everybody on the machine sees the arguments of a program.
@@ -622,6 +627,9 @@ func (r *Runtime) holdSettings(spec SpawnSpec, argv, env []string, home, file st
 	given["env"] = held
 	if _, set := given[settingsHelper]; !set && helper != "" {
 		given[settingsHelper] = helper
+	}
+	if _, set := given[ownArtifacts]; !set && r.library != nil && !spec.itself {
+		given[ownArtifacts] = false
 	}
 	if spec.use.name != "" {
 		given["statusLine"] = r.statusLine(spec, given, personal)

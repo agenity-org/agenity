@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // An agent with one task is held as a seat is, and has the tools that read its project and the one with which it
@@ -20,6 +22,9 @@ func TestAnAgentForOneTask(t *testing.T) {
 	codex, _ := p.withPrograms(r)
 	ctx, end := context.WithTimeout(t.Context(), 60*time.Second)
 	defer end()
+	if err := r.Opens(Caller{ID: p.start(r, SpawnSpec{Name: "reads"}).AgentID, Name: "reads"}, []string{""}); err != nil {
+		t.Fatal(err)
+	}
 	all := r.seatsFor(Order{}, time.Now())
 	for _, c := range []struct{ maker, heard string }{{"", filepath.Join(p.bin, "heard")}, {"chatgpt", filepath.Join(codex, "codex-heard")}, {"glm-plan", filepath.Join(p.bin, "heard")}} {
 		seat := seatOf(t, all, c.maker)
@@ -42,6 +47,12 @@ func TestAnAgentForOneTask(t *testing.T) {
 			is, _ := r.StandingOf(me)
 			if !is.Sits() || !slices.Equal(is.Tools(), taskTools) || !slices.Equal(is.Says(), []string{"ticket"}) || r.TicketRepo(is) != repo {
 				t.Errorf("for itself it is %+v in %q", is, r.TicketRepo(is))
+			}
+			if got := r.ReadAlong(me); len(got) > 0 {
+				t.Errorf("what it says can go to everybody, and it gets the documents that only %q may read", got)
+			}
+			if r.HearsFrom(me, "reads") == nil {
+				t.Error("what it says can go to everybody, and it hears an agent that has read what only one person may")
 			}
 			if len(r.TicketRepos()) > 0 {
 				t.Error("it counts as one who works there")
@@ -102,14 +113,14 @@ func TestAnAgentForOneTask(t *testing.T) {
 			if after, _ := os.ReadDir(signIn); len(after) != len(before) {
 				t.Errorf("of the sign-in there were %v, and now %v", before, after)
 			}
-			if kept, err := r.desiredRepo.List(ctx); err != nil || len(kept) != 0 {
+			if kept, err := r.desiredRepo.List(ctx); err != nil || len(kept) != 1 || kept[0].Name != "reads" {
 				t.Errorf("it is stored: %+v, %v", kept, err)
 			}
 		})
 	}
 }
 
-// It runs on what is its owner's, also when somebody has lent a subscription to the project. "work" is Ada's here
+// It runs on what is its owner's, also when others with a subscription are in the project. "work" is Ada's here
 // and "newest" Grace's, and Eve has none.
 func TestATaskRunsOnlyOnWhatIsItsOwners(t *testing.T) {
 	h := newShiftHouse(t)
@@ -136,7 +147,7 @@ func TestATaskRunsOnlyOnWhatIsItsOwners(t *testing.T) {
 	if got, err := on("p-1", "work"); err == nil {
 		t.Errorf("Grace takes the subscription of Ada: %q", got)
 	}
-	h.lends(true)
+	h.inBook(rights.Who{Person: "p-1", May: rights.Orders}, rights.Who{Person: "p-2", May: rights.Orders})
 	if got, err := on("p-2", ""); !errors.As(err, new(NoRoom)) {
 		t.Errorf("that of Eve, who has none, runs on %q, %v", got, err)
 	}

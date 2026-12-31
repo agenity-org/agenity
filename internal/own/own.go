@@ -8,6 +8,7 @@ package own
 
 import (
 	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -55,6 +56,9 @@ type Thing struct {
 	Here    time.Time `json:"here,omitzero"`    // when it came under the ID that its person has now, see Settles
 	Files   []File    `json:"files,omitempty"`
 
+	// Artifact is what the library of artifacts knows about something that an agent has made (docs/adr/0068). Nothing here reads it.
+	Artifact json.RawMessage `json:"artifact,omitempty"`
+
 	number string // of its file
 }
 
@@ -62,6 +66,7 @@ type Thing struct {
 type File struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
+	Old  bool   `json:"old,omitempty"` // of an earlier version: no search finds it
 }
 
 // Own is what all persons of this Agenity have.
@@ -188,7 +193,7 @@ func (o *Own) Keep(person string, t Thing, files [][]byte) error {
 		return ErrSecret
 	}
 	for i, f := range t.Files {
-		if i < len(files) && memory.HasSecret(f.Name, files[i]) {
+		if i < len(files) && memory.HasSecret(context.Background(), f.Name, files[i]) {
 			return ErrSecret
 		}
 	}
@@ -216,6 +221,35 @@ func (o *Own) keeps(person string, t Thing, files [][]byte) error {
 		return nil
 	}
 	return o.put(v, t, files)
+}
+
+// Adds changes something that is kept, and lays more files to it, behind those that it has. When it is not there yet, how gets
+// an empty one. how says no when nothing is to be written.
+func (o *Own) Adds(person, id string, files []File, contents [][]byte, how func(t *Thing) bool) error {
+	if id == "" || len(files) != len(contents) {
+		return errors.New("a thing that is kept has a number, and each file its content")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	v, err := o.made(person)
+	if err != nil {
+		return err
+	}
+	t, there := v.things[id]
+	if !there {
+		t = Thing{ID: id, Kind: Kept, Noted: time.Now().UTC()}
+	}
+	if t.Kind != Kept || !there && len(files) == 0 {
+		return ErrNotThere
+	}
+	t.Files = slices.Clone(t.Files)
+	if !how(&t) {
+		return nil
+	}
+	for i, f := range files {
+		t.Files = append(t.Files, File{Name: f.Name, Size: int64(len(contents[i]))})
+	}
+	return o.put(v, t, contents)
 }
 
 // Change gives a sentence other words, or another project in which it holds.
@@ -248,14 +282,17 @@ func (o *Own) Change(person, id string, text, project, team *string) (Thing, err
 	return t, o.put(v, t, nil)
 }
 
-// put writes the files first: a thing that is there has all of them.
+// put writes the files first, which are the last ones of t: a thing that is there has all of them.
 func (o *Own) put(v *vault, t Thing, files [][]byte) error {
 	if t.number == "" {
 		t.number = hex.EncodeToString(random(12))
 	}
+	first := len(t.Files) - len(files)
 	for i, f := range files {
-		if err := v.write(t.number+"."+strconv.Itoa(i), f); err != nil {
-			v.removes(t)
+		if err := v.write(t.number+"."+strconv.Itoa(first+i), f); err != nil {
+			if _, there := v.things[t.ID]; !there {
+				v.removes(t)
+			}
 			return err
 		}
 	}

@@ -119,11 +119,16 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 		own, ownCwd = info.folder, info.Cwd
 	}
 	me, known := r.standingLocked(name)
-	spec.startedBy = me.id
+	spec.startedBy, spec.words = me.id, ""
+	starts := SpawnSpec{}
 	if d := r.desired[me.id]; d != nil {
-		spec.further, spec.For = d.above(), d.spec.For
+		spec.further, spec.For, starts = d.above(), d.spec.For, d.spec
+		spec.only = d.only // its order can have words that the caller has got
 	}
 	r.mu.Unlock()
+	if r.rights.Load() != nil && starts.AgentSlug != "" && r.forAll(starts) {
+		spec.words = wordsOfAll
+	}
 	if by.ID != "" && !known {
 		return nil, nil, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
@@ -139,7 +144,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 			}
 		}
 	}
-	if !slices.ContainsFunc(r.Choices(Order{spec.For, spec.Team}).ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
+	if !slices.ContainsFunc(r.Choices(spec.order()).ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
 		return nil, nil, fmt.Errorf("no agent can start in the place %q now. agenity.choices names the places", spec.Where)
 	}
 	if spec.Where = r.StartsIn(spec.Where, &spec); spec.Where != "here" {
@@ -151,12 +156,14 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 			return nil, nil, err
 		}
 		spec.Cwd = spec.folder.at
-	} else if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
+	} else if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec); err != nil {
 		return nil, nil, err
 	} else if err = r.notOfAnother(name, own, me, spec.folder); known && err != nil {
 		return nil, nil, err
 	}
-	model, err := r.modelFor(spec.AgentSlug, spec.StatSheet.ModelTier, Order{spec.For, cmp.Or(spec.Team, "default")})
+	order := spec.order()
+	order.Team = cmp.Or(order.Team, "default")
+	model, err := r.modelFor(spec.AgentSlug, spec.StatSheet.ModelTier, order)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -178,8 +185,9 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 }
 
 // folderForAgent is what a new agent gets when an agent with the folder own asks
-// for one in asked, and where in it the new one begins.
-func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string, err error) {
+// for one in spec.Cwd, and where in it the new one begins.
+func (r *Runtime) folderForAgent(own folder, spec SpawnSpec) (f folder, cwd string, err error) {
+	asked := spec.Cwd
 	if asked == "" && own.at == "" {
 		return folder{}, "", nil // the caller has none to share
 	}
@@ -206,10 +214,13 @@ func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string
 		return folder{}, "", err
 	}
 	// Neither tells what is there.
-	const (
-		notMine    = "there is no such folder, or a link leads out of the folder of the agent that asks. " + where
-		notAllowed = "it is not allowed. " + where + ". Ask the person who runs Agenity: starting it with this folder as --cwd allows it"
-	)
+	const notMine = "there is no such folder, or a link leads out of the folder of the agent that asks. " + where
+	notAllowed := "it is not allowed. " + where + ". Ask the person who runs Agenity: "
+	if each(r.decides(spec), isFirst) {
+		notAllowed += "starting it with this folder as --cwd allows it"
+	} else {
+		notAllowed += "once they have started an agent of this project there, others of it can"
+	}
 	real, err := filepath.EvalSymlinks(path)
 	is, statErr := os.Stat(path)
 	if err != nil || statErr != nil || !is.IsDir() {
@@ -241,7 +252,7 @@ func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string
 	if mine {
 		return own, cwd, nil
 	}
-	if allowed := r.allowedFolder(real, state); allowed != "" {
+	if allowed := r.allowedFolder(real, state, spec); allowed != "" {
 		return folder{at: allowed, real: allowed}, real, nil
 	}
 	if holdsHome(real) {
@@ -253,14 +264,14 @@ func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string
 // allowedFolder is the widest folder that a person allowed and that path is in, or
 // "". Agents work in the widest one, and could put a link in the place of one in
 // it. One that holds the state folder or the person's home allows nothing: it would
-// come with it.
-func (r *Runtime) allowedFolder(path, state string) string {
+// come with it. A folder in which another project works is allowed to nobody but whoever that is for, too.
+func (r *Runtime) allowedFolder(path, state string, by SpawnSpec) string {
 	found := ""
 	for _, dir := range append(r.startedByPerson(), r.namedFolder) {
 		if dir == "" || !inside(path, dir) || found != "" && len(dir) >= len(found) {
 			continue
 		}
-		if _, around := holds(dir, state); !around && !holdsHome(dir) {
+		if _, around := holds(dir, state); !around && !holdsHome(dir) && r.sharesFolder(dir, by) {
 			found = dir
 		}
 	}

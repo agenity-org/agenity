@@ -57,7 +57,7 @@
 
 <style>
   /* --keyboard: how much of the page the keyboard of a phone covers (lib/size.svelte.js). */
-  dialog { width: min(var(--size-sheet), 100%); max-width: 100%; max-height: min(calc(90dvh - var(--keyboard, 0px)), 820px); margin: auto auto var(--keyboard, 0px); padding: 0; border: 0; background: var(--ground); color: var(--ink); overflow: hidden; }
+  dialog { width: min(var(--size-sheet), 100%); max-width: 100%; max-height: min(calc(90dvh - var(--keyboard, 0px)), 820px); margin: auto auto var(--keyboard, 0px); padding: 0; border: 0; border-start-start-radius: var(--round); border-start-end-radius: var(--round); background: var(--ground); color: var(--ink); overflow: hidden; }
   dialog[open] { display: flex; animation: up var(--slow) var(--ease); }
   dialog::backdrop { background: rgb(0 0 0 / 0.55); animation: come var(--slow); }
   .sheet { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -69,7 +69,7 @@
   .in { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--size-side) max(var(--s5), var(--in-bottom)); overflow-wrap: anywhere; }
   footer { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--size-side) max(var(--s4), var(--in-bottom)); border-top: 1px solid var(--line); }
   .small { width: min(28rem, 100%); }
-  @media (min-width: 760px) { dialog { margin: auto; max-height: min(calc(90dvh - var(--keyboard, 0px)), calc(100dvh - 2 * max(var(--in-top), var(--in-bottom))), 820px); } dialog[open] { animation-name: come; } header, .in, footer { padding-inline: var(--s5); } }
+  @media (min-width: 760px) { dialog { margin: auto; border-radius: var(--round); max-height: min(calc(90dvh - var(--keyboard, 0px)), calc(100dvh - 2 * max(var(--in-top), var(--in-bottom))), 820px); } dialog[open] { animation-name: come; } header, .in, footer { padding-inline: var(--s5); } }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
   @keyframes come { from { opacity: 0; } }
 </style>

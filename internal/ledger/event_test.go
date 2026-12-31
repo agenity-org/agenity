@@ -37,6 +37,7 @@ func TestWhatTheLogTakes(t *testing.T) {
 		"2, 4 or 24 hours":          func(e *Event) { e.Kind, e.Data.Hours = FlowChosen, 3 },
 		"ends after it has begun":   func(e *Event) { e.Kind, e.Data.Hours, e.Data.Until = SprintOpened, 4, e.At },
 		"of which sprint":           func(e *Event) { e.Kind = SprintPromised },
+		"has a number and tickets":  func(e *Event) { e.Kind, e.Data = EpicDone, Data{Tickets: []int{3}} },
 		"the time zone":             func(e *Event) { e.Kind, e.Data.Hours, e.Data.Zone = FlowChosen, 4, "Local" },
 	} {
 		e := event("1", 3, TicketSized, noon, Data{Points: 5, How: "poker"})
@@ -46,7 +47,7 @@ func TestWhatTheLogTakes(t *testing.T) {
 		}
 	}
 	for kind, about := range kinds {
-		e := event("1", 0, kind, noon, Data{Activity: Build, Hours: 4, Until: noon.Add(time.Hour), Of: noon, Version: 1, Measure: &Measure{Commit: aCommitOf('a'), Name: Doubled, State: NotGot, Why: WhyNothing}})
+		e := event("1", 0, kind, noon, Data{Activity: Build, Nr: 7, Tickets: []int{3}, Hours: 4, Until: noon.Add(time.Hour), Of: noon, Version: 1, Measure: &Measure{Commit: aCommitOf('a'), Name: Doubled, State: NotGot, Why: WhyNothing}})
 		if err := Check(e); (err != nil) != about {
 			t.Errorf("%s without a ticket: %v", kind, err)
 		}

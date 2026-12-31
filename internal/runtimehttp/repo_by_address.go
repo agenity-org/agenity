@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -149,6 +150,19 @@ func leadsHere(ctx context.Context, address string) error {
 	return nil
 }
 
+// atAServer is asked before a repository is copied with an account. The account says where its server is. Any other address is one
+// that somebody typed, as in byAddress. What leads into the folders of this computer, or to a server with the key of its ssh, is
+// for whoever may name those.
+func (s *Server) atAServer(ctx context.Context, address string, account *runtime.GitProvider) error {
+	if server := runtime.GitServer(address); server != "" && server == runtime.GitServer(account.RepoURL) || s.rightHere(ctx).Has(rights.UseMachine) {
+		return nil
+	}
+	if _, err := repoAddress(address); err != nil {
+		return err
+	}
+	return leadsHere(ctx, address)
+}
+
 // repoByAddress says whether a repository can be had at an address that a person
 // typed. The address is in the body: a password in it must not get into a log.
 func (s *Server) repoByAddress(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +185,7 @@ func (s *Server) repoByAddress(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error()})
 		return
 	}
-	account, err := s.rt.RepositoryAccess(address)
+	account, err := s.rt.RepositoryAccess(address, s.who(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error()})
 		return
@@ -184,7 +198,7 @@ func (s *Server) repoByAddress(w http.ResponseWriter, r *http.Request) {
 }
 
 // byAddress clones a repository that no account was chosen for, unless it is there.
-func (s *Server) byAddress(ctx context.Context, typed string) (string, error) {
+func (s *Server) byAddress(ctx context.Context, typed string, may mayWork) (string, error) {
 	address, err := repoAddress(typed)
 	if err != nil {
 		return "", err
@@ -193,22 +207,26 @@ func (s *Server) byAddress(ctx context.Context, typed string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := may(dir, address); err != nil {
+		return dir, err
+	}
+	person := s.who(ctx)
 	return dir, s.cloneOnce(ctx, dir, func() error {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return s.rt.CloneRepository(dir, address, "", "", false)
+			return s.rt.CloneRepository(person, dir, address, "", "", false)
 		}
 		if err := leadsHere(context.Background(), address); err != nil {
 			return err
 		}
-		account, err := s.rt.RepositoryAccess(address)
+		account, err := s.rt.RepositoryAccess(address, person)
 		if err != nil {
 			return err
 		}
 		if account != nil && account.AsksEachTime() {
-			return s.rt.CloneSignedIn(dir, address, account)
+			return s.rt.CloneSignedIn(person, dir, address, account)
 		} else if account != nil {
-			return s.rt.CloneRepository(dir, address, account.User, account.Token, true)
+			return s.rt.CloneRepository(person, dir, address, account.User, account.Token, true)
 		}
-		return s.rt.CloneRepository(dir, address, "", "", false)
+		return s.rt.CloneRepository(person, dir, address, "", "", false)
 	})
 }

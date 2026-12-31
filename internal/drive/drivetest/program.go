@@ -394,7 +394,7 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 		what, of, _ := strings.Cut(strings.TrimSpace(does), " ")
 		n, _ := strconv.Atoi(of)
 		switch what {
-		case "say", "think", "slowly", "last": // slowly begins after a while, and last is the end of the turn whatever comes meanwhile
+		case "say", "think", "slowly", "last", "quickly": // slowly begins after a while, last is the end of the turn whatever comes meanwhile, and quickly has no pause between its words
 			kind, as := "agent_message_chunk", "said"
 			if what == "think" {
 				kind, as = "agent_thought_chunk", "thought"
@@ -412,7 +412,9 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 					p.keep(Kept{Kind: as, ID: of, Text: word})
 					p.update(map[string]any{"sessionUpdate": kind, "messageId": of, "content": map[string]any{"type": "text", "text": word}})
 				}
-				time.Sleep(200 * time.Microsecond)
+				if what != "quickly" { // the shortest pause that there is takes a millisecond on Linux, whatever is asked for
+					time.Sleep(200 * time.Microsecond)
+				}
 				if on.leaves = what == "last"; on.leaves {
 					time.Sleep(20 * time.Millisecond)
 				}
@@ -514,9 +516,13 @@ func (p *made) asked(on *madeTurn, call string) bool {
 	c := make(chan string, 4)
 	p.asks[id] = c
 	p.mu.Unlock()
+	what := map[string]any{"toolCallId": call, "title": "run " + call, "kind": "execute"}
+	if strings.HasPrefix(call, "/") { // it wants to delete this
+		what = map[string]any{"toolCallId": call, "title": "rm " + call, "kind": "delete", "locations": at(call)}
+	}
 	for range 2 {
 		p.say(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "method": "session/request_permission", "params": map[string]any{"sessionId": p.session,
-			"toolCall": map[string]any{"toolCallId": call, "title": "run " + call, "kind": "execute"},
+			"toolCall": what,
 			"options":  []any{map[string]any{"optionId": "always", "kind": "allow_always"}, map[string]any{"optionId": "once", "kind": "allow_once"}, map[string]any{"optionId": "reject", "kind": "reject_once"}}}})
 	}
 	select {

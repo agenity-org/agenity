@@ -85,6 +85,7 @@ const words = {
         const all = [e.day && many(Math.max(1, e.day - e.hours), 'more hour'), e.need && many(Math.max(1, e.need - e.done), 'more proven ticket')].filter(Boolean);
         return `No date yet: that takes ${all.join(' and ')}.`;
       }
+      case 'grows': return 'At least as much comes in as is done, so there is no end at this pace.';
       case 'quiet': return `Nothing was proven${e.since ? ` since ${DATE.format(e.since)}` : ' yet'}, so nobody can say when it is done.`;
       case 'untested': return `There is a date once ${say(e.need)} earlier ones could be compared with what really happened. So far: ${say(e.of)}.`;
       case 'uneven': return `This project is hard to foresee, so there is no date: ${e.of ? `of its last ${say(e.of)} safe dates only ${say(e.held)} held` : 'at the pace of its last days it is not done within 90 days'}.`;
@@ -97,8 +98,9 @@ const words = {
   safe: 'safe',
   inAll: (n, unit) => `${many(n, unit)} in all`,
   isLeft: (n) => `${say(n)} left`,
+  isDone: (n) => `${say(n)} done`,
   waits: (n) => `${say(n)} ${n === 1 ? 'waits' : 'wait'} for proof`,
-  burn: (l, unit, from, end) => `Burn-down since ${DATE.format(from)}: ${many(l.left, unit)} left of ${say(l.scope)}, ${say(l.built)} of them built and not proven yet.${end ? ` Likely done on ${DATE.format(end.likely)}, safely by ${DATE.format(end.safe)}.` : ''}`,
+  burn: (l, unit, from, end, up = false) => `Burn-${up ? 'up' : 'down'} since ${DATE.format(from)}: ${up ? `${many(l.proven, unit)} proven, ${say(l.left)} left of ${say(l.scope)}` : `${many(l.left, unit)} left of ${say(l.scope)}`}, ${say(l.built)} of them built and not proven yet.${end ? ` Likely done on ${DATE.format(end.likely)}, safely by ${DATE.format(end.safe)}.` : ''}`,
   slider: 'Go to a moment of the project',
   atMoment: (at, l, unit) => `${at ? DATE.format(at) : 'Now'}: ${say(l.proven)} of ${many(l.scope, unit)} proven, ${say(l.left)} left`,
   drag: 'Drag the point: the whole app goes back to that moment.',
@@ -267,8 +269,6 @@ const words = {
   notDrawnWhy: (error) => `Agenity made a mistake while it drew it: ${error}`,
 
   // In work, and the board as it was
-  inWorkNow: 'In work now',
-  inWorkThen: 'In work then',
   nobody: 'Nothing was in work.',
   since: (who, ms) => [who, `for ${long(ms)}`].filter(Boolean).join(', '),
   /** What stands in a column of the board: the points that somebody has said, and how many tickets have none. */

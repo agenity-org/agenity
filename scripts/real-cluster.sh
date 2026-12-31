@@ -316,7 +316,8 @@ timed() {
   "$@" > "$work/$what.log" 2>&1 || { tail -40 "$work/$what.log"; echo "NOT RIGHT: $what"; return 1; }
   say "$what: $((SECONDS - from)) s, at $((SECONDS / 60)) min $((SECONDS % 60)) s"
 }
-build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
+# No scan is read here and nothing is searched by meaning, so the image goes without what that takes.
+build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg SCANS=without --build-arg MEANING=without --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
 load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
 # stands_in <image>: for point 12 it has a stand-in for Claude Code.
 stands_in() {

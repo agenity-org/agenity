@@ -390,7 +390,7 @@ func (a *afar) daemon() *Runtime {
 		a.calls <- req
 		_, _ = w.Write([]byte("the tools"))
 	}))))
-	if _, err := keepGitLogin(a.state, a.git, "ada", gitPassword); err != nil {
+	if _, err := keepGitLogin(a.state, a.git, "ada", gitPassword, ""); err != nil {
 		a.t.Fatal(err)
 	}
 	return r
@@ -1079,8 +1079,8 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 	r.mu.Unlock()
 	for what, run := range map[string]*farRun{
 		"it began before there was one":     before,
-		"its account is gone, without name": {Repo: repo, Account: boundAccount{server, "gone", ""}},
-		"its account is of another server":  {Repo: repo, Account: boundAccount{"https://elsewhere.example", ada.ID, ada.Login}},
+		"its account is gone, without name": {Repo: repo, Account: boundAccount{server, "gone", "", ""}},
+		"its account is of another server":  {Repo: repo, Account: boundAccount{"https://elsewhere.example", ada.ID, ada.Login, ""}},
 	} {
 		if l, ok := r.farLogin(run); ok {
 			t.Errorf("%s, and it gets that of %s", what, l.login)
@@ -1115,7 +1115,7 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 	}
 
 	run := &farRun{Repo: repo, Account: r.farAccount(SpawnSpec{RepoURL: repo, GitProvider: bob.ID})}
-	if err := DeleteGitProvider(a.state, bob.ID); err != nil {
+	if err := DeleteGitProvider(a.state, bob.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if l, ok := r.farLogin(run); ok {

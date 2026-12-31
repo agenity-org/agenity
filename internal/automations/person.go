@@ -15,8 +15,9 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
-// What people do with automations. Whoever reads a project can see its automations, switch them off and stop
-// their runs. What one does and on what it runs is for its owner, because it runs on what is theirs.
+// What people do with automations. Whoever reads the history of a project can see its automations, and whoever orders work there
+// can switch them off and stop their runs. What one does and on what it runs is for its owner, because it runs on what is theirs.
+// Who may what in a project is asked before (docs/adr/0062).
 
 // ErrNotTheirs is why somebody may not do something with an automation of somebody else.
 var ErrNotTheirs = ErrNo{"This automation runs on what belongs to somebody else, so only they start or change it. You can switch it off, or make one of your own."}
@@ -24,7 +25,7 @@ var ErrNotTheirs = ErrNo{"This automation runs on what belongs to somebody else,
 // Who asks.
 type Who struct {
 	Person string
-	First  bool // whose Agenity it is
+	Owns   bool // they own the project
 }
 
 func (a Automation) of(w Who) bool { return a.Proposed != "" || a.Owner == w.Person }
@@ -55,6 +56,9 @@ func (e *Engine) view(ctx context.Context, a Automation, w Who, runs int) (View,
 	v := View{Automation: a, Starts: a.Starts(), Mine: a.of(w), Today: a.today(now)}
 	if a.Active && a.When.Clock != nil {
 		v.Next = a.When.Clock.next(now, a.zone())
+	}
+	if !v.Mine {
+		v.On.Account = "" // which of their subscriptions it is, is for its owner alone
 	}
 	if a.Proposed != "" {
 		v.Version = a.version()
@@ -118,10 +122,10 @@ func (e *Engine) Make(ctx context.Context, a Automation, w Who) (View, error) {
 	return e.makes(ctx, a, w)
 }
 
-// Propose keeps one that an agent wants. A person switches it on, and then it is theirs.
-func (e *Engine) Propose(ctx context.Context, a Automation, agent string) (View, error) {
+// Propose keeps one that an agent wants. The person for whom that one works hears of it. Whoever switches it on owns it then.
+func (e *Engine) Propose(ctx context.Context, a Automation, agent, person string) (View, error) {
 	// On what it runs and what it may cost is not for an agent to say.
-	a, err := checked(Automation{Name: a.Name, Project: a.Project, When: a.When, Does: a.Does, May: a.May, Proposed: agent})
+	a, err := checked(Automation{Name: a.Name, Project: a.Project, Owner: person, When: a.When, Does: a.Does, May: a.May, Proposed: agent})
 	if err != nil {
 		return View{}, err
 	}
@@ -313,7 +317,7 @@ func (e *Engine) Now(ctx context.Context, id string, w Who) (Run, error) {
 	return *all[0], nil
 }
 
-// Remove takes one away, with its log. Its owner does that, and whose Agenity it is.
+// Remove takes one away, with its log. Its owner does that, and whoever owns the project.
 func (e *Engine) Remove(ctx context.Context, id string, w Who) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -321,7 +325,7 @@ func (e *Engine) Remove(ctx context.Context, id string, w Who) error {
 	if is == nil {
 		return ErrNone
 	}
-	if a, _ := e.ownedNow(*is); !a.of(w) && !w.First {
+	if a, _ := e.ownedNow(*is); !a.of(w) && !w.Owns {
 		return ErrNotTheirs
 	}
 	if err := e.o.Store.Change(ctx, persistence.AutomationChange{Remove: []string{id}}); err != nil {

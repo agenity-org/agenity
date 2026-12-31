@@ -17,7 +17,7 @@
 </div>
 
 <style>
-  .empty { display: grid; justify-items: start; gap: var(--s2); max-width: 36rem; padding: var(--s4); background: var(--tint); }
+  .empty { display: grid; justify-items: start; gap: var(--s2); max-width: 36rem; padding: var(--s4); border-radius: var(--round); background: var(--tint); }
   p { color: var(--soft); }
   div > div { margin-top: var(--s1); }
 </style>

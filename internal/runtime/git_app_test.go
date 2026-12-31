@@ -40,6 +40,11 @@ func aGitHub(t *testing.T, paths ...string) *githubapptest.Host {
 // connects makes an App as a person does, for the organization, "" for ada herself.
 func connects(t *testing.T, state string, h *githubapptest.Host, organization string) (id, slug string) {
 	t.Helper()
+	return connectsFor(t, state, h, "", organization)
+}
+
+func connectsFor(t *testing.T, state string, h *githubapptest.Host, person, organization string) (id, slug string) {
+	t.Helper()
 	action, manifest, err := githubapp.Form(h.URL, organization, "http://localhost/back", "http://localhost/seen")
 	if err != nil {
 		t.Fatal(err)
@@ -52,16 +57,17 @@ func connects(t *testing.T, state string, h *githubapptest.Host, organization st
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err = ConnectGitApp(t.Context(), state, h.URL, u.Query().Get("code"), nil); err != nil {
+	if id, err = ConnectGitApp(t.Context(), state, person, h.URL, u.Query().Get("code"), nil); err != nil {
 		t.Fatal(err)
 	}
 	_, slug, _ = strings.Cut(id, "#")
 	return id, slug
 }
 
+// looksAgain asks GitHub about the Apps of everybody.
 func looksAgain(t *testing.T, state string) {
 	t.Helper()
-	if err := LookAtGitApps(t.Context(), state, "", true); err != nil {
+	if err := looksAt(t.Context(), state, func(*gitApp) bool { return true }, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,7 +88,7 @@ func opens(t *testing.T, r *Runtime, h *githubapptest.Host, name, path string, a
 	t.Helper()
 	address := h.Address(path)
 	dir := r.ProjectDir(must1(r.RepositoryDir(WorkspaceDir(r.stateDir, address), address))(t), account)
-	if err := r.CloneSignedIn(dir, address, account); err != nil {
+	if err := r.CloneSignedIn("", dir, address, account); err != nil {
 		t.Fatal(err)
 	}
 	info, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "sovereign-shell", Cwd: dir, AgentArgs: []string{"-c", "sleep 60"}})
@@ -95,7 +101,7 @@ func opens(t *testing.T, r *Runtime, h *githubapptest.Host, name, path string, a
 
 func appOf(t *testing.T, state, id string) AppSeen {
 	t.Helper()
-	all := must1(GitApps(state))(t)
+	all := must1(GitApps(state, ""))(t)
 	i := slices.IndexFunc(all, func(a AppSeen) bool { return a.ID == id })
 	if i < 0 {
 		t.Fatalf("there is no App %s", id)
@@ -184,7 +190,7 @@ func TestAnAgentHasALoginForItsOwnRepository(t *testing.T) {
 
 	// The key and the logins are in no environment, no answer and no file in the open.
 	env := strings.Join(r.prepareWorkspace(shop), "\n")
-	answer := string(must1(json.Marshal(must1(GitApps(state))(t)))(t)) + string(must1(json.Marshal(must1(LoadGitProviders(state))(t)))(t))
+	answer := string(must1(json.Marshal(must1(GitApps(state, ""))(t)))(t)) + string(must1(json.Marshal(must1(LoadGitProviders(state))(t)))(t))
 	secrets := []string{hers, his, strings.Split(h.Key(slug), "\n")[1]}
 	for _, secret := range secrets {
 		if strings.Contains(env, secret) || strings.Contains(answer, secret) {
@@ -244,11 +250,11 @@ func TestWhatOnlyAgenityMay(t *testing.T) {
 	if AgentsMayChangeWorkflows(state, h.Address("acme/shop")) {
 		t.Error("agents may change workflows, and nobody allowed it")
 	}
-	if err := LetAgentsChangeWorkflows(state, id, true); err != nil || workflows() != "write" || !AgentsMayChangeWorkflows(state, h.Address("acme/shop")) {
+	if err := LetAgentsChangeWorkflows(state, "", id, true); err != nil || workflows() != "write" || !AgentsMayChangeWorkflows(state, h.Address("acme/shop")) {
 		t.Errorf("allowed, and it is %q, %v", workflows(), err)
 	}
 	had := must1(GitAccounts(state, h.Address("acme/shop")))(t)[0].Token
-	if err := LetAgentsChangeWorkflows(state, id, false); err != nil || workflows() != "" {
+	if err := LetAgentsChangeWorkflows(state, "", id, false); err != nil || workflows() != "" {
 		t.Errorf("not allowed any more, and it is %q, %v", workflows(), err)
 	}
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -286,14 +292,14 @@ func TestAnAppForEachOrganization(t *testing.T) {
 	if a := theApp(t, state, company); a.CommitName != "Agenity" {
 		t.Errorf("without a person the commits are of %s", a.CommitName)
 	}
-	if _, err := r.RepositoryAccess(h.Address("acme/none")); err == nil {
+	if _, err := r.RepositoryAccess(h.Address("acme/none"), ""); err == nil {
 		t.Error("there is a repository that does not exist")
 	}
 }
 
 func accountFor(t *testing.T, r *Runtime, address string) string {
 	t.Helper()
-	p, err := r.RepositoryAccess(address)
+	p, err := r.RepositoryAccess(address, "")
 	if err != nil || p == nil {
 		t.Fatalf("%s: %+v, %v", address, p, err)
 	}
@@ -360,7 +366,7 @@ func TestProjectsMoveOver(t *testing.T) {
 		t.Errorf("the projects are %+v", list)
 	}
 
-	if err := DeleteGitProvider(state, id); err != nil {
+	if err := DeleteGitProvider(state, id, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !byToken("shop") || !byToken("bank") {
@@ -514,12 +520,12 @@ func TestADeletedApp(t *testing.T) {
 	next, slug := connects(t, state, h, "acme") // it takes the place of the one that is gone, and nobody has to remove that
 	h.Install(slug)
 	looksAgain(t, state)
-	if all := must1(GitApps(state))(t); len(all) != 1 || all[0].ID != next {
+	if all := must1(GitApps(state, ""))(t); len(all) != 1 || all[0].ID != next {
 		t.Errorf("connected again, and there are %+v", all)
 	}
-	if again, _ := connects(t, state, h, "acme"); len(must1(GitApps(state))(t)) != 2 {
+	if again, _ := connects(t, state, h, "acme"); len(must1(GitApps(state, ""))(t)) != 2 {
 		t.Errorf("%s has taken the place of one that works", again)
-	} else if err := DeleteGitProvider(state, again); err != nil {
+	} else if err := DeleteGitProvider(state, again, ""); err != nil {
 		t.Fatal(err)
 	}
 	r.prepareWorkspace(dir)

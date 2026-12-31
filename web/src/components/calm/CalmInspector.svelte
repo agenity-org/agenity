@@ -95,7 +95,7 @@
       {#if ticket}<div class="fact"><dt>{w.frame.itsTicket}</dt><dd><a {...ticketLink(ticket, s.team, s.name)}>{w.home.ticket(ticket.number)} {ticket.title}</a></dd></div>{/if}
       {#if calledOf(s.name) !== s.name}<div class="fact"><dt>{w.frame.handle}</dt><dd>@{s.name}</dd></div>{/if}
       {#if modelOf(s)}<div class="fact"><dt>{a.model}</dt><dd>{modelOf(s)}</dd></div>{/if}
-      {#if s.agent}<div class="fact"><dt>{a.program}</dt><dd>{s.agent}</dd></div>{/if}
+      {#if s.program_name || s.agent}<div class="fact"><dt>{a.program}</dt><dd>{s.program_name || s.agent}</dd></div>{/if}
       <div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : a.thisOne}</dd></div>
       <div class="fact"><dt>{a.active}</dt><dd>{s.idle_seconds == null || s.idle_seconds < 0 ? a.notYet : s.idle_seconds < 6 ? a.now : a.ago(s.idle_seconds)}</dd></div>
       {#if !repo && !s.where && s.cwd}<div class="fact"><dt>{a.folder}</dt><dd>{s.cwd}</dd></div>{/if}

@@ -286,8 +286,8 @@ func (g group) box() letter {
 	return l
 }
 
-// asRead puts the letters of a line that is read from right to left in the order in which they are read. Files have them
-// in the one order or the other, and some have both in one line, so here their places count.
+// asRead puts the letters of a line with a part that is read from right to left in the order in which they are read. Files
+// have them in the one order or the other, and some have both in one line, so here their places count.
 func asRead(line []letter, backwards bool) []letter {
 	var all []group
 	var marks []letter
@@ -340,25 +340,28 @@ func asRead(line []letter, backwards bool) []letter {
 			all = slices.Insert(all, i, group{letters: []letter{{is: ' '}}})
 		}
 	}
-	// Numbers and Latin letters, and what stands between them, are read from left to right.
-	first := func(i int) rune { return all[i].letters[0].is }
-	western := func(i int) bool { return directionOf(first(i)) > 0 || unicode.IsDigit(first(i)) }
-	for i := 0; i < len(all); i++ {
-		if !western(i) {
-			continue
-		}
-		end := i + 1
-		for j := i + 1; j < len(all) && directionOf(first(j)) >= 0; j++ {
-			if western(j) {
-				end = j + 1
+	if first := func(i int) int { return directionOf(all[i].letters[0].is) }; runsFromLeft(all) {
+		slices.Reverse(all)
+		for i := 0; i < len(all); i++ {
+			if first(i) >= 0 {
+				continue
 			}
+			end := i
+			for j := i; j < len(all) && first(j) <= 0; j++ {
+				if first(j) < 0 {
+					end = j + 1
+				}
+			}
+			slices.Reverse(all[i:end])
+			latinInside(all[i:end])
+			i = end - 1
 		}
-		slices.Reverse(all[i:end])
-		i = end - 1
+	} else {
+		latinInside(all)
 	}
 	// A bracket that opens is drawn like one that closes here. Some files say the one and some the other, so it counts
 	// on which side of it the word stands.
-	open := 0
+	first, open := func(i int) rune { return all[i].letters[0].is }, 0
 	for i := range all {
 		other := brackets[first(i)]
 		if other == 0 {
@@ -384,6 +387,72 @@ func asRead(line []letter, backwards bool) []letter {
 		out = append(out, g.letters...)
 	}
 	return out
+}
+
+// runsFromLeft says whether a line runs from left to right although something in it does not: it begins and ends in Latin
+// letters and has no fewer of them, or there is only a word or two of the others.
+func runsFromLeft(all []group) bool {
+	var ends []int
+	latin, others := 0, 0
+	for _, g := range all {
+		switch d := directionOf(g.letters[0].is); {
+		case d > 0:
+			latin++
+			ends = append(ends, d)
+		case d < 0:
+			others++
+			ends = append(ends, d)
+		}
+	}
+	return latin > 6*others || latin >= others && ends[0] > 0 && ends[len(ends)-1] > 0
+}
+
+// latinInside puts numbers and Latin letters, and what stands between them, in their order again: they are read from left
+// to right also in a text that is not.
+func latinInside(all []group) {
+	first := func(i int) rune { return all[i].letters[0].is }
+	western := func(i int) bool { return directionOf(first(i)) > 0 || unicode.IsDigit(first(i)) }
+	next := func(i int) rune { // the letter or digit that comes from here on, 0 when it is none of them
+		for ; i < len(all) && directionOf(first(i)) >= 0; i++ {
+			if western(i) {
+				return first(i)
+			}
+		}
+		return 0
+	}
+	partner := func(i int) int { // of a bracket around such letters, 0 when it has none
+		if brackets[first(i)] == 0 {
+			return 0
+		}
+		for k := i + 1; k < len(all) && directionOf(first(k)) >= 0; k++ {
+			if first(k) == first(i) || first(k) == brackets[first(i)] {
+				if slices.ContainsFunc(all[i:k], func(g group) bool { return directionOf(g.letters[0].is) > 0 || unicode.IsDigit(g.letters[0].is) }) {
+					return k
+				}
+				return 0
+			}
+		}
+		return 0
+	}
+	latin := func(r rune) bool { return directionOf(r) > 0 }
+	for i := 0; i < len(all); i++ {
+		if !western(i) && (partner(i) == 0 || !latin(next(partner(i)+1))) { // "Article (18)" begins with its bracket here
+			continue
+		}
+		end, last := i, rune(0)
+		for j := i; j < len(all) && directionOf(first(j)) >= 0; j++ {
+			if k := partner(j); k > 0 {
+				if j > i && !latin(last) && !latin(next(k+1)) { // the number 18 before "(Article 18)" stands for itself
+					break
+				}
+				j, end, last = k, k+1, next(j)
+			} else if western(j) {
+				end, last = j+1, first(j)
+			}
+		}
+		slices.Reverse(all[i:end])
+		i = end - 1
+	}
 }
 
 var brackets = map[rune]rune{'(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '«': '»', '»': '«'}

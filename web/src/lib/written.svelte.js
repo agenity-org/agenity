@@ -21,7 +21,7 @@ const under = (person) => `${OF}${encodeURIComponent(person)}/`;
 const reads = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const stored = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith(OF)); } catch { return []; } };
 function lays(person, key, value) {
-  if (person === null) return;
+  if (person === null || value?.given?.files) return; // files are too much for it: they stay while the page is open
   try { if (value) localStorage.setItem(under(person) + key, JSON.stringify(value)); else localStorage.removeItem(under(person) + key); } catch {} // full, or not allowed: it stays while the page is open
 }
 function put(key, value) {
@@ -89,13 +89,13 @@ export function newId() {
   return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
 }
 
-// What has not arrived: { to, body, answers, place, at, noLine, why } by its ID. `to` is an agent, or `question` is what it answers on Home. `noLine`: it found nobody, and waits for the
-// line. `why` is what the daemon said when it did not take it: then it waits for the person.
+// What has not arrived: { to, body, answers, place, at, noLine, why } by its ID. `to` is an agent. Or it is for something in the Inbox: `question` is what it answers, with what was `given` to its
+// form, and `under` is where the person asks back. `noLine`: it found nobody, and waits for the line. `why` is what the daemon said when it did not take it: then it waits for the person.
 const outbox = () => [...out].map(([k, m]) => ({ ...m, id: k.slice(4) })).sort((a, b) => (a.at < b.at ? -1 : 1));
-const lane = (m) => (m.question ? `question ${m.question}` : `to ${m.to}`);
+const lane = (m) => (m.question || m.under ? `question ${m.question || m.under}` : `to ${m.to}`);
 let newest = 0;
 
-/** Writes to an agent, or answers a question of Home. It goes out as soon as it can. `id`: it has been on its way already under this one. */
+/** Writes to an agent, answers something in the Inbox, or asks back there. It goes out as soon as it can. `id`: it has been on its way already under this one. */
 export function sends(m, id = newId()) {
   newest = Math.max(Date.now(), newest + 1);
   put(`out/${id}`, { ...m, place: m.to && inFront(), at: new Date(newest).toISOString() });
@@ -119,9 +119,11 @@ export function unsent(to) {
 export const notTaken = () => outbox().filter((m) => m.why);
 /** How much a sign-out would take away. */
 export const notArrived = () => outbox().length;
+/** What they have asked back under something in the Inbox, and what is not there yet or was not taken. */
+export const sayingUnder = (id) => [...outbox().filter((m) => m.under === id), ...[...arrived.values()].filter((m) => m.under === id || (m.said && m.question === id))];
 /** The answer to a question that this page has sent, or is about to, as above. `arrived`: the daemon has it. null while there is none. */
 export function answering(question) {
-  const those = [...outbox(), ...arrived.values()].filter((m) => m.question === question || m.answers?.includes(question));
+  const those = [...outbox(), ...arrived.values()].filter((m) => !m.said && (m.question === question || m.answers?.includes(question)));
   return those.find((m) => !m.why) ?? those[0] ?? null;
 }
 /** The chat with this agent shows these messages now. */
@@ -164,17 +166,23 @@ async function goesTo(one, now) {
   } finally { busy.delete(one); }
 }
 
+/** Whether this is what the daemon has already: then the answer had arrived, and only the word of it was lost. */
+function had(item, { body, given = {} }) {
+  if (item?.how !== 'answered') return false;
+  const { choices, date, text, files } = given, says = (part) => !part || item.said.includes(part);
+  return item.said === body || ((choices || date || files) && (!choices || `${item.chose}` === `${choices}`) && says(date) && says(text) && (files || []).every((f) => says(f.name)));
+}
 /** Whether the next one can go: this one has arrived, or the daemon does not take it. */
 async function arrives({ id, ...m }) {
   const person = who, key = `out/${id}`;
-  const [to, body] = m.question ? [`/api/v1/for-you/${encodeURIComponent(m.question)}/answer`, asMessage(undefined, undefined, { text: m.body, by: writer(), place: undefined })]
+  const [to, body] = m.question ? [`/api/v1/inbox/${encodeURIComponent(m.question)}/answer`, asMessage(undefined, undefined, { ...(m.given ?? { text: m.body }), id, by: writer(), place: undefined })]
+    : m.under ? [`/api/v1/inbox/${encodeURIComponent(m.under)}/say`, asMessage(undefined, undefined, { text: m.body, id, by: writer(), place: undefined })]
     : [chatAddress(m.to, 'messages'), asMessage(m.body, m.answers, { id, by: writer(), place: m.place })];
   const r = await fetch(to, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => null);
   const says = await r?.json().catch(() => null);
   const here = person === who && out.has(key);
-  const had = !!says?.item && says.item.said === m.body; // the answer had arrived, and only the word of it was lost
-  if ((r?.ok && says?.id) || had) { // a gate in front can say 200 too, with its own page
-    if (here) { out.delete(key); arrived.set(id, { ...m, id, arrived: true, noLine: false, missed: says.missed }); }
+  if ((r?.ok && (says?.id || says?.item || says?.line)) || (m.question && had(says?.item, m))) { // a gate in front can say 200 too, with its own page
+    if (here) { out.delete(key); arrived.set(id, { ...m, given: undefined, id, arrived: true, arrivedAt: Date.now(), noLine: false, missed: says.missed, said: !!says.line }); } // said: they asked back, and it is open still
     lays(person, key, null);
     tries.delete(id);
     loadChats();

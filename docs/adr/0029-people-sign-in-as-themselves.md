@@ -1,6 +1,7 @@
 # 0029: People sign in as themselves
 
-- Status: accepted, 30 December 2026
+- Status: accepted, 30 December 2026. What it said about projects that are common to all, about lending a subscription and about writing to a lead of somebody else is replaced by
+  [0062](0062-a-project-belongs-to-people.md): a project belongs to people
 - Patterns: token verification at the resource (the signature of the issuer counts, on each request); default deny (a table says who may call each
   route); capability link (a random code, once, for a day); server-side sessions that can be ended; anti-corruption layer (a person is an ID of
   Agenity, whatever the way in calls them); additive schema change; CP on one machine (what cannot be written down does not count)
@@ -38,7 +39,7 @@ to be rewritten at the update, a phone that was connected goes on and is theirs,
 
 Whom the setting names *is* the first person: also when they came once before, for example before their address was checked, and also when somebody else
 was it until now. What they had under their own ID comes along. Whoever was it before gets an ID of their own at that moment, and keeps the subscriptions and
-phones that they have connected. The log and the events say that it changed. The list keeps who was the first person, and from when until when. So what somebody has said to
+phones that they have connected, and their accounts elsewhere ([0050](0050-documents-that-lie-elsewhere.md)). The log and the events say that it changed. The list keeps who was the first person, and from when until when. So what somebody has said to
 Agenity itself, was asked or has kept while they were it stays theirs, and whom the setting names gets only what is from before and their own. That holds for what waits at that moment too: a
 question that is open, something that goes on to an agent after its step, a yes to a plan, an answer that an agent owes them. The change happens when Agenity
 starts with the new setting. When two people match it, whoever is the first person already stays it. A new address at the issuer takes nothing away from somebody who was
@@ -53,8 +54,8 @@ first.** Nobody comes in, the start says which setting is missing, and the page 
 else read the conversations and get the subscriptions of somebody whom Agenity cannot know.
 
 **5. One table says who may call each route** (`whoMay` in `internal/runtimehttp/who_asks.go`): everybody, a person, or only the first person. A route without a
-line answers nobody. A test walks all routes and is red for one without a line. Projects are common to all who may sign in. A right for each project has its
-place in that table some day; nothing of it is built.
+line answers nobody. A test walks all routes and is red for one without a line. What somebody may do in a project is asked after that, in one place too: a project belongs to
+people, see [0062](0062-a-project-belongs-to-people.md).
 
 **6. What carries the person.**
 
@@ -79,16 +80,16 @@ one place where work gets its account, not at the places that ask for it (`inter
   not for it any more, it goes on elsewhere at once.
 - When that person has none, or none with room, **the work waits**, and says in one sentence whose subscription it needs and where that person connects one. It never
   goes to somebody else's by itself.
-- A person can **lend** theirs to a project, by name: only they, and they alone take it back. The project shows what is lent and by whom. What was lent is used
-  after the own ones of whoever ordered the work. It ends with the project.
+- Nobody lends theirs. When it is used up, somebody else who may order work in the project takes the work over, and it goes on with theirs
+  ([0062](0062-a-project-belongs-to-people.md), 3).
 - Naming, moving, switching off or removing the subscription of somebody else is refused (403), for the first person too. One exception: what somebody has left who
   was taken out, the first person can remove, for nobody else could. Nothing runs on it from the moment they were taken out.
 - The switch with which agents hand over by themselves holds for everybody, so it is the first person's.
 - **Agenity itself** answers each person on what is theirs, and an agent on what belongs to whoever ordered that agent's work. Each person chooses its model for
   themselves. Whoever has nothing on which it could answer reads that in their conversation, their message waits, and nobody else waits for it.
 - What the installation brings belongs to nobody, and all may use it. A key for a place where computers are rented is one for the whole installation, as a voice is.
-- Whoever writes to a lead gives it work, and that work runs on the subscription of whoever began the project: people who share an Agenity trust each other with the
-  projects. Who does not want that lends nothing and begins their own project.
+- Whoever writes to a lead gives it work. So an agent that runs on what somebody has connected hears the words of nobody else
+  ([0062](0062-a-project-belongs-to-people.md), 3).
 
 We looked at two other ways. One list with a mark for "may be used by others" is a pool with a fence: a forgotten mark, and somebody pays for work that they
 did not order. A program for each person would separate them best, and cost the memory of one for each ([0019](0019-agenity-is-an-agent-with-four-tools.md)).
@@ -121,7 +122,7 @@ at the one place where rows and items are read, not in each view.
   proof, and never "you" to each of them. What a project knows ([0036](0036-what-a-project-knows.md)) is read from its repository and its tickets, and from no conversation.
 - When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. It hears from when its question was, and not what it said: what is written to it
   then, everybody in the project reads. A yes of theirs that no lead has noted yet does not hold.
-- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room, a ticket or a file what
+- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever may look into its project may open it, but for an agent that has the mark of 6d for documents. An agent can also write into the team room, a ticket or a file what
   somebody has told it alone; it reads at each such answer, and before it hands over, that it does not ([0036](0036-what-a-project-knows.md), 10a), and nothing enforces that.
 
 **6d. Whose words a message has in it is a mark, and no text.** The daemon sets it when it sends the message, for only then it is known: an answer to what one person was asked alone, or their own
@@ -135,6 +136,18 @@ one: the others then read that there was an answer, and see less, never more.
 - **What Agenity itself tells an agent** when it goes on after a restart has the last orders of that agent in it. It is for the agent, and no person reads it, not even whoever gave the order. The lead of
   that agent reads its orders there too, but not an answer that is between it and somebody else.
 - **An event says that there is an answer to a plan**, and none of its words.
+- **What an agent says that has read a document which not everybody may open** ([0050](0050-documents-that-lie-elsewhere.md)) is read by those who may open it. No program sees in which sentence the
+  words of a document are, so the mark is on the agent, before it gets the first passage: the persons who may open all that it has got (`only:` with their IDs; code: `internal/runtime/only.go`). From then on
+  it is on each message, question, decision, note and event of that agent, on what it is doing, on its last words and on its screen, on the page and on the phone. The others read "Only Grace reads it."
+  What it said before stays as it was.
+  - The mark stays as long as the agent does: over a restart, for the one that goes on in its place, and for each that it starts. A new agent begins without one.
+  - Whoever gets words of such an agent has its mark too, and gets none when somebody reads along there who may not open the document. To another project it can write nothing; its person does.
+    An agent that is there for one task, as that of an automation, gets none: everybody can read what comes out of it.
+  - Agenity itself tells such words only those persons, when they ask. A conversation in which it did passes nothing on to an agent that others read.
+  - The mark is of the human, as everything here: when somebody else becomes the first person, it goes with whoever it named.
+  - *What everybody reads all the same:* files, commits, tickets, plans and reviews that an agent writes. They are what a project is made of. The agent hears with each document that it writes its words
+    into none of them and names the document there and its place, and the page says it before a folder is chosen.
+  - When a project belongs to some of the people, that is asked first, and this mark after it: it only ever takes away.
 
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for
@@ -160,7 +173,7 @@ are a weekend and a day; shorter would stop phones of people who do not open the
 | Repudiation | A message, a yes and a no carry the ID of who gave them, and the page shows the name. So do a rename, a stop, a new start, a hand-over and new instructions of an agent, and a change of the rules for all |
 | Information | The conversations with Agenity itself, and what goes on from them to a project (see 6b). A test asks every route as somebody else and looks for a word of them. A link is worth something to whoever has it: it is for one use, and the list shows who came in. The log never has a token or a code |
 | Denial of service | A token with an unknown key can make Agenity ask the issuer once in 30 seconds; the first one asks at once, and all who wait share its answer. Who has no subscription holds up nobody else. When the issuer is away, known keys count for a day more |
-| Elevation | Only the first person lets somebody in or takes somebody out. Whoever is taken out loses their sessions, phones and links at that moment, and terminals and streams that are open end. The first person can make a link for somebody and come in as them: each person sees under "People" where they are signed in and with whose link, ends what is not theirs, and each of their browsers says it when another one has come in after it. Only the browser in which they have read that stops saying it, so whoever came in as them cannot take the word away. A browser says itself what it is called, so that is only a hint An agent runs on what belongs to whoever ordered its work, for whoever may write to it: people who share an Agenity trust each other with the projects |
+| Elevation | Only the first person lets somebody in or takes somebody out. Whoever is taken out loses their sessions, phones and links at that moment, and terminals and streams that are open end. The first person can make a link for somebody and come in as them: each person sees under "People" where they are signed in and with whose link, ends what is not theirs, and each of their browsers says it when another one has come in after it. Only the browser in which they have read that stops saying it, so whoever came in as them cannot take the word away. A browser says itself what it is called, so that is only a hint. What somebody can do in a project, and to its agents, is in [0062](0062-a-project-belongs-to-people.md) |
 
 ## What follows
 

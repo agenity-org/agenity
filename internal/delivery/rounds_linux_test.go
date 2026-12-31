@@ -39,6 +39,7 @@ type bench struct {
 	shut    func()
 	mise    string
 	away    atomic.Bool            // the Git server gives no commits
+	looks   atomic.Pointer[func()] // happens once, in the middle of the next look
 	noWalls bool                   // this computer closes nothing beside Agenity, as a Mac
 	keepJob time.Duration          // how long a building keeps a box that nobody asks for
 	safety  *safety.Search         // see searches
@@ -106,6 +107,9 @@ func (c *crew) heard(agent string) (all []string) {
 }
 
 func (b *bench) Heads(context.Context, string) (map[string]string, string, error) {
+	if one := b.looks.Swap(nil); one != nil {
+		(*one)()
+	}
 	out, err := exec.Command("git", "-C", b.origin, "for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/heads").Output()
 	heads := map[string]string{}
 	for line := range strings.Lines(string(out)) {

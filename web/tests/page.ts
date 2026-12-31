@@ -1,32 +1,82 @@
-// What a person does on every page: the places, what stands in More, the settings, the panes. The same for all page tests.
+// What a person does on every page (docs/adr/0064): the menu, the tabs, the person's own pages, the panes. The same for all page tests.
 import { expect, type Locator, type Page } from '@playwright/test';
 
-/** The names of the places: at the left, on a phone below. */
-export const bar = (page: Page) => page.getByRole('navigation', { name: 'Agenity' });
-/** One of them. Behind its name can stand how much is new there. */
+/** The menu: at the left, on a phone below. */
+export const bar = (page: Page) => page.getByRole('navigation', { name: 'Agenity', exact: true });
+/** One name in it. Behind it can stand how much is new there. */
 export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*| Something new| An agent needs you)?$`) });
 /** Which place fills the page, by its address: 'board', 'agent'. */
 export const at = (page: Page) => page.locator('#content').getAttribute('data-place');
 
 const wide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 960;
-/** The conversation stands beside the place, or it is one. */
+/** The conversation beside the page: there once one has begun it. */
 export const beside = (page: Page) => page.getByRole('complementary', { name: 'Conversation' });
+/** The person has begun a conversation beside the page already, before this one was loaded. */
+export const withTalk = (page: Page) => page.addInitScript(() => { if (self.origin === 'null') return; if (!sessionStorage.getItem('test-talk')) { sessionStorage.setItem('test-talk', '1'); sessionStorage.setItem('ws-beside', '1'); } });
+/** The field at the bottom of a page: with whom one speaks, and what one says. */
+export const field = (page: Page) => page.getByTestId('field');
 
-/** Goes to a place in the bar. On a phone the first tap leads to where one was in it, the second one to its beginning. */
+const MORE = ['Library', 'People', 'Connectors', 'Places', 'Records', 'Projects', 'Team room', 'Side by side'];
+/** Goes to a page of the menu. On a phone some of them stand behind More, and the first tap on Chat leads into the conversation where one was. */
 export async function go(page: Page, name: string) {
-  await place(page, name).click();
-  if (name === 'Team' && !wide(page)) { if (await at(page) !== 'team') await place(page, name).click(); await expect(page.locator('[data-place="team"]')).toBeVisible(); }
+  if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); if (name === 'Team') await expect(page.locator('[data-place="team"], [data-place="watch"]')).toBeVisible(); return; }
+  if (await at(page) !== 'more') await place(page, 'More').click();
+  await page.getByTestId('more').getByRole('link', { name: new RegExp(`^${name}\\b`) }).click();
+}
+/** Whose things a page of the library shows: 'Mine', 'Projects', 'Organization'. */
+export const whose = (page: Page, name: string) => page.getByRole('group', { name: 'Whose it is' }).getByRole('link', { name, exact: true });
+/** A tab of the page. */
+export const tab = (page: Page, name: string) => page.locator('#content').getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}( \\d+)?$`) });
+
+/** The person's own pages, behind their picture: 'Appearance', 'My subscriptions'. */
+export async function own(page: Page, name?: string) {
+  if (!wide(page) && !(await page.getByTestId('me').isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
+  if (!(await ownPages(page).isVisible())) await page.getByTestId('me').click();
+  if (name) await page.getByTestId('own-pages').getByRole('link', { name: new RegExp(`^${name}\\b`) }).click();
+}
+/** One of the four pages of the organization, or a tab in it. */
+export async function organization(page: Page, name: string, itsTab?: string) { await go(page, name); if (itsTab) await tab(page, itsTab).click(); }
+
+// Where each thing that Agenity can be told to do stands.
+const OWN = ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices'];
+const TOLD: Record<string, [string, string?]> = {
+  People: ['People'], Roles: ['People', 'Roles of agents'], 'Git accounts': ['Connectors'], Places: ['Places'], Checks: ['Places'], Clusters: ['Places'], 'All agents': ['Places', 'All agents'], Skills: ['Places', 'Skills'],
+  'Project rules': ['Places', 'Project rules'], About: ['Places', 'About Agenity'],
+};
+/** Goes to where this is told: 'Appearance' of the person's own pages, 'Skills' of the organization, 'Costs and limits' at Home. */
+export async function tells(page: Page, name: string) {
+  if (OWN.includes(name)) return own(page, name);
+  if (name === 'Costs and limits') { await go(page, 'Home'); return tab(page, 'Speed and cost').click(); }
+  await organization(page, ...TOLD[name]);
+}
+/** What opens at the person's picture. */
+export const ownPages = (page: Page) => page.getByTestId('own-pages');
+/** Begins new work: at Home, at the projects, on a phone also behind More. */
+export async function newWork(page: Page) {
+  const button = page.locator('#content').getByRole('button', { name: 'New work', exact: true }), begins = page.locator('#content').getByTestId('ws-start');
+  if (!(await button.or(begins).count())) await go(page, 'Home');
+  // Where nobody is at work yet the page itself asks what there is to do, as soon as the daemon has said so.
+  await expect(async () => { if (!(await begins.count())) await button.first().click({ timeout: 1000 }); }).toPass();
+}
+/** What fills the page. */
+export const content = (page: Page) => page.locator('#content');
+/** Signs out, behind the person's picture. */
+export async function signsOut(page: Page) { await own(page); await page.getByTestId('own-pages').getByRole('button', { name: 'Sign out' }).click(); }
+
+/** Opens what Home has of one project below its numbers. */
+export async function unfolds(page: Page) {
+  await expect(page.getByTestId('numbers')).toBeVisible();
+  const fold = page.getByTestId('more').getByRole('button').first();
+  if ((await fold.count()) && (await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
 }
 
-/** Goes to a view as a person does it. Arrangements of panes stand under Team, side by side. */
+/** Goes to a view as a person does it. Arrangements of panes stand under Team, as terminals. */
 export async function show(page: Page, name: string) {
-  if (name === 'Chat') { await beside(page).or(place(page, 'Talk')).first().waitFor(); if (!(await beside(page).count())) await go(page, 'Talk'); return; }
-  if (name === 'State') { if (wide(page)) await go(page, 'State'); else await more(page, 'State'); return; }
-  if (name === 'Team room' && !wide(page)) { await more(page, name); return; }
-  if (name === 'Team room') { await go(page, 'Team'); await page.locator('#content').getByRole('link', { name: 'Team room' }).click(); return; }
-  if (['Home', 'Board', 'Team', 'Library'].includes(name)) { await go(page, name); return; }
+  if (name === 'Team room') { await go(page, wide(page) ? 'Team' : 'Team room'); if (wide(page)) await page.locator('#content').getByRole('link', { name: 'Team room' }).click(); return; }
+  if (name === 'State') { await go(page, 'Home'); await unfolds(page); return; }
+  if (['Home', 'Inbox', 'Chat', 'Board', 'Team', 'Library', 'People', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
   await go(page, 'Team');
-  await page.locator('#content').getByRole('link', { name: 'Side by side' }).click();
+  if (wide(page) || !page.url().includes('#/watch')) await page.getByTestId('team-shows').getByText('Terminals').click(); // a phone that has chosen them once is there already
   await arrange(page, name);
 }
 /** The arrangement that is shown, and all of them. */
@@ -50,28 +100,13 @@ export async function newArrangement(page: Page) {
   await expect(arrangement(page)).toContainText(/Arrangement \d/);
 }
 
-/** Opens More, or chooses something in it. */
-export async function more(page: Page, name?: string) {
-  if (wide(page)) await place(page, 'More').click();
-  else if (!['more', 'settings'].includes((await at(page))!)) {
-    const sign = page.getByRole('link', { name: 'More', exact: true });
-    if (await at(page) === 'talk' && !(await sign.count())) await place(page, 'Talk').click(); // from a conversation to all of them
-    await sign.click();
-  }
-  else if (await at(page) === 'settings') await settings(page).getByRole('link', { name: 'More' }).click();
-  await settings(page).waitFor();
-  if (name) await settings(page).getByRole('button', { name, exact: true }).or(settings(page).getByRole('link', { name, exact: true })).click();
-}
-
 /** The projects on which other people work too. */
 export async function withOthers(page: Page) {
-  if (wide(page)) await place(page, 'Projects').click(); else await more(page, 'Projects');
+  if (!(await page.getByTestId('more-projects').isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
+  await page.getByTestId('more-projects').click();
+  await page.getByTestId('projects-list').getByRole('link', { name: 'All projects' }).click();
   await page.getByRole('region', { name: 'Projects with others' }).getByRole('button', { name: 'Open' }).click();
 }
-
-export const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
-/** Opens the settings, in a section. */
-export async function openSettings(page: Page, section?: string) { await more(page, section); }
 
 /** Where something stands once it has come to rest: a sheet slides in from below on a phone. */
 export async function restsAt(it: Locator) {

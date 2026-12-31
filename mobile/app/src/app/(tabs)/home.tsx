@@ -7,7 +7,7 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { restsTogether, whyTheyRest } from '../../../../../web/src/lib/agentHalt.js';
 import frame from '../../../../../web/src/words/frame.js';
-import t from '../../../../../web/src/words/home.js';
+import t from '../../words/home.js';
 import { AsOf } from '../../parts/AsOf';
 import { Badge } from '../../parts/Badge';
 import { Bar } from '../../parts/Bar';

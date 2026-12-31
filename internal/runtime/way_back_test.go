@@ -77,7 +77,7 @@ func TestTheWayBackFromAnApp(t *testing.T) {
 	h.Install(slug, "acme/moved", "acme/begun", "acme/bank")
 	looksAgain(t, state)
 	account := theApp(t, state, id)
-	if err := r.CloneSignedIn(WorkspaceDir(state, begun), begun, account); err != nil {
+	if err := r.CloneSignedIn("", WorkspaceDir(state, begun), begun, account); err != nil {
 		t.Fatal(err)
 	}
 	runs := map[string]*farRun{}
@@ -122,7 +122,7 @@ func TestTheWayBackFromAnApp(t *testing.T) {
 	// It writes the list again, with the token that it took.
 	for _, p := range before {
 		if len(p.Accounts) == 0 {
-			p.Accounts = []boundAccount{{GitServer(p.Address), token.ID, token.Login}}
+			p.Accounts = []boundAccount{{GitServer(p.Address), token.ID, token.Login, ""}}
 		}
 	}
 	if err := os.WriteFile(projectsPath(state), must1(json.Marshal(before))(t), 0o600); err != nil {
@@ -130,7 +130,7 @@ func TestTheWayBackFromAnApp(t *testing.T) {
 	}
 	looksAgain(t, state)
 	withTheApp("after the way back and forth")
-	if err := DeleteGitProvider(state, id); err != nil {
+	if err := DeleteGitProvider(state, id, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !givesTheToken(r, WorkspaceDir(state, moved)) || !givesTheToken(r, WorkspaceDir(state, begun)) {
@@ -147,7 +147,7 @@ func TestTheWayBackWithoutAToken(t *testing.T) {
 	id, slug := connects(t, state, h, "acme")
 	h.Install(slug, "acme/shop")
 	looksAgain(t, state)
-	if err := r.CloneSignedIn(WorkspaceDir(state, address), address, theApp(t, state, id)); err != nil {
+	if err := r.CloneSignedIn("", WorkspaceDir(state, address), address, theApp(t, state, id)); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range projects0360(t, state) {

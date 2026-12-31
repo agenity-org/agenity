@@ -20,8 +20,10 @@ import (
 )
 
 // aShop is a project with a repository whose first ticket was closed yesterday, and with a log.
-func aShop(t *testing.T) (*talkers, *boardtest.Host, ledger.Log) {
-	h := newTalkers(t)
+func aShop(t *testing.T) (*talkers, *boardtest.Host, ledger.Log) { return aShopIn(t, true) }
+
+func aShopIn(t *testing.T, database bool) (*talkers, *boardtest.Host, ledger.Log) {
+	h := newTalkersIn(t, database)
 	git, log := h.sells()
 	return h, git, log
 }
@@ -594,28 +596,30 @@ func TestHowAProjectStands(t *testing.T) {
 		"Nothing is planned yet, and one agent is at work.":                               {aProject{repo: "r", agents: 1, read: now, work: make([]worksNow, 1), issues: []board.Issue{{Number: 1}}, own: map[int]bool{1: true}, counted: ledger.Lines{Own: 2, OwnLeft: 2}}, 0},
 		"0 of 1 ticket is proven, and nobody is at work now.":                             {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
 	} {
-		if got := howItStands(one.p, one.forYou, nil, now); got != want {
+		if got := howItStands(one.p, forThem{questions: one.forYou}, nil, now); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
 	for want, got := range map[string]string{
-		"24 of 32 points are proven, and nobody is at work: it has asked Ada and Eve something.": howItStands(with(24, 32, nil), 0, []string{"Ada", "Eve"}, now),
-		"24 of 32 points are proven, and nobody is at work: one question waits for you. ":        howItStands(with(24, 32, nil), 1, []string{"Ada"}, now) + " ",
-		"All 32 points are proven, and nobody is at work: it has asked Ada something.":           howItStands(with(32, 32, nil), 0, []string{"Ada"}, now),
+		"24 of 32 points are proven, and nobody is at work: it has asked Ada and Eve something.": howItStands(with(24, 32, nil), forThem{questions: 0}, []string{"Ada", "Eve"}, now),
+		"24 of 32 points are proven, and nobody is at work: one question waits for you. ":        howItStands(with(24, 32, nil), forThem{questions: 1}, []string{"Ada"}, now) + " ",
+		"All 32 points are proven, and nobody is at work: it has asked Ada something.":           howItStands(with(32, 32, nil), forThem{questions: 0}, []string{"Ada"}, now),
 
-		"Nobody is at work now in your 3 projects, and nothing waits for you.":                                         howAllStand(3, nil, 0, 0, 0, false, false),
-		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":              howAllStand(2, []string{"shop"}, 1, 1, 0, false, false),
-		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and nothing waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, 0, 0, false, false),
-		"3 of your 5 projects are finished. 2 agents are at work in your 2 other projects, and nothing waits for you.": howAllStand(5, []string{"a", "b", "c"}, 2, 0, 0, false, false),
-		"Your 2 projects are finished.":                                                         howAllStand(2, []string{"shop", "blog"}, 0, 0, 0, false, false),
-		"“shop” is finished.":                                                                   howAllStand(1, []string{"shop"}, 0, 0, 0, false, false),
-		"2 agents are at work, and nothing waits for you.":                                      howAllStand(3, nil, 2, 0, 0, false, true),
-		"“shop” is finished. One agent is at work, and nothing waits for you.":                  howAllStand(1, []string{"shop"}, 1, 0, 0, false, true),
-		"One agent is at work in your 2 projects, and one agent needs you.":                     howAllStand(2, nil, 1, 0, 1, false, false),
-		"Nobody is at work now, 2 questions wait for you, and 3 agents need you.":               howAllStand(1, nil, 0, 2, 3, false, false),
-		"“shop” is finished. Nobody is at work now, and one agent needs you.":                   howAllStand(1, []string{"shop"}, 0, 0, 1, false, false),
-		"4 agents are at work in your 3 projects, and one question waits for you.":              howAllStand(3, nil, 4, 1, 0, false, false),
-		"One ticket was in work in your 3 projects, and 2 questions waited for you.":            howAllStand(3, nil, 1, 2, 0, true, false),
+		"Nobody is at work now in your 3 projects, and no question waits for you.":                                         howAllStand(3, nil, 0, forThem{questions: 0}, 0, false, false),
+		"“shop” is finished. One agent is at work in your other project, and one question waits for you.":                  howAllStand(2, []string{"shop"}, 1, forThem{questions: 1}, 0, false, false),
+		"“shop” and “blog” are finished. Nobody is at work now in your 2 other projects, and no question waits for you.":   howAllStand(4, []string{"shop", "blog"}, 0, forThem{questions: 0}, 0, false, false),
+		"3 of your 5 projects are finished. 2 agents are at work in your 2 other projects, and no question waits for you.": howAllStand(5, []string{"a", "b", "c"}, 2, forThem{questions: 0}, 0, false, false),
+		"Your 2 projects are finished.":                                                         howAllStand(2, []string{"shop", "blog"}, 0, forThem{questions: 0}, 0, false, false),
+		"“shop” is finished.":                                                                   howAllStand(1, []string{"shop"}, 0, forThem{questions: 0}, 0, false, false),
+		"2 agents are at work, and no question waits for you.":                                  howAllStand(3, nil, 2, forThem{questions: 0}, 0, false, true),
+		"“shop” is finished. One agent is at work, and no question waits for you.":              howAllStand(1, []string{"shop"}, 1, forThem{questions: 0}, 0, false, true),
+		"One agent is at work in your 2 projects, and one agent needs you.":                     howAllStand(2, nil, 1, forThem{questions: 0}, 1, false, false),
+		"Nobody is at work now, 2 questions wait for you, and 3 agents need you.":               howAllStand(1, nil, 0, forThem{questions: 2}, 3, false, false),
+		"“shop” is finished. Nobody is at work now, and one agent needs you.":                   howAllStand(1, []string{"shop"}, 0, forThem{questions: 0}, 1, false, false),
+		"4 agents are at work in your 3 projects, and one question waits for you.":              howAllStand(3, nil, 4, forThem{questions: 1}, 0, false, false),
+		"All 32 points are proven, and nobody is at work: one thing waits for you.":             howItStands(with(32, 32, nil), forThem{more: 1}, nil, now),
+		"One agent is at work in your 2 projects, and 3 things wait for you.":                   howAllStand(2, nil, 1, forThem{1, 2}, 0, false, false),
+		"One ticket was in work in your 3 projects, and 2 questions waited for you.":            howAllStand(3, nil, 1, forThem{questions: 2}, 0, true, false),
 		"24 of 32 points were proven, 0 tickets were in work, and one question waited for you.": howItStood(with(24, 32, nil), 1),
 	} {
 		if got != want {

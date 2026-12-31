@@ -59,7 +59,6 @@
       {#if rows.length < app.repositories.length}<Button quiet onclick={() => (all = true)}>{g.all(app.repositories.length)}</Button>{/if}
     {/if}
   {/if}
-  {#if app.person}<p>{g.connectedBy(app.person)}</p>{/if}
   <div class="links">
     {#if !closed}<Button href={app.choose}>{g.choose(app.server)}</Button>{/if}
     <Button quiet busy={looking} aria-label={g.lookFor(app.owner)} onclick={onlook}>{looking ? g.looking(app.server) : g.look}</Button>
@@ -75,7 +74,7 @@
         </ul>
       {/if}
     </div>
-    <label class="tick"><input type="checkbox" checked={app.workflows} disabled={busy || app.mine === false} onchange={workflows} /> <span>{g.workflows}<small>{g.workflowsWhy}{#if app.mine === false}{' '}{g.notMine(app.person)}{/if}</small></span></label>
+    <label class="tick"><input type="checkbox" checked={app.workflows} disabled={busy} onchange={workflows} /> <span>{g.workflows}<small>{g.workflowsWhy}</small></span></label>
   {/if}
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   {#each app.tokens ?? [] as t (t.id)}

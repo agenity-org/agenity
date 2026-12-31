@@ -51,6 +51,7 @@ type Page struct {
 	Comments      int     // notes that somebody has put on the page
 	Pictures      int     // that are more than an ornament
 	Drawn         float64 // the part of the page that has something on it when its letters are taken away
+	Read          bool    // its words were read from a picture, so they come line by line over the whole page
 }
 
 // Word is some letters that stand together. Lengths are points, 72 in an inch, from the top left corner. On a page that

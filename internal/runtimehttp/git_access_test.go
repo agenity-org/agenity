@@ -47,7 +47,7 @@ func TestAnAgentThatStartsAgainHasNoTokenOfBefore(t *testing.T) {
 			t.Fatalf("%v %s", err, out)
 		}
 	}
-	if err := s.rt.CloneRepository(dir, address, "ada", wide, true); err != nil {
+	if err := s.rt.CloneRepository("", dir, address, "ada", wide, true); err != nil {
 		t.Fatal(err)
 	}
 	has := filepath.Join(t.TempDir(), "has")
@@ -134,7 +134,7 @@ func TestNoOtherTokenOfGitHubReachesAnAgentOfAnApp(t *testing.T) {
 			t.Fatalf("%v %s", err, out)
 		}
 	}
-	if err := s.rt.CloneSignedIn(dir, address, accounts[i]); err != nil {
+	if err := s.rt.CloneSignedIn("", dir, address, accounts[i]); err != nil {
 		t.Fatal(err)
 	}
 	has := filepath.Join(t.TempDir(), "has")

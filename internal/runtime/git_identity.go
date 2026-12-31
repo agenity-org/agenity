@@ -300,7 +300,7 @@ func (r *Runtime) accountOf(clone, config string) *GitProvider {
 			logins = append(logins, p.login())
 		}
 	}
-	l, found := projects[clone].loginOf(logins, WithoutUser(addresses[0]), config)
+	l, found := projects[clone].loginOf(logins, WithoutUser(addresses[0]), config, begunBy(r.stateDir, cloneKey(clone)))
 	for _, p := range providers {
 		if found && p.login().variable == l.variable {
 			return p

@@ -119,8 +119,9 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		Search  map[string]any    `json:"search"`
 		Open    map[string]any    `json:"open"`
 		Related map[string]any    `json:"related"`
+		Ways    map[string]any    `json:"ways"` // id|to|through
 		Places  map[string]string `json:"places"`
-	}{Search: map[string]any{}, Open: map[string]any{}, Related: map[string]any{}, Places: map[string]string{}}
+	}{Search: map[string]any{}, Open: map[string]any{}, Related: map[string]any{}, Ways: map[string]any{}, Places: map[string]string{}}
 	library, err := k.Library(t.Context(), who)
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +183,21 @@ func TestTheLibraryOfThePage(t *testing.T) {
 		t.Errorf("what the mill pays: %v, want %v", late, want)
 	}
 	lead(library.Center)
+	// Over several steps, from the contract about flour.
+	const flour = "file:docs/contracts/flour.docx"
+	lead(flour)
+	for _, q := range []Far{{From: flour, To: Rule}, {From: flour, To: Text}, {From: flour, To: Text, Through: Company}, {From: flour, To: Decision}, {From: flour, To: Ticket}} {
+		j, err := k.Ways(t.Context(), who, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		is.Ways[q.From+"|"+q.To+"|"+q.Through] = j
+		for _, w := range j.Ways {
+			for _, s := range w.Steps {
+				lead(s.Place)
+			}
+		}
+	}
 	if a, _ := ParseAddress(library.Center); a.Name == "docs/adr/0001-paid-online.md" || len(library.Newest) != 3 {
 		t.Errorf("the library begins with what holds no more: %s, %v", library.Center, library.Newest)
 	}

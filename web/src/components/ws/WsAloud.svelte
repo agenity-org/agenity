@@ -17,6 +17,7 @@
   message box is, the two buttons stand alone at the lower right.
 -->
 <script>
+  let { field = false } = $props(); // the field at the bottom of the page shows the two buttons already
   import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { asMessage, chatAddress, chatOf, fullTitle, itself, ofTheProgram, onNews, page, talksSince } from "../../lib/chats.svelte.js";
@@ -408,7 +409,7 @@
 <svelte:window {onkeydown} {onkeyup} onblur={release} />
 
 <p class="unseen" role="status" data-testid="talk-state" data-with={aloud.agent}>{says}{aloud.boxes.length ? "" : lines.map((l) => ` ${l.text}`).join("")}</p>
-{#if aloud.agent && !aloud.boxes.length}
+{#if aloud.agent && !aloud.boxes.length && !field}
   <div class="edge"><div class="pair" role="group" aria-label={t.with(aloud.title)} data-testid="talk-pair"><TalkButtons /></div></div>
 {/if}
 

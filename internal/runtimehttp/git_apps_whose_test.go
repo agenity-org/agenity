@@ -6,21 +6,18 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/githubapp/githubapptest"
-	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-func appsNow(t *testing.T, state string) []runtime.AppSeen {
+// appsNow are the Apps of everybody.
+func appsNow(t *testing.T, state string) []*runtime.GitProvider {
 	t.Helper()
-	all, err := runtime.GitApps(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return all
+	return slices.DeleteFunc(accountsNow(t, state), func(p *runtime.GitProvider) bool { return p.Short == nil })
 }
 
 // makes is a person who presses "Go to GitHub" and "Create" there. It returns where GitHub sends the browser. token is
@@ -146,7 +143,8 @@ func TestAgenityStartsAgainWhileThePersonIsAtGitHub(t *testing.T) {
 	}
 }
 
-// Everybody sees whose an App is and what it reaches. Only who connected it and the first person change it.
+// An App is of the person who connected it, and only they see it, change it and take it out. For everybody else it is as if it
+// had never been there, for the first person too.
 func TestAnAppHasAnOwner(t *testing.T) {
 	s, state := setupServer(t, "")
 	comesIn := onAPC(t, s)
@@ -159,27 +157,31 @@ func TestAnAppHasAnOwner(t *testing.T) {
 	id := appsNow(t, state)[0].ID
 	at := "/api/v1/git-providers/?id=" + url.QueryEscape(id)
 	change := func(may string) string { return `{"id":"` + id + `","workflows":` + may + `}` }
-	for who, c := range map[string]struct {
-		token string
-		mine  bool
-	}{"Bob": {bobs, true}, "Carol": {carols, false}, "the first person": {firstToken, true}} {
+	apps := func(token, method, path, body string) (all []runtime.AppSeen) {
+		t.Helper()
 		var said struct{ Apps []runtime.AppSeen }
-		answer(t, s, c.token, "GET", "/api/v1/git-apps", "", 200, &said)
-		if len(said.Apps) != 1 || said.Apps[0].Person != "Bob" || said.Apps[0].Mine != c.mine {
-			t.Errorf("%s sees %+v", who, said.Apps)
+		answer(t, s, token, method, path, body, 200, &said)
+		return said.Apps
+	}
+	for who, token := range map[string]string{"Carol": carols, "the first person": firstToken} {
+		if all := apps(token, "GET", "/api/v1/git-apps", ""); len(all) != 0 {
+			t.Errorf("%s sees %+v", who, all)
 		}
-	}
-	for method, body := range map[string]string{"PATCH": change("true"), "DELETE": ""} {
-		path := map[string]string{"PATCH": "/api/v1/git-apps", "DELETE": at}[method]
-		if rec := answer(t, s, carols, method, path, body, 403, nil); !strings.Contains(rec.Body.String(), "Only Bob, who connected it") {
-			t.Errorf("Carol hears %s", rec.Body)
+		if all := apps(token, "POST", "/api/v1/git-apps/look", `{"wanted":true}`); len(all) != 0 {
+			t.Errorf("%s has GitHub asked, and sees %+v", who, all)
 		}
+		theirs := answer(t, s, token, "PATCH", "/api/v1/git-apps", change("true"), 404, nil).Body.String()
+		if never := answer(t, s, token, "PATCH", "/api/v1/git-apps", `{"id":"github-app:github.com#7","workflows":true}`, 404, nil).Body.String(); theirs != never {
+			t.Errorf("%s reads %s, and of one that never was %s", who, theirs, never)
+		}
+		answer(t, s, token, "DELETE", at, "", 200, nil) // as for one that is gone already
 	}
-	if apps := appsNow(t, state); len(apps) != 1 || apps[0].Workflows {
-		t.Fatalf("Carol has changed something: %+v", apps)
+	if all := apps(bobs, "GET", "/api/v1/git-apps", ""); len(all) != 1 || all[0].ID != id || all[0].Workflows {
+		t.Fatalf("somebody else has changed something: %+v", all)
 	}
-	answer(t, s, bobs, "PATCH", "/api/v1/git-apps", change("true"), 200, nil)
-	answer(t, s, firstToken, "PATCH", "/api/v1/git-apps", change("false"), 200, nil)
+	if all := apps(bobs, "PATCH", "/api/v1/git-apps", change("true")); len(all) != 1 || !all[0].Workflows {
+		t.Errorf("Bob changes his own App, and it is %+v", all)
+	}
 	answer(t, s, bobs, "DELETE", at, "", 200, nil)
 	if len(appsNow(t, state)) != 0 {
 		t.Error("Bob cannot take his own App out")
@@ -239,9 +241,9 @@ func TestWhatSomebodyConnectedWhenTheyAreTakenOut(t *testing.T) {
 			if stays != c.stays || mine != c.mine || all != c.stays+c.mine+1 {
 				t.Errorf("of the organization stay %d, of his own %d, of all %d", stays, mine, all)
 			}
-			for _, one := range []string{org, own} {
-				if whose := s.People.OwnerOf(people.GitAccount, one); whose != s.People.First() {
-					t.Errorf("%s is still that of %s", one, whose)
+			for _, a := range appsNow(t, state) {
+				if (a.ID == org || a.ID == own) && a.Person != "" {
+					t.Errorf("%s is still that of %s", a.ID, a.Person)
 				}
 			}
 		})

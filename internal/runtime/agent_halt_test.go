@@ -182,6 +182,29 @@ func TestANewSignInStartsThoseThatWaitForOne(t *testing.T) {
 	delete(r.desired, "1")
 }
 
+// Two wait for somebody who does not come, and are due again whenever one is looked for. The third one can start, and gets
+// its turn all the same. Those that are due since the same moment come as they were made.
+func TestNobodyWaitsForItsTurnForEver(t *testing.T) {
+	now := time.Now()
+	r := &Runtime{desired: map[string]*desired{}, memory: func() memoryLeft { return memoryLeft{} }}
+	for i, id := range []string{"lead", "helper", "box"} {
+		r.desired[id] = &desired{id: id, spec: SpawnSpec{Name: id}, state: stateWaiting, attempts: 1, created: now.Add(time.Duration(i) * time.Second)}
+	}
+	r.TriesWaiting()
+	var turns []string
+	for range 6 {
+		d, _ := r.nextBack()
+		if d == nil {
+			t.Fatalf("after %q nobody is tried", turns)
+		}
+		turns = append(turns, d.id)
+		d.state, d.next = stateWaiting, time.Now()
+	}
+	if got := strings.Join(turns, " "); got != "lead helper box lead helper box" {
+		t.Errorf("they are tried in the order %q", got)
+	}
+}
+
 // A lead waits for a helper that it started. When the helper has a model that is not there, the
 // lead hears it once, and nobody else does.
 func TestALeadHearsThatTheModelOfAHelperIsNotThere(t *testing.T) {

@@ -5,7 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { addAgent } from './start';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
-import { bar, go, inPane, more, newArrangement, openSettings, settings } from './page';
+import { bar, content, go, inPane, newArrangement, newWork, tells } from './page';
 import { defaultLayout } from '../src/components/ws/layoutWs.js';
 
 let api: StandIn;
@@ -361,10 +361,11 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await expect(page.locator('.agent-pill .aname')).toHaveText('first');
 });
 
-test('More shows the version of the daemon', async ({ page }) => {
+test('About Agenity shows the version of the daemon', async ({ page }) => {
+  api.sessions = [agent('lead')];
   await open(page);
-  await more(page);
-  await expect(settings(page).locator('.version')).toHaveText('Agenity v1.2.3');
+  await tells(page, 'About');
+  await expect(content(page).getByRole('definition').first()).toHaveText('1.2.3');
 });
 
 test('on a phone every pane has a tab and the whole screen', async ({ page }) => {
@@ -493,6 +494,7 @@ test.describe('a lead decides', () => {
     api.installed = [HOUSE];
     api.vault = [{ id: 'h1', label: 'my key', provider: 'house-api' }];
     await open(page);
+    await newWork(page);
     const start = page.getByTestId('ws-start');
     await start.getByRole('textbox').fill('Repair the login');
     await start.getByRole('textbox').press('Enter');
@@ -500,7 +502,7 @@ test.describe('a lead decides', () => {
     expect(api.launched[0]).toMatchObject({ stat_sheet: { model_tier: 'house/opus' }, claude_token_id: 'h1' });
     api.claude = [{ id: 'c1', label: 'my account' }];
     await page.reload();
-    await page.getByRole('button', { name: 'New work', exact: true }).click();
+    await newWork(page);
     await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with Opus 5.6.');
   });
 
@@ -514,6 +516,7 @@ test.describe('a lead decides', () => {
       const slow = new Promise<void>((done) => { go = done; });
       await page.route('**/api/v1/vault', async (route) => { await slow; await route.continue(); });
       await open(page);
+      await newWork(page);
       const start = page.getByTestId('ws-start');
       await start.getByRole('textbox').fill('Repair the login');
       await start.getByRole('textbox').press('Enter');
@@ -540,7 +543,7 @@ test.describe('a lead decides', () => {
     api.repos = { embedded: ['agenity/shop'] };
     api.chosen.git_account = 'embedded';
     await open(page);
-    await page.getByRole('button', { name: 'New work', exact: true }).click();
+    await newWork(page);
     const start = page.getByRole('dialog', { name: 'New work' });
     await expect(start.getByRole('button', { name: 'Go on with the Tech Lead of first' })).toBeVisible();
     await expect(start.locator('.runs')).toContainText('with DeepSeek V4.1 Flash'); // it did best at leading
@@ -627,7 +630,7 @@ test.describe('a lead decides', () => {
 
   test('who wants to be asked first says so in the settings', async ({ page }, info) => {
     await open(page, 'light');
-    await openSettings(page, 'All agents');
+    await tells(page, 'All agents');
     const box = page.getByLabel('Ask me before bigger work');
     await expect(box).not.toBeChecked();
     await page.screenshot({ path: info.outputPath('asks.png') });
@@ -635,7 +638,7 @@ test.describe('a lead decides', () => {
     await expect(page.getByText('Saved. A lead asks you before its next plan.')).toBeVisible();
     expect(api.chosen).toMatchObject({ ask_first: true });
     await page.reload();
-    await openSettings(page, 'All agents');
+    await tells(page, 'All agents');
     await expect(box).toBeChecked();
     await box.uncheck();
     await expect(page.getByText('Saved. The next plan of a lead holds at once.')).toBeVisible();
@@ -644,7 +647,7 @@ test.describe('a lead decides', () => {
 
   test('the person sets how many helpers one lead may have', async ({ page }) => {
     await open(page, 'light');
-    await openSettings(page, 'All agents');
+    await tells(page, 'All agents');
     const most = page.getByLabel('Helpers of one lead at the same time, at most');
     await expect(most).toHaveValue('5');
     await most.fill('60');

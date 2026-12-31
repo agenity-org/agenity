@@ -61,7 +61,7 @@ func TestWhatHappensStartsAnAutomation(t *testing.T) {
 			opens()
 			ids := map[automations.Event]string{}
 			for _, one := range automations.Events {
-				v, err := e.Make(t.Context(), automations.Automation{Name: string(one.Event), Project: project, Does: "Look.", When: automations.When{Event: one.Event}, Active: true}, automations.Who{First: true})
+				v, err := e.Make(t.Context(), automations.Automation{Name: string(one.Event), Project: project, Does: "Look.", When: automations.When{Event: one.Event}, Active: true}, automations.Who{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -106,7 +106,7 @@ func TestWhatHappensStartsAnAutomation(t *testing.T) {
 				clock = clock.Add(10 * time.Minute)
 				e.Once(t.Context())
 				for event, whys := range want {
-					v, err := e.One(t.Context(), ids[event], automations.Who{First: true})
+					v, err := e.One(t.Context(), ids[event], automations.Who{})
 					if err != nil {
 						t.Fatal(err)
 					}

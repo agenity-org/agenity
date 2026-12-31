@@ -104,12 +104,11 @@ func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
 	}
 }
 
-// Where others are let in too, they set how much a check may use. Only the first person says where the code
-// of all projects goes.
+// How much a check may use and where it runs holds for all projects: the first person says it.
 func TestWhoChoosesWhereTheChecksRun(t *testing.T) {
 	h := theTwo(t, "link")
 	h.person.Rounds = someRounds{t.TempDir()}
-	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"minutes":20}`, 200, nil)
+	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"minutes":20}`, 403, nil)
 	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 403, nil)
 	answer(t, h.person, h.ada(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 200, nil)
 }

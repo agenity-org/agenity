@@ -1,22 +1,23 @@
 package runtimehttp
 
 import (
-	"encoding/json"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // employs starts an agent for this person, as their page does.
 func (h *twoPeople) employs(token, name, team, role string) {
 	h.t.Helper()
-	b, _ := json.Marshal(map[string]any{"name": name, "agent": "sovereign-shell", "team": team, "roles": []string{role}, "cwd": filepath.Join(h.repos, "a")})
-	answer(h.t, h.person, token, "POST", "/api/v1/sessions", string(b), 201, nil)
-	h.container()
+	person := ""
+	if token != h.ada() {
+		person = h.graceID
+	}
+	h.starts(person, team, name, map[string]any{"roles": []string{role}})
 	h.itsOwn(name)
 }
 
@@ -63,6 +64,7 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 	for _, how := range []string{"link", "company"} {
 		t.Run(how, func(t *testing.T) {
 			h := theTwo(t, how)
+			h.apart = true // until Ada lets Grace in
 			h.can.Store(true)
 			h.gives()
 			h.employs(h.ada(), "ann", "shop", "tech-lead")
@@ -99,6 +101,7 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 				}
 			}
 
+			h.lets("shop", h.graceID, rights.Orders)
 			// Grace, on every way: under the message, by a search, by its address, to change, to forget, to take along.
 			all, err := h.rt.Own().All("")
 			if err != nil || len(all) != 1 {
@@ -134,13 +137,16 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 			if with := h.reads("cat"); !strings.Contains(with, "taken back all") {
 				t.Errorf("Grace has forgotten all, and cat reads %q", with)
 			}
-			h.reads("ann")
+			if with := h.reads("ann"); !strings.Contains(with, "Somebody else takes part") {
+				t.Errorf("Grace was let into the shop, and ann reads %q", with)
+			}
 			notes("cat", "No salt in all my projects.", "")
 			notes("ann", "No garlic in all my projects.", "No garlic in all my projects.")
 			answer(t, h.person, h.grace(), "PUT", "/api/v1/mine/off-the-record", `{"off":false}`, 200, nil)
-			cards("after that", map[string]string{"cat": "", "eli": "No garlic", "ann": "No garlic"})
+			cards("after that", map[string]string{"cat": "", "eli": "No garlic", "ann": ""})
 
-			// Grace writes to eli too: everybody reads that project, so nothing of Ada alone goes on there.
+			// Grace is in the cafe too: both read that project, so nothing of Ada alone goes on there.
+			h.lets("cafe", h.graceID, rights.Orders)
 			h.writes(h.grace(), "eli", "Olives in all my projects. Tea at five.")
 			if with := h.reads("eli"); !strings.Contains(with, "Somebody else takes part") || strings.Contains(with, "garlic") {
 				t.Errorf("Grace takes part in the cafe, and eli reads %q", with)
@@ -159,15 +165,14 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 			if said, refused := h.call("eli", "search", map[string]any{"query": "garlic", "where": "person"}); !refused || strings.Contains(said, "garlic") {
 				t.Errorf("an agent in a project of several finds %s", said)
 			}
-			if got, shared := h.mineOf(h.ada()); len(got) != 2 || !slices.Equal(shared, []string{"cafe"}) {
+			if got, shared := h.mineOf(h.ada()); len(got) != 2 || !slices.Equal(shared, []string{"cafe", "shop"}) {
 				t.Errorf("Ada has %q, and shares %q", got, shared)
 			}
 			if got, shared := h.mineOf(h.grace()); !slices.Equal(got, []string{"Olives in all my projects."}) || len(shared) > 0 {
 				t.Errorf("Grace has %q, and shares %q", got, shared)
 			}
-			// An agent of Grace in the shop makes that one a project of both.
 			h.employs(h.grace(), "dora", "shop", "qa-engineer")
-			cards("dora works in the shop", map[string]string{"dora": "", "ann": "Somebody else takes part", "bob": "Somebody else takes part", "cat": "Olives"})
+			cards("dora works in the shop", map[string]string{"dora": "", "ann": "", "bob": "Somebody else takes part", "cat": "Olives"})
 
 			// Agenity itself knows of each one what is theirs, and of nobody when an agent writes to it.
 			itself := runtime.Caller{Name: runtime.Itself}

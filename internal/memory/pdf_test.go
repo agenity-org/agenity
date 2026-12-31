@@ -75,7 +75,7 @@ func TestAPrintedPageIsReadWordForWord(t *testing.T) {
 		if content, err = os.ReadFile(strings.TrimSuffix(page, ".html") + ".pdf"); err != nil {
 			t.Fatal(err)
 		}
-		r, err := paged(content)
+		r, err := paged(content, nil)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -140,12 +140,12 @@ func TestWhatAPDFKeeps(t *testing.T) {
 		"one page a scan":   {pdftest.File("", nil, pdftest.Page{Content: line(90, "Bread is fresh.") + pdftest.Picture(72, 200, 200, 200)}, pdftest.Page{Content: scan}), "", "Bread is fresh.", left{"scans": 1, "pictures": 1}, nil},
 		"read by a scanner": {pdftest.File("", nil, pdftest.Page{Content: scan + pdftest.Unseen(72, 90, 12, "Bread is fresh.")}), "", "Bread is fresh.", left{"scanned": 1}, nil},
 		"drawn letters":     {pdftest.File("", nil, pdftest.Page{Content: line(90, "Bread is fresh.")}, pdftest.Page{Content: line(90, "Page two") + pdftest.Drawn(72, 120, 12, "Nobody can copy these words out of here")}), "", "Bread is fresh.", left{"scans": 1}, nil},
-		"only scans":        {pdftest.File("", nil, pdftest.Page{Content: scan}, pdftest.Page{Content: scan}), "", "", left{"scans": 2}, errPicture},
+		"only scans":        {pdftest.File("", nil, pdftest.Page{Content: scan}, pdftest.Page{Content: scan}), "", "", left{"scans": 2}, errScan},
 		"nothing on it":     {pdftest.File("", nil, pdftest.Page{}), "", "", left{}, nil},
 		"locked":            {pdftest.File("", &pdftest.Lock{Password: "sunflower"}, text), "", "", left{}, errPassword},
 		"broken":            {[]byte("%PDF-1.7\nand nothing else"), "", "", left{}, errBroken},
 	} {
-		r, err := paged(is.content)
+		r, err := paged(is.content, nil)
 		if !errors.Is(err, is.err) || r.title != is.title || wholeOf(r.pieces) != is.says || !maps.Equal(r.left, is.left) {
 			t.Errorf("%s: %q, %q, %v, %v", name, r.title, wholeOf(r.pieces), r.left, err)
 		}
@@ -187,7 +187,7 @@ func TestAPDFIsReadOnce(t *testing.T) {
 		if first.Title != "Rules of the shop" || !strings.Contains(first.Text, "until six") || !strings.Contains(first.Text, credential.LeftOut) || first.Parts[0].Place != "p_1" {
 			t.Errorf("%+v", first)
 		}
-		if o := open("file:docs/old.pdf"); o.Unread != "picture" || len(o.Parts) > 0 {
+		if o := open("file:docs/old.pdf"); o.Unread != "scan" || len(o.Parts) > 0 || o.Scans == nil || o.Scans.Pages != 1 || o.Scans.Waiting != 1 {
 			t.Errorf("a scan opens as %+v", o)
 		}
 		if o := open("file:docs/locked.pdf"); o.Unread != "password" {
@@ -206,7 +206,7 @@ func TestAPDFIsReadOnce(t *testing.T) {
 		if err != nil || scanned == nil {
 			t.Fatal(scanned, err)
 		}
-		for noted, want := range map[string]string{"large": "large", "pdf": "picture"} { // "pdf" is from before they were read
+		for noted, want := range map[string]string{"large": "large", "pdf": "scan"} { // "pdf" is from before they were read
 			scanned.Readers, scanned.Kind = persistence.Everybody, Unread+noted
 			if err := store.Memory().Put(t.Context(), shop, []persistence.MemorySource{*scanned}); err != nil {
 				t.Fatal(err)

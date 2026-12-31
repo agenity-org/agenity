@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -89,5 +90,71 @@ func TestTheToolNamesTheKinds(t *testing.T) {
 	}
 	if s.toolCallDirect(nil, "close_question", json.RawMessage(`{"why":"found"}`), who{runtime.Caller{Name: "qa"}, false}).Error == nil {
 		t.Error("nothing is open, and one is closed")
+	}
+}
+
+// What a person has to know before a yes, how they answer, and by when: models write these in several forms too.
+func TestWhatAnApprovalSays(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"facts": [{"name": "It reaches", "text": "41 customers"}, {"name": "The way back", "text": "none"}]}`: "[{It reaches 41 customers} {The way back none}]",
+		`{"facts": {"It reaches": "41 customers", "Costs": 12}}`:                                                "[{Costs 12} {It reaches 41 customers}]",
+		`{"facts": "It reaches: 41 customers\nThere is no way back"}`:                                           "[{It reaches 41 customers} { There is no way back}]",
+		`{"facts": ["It reaches: 41 customers", "", 7]}`:                                                        "[{It reaches 41 customers}]",
+		`{"facts": null}`: "[]",
+	} {
+		var a toPerson
+		if err := json.Unmarshal([]byte(in), &a); err != nil || fmt.Sprint(a.Facts) != want {
+			t.Errorf("%s: %v %v, want %s", in, a.Facts, err, want)
+		}
+	}
+	for in, want := range map[string]string{`{"number": 3}`: "3 ", `{"number": "3"}`: "3 ", `{"number": {"is": 3, "unit": "agents"}}`: "3 agents", `{"number": "many"}`: "none", `{}`: "none"} {
+		var a toPerson
+		got := "none"
+		if err := json.Unmarshal([]byte(in), &a); err != nil {
+			t.Fatal(err)
+		} else if a.Number.Number != nil {
+			got = fmt.Sprint(a.Number.Is, " ", a.Number.Unit)
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+	if at := day("2027-01-08"); at.Day() != 8 || at.Hour() != 23 || !day("soon").IsZero() {
+		t.Errorf("a day: %v", at)
+	}
+}
+
+// An approval says what it does before it is sent. Each time it is asked for it is another one: the yes from before counts for nothing.
+func TestAnApprovalCountsOnce(t *testing.T) {
+	s, rt := newServerWithRuntime(t)
+	asks := func(reaches ...string) (map[string]any, *rpcErr) {
+		a := toPerson{Title: "Send the invitation", Body: "The invitation goes to all customers.", Kind: "approval", Choices: choices{"Yes, send it", "No"}, Due: "2027-01-08"}
+		for _, one := range reaches {
+			a.Facts = append(a.Facts, foryou.Fact{Name: "It reaches", Text: one})
+		}
+		got, no := s.tellsPerson("qa", a)
+		is, _ := got.(map[string]any)
+		return is, no
+	}
+	if _, no := asks(); no == nil || !strings.Contains(no.Message, "Give facts") || len(rt.ForYou().Waiting(foryou.Approval)) != 0 {
+		t.Fatalf("one that does not say what it does: %+v", no)
+	}
+	got, no := asks("41 customers")
+	open := rt.ForYou().Waiting(foryou.Approval)
+	if no != nil || len(open) != 1 || !strings.Contains(fmt.Sprint(got["note"]), "Do nothing of it before their yes") || open[0].Title != "Send the invitation" || open[0].Due.IsZero() {
+		t.Fatalf("%+v %+v %+v", got, no, open)
+	}
+	if got, _ = asks("41 customers"); got["question"] != open[0].ID {
+		t.Errorf("the same waits already, and there is %+v", got)
+	}
+	if got, _ = asks("4100 customers"); got["question"] == open[0].ID || len(rt.ForYou().Waiting(foryou.Approval)) != 2 {
+		t.Errorf("another one is taken for the one that waits: %+v", got)
+	}
+	reply, err := open[0].Reply(foryou.Given{Choices: []string{"Yes, send it"}, Shown: open[0].Sign()})
+	if is, took := rt.ForYou().Says(open[0].ID, reply, time.Now()); err != nil || took != foryou.Counts || !is.Agreed() {
+		t.Fatal(is, took, err)
+	}
+	if got, _ = asks("41 customers"); got["answered"] != nil || got["question"] == open[0].ID {
+		t.Errorf("a yes that was given counts a second time: %+v", got)
 	}
 }

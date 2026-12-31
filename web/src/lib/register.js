@@ -6,7 +6,7 @@ import { SIGN_INS } from './signIn.js';
 
 export const EMPTY = { programs: [], providers: [], places: [] };
 
-/** With a project it has the subscriptions too that somebody has lent to it. */
+/** The accounts in it are those that whoever asks can use in this project. */
 export const loadRegister = async (team = '', how = undefined) => ({ ...EMPTY, ...(await ask(`/register${team ? `?team=${encodeURIComponent(team)}` : ''}`, 'GET', undefined, how)) });
 
 /** The programs that a person can choose: they are here, and some source has models for them. */

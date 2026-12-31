@@ -64,8 +64,10 @@ has taken, its lead hears that, once, so that nobody goes on for nothing.
 **7. Two that wait for each other are found by the daemon.** Each open ask with a ticket is an arrow from one project to another. A circle in that graph, of any length, stands on the page at once, before all else, and whoever closed it
 hears it in the answer of the tool.
 
-**8. Walls.** Whoever leads a project may ask every other project of the same Agenity: they are common to all who may sign in (0029), and a right for each project gets its place in one function some day
-(`mayAsk`). A helper asks its lead. Nothing else of the wall of 0014 opens: no agent of the other project is named, seen or written to, and no file, secret or login comes with an ask. What was asked stands behind `>` in each line, under a sentence of the
+**8. Walls.** Whoever leads a project may ask each other project of the same Agenity in which each of those may comment who read in its own: they all read what it asks and hears ([0062](0062-a-project-belongs-to-people.md)). Of the others it hears nothing, not even that they are
+there. A helper asks its lead. Of an ask between projects of different people each side sees what was asked, whether it was taken, until when, and what came of it. Which ticket waits for it, and what goes on meanwhile, only those
+see who are in the project that asked; who took it and with which ticket, only those who are in the other one. A circle that leads through a project in which somebody is not says "and others between them". The question of point 3 goes
+to the person of the lead that waits, and "once" counts for each person. Nothing else of the wall of 0014 opens: no agent of the other project is named, seen or written to, and no file, secret or login comes with an ask. What was asked stands behind `>` in each line, under a sentence of the
 daemon that it is the word of another agent and no order of the person. A yes to a plan counts only when the person has written (0013), and an ask never is that. Keys and passwords are taken out of the words, as everywhere.
 
 **9. A project says in one line what it offers and how one asks for it.** So an ask can name what it needs in place of a project. The daemon compares the words with those lines and the names of the projects. One that fits is asked; when several

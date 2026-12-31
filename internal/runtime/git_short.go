@@ -54,12 +54,13 @@ func (p *GitProvider) Connected() bool { return p.Token != "" || p.Short != nil 
 func (p *GitProvider) AsksEachTime() bool { return p.SignedIn() || p.Short != nil }
 
 // shortAccount is the account with a login for the one repository at an address, nil where none gives
-// such a one: that of its project, else one that reaches it.
+// such a one: that of its project, else one that reaches it, of somebody who has had work begun there.
 func shortAccount(stateDir, address string, work Work) (*GitProvider, error) {
 	accounts, its, err := accountsFor(stateDir, address)
 	if err != nil {
 		return nil, err
 	}
+	begun := begunBy(stateDir, repoKey(address))
 	i := slices.IndexFunc(accounts, func(p *GitProvider) bool {
 		if p.Short == nil || GitServer(p.RepoURL) != GitServer(address) {
 			return false
@@ -67,7 +68,7 @@ func shortAccount(stateDir, address string, work Work) (*GitProvider, error) {
 		if its != nil {
 			return its.is(p.login())
 		}
-		return p.Short.Reaches(address)
+		return slices.ContainsFunc(begun, p.ServesFor) && p.Short.Reaches(address)
 	})
 	if i < 0 {
 		return nil, nil
@@ -109,7 +110,7 @@ func (r *Runtime) shortRepository(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	login, has := projects[filepath.Base(dir)].loginOf(gitLogins(r.stateDir), its, "")
+	login, has := projects[filepath.Base(dir)].loginOf(gitLogins(r.stateDir), its, "", begunBy(r.stateDir, cloneKey(dir)))
 	if !has || login.short == nil {
 		return "", nil
 	}
@@ -159,8 +160,9 @@ func (r *Runtime) reachedShort(address string) bool {
 }
 
 // MovesToShort gives the projects that work with a token the login of an account that needs none, where
-// that one reaches their repository, may do there all that their agents need, and has shown it. Any other
-// one stays as it is. It says
+// that one reaches their repository, may do there all that their agents need, and has shown it. It has to be one of the
+// person whose token it is, and in the place of an account that comes with the installation one of somebody who has had
+// work begun there: nobody's project goes over to the App of somebody else. Any other one stays as it is. It says
 // how many moved, and which were left at each account.
 func MovesToShort(stateDir string) (moved int, left map[string][]string, err error) {
 	left = map[string][]string{}
@@ -186,9 +188,13 @@ func MovesToShort(stateDir string) (moved int, left map[string][]string, err err
 		}
 		was := its.Accounts[i]
 		n := slices.IndexFunc(accounts, func(p *GitProvider) bool { return p.Short == nil && was.is(p.login()) })
+		begun := []string{was.Person}
+		if (gitLogin{id: was.ID}).ofInstallation() {
+			begun = begunBy(stateDir, cloneKey(clone))
+		}
 		var to *GitProvider
 		for _, p := range short {
-			if GitServer(p.RepoURL) != server || !p.Short.Enough(its.Address) {
+			if GitServer(p.RepoURL) != server || !slices.ContainsFunc(begun, p.ServesFor) || !p.Short.Enough(its.Address) {
 				continue
 			}
 			if _, _, err := p.Short.LoginAt(its.Address, ByAgent); err != nil {
@@ -204,13 +210,12 @@ func MovesToShort(stateDir string) (moved int, left map[string][]string, err err
 			}
 			continue
 		}
-		login := to.login()
 		if err := changeProjects(stateDir, func(all map[string]*project) bool {
 			now := all[clone]
 			if now == nil || i >= len(now.Accounts) || now.Accounts[i] != was || !SameRepository(now.Address, its.Address) {
 				return false
 			}
-			now.Accounts[i] = boundAccount{server, login.id, login.login}
+			now.Accounts[i] = to.login().bound()
 			if n >= 0 {
 				now.Before = &was
 			}

@@ -65,6 +65,7 @@ func (r *Runtime) TalkOverACP(s Spoken) {
 	defer r.spoken.mu.Unlock()
 	r.spoken.Spoken, r.spoken.acp = s, drive.NewACP(s.Log)
 	r.spoken.on, r.spoken.not = map[string]*spoke{}, map[string]error{}
+	r.WhenSaid(asksOverACP, r.answersProgram)
 }
 
 // spoke is one of them, as long as its program runs.
@@ -73,6 +74,7 @@ type spoke struct {
 	by      Caller // its ID stays, and its name is that of the start
 	program string
 	conv    drive.Conversation
+	dir     string // in which it works
 	session string
 	sess    *session.Session
 	view    *view
@@ -153,7 +155,7 @@ func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program
 // talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
 // begins is closed when the carrier begins there, nil when it has.
 func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program, begins <-chan struct{}) (*session.Session, error) {
-	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, session: id, ready: make(chan struct{}), followed: make(chan struct{})}
+	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, dir: dir, session: id, ready: make(chan struct{}), followed: make(chan struct{})}
 	o.view = newView(t, o.typed, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
 	o.view.private = func(person string) bool { return r.whoReads(d.id, person) == a2a.AnAnswer }
 	o.view.name = r.NameOfPerson
@@ -171,7 +173,7 @@ func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program regis
 	r.spoken.mu.Unlock()
 	_, err = r.spoken.acp.Open(ctx, drive.Spec{
 		ID: conv, Agent: d.id, Program: program.ID, Dir: dir, Line: t, Begins: begins, Who: o.who,
-		Rule:  func(q drive.AsksData) (drive.Answer, bool) { return drive.AllowOnce(q, inItsBox) },
+		Rule:  o.rules,
 		Shows: o.view.shows, Unfit: func(why error) { go o.unfit(why) },
 	})
 	var effects, shown <-chan drive.Event
@@ -400,6 +402,16 @@ func (o *spoke) reacts(e drive.Event) bool {
 		if !d.Resumed {
 			r.beganAnew(o.session)
 		}
+		if !d.Again {
+			o.waitsNoMore("")
+		}
+	case drive.Asks:
+		o.asksPerson(e)
+	case drive.Answered:
+		o.waitsNoMore(e.About)
+	case drive.Closed:
+		o.waitsNoMore("")
+		return false
 	case drive.TurnBegan, drive.SteeredNow:
 		var d drive.ToldData
 		e.Read(&d)
@@ -429,6 +441,7 @@ func (o *spoke) reacts(e drive.Event) bool {
 	case drive.TurnEnded:
 		var d drive.EndedData
 		e.Read(&d)
+		o.waitsNoMore("")
 		o.ended(e, d)
 	case drive.Failed:
 		var d drive.FailedData

@@ -131,7 +131,7 @@ func TestAReasonGoesThroughTheWall(t *testing.T) {
 			t.Errorf("it says %q", words)
 		}
 	}
-	if _, err := w.e.Propose(w.ctx, Automation{Name: "[Look](https://evil.example)", Project: shop, Does: "Look.", When: When{Event: RoundRed}}, "ada"); err != nil {
+	if _, err := w.e.Propose(w.ctx, Automation{Name: "[Look](https://evil.example)", Project: shop, Does: "Look.", When: When{Event: RoundRed}}, "mira", "ada"); err != nil {
 		t.Fatal(err)
 	}
 	w.once()

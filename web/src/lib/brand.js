@@ -16,7 +16,7 @@ export function contrast(a, b) {
 }
 
 /** The colours by their job, the most important ones first: what each is in both looks, and against what its contrast counts. A line is decoration and has none. */
-export const COLOURS = ['ground', 'ink', 'soft', 'sun', 'red', 'sea', 'tint', 'edge', 'line'].map((job) => ({
+export const COLOURS = ['ground', 'ink', 'soft', 'sun', 'red', 'sea', 'good', 'warn', 'tint', 'edge', 'line'].map((job) => ({
   job,
   looks: Object.keys(LOOKS).map((name) => {
     const here = LOOKS[name], hex = here[job];

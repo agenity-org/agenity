@@ -106,7 +106,7 @@ func (r *Runtime) seatsFor(by Order, now time.Time) []Seat { return r.seatsUpTo(
 // seatsUpTo are those on subscriptions of which less than so many per cent are used.
 func (r *Runtime) seatsUpTo(by Order, now time.Time, most float64) (all []Seat) {
 	speakers := r.Choices(by).speakers()
-	for _, s := range forOrder(r.rooms(now), by) {
+	for _, s := range r.forOrder(r.rooms(now), by) {
 		if !s.works || s.closed || s.barred || s.used >= most || !s.allows(false) || s.alone && !s.first {
 			continue
 		}

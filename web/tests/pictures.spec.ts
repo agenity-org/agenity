@@ -43,10 +43,10 @@ async function world() {
 }
 
 const SHOTS: Record<string, { size: [number, number]; at: string; shows: (page: Page) => Promise<unknown> }> = {
-  board: { size: [1360, 860], at: '?project=bakery#/board', shows: async (page) => { await expect(page.getByText('Waits for you').first()).toBeVisible(); await expect(page.getByText('How far is the bakery?')).toBeVisible(); } },
-  home: { size: [390, 844], at: '#/', shows: (page) => expect(page.getByRole('button', { name: 'You decide' })).toBeVisible() },
+  board: { size: [1360, 860], at: '?project=bakery#/board', shows: async (page) => { await expect(page.getByText('Waits for you').filter({ visible: true }).first()).toBeVisible(); await expect(page.getByRole('navigation', { name: 'Agenity' }).getByRole('link', { name: 'Library' })).toBeVisible(); } },
+  inbox: { size: [390, 844], at: '#/inbox', shows: async (page) => { await page.getByTestId('in-row').filter({ hasText: 'Which bank account gets the payments?' }).click(); await expect(page.getByRole('button', { name: 'A new one' })).toBeVisible(); await expect(page.getByText('All but the payment goes on.')).toBeVisible(); } },
   ticket: { size: [390, 844], at: '?project=bakery#/ticket/8', shows: async (page) => { await expect(page.getByRole('button', { name: 'It works' })).toBeVisible(); await expect(page.getByText('A guest who reads Arabic orders without help.')).toBeVisible(); } },
-  'new-work': { size: [390, 844], at: '#/new', shows: async (page) => { await page.getByRole('dialog').getByRole('textbox').first().fill('The bakery also sells cakes for birthdays. A guest chooses one, writes a name on it, and says when to pick it up.'); await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled(); } },
+  'new-work': { size: [390, 844], at: '#/new', shows: async (page) => { await page.getByRole('dialog').getByRole('textbox').first().fill('The bakery also sells cakes for birthdays. A guest chooses one, writes a name on it, and says when to pick it up.'); await expect(page.getByRole('dialog').getByRole('button', { name: 'Send' })).toBeEnabled(); } },
 };
 
 for (const look of ['light', 'dark'] as const) for (const [name, { size: [width, height], at, shows }] of Object.entries(SHOTS)) test(`the picture "${name}" is the page itself, ${look}`, async ({ page }, info) => {
@@ -73,7 +73,7 @@ for (const look of ['light', 'dark'] as const) for (const [name, { size: [width,
       return { size: [img.width, img.height], has: Object.fromEntries(Object.entries(colours as Record<string, string>).map(([n, hex]) => [n, (found[hex] ?? 0) > 100])) };
     }, [readFileSync(of).toString('base64'), LOOKS[look]] as const);
     const now = await count(file);
-    expect(now, 'the page as it is').toMatchObject({ size: [width, height], has: { ink: true, sun: name !== 'new-work' } });
+    expect(now, 'the page as it is').toMatchObject({ size: [width, height], has: { ink: true, sun: true } });
     expect(await count(kept(`${name}-${look}`)), 'the one that visitors see: take the pictures again, as the first lines of this file say').toEqual(now);
   } finally { await api.close(); }
 });

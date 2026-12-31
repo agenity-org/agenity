@@ -42,22 +42,22 @@ func ticketTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	column := map[string]any{"type": "string", "enum": columnIDs()}
 	return []map[string]any{
-		projectTool(), proveTool(), tryTool(), checksTool(), mergeTool(), sprintTool(), askTool(), proposeTool(),
-		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is, its state (wishes: it does not say when it is proven or how big it is; ready; work; review: handed in; built: it is in, and nobody has seen it work; proven; parked) and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
+		projectTool(), proveTool(), tryTool(), checksTool(), mergeTool(), sprintTool(), askTool(), proposeTool(), epicsTool(),
+		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is, its state (wishes: it does not say when it is proven or how big it is; ready; work; review: handed in; built: it is in, and nobody has seen it work; proven; parked) and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description), epic (only those of the epic of this name, '' for those that belong to none). " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"state": map[string]any{"type": "string", "enum": []string{"open", "closed", "all"}}, "column": column, "text": text,
+				"state": map[string]any{"type": "string", "enum": []string{"open", "closed", "all"}}, "column": column, "text": text, "epic": text,
 			},
 		}},
 		{"name": "agenity.ticket", "description": "One ticket of the repository that you work in, with its description and its newest comments. Args: number. " + fromOthers, "inputSchema": map[string]any{
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one; the line “Needs: #3, #7” or “Needs: nothing” in it says what has to be there before the work can begin), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident, security or debt), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one; the line “Needs: #3, #7” or “Needs: nothing” in it says what has to be there before the work can begin), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident, security or debt), epic (the name of the epic that it belongs to, '' for none; agenity.epics has them), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
-				"closed": map[string]any{"type": "boolean"}, "agent": text, "assignee": text, "proven_when": text, "dropped": text,
+				"closed": map[string]any{"type": "boolean"}, "agent": text, "assignee": text, "proven_when": text, "dropped": text, "epic": text,
 				"type": map[string]any{"type": "string", "enum": ledger.Types},
 				"free": map[string]any{"type": "boolean"}, "hours": map[string]any{"type": "integer"},
 				"points": map[string]any{"type": "integer", "minimum": 0, "maximum": board.MostPoints},
@@ -85,8 +85,8 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 		return no{why: names(leading) + " says who has a ticket"}
 	case a.Points != nil:
 		return no{why: names(leading) + " says how many points a ticket has. Tell it when the ticket is bigger or smaller than that"}
-	case a.ProvenWhen != nil || a.Type != "" || a.Dropped != "":
-		return no{why: names(leading) + " says what a ticket is, when it is proven and whether anybody still wants it"}
+	case a.ProvenWhen != nil || a.Type != "" || a.Dropped != "" || a.Epic != nil:
+		return no{why: names(leading) + " says what a ticket is, when it is proven, what it belongs to and whether anybody still wants it"}
 	}
 	repo, err := s.rt.WhichRepo(me)
 	if err != nil {
@@ -109,6 +109,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		Assignee                                        *string
 		Type, Dropped                                   string
 		ProvenWhen                                      *string `json:"proven_when"`
+		Epic                                            *string
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -132,7 +133,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	case a.Agent != "" && a.Free != nil && *a.Free:
 		return nil, &rpcErr{Code: -32602, Message: "a ticket is either free to take or an agent of yours has it"}
 	}
-	_, repo, no := s.ticketsOf(w)
+	me, repo, no := s.ticketsOf(w)
 	if no != nil {
 		return nil, no
 	}
@@ -148,7 +149,9 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if err != nil {
 			return nil, notNow(err)
 		}
-		return s.ticketList(repo, b, found, more, a.Column, a.Text), nil
+		answer := s.ticketList(repo, b, found, more, a.Column, a.Text, a.Epic)
+		s.withDrafts(ctx, answer, w, me, repo)
+		return answer, nil
 	case "ticket":
 		issue, err := b.Read(ctx, a.Number)
 		if err != nil {
@@ -167,6 +170,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if older := issue.Comments - len(comments); older > 0 {
 			answer["older_comments_left_out"] = older
 		}
+		s.withLessons(ctx, answer, w, me, repo, issue)
 		return answer, nil
 	}
 
@@ -185,6 +189,18 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if err := s.mayChangeHands(ticket, a.Agent); err != nil {
 			return nil, &rpcErr{Code: -32000, Message: err.Error()}
 		}
+	}
+	var epic board.Epic // the zero one is none
+	if a.Epic != nil && strings.TrimSpace(*a.Epic) != "" {
+		all, err := b.Epics(ctx)
+		if err != nil {
+			return nil, notNow(err)
+		}
+		is, there := board.EpicOf(all, *a.Epic)
+		if !there {
+			return nil, noEpic(*a.Epic, all)
+		}
+		epic = is
 	}
 	text := func(old string) (string, error) { // with the time, and the name at the end
 		if a.ProvenWhen != nil {
@@ -351,6 +367,11 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		}
 		return s.Scribe.Says(ctx, repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketReady, By: by, Data: ledger.Data{Back: !named}})
 	}
+	into := func() error {
+		err := b.Change(ctx, ticket.Number, board.Change{Epic: &epic.Number})
+		s.Scribe.Soon(repo)
+		return err
+	}
 	type step struct {
 		what string
 		is   bool
@@ -375,6 +396,8 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketTyped, By: by, Data: ledger.Data{Type: a.Type}})
 			return b.Type(ctx, ticket.Number, a.Type)
 		}},
+		{"into the epic “" + epic.Name + "”", epic.Number != 0 && (issue.Epic == nil || issue.Epic.Number != epic.Number), into},
+		{"out of its epic", a.Epic != nil && epic.Number == 0 && issue.Epic != nil, into},
 		{"a comment added", a.Comment != "", func() error {
 			_, err := b.Comment(ctx, ticket.Number, signed(a.Comment, w))
 			return err
@@ -492,13 +515,14 @@ func notNow(err error) *rpcErr {
 	return &rpcErr{Code: -32000, Message: words}
 }
 
-func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, more bool, column, text string) map[string]any {
+func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, more bool, column, text string, epic *string) map[string]any {
 	type row struct {
 		Number    int      `json:"number"`
 		Title     string   `json:"title"`
 		Column    string   `json:"column"`
 		Type      string   `json:"type,omitempty"`
 		Points    int      `json:"points,omitempty"`
+		Epic      string   `json:"epic,omitempty"`  // its name
 		State     string   `json:"state,omitempty"` // see ledger.Ticket.Place
 		Closed    bool     `json:"closed,omitempty"`
 		Agent     string   `json:"agent,omitempty"`
@@ -509,13 +533,17 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 	}
 	holders, waits, text, rows, match := s.holders(repo), s.waiting(repo), strings.ToLower(text), []row{}, 0
 	for _, i := range issues {
-		if column != "" && i.Column != column || !strings.Contains(strings.ToLower(i.Title+"\n"+i.Text), text) {
+		in := ""
+		if i.Epic != nil {
+			in = i.Epic.Name
+		}
+		if epic != nil && !strings.EqualFold(in, strings.TrimSpace(*epic)) || column != "" && i.Column != column || !strings.Contains(strings.ToLower(i.Title+"\n"+i.Text), text) {
 			continue
 		}
 		if match++; match > mostTickets {
 			continue
 		}
-		r := row{Number: i.Number, Title: i.Title, Column: i.Column, Type: i.Type, Points: i.Points, State: s.Scribe.Place(repo, i), Closed: i.Closed, Agent: holders[i.Number], WaitsFor: waits[i.Number], Assignees: i.Assignees, Comments: i.Comments}
+		r := row{Number: i.Number, Title: i.Title, Column: i.Column, Type: i.Type, Points: i.Points, Epic: in, State: s.Scribe.Place(repo, i), Closed: i.Closed, Agent: holders[i.Number], WaitsFor: waits[i.Number], Assignees: i.Assignees, Comments: i.Comments}
 		for _, l := range i.Labels {
 			if !strings.HasPrefix(l.Name, "status/") && !strings.HasPrefix(l.Name, "points/") && !strings.HasPrefix(l.Name, "type/") {
 				r.Labels = append(r.Labels, l.Name)

@@ -424,7 +424,7 @@ func TestANewProjectOnAnAccount(t *testing.T) {
 			t.Errorf("%s, %d: %d %s", c.name, c.status, rec.Code, rec.Body)
 		}
 	}
-	if err := runtime.DeleteGitProvider(state, account); err != nil {
+	if err := runtime.DeleteGitProvider(state, account, ""); err != nil {
 		t.Fatal(err)
 	}
 	if rec := ask("shop"); !strings.Contains(rec.Body.String(), "not connected any more") {

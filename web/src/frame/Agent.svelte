@@ -52,6 +52,7 @@
   {#snippet actions()}
     {#if session}
       {#if !beside() && chatOf(name)}<Button onclick={() => showTalk(name)}>{f.talk}</Button>{/if}
+      {#if !its && size.rail}<Button href={to('team', 'now', session.agent_id || session.id)}>{w.team.one.did}</Button>{/if}
       {#if !its}<Button href={to('agent', name, 'files')} aria-current={part === 'files' ? 'page' : undefined}>{f.files}</Button>{/if}
       <Button href={to('agent', name, 'about')} aria-current={part === 'about' ? 'page' : undefined}>{f.about}</Button>
       <Button sign="more" label={f.moreFor(called)} aria-haspopup="menu" onclick={(e) => menuAt(e, agentMenu, name)} />

@@ -27,7 +27,7 @@ func (s *Server) continueWith(w http.ResponseWriter, r *http.Request, name, sub 
 			return true
 		}
 		for i, o := range all.Options {
-			if whose := s.namesAnothers(r, name, all.Now.Account, o.Account); whose != "" && o.Why == "" {
+			if whose := s.namesAnothers(r, all.Now.Account, o.Account); whose != "" && o.Why == "" {
 				all.Options[i].Why = whose + " has connected this subscription, and only they can choose it for an agent."
 			}
 		}
@@ -43,7 +43,7 @@ func (s *Server) continueWith(w http.ResponseWriter, r *http.Request, name, sub 
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The choice cannot be read."})
 		return true
 	}
-	if all, err := s.rt.ContinueOptions(name); err == nil && !to.AsRole && to.Place == "" && s.namesAnothers(r, name, all.Now.Account, to.Account) != "" {
+	if all, err := s.rt.ContinueOptions(name); err == nil && !to.AsRole && to.Place == "" && s.namesAnothers(r, all.Now.Account, to.Account) != "" {
 		notForYou(w)
 		return true
 	}

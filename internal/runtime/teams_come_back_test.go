@@ -88,7 +88,7 @@ func TestTheTeamsComeBack(t *testing.T) {
 	join(t, first, "b", "old", "guest", "")
 	join(t, first, "b", "gone", "guest", "")
 	join(t, first, "b", "made by joining", "guest", "")
-	if err := errors.Join(first.UpdateTeam("old", "new", ""), first.UpdateTeam("usual", "", TopologyMesh), first.DeleteTeam("gone")); err != nil {
+	if err := errors.Join(first.UpdateTeam("old", "new", ""), first.UpdateTeam("usual", "", TopologyMesh), first.DeleteTeam("", "gone")); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.UpdateTeam("usual", "crew", TopologyHub); err == nil {
@@ -298,7 +298,7 @@ func TestATeamChangesInOneStep(t *testing.T) {
 	saved("a new name", "2 agents 1 teams, away [crew];", func() error { return r.UpdateTeam("crew", "crew 2", "") })
 	saved("a new name for the team of a guest", "1 agents 1 teams, away [others];", func() error { return r.UpdateTeam("others", "others 2", "") })
 	p.same(p.next(), map[string]string{"crew 2": "hub:a guest, b guest", "others 2": "hub:b guest"})
-	saved("deleted", "1 agents 0 teams, away [others 2];", func() error { return r.DeleteTeam("others 2") })
+	saved("deleted", "1 agents 0 teams, away [others 2];", func() error { return r.DeleteTeam("", "others 2") })
 	saved("the agent gets a new name", "1 agents 0 teams, away [];", func() error { return r.Rename(Doer{}, "a", "c") })
 	p.same(p.next(), map[string]string{"crew 2": "hub:b guest, c guest"})
 }

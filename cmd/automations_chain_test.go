@@ -55,7 +55,7 @@ func installs(t *testing.T, git *boardtest.Host, when automations.Event) *instal
 		t.Fatal(err)
 	}
 	v, err := h.e.Make(t.Context(), automations.Automation{Name: "On " + string(when), Project: h.project, When: automations.When{Event: when}, Does: "Make a ticket to check what came in.",
-		May: []automations.Kind{automations.Ticket}, Active: true}, automations.Who{First: true})
+		May: []automations.Kind{automations.Ticket}, Active: true}, automations.Who{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func (h *installation) round() (made []int, dropped int) {
 	h.reads()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(2 * time.Millisecond) {
 		h.e.Once(h.t.Context())
-		v, err := h.e.One(h.t.Context(), h.id, automations.Who{First: true})
+		v, err := h.e.One(h.t.Context(), h.id, automations.Who{})
 		if err != nil {
 			h.t.Fatal(err)
 		}

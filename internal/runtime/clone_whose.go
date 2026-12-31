@@ -47,8 +47,10 @@ func plainAddress(address string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimRight(WithoutUser(address), "/"), ".git"))
 }
 
-// SameRepository compares two addresses of repositories.
-func SameRepository(a, b string) bool { return plainAddress(a) == plainAddress(b) }
+// SameRepository compares two addresses of repositories, whatever way each of them is written.
+func SameRepository(a, b string) bool {
+	return plainAddress(a) == plainAddress(b) || repoKey(a) != "" && repoKey(a) == repoKey(b)
+}
 
 // sameFolder says whether two repositories make one name for a folder, as shop.net and shop-net do.
 func sameFolder(a, b string) bool {

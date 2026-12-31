@@ -21,8 +21,8 @@
 <style>
   .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s3); padding: var(--s2) 0; overflow-wrap: anywhere; }
   .label { font-weight: var(--w-strong); }
-  .track { grid-column: 1 / -1; height: 12px; background: var(--tint); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
-  i { display: block; height: 100%; background: var(--ink); transition: width var(--slow); }
+  .track { grid-column: 1 / -1; height: 10px; border-radius: var(--round-full); background: var(--tint); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  i { display: block; height: 100%; border-radius: inherit; background: var(--sun); transition: width var(--slow); }
   .needs { background: var(--red); }
   .more { grid-column: 1 / -1; font-size: var(--small); color: var(--soft); }
 </style>

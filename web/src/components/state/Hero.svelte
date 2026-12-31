@@ -4,6 +4,9 @@
 
     team        the project
     onticket    (number): show this ticket. Without it, what happened is told and cannot be opened
+    tile        it is one of the pictures of a page that says the numbers itself (home/OneProject.svelte)
+    burn        what more the picture shows then: see Burn
+    top, foot   what stands above the picture and under it then
 -->
 <script>
   import { onMount } from 'svelte';
@@ -16,10 +19,11 @@
   import { calledOf } from '../../lib/chats.svelte.js';
   import { askAgain, courseOf, follow } from '../../lib/courses.svelte.js';
   import { linesAt, momentAt, stoodAt, unitOf } from '../../lib/course.js';
+  import { to } from '../../lib/here.svelte.js';
   import { goTo, kept, seen } from '../../lib/moment.svelte.js';
   import { w as words } from '../../words/index.js';
 
-  let { team, onticket = null } = $props();
+  let { team, onticket = null, tile = false, burn = {}, top, foot } = $props();
   const w = words.state;
 
   $effect(() => follow(team));
@@ -40,7 +44,7 @@
   const ticket = $derived(event?.ticket ? course.byNumber.get(event.ticket) : null);
   const what = $derived(event ? w.happened({ ...event, name: calledOf(event.name) }, ticket, ticket && stoodAt(ticket, place)) : '');
   const whys = $derived(course ? [...new Set(course.alone.map((a) => (['rests', 'halted'].includes(a.why) ? '' : w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now))))] : []); // one reason for all of them is said here. Why an agent rests stands under the picture (Rests.svelte)
-  const none = $derived(course?.repo ? [w.noTickets[0], course.error ? w.noServer(course.server, course.asOf) : w.noTickets[1]] : course?.error ? [w.notRead, course.error] : w.noRepo);
+  const none = $derived(course?.repo ? (course.error ? [w.notRead, w.noServer(course.server, course.asOf)] : w.noTickets) : course?.error ? [w.notRead, course.error] : w.noRepo);
 
   // The film of the project: nine seconds from its first moment to now. Whoever wants less motion gets twelve pictures.
   let plays = $state(false), frame = 0, step = 0;
@@ -61,13 +65,17 @@
   function ends() { goTo(0); rest(); }
 </script>
 
-<section class="hero" data-on="sun" data-testid="hero" aria-label={w.hero}>
-  {#if course && !at}<AsOf of={team} at={known.at} />{/if}
+{#snippet connects()}<Button href={to('connectors')}>{words.connectors.title}</Button>{/snippet}
+<section class="hero" class:tile data-on={tile ? undefined : 'sun'} data-testid="hero" aria-label={w.hero}>
+  {#if course?.many && !at && !tile}<AsOf of={team} at={known.at} />{/if}
   {#if course?.many}
     <!-- What is said of now keeps its place while an earlier moment is shown, so that the picture stays where the hand is. -->
-    <div class="both">
+    {@render top?.()}
+    <div class="both" class:heard={tile}>
       <h2>{place < 0 ? w.before : w.head(lines, unit)}</h2>
       {#if at}<p class="far hides" aria-hidden="true">{w.head(last, unit)}</p>{/if}
+      <!-- "All 34" is shorter than "10 of 34": on a phone the second line that an earlier moment needs has its room from the start. -->
+      {#if last.scope && !last.left}<p class="far hides" aria-hidden="true">{w.head({ ...last, proven: last.scope - 1 }, unit)}</p>{/if}
     </div>
     {#if course.alone.length}<p class="alone" class:hides={at} aria-hidden={at ? 'true' : undefined} data-testid="hero-alone">{w.alone(course.alone.length)}{#if whys.length === 1 && whys[0]}{' '}{whys[0]}{/if}</p>{/if}
     {#if course.when}
@@ -77,16 +85,18 @@
         <p class="hides" aria-hidden="true">{at ? end : w.fromNow}</p>
       </div>
     {/if}
-    <div class="both">
+    <div class="both" class:heard={tile}>
       <p class="says">{place < 0 ? '' : w.stands(lines, unit, !at)}</p>
       {#if at}<p class="says hides" aria-hidden="true">{w.stands(last, unit, true)}</p>{/if}
     </div>
     {#if planned}
-      <Burn {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
+      <Burn {...burn} {course} {at} {now} {unit} ongo={(t) => { if (plays) halt(); goTo(t); }} onrest={kept}>
         {#snippet side()}<Button onclick={replay} data-leads>{plays ? w.stop : w.replay}</Button>{/snippet}
       </Burn>
       <p class="hint">{w.drag}</p>
     {/if}
+    {@render foot?.()}
+    {#if tile}<p class="small">{place < 0 ? '' : w.stands(lines, unit, !at)}</p>{/if}
     {#if event}
       <button class="event" data-leads data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>
         <b>{at ? w.here : w.last}</b><span title={what}>{what}</span><small>{w.when(event.happened)}</small>
@@ -96,7 +106,7 @@
     {:else if known.failed}<p class="note" role="status">{w.notFresh(known.at)}</p>
     {:else if course.error}<p class="note" role="status">{w.noServer(course.server, course.asOf)}</p>{/if}
   {:else if course}
-    <Empty title={none[0]}>{none[1]}</Empty>
+    <Empty title={none[0]} action={tile && !course.repo && !course.error ? connects : undefined}>{none[1]}</Empty>
   {:else if known?.failed}
     <div data-leads><Trouble title={w.failed} why={known.failed} onagain={() => askAgain(team)} /></div>
   {:else}
@@ -106,6 +116,11 @@
 
 <style>
   .hero { padding: var(--s3) var(--size-side); overflow: clip; }
+  .tile { padding: 0; }
+  .tile .ends { font-size: var(--small); }
+  .small { margin-top: var(--s2); font-size: var(--small); color: var(--soft); }
+  .tile .hint { color: var(--soft); }
+  .tile .event { margin-top: var(--s2); border-top: 1px solid var(--line); }
   h2, .far { margin: 2px 0 var(--s1); font-size: var(--display); }
   .far { font-weight: var(--w-head); line-height: var(--l-head); text-wrap: balance; }
   .both { display: grid; }
@@ -124,5 +139,5 @@
   .note { margin: 6px 0 var(--s1); font-weight: var(--w-strong); }
   .hero :global(.scrub .button) { margin-inline-start: auto; flex: none; }
   @media (max-width: 559px) { .event { grid-template-columns: 1fr auto; } .event span { grid-row: 2; grid-column: 1 / -1; } }
-  @media (min-width: 760px) { .hero { padding: var(--s4) var(--size-sideWide) 14px; } }
+  @media (min-width: 760px) { .hero:not(.tile) { padding: var(--s4) var(--size-sideWide) 14px; } }
 </style>

@@ -34,8 +34,11 @@ function project(answer: any) {
 }
 async function open(page: Page, { theme = 'light', now = NOW, to = '' } = {}) {
   await page.clock.setFixedTime(now);
+  api.of.plan.now = +now; // the daemon has the clock of the page: with another one the project has no ticket yet
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
+  const again = page.url().startsWith(api.url);
   await page.goto(`${api.url}/app/${to}#agents`);
+  if (again) await page.reload(); // the same address does not begin anew
   await expect(bar(page)).toBeVisible();
   await show(page, 'State');
 }
@@ -144,6 +147,8 @@ for (const wide of [320, 390, 720, 1360])
       project(courseOf(name, now));
       await open(page, { now });
       await expect(title(page)).toContainText('proven');
+      await expect(hero(page).locator('text.scope'), 'the one that goes down speaks of what is left').toHaveCount(0);
+      await page.getByText('Burn-up', { exact: true }).click();
       await page.evaluate(() => document.fonts.ready);
       const lies = await hero(page).getByRole('img').evaluate((svg) => {
         const words = svg.querySelector('text.scope')!.getBoundingClientRect(), box = svg.getBoundingClientRect(), all: string[] = [];
@@ -288,12 +293,14 @@ test('a finger that moves the page up does not go back in time, and one that goe
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
   const page = await context.newPage();
   await open(page);
+  await hero(page).getByRole('img').scrollIntoViewIfNeeded();
   const chart = (await hero(page).getByRole('img').boundingBox())!, cdp = await context.newCDPSession(page);
   const touch = async (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] } as any);
   await touch('touchStart', chart.x + 100, chart.y + 120);
   for (let i = 1; i <= 10; i++) await touch('touchMove', chart.x + 100, chart.y + 120 - i * 12);
   await touch('touchEnd', 0, 0);
   await expect(pastBar(page)).toHaveCount(0);
+  await hero(page).getByRole('img').scrollIntoViewIfNeeded();
   const again = (await hero(page).getByRole('img').boundingBox())!;
   await touch('touchStart', again.x + 200, again.y + 120);
   for (let i = 1; i <= 10; i++) await touch('touchMove', again.x + 200 - i * 10, again.y + 120);
@@ -345,7 +352,7 @@ test('what happened there has a name and leads to its ticket on the board of tha
   await expect(page.getByTestId('past-board')).toContainText('These agents belong to no project');
   await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to now' }).click();
-  await expect(page.getByTestId('board')).toBeVisible();
+  await expect(page.getByTestId('backlog')).toBeVisible();
 });
 
 test('the film of the project runs to now, can be stopped, and has twelve pictures for who wants less motion', async ({ page }) => {
@@ -396,7 +403,7 @@ test('from one place to the next the course is not read again, and news of that 
   await open(page, { now: at(15, 12) });
   await expect(title(page)).toContainText('points proven');
   const before = asked;
-  for (const name of ['Board', 'Home', 'Board', 'State']) await place(page, name).click();
+  for (const name of ['Board', 'Home', 'Board', 'Home']) await place(page, name).click();
   await expect(title(page)).toContainText('points proven');
   expect(asked, 'what is known is enough').toBe(before);
   // Where nobody shows it, news is remembered.
@@ -406,7 +413,7 @@ test('from one place to the next the course is not read again, and news of that 
   api.courseNews();
   await page.waitForTimeout(600);
   expect(asked, 'nobody looks at it').toBe(before);
-  await place(page, 'State').click();
+  await place(page, 'Home').click();
   await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
 });
 
@@ -456,7 +463,7 @@ for (const [name, when, says] of [
     await expect(hero(page).locator('.when'), 'only a date is bold').toHaveCSS('font-weight', 'likely' in when ? '600' : '400');
     await expect(hero(page).getByTestId('end')).toHaveCount('likely' in when ? 1 : 0);
     // A date is said from now on. Whoever looks at an earlier moment gets none, and nothing on the page jumps.
-    const top = async () => (await hero(page).getByRole('img').boundingBox())!.y - (await title(page).boundingBox())!.y, before = await top();
+    const top = async () => (await hero(page).getByRole('img').boundingBox())!.y - (await hero(page).boundingBox())!.y, before = await top();
     await go(page, at(13, 15));
     await expect(hero(page).locator('.when')).toHaveText('When it is done is counted from now, and not from an earlier moment.');
     await expect(hero(page).getByTestId('end')).toHaveCount(0);
@@ -469,7 +476,6 @@ for (const [wide, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [13
     await page.setViewportSize({ width: wide, height: 860 });
     await open(page, { now: at(15, 12), theme });
     await page.goto(`${api.url}/app/?project=shop#/`);
-    await expect(page.getByTestId('home')).toBeVisible();
     const says = hero(page).locator('.when');
     await expect(says).toHaveText('No date yet: that takes 15 more hours and 4 more proven tickets.');
     expect((await says.boundingBox())!.height, 'two lines on a phone at most').toBeLessThan(wide > 400 ? 30 : 56);
@@ -486,7 +492,8 @@ for (const [name, wide] of [['shop', 320], ['shop', 390], ['shop', 1360], ['year
     await open(page, { now });
     await expect(hero(page)).toContainText('guess');
     await page.evaluate(() => document.fonts.ready);
-    const under = async () => (await hero(page).getByRole('img').boundingBox())!.y - (await hero(page).boundingBox())!.y; // the red bar comes over both
+    // The red bar comes over both, so both are measured at one moment.
+    const under = () => hero(page).getByRole('img').evaluate((e) => e.getBoundingClientRect().y - e.closest('[data-testid=hero]')!.getBoundingClientRect().y);
     const is = await under(), begin = answer.course.from * 1000;
     for (let n = 0; n < 24; n++) {
       await go(page, Math.round(begin + ((now - begin) * n) / 24));
@@ -505,7 +512,7 @@ for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year
       await expect(picture).toHaveAccessibleName(/Likely done on .*, safely by /);
       const is = await picture.evaluate((svg) => {
         const box = svg.getBoundingClientRect(), of = (e: Element) => { const r = e.getBoundingClientRect(); return { left: r.left - box.left, right: r.right - box.left, top: r.top, bottom: r.bottom, says: e.textContent }; };
-        const texts = [...svg.querySelectorAll('text')].map(of), way = svg.querySelector<SVGPathElement>('.way')!, on = new Set<string>();
+        const texts = [...svg.querySelectorAll('text:not(.step)')].map(of), way = svg.querySelector<SVGPathElement>('.way')!, on = new Set<string>();
         for (let at = 0; at <= way.getTotalLength(); at++) {
           const p = way.getPointAtLength(at), y = p.y + box.top;
           if (p.x <= box.width) for (const t of texts) if (p.x > t.left && p.x < t.right && y > t.top + 3 && y < t.bottom - 3) on.add(t.says!);
@@ -613,7 +620,7 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]])
       await open(page, { theme, now: at(10, 10) });
       await expect(title(page)).toHaveText('Nothing is planned yet');
       await expect(slider(page), 'there is no way to go back on yet').toHaveCount(0);
-      expect(await paleTexts(page, '.project')).toEqual([]);
+      expect(await paleTexts(page, '#content')).toEqual([]);
       await page.screenshot({ path: info.outputPath(`own-new-${width}-${theme}.png`) });
       project(small(at(10, 9), [[0, 'ticket.own', 1, 'ready', 2], [60, 'ticket.created', 2, 'ready', 3], [60, 'work.started', 1, 'work', 2], [60, 'ticket.created', 3, 'ready', 5], [90, 'proof.passed', 2, 'proven', 3]], {}, [1]));
       await page.clock.setFixedTime(at(10, 15));
@@ -684,10 +691,11 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
         await page.screenshot({ path: info.outputPath(`${name}.png`) });
       };
-      await shoot('home', '.project');
+      await shoot('home', '#content');
       for (const b of await hero(page).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await go(page, at(13, 15));
       await expect(pastBar(page)).toBeVisible();
+      await expect(page.getByTestId('numbers')).toHaveAttribute('aria-busy', 'false');
       await shoot('home-then', '.frame');
       await show(page, 'Board');
       await shoot('board-then', '.frame');
@@ -702,6 +710,8 @@ test('50,000 events on a phone four times slower: what a change of the view cost
   const one = { ...long(50_000, 500, NOW), mark: 'm.1' }, two = { ...long(50_001, 500, NOW + 300_000), mark: 'm.2' };
   let news: any = one;
   project(() => news);
+  // The stand-in counts nothing out of a course that is made anew each time, and would say that there is no work.
+  api.of.plan.projects.shop = { trouble: undefined, tickets: [0, 500] };
   const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
   const page = await context.newPage(), speed = await speedOf(page);
   await speed.cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -723,17 +733,17 @@ test('50,000 events on a phone four times slower: what a change of the view cost
   // From a tap until the other view stands, at the moment where the finger was lifted, six times each.
   const goes: Record<string, number[]> = { Board: [], Home: [] };
   for (let n = 0; n < 12; n++) {
-    const name = n % 2 ? 'Home' : 'Board', { is, pieces } = await speed.weighs(() => speed.tap(name, name === 'Board' ? '[data-testid=past-board] .card' : '[data-testid=home] header'));
+    const name = n % 2 ? 'Home' : 'Board', { is, pieces } = await speed.weighs(() => speed.tap(name, name === 'Board' ? '[data-testid=past-board] .card' : '[data-testid=numbers]'));
     expect(is.stands, `${name} stands`).toBe(true);
     goes[name].push(pieces);
   }
   const measured = { drag, goes, heard }, all = (visits: number[]) => visits.reduce((a, b) => a + b, 0);
   console.log(`MEASURED ${JSON.stringify({ course: measured })}`);
   await info.attach('measured', { body: JSON.stringify(measured) });
-  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5.2 * WORK); // 3.3 to 4.8; 5.8 to 8 with a chart that is drawn a second time with each step
+  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5.6 * WORK); // 3.9 to 4.7 until the chart had the plans in it, 4.6 to 5.3 with them; 5.8 to 8 with a chart that is drawn a second time with each step
   expect(drag.longer, 'the time for a picture then').toBeLessThan(2.5 * WORK);
-  // The six visits of each together: 1.9 to 3.1 and 1.2 to 2. When both places are there twice, 3.4 to 5 and 1.9 to 3.
-  expect.soft(all(goes.Board), 'Board').toBeLessThan(3.3 * WORK);
-  expect.soft(all(goes.Home), 'Home').toBeLessThan(2.3 * WORK);
+  // The six visits of each together: the Board 2.6 to 3.6; Home 1.3 to 1.7 with the chart alone, 3.2 to 3.8 with the sprint, the velocity, what shrinks, what came in and what was finished beside it.
+  expect.soft(all(goes.Board), 'Board').toBeLessThan(4 * WORK);
+  expect.soft(all(goes.Home), 'Home').toBeLessThan(4.4 * WORK);
   await context.close();
 });

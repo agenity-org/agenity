@@ -11,11 +11,12 @@ import (
 	"github.com/agenity-org/agenity/internal/pdf"
 )
 
-// errPicture is a document that has only pictures of its pages.
-var errPicture = errors.New("picture")
+// Why a document with pictures of its pages has no text: they wait to be read, or were, and there is none on them.
+var errScan, errEmpty = errors.New("scan"), errors.New("empty")
 
-// paged reads a PDF. What a person does not see on the pages is not read, and a page that is a picture is counted.
-func paged(content []byte) (reading, error) {
+// paged reads a PDF. What a person does not see on the pages is not read. A page that is a picture is read later, for that
+// takes long: then it is among those that were read from their pictures.
+func paged(content []byte, scans scanned) (reading, error) {
 	r := reading{left: left{}}
 	var pages []pdf.Page
 	named, count, err := pdf.Read(context.Background(), content, func(p pdf.Page) {
@@ -35,7 +36,18 @@ func paged(content []byte) (reading, error) {
 		case 2*laid > len(p.Words):
 			r.left["scanned"]++
 		case len(p.Words) == 0 && p.Drawn > 0.002 || len(p.Words) < 10 && p.Pictures > 0 && p.Drawn > 0.1:
-			r.left["scans"]++
+			s, is := scans[p.Nr]
+			switch {
+			case !is:
+				r.left["scans"]++
+				r.waits = append(r.waits, p.Nr)
+			case s.Failed:
+				r.left["failed"]++
+			default:
+				r.left["read"]++
+				r.left["dark"] += s.Dark
+				p = s.page(p.Nr)
+			}
 		default:
 			r.left["pictures"] += p.Pictures
 		}
@@ -59,8 +71,13 @@ func paged(content []byte) (reading, error) {
 	}
 	title, blocks := layout(pages)
 	if len(blocks) == 0 {
-		if r.left["scans"] > 0 {
-			return r, errPicture
+		switch {
+		case r.left["scans"] > 0:
+			return r, errScan
+		case r.left["read"] > 0:
+			return r, errEmpty
+		case r.left["failed"] > 0:
+			return r, errBroken
 		}
 		return r, nil
 	}

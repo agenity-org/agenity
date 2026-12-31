@@ -123,11 +123,16 @@ func (r *Runtime) farAccount(spec SpawnSpec) boundAccount {
 		return boundAccount{}
 	}
 	logins, server := gitLogins(r.stateDir), GitServer(spec.RepoURL)
-	picked := boundAccount{}
-	if i := slices.IndexFunc(logins, func(l gitLogin) bool { return l.id == spec.GitProvider && GitServer(l.address) == server }); i >= 0 {
-		picked = boundAccount{server, logins[i].id, logins[i].login}
+	may := func(b boundAccount) bool {
+		return b.Person == spec.For || r.goesOnWith(gitLogin{id: b.ID, person: b.Person}, spec.Team, spec.For)
 	}
-	its, err := accountNow(r.stateDir, spec.RepoURL, picked)
+	picked := boundAccount{}
+	if i := slices.IndexFunc(logins, func(l gitLogin) bool {
+		return l.id == spec.GitProvider && GitServer(l.address) == server && may(l.bound())
+	}); i >= 0 {
+		picked = logins[i].bound()
+	}
+	its, err := accountNow(r.stateDir, spec.RepoURL, picked, may)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %s has no login elsewhere: %v\n", spec.Name, err)
 		return boundAccount{}
@@ -135,8 +140,8 @@ func (r *Runtime) farAccount(spec SpawnSpec) boundAccount {
 	if its.Server != "" {
 		return its
 	}
-	if l, ok := chooseLogin(logins, spec.RepoURL, ""); ok {
-		return boundAccount{server, l.id, l.login}
+	if l, ok := chooseLogin(thatServe(logins, []string{spec.For}), spec.RepoURL, ""); ok {
+		return l.bound()
 	}
 	return boundAccount{}
 }
@@ -150,6 +155,7 @@ func (r *Runtime) farAccounts(spec SpawnSpec) (account, app boundAccount) {
 	}
 	app, account = account, boundAccount{}
 	tokens := slices.DeleteFunc(gitLogins(r.stateDir), func(l gitLogin) bool { return l.short != nil })
+	tokens = thatServe(tokens, []string{app.Person, spec.For})
 	projects, err := readProjects(r.stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: with which token a version before goes on cannot be noted: %v\n", err)
@@ -160,7 +166,7 @@ func (r *Runtime) farAccounts(spec SpawnSpec) (account, app boundAccount) {
 		}
 	}
 	if l, has := chooseLogin(tokens, spec.RepoURL, ""); has {
-		account = boundAccount{GitServer(l.address), l.id, l.login}
+		account = l.bound()
 	}
 	return account, app
 }
@@ -175,18 +181,32 @@ func (run *farRun) gitAccount() boundAccount {
 
 // farLogin is the login that the daemon uses for the repository of a run: that of the account that
 // its project has now, as for an agent here (accountNow). When a person removed that one it has none,
-// and one that began without an account gets none later.
+// and one that began without an account gets none later. The account of somebody who orders no work in
+// the project any more is none for it either.
 func (r *Runtime) farLogin(run *farRun) (gitLogin, bool) {
-	if run.NoAccount || run.gitAccount().Server == "" {
+	began := run.gitAccount()
+	if run.NoAccount || began.Server == "" {
 		return gitLogin{}, false
 	}
-	its, err := accountNow(r.stateDir, run.Repo, run.gitAccount())
+	r.mu.Lock()
+	of, team, orderer := run.agent, "", ""
+	if of != nil {
+		team, orderer = of.spec.Team, of.spec.For
+	}
+	r.mu.Unlock()
+	may := func(b boundAccount) bool {
+		if of == nil { // nobody has ordered it yet, see farAccount
+			return b.Person == began.Person || (gitLogin{id: b.ID}).ofInstallation()
+		}
+		return r.goesOnWith(gitLogin{id: b.ID, person: b.Person}, team, orderer)
+	}
+	its, err := accountNow(r.stateDir, run.Repo, began, may)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: an agent elsewhere has no login: %v\n", err)
 		return gitLogin{}, false
 	}
-	login, has := (&project{Accounts: []boundAccount{its}}).loginOf(gitLogins(r.stateDir), run.Repo, "")
-	if !has || !its.is(login) {
+	login, has := (&project{Accounts: []boundAccount{its}}).loginOf(gitLogins(r.stateDir), run.Repo, "", nil)
+	if !has || !its.is(login) || !may(login.bound()) {
 		return gitLogin{}, false
 	}
 	return login, true
@@ -255,7 +275,7 @@ func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount
 	if no != nil {
 		return repo, "", true, nil
 	}
-	login, has := projects[filepath.Base(clone)].loginOf(gitLogins(r.stateDir), repo, "")
+	login, has := projects[filepath.Base(clone)].loginOf(gitLogins(r.stateDir), repo, "", begunBy(r.stateDir, cloneKey(clone)))
 	return repo, login.id, !has, nil
 }
 

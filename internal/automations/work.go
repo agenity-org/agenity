@@ -22,6 +22,11 @@ var (
 	errOff     = errors.New("the automation was switched off or changed")
 )
 
+// errLeft is why a run ends that its owner may not have there any more.
+type errLeft struct{ why string }
+
+func (e errLeft) Error() string { return e.why }
+
 // errLimit is one of the limits of a run.
 type errLimit struct{ words string }
 
@@ -341,7 +346,7 @@ func (e *Engine) ends(ctx context.Context, id string, tokens int64, usd float64,
 	case errors.As(err, &room):
 		r.State, r.Says, r.Ended = Dropped, line("Dropped after a day: "+room.Words), now.UTC()
 		err = e.saveLocked(ctx, &a, &r)
-	case errors.Is(err, errStopped), errors.Is(err, errOff):
+	case errors.Is(err, errStopped), errors.Is(err, errOff), errors.As(err, new(errLeft)):
 		r.State, r.Says, r.Ended = Stopped, "Stopped: "+err.Error()+".", now.UTC()
 		err = e.saveLocked(ctx, &a, &r)
 	default:

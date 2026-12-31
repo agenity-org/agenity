@@ -141,6 +141,8 @@ export async function program(mode: 'none' | 'local', settings: Record<string, s
   return a;
 }
 
+export type Program = Awaited<ReturnType<typeof program>>;
+
 /** The same with one agent, "mine": a shell. */
 export async function agenity(mode: 'none' | 'local', settings: Record<string, string> = {}, first = '') {
   const a = await program(mode, settings, first);

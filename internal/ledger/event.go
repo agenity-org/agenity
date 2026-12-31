@@ -84,7 +84,9 @@ const (
 	SprintClosed   Kind = "sprint.closed"   // Of
 	SprintReviewed Kind = "sprint.reviewed" // Of, and in Tickets the one for what is done in another way from now on
 
-	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out
+	EpicDone Kind = "epic.done" // Nr, the number of the epic at the Git server, and Tickets: each of them is proven (docs/adr/0067)
+
+	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out; Account
 	BoxUsed      Kind = "box.used"      // Tries, Seconds. So long boxes worked for an agent, away from it (docs/adr/0052)
 	LimitReached Kind = "limit.reached" // Until
 	LimitReset   Kind = "limit.reset"
@@ -98,7 +100,7 @@ var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true, TicketWaits: true,
 	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
-	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false,
+	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false, EpicDone: false,
 	TokensUsed: false, BoxUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
 }
 
@@ -138,6 +140,9 @@ type Data struct {
 	Until    time.Time `json:"until,omitzero"`
 	Tries    int       `json:"tries,omitempty"`
 	Seconds  int64     `json:"seconds,omitempty"`
+	// Account is the subscription that gave these tokens, by the ID that it has in this Agenity: a number that Agenity has drawn, and
+	// no address and no name. What a person reads for it is looked up when they may see it (docs/adr/0066).
+	Account string `json:"account,omitempty"`
 
 	Shown     string `json:"shown,omitempty"`     // Picture, Link or Output: what others can look at
 	Note      int64  `json:"note,omitempty"`      // the comment at the ticket that says it in words
@@ -200,7 +205,10 @@ var activities = []string{Build, Rework, Review, Proving, Poker, Planning}
 // MostPoints is the biggest size.
 const MostPoints = 100
 
-var aWord = regexp.MustCompile(`^[a-z_]{0,30}$`)
+var (
+	aWord     = regexp.MustCompile(`^[a-z_]{0,30}$`)
+	anAccount = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
+)
 
 // Check says in a sentence why the log does not take an event, nil when it does.
 func Check(e Event) error {
@@ -225,6 +233,10 @@ func Check(e Event) error {
 		return fmt.Errorf("a ticket comes from %s, %s, %s or %s, and not from %q", Plan, Found, Wish, Split, d.Cause)
 	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType), !aWord.MatchString(d.Shown):
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
+	case !anAccount.MatchString(d.Account):
+		return errors.New("a subscription is named by the ID that it has in Agenity, never by an address")
+	case e.Kind == EpicDone && (d.Nr < 1 || len(d.Tickets) == 0):
+		return errors.New("an epic that is done has a number and tickets")
 	case e.Kind == TokensUsed && !slices.Contains(activities, d.Activity):
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)
 	case e.Kind == TicketVoted && checkCards(d) != nil:

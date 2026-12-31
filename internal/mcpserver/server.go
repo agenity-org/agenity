@@ -41,6 +41,7 @@ import (
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
@@ -113,10 +114,15 @@ type Server struct {
 	noReason noReason          // see person.go
 
 	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
-	Scribe *board.Scribe
-	Memory *memory.Keeper // what the projects know, nil when nobody reads them
+	Scribe  *board.Scribe
+	Memory  *memory.Keeper   // what the projects know, nil when nobody reads them
+	Lessons *lessons.Lessons // what their agents have learned, nil without Memory
 	// Automations are the agents that come, do one thing and are gone, nil when there are none.
 	Automations *automations.Engine
+	// Readers are the persons who read what an agent writes, for documents that not everybody may read. nil finds none of those.
+	Readers func(by runtime.Caller) string
+	// Opens notes that an agent gets the words of documents that only these persons may open. With an error it does not get them.
+	Opens func(by runtime.Caller, persons []string) error
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
@@ -193,6 +199,18 @@ func (s *Server) caller(r *http.Request, sent string) (w who, ok bool) {
 		return w, s.rt == nil
 	}
 	return w, constantTimeEq(got, s.authToken)
+}
+
+// hears says why whoever calls gets no words of an agent. A person's own tools are the first person's.
+func (s *Server) hears(w who, agent string) *rpcErr {
+	err := s.rt.HearsFrom(w.Caller, agent)
+	if persons, only := s.rt.OnlyFor(agent); only && !w.agent && !slices.Contains(persons, "") {
+		err = errors.New(agent + " has read documents that the first person may not open")
+	}
+	if err != nil {
+		return &rpcErr{Code: -32000, Message: err.Error()}
+	}
+	return nil
 }
 
 const errNoCaller = "missing or invalid Bearer token"
@@ -624,7 +642,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, slices.Concat(ticketTools(), memoryTools(), ownTools(), shiftTools())...)
+	}, slices.Concat(ticketTools(), memoryTools(), lessonTools(), ownTools(), artifactTools(), shiftTools())...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -748,6 +766,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	case "assign":
 		var a struct{ Name, Team, Role string }
 		_ = json.Unmarshal(args, &a)
+		if resp.Error = s.begins(w, a.Team); resp.Error != nil {
+			return resp
+		}
 		if err := s.rt.Assign(a.Name, a.Team, runtime.Role(a.Role)); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
@@ -985,6 +1006,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = s.noSession(a.Name)
 			return resp
 		}
+		if resp.Error = s.hears(w, a.Name); resp.Error != nil {
+			return resp
+		}
 		resp.Result = status
 	case "read_pane":
 		var a struct {
@@ -998,6 +1022,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		sess, info := s.rt.Get(a.Name)
 		if sess == nil || s.withSomebodyElse(a.Name) {
 			resp.Error = s.noSession(a.Name)
+			return resp
+		}
+		if resp.Error = s.hears(w, a.Name); resp.Error != nil {
 			return resp
 		}
 		// Subscribe + immediately unsubscribe to grab the ring buffer snapshot.
@@ -1186,6 +1213,13 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 				return resp
 			}
 		}
+		if err := runtime.CheckName(a.Name); err != nil {
+			resp.Error = &rpcErr{Code: -32602, Message: err.Error()}
+			return resp
+		}
+		if resp.Error = s.begins(w, a.Name); resp.Error != nil {
+			return resp
+		}
 		t, created, err := s.rt.CreateTeam(a.Name, "", runtime.Topology(a.Topology))
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: err.Error()}
@@ -1201,6 +1235,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			BriefOverride     string `json:"brief_override"`
 		}
 		_ = json.Unmarshal(args, &a)
+		if resp.Error = s.begins(w, a.Team); resp.Error != nil {
+			return resp
+		}
 		m, err := s.rt.JoinTeam(a.Agent, a.Team, runtime.MembershipRole(a.Role), a.BriefOverride)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
@@ -1253,7 +1290,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct{ Kind, Body, Actor string }
 		_ = json.Unmarshal(args, &a)
 		s.rt.RecordEvent(runtime.Event{
-			Kind: a.Kind, Actor: w.as(a.Actor), Body: a.Body,
+			Kind: a.Kind, Actor: w.as(a.Actor), Body: a.Body, Meta: map[string]any{"name": w.Name}, Private: s.rt.PrivateOf(caller), Told: true,
 		})
 		resp.Result = map[string]any{"ok": true}
 	case "propose_plan":
@@ -1408,8 +1445,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out, "graph": of}
 	case "remember":
 		resp.Result, resp.Error = s.rememberCall(args, w)
+	case "learn", "judge_lesson":
+		resp.Result, resp.Error = s.lessonCall(name, args, w)
+	case "artifact":
+		resp.Result, resp.Error = s.artifactCall(args, w)
 	case "search", "fetch", "related":
 		resp.Result, resp.Error = s.memoryCall(name, args, w)
+	case "epics":
+		resp.Result, resp.Error = s.epicsCall(args, w)
 	case "tickets", "ticket", "write_ticket":
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	case "prove":

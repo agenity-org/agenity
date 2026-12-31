@@ -21,6 +21,9 @@ import (
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
+// The App is of the person who connected it, as any other Git account: only they see it, begin with it, change it and take
+// it out (docs/adr/0062, 5). For everybody else it is not there.
+//
 // A person connects GitHub without a key (docs/adr/0053). The page asks here what to send
 // (beginGitApp), the browser posts it to GitHub, the person says "Create" there, and GitHub sends the
 // browser to gitAppMade with a code. Agenity changes it into an App of that account and leads on to
@@ -154,7 +157,7 @@ func (s *Server) madeGitApp(w http.ResponseWriter, r *http.Request) {
 		s.backToAccounts(w, r, one.From, how)
 		return
 	}
-	apps, err := runtime.GitApps(s.rt.StateDir())
+	apps, err := runtime.GitApps(s.rt.StateDir(), s.whoIs(one.Person, time.Now()))
 	i := slices.IndexFunc(apps, func(a runtime.AppSeen) bool { return a.ID == id })
 	if err != nil || i < 0 {
 		s.backToAccounts(w, r, one.From, "github")
@@ -186,14 +189,11 @@ func (s *Server) makeGitApp(r *http.Request, one runtime.GitAppBegun, code strin
 	// GitHub gives the key once, so it is kept also when the browser goes away now.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
-	one.ID, err = runtime.ConnectGitApp(ctx, s.rt.StateDir(), one.Server, one.Code, func(id string) error {
-		if s.People == nil {
-			return nil
-		}
-		if !s.People.IsHere(one.Person) { // taken out in this second
+	one.ID, err = runtime.ConnectGitApp(ctx, s.rt.StateDir(), s.whoIs(one.Person, time.Now()), one.Server, one.Code, func() error {
+		if s.People != nil && !s.People.IsHere(one.Person) { // taken out in this second
 			return errNotTheirs
 		}
-		return s.People.Own(people.GitAccount, id, one.Person)
+		return nil
 	})
 	// The code is good for a second try when GitHub did not hear it, or nothing was asked yet.
 	if err == nil || !stillGood(err) {
@@ -235,9 +235,9 @@ func (s *Server) backToAccounts(w http.ResponseWriter, r *http.Request, from, ho
 	http.Redirect(w, r, to+how, http.StatusSeeOther)
 }
 
-// theGitApps answers with all of them, as they are known here.
+// theGitApps answers with those of the person who asks, as they are known here.
 func (s *Server) theGitApps(w http.ResponseWriter, r *http.Request) {
-	apps, err := runtime.GitApps(s.rt.StateDir())
+	apps, err := runtime.GitApps(s.rt.StateDir(), s.who(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
@@ -245,12 +245,6 @@ func (s *Server) theGitApps(w http.ResponseWriter, r *http.Request) {
 	for _, a := range apps {
 		for i, t := range a.Tokens {
 			a.Tokens[i].Agents = s.rt.WithToken(t.ID)
-		}
-	}
-	for i := range apps {
-		apps[i].Mine = s.mayChangeGitApp(r.Context(), apps[i].ID)
-		if s.People != nil && s.People.Several() {
-			apps[i].Person = s.People.NameOf(s.People.OwnerOf(people.GitAccount, apps[i].ID))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"apps": apps})
@@ -263,36 +257,16 @@ func (s *Server) lookAtGitApps(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	if err := runtime.LookAtGitApps(r.Context(), s.rt.StateDir(), "", req.Wanted); err != nil {
+	if err := runtime.LookAtGitApps(r.Context(), s.rt.StateDir(), s.who(r.Context()), req.Wanted); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
-	if apps, err := runtime.GitApps(s.rt.StateDir()); err == nil {
+	if apps, err := runtime.GitApps(s.rt.StateDir(), s.who(r.Context())); err == nil {
 		for _, a := range apps {
 			s.discovery.Forget(a.ID)
 		}
 	}
 	s.theGitApps(w, r)
-}
-
-// mayChangeGitApp says whether who asks may say what agents do with an App, or take it out: its key has no end and opens what the
-// account of somebody has at GitHub. So only who connected it may, and the first person, who runs this Agenity.
-func (s *Server) mayChangeGitApp(ctx context.Context, id string) bool {
-	return s.People == nil || askedBy(ctx).first || s.People.OwnerOf(people.GitAccount, id) == s.me(ctx)
-}
-
-func (s *Server) notTheirApp(w http.ResponseWriter, id string) {
-	writeJSON(w, http.StatusForbidden, map[string]any{"error": fmt.Sprintf("Only %s, who connected it, or the person whose Agenity this is can do that.", s.People.NameOf(s.People.OwnerOf(people.GitAccount, id)))})
-}
-
-// ownsGit notes who has connected an account with a token.
-func (s *Server) ownsGit(person, id string) {
-	if s.People == nil {
-		return
-	}
-	if err := s.People.Own(people.GitAccount, runtime.WithoutUser(id), person); err != nil {
-		fmt.Fprintf(os.Stderr, "[people] whose Git account this is cannot be noted: %v\n", err)
-	}
 }
 
 // changeGitApp is the word of the person on what agents may do with it.
@@ -305,12 +279,8 @@ func (s *Server) changeGitApp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Say of which App, and whether agents may change its workflows."})
 		return
 	}
-	if !s.mayChangeGitApp(r.Context(), req.ID) {
-		s.notTheirApp(w, req.ID)
-		return
-	}
 	var no *runtime.GitRefusal
-	if err := runtime.LetAgentsChangeWorkflows(s.rt.StateDir(), req.ID, *req.Workflows); errors.As(err, &no) {
+	if err := runtime.LetAgentsChangeWorkflows(s.rt.StateDir(), s.who(r.Context()), req.ID, *req.Workflows); errors.As(err, &no) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": no.Words})
 		return
 	} else if err != nil {
@@ -334,30 +304,22 @@ type appRepositories struct {
 func (appRepositories) Name() discovery.Kind { return discovery.KindGitHub }
 
 func (a appRepositories) Discover(ctx context.Context, _ string) (*discovery.DiscoveryResult, error) {
-	if err := runtime.LookAtGitApps(ctx, a.stateDir, a.id, false); err != nil {
-		return nil, err
-	}
-	accounts, err := runtime.LoadGitProviders(a.stateDir)
+	all, err := runtime.AppRepositories(ctx, a.stateDir, a.id)
 	if err != nil {
 		return nil, err
 	}
 	res := &discovery.DiscoveryResult{Orgs: []discovery.Org{}}
-	for _, p := range accounts {
-		if p.ID != a.id {
-			continue
+	for _, r := range all {
+		owner, _, _ := strings.Cut(r.Path, "/")
+		i := slices.IndexFunc(res.Orgs, func(o discovery.Org) bool { return o.Name == owner })
+		if i < 0 {
+			i, res.Orgs = len(res.Orgs), append(res.Orgs, discovery.Org{Name: owner})
 		}
-		for _, r := range runtime.AppRepositories(p) {
-			owner, _, _ := strings.Cut(r.Path, "/")
-			i := slices.IndexFunc(res.Orgs, func(o discovery.Org) bool { return o.Name == owner })
-			if i < 0 {
-				i, res.Orgs = len(res.Orgs), append(res.Orgs, discovery.Org{Name: owner})
-			}
-			seen := "public"
-			if r.Private {
-				seen = "private"
-			}
-			res.Orgs[i].Repos = append(res.Orgs[i].Repos, discovery.Repo{Name: r.Name, FullName: r.Path, DefaultBranch: r.Branch, Visibility: seen, CloneURL: r.Address, UpdatedAt: r.Updated})
+		seen := "public"
+		if r.Private {
+			seen = "private"
 		}
+		res.Orgs[i].Repos = append(res.Orgs[i].Repos, discovery.Repo{Name: r.Name, FullName: r.Path, DefaultBranch: r.Branch, Visibility: seen, CloneURL: r.Address, UpdatedAt: r.Updated})
 	}
 	return res, nil
 }

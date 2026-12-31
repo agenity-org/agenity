@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -218,14 +219,18 @@ type document struct {
 	defining string            // the article that defines terms
 }
 
-type paragraphAt struct{ place, text string }
+type paragraphAt struct {
+	place, text string
+	page        int
+}
 
 // documentOf reads what a document says about itself in its title and its first paragraphs.
 func documentOf(formal bool, title string, pieces []piece) *document {
 	d := &document{formal: formal, shorts: map[string]string{}}
 	at := paragraphAt{text: title}
 	if len(pieces) > 0 {
-		at.place = byPart(pieces)[0].place
+		first := byPart(pieces)[0]
+		at.place, at.page = first.place, first.page(0)
 	}
 	call := func(key string) {
 		if key != "" && !slices.Contains(d.called, key) {
@@ -249,7 +254,7 @@ func documentOf(formal bool, title string, pieces []piece) *document {
 			if n++; n > 12 {
 				break
 			}
-			at = paragraphAt{p.place, plain(strings.TrimLeft(para.text, "# "))}
+			at = paragraphAt{p.place, plain(strings.TrimLeft(para.text, "# ")), p.page(para.line(0) - p.line)}
 			for _, c := range calledIn(para.text) {
 				before := strings.Trim(para.text[:c.from], " |*#_“\"")
 				switch {
@@ -341,11 +346,15 @@ func citations(text, here string) (all []citation) {
 			more = append(more, strings.ToLower(digits(text[to+m[2]:to+m[3]])))
 			to += m[1]
 		}
-		for m := partOfIt.FindStringSubmatchIndex(text[:from]); m != nil; m = partOfIt.FindStringSubmatchIndex(text[:from]) {
-			more = append(more, strings.ToLower(digits(text[m[2]:m[3]])))
-			from = m[0]
+		for {
+			before := rightBefore(text, from)
+			m := partOfIt.FindStringSubmatchIndex(before)
+			if m == nil {
+				return from, to, more
+			}
+			more = append(more, strings.ToLower(digits(before[m[2]:m[3]])))
+			from -= len(before) - m[0]
 		}
-		return from, to, more
 	}
 	add := func(from, to int, nr string, more []string, list bool) {
 		from, to, more = around(from, to, more)
@@ -481,23 +490,24 @@ func (p Project) cites(of Address, d *document, text, place string, others []poi
 			end = clauses[j].to
 		}
 		next := slices.IndexFunc(named, func(n calls) bool {
-			return n.rule != "company" && n.from >= end && toTheName.MatchString(text[end:n.from])
+			return n.rule != "company" && n.from >= end && n.from <= end+near && toTheName.MatchString(text[end:n.from])
 		})
 		before := slices.IndexFunc(named, func(n calls) bool {
-			return n.rule != "company" && n.to <= c.from && fromName.MatchString(text[n.to:c.from])
+			return n.rule != "company" && n.to <= c.from && n.to >= c.from-near && fromName.MatchString(text[n.to:c.from])
 		})
-		short := ofShort.FindStringSubmatch(text[end:])
+		after := text[end:min(len(text), end+near)]
+		short := ofShort.FindStringSubmatch(after)
 		name := func(i int) { at, taken[i] = named[i].address(), true; at.Place = c.place }
 		switch {
 		case next >= 0:
 			name(next)
-		case ofThis.MatchString(text[end:]):
+		case ofThis.MatchString(after):
 			own = true
 		case short != nil:
 			at.Name = strings.ToLower(short[1])
 		case before >= 0:
 			name(before)
-		case ofAnother.MatchString(text[end:]):
+		case ofAnother.MatchString(after):
 			continue // of something that has no name that we know
 		default:
 			own = true
@@ -505,14 +515,14 @@ func (p Project) cites(of Address, d *document, text, place string, others []poi
 		if d != nil && at.Kind == Name && d.shorts[at.Name] != "" {
 			at.Name = d.shorts[at.Name]
 		}
-		if amended.MatchString(text[end:]) || amendAr.MatchString(text[:c.from]) {
+		if amended.MatchString(after) || amendAr.MatchString(rightBefore(text, c.from)) {
 			kind = Amends
 		}
-		if own && kind == Amends && d != nil && d.of != "" && !ofThis.MatchString(text[end:]) {
+		if own && kind == Amends && d != nil && d.of != "" && !ofThis.MatchString(after) {
 			own, at.Name = false, d.of
 		}
 		if own = own || owns(at); own {
-			if d == nil || d.of != "" && !ofThis.MatchString(text[end:]) {
+			if d == nil || d.of != "" && !ofThis.MatchString(after) {
 				continue // it stays open whose clause this is
 			}
 			to := placeIn(d.places, c.place)
@@ -532,7 +542,7 @@ func (p Project) cites(of Address, d *document, text, place string, others []poi
 		switch {
 		case n.rule == "company":
 			f.kind = Names
-		case amending.MatchString(text[:n.from]):
+		case amending.MatchString(rightBefore(text, n.from)):
 			f.kind = Amends
 		}
 		found = append(found, f)
@@ -547,6 +557,15 @@ func (p Project) cites(of Address, d *document, text, place string, others []poi
 	}
 	slices.SortStableFunc(found, func(a, b pointer) int { return cmp.Compare(a.from, b.from) })
 	return found
+}
+
+// rightBefore is what stands before a place, as far as it can say something about it.
+func rightBefore(text string, at int) string {
+	from := max(0, at-near)
+	for from > 0 && !utf8.RuneStart(text[from]) {
+		from--
+	}
+	return text[from:at]
 }
 
 // terms are the words to which a paragraph gives a meaning.
@@ -585,7 +604,7 @@ var anyQuotes = regexp.MustCompile(`[“„«]([^“”„»«\n]{2,60})[”“�
 // ownNames are the relations with which a document says how it is called.
 func (d *document) ownNames() (all []persistence.MemoryRelation) {
 	for i, key := range d.called {
-		all = append(all, persistence.MemoryRelation{Kind: Called, Place: d.says[i].place, Quote: short(d.says[i].text, mostQuote), Target: Address{Kind: Name, Name: key}.Now(), MadeBy: "rule:name", State: Checked})
+		all = append(all, persistence.MemoryRelation{Kind: Called, Place: d.says[i].place, Quote: short(d.says[i].text, mostQuote), Target: Address{Kind: Name, Name: key}.Now(), MadeBy: "rule:name", State: Checked, Page: d.says[i].page})
 	}
 	return all
 }

@@ -118,7 +118,7 @@ export default {
   // The first steps
   first: {
     title: 'Set up Agenity',
-    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later under More.',
+    why: 'Four short steps. Then you tell your lead what you want to get done. You can change all of this later.',
     toDo: 'to do',
     back: 'Back',
     next: 'Next',

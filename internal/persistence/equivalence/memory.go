@@ -58,6 +58,8 @@ func memory(t *testing.T, r persistence.MemoryRepository) {
 	}
 
 	defer readings(t, r, source)
+	defer scans(t, r, source)
+	defer lessons(t, r)
 	must(r.Put(ctx, "shop", []persistence.MemorySource{
 		source("file:a.md", "*", at, "blue green red", "blue"),
 		source("file:b.md", "ada", at.Add(time.Hour), "blue secret"),
@@ -212,6 +214,47 @@ func memory(t *testing.T, r persistence.MemoryRepository) {
 	}
 }
 
+// scans wait until they are read, once for each file and project, and go when no source has the file any more.
+func scans(t *testing.T, r persistence.MemoryRepository, source func(address, readers string, changed time.Time, texts ...string) persistence.MemorySource) {
+	ctx := context.Background()
+	put := func(project string, pages ...persistence.MemoryScan) {
+		t.Helper()
+		if err := r.PutScans(ctx, project, pages); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(what, project string, want ...persistence.MemoryScans) {
+		t.Helper()
+		if got, err := r.ScansOf(ctx, project); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v", what, got, err)
+		}
+	}
+	is("none", "one")
+	put("one", persistence.MemoryScan{Sum: "aa", Page: 2}, persistence.MemoryScan{Sum: "aa", Page: 1}, persistence.MemoryScan{Sum: "bb", Page: 1})
+	put("two", persistence.MemoryScan{Sum: "aa", Page: 1, Reading: []byte("of two")})
+	is("all wait", "one", persistence.MemoryScans{Sum: "aa", Pages: 2, Waiting: 2}, persistence.MemoryScans{Sum: "bb", Pages: 1, Waiting: 1})
+	put("one", persistence.MemoryScan{Sum: "aa", Page: 1, Reading: []byte{0, 255}})
+	put("one", persistence.MemoryScan{Sum: "aa", Page: 1}, persistence.MemoryScan{Sum: "aa", Page: 2}) // the file is looked at again
+	is("one is read", "one", persistence.MemoryScans{Sum: "aa", Pages: 2, Waiting: 1}, persistence.MemoryScans{Sum: "bb", Pages: 1, Waiting: 1})
+	if got, err := r.Scans(ctx, "one", "aa"); err != nil || !reflect.DeepEqual(got, []persistence.MemoryScan{{Sum: "aa", Page: 1, Reading: []byte{0, 255}}, {Sum: "aa", Page: 2}}) {
+		t.Errorf("the pages of a file: %+v, %v", got, err)
+	}
+	put("one", persistence.MemoryScan{Sum: "aa", Page: 1, Reading: []byte("anew")})
+	if got, err := r.Scans(ctx, "one", "aa"); err != nil || len(got) != 2 || string(got[0].Reading) != "anew" {
+		t.Errorf("a page that is read again: %+v, %v", got, err)
+	}
+	s := source("file:docs/letter.pdf", "*", time.Date(2027, 1, 11, 0, 0, 0, 0, time.UTC), "a letter")
+	s.Sum = "aa"
+	if err := r.Put(ctx, "one", []persistence.MemorySource{s}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.DropScans(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	is("only a file that is still there", "one", persistence.MemoryScans{Sum: "aa", Pages: 2, Waiting: 1})
+	is("another project", "two", persistence.MemoryScans{Sum: "aa", Pages: 1})
+}
+
 // readings are for who may see their source, are replaced with it, and go with it.
 func readings(t *testing.T, r persistence.MemoryRepository, source func(address, readers string, changed time.Time, texts ...string) persistence.MemorySource) {
 	ctx := context.Background()
@@ -258,4 +301,45 @@ func readings(t *testing.T, r persistence.MemoryRepository, source func(address,
 		t.Fatal(err)
 	}
 	is("one that is gone", nil, id, all, ada)
+}
+
+// lessons are written anew as a whole, each in its project, and a word about one counts once for each ticket.
+func lessons(t *testing.T, r persistence.MemoryRepository) {
+	ctx, at := context.Background(), time.Date(2027, 1, 11, 9, 30, 0, int(250*time.Millisecond), time.UTC)
+	put := func(project string, l persistence.MemoryLesson) {
+		t.Helper()
+		if err := r.PutLesson(ctx, project, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := persistence.MemoryLesson{ID: "a", State: "draft", Title: "Numbers have no gaps", Text: "Take \"them\" in one step.\n\nالأرقام", RestsOn: []string{"file:a.go@12#L1"}, By: "kim", Model: "k2", Ticket: 57, Made: at}
+	young := persistence.MemoryLesson{ID: "b", State: "draft", Title: "Later", Made: at.Add(time.Minute)}
+	put("one", old)
+	put("one", young)
+	put("two", persistence.MemoryLesson{ID: "a", Title: "of two", Made: at})
+	old.State, old.File, old.Judge, old.Judged = "holds", "docs/lessons/a.md", "lead", at.Add(time.Hour)
+	put("one", old)
+	if got, err := r.Lessons(ctx, "one"); err != nil || !reflect.DeepEqual(got, []persistence.MemoryLesson{young, old}) {
+		t.Errorf("the lessons of a project: %+v, %v", got, err)
+	}
+	word := func(project string, w persistence.MemoryLessonWord) {
+		t.Helper()
+		if err := r.PutLessonWord(ctx, project, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := persistence.MemoryLessonWord{Lesson: "docs/lessons/a.md", Who: "ann", Word: "helped", Ticket: 3, Why: "first", At: at}
+	word("one", w)
+	word("two", w)
+	w.Why, w.At = "again", at.Add(time.Second)
+	word("one", w)
+	other := w
+	other.Ticket, other.At = 4, at.Add(-time.Second)
+	word("one", other)
+	if got, err := r.LessonWords(ctx, "one"); err != nil || !reflect.DeepEqual(got, []persistence.MemoryLessonWord{other, w}) {
+		t.Errorf("what was said about them: %+v, %v", got, err)
+	}
+	if got, err := r.LessonWords(ctx, "none"); err != nil || len(got) != 0 {
+		t.Errorf("another project: %+v, %v", got, err)
+	}
 }
