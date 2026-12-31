@@ -70,7 +70,7 @@ function Above({ edge = 0, home }: { edge?: number; home: Is | null }) {
   const s = useStyles();
   return (
     <View style={[s.head, { paddingTop: edge }]}>
-      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject} back={!!home && !home.all && home.names.length > 1} />
+      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : t.called(home.name)} back={!!home && !home.all && home.names.length > 1} />
       {home?.all && home.projects.length ? <Text of="title" style={s.says} testID="home-says">{home.says}</Text> : null}
     </View>
   );
@@ -109,7 +109,7 @@ function Part({ title, count, badge, children }: { title?: string; count?: numbe
 function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   const router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined;
   const leads = new Set([home.lead, ...home.projects.map((p) => p.lead)].filter(Boolean));
-  const whoIs = (name: string, team: string) => { const is = leads.has(name) ? t.lead : name; return home.all && team ? t.of(is, team) : is; };
+  const whoIs = (name: string, team: string) => { const is = t.agent(name, leads.has(name)); return home.all && team ? t.of(is, team) : is; };
   const when = (at: string) => whenWas(at, now), line = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
   const older = home.decided.filter((d) => !home.news.some((n) => n.id === d.id));
   const [all, showAll] = useState(false);
@@ -128,7 +128,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
       {look.length ? <Part title={t.look} count={home.look.length}>{look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} onkept={(k) => setKept((was) => [...was, k])} />)}</Part> : null}
       {home.all ? (
         <Part title={t.projects}><Rows>
-          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={p.name || t.noProject} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
+          {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<Badge count={past ? 0 : p.for_you} />} onPress={() => { choose(p.name); }} />)}
         </Rows></Part>
       ) : null}
       <Part title={past ? t.workThen : t.work} count={home.work.length}>

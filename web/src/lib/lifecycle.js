@@ -26,8 +26,7 @@ export function lifecycle(s) {
 
 // question is what a person is asked first: { title, text, yes, danger? }. null: nothing
 // is lost, so nothing is asked.
-export function question(kind, s) {
-  const name = s?.name;
+export function question(kind, s, name = s?.name) {
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
   switch (kind) {
     case 'fresh': return { title: `Start ${name} fresh?`, text: `${name} forgets this conversation and begins a new one. Its files stay.`, yes: 'Start fresh' };
@@ -50,15 +49,15 @@ export const sentence = (text) => text && text[0].toUpperCase() + text.slice(1) 
 // callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
 // memory is missing and nobody would be ended for it, `ask` gets the question for AskFirst; after a
 // yes the caller comes again with `anyway`.
-export async function callAgent(name, kind, { anyway = false, ask } = {}) {
+export async function callAgent(name, kind, { anyway = false, ask, called = name } = {}) {
   const [method, path] = calls[kind];
   try {
     const r = await fetch(API + encodeURIComponent(name) + path + (anyway ? '?anyway=true' : ''), { method });
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
     if (e.anyway && ask) {
-      ask({ title: `Start ${name} anyway?`, text: sentence(e.error), yes: 'Start it anyway' });
-      return `${name} has not started.`;
+      ask({ title: `Start ${called} anyway?`, text: sentence(e.error), yes: 'Start it anyway' });
+      return `${called} has not started.`;
     }
     return sentence(e.error) || `This did not work (${r.status}). Try again.`;
   } catch {

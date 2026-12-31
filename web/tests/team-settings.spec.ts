@@ -16,7 +16,7 @@ test('a name that another team has is refused, and the window says so', async ({
   await post('teams', { name: 'other', topology: 'hub' });
   await post('teams', { name: 'default', topology: 'hub' });
   await dashboard(page, a, url);
-  await page.locator('.team-label', { hasText: 'default' }).click({ button: 'right' });
+  await page.locator('.team-label', { hasText: 'Without a project' }).click({ button: 'right' });
   await page.getByText('Team settings').click();
   const window = page.getByRole('dialog');
   await window.getByRole('button', { name: 'Its name and how its agents talk' }).click();

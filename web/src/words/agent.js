@@ -50,7 +50,6 @@ export default {
   none: 'No agents yet',
   noneIn: 'Nobody is in it',
   moreFor: (name) => `More for ${name}`,
-  moreForTeam: (name) => `More for team ${name}`,
   openNew: (name) => `Open ${name} in a new pane`,
   signIn: 'Sign in to Claude',
   isStopped: 'Stopped',
