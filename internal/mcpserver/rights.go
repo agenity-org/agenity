@@ -26,6 +26,7 @@ var rights = map[string]right{
 	"graph_explain": {}, "graph_path": {},
 
 	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
+	"remember": {}, // the words of the person to itself
 
 	"tickets":      {also: inATeam},
 	"ticket":       {also: inATeam},

@@ -17,6 +17,7 @@
   import WsPane from '../components/ws/WsPane.svelte';
   import * as T from '../components/ws/layoutWs.js';
   import { agentIdentity } from '../lib/agentIdentity.js';
+  import { calledOf } from '../lib/chats.svelte.js';
   import { go, here, to } from '../lib/here.svelte.js';
   import { ITSELF, seenItself } from '../lib/itself.svelte.js';
   import { live } from '../lib/live.svelte.js';
@@ -122,7 +123,7 @@
         <div class="chips">
           {#each d.roster as name (name)}
             {@const on = d.visible.includes(name)}
-            <button aria-pressed={on} data-testid="ws-agent-chip" data-agent={name} data-on={on} onclick={() => selectAgent(name)}><i style:background={agentIdentity(name).color}></i>{name}</button>
+            <button aria-pressed={on} data-testid="ws-agent-chip" data-agent={name} data-on={on} onclick={() => selectAgent(name)}><i style:background={agentIdentity(name).color}></i>{calledOf(name, true)}</button>
           {/each}
         </div>
       </div>

@@ -10,16 +10,17 @@
 <script>
   import Card from '../../parts/Card.svelte';
   import { waitsForMe } from '../../lib/board.svelte.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import w from '../../words/board.js';
   let { card, href, meant = false, onopen = () => {}, ...rest } = $props();
 
   const mine = $derived(waitsForMe(card));
   const more = $derived.by(() => {
     if (card.moves) return w.beingMoved;
-    if (card.waits_for) return w.waitsFor(card.waits_for);
-    if (card.column === 'built' && card.asked && !mine) return w.looksAt(card.asked);
+    if (card.waits_for) return w.waitsFor(calledOf(card.waits_for));
+    if (card.column === 'built' && card.asked && !mine) return w.looksAt(calledOf(card.asked));
     if (card.column !== 'work') return '';
-    return card.agent ? w.worksAt(card.agent) : card.handed ? w.handedIn : '';
+    return card.agent ? w.worksAt(calledOf(card.agent)) : card.handed ? w.handedIn : '';
   });
   function opens(e) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // into another tab
@@ -44,7 +45,7 @@
   .mine { display: block; color: var(--red); font-weight: var(--w-strong); }
   @container board (min-width: 640px) and (max-width: 1019px) {
     .at :global(.card) { padding: 9px 8px; }
-    .at :global(.title) { font-size: .9375rem; hyphens: auto; -webkit-line-clamp: 5; line-clamp: 5; }
+    .at :global(.title) { font-size: .9375rem; hyphens: auto; hyphenate-limit-chars: 11 4 4; -webkit-hyphenate-limit-before: 5; -webkit-hyphenate-limit-after: 5; -webkit-line-clamp: 5; line-clamp: 5; }
   }
   .meant :global(.card) { box-shadow: 0 0 0 var(--size-ring) var(--ink); }
 </style>

@@ -30,6 +30,7 @@ func (s *Server) forYouRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
 	s.lookRoutes(mux)
+	s.mineRoutes(mux)
 }
 
 func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +311,8 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
 }
 
-// endsAbout asks the Git server about the tickets of these questions, and ends those that are over.
+// endsAbout asks the Git server about the tickets of these questions, and ends those that are over. Whoever asked hears
+// that: somebody can have closed the ticket at the Git server, and an agent that waits for an answer waits for good.
 func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 	looked := map[string]bool{}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
@@ -325,14 +327,32 @@ func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 		}
 		asks, cancel := context.WithTimeout(ctx, 10*time.Second)
 		issue, err := b.Read(asks, q.Ticket)
-		if err == nil && issue.Closed {
-			s.rt.TicketClosed(q.Repo, q.Ticket)
-		} else if err == nil && s.Scribe != nil {
-			if is, _, err := s.Scribe.Standing(asks, q.Repo, issue); err == nil && is.Looks() != ledger.Person { // it is in work again
-				s.rt.NoProof(q.Repo, q.Ticket, noProof(q.Ticket))
-			}
+		again := false
+		if err == nil && !issue.Closed && s.Scribe != nil {
+			is, _, err := s.Scribe.Standing(asks, q.Repo, issue)
+			again = err == nil && is.Looks() != ledger.Person
 		}
 		cancel()
+		switch {
+		case err != nil || s.hand.has(q.Repo, q.Ticket): // the person says it now, and then they hear that
+		case issue.Closed:
+			s.noAnswer(ctx, s.rt.TicketClosed(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” is closed now, so nobody answers what you asked about it. Go on with what comes next.", q.Ticket, issue.Title))
+		case again:
+			s.noAnswer(ctx, s.rt.NoProof(q.Repo, q.Ticket), fmt.Sprintf("Ticket #%d “%s” does not wait for its proof any more, so nobody says now whether it works. Look at how it stands, and ask again when it is built.", q.Ticket, issue.Title))
+		}
+	}
+}
+
+// noAnswer lets everybody who had asked one of these hear why no answer comes.
+func (s *Server) noAnswer(ctx context.Context, ended []foryou.Item, why string) {
+	heard := map[string]bool{"": true}
+	for _, q := range ended {
+		if to := s.rt.NameNow(q.By); !heard[to] {
+			heard[to] = true
+			if err := s.fromItself(ctx, to, why); err != nil {
+				fmt.Fprintf(os.Stderr, "[for-you] %s does not hear that nobody answers about ticket #%d: %v\n", to, q.Ticket, err)
+			}
+		}
 	}
 }
 

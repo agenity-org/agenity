@@ -14,6 +14,7 @@ export const places = {
   comes: 'What is new comes in a moment.',
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
+  keptMe: 'Kept for you. On your computer it stands in the library, under Mine.',
   opens: 'Open it at the Git server', noTicket: 'This ticket is not on the board any more.',
   libraryNow: 'The library shows what is known now.',
 };

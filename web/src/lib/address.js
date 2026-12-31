@@ -18,6 +18,8 @@ export const PLACES = {
   watch: { bar: 'team', what: true }, // terminals and other panes side by side, in the arrangement of this name
   library: { bar: 'library', what: true, parts: 'any' }, // what was asked, and what stands in the middle of the map; the second one also without the first
   document: { bar: 'library', what: 'must', over: 'library' }, // a source of the library, with the place in it
+  mine: { bar: 'library', what: true }, // what Agenity knows about the person who looks, and what they looked for in it
+  own: { bar: 'library', what: 'must', over: 'mine' }, // one of these things
   projects: { bar: 'projects' },
   more: { bar: 'more' },
   settings: { bar: 'more', what: 'must' },

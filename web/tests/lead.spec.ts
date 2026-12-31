@@ -102,7 +102,7 @@ test('small work begins at once, and a plan for more holds at once', async ({ pa
   await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('at most 5', soon); // and nobody has said yes
   expect(await helpers()).toHaveLength(5);
   await expect(page.getByTestId('plan-line')).toHaveCount(0);
-  await expect(page.getByTestId('plan-begun')).toContainText('lead works by a plan, at most 5 helpers at the same time', soon);
+  await expect(page.getByTestId('plan-begun')).toContainText('Tech Lead works by a plan, at most 5 helpers at the same time', soon);
 
   await writes(page, 'Only three');
   await expect(says(page, 'I have your word.')).toContainText('allows 3 at the same time now, and 5 work', soon);

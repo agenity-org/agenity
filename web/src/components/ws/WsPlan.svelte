@@ -16,6 +16,7 @@
   import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import { w } from '../../words/index.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { to } from '../../lib/here.svelte.js';
   import { chatOf } from '../../lib/chats.svelte.js';
@@ -97,21 +98,21 @@
 
 {#each waiting as s (s.name)}
   <Notice needs data-testid="plan-line">
-    <b>{s.name}</b>{partly(s.plan) ? p.wantsMore(s.plan) : p.has}
+    <b>{calledOf(s.name, true)}</b>{partly(s.plan) ? p.wantsMore(s.plan) : p.has}
     {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
   </Notice>
 {/each}
 
 {#each begun as s (s.name)}
   <Notice data-testid="plan-begun">
-    <b>{s.name}</b>{p.begun(s.plan)}
+    <b>{calledOf(s.name, true)}</b>{p.begun(s.plan)}
     {#snippet actions()}<Button onclick={() => open(s)}>{p.read}</Button>{/snippet}
   </Notice>
 {/each}
 
 {#each empty as s (s.name)}
   <Notice needs trouble={refused[s.name]} data-testid="money-line">
-    <b>{s.name}</b>{p.spent(most(s))}
+    <b>{calledOf(s.name, true)}</b>{p.spent(most(s))}
     {#snippet actions()}
       <label>{p.upTo} <input type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
       <Button onclick={() => give(s)}>{p.goOn}</Button>
@@ -120,7 +121,7 @@
 {/each}
 
 {#if shown}
-  <Sheet title={p.title(lead)} onclose={close}>
+  <Sheet title={p.title(calledOf(lead, true))} onclose={close}>
     <blockquote>{shown.goal}</blockquote>
     <p>{shown.how}</p>
     {#if shown.agents?.length}

@@ -98,6 +98,15 @@ if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --s
 	exit 1
 fi
 
+# What opens the things of each person comes from the place that the installation names, and from no other.
+own='name: AGENITY_OWN_SECRET_FILE$|value: /etc/agenity/own/secret$|mountPath: /etc/agenity/own$'
+if [ "$(helm template chepherd deploy/chart --set own.secret=k | grep -cE "$own|secretName: k$")" != 4 ] ||
+	[ "$(helm template chepherd deploy/chart --set own.secretProviderClass=k | grep -cE "$own|driver: secrets-store.csi.k8s.io$|secretProviderClass: k$")" != 5 ] ||
+	helm template chepherd deploy/chart | grep -qE "$own"; then
+	echo "FAIL: the secret for what each person has here does not get to Agenity"
+	exit 1
+fi
+
 # A sign-in at a Git server comes back to the address that the installation names.
 if ! helm template chepherd deploy/chart --set chepherd.publicURL=https://a.example.com | grep -qE '^ +- --public-url=https://a.example.com$' || helm template chepherd deploy/chart | grep -q -- --public-url; then
 	echo "FAIL: chepherd.publicURL does not get to Agenity"

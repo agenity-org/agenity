@@ -1,6 +1,6 @@
 // What an agent is and how it stands, in the few words of a list.
 import { agentHalt } from './agentHalt.js';
-import { chatOf, modelOf } from './chats.svelte.js';
+import { calledOf, chatOf, modelOf } from './chats.svelte.js';
 import { stepOf } from './continue.svelte.js';
 import { crewOf } from './crew.svelte.js';
 import { isItself } from './itself.svelte.js';
@@ -14,8 +14,8 @@ export function forWhat(s, most = 9) {
   const roles = crewOf(s.name)?.roles ?? (chatOf(s.name)?.lead ? [w.frame.lead] : []);
   return roles.length > most ? w.frame.andMore(roles.slice(0, most).join(', '), roles.length - most) : roles.join(', ');
 }
-/** What it is: "Tech Lead · Opus 5.6". */
-export const isWhat = (s) => [forWhat(s, 2), modelOf(s)].filter(Boolean).join(' · ') || w.frame.helper;
+/** What it is, beside its name: "Frontend Developer · Opus 5.6". Who is called what it is needs it no second time. */
+export const isWhat = (s) => [calledOf(s.name) !== s.name ? '' : forWhat(s, 2), modelOf(s)].filter(Boolean).join(' · ') || w.frame.helper;
 /** The place of an agent that runs on another computer. The daemon names it. */
 export const placeOf = (s) => s?.far?.place ?? s?.where ?? '';
 

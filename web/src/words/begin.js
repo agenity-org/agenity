@@ -32,7 +32,6 @@ export default {
 
   // One more agent
   add: {
-    title: (team) => `Add an agent to ${team}`,
     nobody: 'Nobody works in this team, so it has no project yet. Begin with “New work”: the lead that you get there starts the others.',
     beside: (name, leads) => `It works on the same project as ${name}.${leads ? ` You do not have to do this: ${name} starts the agents that the work needs. If you add one yourself, tell ${name} about it.` : ''}`,
     forWhat: 'What does it answer for?',
