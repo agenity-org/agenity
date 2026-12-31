@@ -32,7 +32,7 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { forYou, itself, unread } from '../../lib/chats.svelte.js';
+  import { forYou, goesWith, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
   import { overThePage } from '../../parts/over.svelte.js';
@@ -57,6 +57,8 @@
   // The room of a team in which nobody is any more can still be read.
   const isRoom = $derived(here.under.place === 'room' && live.teams.some((t) => (t.name || t) === here.project));
   $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject.includes(here.under.place) && !isRoom && !ticket.now) choose(project.now, { replace: true }); });
+  // Before the conversation is drawn: one that is drawn has been read.
+  $effect.pre(() => { if (beside()) goesWith(ofProject.includes(here.under.place) ? project.now : here.under.place === 'home' ? here.project : ''); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && stepOfAddress() && here.place !== 'new') newWork(); });
 
@@ -179,11 +181,12 @@
 {/snippet}
 
 <style>
-  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: hidden; }
+  /* Clip, not hidden: what is hidden can still be moved by whatever brings something into sight, and then the whole page stands too high. */
+  .frame { --side: var(--size-side); position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); overflow: clip; }
   .frame.rail { flex-direction: row; }
   @media (min-width: 760px) { .frame { --side: var(--size-sideWide); } }
   .middle { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; }
+  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: clip; outline: none; }
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: var(--s2); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */

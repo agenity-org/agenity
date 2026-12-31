@@ -303,7 +303,7 @@ test('the page opens on Agenity itself, which stands above the projects', async 
   await expect(page.getByText('Agenity writes')).toHaveCount(0);
   await expect(page.getByTestId('at-work')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('agenity-itself.png') });
-  await page.getByRole('button', { name: 'Start a new project:' }).click();
+  await page.getByRole('button', { name: 'Start a new project', exact: true }).click();
   await expect(box(page)).toHaveValue('Start a new project: ');
   await box(page).pressSequentially('a shop for socks');
   await box(page).press('Enter');

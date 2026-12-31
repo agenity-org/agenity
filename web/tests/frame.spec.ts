@@ -53,6 +53,64 @@ test('the places stand at the left, the way back and a reload lead where one was
   }
 });
 
+test('beside a project stands the conversation with its own lead, and the head says of which project', async ({ page }) => {
+  const lead = (team: string) => agent(`${team}-lead`, { team, repo_url: `https://github.com/example/${team}`, plan: { goal: team } });
+  api.sessions = [lead('shop'), lead('blog'), agent('ben', { team: 'shop', repo_url: 'https://github.com/example/shop' })];
+  api.itself = { state: 'idle' };
+  const at = new Date().toISOString();
+  api.messages = ['shop', 'blog'].map((team) => ({ id: team, author: `${team}-lead`, body: `This is the ${team}.`, created_at: at }));
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.addInitScript(() => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'blog-lead'); });
+  await open(page, { to: '?project=shop#/board' });
+  const talk = beside(page), head = talk.getByRole('heading', { level: 2 }), box = talk.getByRole('textbox'), other = page.getByRole('combobox', { name: 'Project' });
+  await expect(head, 'not the one of the blog, with whom they spoke last').toHaveText('Tech Lead of shop');
+  await expect(talk).toContainText('This is the shop.');
+  await expect(box).toHaveAccessibleName('Message to Tech Lead of shop');
+  await page.reload();
+  await expect(head).toHaveText('Tech Lead of shop');
+  // What they have begun to write waits where they wrote it.
+  await box.fill('stop that');
+  await other.selectOption('blog');
+  await expect(head).toHaveText('Tech Lead of blog');
+  await expect(box).toHaveValue('');
+  await other.selectOption('shop');
+  await expect(box).toHaveValue('stop that');
+  await box.press('Enter');
+  await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'stop that', delivered: ['shop-lead'] });
+  // With Agenity itself one speaks about all of them, so it stays.
+  await talk.getByRole('button', { name: /^All conversations/ }).click();
+  await page.getByTestId('chat-row').first().click();
+  await expect(head).toHaveText('Agenity');
+  await place(page, 'State').click();
+  await expect(head).toHaveText('Agenity');
+  await other.selectOption('blog');
+  await expect(page).toHaveTitle('State · blog · Agenity');
+  await expect(head).toHaveText('Agenity');
+});
+
+test('with one project its lead is the Tech Lead, and the project stands below', async ({ page }) => {
+  api.sessions = [agent('shop-lead', { team: 'shop', repo_url: 'https://github.com/example/shop', plan: { goal: 'shop' } })];
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await open(page, { to: '#/board' });
+  await expect(beside(page).getByRole('heading', { level: 2 })).toHaveText('Tech Lead');
+  await expect(beside(page).getByText(/^shop/)).toBeVisible();
+});
+
+for (const phone of [true, false]) test(`whatever comes into sight, the page itself stays where it is, ${phone ? 'on a phone' : 'on a computer'}`, async ({ page }) => {
+  const from = (id: string, author: string, body: string, minutes: number, more = {}) => ({ id, author, body, created_at: new Date(Date.now() - minutes * 60_000).toISOString(), ...more });
+  api.sessions = [agent('ann', { team: 'shop', repo_url: 'https://github.com/example/app', plan: { goal: 'A shop' } })];
+  api.messages = [...Array(30).keys()].map((i) => from(`m${i}`, i % 2 ? 'ann' : 'operator', `Line ${i} of what they wrote each other.`, 90 - i, i % 2 ? {} : { delivered: ['ann'] }));
+  api.messages.push(from('late', 'ann', 'Here is the answer to the first line.', 1, { answers: 'm0' }));
+  if (!phone) await page.setViewportSize({ width: 1360, height: 860 });
+  await open(page, { phone, to: '#/talk/ann' });
+  const stands = () => bar(page).evaluate((e) => Math.round(e.getBoundingClientRect().top)), top = await stands();
+  await page.getByTestId('answered-above').getByRole('button').or(page.getByTestId('answered-above')).first().click();
+  await expect(page.getByTestId('message').filter({ hasText: 'the answer to the first line' })).toBeInViewport();
+  expect(await stands(), 'the names of the places').toBe(top);
+  await page.getByTestId('message').last().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  expect(await stands(), 'the names of the places').toBe(top);
+});
+
 test('an arrangement can be added, named, deleted, and the usual ones come back', async ({ page }) => {
   await open(page);
   await show(page, 'Agents');

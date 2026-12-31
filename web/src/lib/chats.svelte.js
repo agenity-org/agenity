@@ -1,6 +1,8 @@
 // The conversations of the person with their agents (GET /api/v1/chats), kept up to date for the
 // whole page: the Chat shows them, its tab says how much is new, and the conversation aloud
 // reads from them.
+import { w } from "../words/index.js";
+
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
 /** What is sent with a message: the words, how many minutes this clock is ahead of UTC, and the IDs of the questions that it answers. */
@@ -25,7 +27,9 @@ export const talksSince = () => talks;
 export const ofTheProgram = (m) => ["shift", "passed", "theirs"].includes(m.kind);
 
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
-export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
+export const titleOf = (c) => (c?.lead ? w.frame.lead : c?.name || "");
+/** The same where several projects have a lead, and nothing beside it says of which one this is. */
+export const wholeTitle = (c) => (c?.lead && c.team && all?.some((o) => o.lead && o.team !== c.team) ? w.frame.leadOf(c.team) : titleOf(c));
 /** Agenity itself: the agent above all projects (docs/adr/0019), where it runs or is about to. */
 export const itself = () => (all || []).find((c) => c.itself && c.state !== "off");
 /** The same also when it cannot answer now. */
@@ -99,6 +103,22 @@ export function choose(name = "") {
   if (name) open = name;
   shows = !!name;
   try { if (name) localStorage.setItem(OPEN, name); sessionStorage.setItem(OPEN, name ? "1" : ""); } catch {}
+}
+// The project with which the conversation went last. A reload is no way to another one.
+const WITH = "ws-chat-with";
+let withIt = (() => { try { return localStorage.getItem(WITH) || ""; } catch { return ""; } })();
+/** The page is about this project now, "" for none or all of them. A conversation that stands beside it and is with somebody of another
+ *  project becomes the one with the lead of this one: who writes "stop that" there means what they see. One with Agenity itself stays, and so does
+ *  one that the person opens while the page is about this project. What they began to write waits where they wrote it. */
+export function goesWith(project) {
+  if (!all || project === withIt) return;
+  const now = nowTalking(), its = project && byProject(all).find((p) => p.team === project)?.of[0];
+  if (project && !its) return; // nobody is there yet
+  withIt = project;
+  try { localStorage.setItem(WITH, project); } catch {}
+  if (!its || now.itself || now.team === project) return;
+  open = its.name;
+  try { localStorage.setItem(OPEN, open); } catch {}
 }
 /** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
 export function nowTalking() {

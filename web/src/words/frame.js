@@ -64,6 +64,7 @@ export default {
   days: (n) => (n === 1 ? '1 day' : `${n} days`),
   helper: 'Agent',
   lead: 'Tech Lead',
+  leadOf: (project) => `Tech Lead of ${project}`,
   andMore: (some, n) => `${some} and ${n} more`,
   itsTicket: 'Ticket',
   subscriptions: 'Subscriptions',

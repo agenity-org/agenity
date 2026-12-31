@@ -22,7 +22,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, modelOf, ofTheProgram, onNews, page, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, modelOf, ofTheProgram, onNews, page, runsOn, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
@@ -42,7 +42,7 @@
   let { chat, session, helpers = [], back = false, elsewhere = false, corner = null, begins = true, onback = () => {}, onwork = () => {} } = $props();
   const name = untrack(() => chat.name); // another agent is another Conversation
   const t = w.chat;
-  const title = $derived(titleOf(chat));
+  const title = $derived(titleOf(chat)), whole = $derived(wholeTitle(chat));
   const at = (what) => chatAddress(name, what);
 
   let rows = $state.raw(null); // null before the first answer
@@ -121,8 +121,8 @@
   const all = $derived([...(rows || []), ...[...mine, ...said].filter((m) => !arrived(m)).sort((a, b) => (a.at < b.at ? -1 : 1))]);
   $effect(() => { shown; works; helpers.length; if (untrack(() => below)) toEnd(); });
 
-  // A message that belongs to an earlier one. An answer to what the person asked stands under it. When more had been written since, one line
-  // stands where it came and leads there: nobody searches for it, and nobody misses it. What the person answers says to which question.
+  // A message that belongs to an earlier one. When the person has written more since they asked, the answer stands under what they asked, and one
+  // line stands where it came and leads there: nobody searches for it, and nobody misses it. What the person answers says to which question.
   const isRow = (m, id) => m.id === id || m.id === `alert:${id}`;
   const laid = $derived.by(() => {
     const under = new Map();
@@ -130,8 +130,8 @@
       const to = m.answers ? all.findIndex((o) => isRow(o, m.answers)) : -1;
       if (to < 0 || to >= i - 1) return m;
       const q = all[to];
-      if (m.by_person || !q.by_person) return { ...m, about: q };
-      if (all.slice(to + 1, i).every((o) => o.answers === m.answers)) return m;
+      if (all.slice(to + 1, i).every((o) => !o.by_person && o.answers === m.answers)) return m;
+      if (m.by_person || !q.by_person || !all.slice(to + 1, i).some((o) => o.by_person)) return { ...m, about: q };
       under.set(q.id, [...(under.get(q.id) || []), { ...m, late: new Date(m.at) - new Date(q.at) }]);
       return { id: `to ${m.id}`, at: m.at, leads: m, about: q };
     });
@@ -185,8 +185,8 @@
     {#if back}<button class="back" type="button" aria-label={elsewhere ? w.frame.allTalksNew : w.frame.allTalks} onclick={onback}><Icon name="back" size={22} />{#if elsewhere}<i></i>{/if}</button>{/if}
     <Face {chat} />
     <div class="who">
-      <h2>{title}</h2>
-      <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || t.above : [chat.team, model].filter(Boolean).join(' · ')}</p>
+      <h2>{whole}</h2>
+      <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || t.above : [whole === title && chat.team, model].filter(Boolean).join(' · ')}</p>
     </div>
     {#if !chat.itself || seenItself()}<Button quiet onclick={() => onwork(name)}>{t.seeWork}</Button>{/if}
     {@render corner?.()}
@@ -199,7 +199,7 @@
           <Face {chat} size={56} />
           <h3>{t.hello}</h3>
           <p>{t.helloWhy}</p>
-          {#each t.hellos as words (words)}<Button onclick={() => { text = words; box?.focus(); }}>{words}</Button>{/each}
+          {#each t.hellos as h (h.name)}<Button onclick={() => { text = h.says ?? h.name; box?.focus(); }}>{h.name}</Button>{/each}
         </div>
       {:else if rows && !all.length}
         <p class="empty">{t.empty(chat.lead ? t.theLead : title)}</p>
@@ -291,7 +291,7 @@
     {:else if open.length && text.trim()}
       <p class="answers" data-testid="chat-answers"><span>{t.answersWhich}</span> {#each open.slice(0, 3) as q (q.id)}<Button onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</Button>{/each}</p>
     {/if}
-    <SayBox bind:value={text} bind:element={box} label={t.to(title)} placeholder={(aloud.agent === name && aloud.says) || t.write(chat.lead ? t.yourLead : title)} testid="chat"
+    <SayBox bind:value={text} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
       onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} voice={aloud.listens ? voice : undefined} />
     {#if !aloud.listens && aloud.reads}<Button quiet aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">{t.readAloud}</Button>{/if}
   </footer>
@@ -307,11 +307,12 @@
   .who { flex: 1; min-width: 0; line-height: 1.3; }
   h2 { font-size: var(--text); }
   .who p { font-size: var(--small); color: var(--soft); }
-  h2, .who p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .who p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .back { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); margin-inline-start: -12px; border: 0; background: none; cursor: pointer; }
   .back i { position: absolute; inset-block-start: 6px; inset-inline-end: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
 
-  .paper { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .paper { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .column { max-width: 47rem; margin: 0 auto; padding: var(--s4) var(--side) var(--s5); }
   .empty { margin-top: 22vh; text-align: center; color: var(--soft); }
   .hello { display: grid; justify-items: start; gap: var(--s2); max-width: 26rem; margin: 10vh auto 0; }

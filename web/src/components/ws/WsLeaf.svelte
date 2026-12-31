@@ -219,7 +219,7 @@
       <div class="sessions">
         <div class="find">
           <input type="search" placeholder={a.filterEvents} bind:value={evQuery} aria-label={a.filterEvents} />
-          <span class="sess-count">{eventFeed.length}</span>
+          <span class="sess-count ev-count">{eventFeed.length}</span>
         </div>
         <div class="list events">
           {#each eventFeed as e, i (e.id ?? (e.at || '') + '|' + i)}

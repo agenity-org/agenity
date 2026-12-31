@@ -22,7 +22,7 @@
   import Face from './Face.svelte';
 
   let { sessions = [], list: alone = false, one: named = undefined, onopen = (name) => { choose(name); if (name) aloud.opens(name); }, onwork = () => {}, room = '', corner = null } = $props();
-  const t = w.chat;
+  const t = w.chat, id = $props.id();
   let wide = $state(1000);
   const narrow = $derived(alone || wide < 640);
   const list = $derived(chats());
@@ -49,9 +49,9 @@
     <nav aria-label={t.yours} class:alone={narrow}>
       <h1>{w.frame.talk}</h1>
       {#if !one}{@render corner?.()}{/if}
-      {#each groups as p (p.of[0].itself ? 'itself' : `in ${p.team}`)}
-        {#if !p.of[0].itself}<h2>{p.team || t.noProject}</h2>{/if}
-        <ul>
+      {#each groups as p, i (p.of[0].itself ? 'itself' : `in ${p.team}`)}
+        {#if !p.of[0].itself}<h2 id={`${id}-${i}`}>{p.team || t.noProject}</h2>{/if}
+        <ul aria-labelledby={p.of[0].itself ? undefined : `${id}-${i}`}>
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
             <li>

@@ -192,7 +192,7 @@ test.describe('with the conversation beside Home', () => {
   test('where Home does not show it, the conversation keeps the card with its buttons', async ({ page }) => {
     api.sessions.push(agent('eva', { team: 'blog', plan: { goal: 'y' } }));
     asks();
-    await keeps(page, { 'ws-chat': 'ann' });
+    await keeps(page, { 'ws-chat': 'ann', 'ws-chat-with': 'blog' }); // they have opened it while the page was about the blog
     const card = talk(page).getByTestId('question'), four = ['The one of the shop', 'A new one', 'Something else …', 'You decide'];
     for (const path of ['/app/?project=blog#/', '/app/?project=shop#/board', '/app/?project=shop#/talk/ann', `/app/?project=shop&at=${ago(60)}#/`]) {
       await open(page, path);
@@ -402,9 +402,12 @@ for (const [screen, size] of Object.entries(SCREENS)) {
 
       api.messages.push({ id: 'm3', author: 'ann', body: 'It is done.', created_at: ago(0), answers: 'q1' });
       api.news();
-      const last = page.getByTestId('message').last();
-      await expect(last).toContainText('It is done.');
-      await expect(last.getByRole('button', { name: 'How far is the order page?' })).toBeVisible();
+      const late = page.getByTestId('message').nth(1);
+      await expect(late, 'under its question, not under the newer one').toContainText('It is done.');
+      await expect(late).toContainText('Tech Lead, 3 minutes later');
+      await expect(page.getByTestId('message').last()).toContainText('And who pays?');
+      await expect(page.getByTestId('message').filter({ hasText: 'It is done.' }), 'it stands there once').toHaveCount(1);
+      await expect(page.getByTestId('answered-above'), 'one line where it came').toHaveText(/^\s*Tech Lead has answered “How far is the order page\?”\s*$/);
       await expect(first).toContainText('Agenity, for now');
       await expect(first, 'it has answered').not.toContainText('when its step is over');
     });
@@ -424,10 +427,13 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await comes(page, 'On Friday, when nothing comes between.');
       await expect(number(page)).toHaveCount(0);
       await show(page, 'Chat');
-      const last = page.getByTestId('message').last();
-      await expect(last).toContainText('On Friday, when nothing comes between.');
-      await last.getByRole('button', { name: 'When is it ready?' }).click();
-      await expect(page.getByTestId('message').first()).toBeInViewport();
+      const messages = page.getByTestId('message'), late = messages.filter({ hasText: 'On Friday, when nothing comes between.' });
+      await expect(messages.nth(1), 'it stands under what they asked').toContainText('On Friday, when nothing comes between.');
+      await expect(messages.first()).toContainText('When is it ready?');
+      await page.getByTestId('answered-above').getByText('When is it ready?').click();
+      await expect(late).toBeInViewport();
+      await expect(late, 'who uses the keyboard is there too').toBeFocused();
+      await expect(messages.first()).toBeInViewport();
       await fits(page);
       await page.screenshot({ path: info.outputPath(`answer-${screen}.png`) });
     });
