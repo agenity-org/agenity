@@ -53,6 +53,7 @@
     {:else if has.state === 'source-changed'}<p class="state">{has.moved?.length ? t.movedLines(has.moved) : t.moved}</p>{/if}
     {#if has.changed?.length}<p class="state">{t.changedBy} {#each has.changed as c, i (c.id)}{i ? ', ' : ''}<button onclick={() => ongo(c.id)}>{called(c)}</button>{/each}</p>{/if}
     {#if has.left?.changes}<p class="state">{t.notAccepted(has.left.changes)}</p>{/if}
+    {#if has.left?.scanned}<p class="state">{t.scanned(has.left.scanned)}</p>{/if}
     {#if has.shown}<p class="shown">{has.shown.quote}</p>{/if}
     {#if some}<p class="part">{t.partOf} <button onclick={() => ongo(id.replace(/#.*$/, ''))}>{t.whole}</button></p>{/if}
     <div class="text">

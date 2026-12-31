@@ -308,11 +308,32 @@ test('documents lead to each other by the sentences that name them, and a compan
 
 test('what Agenity cannot read is known by its name, and says why', async ({ page }) => {
   await open(page);
-  await expect(library(page).locator('section').last()).toContainText('Not read: 1 locked file, 1 PDF');
+  await expect(library(page).locator('section').last()).toContainText('Not read: 1 locked file, 1 scan or picture');
   await find(page, ASK.lease);
   await answer(page).locator('.name', { hasText: 'lease of the oven room.pdf' }).click();
-  await expect(sheet(page)).toContainText('Agenity cannot read PDFs yet. It knows only the name of this one.');
+  await expect(sheet(page)).toContainText('This file is a picture, also where it shows a text, and Agenity cannot read pictures yet. It knows only its name.');
   await expect(sheet(page).getByRole('link', { name: 'Open at GitHub' })).toHaveAttribute('href', /lease%20of%20the%20oven%20room\.pdf$/);
+});
+
+// A contract that was printed as PDF. Two of its pages are said to come from a scanner here, and one is only a picture.
+const scanned = () => {
+  for (const [id, o] of Object.entries(api.library.shop.open) as any) if (id.includes('mill%20lane.pdf')) o.left = { scanned: 2, scans: 1 };
+};
+const clauseOf = (page: Page) => answer(page).locator('.text', { hasText: 'The roof, the outer walls' });
+
+test('a clause of a PDF is found, opened at its place, and says when a scanner has read it', async ({ page }) => {
+  await open(page);
+  await find(page, ASK.roof);
+  await clauseOf(page).click();
+  await expect(sheet(page).locator('.place')).toContainText('5.2 The roof, the outer walls, the pipes and the heating boiler');
+  await expect(sheet(page)).not.toContainText('scanner');
+  await page.keyboard.press('Escape');
+  scanned();
+  await page.reload();
+  await find(page, ASK.roof);
+  await clauseOf(page).click();
+  await expect(sheet(page)).toContainText('2 pages of it were read by a scanner. Letters and numbers can be wrong there, so look at the file before you rely on them.');
+  await expect(sheet(page)).toContainText('Not shown here: 1 page that is a picture.');
 });
 
 test('from where it comes, and what could not be read', async ({ page }) => {
@@ -765,8 +786,15 @@ for (const look of ['light', 'dark'] as const) {
       await page.keyboard.press('Escape');
       await find(page, ASK.lease);
       await answer(page).locator('.name', { hasText: 'lease of the oven room.pdf' }).click();
-      await expect(sheet(page)).toContainText('cannot read PDFs yet');
+      await expect(sheet(page)).toContainText('cannot read pictures yet');
       await shot('6-unread');
+      await page.keyboard.press('Escape');
+      scanned();
+      await find(page, ASK.roof);
+      await clauseOf(page).click();
+      await expect(sheet(page).locator('.place')).toBeInViewport();
+      await shot('8-printed');
+      expect(await paleTexts(page, '[data-testid=library-source]')).toEqual([]);
       await page.keyboard.press('Escape');
       await library(page).getByRole('heading', { name: 'Sources' }).evaluate((e) => e.scrollIntoView({ block: 'end' }));
       await page.mouse.wheel(0, 400);
