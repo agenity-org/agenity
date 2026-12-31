@@ -24,6 +24,7 @@
 -->
 <script>
   import { stays } from '../../lib/here.svelte.js';
+  import { live } from '../../lib/live.svelte.js';
   import { cardsOf, inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
   import AsOf from '../../parts/AsOf.svelte';
   import Badge from '../../parts/Badge.svelte';
@@ -38,6 +39,7 @@
   import { say, w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
   import Rests from '../state/Rests.svelte';
+  import SignInsThere from '../ws/SignInsThere.svelte';
   import Small from '../state/Small.svelte';
   import Kept from './Kept.svelte';
   import Look from './Look.svelte';
@@ -50,6 +52,10 @@
   const ALL = '/'; // no project has this name
   let top = $state();
   const past = $derived(!!home?.past);
+  // Who cannot go on. Those who wait for a sign-in in the cluster stand with the button for that.
+  const resting = $derived(past ? [] : home?.rest ?? []), among = (who) => resting.some((r) => r.who === who);
+  const needsSignIn = $derived(live.asksThere.map((a) => ({ ...a, waits: a.waits.filter(among) })).filter((a) => a.waits.length));
+  const rests = $derived(resting.filter((r) => !needsSignIn.some((a) => a.waits.includes(r.who))));
   const headed = $derived(!!hero && !!home && !home.all); // somebody else says how it stands
   // Only the name goes there: a new answer with the same name is nothing new for a chart with 50,000 moments.
   const name = $derived(home?.name ?? '');
@@ -165,7 +171,8 @@
                 {:else}<Question {q} who={whoIs(q.from, q.team)} when={when(q.at)} {past} {onsent} />{/if}
               {/each}
             {:else if past || t.quiet(home)}<p class="soft">{past ? t.nothingThen : t.quiet(home)}</p>{/if}
-            {#if home.rest?.length && !past}<div class="rest"><Rests rests={home.rest} called={whoIs} /></div>{/if}
+            {#if needsSignIn.length}<SignInsThere home asks={needsSignIn} onchanged={onsent} />{/if}
+            {#if rests.length}<div class="rest"><Rests {rests} called={whoIs} /></div>{/if}
             {#if waited}<p class="soft" data-testid="home-waited">{waited}</p>{/if}
           </section>
           {#if !aside}{@render wentWrong()}{/if}

@@ -207,14 +207,13 @@ func (r *Runtime) hasKey(id string) bool {
 	return err == nil
 }
 
-// NotLent forgets to whom a subscription was lent, and who does not want to be asked about it, because it is gone.
+// NotLent forgets to whom a subscription was lent, because it is gone.
 func (r *Runtime) NotLent(account string) {
 	r.mu.Lock()
 	_, was := r.shifts.Lent[account]
-	_, asked := r.shifts.Later[account]
 	r.mu.Unlock()
-	if was || asked {
-		_ = r.changeShiftBook(func(b *shiftBook) { delete(b.Lent, account); delete(b.Later, account) }) // a line about something that is gone does no harm
+	if was {
+		_ = r.changeShiftBook(func(b *shiftBook) { delete(b.Lent, account) }) // a line about something that is gone does no harm
 	}
 }
 

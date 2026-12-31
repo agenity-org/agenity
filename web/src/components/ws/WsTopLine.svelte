@@ -25,7 +25,8 @@
   let now = $state(Date.now());
   $effect(() => { if (!silent) return; now = Date.now(); const clock = setInterval(() => (now = Date.now()), 60_000); return () => clearInterval(clock); });
 
-  let ended = $derived(sessions.find((s) => agentHalt(s) && s.halt.kind === 'sign_in'));
+  // One that waits for a sign-in elsewhere is not among them: another one here is of no use to it, and Home says what is.
+  let ended = $derived(sessions.find((s) => agentHalt(s) && s.halt.kind === 'sign_in' && s.far?.state !== 'sign_in'));
   let open = $state(''); // the account that gets a new sign-in
   let kind = $state('');
 </script>

@@ -2,8 +2,6 @@ package runtime
 
 import (
 	"encoding/json"
-	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,6 +86,9 @@ func TestNobodyWaitsForASignInInTheCluster(t *testing.T) {
 	asks := func() (all []string) {
 		for _, one := range r.SignInsThere("") {
 			all = append(all, one.Account+": "+strings.Join(one.Agents, " "))
+			if len(one.Waits) > 0 {
+				t.Errorf("they work, and it says that these wait: %q", one.Waits)
+			}
 		}
 		return all
 	}
@@ -138,62 +139,6 @@ func TestNobodyWaitsForASignInInTheCluster(t *testing.T) {
 	if got := asks(); !slices.Equal(got, []string{"newest: "}) {
 		t.Errorf("after a restart the page asks %q", got)
 	}
-}
-
-// The question makes something better and nobody waits for it. So it stands above the page only when several agents have
-// shared the container for a while, and not any more when the person has put it away. The settings always have it.
-func TestTheQuestionAboveThePageCanBePutAway(t *testing.T) {
-	a := newAfar(t)
-	r := a.daemon()
-	a.hasFoldersOfItsOwn(r)
-	boss := a.aLeadInItsClone(r)
-	wants := func(when string, line bool) {
-		t.Helper()
-		asks := r.SignInsThere("")
-		if len(asks) != 2 || asks[0].Account != "work" || asks[0].Line != line || len(asks[0].Waits) != 0 || asks[1].Line {
-			t.Errorf("%s: %+v", when, asks)
-		}
-	}
-	older := func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		for _, d := range r.desired {
-			d.created = d.created.Add(-2 * sharesFor)
-		}
-	}
-	older()
-	wants("one agent shares with nobody", false)
-	a.helps(r, boss, "ada")
-	wants("two, and one of them for long", true)
-	r.mu.Lock()
-	for _, d := range r.desired {
-		d.created = time.Now()
-	}
-	r.mu.Unlock()
-	wants("in the first minutes", false)
-	older()
-	wants("later", true)
-	if err := r.MoveByThemselves(false); err != nil {
-		t.Fatal(err)
-	}
-	wants("the person has said that they stay here", false)
-	if err := r.MoveByThemselves(true); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := errors.Join(r.SignInLater("somebody", "work"), r.SignInLater("", "no-account")); err != nil {
-		t.Fatal(err)
-	}
-	wants("somebody else has put it away", true)
-	if err := r.SignInLater("", "work"); err != nil {
-		t.Fatal(err)
-	}
-	wants("it is put away", false)
-	if book, err := readShiftBook(r.stateDir); err != nil || !maps.Equal(book.Later, map[string]string{"work": ""}) {
-		t.Errorf("the next Agenity reads %v, %v", book.Later, err)
-	}
-	r.NotLent("work") // the account is gone
-	wants("another one of that name", true)
 }
 
 // Whoever signs in as somebody else reads as whom the agents work, and nothing is kept. So it is when
@@ -285,10 +230,7 @@ func TestAnAgentThatCanOnlyRunInTheCluster(t *testing.T) {
 	a.shows(s, "Paste code")
 	waits := func() bool {
 		asks := r.SignInsThere("")
-		return len(asks) == 2 && asks[0].Account == "work" && slices.Equal(asks[0].Agents, []string{"ada"}) && slices.Equal(asks[0].Waits, []string{"ada"}) && asks[0].Line
-	}
-	if err := r.SignInLater("", "work"); err != nil { // that was before one waits for it
-		t.Fatal(err)
+		return len(asks) == 2 && asks[0].Account == "work" && slices.Equal(asks[0].Agents, []string{"ada"}) && slices.Equal(asks[0].Waits, []string{"ada"})
 	}
 	until(t, "the page asks for the account that it waits for", waits)
 	if _, err := s.Write([]byte("max\r")); err != nil {

@@ -194,8 +194,6 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		AskFirst   *bool     `json:"ask_first"`
 		About      *string   `json:"about"`
 		Moves      *bool     `json:"moves"`
-		// Later is an account: the question for its sign-in in the cluster stands in the settings alone from now on.
-		Later *string `json:"sign_in_later"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -207,9 +205,6 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && req.Moves != nil {
 		err = s.rt.MoveByThemselves(*req.Moves)
-	}
-	if err == nil && req.Later != nil {
-		err = s.rt.SignInLater(s.who(r.Context()), *req.Later)
 	}
 	if refusal := runtime.SetupRefusal(""); errors.As(err, &refusal) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Error()})

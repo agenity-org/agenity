@@ -139,15 +139,8 @@ type SignInThere struct {
 	Label   string   `json:"label"`            // as the page calls the account
 	Place   string   `json:"place"`            // the cluster, by its ID in the register
 	Agents  []string `json:"agents,omitempty"` // who gets a container of its own after it
-	Waits   []string `json:"waits,omitempty"`  // and which of them do nothing before it
-	// Line: it stands above the page too, and not in the settings alone. That is so when one waits. Else it only makes
-	// something better, so it stands there when several have shared the container for a while and nobody has put it away.
-	Line bool `json:"line,omitempty"`
+	Waits   []string `json:"waits,omitempty"`  // and which of them do nothing before it: then Home says it too
 }
-
-// sharesFor is how long an agent works in this installation before the page offers it a container of its own above
-// everything else: nobody is asked that while they set Agenity up.
-const sharesFor = time.Hour
 
 // WhoseThere is whose an account in the cluster is: only they are asked to sign in to it there, and only
 // they see that window. here is false when they were taken out.
@@ -177,7 +170,6 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	long := map[string]bool{} // the accounts with one that has worked here for long enough
 	for _, d := range r.desired {
 		waits := d.far != nil && d.far.signIn && d.far.SignIn != ""
 		if d.spec.itself || d.led != "" || d.stopped || !register.IsClaude(d.spec.AgentSlug) || d.spec.Where != "" && !(waits && d.spec.Where == where) {
@@ -193,37 +185,16 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 		}
 		if i >= 0 {
 			all[i].Agents = append(all[i].Agents, d.spec.Name)
-			long[on] = long[on] || time.Since(d.created) >= sharesFor
 			if waits {
 				all[i].Waits = append(all[i].Waits, d.spec.Name)
 			}
 		}
 	}
 	for i := range all {
-		one := &all[i]
-		slices.Sort(one.Agents)
-		slices.Sort(one.Waits)
-		by, later := r.shifts.Later[one.Account]
-		one.Line = len(one.Waits) > 0 || len(one.Agents) > 1 && long[one.Account] && !r.shifts.StayHere && !(later && by == person)
+		slices.Sort(all[i].Agents)
+		slices.Sort(all[i].Waits)
 	}
 	return all
-}
-
-// SignInLater puts the question about an account away for good, on every device of that person. It goes on standing in the settings.
-func (r *Runtime) SignInLater(person, account string) error {
-	if !slices.ContainsFunc(r.SignInsThere(person), func(s SignInThere) bool { return s.Account == account }) {
-		return nil // nobody asks them that
-	}
-	err := r.changeShiftBook(func(b *shiftBook) {
-		if b.Later == nil {
-			b.Later = map[string]string{}
-		}
-		b.Later[account] = person
-	})
-	if err == nil {
-		r.broadcast()
-	}
-	return err
 }
 
 // ─── the window ──────────────────────────────────────────────────
