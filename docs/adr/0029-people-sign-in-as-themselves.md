@@ -39,7 +39,8 @@ to be rewritten at the update, a phone that was connected goes on and is theirs,
 Whom the setting names *is* the first person: also when they came once before, for example before their address was checked, and also when somebody else
 was it until now. What they had under their own ID comes along. Whoever was it before gets an ID of their own at that moment, and keeps the subscriptions and
 phones that they have connected. The log and the events say that it changed. The list keeps who was the first person, and from when until when. So what somebody has said to
-Agenity itself, was asked or has kept while they were it stays theirs, and whom the setting names gets only what is from before and their own. The change happens when Agenity
+Agenity itself, was asked or has kept while they were it stays theirs, and whom the setting names gets only what is from before and their own. That holds for what waits at that moment too: a
+question that is open, something that goes on to an agent after its step, a yes to a plan, an answer that an agent owes them. The change happens when Agenity
 starts with the new setting. When two people match it, whoever is the first person already stays it. A new address at the issuer takes nothing away from somebody who was
 found by an earlier one: they are known by the name that the issuer has for them.
 
@@ -56,9 +57,9 @@ place in that table some day; nothing of it is built.
 
 | | |
 |---|---|
-| A message, a yes or a no | who said it: in the message, in the plan, in the events. Agenity counts who has written to a lead since it proposed its plan. When it was one, the yes is theirs. When there were several, the lead says whose it is, and can name nobody else |
+| A message, a yes or a no | who said it: in the message, in the plan, in the events, and in a message to a project of another Agenity by the name that they have here, as soon as several people use this one. Agenity counts who has written to a lead since it proposed its plan. When it was one, the yes is theirs. When there were several, the lead says whose it is, and can name nobody else |
 | A phone | whose it is; it acts as this person and as nobody else, and only as long as the company lets them in (see 10) |
-| A subscription, a key of a model | who connected it. The work of nobody else runs on it, and nobody else changes it (see 6a) |
+| A subscription, a key of a model | who connected it. That is noted before the key is stored: when either fails, there is no key, for one without a note would be the first person's. The work of nobody else runs on it, and nobody else changes it (see 6a) |
 | A voice | who connected it. Everybody here speaks with it; nobody else writes over it or takes it away. There is room for one voice at an address of one's own, so the next person takes another way until it is removed |
 | A question, a decision, something to look at, what is kept "for me" | for whom it is. Nobody else reads, answers or keeps it (see 6c) |
 | The conversation with Agenity itself | each person has their own. Nobody else reads it, over any route. What goes on to a project is Agenity's own short text (see 6b) |
@@ -91,7 +92,8 @@ did not order. A program for each person would separate them best, and cost the 
 
 **6b. What a person tells Agenity is theirs.** With one person alone their own words go on to a lead, for no model shall change what they want. With several people a
 project is read by all of them. So only the short text of Agenity goes on, marked as passed on by Agenity, and the goal of a project that begins from a conversation
-follows the same rule. The person reads in their conversation exactly what went out, and to whom.
+follows the same rule. The person reads in their conversation exactly what went out, and to whom. What somebody has told Agenity while they were alone here stays theirs when somebody else
+comes in: the others read the short text of it, in the project, in the lists and in the search.
 
 **6c. What an agent asks somebody is between the two.** The kinds of [0031](0031-each-kind-of-message-has-its-own-way.md) that need a person, or were decided for one, belong to one person:
 a question, a decision, and something to look at. What an agent has finished, a problem and an answer in the project are for everybody there. Pattern: ownership checked
@@ -114,9 +116,16 @@ at the one place where rows and items are read, not in each view.
   as not needed any more, and nowhere stands that they have answered; whoever asked hears how the ticket stands. The daemon knows the name from the question. The log of the
   tickets keeps none ([0032](0032-one-log-and-the-rules-of-counting.md)), only that it was a person. So as soon as more than one has been here, the page and the phone say "one of you" about a
   proof, and never "you" to each of them. What a project knows ([0036](0036-what-a-project-knows.md)) is read from its repository and its tickets, and from no conversation.
-- When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. A yes of theirs that no lead has noted yet does not hold.
+- When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. It hears from when its question was, and not what it said: what is written to it
+  then, everybody in the project reads. A yes of theirs that no lead has noted yet does not hold.
 - **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room what
   somebody has told it; its instructions say that it does not, and nothing enforces that.
+
+**6d. Whose words a message has in it is a mark, and no text.** The daemon sets it when it sends the message, for only then it is known: an answer to what one person was asked alone, or their own
+words to Agenity. It stands in a column of the message (`private`) and in its task, no request can set it, and one function (`withoutWords` in `internal/runtimehttp/whose_words.go`) decides by it what
+everybody else reads. So nobody hides an order from the others by writing it like an answer. While an agent waits for an answer of somebody and they do not say whether this is it, it counts as
+one: the others then read that there was an answer, and see less, never more. A message from before the mark is the first person's, who reads it in full; the others do not read one that the daemon has noted as an answer,
+nor one that looks like it, and of what went through Agenity before they read only that it was there.
 
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for
