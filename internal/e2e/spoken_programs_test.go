@@ -128,6 +128,15 @@ func (c *coder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case what == "run" && done == 0:
 		calls("shell", map[string]any{"command": of, "description": "runs it"})
 		ends = "tool_calls"
+	case what == "help" && done == 0:
+		calls("subagent", map[string]any{"description": "helps", "prompt": "Help.\n" + of, "agent": "general"})
+		ends = "tool_calls"
+	case what == "briefly":
+		for i := range 30 {
+			words(fmt.Sprintf("word%d ", i))
+			time.Sleep(100 * time.Millisecond)
+		}
+		words("That was " + of + ".")
 	case what == "slowly":
 		for i := range 600 {
 			if !say([]output{{"index": 0, "delta": output{"role": "assistant", "content": fmt.Sprintf("piece%d ", i)}}}) {
@@ -352,8 +361,29 @@ func TestTheRealOpenCodeIsSpokenWith(t *testing.T) {
 	esc()
 	hears("Answer to: what is new?")
 
+	// Somebody writes while it answers somebody. The first answer is there too.
+	writes("Shortly.\nbriefly: the first answer")
+	waits("it begins to answer", has(drive.Said, "word3 "))
+	joined := count(drive.SteeredNow, "")
+	writes("And another one.\nwhat is next?")
+	waits("the message is in the turn that runs", func() bool { return count(drive.SteeredNow, "") > joined })
+	hears("Answer to: what is next?")
+	if all := strings.Join(reads(), "\n"); !strings.Contains(all, "word0 ") || strings.Index(all, "That was the first answer.") > strings.Index(all, "Answer to: what is next?") {
+		t.Errorf("the first answer is not there before the second one: %.900q", all)
+	}
+
+	// It answers while a helper of it works.
+	helps := func(state string) int { return count(drive.Helper, `"state":"`+state+`"`) }
+	writes("Let somebody help you.\nhelp: briefly: what the helper found")
+	hears("Answer to: help: ")
+	if helps("completed") > 0 || helps("running")+helps("created") == 0 {
+		t.Error("the answer came only when the helper was done, or there was no helper")
+	}
+	before := len(reads())
+	waits("what the helper has found is there too", func() bool { return helps("completed") > 0 && len(reads()) > before })
+
 	said := strings.Join(reads(), "\n")
-	for _, once := range []string{"Answer to: write: ", "Answer to: run: ", "Answer to: what is new?", "Answer to: are you there?"} {
+	for _, once := range []string{"Answer to: write: ", "Answer to: run: ", "Answer to: what is new?", "Answer to: are you there?", "That was the first answer.", "Answer to: what is next?", "Answer to: help: "} {
 		if n := strings.Count(said, once); n != 1 {
 			t.Errorf("the person reads %q %d times", once, n)
 		}
