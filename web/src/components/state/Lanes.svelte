@@ -23,7 +23,7 @@
       <span class="name">{lane.name}<small>{w.points(lane.tickets, 'ticket')}</small></span>
       <div class="lane" style:--rows={lane.rows}>
         {#each lane.bars as b (`${b.number}-${b.from}`)}
-          <button class:open={b.open} style:inset-inline-start={part(b.from)} style:width={`max(3px, calc(${part(from + b.to - b.from)} - 2px))`} style:--row={b.row} aria-label={w.hadIt(b, w.long(b.to - b.from))} title={w.hadIt(b, w.long(b.to - b.from))} onclick={() => onticket(b.number)}></button>
+          <button data-leads class:open={b.open} style:inset-inline-start={part(b.from)} style:width={`max(3px, calc(${part(from + b.to - b.from)} - 2px))`} style:--row={b.row} aria-label={w.hadIt(b, w.long(b.to - b.from))} title={w.hadIt(b, w.long(b.to - b.from))} onclick={() => onticket(b.number)}></button>
         {/each}
       </div>
     </li>
@@ -36,8 +36,10 @@
   li { display: grid; grid-template-columns: minmax(0, 24%) minmax(0, 1fr); gap: var(--s2); align-items: center; border-bottom: 1px solid var(--line); }
   .name { padding: var(--s1) 0; font-weight: var(--w-strong); overflow-wrap: anywhere; }
   small { display: block; font-size: var(--small); font-weight: var(--w-text); color: var(--soft); }
-  .lane { position: relative; height: calc(var(--rows) * 30px + 14px); overflow: clip; }
+  .lane { position: relative; isolation: isolate; height: calc(var(--rows) * 30px + 14px); overflow: clip; }
   button { position: absolute; top: calc(var(--row) * 30px + 8px); height: 28px; padding: 0; border: 0; background: var(--ink); cursor: pointer; }
+  /* A short time is a small bar, and a finger is not: what lies around it belongs to it too, but never what another bar covers. */
+  button::after { content: ''; position: absolute; z-index: -1; inset: -8px min(0px, calc((100% - var(--size-tap)) / 2)); }
   .open { background: var(--sea); }
   @media (hover: hover) { button:hover { outline: 2px solid var(--ink); outline-offset: 1px; } }
   .axis { border-bottom: 0; }

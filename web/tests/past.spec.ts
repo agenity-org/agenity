@@ -37,6 +37,7 @@ async function shop(page: Page, others = false) {
     work: [{ name: 'bob', team: 'shop', model: 'Model TODAY', ticket: { number: 12, title: 'Order page TODAY' }, step: 'Step TODAY', at: iso(NOW - 240_000) }],
     waited: [{ day: '2027-01-16', asked: 2, hours: 3 }], news: [{ id: 'n', kind: 'finished', team: 'shop', by: 'bob', text: 'Finished TODAY', at: iso(NOW - 600_000) }],
   };
+  api.waited = (then) => ({ open: then ? 1 : 2, days: Array.from({ length: 7 }, (_, i) => ({ day: iso((Date.parse(then ?? '') || NOW) + (i - 6) * DAY).slice(0, 10), asked: i === 6 ? 3 : 0, hours: i === 6 ? 2 : 0 })) });
   api.kept = [{ id: 'k', text: 'Kept TODAY', files: [], kept: iso(NOW - DAY) }];
   api.tells('ann', 'question', 'Question TODAY', { why: 'Why TODAY', choices: ['Choice TODAY'], at: iso(NOW - 1_200_000) });
   api.tells('ann', 'decision', 'Decision TODAY', { at: iso(NOW - 1_200_000) });
@@ -116,10 +117,19 @@ const PAGES: Record<string, { place: string; others?: boolean; says: Record<stri
   },
   State: {
     place: 'State', says: {
-      'the page': 'State shop', ...HERO, 'project-page': 'In work then Piece 4 · 5 points #4 eli, for 7.5 hours Piece 10 · 2 points #10 ben, for 3.5 hours',
-      Charts: 'Charts The numbers as a table', 'speed-title': /^Proven each day \(points\) 15 points on 5 days\./, 'cost-title': null, checks: null, raci: null, Costs: null, 'Subscription TODAY': null,
+      'the page': 'State shop', ...HERO, 'project-page': '', questions: '',
+      'q-daily': /^How fast does it go\? 15 points proven in 5 days\. .* 0 2 4 6 5 10 Jan 11 Jan 12 Jan 13 Jan 14 Jan The numbers as a table$/,
+      'q-still': /^What stands still\? .* Piece 5 9 hours ada, 3 points\. Waits for its proof\. Piece 4 7\.5 hours eli, 5 points\. Piece 10 3\.5 hours ben, 2 points\.$/,
+      'q-good': /^Is it good\? 3 of 4 proven tickets were right at the first try\. .* 5 of 6 were right at the first try\. .* Check 1$/,
+      'q-cost': /^What does it cost\? A proven point took 333 thousand tokens\. .* In all it took 5\.2 million tokens\. .* Planning and talking 210 thousand$/,
+      'q-me': /^Does it wait for me\? One question waited for you\. In the last 7 days you were asked 3 times, and that waited 2 hours in all\. .* Fri 8 nothing .* Thu 14 2 hours$/,
+      'q-pile': /^Where does work pile up\? 10 points are begun and not proven: 7 in work and 3 wait for their proof\. .* Proven 15 Waits for proof 3 In work 7 Not begun 5 Thu 14 Jan, 22:00$/,
+      'q-who': /^Who worked on what\? .* “Piece 10”, 3\.5 hours, still in work .* “Piece 5”, 6 hours /,
+      'q-long': /^How long does a ticket take\? .* counted from all 4 proven tickets\. /,
+      checks: null, who: null, raci: null, Costs: null, 'Subscription TODAY': null,
     },
-    leads: ['Go to a moment of the project', 'Replay', '#4', '#10', 'What was proven on each day, in points. The arrow keys go from one day to the next.', 'The numbers as a table'],
+    leads: ['Go to a moment of the project', 'Replay', 'What was proven on each day, in points. The arrow keys go from one day to the next.', 'The numbers as a table', 'Piece 5 9 hours', 'Piece 4 7.5 hours', 'Piece 10 3.5 hours', 'Piece 3', 'Piece 2', 'Piece 8',
+      'Piece 1, came back once', '“Piece 2”, 8.5 hours', '“Piece 8”, 7 hours', '“Piece 10”, 3.5 hours, still in work', '“Piece 1”, 28 hours', '“Piece 4”, 7.5 hours, still in work', '“Piece 3”, 2.5 hours', '“Piece 1”, 24 hours', '“Piece 5”, 6 hours'],
   },
 };
 
@@ -330,6 +340,7 @@ test('while a hand draws through the past, what stands there goes with it', asyn
   expect({ gone, today }, 'it neither goes nor shows today').toEqual({ gone: 0, today: 0 });
   expect(seen.size, 'and it moves with the hand').toBeGreaterThan(2);
   await page.mouse.up();
+  await expect(page).toHaveURL(/[?&]at=/);
   const stops = new URL(page.url()).searchParams.get('at')!;
   await expect(question(page)).toContainText(new Date(stops).toISOString());
 });

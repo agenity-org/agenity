@@ -15,7 +15,7 @@
 {#if isPast() && !moves()}
   <section class="past" aria-label={w.past} data-testid="past">
     <p><b>{w.pastBar(seen())}</b> <span>{w.pastReadOnly} <i>{w.onlyNow}</i></span></p>
-    <div><Button onclick={copy}><span role="status">{says || w.copyLink}</span></Button><Button onclick={backToNow}>{w.backToNow}</Button></div>
+    <div><Button onclick={copy}>{says || w.copyLink}</Button><i role="status">{says}</i><Button onclick={backToNow}>{w.backToNow}</Button></div>
   </section>
 {/if}
 
@@ -27,6 +27,7 @@
   b { font-variant-numeric: tabular-nums; }
   span { font-size: var(--small); }
   i { font-style: normal; }
+  [role='status'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the button says it to who sees it */
   div { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1) var(--s2); }
   @media (max-width: 719px) { i { display: none; } .past { flex-wrap: wrap; } }
 </style>

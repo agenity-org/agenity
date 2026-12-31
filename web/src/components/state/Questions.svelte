@@ -16,12 +16,13 @@
   import Ends from './Ends.svelte';
   import Flow from './Flow.svelte';
   import Lanes from './Lanes.svelte';
+  import { untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { forYou } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { begunOf, daysAt, lanesOf, linesAt, momentAt, provenOf, tallyAt, ticketsAt, unitOf } from '../../lib/course.js';
   import { costs } from '../../lib/progress.js';
-  import { seen } from '../../lib/moment.svelte.js';
+  import { moves, seen } from '../../lib/moment.svelte.js';
   import { w as words } from '../../words/index.js';
 
   let { team, onticket, onagent, agents = [], checks: rounds } = $props();
@@ -32,7 +33,15 @@
   const course = $derived(courseOf(team)?.course);
   let now = $state(Date.now());
   $effect(() => { const clock = setInterval(() => (now = Date.now()), 20_000); return () => clearInterval(clock); });
-  const at = $derived(seen()), place = $derived(course ? momentAt(course, at) : -1), t = $derived(at || now);
+  // While a hand draws through the past these answers follow ten times a second, and the picture above with every movement.
+  let at = $state(untrack(seen)), followed = 0;
+  $effect(() => {
+    const to = seen();
+    if (moves() && performance.now() - followed < 100) return;
+    followed = performance.now();
+    at = to;
+  });
+  const place = $derived(course ? momentAt(course, at) : -1), t = $derived(at || now);
   const lines = $derived(course ? linesAt(course, place) : null), unit = $derived(course ? unitOf(course) : 'ticket');
   const there = $derived(course ? ticketsAt(course, place) : []);
   const title = (k) => k.title || `Ticket ${k.number}`;
@@ -110,10 +119,10 @@
     <p>{!begun.length ? w.nothingBegun : usual ? w.usually(lines.half * 1000, usual) : w.notUsual}</p>
     {#if begun.length}
       <Bars label={w.begunLabel} bars={shown} line={usual}>
-        {#snippet tail(b)}{#if b.show}<Button onclick={() => onagent(b.show)}>{w.show(b.show)}</Button>{/if}{/snippet}
+        {#snippet tail(b)}{#if b.show}<Button onclick={() => onagent(b.show)} data-leads>{w.show(b.show)}</Button>{/if}{/snippet}
       </Bars>
     {/if}
-    {#if begun.length > shown.length}<Button onclick={() => (all = true)}>{w.showAll(begun.length)}</Button>{/if}
+    {#if begun.length > shown.length}<Button onclick={() => (all = true)} data-leads>{w.showAll(begun.length)}</Button>{/if}
   </section>
 {/snippet}
 
@@ -145,7 +154,7 @@
       <p>{w.right(lines.first, lines.done, SQUARES)}</p>
       {#if proven.length}
         <ul class="squares" role="list" aria-label={w.provenLabel}>
-          {#each proven as k (k.number)}<li><button class:back={k.back} aria-label={[title(k), k.back ? w.cameBack(k.back) : ''].filter(Boolean).join(', ')} title={title(k)} onclick={() => onticket(k.number)}><i></i></button></li>{/each}
+          {#each proven as k (k.number)}<li><button data-leads class:back={k.back} aria-label={[title(k), k.back ? w.cameBack(k.back) : ''].filter(Boolean).join(', ')} title={title(k)} onclick={() => onticket(k.number)}><i></i></button></li>{/each}
         </ul>
       {/if}
       {#if checks.pushes}

@@ -18,7 +18,7 @@
 <ul role="list" aria-label={label}>
   {#each bars as b (b.id)}
     <li class:needs={b.needs}>
-      <svelte:element this={b.onclick ? 'button' : 'div'} role={b.onclick ? 'button' : undefined} type={b.onclick ? 'button' : undefined} class="bar" aria-describedby={b.onclick && b.more ? `${id}-${b.id}` : undefined} onclick={b.onclick}>
+      <svelte:element this={b.onclick ? 'button' : 'div'} role={b.onclick ? 'button' : undefined} type={b.onclick ? 'button' : undefined} class="bar" data-leads={b.onclick ? '' : undefined} aria-describedby={b.onclick && b.more ? `${id}-${b.id}` : undefined} onclick={b.onclick}>
         <span class="name">{b.name}</span>
         <span class="track" aria-hidden="true">{#if b.value > 0}<i style:width={part(b.value)}></i>{/if}{#if line}<em style:inset-inline-start={part(line)}></em>{/if}</span>
         <span class="says">{b.says}</span>

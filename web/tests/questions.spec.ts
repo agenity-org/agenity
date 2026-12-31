@@ -75,7 +75,8 @@ test('each question has its answer, and its numbers are those of the example, co
 });
 
 test('at an earlier moment the page answers as it did when that was now', async ({ page }) => {
-  const read = async () => (await questions(page).innerText()).replace(/\s+/g, ' ');
+  // The bands go over the whole time of the project, as the picture above, so that nothing moves while one goes back.
+  const read = () => questions(page).evaluate((el) => { const all = el.cloneNode(true) as HTMLElement; for (const e of all.querySelectorAll('.flow svg, .flow .when')) e.remove(); el.after(all); const text = all.innerText; all.remove(); return text; }).then((text) => text.split('\n').map((line) => line.trim()).filter(Boolean));
   for (const then of [at(12, 13), at(14, 18), ALONE, at(18, 17)]) {
     project(courseOf('shop', then));
     api.waited = (when) => ({ open: 0, days: [{ day: '2027-01-12', asked: when ? 1 : 1, hours: 2 }] });
@@ -85,7 +86,7 @@ test('at an earlier moment the page answers as it did when that was now', async 
     project(courseOf('shop'));
     await open(page, { to: `?at=${iso(then)}` });
     await expect(q(page, 'me')).toBeVisible();
-    expect(await read(), iso(then)).toBe(was.replace('Nothing waits for you', 'Nothing waited for you'));
+    expect(await read(), iso(then)).toEqual(was.map((line) => line.replace('Nothing waits for you', 'Nothing waited for you')));
   }
 });
 
@@ -140,6 +141,13 @@ test('who worked on what: a bar lies where the agent had the ticket, and none co
   expect(of('ada').map((b) => b.open)).toEqual([false, false, false, true]);
   expect(of('eli')[0].says).toContain('Piece 1');
   for (const { name, bars } of all) for (const [i, a] of bars.entries()) for (const b of bars.slice(i + 1)) expect(a.to <= b.from + 0.012 || b.to <= a.from + 0.012 || a.bottom <= b.top || b.bottom <= a.top, `${name}: ${a.says} covers ${b.says}`).toBe(true);
+  const small = lanes.getByRole('button', { name: /Piece 3/ });
+  await small.scrollIntoViewIfNeeded();
+  const box = (await small.boundingBox())!; // two hours of six days
+  expect(box.width).toBeLessThan(20);
+  await page.mouse.click(box.x - 10, box.y - 4);
+  await expect(page).toHaveURL(/#\/ticket\/3$/);
+  await page.goBack();
   await lanes.getByRole('button', { name: /Piece 9/ }).click();
   await expect(page).toHaveURL(/#\/ticket\/9$/);
 });
@@ -151,7 +159,8 @@ test('a moment can be sent: the link leads another person to it', async ({ page,
   await page.getByTestId('past').getByRole('button', { name: 'Copy the link' }).click();
   await expect(page.getByTestId('past').getByRole('status')).toHaveText('Copied');
   const link = await page.evaluate(() => navigator.clipboard.readText());
-  await page.goto('about:blank');
+  await open(page);
+  await expect(page.getByTestId('past')).toHaveCount(0);
   await page.goto(link);
   await expect(page.getByTestId('past')).toContainText('Wed 13 Jan, 15:00');
   await expect(questions(page)).toBeVisible();
@@ -188,7 +197,7 @@ test('one length means one amount in all rows of a chart, whatever stands beside
       const track = li.querySelector('.track')!.getBoundingClientRect(), bar = li.querySelector('i'), line = li.querySelector('em');
       return { from: track.x, wide: track.width, bar: bar ? bar.getBoundingClientRect().width : 0, line: line?.getBoundingClientRect().x, says: li.querySelector('.says')!.textContent };
     })));
-    expect(charts).toHaveLength(7);
+    expect(charts).toHaveLength(6);
     for (const rows of charts) for (const key of ['from', 'wide', 'line'] as const) expect(new Set(rows.map((r) => (r[key] === undefined ? '' : Math.round(r[key]!)))).size, `${wide}: ${key} of ${JSON.stringify(rows)}`).toBe(1);
     const [, , models] = charts, tokens = models.map((r) => r.bar / Number(r.says!.match(/\d+/)![0]));
     expect(Math.max(...tokens) / Math.min(...tokens)).toBeLessThan(1.02);
@@ -227,7 +236,9 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]])
       const shoot = async (name: string) => {
         expect(await paleTexts(page, '.project'), name).toEqual([]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
-        for (const b of await questions(page).getByRole('button').all()) { const box = (await b.boundingBox())!; expect(Math.min(box.height, box.width), `${name}: ${await b.innerText()}`).toBeGreaterThanOrEqual(44); }
+        const [wideTap, highTap] = await questions(page).locator('.lanes button').evaluateAll((all) => ['width', 'height'].map((side) => Math.min(...all.map((b) => Math.round(parseFloat(getComputedStyle(b, '::after')[side as 'width']))))));
+        expect(Math.min(wideTap, highTap), `${name}: what belongs to a bar of a lane for a finger`).toBeGreaterThanOrEqual(44);
+        for (const b of await questions(page).locator('button:not(.lanes button)').all()) { const box = (await b.boundingBox())!; expect(Math.min(box.height, box.width), `${name}: ${await b.innerText()}`).toBeGreaterThanOrEqual(44); }
         const all = (await page.getByTestId('project-page').boundingBox())!;
         await page.setViewportSize({ width, height: Math.ceil(all.height) + 400 });
         await page.screenshot({ path: info.outputPath(`${name}.png`) });
