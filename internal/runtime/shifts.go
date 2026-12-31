@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -777,6 +778,8 @@ func (r *Runtime) HandOver(by Caller, note string) error {
 		return errors.New("your note is there already. End your turn")
 	case note == "":
 		return errors.New("note: write what somebody has to know who knows nothing of this work")
+	case guard.Written(note):
+		return errors.New("note: it holds something that looks like a password or a key, and nobody hands one on. Take it out and say only what it is for. " + whereSecretsBelong)
 	case len([]rune(note)) > mostNote:
 		return fmt.Errorf("note: it has %d characters, and at most %d fit on its page. What is in the tickets or in a commit does not belong into it", len([]rune(note)), mostNote)
 	}

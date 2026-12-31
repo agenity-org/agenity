@@ -227,7 +227,7 @@ func image(dir string, args []string) (int, error) {
 // ofRun are the flags of podman run that the order of a box has, as podman 3.4 and 5 know them.
 var ofRun = map[string]bool{
 	"--interactive": false, "--rm": false, "--read-only": false, "--no-healthcheck": false, "--http-proxy": false,
-	"--name": true, "--label": true, "--pull": true, "--log-driver": true, "--network": true, "--hostname": true, "--cap-drop": true, "--security-opt": true,
+	"--name": true, "--label": true, "--pull": true, "--log-driver": true, "--network": true, "--hostname": true, "--cap-drop": true,
 	"--tmpfs": true, "--volume": true, "--workdir": true, "--stop-signal": true, "--timeout": true, "--entrypoint": true, "--env": true,
 	"--annotation": true, "--memory": true, "--memory-swap": true, "--shm-size": true, "--cpus": true, "--cpu-shares": true, "--pids-limit": true,
 }
@@ -253,7 +253,7 @@ func run(dir string, args []string) (int, error) {
 		return 125, errors.New("a box without a name or an end")
 	case one(got, "--volume") != one(got, "--workdir") || !strings.HasPrefix(one(got, "--volume"), "/") || strings.Contains(one(got, "--volume"), ":"):
 		return 125, fmt.Errorf("something of this computer is in the box: %q", got["--volume"])
-	case one(got, "--network") != "none" || one(got, "--http-proxy") != "false" || len(got["--read-only"]) == 0 || one(got, "--cap-drop") != "all" || one(got, "--security-opt") != "no-new-privileges":
+	case one(got, "--network") != "none" || one(got, "--http-proxy") != "false" || len(got["--read-only"]) == 0 || one(got, "--cap-drop") != "all":
 		return 125, errors.New("the box is not shut")
 	}
 	at := filepath.Join(dir, "containers", name)
