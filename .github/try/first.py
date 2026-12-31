@@ -214,7 +214,7 @@ def walk(page):
     until(60, send.is_enabled) or out(False, 'the goal can be sent', lead.inner_text()); tap(send)
     try: lead.wait_for(state='detached', timeout=soon)
     except Exception: shot('no-lead'); out(False, 'the lead starts', lead.inner_text()); raise
-    shot('started'); page.get_by_role('button', name='Read the plan').first.wait_for(timeout=240_000); tap(page.get_by_role('button', name='Read the plan').first)
+    shot('started'); page.get_by_role('button', name=re.compile('^Read (it|the plan)$')).first.wait_for(timeout=240_000); tap(page.get_by_role('button', name=re.compile('^Read (it|the plan)$')).first)
     plan = page.get_by_role('dialog', name=re.compile('^The plan of')); plan.wait_for(); shot('plan'); out('writes the file' in plan.inner_text(), 'the plan says who helps', plan.inner_text())
     out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); tap(plan.get_by_role('button', name='Close')); plan.wait_for(state='detached', timeout=soon)
     talk('Tech Lead'); shot('conversation')
