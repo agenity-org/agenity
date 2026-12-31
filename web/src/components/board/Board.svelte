@@ -18,7 +18,7 @@
   import Waiting from '../../parts/Waiting.svelte';
   import PastBoard from '../state/PastBoard.svelte';
   import TicketCard from './TicketCard.svelte';
-  import { askBoard, boardAt, boardOf, followBoard, put, shown } from '../../lib/board.svelte.js';
+  import { askBoard, boardAt, boardOf, followBoard, put, shown, waitsForMe } from '../../lib/board.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { flash } from '../../lib/says.svelte.js';
   import { to as addressOf } from '../../lib/ticket.svelte.js';
@@ -37,7 +37,7 @@
 
   /** What waits for the person stands first, and of what is proven the newest. */
   function ordered(cards, id) {
-    const mine = (c) => c.asked === 'person';
+    const mine = waitsForMe;
     return cards.sort((a, b) => mine(b) - mine(a) || (id === 'proven' ? b.updated.localeCompare(a.updated) : 0));
   }
   const cardOf = (number) => now.cards.find((c) => c.number === number);
@@ -99,7 +99,7 @@
   $effect(() => {
     if (!board || !opens) return;
     opens = false;
-    const first = untrack(() => columns.find((c) => c.cards.some((card) => card.asked === 'person')));
+    const first = untrack(() => columns.find((c) => c.cards.some(waitsForMe)));
     if (first && board.scrollWidth > board.clientWidth) board.querySelector(`[data-column="${first.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
   });
   // A number in the team room shows its card, when both stand side by side.

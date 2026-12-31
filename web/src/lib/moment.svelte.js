@@ -5,7 +5,7 @@ const KEY = 'at';
 const moment = $state({ at: read(), moves: false });
 
 function read() {
-  if (typeof location === 'undefined') return 0;
+  if (typeof location === 'undefined' || location.hash.startsWith('#/ticket/')) return 0; // its sheet says what is now
   const at = Date.parse(new URL(location.href).searchParams.get(KEY) ?? '');
   return at > 0 && at < Date.now() ? at : 0;
 }

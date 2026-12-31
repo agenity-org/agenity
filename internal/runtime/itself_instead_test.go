@@ -47,7 +47,7 @@ func TestAgenityItselfAnswersOnAnotherModel(t *testing.T) {
 	}
 	calls, answers := make(chan asked, 9), make(chan string, 9)
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(ctx context.Context, heard string) (string, error) {
+	r.itself.hooks.Instead = func(ctx context.Context, _, heard string) (string, error) {
 		by, words, _ := r.PassesOn()
 		calls <- asked{heard, by.From, words}
 		select {
@@ -97,7 +97,7 @@ func TestAgenityItselfAnswersOnAnotherModel(t *testing.T) {
 	if got := inbox(r)[0]; !strings.Contains(got, "For now I answer on Quick, which is paid by use.") || !strings.HasSuffix(got, "Claude says: your plan has ended") {
 		t.Errorf("the person reads %q", got)
 	}
-	if _, model, on := r.ItselfOn(); model != "Quick" || on != "House" {
+	if _, model, on := r.ItselfOn(""); model != "Quick" || on != "House" {
 		t.Errorf("the page says that it runs on %q, %q", model, on)
 	}
 
@@ -146,7 +146,7 @@ func refusesSoon(t *testing.T) (p *place, r *Runtime, asked chan string, two fun
 	r = itselfAt(t, p)
 	asked = make(chan string, 9)
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(_ context.Context, heard string) (string, error) {
+	r.itself.hooks.Instead = func(_ context.Context, _, heard string) (string, error) {
 		asked <- heard
 		return "It is well.", nil
 	}
@@ -176,7 +176,7 @@ func TestTheOtherModelKeepsTheOrder(t *testing.T) {
 		two()
 		rest := typists(t, r)
 		r.NoAnswer(Caller{ID: itselfID, Name: Itself}, "server_error", "API Error: Overloaded")
-		until(t, "the other model has answered both", func() bool { return len(asked) == 2 && !r.ItselfWorks() })
+		until(t, "the other model has answered both", func() bool { return len(asked) == 2 && !r.ItselfWorks("") })
 		rest()
 		if got := []string{<-asked, <-asked}; !slices.Equal(got, personThenAnn) {
 			t.Fatalf("round %d: the other model is asked %q", n+1, got)
@@ -222,8 +222,8 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 			if err := r.ChangeSetup(nil, nil, &c.finished, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
-				Instead: func(context.Context, string) (string, error) { return "Hello.", nil }}
+			r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+				Instead: func(context.Context, string, string) (string, error) { return "Hello.", nil }}
 			r.keepItself()
 			if !r.HasItself() {
 				t.Fatal("Agenity itself is not here")
@@ -232,10 +232,10 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 			until(t, "it answers", func() bool {
 				return slices.Equal(inbox(r), []string{"[note] No subscription is connected that I can run on. For now I answer on " + c.on, "Hello."})
 			})
-			if chosen := slices.DeleteFunc(r.ItselfOptions(), func(o ItselfOption) bool { return !o.Chosen || !o.Usual }); len(chosen) != 1 || !strings.HasPrefix(c.on, chosen[0].Name) {
+			if chosen := slices.DeleteFunc(r.ItselfOptions(""), func(o ItselfOption) bool { return !o.Chosen || !o.Usual }); len(chosen) != 1 || !strings.HasPrefix(c.on, chosen[0].Name) {
 				t.Errorf("the page shows as chosen %+v", chosen)
 			}
-			if _, runs, why := r.ItselfState(); !runs || why != "" {
+			if _, runs, why := r.ItselfState(""); !runs || why != "" {
 				t.Errorf("the page says that it does not run: %q", why)
 			}
 		})
@@ -253,8 +253,8 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse, asked := map[string]bool{"big": true}, make(chan string, 9)
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
-		Instead: func(_ context.Context, heard string) (string, error) {
+	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+		Instead: func(_ context.Context, _, heard string) (string, error) {
 			on, err := r.InsteadCall()
 			if err != nil {
 				return "", err
@@ -271,7 +271,7 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 		until(t, "the person reads "+want, func() bool {
 			r.keepItself()
 			all := inbox(r)
-			return len(all) == n && all[n-1] == want && !r.ItselfWorks()
+			return len(all) == n && all[n-1] == want && !r.ItselfWorks("")
 		})
 	}
 	says(3, "Hello.") // two notes, for each of them answers for the first time
@@ -291,12 +291,12 @@ func TestAnUnmarkedModelIsNotAskedBesideASubscription(t *testing.T) {
 	openModels(t, "")
 	r := itselfAt(t, newPlace(t))
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(context.Context, string) (string, error) { return "Hello.", nil }
+	r.itself.hooks.Instead = func(context.Context, string, string) (string, error) { return "Hello.", nil }
 	r.itself.mu.Unlock()
-	if r.canInstead() {
+	if r.canInstead(Order{}) {
 		t.Error("a model that nobody has chosen could answer")
 	}
-	for _, o := range r.ItselfOptions() {
+	for _, o := range r.ItselfOptions("") {
 		if o.Usual != (o.Model == usualModel) {
 			t.Errorf("%s is the usual one: %v", o.Model, o.Usual)
 		}

@@ -85,6 +85,13 @@ export async function standIn() {
     named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
     moved: [] as any[], // bodies of the calls that move a ticket
     phones: [] as any[],
+    people: null as any, // the answer of GET /people; null = this Agenity asks nobody who they are
+    owners: {} as Record<string, string>, // who else has connected a subscription
+    lent: {} as Record<string, string[]>, // the projects that may use one too
+    left: [] as string[], // of somebody who was taken out
+    rules: true, // who looks may change what holds for everybody
+    lends: [] as string[], // "METHOD id project" of the calls that lend one or take it back
+    closed: null as { error: string; out: boolean } | null, // the daemon does not let this person in, and why
     hub: 'https://hub.example' as string, // where phones find this Agenity
     phoneCode: null as any, // the one on the screen
     /** A phone uses the code that is on the screen. */
@@ -116,6 +123,7 @@ export async function standIn() {
     rounds: { rounds: [], where: { place: 'box', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 }, settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
     again: [] as string[], // the rounds that somebody asked for once more
     course: {} as Record<string, any>, // how it stood at each moment
+    waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -148,7 +156,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : m.kind === 'theirs' ? m.kind : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {
@@ -208,6 +216,18 @@ export async function standIn() {
   async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
     const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
+    if (s.closed && path !== '/healthz') return json({ ...s.closed, closed: true }, 403);
+    const [, ofLent, project] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)\/lent\/([^/]+)$/) ?? [];
+    if (ofLent) {
+      s.lends.push(`${method} ${ofLent} ${project}`);
+      if (s.owners[ofLent]) return json({ error: 'Somebody else has connected this one, and only they can change it.' }, 403);
+      const others = (s.lent[ofLent] ?? []).filter((p) => p !== project);
+      s.lent = { ...s.lent, [ofLent]: method === 'PUT' ? [...others, project] : others };
+      if (!s.lent[ofLent].length) delete s.lent[ofLent];
+      return json({ id: ofLent });
+    }
+    const [, browser] = path.match(/^\/api\/v1\/people\/browsers\/([^/]+)$/) ?? [];
+    if (browser && method === 'DELETE') { s.people.browsers = s.people.browsers.filter((b: any) => b.id !== browser); return json({ ok: true }); }
     if (path === '/api/v1/setup') {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
@@ -348,6 +368,11 @@ export async function standIn() {
     if (window) return json(s.logins.find((l) => l.id === window) ?? { error: 'This window has ended. Start again.' }, s.logins.some((l) => l.id === window) ? 200 : 404);
     const [, whom] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)$/) ?? [];
     if (whom && method === 'PATCH') { Object.assign(s.claude.find((a) => a.id === whom), 'use' in body ? { use: body.use } : { name: body.name, label: body.name }); return json({ id: whom }); }
+    if (path === '/api/v1/people/me' && method === 'PATCH') {
+      if (body.read) s.people.found = false;
+      if (body.browsers) s.people.browsers = s.people.browsers.map(({ new: _, ...b }: any) => b);
+      return json({ ok: true });
+    }
     if (path === '/api/v1/phones' && method === 'POST') {
       const door = Buffer.from(JSON.stringify({ to: 'hub+' + s.hub, as: 'p' + s.calls.length, token: 'k'.repeat(43), key: 'SHA256:' + 'f'.repeat(43) })).toString('base64url');
       s.phoneCode = { id: 'p' + s.calls.length, link: s.hub + '/phone#' + door, until: new Date(Date.now() + 600_000).toISOString() };
@@ -404,7 +429,8 @@ export async function standIn() {
     }
     if (/^\/api\/v1\/teams\/[^/]+\/ticket-mentions$/.test(path)) return json(s.named);
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
-      const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
+      const may = (a: any) => !s.owners[a.id] || s.lent[a.id]?.includes(query.get('team') ?? ''); // theirs, and what was lent to this project
+      const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).filter(may).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
       return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
@@ -417,8 +443,8 @@ export async function standIn() {
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/chats') {
       return json({ talks: s.talks, for_you: s.openOnes('question').length, to_look_at: s.openOnes('look').length, chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
-        const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
-        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
+        const all = s.chat(x.name).filter((m) => m.kind !== 'shift' && m.kind !== 'theirs'), last = all.at(-1);
+        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, by: last.by, text: last.body, at: last.at }, open: s.openOnes('question').filter((q) => q.from === x.name), unread: all.filter((m) => !m.by_person && (!m.kind || ['question', 'answer'].includes(m.kind)) && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });
     }
     if (path === '/api/v1/home/visit') { s.visits.push(body.project); return json({ ok: true }); }
@@ -485,6 +511,8 @@ export async function standIn() {
       return json(s.skillFit);
     }
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
+    const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
+    if (waits) return json(s.waited(query.get('at')));
     if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
@@ -499,12 +527,13 @@ export async function standIn() {
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
     if (once) { s.again.push(once); return json({ ok: true }); }
-    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
+    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related|read))?$/) ?? [];
     if (knows) {
       const is = s.library[decodeURIComponent(knows)];
       await later(s.libraryTakes);
       if (is?.error) return json({ error: is.error }, 500);
       if (!is) return part ? json({ error: 'This project has no repository at a Git server, so there is nothing to look in.' }, 404) : json({ repo: '', sources: [], newest: [] });
+      if (part === 'read') { is.reads?.(); return json(is.library); }
       const found = !part ? is.library : part === 'search' ? is.search[query.get('q')!] ?? { results: [], unknown: [query.get('q')] } : is[part][query.get('id')!];
       return found ? json(found) : json({ error: 'There is nothing at this place that you can read.' }, 404);
     }
@@ -519,7 +548,8 @@ export async function standIn() {
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': s.vault,
-      '/api/v1/claude-accounts': { accounts: s.claude, hand_over: s.handOver },
+      '/api/v1/claude-accounts': { accounts: s.claude, hand_over: s.handOver, owners: s.owners, yours: s.claude.map((a) => a.id).filter((id) => !s.owners[id]), lent: s.lent, left: s.left, rules: s.rules },
+      '/api/v1/people': s.people ?? { how: 'alone', people: [] },
       [`/api/v1/teams/${talk}/messages`]: { channel: { name: talk, members: s.sessions.filter((x) => x.team === talk && talk !== 'default').map((x) => x.name) }, messages: s.messages },
       '/api/v1/git-providers': { providers: s.providers },
     };

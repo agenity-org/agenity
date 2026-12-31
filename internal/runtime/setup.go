@@ -31,6 +31,8 @@ type Setup struct {
 	NoSkillChecks bool `json:"no_skill_checks,omitempty"`
 	// Itself is on what Agenity itself answers, nil while nobody has chosen. See itself_choice.go.
 	Itself *Choice `json:"itself,omitempty"`
+	// ItselfOf is the same for each of the others: it answers each person on what is theirs.
+	ItselfOf map[string]Choice `json:"itself_of,omitempty"`
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.

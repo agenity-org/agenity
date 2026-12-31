@@ -232,12 +232,12 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 			}))
 			p.talked(p.start(first, SpawnSpec{Name: "changed", Team: "crew", SystemPrompt: "old"}))
 			for _, err := range []error{
-				first.Rename("changed", "renamed"),
+				first.Rename(Doer{}, "changed", "renamed"),
 				first.Assign("renamed", "others", "reviewer"),
 				first.UpdateStatSheet("renamed", AgentStatSheet{ModelTier: "sonnet"}),
 				first.Pause("renamed", true),
 				first.SetIcon("renamed", "R"),
-				first.PokePrompt("renamed", "new"),
+				first.PokePrompt(Doer{}, "renamed", "new"),
 			} {
 				if err != nil {
 					t.Fatal(err)
@@ -394,7 +394,7 @@ func TestTheyComeBackOneAfterAnother(t *testing.T) {
 	if now := running(second); !slices.Equal(now, []string{"a"}) {
 		t.Errorf("%v run without memory, want one", now)
 	}
-	if err := second.Rename("a", "b"); err == nil {
+	if err := second.Rename(Doer{}, "a", "b"); err == nil {
 		t.Error("two agents have the name b")
 	}
 	mu.Lock()
@@ -1077,7 +1077,7 @@ func TestARestartKeepsTheAgent(t *testing.T) {
 	if err := errors.Join(r.SetIcon("a", "A"), r.Pause("a", true)); err != nil {
 		t.Fatal(err)
 	}
-	now, err := r.Restart("a")
+	now, err := r.Restart(Doer{}, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1094,7 +1094,7 @@ func TestARestartKeepsTheAgent(t *testing.T) {
 	}
 	// One whose container cannot be stopped is started again too.
 	r.containerRuntime = stubborn{r.containerRuntime.(*fakeContainerRuntime), "plain"}
-	if _, err := r.Restart("plain"); err != nil {
+	if _, err := r.Restart(Doer{}, "plain"); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.starts("plain", 2)[1]; strings.Contains(got, "--model") {
@@ -1136,7 +1136,7 @@ func TestARestartThatFailsIsTriedAgain(t *testing.T) {
 	good := r.spawner
 	r.comeBack = true
 	r.spawner = failing{good, bad}
-	if _, err := r.Restart("a"); !errors.Is(err, bad) {
+	if _, err := r.Restart(Doer{}, "a"); !errors.Is(err, bad) {
 		t.Fatalf("restart: %v", err)
 	}
 	if a := waiting(r, "a"); a == nil || a.State != stateWaiting || !strings.Contains(a.Reason, bad.Error()) {
@@ -1179,24 +1179,24 @@ func TestAHandoffLeavesOneAgentOnTheConversation(t *testing.T) {
 	r := p.daemon()
 	a := p.start(r, SpawnSpec{Name: "a"})
 	b := p.start(r, SpawnSpec{Name: "b", Cwd: t.TempDir(), StatSheet: AgentStatSheet{ModelTier: "sonnet"}, AgentArgs: []string{"--verbose", "tidy up"}})
-	if _, err := r.Handoff("a", "b"); err == nil || !strings.Contains(err.Error(), "no conversation") {
+	if _, err := r.Handoff(Doer{}, "a", "b"); err == nil || !strings.Contains(err.Error(), "no conversation") {
 		t.Fatalf("a handoff of nothing: %v", err)
 	}
-	if _, err := r.Handoff("a", "a"); err == nil {
+	if _, err := r.Handoff(Doer{}, "a", "a"); err == nil {
 		t.Fatal("a took over from itself")
 	}
 	p.talked(a)
 	var renames []error
 	whileStopping(r, func() {
 		for _, name := range []string{"a", "b"} {
-			renames = append(renames, r.Rename(name, name+"-new"))
+			renames = append(renames, r.Rename(Doer{}, name, name+"-new"))
 		}
 	})
 	r.mu.Lock()
 	seen := &noting{DesiredAgentRepository: r.desiredRepo, from: a, to: b}
 	r.desiredRepo = seen
 	r.mu.Unlock()
-	now, err := r.Handoff("a", "b")
+	now, err := r.Handoff(Doer{}, "a", "b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1250,7 +1250,7 @@ func TestATargetThatEndsBeforeItRanIsWanted(t *testing.T) {
 	claude := filepath.Join(p.bin, "claude")
 	works := mustRead(t, claude)
 	write(t, claude, asClaude+"echo 'create keyring: Disk quota exceeded'\nexit 0\n")
-	if _, err := r.Handoff("a", "b"); err != nil {
+	if _, err := r.Handoff(Doer{}, "a", "b"); err != nil {
 		t.Fatal(err)
 	}
 	until(t, "b is given up", func() bool { b := waiting(r, "b"); return b != nil && b.State == stateFailed })
@@ -1310,11 +1310,11 @@ func TestASourceThatStillRunsIsNamed(t *testing.T) {
 	r := p.daemon()
 	a, _ := p.start(r, SpawnSpec{Name: "was-a"}), p.start(r, SpawnSpec{Name: "b"})
 	p.talked(a)
-	if err := r.Rename("was-a", "a"); err != nil { // its container keeps the old name
+	if err := r.Rename(Doer{}, "was-a", "a"); err != nil { // its container keeps the old name
 		t.Fatal(err)
 	}
 	r.containerRuntime = stubborn{r.containerRuntime.(*fakeContainerRuntime), "was-a"}
-	now, err := r.Handoff("a", "b")
+	now, err := r.Handoff(Doer{}, "a", "b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1328,7 +1328,7 @@ func TestASourceThatStillRunsIsNamed(t *testing.T) {
 	c := p.start(r, SpawnSpec{Name: "c"})
 	p.talked(c)
 	r.containerRuntime = stubborn{r.containerRuntime.(stubborn).fakeContainerRuntime, "b"}
-	if _, err := r.Handoff("c", "b"); err == nil {
+	if _, err := r.Handoff(Doer{}, "c", "b"); err == nil {
 		t.Error("the handoff went on")
 	}
 	if !slices.Equal(running(r), []string{"c"}) || waiting(r, "b") == nil {
@@ -1470,7 +1470,7 @@ func TestTheRoleInTheTeamComesBack(t *testing.T) {
 	}
 	p.start(first, SpawnSpec{Name: "again", Team: "crew"})
 	member("again", "crew", RoleMemberOrchestrator)
-	if err := first.Rename("leads", "led"); err != nil {
+	if err := first.Rename(Doer{}, "leads", "led"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1509,7 +1509,7 @@ func TestNoTwoAgentsOnOneConversation(t *testing.T) {
 	refused(`"a"`)
 	resume.AgentArgs[1] = a.ClaudeUUID
 	p.start(r, SpawnSpec{Name: "b", Team: "crew"})
-	if _, err := r.Handoff("a", "b"); err != nil {
+	if _, err := r.Handoff(Doer{}, "a", "b"); err != nil {
 		t.Fatal(err)
 	}
 	refused(`"b"`)
@@ -1554,7 +1554,7 @@ func TestAHandoffThatIsNotSaved(t *testing.T) {
 	good := r.desiredRepo
 	r.desiredRepo = busy{good, a.AgentID, &failed}
 	r.mu.Unlock()
-	if _, err := r.Handoff("a", "b"); err != nil || failed == 0 {
+	if _, err := r.Handoff(Doer{}, "a", "b"); err != nil || failed == 0 {
 		t.Fatalf("%v, %d changes were not saved", err, failed)
 	}
 	next := p.next()
@@ -2047,7 +2047,7 @@ func TestAnAnswerIsNoWordToAShepherd(t *testing.T) {
 	}
 
 	for what, send := range map[string]func(r *Runtime) error{
-		"look at b": func(r *Runtime) error { return r.PokePrompt("s", "look at b") },
+		"look at b": func(r *Runtime) error { return r.PokePrompt(Doer{}, "s", "look at b") },
 		"[agenity-knock ": func(r *Runtime) error { // a message of another agent
 			_, err := NewA2ADeliverer(r).Deliver(context.Background(), a2a.Message{
 				ContextID: "s", From: "b", Role: "user", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: "done"}},
@@ -2203,7 +2203,7 @@ func TestTheSourceOfAHandoffIsNotStartedAgain(t *testing.T) {
 			once.Do(func() { types(t, r, "a", "crash"); time.Sleep(400 * time.Millisecond) })
 		}
 	}}
-	_, err := r.Handoff("a", "b")
+	_, err := r.Handoff(Doer{}, "a", "b")
 	time.Sleep(300 * time.Millisecond)
 	if n := len(p.lines("starts", "a", "|")); err == nil && n != before {
 		t.Errorf("the source was started %d times more", n-before)

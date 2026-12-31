@@ -96,6 +96,41 @@ jobs:
           fi
           scripts/git-server-move.sh
 
+  real-cluster:
+    # The tests above have a stand-in for the cluster, or an API server without a computer. This is
+    # a Kubernetes with a real kubelet, real limits and a real network, made of containers (kind).
+    # Two halves beside each other: the images and the cluster take most of the time.
+    name: agents in a real cluster (${{ matrix.points }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # each half says all that is red in it
+      matrix:
+        points: ['1 2 3 4', '1 5 6']
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change how agents run in a cluster?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              deploy/chart Containerfile Dockerfile.agent scripts/agent-entrypoint.sh internal/pods internal/places internal/line \
+              internal/runtime/elsewhere.go internal/runtime/git_elsewhere.go internal/runtime/goes_on.go internal/runtime/stands_still.go \
+              internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
+              internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
+              scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
+            echo "Not run: this pull request does not change how agents run in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: scripts/real-cluster.sh
+        if: steps.changes.outputs.yes
+        env:
+          POINTS: ${{ matrix.points }}
+
   relay:
     runs-on: ubuntu-latest
     defaults:
@@ -154,8 +189,8 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/board internal/ledger scripts/board-real-gitea.sh; then
-            echo "Not run: this pull request changes neither the Board nor the log." | tee -a "$GITHUB_STEP_SUMMARY"
+              internal/board internal/ledger internal/memory internal/runtime scripts/board-real-gitea.sh; then
+            echo "Not run: this pull request changes neither the Board, the log, the memory nor what reads a repository." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi

@@ -160,7 +160,7 @@ func TestTheMembershipsGoWithTheAgent(t *testing.T) {
 	}
 	types(t, r, "left", "/exit")
 	until(t, "left has left", func() bool { return p.attempts("left") == -1 })
-	if _, err := r.Handoff("source", "target"); err != nil {
+	if _, err := r.Handoff(Doer{}, "source", "target"); err != nil {
 		t.Fatal(err)
 	}
 	const only = "crew tester, others tester"
@@ -173,7 +173,7 @@ func TestTheMembershipsGoWithTheAgent(t *testing.T) {
 			t.Errorf("a new agent called %s is %s", name, got)
 		}
 	}
-	if _, err := r.Restart("target"); err != nil {
+	if _, err := r.Restart(Doer{}, "target"); err != nil {
 		t.Fatal(err)
 	}
 	if got := in(r, "target", ""); got != only {
@@ -299,7 +299,7 @@ func TestATeamChangesInOneStep(t *testing.T) {
 	saved("a new name for the team of a guest", "1 agents 1 teams, away [others];", func() error { return r.UpdateTeam("others", "others 2", "") })
 	p.same(p.next(), map[string]string{"crew 2": "hub:a guest, b guest", "others 2": "hub:b guest"})
 	saved("deleted", "1 agents 0 teams, away [others 2];", func() error { return r.DeleteTeam("others 2") })
-	saved("the agent gets a new name", "1 agents 0 teams, away [];", func() error { return r.Rename("a", "c") })
+	saved("the agent gets a new name", "1 agents 0 teams, away [];", func() error { return r.Rename(Doer{}, "a", "c") })
 	p.same(p.next(), map[string]string{"crew 2": "hub:b guest, c guest"})
 }
 
@@ -479,7 +479,7 @@ func TestTheConversationAfterClear(t *testing.T) {
 	agents["restarted"] = again
 	clear(first, "restarted")
 	clear(first, "from")
-	taken, err := first.Handoff("from", "to")
+	taken, err := first.Handoff(Doer{}, "from", "to")
 	if err != nil || taken.ClaudeUUID != now["from"] {
 		t.Fatalf("to goes on with %+v, %v", taken, err)
 	}

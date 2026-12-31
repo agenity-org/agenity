@@ -233,6 +233,10 @@ func TestPodsInARealAPIServer(t *testing.T) {
 			t.Errorf("the Pod does not have %s: %s", want, b)
 		}
 	}
+	// The API server gives a Pod 300 seconds that says nothing of it itself.
+	if n, ours := strings.Count(string(b), `"tolerationSeconds":`), strings.Count(string(b), `"tolerationSeconds":60}`); n != 2 || ours != 2 {
+		t.Errorf("the Pod stays on a silent computer as long as this: %s", b)
+	}
 	for _, never := range []string{"hostPath", "hostNetwork", "serviceAccountToken", "hostPort", "secretKeyRef"} {
 		if strings.Contains(string(b), never) {
 			t.Errorf("the Pod has %s: %s", never, b)

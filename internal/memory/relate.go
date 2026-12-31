@@ -24,10 +24,11 @@ const (
 	Implements = "implements"  // a commit or a pull request that ends a ticket
 	Repeals    = "repeals"     // a commit that takes another one back
 	Changes    = "changes"     // a commit and a file
+	Shown      = "shown-in"    // what a commit keeps, and the message in which an agent has shown it
 )
 
 // Kinds are all of them.
-var Kinds = []string{Replaces, ReplacedBy, BasedOn, Implements, Repeals, Refers, Changes}
+var Kinds = []string{Replaces, ReplacedBy, BasedOn, Implements, Repeals, Refers, Shown, Changes}
 
 // States of a relation. More come with models and with persons who say yes or no.
 const Checked = "checked"

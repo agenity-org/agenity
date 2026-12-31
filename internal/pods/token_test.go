@@ -291,6 +291,28 @@ func TestTheFormOfAPod(t *testing.T) {
 	}
 }
 
+// A Pod leaves a computer that does not answer after a minute. One whose sign-in lies there stays as
+// long as the cluster lets it: no other computer can take it.
+func TestAPodLeavesAComputerThatDoesNotAnswer(t *testing.T) {
+	s := &Settings{AgentImage: "example.org/agent:1", Images: []string{"example.org/speech:1"}, Accounts: true}
+	for name, c := range map[string]struct {
+		o    places.Order
+		want string
+	}{
+		"an agent": {places.Order{ID: "a", CPUs: 1, MemoryMiB: 512, Stays: true},
+			`[{"effect":"NoExecute","key":"node.kubernetes.io/unreachable","operator":"Exists","tolerationSeconds":60},{"effect":"NoExecute","key":"node.kubernetes.io/not-ready","operator":"Exists","tolerationSeconds":60}]`},
+		"a program": {places.Order{ID: "s", Image: "example.org/speech:1", CPUs: 1, MemoryMiB: 512, Stays: true},
+			`[{"effect":"NoExecute","key":"node.kubernetes.io/unreachable","operator":"Exists","tolerationSeconds":60},{"effect":"NoExecute","key":"node.kubernetes.io/not-ready","operator":"Exists","tolerationSeconds":60}]`},
+		"an agent on an account": {places.Order{ID: "c", CPUs: 1, MemoryMiB: 512, Stays: true, SignIn: "claude-1a2b3c4d"}, "null"},
+	} {
+		form, err := s.form(c.o)
+		must(t, err)
+		if b, _ := json.Marshal(form["spec"].(object)["tolerations"]); string(b) != c.want {
+			t.Errorf("%s has %s, and not %s", name, b, c.want)
+		}
+	}
+}
+
 // An agent sees the folder of one account, and nobody else sees any.
 func TestTheFolderOfASignIn(t *testing.T) {
 	with := &Settings{AgentImage: "example.org/agent:1", Images: []string{"example.org/speech:1"}, SignIns: "sign-ins"}

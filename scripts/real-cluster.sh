@@ -1,0 +1,733 @@
+#!/usr/bin/env bash
+# Agents in a real Kubernetes: a cluster of three computers in containers (kind), with a real
+# kubelet, real limits of memory and a real network. It builds the images of this folder, installs
+# the chart as a person would, and shows one point after the other with agents in Pods. The tests
+# in Go show the same without a cluster, against a stand-in.
+#
+# Anybody can run it. It needs docker or podman, kind, kubectl, helm, curl and jq, 12 GB of memory
+# and 25 GB on the disk, and no account and no key: the model is scripts/real-cluster/model.mjs.
+# It takes its cluster and its images away again. With KEEP=1 they stay, to look around. POINTS="1 5"
+# shows these only; the first one is always needed, because there the agents begin.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+name="agenity-real-cluster"
+ns=agents
+agenity="agenity-chepherd"                   # as the chart calls it, and its Pod is number 0
+node=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+nodejs=docker.io/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+gitea=$(sed -n 's/^[[:space:]]*giteaVersion *= "\(.*\)".*/\1/p' internal/runtime/embedded_gitea.go)
+house=$name-worker                           # here are Agenity, the Git server and the model
+away=${name}-worker2                         # here the agents begin, and it is cut off at the end
+image=localhost/$name                        # /agenity:here and /agents:here
+read -ra points <<< "${POINTS:-1 2 3 4 5 6}"
+
+work=$(mktemp -d)
+export KUBECONFIG=$work/kubeconfig
+token='' point='' about='' since=0
+touch "$work/rows"
+
+# ---- what is said, and the end
+
+step() { printf '\n== %s\n' "$*"; }
+say() { printf '   %s\n' "$*"; }
+fail() {
+  printf '\nNOT RIGHT%s: %s\n' "${point:+ (point $point)}" "$*" >&2
+  exit 1
+}
+
+# begin <point> <what it is about>, then seen <what was seen> at its end.
+begin() {
+  point=$1 about=$2 since=$SECONDS
+  step "$1. $2"
+}
+seen() {
+  printf '| %s. %s | %s | %s s |\n' "$point" "$about" "$*" "$((SECONDS - since))" >> "$work/rows"
+  touch "$work/seen-$point"
+  printf 'SEEN %s: %s (%s s)\n' "$point" "$*" "$((SECONDS - since))"
+}
+
+trouble() {
+  local who
+  echo "-- the last answer that this script got"
+  tail -c 1500 "$work/answer"
+  echo
+  echo "-- the computers and the Pods"
+  kubectl get nodes -o wide
+  k get pods -o wide
+  echo "-- the last events"
+  k get events --sort-by=.lastTimestamp | tail -25 | cut -c1-400
+  echo "-- the agents, as the page shows them"
+  api GET sessions | jq -c '.sessions[] | {name, live, exited, where, far, note, coming_back}'
+  api GET chats | jq -c '.chats[] | {name, state, why}'
+  for who in ada ben; do
+    echo "-- the chat of $who"
+    api GET "chats/$who/messages" | jq -c '.messages[-8:][] | {at, by_person, kind, body: .body[:400]}'
+  done
+  echo "-- the end of the inbox"
+  api GET inbox | jq -c '.inbox[-6:][] | {at, from, body: .body[:400]}'
+  echo "-- the end of Agenity's log"
+  k logs "$agenity-0" --tail 200 | grep -vE 'alive sessions|streamable notification|initialize|server/discover|tools/list' | tail -40 | cut -c1-400
+  echo "-- the end of the log of the program that creates Pods"
+  k logs "deploy/$agenity-pods" --tail 20
+  echo "-- what the model did last"
+  k logs model --tail 16 | cut -c1-400
+  echo "-- how containers ended"
+  jq -c '.object | select(.kind == "Pod") | .metadata.name as $n | .status.containerStatuses[]?.state.terminated | select(.) | {name: $n, reason, exitCode, startedAt, finishedAt, message}' "$work/pods" | sort -u | tail -8
+  echo "-- the rules of the network"
+  k get networkpolicy
+  for who in $(k get pods -l app.kubernetes.io/component=agent-pod -o name); do
+    echo "-- the end of the log of $who"
+    k logs "$who" --tail 10
+  done
+}
+
+# tidy takes away what a point has left that came to no end, for the next one.
+tidy() {
+  local who
+  net D
+  there systemctl start kubelet
+  k delete networkpolicy shut in-the-way --ignore-not-found
+  [ ! -s "$work/role.json" ] || k replace -f "$work/role.json"
+  for who in cleo dan dora; do ! row "$who" || api DELETE "sessions/$who"; done
+}
+
+end() {
+  local code=$? one all=0
+  trap - EXIT
+  for one in "${points[@]}"; do [ ! -e "$work/seen-$one" ] || all=$((all + 1)); done
+  {
+    echo
+    echo "## Agents in a real cluster: seen $all of ${#points[@]}"
+    echo
+    echo "| What | Seen | Time |"
+    echo "|---|---|---|"
+    cat "$work/rows"
+    echo
+    echo "All of it: $((SECONDS / 60)) min $((SECONDS % 60)) s"
+  } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  [ "$all" = "${#points[@]}" ] || code=1
+  # shellcheck disable=SC2046 # one word for each job
+  kill $(jobs -p) 2> /dev/null || true
+  [ ! -s "$work/way" ] || kill "$(cat "$work/way")" 2> /dev/null || true
+  if [ -z "${KEEP:-}" ]; then
+    kind delete cluster --name "$name" > /dev/null 2>&1 || true
+    "$engine" rmi -f "$image/agenity:here" "$image/agents:here" > /dev/null 2>&1 || true
+    rm -rf "$work"
+  else
+    echo "The cluster stays: export KUBECONFIG=$KUBECONFIG. Take it away with: kind delete cluster --name $name"
+  fi
+  exit "$code"
+}
+
+# within <seconds> <what comes> <command...> tries the command until it succeeds.
+within() {
+  local until=$((SECONDS + $1)) limit=$1 what=$2
+  shift 2
+  until "$@" > /dev/null 2>&1; do
+    [ "$SECONDS" -lt "$until" ] || fail "$what: not within $limit seconds"
+    sleep 1
+  done
+}
+no() { ! "$@"; }
+
+# ---- the cluster and Agenity
+
+k() { kubectl --namespace "$ns" "$@"; }
+
+# open makes a way from here to the page, as a person without an address for it does, and makes it
+# again when the Pod of Agenity is another one.
+open() {
+  [ ! -s "$work/way" ] || kill "$(cat "$work/way")" 2> /dev/null || true
+  : > "$work/says"
+  k port-forward "service/$agenity" :80 > "$work/says" 2>&1 &
+  echo $! > "$work/way"
+  within 60 "a way to Agenity" grep -q '^Forwarding from 127' "$work/says"
+  sed -n 's/^Forwarding from \(127[^ ]*\) .*/http:\/\/\1/p' "$work/says" > "$work/door"
+  within 60 "an answer of Agenity" answers_us
+}
+answers_us() { curl -fsS --max-time 5 "$(cat "$work/door")/healthz"; }
+
+# api <method> <path> [JSON] asks Agenity as the page does. What is secret stands on no command line.
+api() {
+  local body=()
+  [ $# -lt 3 ] || body=(--data-binary "@$work/body")
+  [ $# -lt 3 ] || printf '%s' "$3" > "$work/body"
+  curl -sS --fail-with-body --max-time 120 -X "$1" "${body[@]}" "$(cat "$work/door")/api/v1/$2" \
+    -K <(printf 'header = "Authorization: Bearer %s"\n' "$token")
+}
+# does <method> <path> [JSON]: the same, and it has to be taken.
+does() { api "$@" > "$work/answer" || fail "Agenity does not take $1 $2: $(cat "$work/answer")"; }
+
+# starts <agent> [more JSON]: an agent on OpenCode, in the cluster.
+starts() {
+  does POST sessions "$(jq -nc --arg n "$1" --argjson more "${2:-null}" \
+    '{name: $n, agent: "opencode", team: ("of-" + $n), place: "kubernetes", stat_sheet: {model_tier: "own-lab/stand-in"}} + ($more // {})')"
+}
+row() { api GET sessions | jq -ce --arg n "$1" '.sessions[] | select(.name == $n)'; }
+lives() { row "$1" | jq -e .live; }
+works() { row "$1" | jq -e 'select(.where == "kubernetes" and .far.state == "runs")'; }
+asks_sign_in() { row "$1" | jq -e '.live and .far.state == "sign_in"'; }
+# on_page <agent> is what the page says of an agent that does not run.
+on_page() {
+  api GET chats | jq -r --arg n "$1" '.chats[] | select(.name == $n) | .why // empty'
+  api GET sessions | jq -r --arg n "$1" '.sessions[] | select(.name == $n) | (.coming_back.reason, .far.says) // empty'
+}
+page_says() { on_page "$1" | grep -F "$2"; }
+page_says_just() { on_page "$1" | grep -Fx "$2"; } # and no word more
+
+# pod <agent> is its Pod, not one that is on its way out.
+pod() {
+  k get pods -l app.kubernetes.io/component=agent-pod -o json |
+    jq -ce --arg n "-$1" '.items[] | select((.metadata.annotations["agenity.org/name"] | endswith($n)) and .metadata.deletionTimestamp == null)'
+}
+uid() { pod "$1" | jq -r .metadata.uid; }
+on() { pod "$1" | jq -r .spec.nodeName; }
+order_of() { pod "$1" | jq -r '.metadata.labels["agenity.org/order"]'; }
+all_pods() { k get pods -l app.kubernetes.io/component=agent-pod -o json | jq -S '[.items[].metadata.uid] | sort'; }
+# inside <agent> <command...> runs something in its container.
+inside() {
+  local at
+  at=$(pod "$1" | jq -r .metadata.name)
+  shift
+  k exec "$at" -- "$@"
+}
+# another <uid> <agent>: it has a Pod that is not that one, and runs.
+another() { pod "$2" | jq -e --arg u "$1" 'select(.metadata.uid != $u and .status.phase == "Running")'; }
+# calm <Pod as JSON>: which one it is, and how often its containers began again.
+calm() { jq -c '[.metadata.uid, [.status.containerStatuses[].restartCount]]'; }
+ourselves() {
+  k get pods -o json | jq -c '[.items[] | select(.metadata.labels["app.kubernetes.io/component"] != "agent-pod")
+    | [.metadata.name, .metadata.uid, .status.containerStatuses[].restartCount]] | sort'
+}
+
+# asks <agent> <word> <line>... : a message of the person. The answer begins with the word.
+asks() {
+  local who=$1 word=$2
+  shift 2
+  does POST "chats/$who/messages" "$(jq -nc '$ARGS.positional | join("\n") | {body: .}' --args "word: $word" "$@")"
+}
+answers() {
+  api GET "chats/$1/messages" |
+    jq -r --arg w "$2: " '.messages[] | select(.by_person | not) | .body | split("\n")[] | select(startswith($w)) | ltrimstr($w)'
+}
+answered() { answers "$1" "$2" | grep -q .; }
+# answer <agent> <word> <seconds> waits for it, and there is one and no second.
+answer() {
+  within "$3" "the answer of $1 to \"$2\"" answered "$1" "$2"
+  local all
+  all=$(answers "$1" "$2")
+  [ "$(wc -l <<< "$all")" = 1 ] || fail "$1 has answered \"$2\" more than once: $all"
+  printf '%s' "$all"
+}
+
+# told <words> is how many lines of the person's inbox have these words.
+told() { api GET inbox | jq --arg w "$1" '[(.inbox // [])[] | select(.from == "runtime" and (.body | contains($w)))] | length'; }
+# twice is what stands more than once in the chat of an agent.
+twice() { api GET "chats/$1/messages" | jq -r '[.messages[].body] | group_by(.)[] | select(length > 1) | .[0]'; }
+
+# ended <uid> is how the container of a Pod ended, from what the cluster said while it was there.
+ended() {
+  jq -c --arg u "$1" 'select(.object.metadata.uid == $u) | .object.status.containerStatuses[]?.state.terminated | select(.)' \
+    "$work/pods" 2> /dev/null | tail -1
+}
+has_ended() { ended "$1" | grep -q .; }
+
+# ---- before anything is made
+
+for tool in kind kubectl helm curl jq; do
+  command -v "$tool" > /dev/null || fail "this needs $tool"
+done
+engine=$(command -v docker || command -v podman) || fail "this needs docker or podman"
+if "$engine" --version | grep -qi podman; then export KIND_EXPERIMENTAL_PROVIDER=podman; fi
+if kind get clusters 2> /dev/null | grep -qx "$name"; then fail "there is a cluster $name already"; fi
+trap end EXIT
+
+step "The images of this folder, and a cluster of three computers"
+"$engine" --version
+kind version
+# A cluster gives a computer up that is silent for some 50 seconds, and its Pods five minutes later.
+# Here that are 30 seconds. All else is as the makers of Kubernetes have set it.
+cat > "$work/kind.yaml" << END
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - {role: control-plane, image: "$node"}
+  - {role: worker, image: "$node"}
+  - {role: worker, image: "$node"}
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        # Only for Pods that say nothing of it themselves: those on a Claude account. By itself it is 300.
+        default-not-ready-toleration-seconds: "30"
+        default-unreachable-toleration-seconds: "30"
+END
+
+# timed <what> <command...> writes what it says to a file, and how long it took.
+timed() {
+  local what=$1 from=$SECONDS
+  shift
+  "$@" > "$work/$what.log" 2>&1 || { tail -40 "$work/$what.log"; echo "NOT RIGHT: $what"; return 1; }
+  say "$what: $((SECONDS - from)) s, at $((SECONDS / 60)) min $((SECONDS % 60)) s"
+}
+build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" -f "$2" .; }
+load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
+timed "the cluster is there" kind create cluster --name "$name" --config "$work/kind.yaml" --wait 180s & cluster=$!
+build agenity Containerfile & ours=$!
+build agents Dockerfile.agent & theirs=$!
+wait "$cluster"
+wait "$ours"
+load agenity "$house"
+
+step "Agenity from its chart, a Git server and a model"
+kubectl create namespace "$ns"
+key=made-up-$RANDOM$RANDOM
+k create configmap model --from-file=scripts/real-cluster/model.mjs
+k apply -f - << END
+apiVersion: v1
+kind: Pod
+metadata: {name: model, labels: {is: model}}
+spec:
+  nodeSelector: {kubernetes.io/hostname: $house}
+  containers:
+    - name: model
+      image: $nodejs
+      command: [node, /model/model.mjs]
+      env: [{name: KEY, value: $key}, {name: PORT, value: "9000"}]
+      volumeMounts: [{name: model, mountPath: /model}]
+  volumes: [{name: model, configMap: {name: model}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: model}
+spec: {selector: {is: model}, ports: [{port: 9000}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: git, labels: {is: git}}
+spec:
+  nodeSelector: {kubernetes.io/hostname: $house}
+  containers:
+    - name: git
+      image: docker.io/gitea/gitea:$gitea-rootless
+      env:
+        - {name: GITEA__security__INSTALL_LOCK, value: "true"}
+        - {name: GITEA__server__ROOT_URL, value: "http://git.$ns.svc:3000/"}
+        - {name: GITEA__server__OFFLINE_MODE, value: "true"}
+        - {name: GITEA__database__DB_TYPE, value: sqlite3}
+      readinessProbe: {httpGet: {path: /api/v1/version, port: 3000}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: git}
+spec: {selector: {is: git}, ports: [{port: 3000}]}
+END
+from=$SECONDS
+helm install agenity deploy/chart --namespace "$ns" --wait --timeout 4m \
+  --set "image.repository=$image/agenity,image.tag=here" \
+  --set "elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=true" \
+  --set "elsewhere.kubernetes.image.repository=$image/agents,elsewhere.kubernetes.image.tag=here" \
+  --set "nodeSelector.kubernetes\.io/hostname=$house" | grep STATUS
+say "the chart is installed and ready: $((SECONDS - from)) s"
+k get pods --watch --output-watch-events -o json > "$work/pods" 2> /dev/null &
+open
+token=$(k exec "$agenity-0" -c chepherd -- cat /home/chepherd/.local/state/chepherd-v05/auth.printed)
+[ -n "$token" ] || fail "there is no token for the page"
+
+# What a person does on the page at the beginning: a Git account, models, and where agents run.
+k wait --for=condition=Ready pod/git pod/model --timeout=180s
+k exec git -- gitea admin user create --username ada --email ada@example.org \
+  --random-password --must-change-password=false > /dev/null
+does POST git-providers "$(k exec git -- gitea admin user generate-access-token --username ada --token-name agenity --raw \
+  --scopes read:user,read:organization,write:repository,write:issue,write:user | tail -1 |
+  jq -Rc --arg a "http://git.$ns.svc:3000" '{kind: "gitea", repo_url: $a, token: .}')"
+account=$(jq -r .id "$work/answer")
+does POST setup/models "$(jq -nc --arg a "http://model.$ns.svc:9000/v1" --arg k "$key" '{name: "Lab", address: $a, key: $k, model: "stand-in"}')"
+does PUT setup '{"places": ["kubernetes"], "finished": true}'
+does POST repositories "$(jq -nc --arg a "$account" '{account: $a, name: "bakery", private: true}')"
+wait "$theirs"
+"$engine" save "$image/agents:here" -o "$work/agents.tar"
+timed "the image agents is on both computers" kind load image-archive "$work/agents.tar" --name "$name" --nodes "$house,$away"
+rm "$work/agents.tar"
+kubectl cordon "$house" > /dev/null # the agents begin on the other computer
+
+# ---- the points. The $ in the commands of an agent is for its own shell.
+
+point_1() {
+  begin 1 "An agent begins in a Pod of its own, answers, and its row says where it runs"
+  local who says
+  starts ada "$(jq -nc --arg a "$account" --arg u "http://git.$ns.svc:3000/ada/bakery.git" '{provider_id: $a, clone_url: $u}')"
+  starts ben
+  for who in ada ben; do
+    within 120 "$who runs in a Pod" works "$who"
+    say "$who: $(row "$who" | jq -c .far), $(pod "$who" | jq -r '"\(.metadata.name) on \(.spec.nodeName)"')"
+  done
+  # ada has a repository, and pushes. ben has none.
+  # shellcheck disable=SC2016
+  asks ada first 'run: echo flour > list.txt && git add list.txt && git commit -qm "What we need" && git push -q && echo "says $(hostname)"'
+  # shellcheck disable=SC2016
+  asks ben first 'run: echo oven > ~/tools.txt; echo "says $(hostname)"'
+  for who in ada ben; do
+    says=$(answer "$who" first 90)
+    [ "$says" = "$(pod "$who" | jq -r .metadata.name)" ] || fail "$who does not answer from its Pod: $says"
+    row "$who" | jq -e '.far.place == "Kubernetes"' > /dev/null || fail "the row of $who does not say where it runs: $(row "$who")"
+  done
+  seen "both agents answer from Pods of their own, one with a repository and one without, and both rows say Kubernetes"
+}
+
+point_2() {
+  begin 2 "A step needs more memory than the Pod has"
+  local pod_ada pod_ben us how at says steps begun finished more why
+  pod_ada=$(uid ada) pod_ben=$(pod ben | calm) us=$(ourselves)
+  # ben is in the middle of a long step when it happens.
+  # shellcheck disable=SC2016
+  asks ben long 'run: date +%s >> ~/steps; sleep 40; date +%s >> ~/steps; echo "says $(tr "\n" " " < ~/steps)"'
+  # shellcheck disable=SC2016
+  within 60 "ben begins its step" inside ben sh -c 'test -s ~/steps'
+  # shellcheck disable=SC2016
+  asks ada big 'run: python3 -c "print(len(b\"x\" * (5 << 30)))"' \
+    'smaller: echo "says $(python3 -c "print(len(b\"x\" * (5 << 20)))") and $(cat list.txt)"'
+  within 60 "the cluster ends the Pod of ada" has_ended "$pod_ada"
+  how=$(ended "$pod_ada")
+  say "the cluster: $how"
+  [ "$(jq -r .reason <<< "$how")" = OOMKilled ] || fail "it did not end for its memory"
+  within 90 "a new Pod for ada comes by itself" another "$pod_ada" ada
+  why="Its last step needed more memory than its container has (4 GB)."
+  says=$(answer ada big 120)
+  say "ada: $says"
+  [ "$says" = "I read why: $why 5242880 and flour" ] || fail "ada does not know why, has not what it pushed, or has not ended its work"
+  [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET inbox)"
+  say "the person: $(api GET inbox | jq -r --arg w "$why" '.inbox[] | select(.from == "runtime" and (.body | contains($w))) | .body')"
+  steps=$(answer ben long 90)
+  say "ben: $steps"
+  at=$(jq '.finishedAt | fromdate' <<< "$how")
+  read -r begun finished more <<< "$steps"
+  { [ -z "$more" ] && [ "$begun" -le "$at" ] && [ "$at" -le "$finished" ]; } || fail "the step of ben did not go on over it, once"
+  [ "$(pod ben | calm)" = "$pod_ben" ] || fail "ben has another Pod"
+  [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
+  seen "OOMKilled, a new Pod by itself, the work is ended, and the person reads once: $why Nobody else noticed"
+}
+
+# anew <uid>: Agenity has another Pod than that one, and it is ready.
+anew() {
+  k get pod "$agenity-0" -o json |
+    jq -e --arg u "$1" 'select(.metadata.uid != $u) | .status.conditions[] | select(.type == "Ready" and .status == "True")'
+}
+
+point_3() {
+  begin 3 "Agenity's own Pod goes away while agents work"
+  local old at says who from
+  kubectl uncordon "$house" > /dev/null
+  # dan is a shell beside Agenity, without a repository.
+  does POST sessions '{"name": "dan", "agent": "sovereign-shell", "team": "of-dan", "place": "here"}'
+  within 30 "dan runs" lives dan
+  at=$(row dan | jq -r .cwd)
+  # shellcheck disable=SC2016
+  k exec "$agenity-0" -c chepherd -- sh -c 'echo salt > "$0/shelf.txt"' "$at"
+  all_pods > "$work/before"
+  # ada has a long step. ben ends its own while Agenity is away, and needs the model then.
+  # shellcheck disable=SC2016
+  asks ada during 'run: date +%s >> ~/during; sleep 40; date +%s >> ~/during; echo "says $(wc -l < ~/during) $(cat list.txt)"'
+  # shellcheck disable=SC2016
+  within 60 "ada begins its step" inside ada sh -c 'test -s ~/during'
+  # shellcheck disable=SC2016
+  asks ben away 'run: date +%s >> ~/away; sleep 6; echo "says $(wc -l < ~/away) $(cat ~/tools.txt)"'
+  # shellcheck disable=SC2016
+  within 60 "ben begins its step" inside ben sh -c 'test -s ~/away'
+  old=$(k get pod "$agenity-0" -o jsonpath='{.metadata.uid}') from=$SECONDS
+  k delete pod "$agenity-0" --wait=false > /dev/null
+  within 120 "Agenity has a new Pod" anew "$old"
+  open
+  say "Agenity was away for $((SECONDS - from)) s"
+  says=$(answer ben away 120)
+  [ "$says" = "1 oven" ] || fail "ben has not gone on with its step, or its files are gone: $says"
+  says=$(answer ada during 120)
+  [ "$says" = "2 flour" ] || fail "ada has not gone on with its step, or its files are gone: $says"
+  all_pods | diff "$work/before" - || fail "the agents have other Pods"
+  for who in ada ben; do
+    [ -z "$(twice "$who")" ] || fail "in the chat of $who stands twice: $(twice "$who")"
+  done
+  within 60 "dan runs again" lives dan
+  [ "$(row dan | jq -r .cwd)" = "$at" ] || fail "dan has another folder: $(row dan)"
+  [ "$(k exec "$agenity-0" -c chepherd -- cat "$at/shelf.txt")" = salt ] || fail "the file of dan is gone"
+  api GET sessions/dan/changes | jq -e '[.lying[].path] | index("shelf.txt")' > /dev/null || fail "the page does not show the file of dan: $(api GET sessions/dan/changes)"
+  does DELETE sessions/dan
+  seen "both agents went on in the same Pods, each did its step once and answered once, and the files of agents without a repository are there, in a Pod and beside Agenity"
+}
+
+# from_model <address>: what the Pod model hears there, a status or an error. answers_at: it is a status.
+from_model() {
+  k exec model -- env NODE_TLS_REJECT_UNAUTHORIZED=0 NODE_NO_WARNINGS=1 node -e \
+    'fetch(process.argv[1], { signal: AbortSignal.timeout(4000) }).then((r) => console.log(r.status), (e) => console.log(String(e.cause ?? e)))' "$1"
+}
+answers_at() { from_model "$1" | grep -qE '^[0-9]{3}$'; }
+
+point_4() {
+  begin 4 "A Pod that cannot reach Agenity"
+  local gone how took why git=http://git:3000/api/v1/version door=http://$agenity:9090/
+  # First: the network of this cluster holds a rule at all.
+  within 20 "the Git server answers another Pod" answers_at "$git"
+  within 20 "Agenity answers another Pod" answers_at "$door"
+  k apply -f - > /dev/null << END
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: shut}
+spec: {podSelector: {matchLabels: {is: git}}, policyTypes: [Ingress]}
+END
+  within 30 "the network holds a rule" no answers_at "$git"
+  k delete networkpolicy shut > /dev/null
+  within 30 "the Git server answers again without the rule" answers_at "$git"
+  say "the network holds a rule, and lets through what no rule forbids"
+  # Now a rule that somebody made for Agenity, and that knows the Pods of today only.
+  k apply -f - > /dev/null << END
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: in-the-way}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: chepherd, app.kubernetes.io/instance: agenity}}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8080}]
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: agenity.org/order, operator: In, values: [$(order_of ada), $(order_of ben)]}
+END
+  within 30 "the rule keeps another Pod from Agenity" no answers_at "$door" # else dora is faster than the rule
+  starts dora
+  within 60 "dora has a Pod" uid dora
+  gone=$(uid dora)
+  within 180 "the Pod of dora ends" has_ended "$gone"
+  how=$(ended "$gone")
+  say "the cluster: $how"
+  took=$(jq '(.finishedAt | fromdate) - (.startedAt | fromdate)' <<< "$how")
+  [ "$took" -le 120 ] || fail "it ended after $took seconds"
+  why="as when a rule of the network is in the way"
+  jq -e --arg w "$why" '.message | contains($w)' <<< "$how" > /dev/null || fail "its last words do not say why"
+  within 30 "the page says why dora does not run" page_says dora "$why"
+  say "the page: $(page_says dora "$why" | head -1)"
+  { works ada && works ben; } > /dev/null || fail "the other agents have lost their line"
+  k delete networkpolicy in-the-way > /dev/null
+  does POST sessions/dora/start '{}'
+  within 90 "dora runs when the rule is gone" works dora
+  does DELETE sessions/dora
+  seen "it ended after $took s, and its last words and the page say that a rule of the network is in the way. Without the rule the same agent runs"
+}
+
+# orders <method> <path> [JSON] asks the program that creates Pods as Agenity asks it, from its Pod.
+orders() {
+  k exec "$agenity-0" -c chepherd -- python3 -c '
+import os, sys, urllib.error, urllib.request
+way, path, order = (sys.argv[1:] + [""])[:3]
+token = open(os.environ["AGENITY_PODS_TOKEN_FILE"]).read().strip()
+ask = urllib.request.Request(os.environ["AGENITY_PODS_URL"] + "/v1/pods" + path, order.encode() or None, {"Authorization": "Bearer " + token}, method=way)
+try:
+    print(urllib.request.urlopen(ask, timeout=30).read().decode())
+except urllib.error.HTTPError as no:
+    sys.exit(no.read().decode())' "$@"
+}
+may() { kubectl auth can-i "$1" "$2" --namespace "$ns" --as="system:serviceaccount:$ns:$3" --quiet; }
+# without <verb> <what>: the Role as the chart makes it, but for this one right.
+without() {
+  echo "$2 $1" >> "$work/tried"
+  jq --arg v "$1" --arg r "$2" '(.rules[] | select(.resources == [$r]) | .verbs) -= [$v]' "$work/role.json" | k replace -f - > /dev/null
+  within 20 "the right to $1 $2 is gone" no may "$1" "$2" "$agenity-pods"
+}
+as_installed() {
+  k replace -f "$work/role.json" > /dev/null
+  local r v
+  while read -r r v; do within 20 "the right to $v $r is back" may "$v" "$r" "$agenity-pods"; done < <(in_role)
+}
+# refused <words> <order...>: the order is not taken, and the answer has these words.
+refused() {
+  local want=$1
+  shift
+  if orders "$@" > "$work/answer" 2>&1; then fail "it is taken without the right: $(cat "$work/answer")"; fi
+  grep -qF "$want" "$work/answer" || fail "it does not say \"$want\": $(cat "$work/answer")"
+  say "$(head -1 "$work/answer" | cut -c1-260)"
+}
+taken() { orders "$@" > "$work/answer" 2>&1 || fail "with all rights it is not taken: $(cat "$work/answer")"; }
+# in_role and rights_of <account>: a line "<what> <verb>" for each right, as the chart has it and as the
+# cluster itself says it.
+in_role() { jq -r '.rules[] | .resources[] as $r | .verbs[] | "\($r) \(.)"' "$work/role.json" | sort -u; }
+rights_of() {
+  jq -nc --arg n "$ns" '{apiVersion: "authorization.k8s.io/v1", kind: "SelfSubjectRulesReview", spec: {namespace: $n}}' |
+    kubectl create -f - -o json --validate=false --as="system:serviceaccount:$ns:$1" |
+    jq -r '.status | (.resourceRules[] | .resources[] as $r | .verbs[] | "\($r) \(.)"), (.nonResourceRules[]? | .nonResourceURLs[] as $r | .verbs[] | "\($r) \(.)")' | sort -u
+}
+pods_log() { k logs -l app.kubernetes.io/name=chepherd-pods --tail 200 | grep -F "$1"; }
+
+point_5() {
+  begin 5 "The rights of the chart are enough and not more"
+  local more who at order disk
+  order='{"id": "rights", "name": "rights", "cpus": 1, "memory_mib": 256, "stays": true}'
+  disk=$(jq -c '.id = "disk" | .sign_in = "claude-rights"' <<< "$order")
+  kubectl uncordon "$house" > /dev/null # the program that creates Pods begins anew there
+  k get role "$agenity-pods" -o json | jq 'del(.metadata.resourceVersion, .metadata.uid, .metadata.managedFields)' > "$work/role.json"
+
+  # Not more: what an account has that nobody gave a right is what every account has.
+  [ -n "$(rights_of nobody)" ] || fail "the cluster does not say what an account may do"
+  [ "$(rights_of "$agenity")" = "$(rights_of nobody)" ] || fail "Agenity itself has rights: $(rights_of "$agenity")"
+  more=$(comm -13 <(rights_of nobody) <(rights_of "$agenity-pods"))
+  say "the program that creates Pods has: ${more//$'\n'/, }"
+  { [ -n "$more" ] && [ "$more" = "$(in_role)" ]; } || fail "that is not its Role: $(in_role)"
+
+  # Enough, and each one is needed.
+  without create pods
+  refused "The cluster does not take the Pod" POST "" "$order"
+  as_installed
+  taken POST "" "$order"
+  without get pods # the same order again, as when an answer was lost
+  refused "The cluster does not take the Pod" POST "" "$order"
+  as_installed
+  taken POST "" "$order"
+  without delete pods
+  refused "The cluster does not answer" DELETE /rights
+  k get pod agenity-rights > /dev/null || fail "the Pod is gone without the right for it"
+  as_installed
+  taken DELETE /rights
+  without get persistentvolumeclaims
+  refused "the disk for the sign-in of its account" POST "" "$disk"
+  without create persistentvolumeclaims
+  refused "the disk for the sign-in of its account" POST "" "$disk"
+  as_installed
+  taken POST "" "$disk"
+  taken DELETE /disk
+  k delete pvc -l agenity.org/account=claude-rights --wait=false > /dev/null
+  without list pods
+  k delete pod -l app.kubernetes.io/name=chepherd-pods > /dev/null # it reads them all at its start
+  within 60 "without the right to list it says so" pods_log 'cannot list resource "pods"'
+  without watch pods # not first all rights: it asks for this one when it has read the list
+  within 60 "without the right to watch it says so" pods_log 'cannot watch resource "pods"'
+  as_installed
+  within 60 "the program that creates Pods answers" orders GET ""
+  in_role | diff - <(sort -u "$work/tried") || fail "not each right of the chart was taken away once"
+  say "each of its $(in_role | wc -l) rights is needed"
+
+  # No agent reaches the API of the cluster, by its name or by its address. A Pod for which the
+  # chart has no rule does: the model.
+  for at in kubernetes.default.svc "$(kubectl get endpointslices --namespace default -l kubernetes.io/service-name=kubernetes -o json |
+    jq -r '.items[0] | "\(.endpoints[0].addresses[0]):\(.ports[0].port)"')"; do
+    [ "$(from_model "https://$at/version")" = 200 ] || fail "the API of the cluster is not at $at at all: $(from_model "https://$at/version")"
+    for who in ada ben; do
+      if inside "$who" curl -ksS -m 5 -o /dev/null "https://$at/version" 2> "$work/answer"; then fail "$who reaches the API of the cluster at $at"; fi
+      grep -q '^curl: (28)' "$work/answer" || fail "$who does not get to $at, for another reason: $(cat "$work/answer")"
+    done
+  done
+  for who in ada ben; do
+    if inside "$who" ls /var/run/secrets/kubernetes.io 2> /dev/null; then fail "$who has a token of the cluster"; fi
+    works "$who" > /dev/null || fail "$who does not run any more"
+  done
+  seen "without any one of them a step fails and says so, nobody has another right, and no agent reaches the API of the cluster or has a token for it"
+}
+
+# there <command...> runs something on the computer that is cut off.
+there() { "$engine" exec "$away" "$@"; }
+# net <I|D>: puts in the rules that let nothing in or out of that computer, or takes them away.
+# Both kinds of addresses: with one of them left the computer goes on telling the cluster that it is well.
+net() {
+  local ip
+  for ip in iptables ip6tables; do
+    there "$ip" -t raw "-$1" PREROUTING -i eth0 -j DROP && there "$ip" -t mangle "-$1" POSTROUTING -o eth0 -j DROP || return 1
+  done
+}
+# silent is whether the cluster has noticed that this computer says nothing any more.
+silent() { kubectl get node "$away" -o json | jq -e '.status.conditions[] | select(.type == "Ready" and .status == "Unknown")'; }
+# container <uid> is the container of a Pod that runs there, as that computer itself knows it.
+container() { there crictl ps -q --label "io.kubernetes.pod.uid=$1" | grep .; }
+leaves() { k get pod "$1" -o json | jq -e .metadata.deletionTimestamp; }
+
+point_6() {
+  begin 6 "A computer of the cluster is silent, and later it is back"
+  local who from cut old_ada old_ben old_at cid says went last
+  for who in ada ben; do [ "$(on "$who")" = "$away" ] || fail "$who is not on $away"; done
+  kubectl cordon "$house" > /dev/null
+  starts cleo '{"agent": "claude-code", "stat_sheet": {}}' # the sign-in of its account lies on a disk there
+  within 90 "cleo asks for a sign-in" asks_sign_in cleo
+  kubectl uncordon "$house" > /dev/null
+  old_ada=$(uid ada) old_ben=$(uid ben) old_at=$(pod ada | jq -r .metadata.name)
+  # ada is at work, and something that it has started pushes as soon as it can.
+  # shellcheck disable=SC2016
+  asks ada cut 'run: setsid sh -c "sleep 30; echo old > old.txt; git add old.txt; git commit -qm old; until timeout 10 git push -q 2>> ~/push; do echo refused >> ~/push; date +%s > ~/alive; sleep 2; done" > /dev/null 2>&1 & for n in $(seq 100); do date +%s > ~/alive; sleep 1; done; echo "says the old one"' \
+    'smaller: echo "says $(cat list.txt), and $(ls old.txt 2> /dev/null | wc -l) of the old one"'
+  # shellcheck disable=SC2016
+  within 60 "ada is at work" inside ada sh -c 'test -s ~/alive'
+  cid=$(container "$old_ada")
+
+  says=$(pod ada | jq -c '[.spec.tolerations[] | "\(.key) \(.tolerationSeconds)"]')
+  say "the Pod of ada waits for a silent computer: $says"
+  [ "$(jq -c 'map(split(" ")[1]) | unique' <<< "$says")" = '["60"]' ] || fail "that is not a minute"
+
+  # Nothing gets in or out any more, as when a cable is pulled, and the computer tells the cluster
+  # nothing. What runs there goes on, which a computer that stands still would not show.
+  there systemctl stop kubelet
+  net I
+  from=$SECONDS cut=$(date +%s)
+  if ! (within 120 "the cluster notices that the computer is silent" silent); then
+    say "how it still speaks:"
+    there sh -c 'ip -br address; ss -tn "dport = :6443"; iptables-save -c | grep DROP; ip6tables-save -c | grep DROP'
+    return 1
+  fi
+  say "the cluster has noticed it after $((SECONDS - from)) s"
+  within 180 "ada has a new Pod" another "$old_ada" ada
+  within 60 "ben has a new Pod" another "$old_ben" ben
+  say "new Pods $((SECONDS - from)) s after the cut"
+  for who in ada ben; do [ "$(on "$who")" = "$house" ] || fail "the new Pod of $who is not on $house"; done
+  leaves "$old_at" > /dev/null || fail "the old Pod of ada is not on its way out"
+  container "$old_ada" > /dev/null || fail "the old container of ada does not run any more, so this shows nothing"
+  last=$(there crictl exec "$cid" cat /home/agent/alive)
+  say "the old container of ada still runs there, and its step went on for $((last - cut)) s after the cut"
+  [ "$((last - cut))" -gt 60 ] || fail "it did not go on"
+  says=$(there crictl exec "$cid" cat /home/agent/push) || true
+  [ -n "$says" ] || fail "it did not try to push"
+  say "it tries to push again and again: $(tail -n 2 <<< "$says" | tr "\n" " " | cut -c1-200)"
+  went="The computer of the cluster went away with it."
+  says=$(answer ada cut 120)
+  say "ada: $says"
+  [ "$says" = "I read why: $went flour, and 0 of the old one" ] || fail "ada does not know why, or has not what it pushed"
+  # shellcheck disable=SC2016
+  asks ben new 'run: echo "says $(hostname)"'
+  [ "$(answer ben new 90)" = "$(pod ben | jq -r .metadata.name)" ] || fail "ben does not answer from its new Pod"
+  for who in ada ben; do
+    [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET inbox)"
+  done
+  k get pods -o json | jq -r '.items[] | select(.status.phase == "Pending") | .status.conditions[]? | select(.type == "PodScheduled") | "   the scheduler of the Pod of cleo: \(.message)"'
+  why="All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+  say "the page says of cleo: $(on_page cleo)"
+  within 60 "the page says that the computer of cleo does not answer" page_says_just cleo "$why"
+
+  # It is back. The kubelet would end the old container. Without it, that one has to do so itself.
+  net D
+  from=$SECONDS
+  within 90 "the old container of ada ends by itself" no container "$old_ada"
+  say "the old container ended by itself $((SECONDS - from)) s after its network was back. Its last words:"
+  there sh -c "tail -n 3 /var/log/pods/*$old_ada/*/*.log" | cut -c1-300 | sed 's/^/   /'
+  there systemctl start kubelet
+  within 120 "the cluster takes the old Pod away" no k get pod "$old_at"
+  says=$(k exec git -- git --git-dir /var/lib/gitea/git/repositories/ada/bakery.git log --format=%s agenity/ada)
+  grep -qx "What we need" <<< "$says" || fail "the branch of ada is not as it should be: $says"
+  if grep -qx old <<< "$says"; then fail "the old one has pushed: $says"; fi
+  answer ada cut 1 > /dev/null # still one, and no second of the old one
+  within 120 "cleo asks for a sign-in again" asks_sign_in cleo
+  [ "$(on cleo)" = "$away" ] || fail "cleo is not where the disk of its account is"
+  seen "the agents have new Pods on the other computer, go on from what they pushed, and the person reads why, once. The one whose sign-in lies on the silent computer waits for it, and its card says so. The old container was let in no more, pushed nothing, said nothing and ended itself"
+}
+
+# One after the other. When one is not right, the others are shown all the same.
+for one in "${points[@]}"; do
+  answers_us > /dev/null 2>&1 || open
+  set +e
+  (
+    set -e
+    "point_$one"
+  )
+  code=$?
+  set -e
+  if [ "$code" != 0 ]; then
+    echo "| $one | **not right** | |" >> "$work/rows"
+    trouble 2>&1 || true
+    tidy > "$work/tidy" 2>&1 || true
+  fi
+done

@@ -48,6 +48,8 @@ func (h *shiftHouse) goesOn(name string, to Onto) (steps []string) {
 			}
 		}
 	}
+	h.before = notes // the next one may have begun to run since the last look, and act ends that step
+	defer func() { h.before = nil }()
 	until(h.t, fmt.Sprintf("%s goes on with %+v", name, to), func() bool {
 		notes()
 		if all := h.leads(); len(all) != 1 || all[0] != "lead" {
@@ -600,7 +602,7 @@ func TestAChoiceForOneThatIsStopped(t *testing.T) {
 	h := newShiftHouse(t)
 	h.connects()
 	was, to := h.one("lead"), onto("claude-code", haiku, "newest")
-	if err := h.r.StopAndKeep("operator", "lead"); err != nil {
+	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "lead"); err != nil {
 		t.Fatal(err)
 	}
 	h.continues("lead", to)
@@ -616,7 +618,7 @@ func TestAChoiceForOneThatIsStopped(t *testing.T) {
 	h.continues("helper", to)
 	h.look(aLook)
 	hears(t, h, "helper", "to go on with claude-haiku-5-5")
-	if err := h.r.StopAndKeep("operator", "helper"); err != nil {
+	if err := h.r.StopAndKeep(Doer{Actor: "operator"}, "helper"); err != nil {
 		t.Fatal(err)
 	}
 	h.look(aLook)

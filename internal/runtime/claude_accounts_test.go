@@ -175,8 +175,8 @@ func whileStopping(r *Runtime, during func()) {
 // sign-in the same call does it.
 func TestARefusedStartStopsNobody(t *testing.T) {
 	for name, call := range map[string]func(*Runtime) (*SessionInfo, error){
-		"restart": func(r *Runtime) (*SessionInfo, error) { return r.Restart("b") },
-		"handoff": func(r *Runtime) (*SessionInfo, error) { return r.Handoff("a", "b") },
+		"restart": func(r *Runtime) (*SessionInfo, error) { return r.Restart(Doer{}, "b") },
+		"handoff": func(r *Runtime) (*SessionInfo, error) { return r.Handoff(Doer{}, "a", "b") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, store := crew(t, map[string]Role{"a": RoleWorker, "b": RoleShepherd})

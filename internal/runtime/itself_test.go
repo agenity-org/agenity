@@ -50,7 +50,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "coder", "small", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "coder", "small", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
 	t.Cleanup(func() { _ = r.Stop(Itself) })
 	turn := func(what string, is func(Heard, bool) bool) {
 		t.Helper()
@@ -85,7 +85,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 }
 
 func spokenBy(program string) ItselfHooks {
-	return ItselfHooks{Runs: func() (string, string, bool) { return program, "", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	return ItselfHooks{Runs: func(string) (string, string, bool) { return program, "", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
 }
 
 // itselfAt is a daemon at p that Agenity itself runs on, once it is there.
@@ -105,7 +105,7 @@ func itselfAt(t *testing.T, p *place) *Runtime {
 
 // itselfOn is the subscription that it runs on, "" while it does not run.
 func itselfOn(r *Runtime) string {
-	if _, runs, _ := r.ItselfState(); !runs {
+	if _, runs, _ := r.ItselfState(""); !runs {
 		return ""
 	}
 	r.mu.Lock()
@@ -369,7 +369,7 @@ func TestAgenityItselfSaysWhyItCannotAnswer(t *testing.T) {
 	if got := said(); len(got) != 1 || !strings.HasPrefix(got[0], "[failure] Claude does not accept ") || !strings.HasSuffix(got[0], "Claude says: Login expired · Please run /login") {
 		t.Errorf("the person reads %q", got)
 	}
-	if r.ItselfWorks() {
+	if r.ItselfWorks("") {
 		t.Error("it still seems to answer")
 	}
 	r.HearsItself(Heard{Text: "And now?"})
@@ -382,7 +382,7 @@ func TestAgenityItselfSaysWhyItCannotAnswer(t *testing.T) {
 	if got := said(); len(got) != 2 {
 		t.Error("any agent can say this in its place")
 	}
-	if program, _, account := r.ItselfOn(); program == "" || account == "" {
+	if program, _, account := r.ItselfOn(""); program == "" || account == "" {
 		t.Errorf("it runs on %q, %q", program, account)
 	}
 }

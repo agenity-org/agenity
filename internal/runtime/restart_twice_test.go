@@ -94,9 +94,9 @@ func ids(r *Runtime, name string) (out []string) {
 	return out
 }
 
-func restart(r *Runtime, name string) error { _, err := r.Restart(name); return err }
+func restart(r *Runtime, name string) error { _, err := r.Restart(Doer{}, name); return err }
 func handoff(r *Runtime, source, target string) error {
-	_, err := r.Handoff(source, target)
+	_, err := r.Handoff(Doer{}, source, target)
 	return err
 }
 
@@ -411,10 +411,10 @@ func TestARenameBesideOtherCalls(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, call := range []func() any{
-		func() any { _ = r.Rename("a", "z"); return r.Rename("z", "a") },
-		func() any { _ = r.Rename("b", "y"); return r.Rename("y", "b") },
-		func() any { info, _ := r.Restart("a"); return info },
-		func() any { info, _ := r.Handoff("b", "a"); return info },
+		func() any { _ = r.Rename(Doer{}, "a", "z"); return r.Rename(Doer{}, "z", "a") },
+		func() any { _ = r.Rename(Doer{}, "b", "y"); return r.Rename(Doer{}, "y", "b") },
+		func() any { info, _ := r.Restart(Doer{}, "a"); return info },
+		func() any { info, _ := r.Handoff(Doer{}, "b", "a"); return info },
 		func() any { return r.Stop("c") },
 		func() any { return start("b") },
 		func() any { return start("c") },
@@ -456,10 +456,10 @@ func TestAnAgentThatStillStarts(t *testing.T) {
 			"SetScorecard":    func() error { return r.SetScorecard("a", "new", Scorecard{}) },
 			"RecordVerdict":   func() error { return r.RecordVerdict("a", "new", "praise", "") },
 			"UpdateStatSheet": func() error { return r.UpdateStatSheet("new", AgentStatSheet{}) },
-			"PokePrompt":      func() error { return r.PokePrompt("new", "hello") },
+			"PokePrompt":      func() error { return r.PokePrompt(Doer{}, "new", "hello") },
 			"Pause":           func() error { return r.Pause("new", true) },
 			"SetIcon":         func() error { return r.SetIcon("new", "x") },
-			"Rename":          func() error { return r.Rename("new", "newer") },
+			"Rename":          func() error { return r.Rename(Doer{}, "new", "newer") },
 			"Restart":         func() error { return restart(r, "new") },
 			"Handoff from":    func() error { return handoff(r, "new", "a") },
 			"Handoff to":      func() error { return handoff(r, "a", "new") },

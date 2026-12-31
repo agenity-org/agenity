@@ -35,7 +35,7 @@ func aTeam(t *testing.T) *talkers {
 func (h *talkers) gives() {
 	h.t.Helper()
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
-	tools.Scribe = h.person.Scribe
+	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
 	tools.SetTaskStore(h.store.Tasks())
 	tools.SetAuthToken("person")
 	if err := tools.StartHTTP("127.0.0.1:0"); err != nil {
@@ -96,10 +96,21 @@ func (h *talkers) page() http.Handler {
 	return mux
 }
 
+// phone is what a phone of the first person asks for. That Agenity has to know it is checked over a real line, see
+// TestAPhoneWaitsForASignInOfTheCompany.
+func (h *talkers) phone() http.Handler { return aPhoneOf(h.person) }
+
+func aPhoneOf(s *Server) http.Handler {
+	way := s.whatAPhoneAsks()
+	return noWayUp(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		way.ServeHTTP(w, r.WithContext(s.inNameOf(r.Context(), "")))
+	}))
+}
+
 // waits checks the number on every way.
 func (h *talkers) waits(when, want string) {
 	h.t.Helper()
-	for name, way := range map[string]http.Handler{"page": h.page(), "phone": h.person.ForPhones()} {
+	for name, way := range map[string]http.Handler{"page": h.page(), "phone": h.phone()} {
 		if got := h.number(way); got != want {
 			h.t.Errorf("%s the %s shows %s, want %s", when, name, got, want)
 		}
@@ -272,7 +283,7 @@ func TestAQuestionIsAnsweredOnEveryWay(t *testing.T) {
 	post(h.page(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": " "}, 400)
 	post(h.page(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "Yes"}, 201)
 	h.waits("after the answer on the page", "0 0")
-	if late := post(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "No"}, 409); !strings.Contains(late["error"].(string), "“Yes”") {
+	if late := post(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "No"}, 409); !strings.Contains(late["error"].(string), "“Yes”") {
 		t.Errorf("the second device reads %v", late)
 	}
 	last := rows()
@@ -285,7 +296,7 @@ func TestAQuestionIsAnsweredOnEveryWay(t *testing.T) {
 
 	// On the phone.
 	id = asks("Shall it take cards?")
-	post(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "You decide"}, 201)
+	post(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "You decide"}, 201)
 	h.waits("after the answer on the phone", "0 0")
 
 	// In the chat: whoever writes there says what it answers. An older phone does not, and then it is the one that is open.
@@ -294,7 +305,7 @@ func TestAQuestionIsAnsweredOnEveryWay(t *testing.T) {
 	h.waits("after a question of theirs", "1 0")
 	post(h.page(), "/api/v1/chats/ann/messages", map[string]any{"body": "The drawing is fine.", "answers": []string{}}, 201)
 	h.waits("after a message about something else", "1 0")
-	if got := post(h.person.ForPhones(), "/api/v1/chats/ann/messages", map[string]any{"body": "With tax."}, 201); fmt.Sprint(got["answered"]) != "["+id+"]" {
+	if got := post(h.phone(), "/api/v1/chats/ann/messages", map[string]any{"body": "With tax."}, 201); fmt.Sprint(got["answered"]) != "["+id+"]" {
 		t.Errorf("the phone hears %v", got)
 	}
 	h.waits("after the answer in the chat", "0 0")
@@ -524,7 +535,7 @@ func TestTheAnswerIsTheProof(t *testing.T) {
 
 	// On a phone, with what they saw: whoever built it reads that, and the lead has the answer.
 	n, id = asks()
-	says(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
+	says(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
 	stands(n, ledger.InWork, "0 0")
 	if c := git.See(n).Comments; c[len(c)-1] != "**It does not work yet.** the yellow is too pale." {
 		t.Errorf("the ticket says %q", c)
@@ -638,7 +649,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 			t.Fatalf("%s: %s", when, said)
 		}
 		note := b.shows(t, "rings: Tech Lead · shop: Ticket 1, Order page: does it work? [It works|It does not work|You decide]")
-		for name, way := range map[string]http.Handler{"page": h.firstPage(), "phone": h.person.ForPhones()} {
+		for name, way := range map[string]http.Handler{"page": h.firstPage(), "phone": h.phone()} {
 			got := h.home(way, "")
 			if got.ForYou != 1 || len(got.Questions) != 1 || got.Questions[0].Ticket != 1 || got.Questions[0].Why != why || !slices.Equal(got.Questions[0].Choices, []string{"It works", "It does not work"}) || !strings.Contains(got.Says, "one question waits for you") {
 				t.Fatalf("%s: Home on the %s has %d for the person, %+v, and says %q", when, name, got.ForYou, got.Questions, got.Says)
@@ -698,7 +709,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 	h.waits("after a helper has tried it", "0 0")
 
 	id := asks("the first time")
-	says(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
+	says(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
 	gone("when they have said on the phone that it does not work", ledger.InWork, "answered", "It does not work: the yellow is too pale.")
 
 	again()

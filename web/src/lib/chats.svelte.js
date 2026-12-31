@@ -21,6 +21,9 @@ export const gitHere = () => git;
 /** When the person began the last conversation aloud, on whatever device: a number that the daemon gives. */
 export const talksSince = () => talks;
 
+/** A line of the program itself in a chat: who works on, what Agenity has passed on, and what was for somebody else. */
+export const ofTheProgram = (m) => ["shift", "passed", "theirs"].includes(m.kind);
+
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
 /** Agenity itself: the agent above all projects (docs/adr/0019), where it runs or is about to. */
@@ -42,6 +45,9 @@ export function byProject(list) {
 export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, showsRoom: (_project, _ticket) => {}, turnsTo: (name) => choose(name) };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
+
+/** The person has signed out: the next one in this browser can be somebody else. */
+export const forgetChats = () => { all = null; git = ''; talks = 0; asks4 = 0; looks = 0; };
 
 const heard = new Set(), hasty = new Set();
 /** Calls it whenever something may be new. Returns what ends that. soon: before the list is read. */
@@ -99,3 +105,10 @@ export function nowTalking() {
   const list = all || [], above = list.find((c) => c.itself);
   return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;
 }
+
+// One message that the person wants to see: with whom it is, and its ID. The frame opens the conversation,
+// which goes to the message and says that it did.
+let sought = $state.raw({ name: "", id: "" });
+export const soughtMessage = () => sought;
+export function goToMessage(name, id) { sought = { name, id }; page.showsChat(name); }
+export function messageFound() { sought = { name: "", id: "" }; }

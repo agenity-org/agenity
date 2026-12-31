@@ -33,6 +33,10 @@ const (
 	Progress Kind = "progress" // is never a message to the person
 )
 
+// OfOne says whether a message of this kind is for one person alone (docs/adr/0029): nobody else reads it, answers it
+// or takes it back. All others of a project are for everybody there.
+func OfOne(k Kind) bool { return k == Question || k == Decision || k == Look }
+
 // Kinds are all of them, in the order in which an agent reads them.
 var Kinds = []Kind{Question, Answer, Decision, Look, Finished, Problem, Progress}
 
@@ -73,6 +77,7 @@ const (
 type Item struct {
 	ID     string `json:"id"` // of the message
 	Kind   Kind   `json:"kind"`
+	Person string `json:"person,omitempty"` // for whom it is, "" for the first person
 	Team   string `json:"team"`
 	By     string `json:"by"`   // the lasting ID of the agent
 	From   string `json:"from"` // its name when it wrote this
@@ -134,7 +139,7 @@ type List struct {
 		// Late are the newest keys of Of last, so that the oldest can go.
 		Late   []string         `json:"late,omitempty"`
 		Steps  map[string]Step  `json:"steps,omitempty"`  // by the ID of the agent
-		Visits map[string]Visit `json:"visits,omitempty"` // by the project, "/" for all
+		Visits map[string]Visit `json:"visits,omitempty"` // see visitOf
 		Firsts map[string]First `json:"firsts,omitempty"` // by the message of the person, see First
 	}
 }
@@ -162,15 +167,15 @@ type Visit struct {
 // In is the list that lies in this folder.
 func In(dir string) *List { return &List{path: filepath.Join(dir, "for-you.json")} }
 
-// Ask puts a question before the person. The same one of a project is there only once: it returns
-// that one then, and what it was.
+// Ask puts a question before a person. The same one of a project is there only once for each of them: it
+// returns that one then, and what it was.
 func (l *List) Ask(q Item) (Item, Was) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
 	words := meaning(q.Text)
 	for i, o := range slices.Backward(l.kept.Items) {
-		if o.Kind != Question || o.Team != q.Team || meaning(o.Text) != words {
+		if o.Kind != Question || o.Team != q.Team || o.Person != q.Person || meaning(o.Text) != words {
 			continue
 		}
 		switch {
@@ -267,8 +272,9 @@ func (l *List) One(id string) (Item, bool) {
 	return Item{}, false
 }
 
-// All are those for which is says so, the oldest first.
-func (l *List) All(is func(Item) bool) (all []Item) {
+// All are those for which is says so, the oldest first. None is an empty list, for the answers that carry it.
+func (l *List) All(is func(Item) bool) []Item {
+	all := []Item{}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
@@ -368,12 +374,22 @@ func (l *List) LastStep(agent string) Step {
 // while they load the page again.
 const aVisit = 30 * time.Minute
 
-// Visits notes that the person is at the page of a project now, and returns when their last visit
+// visitOf is how a visit of a person is noted: by the project, "/" for all of them, and who it was, when it was not
+// the first person. No project has a space in its name.
+func visitOf(person, project string) string {
+	if person == "" {
+		return project
+	}
+	return person + " " + project
+}
+
+// Visits notes that a person is at the page of a project now, and returns when their last visit
 // ended: what came after it is new to them. It is zero at the first one.
-func (l *List) Visits(project string, now time.Time) time.Time {
+func (l *List) Visits(person, project string, now time.Time) time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
+	project = visitOf(person, project)
 	v := l.kept.Visits[project]
 	before := v
 	if now.Sub(v.Last) > aVisit {
@@ -391,28 +407,28 @@ func (l *List) Visits(project string, now time.Time) time.Time {
 }
 
 // Since is what Visits would return now, and notes nothing.
-func (l *List) Since(project string, now time.Time) time.Time {
+func (l *List) Since(person, project string, now time.Time) time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
-	v := l.kept.Visits[project]
+	v := l.kept.Visits[visitOf(person, project)]
 	if now.Sub(v.Last) > aVisit {
 		return v.Last
 	}
 	return v.Before
 }
 
-// Day is how much the person was needed on one day.
+// Day is how much a person was needed on one day.
 type Day struct {
 	Day   string  `json:"day"` // 2026-12-31
 	Asked int     `json:"asked"`
 	Hours float64 `json:"hours"` // that questions waited in this day, all of them together
 }
 
-// Days are the last so many, today last, on the clock of now: how many questions came, and how long
-// they waited. team is nil for all projects.
-func (l *List) Days(team *string, now time.Time, days int) []Day {
-	asked := l.All(func(i Item) bool { return i.Kind == Question && (team == nil || i.Team == *team) })
+// Days are the last so many, today last, on the clock of now: how many of these questions came, and how long
+// they waited.
+func (l *List) Days(is func(Item) bool, now time.Time, days int) []Day {
+	asked := l.All(func(i Item) bool { return i.Kind == Question && is(i) })
 	all := make([]Day, days)
 	for n := range all {
 		from := time.Date(now.Year(), now.Month(), now.Day()-(days-1-n), 0, 0, 0, 0, now.Location())
@@ -452,9 +468,11 @@ func (l *List) Renamed(from, to string) {
 			l.kept.Items[i].Team = to
 		}
 	}
-	if v, was := l.kept.Visits[from]; was {
-		delete(l.kept.Visits, from)
-		l.kept.Visits[to] = v
+	for at, v := range maps.Clone(l.kept.Visits) {
+		if person, _, others := strings.Cut(at, " "); at == from || others && at == visitOf(person, from) {
+			delete(l.kept.Visits, at)
+			l.kept.Visits[strings.TrimSuffix(at, from)+to] = v
+		}
 	}
 	l.saveLocked()
 }
