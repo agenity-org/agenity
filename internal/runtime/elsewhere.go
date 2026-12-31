@@ -126,6 +126,8 @@ type farRun struct {
 	// Worked: its program had something to do. Whole: it began with all that the container before it had.
 	Worked bool `json:"worked,omitempty"`
 	Whole  bool `json:"whole,omitempty"`
+	// Record is where the conversation of a Claude Code lies there, as its hooks say.
+	Record string `json:"record,omitempty"`
 
 	brings     *luggage  // what is laid into its folder at the start, see luggage.go
 	began      time.Time // its program, as far as this Agenity has seen that
@@ -531,7 +533,14 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 
 	argv, env := r.farCommand(catalog, program, spec, run)
 	if brings != "" {
-		argv, env = append(argv, "--resume", brings, "--settings", saysHowItBegan()), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+		argv, env = append(argv, "--resume", brings), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+	}
+	if register.IsClaude(spec.AgentSlug) {
+		var began []any
+		if brings != "" {
+			began = saysHowItBegan()
+		}
+		argv = append(argv, "--settings", farHooks(began))
 	}
 	if argv, err = r.overThere(d, spec, program, run, begins, argv, slices.Index(argv, catalog.Binary)); err != nil {
 		_ = r.endFar(run)

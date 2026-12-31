@@ -58,7 +58,7 @@ func TestClaudeCodeHandsOverItsLastWords(t *testing.T) {
 		t.Errorf("an old one gets %v", hook)
 	}
 	hook, _ := json.Marshal(stop("2.1.357 (Claude Code)"))
-	const want = `[{"hooks":[{"input":{"text":"${last_assistant_message}"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]`
+	const want = `[{"hooks":[{"input":{"beside":"${background_tasks}","record":"${transcript_path}","text":"${last_assistant_message}"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]`
 	if string(hook) != want {
 		t.Errorf("it gets\n%s\nwant\n%s", hook, want)
 	}
@@ -87,7 +87,7 @@ func TestAnAgentHearsNothingBeforeItHasItsTools(t *testing.T) {
 			d := &desired{id: "a", start: "b", spec: SpawnSpec{itself: itself}}
 			r.hooks = claudeHooks{can: can, asked: time.Now()}
 			args := strings.Join(r.notesTalk(d, talk{start: d.start}, t.TempDir()), " ")
-			if has := strings.Contains(args, `"UserPromptSubmit":[{"hooks":[{"input":{"turn":"begins"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]`); has != can {
+			if has := strings.Contains(args, `"UserPromptSubmit":[{"hooks":[{"input":{"record":"${transcript_path}","turn":"begins"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]`); has != can {
 				t.Errorf("itself %v, its hooks can call a tool %v: %s", itself, can, args)
 			}
 		}

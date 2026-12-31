@@ -488,18 +488,22 @@ func (o *spoke) lastWords(e drive.Event, of drive.AnswerData, goesOn bool) saidL
 // saysNotTaken tells whoever wrote a message that the agent never got it.
 func (o *spoke) saysNotTaken(e drive.Event) {
 	var d drive.ToldData
-	if e.Read(&d); !IsPerson(d.From) {
-		return
+	if e.Read(&d); IsPerson(d.From) {
+		o.r.saysNotAnswered(o.by.Name, inTheChat(string(o.conv), e.ID), d.Talk, o.r.WhoIsPerson(d.Person, d.At), d.Says, e.Text)
 	}
+}
+
+// saysNotAnswered puts that into the chat, once: of is the message, says what stands in it, and why the reason.
+func (r *Runtime) saysNotAnswered(agent, id, of, person, says, why string) {
 	body := "I have not answered this message"
-	if name := o.r.NameOfPerson(o.r.WhoIsPerson(d.Person, d.At)); name != "" {
+	if name := r.NameOfPerson(person); name != "" {
 		body = "For " + name + ": I have not answered your message"
 	}
-	if d.Says != "" {
-		body += fmt.Sprintf(" %q", shortLine(d.Says, 80))
+	if says != "" {
+		body += fmt.Sprintf(" %q", shortLine(says, 80))
 	}
-	body = "[passed] " + body + ". " + e.Text + " Send it again if you still want it."
-	o.r.inbox(told{id: inTheChat(string(o.conv), e.ID), from: o.by.Name, body: body, heard: body, answers: true, of: d.Talk})
+	body = "[passed] " + body + ". " + why + " Send it again if you still want it."
+	r.inbox(told{id: id, from: agent, body: body, heard: body, answers: true, of: of})
 }
 
 // hasNow notes a message that the program of an agent has got. After a death or a restart the driver gives it again by itself what

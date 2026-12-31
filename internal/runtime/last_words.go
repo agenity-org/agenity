@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"path"
@@ -22,7 +23,8 @@ import (
 // Code (lastWordsHook), Codex (codexSettings) and OpenCode (withLastWords) hand over the last words
 // of each turn, and they are the answer when the agent has read a message of the person and has
 // told them nothing since. One that said "I begin" and then worked owes them the end as well:
-// OpenCode says when it worked last.
+// OpenCode says when it worked last, and of Claude Code it stands in its conversation, as do its
+// answers before the last one (claude_reads.go).
 
 // wish is what is known of the messages of the person that an agent works on.
 type wish struct {
@@ -41,11 +43,14 @@ const mostWords = 64 << 10
 // HeardPerson notes that an agent has read a message of the person.
 func (r *Runtime) HeardPerson(by Caller) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if d := r.desired[by.ID]; d != nil {
+	d := r.desired[by.ID]
+	if d != nil {
 		r.newStepLocked(d)
 		d.asked = time.Time{}
 		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
+	}
+	if r.mu.Unlock(); d != nil {
+		r.followsAnswers(d)
 	}
 }
 
@@ -255,7 +260,23 @@ func (r *Runtime) lastWordsHook() []any {
 	if !r.claudeCallsTools() {
 		return nil
 	}
-	return saidHook(map[string]any{"text": "${last_assistant_message}"})
+	return endsHook()
+}
+
+// endsHook also says which helpers still work, and where the conversation lies.
+func endsHook() []any {
+	return saidHook(map[string]any{"text": "${last_assistant_message}", "beside": "${background_tasks}", "record": "${transcript_path}"})
+}
+
+// farHooks are the same for a Claude Code on another computer, where ours runs in the version of our image. at is what else it does at the
+// start of a conversation.
+func farHooks(at []any) string {
+	hooks := map[string]any{"Stop": endsHook(), "UserPromptSubmit": hearsHook()}
+	if at != nil {
+		hooks["SessionStart"] = at
+	}
+	settings, _ := json.Marshal(map[string]any{"hooks": hooks})
+	return string(settings)
 }
 
 // refusedHook is the same for a turn that ends because its model gave no answer: then Claude Code
@@ -270,7 +291,7 @@ func refusedHook() []any {
 // known. Else the first answer of Agenity itself can be that it sees no projects, and a lead cannot
 // read what the person wrote.
 func hearsHook() []any {
-	return saidHook(map[string]any{"turn": "begins"})
+	return saidHook(map[string]any{"turn": "begins", "record": "${transcript_path}"})
 }
 
 func saidHook(input map[string]any) []any {

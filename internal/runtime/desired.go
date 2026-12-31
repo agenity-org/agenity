@@ -101,6 +101,8 @@ type desired struct {
 	through []string // these people wrote to it last through Agenity itself, so that one hears the answers too
 
 	wish wish // of the person, see last_words.go
+	// reads is how far the conversation of a Claude Code was read for its answers, see claude_reads.go.
+	reads *claudeReads
 
 	method *method   // what is known of its work, see method.go. Not saved are the next five
 	worked time.Time // it used a tool then, as its program has said

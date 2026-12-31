@@ -522,6 +522,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed && !anew && !brought {
 		r.wentOn(d)
+		r.followsAnswers(d) // what it has said while no Agenity was there
 		r.tellWhatIsOpen(info, before)
 		return
 	}

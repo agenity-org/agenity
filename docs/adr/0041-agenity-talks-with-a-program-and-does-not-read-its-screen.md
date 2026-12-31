@@ -164,7 +164,30 @@ person lost theirs, or read that of the other. [answers.go](../../internal/drive
 - **What is pasted is one message.** The terminal is told to say where a pasted text begins and ends (`ESC [?2004h`). For one that does not, an Enter with text behind it in the same piece is a new line, because nobody types on within the same moment.
   Messages from a terminal go one after the other, in their order.
 - **A program in its terminal** knows no such events. The plugin of OpenCode hands over each answer behind which somebody has written, with the messages it answers, and does so while helpers work. It stays, because an OpenCode that cannot be spoken with goes
-  on in its terminal. Claude Code hands over only the last words of a turn (`last_assistant_message`), so there the first of two answers in one turn is still only on its screen.
+  on in its terminal. Of Claude Code the runtime reads what it has said to its end in the file of its conversation, see below.
+
+## Claude Code, which stays in its terminal
+
+Its hook `Stop` hands over only the last words of a turn. An answer behind which the agent works on, or somebody else writes, never left the screen; a Claude Code in a container of its own had no hook at all, and there not even the last words came.
+
+- **One source of the words: the file of the conversation**, which Claude Code writes line by line. `internal/runtime/claude_answers.go` is one pure function over its lines, as `answers` in the plugin of OpenCode: it knows who
+  waits (`get_task` has read the message of a person), what was told with a tool, and what was said to its end. What it finds goes the way of every other answer (`Runtime.Says`), with the ID of the message in the file: so it stands in the chat once,
+  also after a kill (at-least-once reading, idempotent writing).
+- **The hooks say when, and stay the net.** `Stop` brings the last words as before. They get the ID and the askers from the file; when the file does not have them within a second, or cannot be understood, they go into the chat as they
+  did before. So an update of Claude Code that changes the file, which is not a published format, costs the answers in the middle of a turn and nothing else.
+- **While somebody waits, and only then, the file is looked at again and again**: after a second, and the longer they wait the more seldom, up to ten. No hook says "words are done, and a call comes behind them" without a price: `MessageDisplay` comes for
+  each line and the terminal waits for its answer; `PreToolUse` would hold each step of every agent, also while Agenity is away. Only what is new in the file is read, of an unknown file only its last 8 MB.
+- **Elsewhere the same**: an agent in a container of its own gets the same hooks, and its file is read there, over its line, with `tail`.
+- **Words beside a call are an answer or a remark.** Claude Code says small sentences between two calls. They are the work. Words beside a call go to who waits only when they say more than what the agent does next ("Let me look at the file"), and are
+  - the first after the message was read: the agent has nothing else to speak about than that message; or
+  - said while a question waits, one with a question mark: who gives an order waits for the work, and who asks waits for words; or
+  - the last before it reads the message of another person: the same rule as point 14; or
+  - longer than a remark: more than one paragraph, a list, a table, or 280 letters without what it does next.
+
+  There is one of these for each question, and who waits, waits on: the last words of the turn are theirs too. What the agent has told with a tool since is not said again. A wrong guess costs one small sentence in the chat, or an answer that comes with the end of
+  the turn or not at all in the middle; so the instructions of an agent stay: answer with `agenity.send_to_session`.
+- **Helpers.** `Stop` says which helpers still work (`background_tasks`): then the turn goes on. What they bring is for those for whom they began.
+- **Who starts an agent anew loses nobody's message** here too: what it had not read is given to the new conversation, and who wrote what it had read and not answered hears so.
 
 ## Going back, and what is older
 
@@ -185,6 +208,9 @@ person lost theirs, or read that of the other. [answers.go](../../internal/drive
 - **To hold back what others write until an answer is said.** Then each has a turn of their own and no answer needs a name. But who writes "stop, not that file" would be heard after the file is written.
 - **To let the runtime say whom an answer is for,** from who wrote last and what was typed last. That were two truths beside the log, and each repair of the one was a fault in the other.
 - **To give the new conversation what the last one had read as well.** The agent could have done half of it, and nothing says which half.
+- **For Claude Code the hook `MessageDisplay`** instead of the file. It is documented and comes at once. But it comes for each line and the terminal waits for it, it brings pieces that somebody has to put together, all of it is lost while Agenity is away, and
+  its ID is not the one in the conversation, so nothing could be found again after a kill.
+- **To ask a model whether words are an answer.** It costs a call for each small sentence, and it guesses as well.
 - **To answer "always" to a question.** Then the program stops asking, and the log does not say any more what was allowed.
 
 ## What is not proven, and where it ends
@@ -192,6 +218,8 @@ person lost theirs, or read that of the other. [answers.go](../../internal/drive
 - That nothing a program says needs more than a second longer than its yes. A line to another computer that stands still for longer, without anybody noticing, could make an old end of a call look new. The program would have to have looked
   for messages for the last time within that same moment.
 - One answer for two people lies in the conversation of the one who wrote last. The other one reads it in the chat of the agent, unless the newer message was for the agent alone: then it stays with who wrote that.
+- What the rule for words beside a call does with real conversations: it was measured with sentences that we made up.
+- An answer of Claude Code that looks like a remark, in the middle of a long turn and not first: it is only on the screen until the agent sends it or ends.
 - That a call of the model takes longer than the words of the one before need to reach us. If a whole second answer came and went within that time, its words would count as the proof for a message that came after both.
 - A provider that gives two calls of a tool the same ID, in a conversation that the program has made shorter, and a crash just then: the second call can be missing in the log.
 - A model that says words, calls a tool, and says more words in the same answer, while a call has ended and a message has come in between: the later words count as a new answer, and when the turn is stopped just then, that message stays unread. We know of no model that does it.

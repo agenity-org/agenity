@@ -3382,6 +3382,7 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	if err := r.mayEnd(spec.desired, anyway); err != nil {
 		return nil, err
 	}
+	r.looksOnce(spec.desired)
 	if err := r.stop(name, info.ID); errors.As(err, new(*NotKept)) { // the next start waits for that
 		r.notStarted(spec.desired, err)
 		return nil, err
@@ -3389,6 +3390,10 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
+	var unread []string
+	if !goesOn {
+		unread = r.leavesTalk(spec.desired)
+	}
 	r.mu.Lock()
 	r.goesOnForPersonLocked(spec.desired) // as when they write to it
 	if !goesOn {
@@ -3404,6 +3409,7 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool) (*SessionIn
 	}
 	r.did(by, "agent_restart", fmt.Sprintf("agent %q restarted (new id=%s)", name, newInfo.ID), map[string]any{"target": name})
 	r.giveMissed(spec.desired)
+	r.givesAgain(name, unread)
 	return newInfo, nil
 }
 

@@ -355,6 +355,9 @@ More about messages:
   The end of a turn, a question of the program and a limit are events, and no guess from a screen. Its terminal on the page is written from them (`internal/runtime/over_acp_view.go`), and what a person types there is a message of the
   chat. It is the same on another computer, where the agent works on while the daemon or the line is away. Which programs go this way stands in their entry in the register (`drive`, `acp`). Where the program or the image does not know it,
   the agent is in its terminal, as below.
+- **What a Claude Code says to its end** (ADR 0041 too) stands in the file of its conversation, and there the daemon reads it: while a person waits for an answer, after a second and then more seldom, and at the end of each turn, which the hook `Stop`
+  says. Of an agent elsewhere it reads the file over the line. `internal/runtime/claude_answers.go` is one pure function from lines to answers: it knows who waits, what was told with a tool, for whom a helper works, and whether words beside a call are
+  an answer or a remark of the work. `internal/runtime/claude_reads.go` brings the lines, from where it stopped, and at most the last 8 MB. When the file cannot be understood, the last words come from the hook, as before.
 - An agent's message stands under its own name, whatever name it sends: its credential says who it is (section 6).
 - Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
 - The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
