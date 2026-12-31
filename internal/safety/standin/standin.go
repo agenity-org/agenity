@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -33,7 +34,7 @@ func Main() {
 		fmt.Fprintln(os.Stderr, err)
 		end = 2
 	}
-	os.Exit(end)
+	syscall.Exit(end) // os.Exit sleeps for a second in a program with -race, and nobody can tell a stand-in not to: its environment comes from Agenity
 }
 
 // Programs is a folder with the three where the real ones would lie (safety.Programs.Dir). versionOf is safety.VersionOf.
