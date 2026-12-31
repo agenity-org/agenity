@@ -228,7 +228,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	answered, over := []string{}, ""
 	for _, q := range ended {
 		answered = append(answered, q.ID)
-		over += about("Answers your question", q.Text, "")
+		over += s.answersTo(r.Context(), q)
 	}
 	if a.Answers != nil && over != "" { // else it is only likely, and the agent sees for itself
 		body = over + "\n" + body

@@ -97,9 +97,22 @@ often a web page. So web pages are read, up to 4 MB, when they lie in a folder o
 - It has no lines that one could cite, so its paragraphs are counted: `p_5-p_9`.
 - The commit that keeps a thing holds what the agent said about it, and `Shown-in:` with the ID of the message. That makes the relation "was shown in", so a picture, whose content
   nobody can read yet, is found by these words, and everything that was kept leads back to its message. No person writes it down, and it survives the index, because it is in Git.
-- The message itself is not in the memory of the project. The page and the phone of the person get its words and its chat from the list of 0031, only when this project kept it.
+- The message itself is not in the memory of the project. It belongs to the person to whom it was shown ([0029](0029-people-sign-in-as-themselves.md), 6c), so only their page and their phone get
+  its words and its chat from the list of 0031, and only when this project kept it. The others read the file, and of the message what stands in the commit: its first 500 letters, which that
+  person gave to the project with it. No line leads them to the rest.
   An agent that asks for the address hears that it is not here. After 30 days that list forgets the message, and the sentence in the commit remains.
 - What is kept is read at once and not at the next look at the Git server.
+
+**10a. With several people** the Library of a project is one for all of them, and three things of each are not in it. Pattern: what nobody writes down nobody can find, and no filter has to hide it.
+
+- *What somebody asks.* No question is kept: not in the database, not in the list of what happened, not in the log. That holds too for what an agent asks for somebody. Agenity itself has no way
+  into the Library: it gives a lead its own short text (0029, 6b), and the lead asks in its own words.
+- *What somebody keeps for themselves.* It lies in the state folder and is no source of a project. Its words get everybody, the agent that has shown it too, the answer of a word that nobody ever
+  wrote, letter for letter, and its address that of one that there never was.
+- *What somebody told an agent or Agenity alone.* The memory reads a repository and its tickets, and no conversation. Nothing that Agenity writes there itself has such words, but for what 0029 gives to
+  all: what is kept "for the project", and what somebody saw when they looked whether a ticket works. An agent could write them there, above all when it hands its work over and sums it up in a ticket. So as
+  soon as there are several people it reads, at each answer that one of them gives it alone and before it hands over, what everybody here reads and what it leaves out there.
+  That is an instruction and no wall: what an agent has read it can write down, and whoever pushes to the repository of a project writes for all.
 
 **11. A model that reads** (scans, and later meaning) is not there yet, and two things about it are settled. In an installation it comes with an image or a volume; a running
 Agenity never fetches one. And without it the page says in plain words what it cannot read, by kind and number, so that nobody takes "I find nothing" for "it is not there".

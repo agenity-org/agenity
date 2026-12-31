@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,7 +61,7 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 	case "open":
 		answer, err = s.opensSource(r.Context(), who, asked.Get("id"))
 	case "related":
-		answer, err = s.Memory.Related(r.Context(), who, asked.Get("id"), asked["how"], min(limit, 50))
+		answer, err = s.belongsTogether(r.Context(), who, asked.Get("id"), asked["how"], min(limit, 50))
 	default:
 		http.NotFound(w, r)
 		return
@@ -101,19 +102,40 @@ type source struct {
 	Chat string `json:"chat,omitempty"` // the agent with whom the person has it, as it is called now
 }
 
-// opensSource opens a source of the project, or a message in which an agent has shown something that
-// the person kept for this project. The memory itself knows no messages: they are the person's, and so
-// they are here only for their page and their phone, and no agent opens one.
-func (s *Server) opensSource(ctx context.Context, who memory.Reader, id string) (*source, error) {
-	shown := func(address string) (foryou.Item, bool) {
-		a, err := memory.ParseAddress(address)
-		if err != nil || a.Kind != memory.Message {
-			return foryou.Item{}, false
-		}
-		is, there := s.rt.ForYou().One(a.Name)
-		return is, there && is.Kind == foryou.Look && is.How == foryou.Kept && runtime.RepoAddress(is.Repo) == who.Project
+// messageOf is the message at an address, in which an agent has shown something that was kept for this
+// project. The memory itself knows no messages. This one is of the person to whom it was shown
+// (docs/adr/0029): what they kept is there for everybody, and the message only for them, on their page
+// and their phone. No agent opens one.
+func (s *Server) messageOf(ctx context.Context, who memory.Reader, address string) (is foryou.Item, there bool) {
+	a, err := memory.ParseAddress(address)
+	if err != nil || a.Kind != memory.Message {
+		return is, false
 	}
-	if is, there := shown(id); there {
+	is, there = s.oneFor(ctx, a.Name)
+	return is, there && is.Kind == foryou.Look && is.How == foryou.Kept && runtime.RepoAddress(is.Repo) == who.Project
+}
+
+// belongsTogether is what the memory knows of how something belongs to the rest. A message that whoever
+// asks cannot open is left out: a line to it would lead nowhere.
+func (s *Server) belongsTogether(ctx context.Context, who memory.Reader, id string, how []string, limit int) (*memory.Around, error) {
+	closed := func(t memory.Thing) bool {
+		_, there := s.messageOf(ctx, who, t.ID)
+		return t.Kind == memory.Message && !there
+	}
+	is, err := s.Memory.Related(ctx, who, id, how, limit)
+	if err != nil {
+		return nil, err
+	}
+	if closed(is.Thing) {
+		return nil, memory.ErrNotHere
+	}
+	is.Up = slices.DeleteFunc(is.Up, func(l memory.Line) bool { return closed(l.To) })
+	return is, nil
+}
+
+// opensSource opens a source of the project, or the message with which it came.
+func (s *Server) opensSource(ctx context.Context, who memory.Reader, id string) (*source, error) {
+	if is, there := s.messageOf(ctx, who, id); there {
 		return &source{&memory.Opened{Thing: memory.Thing{ID: id, Title: is.From, Kind: memory.Message, When: &is.At, There: true}, Text: is.Text, State: memory.Current}, s.rt.NameNow(is.By)}, nil
 	}
 	o, err := s.Memory.Open(ctx, who, id)
@@ -125,14 +147,15 @@ func (s *Server) opensSource(ctx context.Context, who memory.Reader, id string) 
 	}
 	out := &source{Opened: o}
 	if o.Shown != nil {
-		if is, there := shown(o.Shown.Message); there {
+		if is, there := s.messageOf(ctx, who, o.Shown.Message); there {
 			out.Chat = s.rt.NameNow(is.By)
 		}
 	}
 	return out, nil
 }
 
-// reader is who asks in a team, for the memory. All who are signed in see the same projects today.
+// reader is who asks in a team, for the memory. All who are signed in see the same projects (docs/adr/0029).
+// What somebody asks is written down nowhere, so nobody else sees it.
 func (s *Server) reader(_ *http.Request, team string) memory.Reader {
 	for _, a := range s.rt.Raci(team).Who[1:] {
 		if is, runs := s.rt.Standing(a.Name); runs { // the lead is the first

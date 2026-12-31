@@ -35,7 +35,7 @@ func aTeam(t *testing.T) *talkers {
 func (h *talkers) gives() {
 	h.t.Helper()
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
-	tools.Scribe = h.person.Scribe
+	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
 	tools.SetTaskStore(h.store.Tasks())
 	tools.SetAuthToken("person")
 	if err := tools.StartHTTP("127.0.0.1:0"); err != nil {
