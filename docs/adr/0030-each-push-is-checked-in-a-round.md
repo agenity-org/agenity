@@ -74,7 +74,7 @@ So it runs in a box (`internal/delivery/box_linux.go`): a process that takes the
 | The environment: no token of the daemon or of an agent. Only the way through a proxy goes along | Made from nothing |
 | All files but its own folder, its home, its cache, and the programs of the system: the state folder, the sign-ins and folders of the agents, your home | Landlock, Linux 5.13 |
 | The memory and the environment of other processes | Landlock |
-| Sockets with a name in the file system (podman, the bus, the keyring), io_uring | seccomp |
+| Sockets with a name in the file system (podman, the bus, the keyring), io_uring. Those that the round opens itself work, see [0058](0058-a-browser-for-the-checks.md) | seccomp |
 | The ports of Agenity on this computer | Landlock, Linux 6.7 |
 | Signals to processes outside | Landlock, Linux 6.12 |
 | What it leaves running | All of it ends with the round, also when Agenity is killed |

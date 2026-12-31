@@ -571,7 +571,7 @@ the live state, such as the terminals, is in the memory of one process. A second
 - **The check after a push runs code that an agent wrote.** With podman, and in a cluster, it has a container of its own: no file, socket, account or network of the computer, limits for
   memory, processors, processes, disk and time, and only the hosts that the person allows. How a step ended says our own program in there, which hides itself from the code that it
   runs, and what the code prints is believed by nobody. Without podman it runs as the user of the daemon, behind walls of a process (`internal/delivery/box_linux.go`): an environment
-  made from nothing, and by Landlock and seccomp no file but its own, no socket file, no port of Agenity. Where agents have containers of their own and the
+  made from nothing, and by Landlock and seccomp no file but its own, no socket file but those that it opens itself (`internal/delivery/sockets_linux.go`), no port of Agenity. Where agents have containers of their own and the
   computer cannot do that either, no check runs. What stays open say [ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md) and [ADR 0030](adr/0030-each-push-is-checked-in-a-round.md).
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
@@ -774,6 +774,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
 | `github.com` with its store of releases, `nodejs.org`, `dl.google.com`, and the registers of packages of npm, Go and Python | The checks after each push; for one in a box the daemon, which opens the connection for it, also to the hosts that the person has added | mise, the tools of the project in the versions of its `mise.lock`, and its packages |
 | `github.com` with its store of releases | The daemon | Once for each version: the three programs that look for what is not safe. `AGENITY_SAFE_PROGRAMS` names a folder that has them |
+| `registry.npmjs.org`, `storage.googleapis.com`, `playwright.download.prss.microsoft.com` | The daemon, never a check | Once for each version of Playwright that the lock file of a project names: its Chromium, about 360 MB (`internal/browsers`, [ADR 0058](adr/0058-a-browser-for-the-checks.md)). `cdn.playwright.dev` where one of them does not answer |
 | `osv-vulnerabilities.storage.googleapis.com` | The daemon | Once a day: what is known of all libraries of npm, Go, Python and the other kinds that its projects have. It names none of them. `AGENITY_SAFE_DATA` is another address with the same lists |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |

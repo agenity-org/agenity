@@ -57,7 +57,7 @@ func inContainer(verb string, args []string, in io.Reader, out, says io.Writer) 
 	case boxPack:
 		return 0, pack(box, out, "tools", "cache")
 	case boxStep:
-		e, err := outside(filled(in, box))
+		e, err := outside(filled(in, box), out)
 		if err == nil && (e.Limit != "" || e.Fault != "") {
 			err = json.NewEncoder(says).Encode(e)
 		}

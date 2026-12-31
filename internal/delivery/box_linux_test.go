@@ -36,6 +36,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == holdsABox {
 		os.Exit(holdABox())
 	}
+	if len(os.Args) > 2 && os.Args[1] == usesSockets {
+		os.Exit(useSockets(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == podmantest.Command {
 		os.Exit(podmantest.Main(os.Args[2:]))
 	}

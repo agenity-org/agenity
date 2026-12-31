@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/places"
@@ -38,6 +39,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
+		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")},
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
 		},
