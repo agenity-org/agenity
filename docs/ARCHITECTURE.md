@@ -521,7 +521,10 @@ the live state, such as the terminals, is in the memory of one process. A second
   cards under `/a2a/` and the public signing keys, and use a link that lets them in. The address to which a Git server sends a person back
   checks the browser that began.
 - **Each person has their own conversation with Agenity itself** ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)). No route gives it to
-  anybody else. A question, a decision, something to look at and what is kept "for me" are for one person too: the others read only that there is one and for whom. Everything
+  anybody else. A question, a decision, something to look at and what is kept "for me" are for one person too: the others read only that there is one and for whom. The same holds for
+  their answer and for their own words to Agenity: the daemon marks such a message when it sends it (`private` in `channel_messages`), and one function decides by the mark
+  (`internal/runtimehttp/whose_words.go`), never by the text. A message without a mark is from before there were people: what a person and an agent have said to each other in it is the
+  first person's alone. Everything
   else is common: whoever is let in reaches all projects, terminals and files here. There are no rights for each project.
 - **Work runs on what belongs to whoever ordered it** (`internal/runtime/whose_work.go`): their subscriptions and keys, and what somebody has lent to the project. It never goes to
   somebody else's by itself; it waits, and says whose it needs.

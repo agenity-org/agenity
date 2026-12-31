@@ -1,7 +1,7 @@
 // The board of a project and the sheet of a ticket: what they say, moving a ticket by hand, by key and out of the
 // sheet, the addresses, and what they say when something is missing, slow or very much.
 import { test, expect, type Page } from '@playwright/test';
-import { place } from './page';
+import { place, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { ticket } from './tickets';
@@ -104,7 +104,7 @@ test('each column says what is in it and how many points that is, and what waits
   await expect(card(page, 10)).toContainText('Question');
   await expect(board(page).getByText('Waits for you')).toHaveCount(1);
   // It is red because the person has to do something, and nothing else is.
-  const red = (n: number) => card(page, n).evaluate((e) => { const css = getComputedStyle(e); return css.boxShadow.includes(getComputedStyle(document.documentElement).getPropertyValue('--red').trim()) || /rgb\(2\d\d, \d\d?, \d\d?\)/.test(css.boxShadow); });
+  const is = await theRed(page), red = (n: number) => card(page, n).evaluate((e, is) => getComputedStyle(e).boxShadow.includes(is), is);
   expect([await red(7), await red(6)]).toEqual([true, false]);
   await expect(column(page, 'proven').getByTestId('ticket-card').first()).toContainText('The page of the bakery'); // the newest first
 });
