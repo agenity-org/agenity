@@ -424,7 +424,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
-	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts})
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {

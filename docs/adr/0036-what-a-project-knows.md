@@ -79,7 +79,10 @@ repository an agent asks about is what a person started its folder with. What th
 its clone counts only for a server whose login its clone has anyway.
 
 A project that comes while Agenity runs is read when somebody looks at it for the first time, the repository and the
-tickets, and a question that waits is asked again each time when more of it is read.
+tickets. An answer belongs to what had been read when it was given, and it says when that was. So when a source was
+read again, the page asks its open question again by itself. An answer that is the same is not noticed. One that is
+another one says so in one quiet line; what one reads stays where it stands, and so does the keyboard
+(`web/src/lib/still.js`).
 
 **9. For agents** three tools: `agenity.search`, `agenity.fetch`, `agenity.related`, with the names and fields that others use for the same. The code graph
 (`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library: one asks, sees the places that say it with

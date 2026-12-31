@@ -453,7 +453,8 @@ func TestAServerThatStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	k := New(Options{Store: store.Memory(), Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
+	forTickets := 0
+	k := New(Options{Store: store.Memory(), AskTickets: func() { forTickets++ }, Starts: func(project string) bool { return starts && project == shop }, Mirror: func(context.Context, string) (string, string, error) {
 		if asked++; !answers {
 			return "", "", fmt.Errorf("it does not answer")
 		}
@@ -477,10 +478,10 @@ func TestAServerThatStarts(t *testing.T) {
 		}
 	}
 
-	if library(); !rung() {
-		t.Error("somebody looks at a project that was never read, and it waits for the clock")
+	if library(); !rung() || forTickets != 1 {
+		t.Errorf("somebody looks at a project that was never read, and it waits for the clock; the tickets were asked for %d times", forTickets)
 	}
-	if library(); rung() {
+	if library(); rung() || forTickets != 1 {
 		t.Error("each look rings again")
 	}
 	if k.Read(t.Context(), shop) == nil || library().Sources[0].Said != "it does not answer" {

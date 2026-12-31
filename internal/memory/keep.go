@@ -34,6 +34,8 @@ type Options struct {
 	// Starts says whether the Git server of a project starts at this moment. It is not asked then, and
 	// whoever knows that it stands calls Soon.
 	Starts func(project string) bool
+	// AskTickets has the tickets asked for at once, for a project of which none were ever read. It does not wait.
+	AskTickets func()
 }
 
 // Keeper reads the sources of the projects, and answers.
@@ -60,7 +62,7 @@ type known struct {
 	project Project // its files
 	commit  string  // of them
 	dir     string
-	rung    bool            // somebody looked for what was never read, and Soon was called for it
+	rung    bool            // somebody looked for what was never read, and it was asked for
 	waits   map[string]bool // what could not be read because the server starts: Repository, Tickets
 }
 
@@ -96,16 +98,23 @@ func (k *Keeper) starts(project string) bool {
 
 // wanted has a project read at once that was never read, because somebody looks at it now.
 func (k *Keeper) wanted(project string, origins []persistence.MemoryOrigin) {
-	if slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == Repository }) || k.starts(project) {
+	was := func(origin string) bool {
+		return slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == origin })
+	}
+	if was(Repository) && was(Tickets) || k.starts(project) {
 		return
 	}
 	n := k.of(project)
 	n.mu.Lock()
-	was := n.rung
+	again := n.rung
 	n.rung = true
 	n.mu.Unlock()
-	if !was {
-		k.Soon()
+	if again {
+		return
+	}
+	k.Soon()
+	if k.o.AskTickets != nil {
+		k.o.AskTickets()
 	}
 }
 

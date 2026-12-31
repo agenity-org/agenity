@@ -24,6 +24,8 @@ export default {
   soon: 'The answer comes in a moment',
   soonStarts: 'Agenity is still starting. Your question is asked again by itself.',
   soonReads: 'Agenity still reads the project. Your question is asked again by itself.',
+  asOf: (when) => `From what was read ${when}.`,
+  other: 'This answer is new.',
   notAsked: (source, why) => `Not everything was looked through: ${source === 'tickets' ? 'the tickets' : 'the repository'}. ${why}`,
 
   replaced: 'Does not hold any more.',

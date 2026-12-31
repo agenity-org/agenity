@@ -10,7 +10,7 @@
     opened     the source that lies open, to bind: its address, with the place in it
 -->
 <script>
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import Belongs from './Belongs.svelte';
   import Source from './Source.svelte';
   import Button from '../../parts/Button.svelte';
@@ -23,12 +23,13 @@
   import { about, bySource, called, pieces, thing, when } from '../../lib/library.js';
   import { goToMessage } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
+  import { still } from '../../lib/still.js';
   import { lang, say, w } from '../../words/index.js';
 
   let { team, question = $bindable(''), center = $bindable(''), opened = $bindable('') } = $props();
   const t = w.library, FEW = 6, MANY = 20;
 
-  // What there is. Again every minute, and every few seconds while something is still to come: the Git server starts, a
+  // What there is. Again every minute and when somebody comes back to the page, and every few seconds while something is still to come: the Git server starts, a
   // source is read for the first time, or it could not be read.
   let has = $state(null), trouble = $state(''), now = $state(Date.now());
   async function read() {
@@ -41,39 +42,51 @@
   const fails = $derived(!!has && !early && has.sources.some((s) => s.said));
   $effect(() => {
     team;
-    has = null; trouble = ''; waited = false;
+    has = null; trouble = '';
     read();
   });
   $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early ? 2000 : fails ? 10_000 : 60_000); return () => clearInterval(again); });
+  $effect(() => { const back = () => { if (!document.hidden) read(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); });
   async function tries() {
     const of = team, answer = await ask(about(of, 'read'), 'POST').catch((e) => { if (of === team) trouble = e.message; });
     if (!answer || of !== team) return;
-    has = answer; trouble = ''; now = Date.now();
-    if (question.trim()) await find(question.trim(), most);
-    await tick();
-    if (document.activeElement === document.body) root?.focus({ preventScroll: true }); // the button that was pressed can be gone
+    await still(root, SEEN, () => { has = answer; trouble = ''; now = Date.now(); });
   }
-  // What was asked before all was read is asked again as soon as it is.
-  let waited = false;
-  $effect(() => {
-    if (early) waited = true;
-    else if (has && waited) { waited = false; untrack(() => { if (question.trim()) find(question.trim(), most); }); }
-  });
 
   // The answer to the question. A slow one that comes after the next question is not shown any more.
   let answer = $state(null), refused = $state(''), most = $state(FEW), near = $state(false), turn = 0;
+  let quiet = $state(false), other = $state(false); // it was asked again by itself, and the answer is another one since
   async function find(words, limit) {
     const mine = ++turn;
-    refused = '';
+    refused = ''; quiet = other = false;
     try { const found = await ask(about(team, 'search', { q: words, limit })); if (mine === turn) { answer = found; now = Date.now(); } }
     catch (e) { if (mine === turn) refused = e.message; }
   }
   $effect(() => {
     team;
     const words = question.trim();
-    turn++; answer = null; refused = ''; near = false; most = FEW;
+    turn++; answer = null; refused = ''; near = false; most = FEW; quiet = other = false;
     if (words) find(words, FEW);
   });
+  // An answer belongs to what had been read when it was given. When a source was read again, the open question is asked
+  // again. One that changes nothing is not noticed, and one that fails leaves the answer that is there.
+  const says = (a) => JSON.stringify([a.results.map((h) => [h.id, h.state, h.text]), a.unknown, a.near?.map((h) => h.id)]);
+  const stands = $derived(has ? JSON.stringify([early, has.sources.map((s) => [s.source, s.read, s.said])]) : '');
+  let given = '';
+  $effect(() => {
+    if (stands && given && stands !== given) untrack(findAgain);
+    given = stands;
+  });
+  async function findAgain() {
+    const words = question.trim(), waited = soon;
+    if (!words) return;
+    if (!answer) return find(words, most);
+    const mine = ++turn, found = await ask(about(team, 'search', { q: words, limit: most })).catch(() => null);
+    if (!found || mine !== turn) return;
+    const isOther = !waited && says(found) !== says(answer);
+    quiet = !waited; // the one that somebody waits for is read out, else only that there is another one
+    await still(root, SEEN, () => { answer = found; refused = ''; now = Date.now(); other ||= isOther; });
+  }
   let text = $state('');
   const found = $derived(bySource(answer?.results || []));
   const soon = $derived(early && !!question.trim() && !refused && !!answer && !found.length); // nothing yet, and not all was read
@@ -85,6 +98,7 @@
   let wanted = null;
   $effect(() => { if (!opened && wanted) { const { chat, id } = wanted; wanted = null; goToMessage(chat, id); } });
 
+  const SEEN = 'h2, h3, li, section'; // what one can have before the eyes, see still.js
   let trying = $state(false), root = $state();
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
@@ -124,11 +138,12 @@
     <SayBox bind:value={text} label={t.ask} placeholder={t.placeholder} onsend={asks} testid="library" />
 
     {#if question.trim()}
-      <section class="answer" aria-live="polite" data-testid="library-answer">
+      <section class="answer" aria-live={quiet ? 'off' : 'polite'} data-testid="library-answer">
         <h2><q>{question.trim()}</q></h2>
         {#if refused}<Trouble title={t.failed} why={refused} onagain={() => find(question.trim(), most)} />
         {:else if !answer}<Waiting what={t.looking} />
         {:else}
+          {#if !soon && answer.read}<p class="silent" aria-live="off">{t.asOf(when(answer.read, now, lang))} <b role="status">{other ? t.other : ''}</b></p>{/if}
           {#if found.length}
             {@render hits(found, t.answer)}
             {#if found.length >= most && most < MANY}<Button onclick={() => find(question.trim(), (most = MANY))}>{t.more}</Button>{/if}
