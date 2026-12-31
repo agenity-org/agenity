@@ -155,24 +155,25 @@ On the build host (Xeon Platinum 8488C, 16 processors), 31 December 2026, by tes
 
 Since [0044](0044-documents-and-their-clauses.md) the order of the words counts too, and over the 41 decisions of then 14, 12 and 13 are first.
 
-**How long does it take?** 5,000 documents with 50,000 passages, 6.6 million words and 1,000,000 relations (`AGENITY_MEMORY_SIZE=5000`, `size_test.go`). Time in the middle
+**How long does it take?** 5,000 documents with 51,000 passages, 6.6 million words and 1,000,000 relations (`AGENITY_MEMORY_SIZE=5000`, `size_test.go`). Time in the middle
 and at the 95th of 100, in milliseconds:
 
 | | SQLite | PostgreSQL |
 |---|---|---|
-| A question for a document | 62, 69 | 39, 51 |
-| Six words of any kind | 73, 80 | 49, 61 |
-| The four most frequent words | 62, 63 | 129, 236 |
-| Words that stand nowhere | 0.1, 0.1 | 0.4, 1.4 |
-| How a thing belongs to the rest | 11, 12 | 9, 12 |
-| The page Library | 1.4, 1.5 | 1.7, 2.4 |
-| A small write of somebody else while four ask without a pause | 16, 67 | 5, 13 |
+| A question for a document | 94, 108 | 57, 94 |
+| Six words of any kind | 107, 124 | 58, 87 |
+| The four most frequent words | 92, 107 | 190, 221 |
+| Words that stand nowhere | 0.2, 0.2 | 0.2, 0.3 |
+| What is about a file | 15, 19 | 13, 19 |
+| How a thing belongs to the rest | 71, 84 | 115, 137 |
+| The page Library | 2.2, 3.0 | 1.5, 2.3 |
+| A small write of somebody else while four ask without a pause | 22, 103 | 4, 12 |
 
-SQLite has one connection, so filling must not hold it: a step of 40 documents with 8,000 relations takes it for 1.3 s in the middle and 1.7 s at most, and an ordinary change is one or two documents.
-The file has 317 MB.
+SQLite has one connection, so filling must not hold it: a step of 40 documents with 8,000 relations takes it for 0.6 s in the middle and 0.7 s at most, and an ordinary change is one or two documents.
+The file has 317 MB. How a thing belongs to the rest took 11 ms as long as only the first lines were read; since documents have clauses and names (ADR 0044) all that a document names is read, here 200 each.
 
-**Does the time betray what is hidden?** 1,000 questions each for something that only another person may read, and for something that is not there, by turns: 85.4 and 85.2
-millionths of a second for words, 1.089 and 1.089 ms for an address, 1.287 and 1.287 ms for relations (SQLite). PostgreSQL differs by at most 1.4 in 100.
+**Does the time betray what is hidden?** 1,000 questions each for something that only another person may read, and for something that is not there, by turns: 190 and 195
+millionths of a second for words, 1.575 and 1.575 ms for an address, 1.888 and 1.891 ms for relations (SQLite). PostgreSQL differs by at most 1.7 in 100.
 
 **Two causes that only this measurement showed.** The driver of SQLite compares each name of a parameter with each value, so a statement with thousands of them held the database
 for up to 8.8 s: long lists go in as one value now. PostgreSQL makes one plan for all uses of a prepared statement, without the words and the limit, and then went through the whole
