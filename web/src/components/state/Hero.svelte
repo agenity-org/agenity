@@ -39,7 +39,7 @@
   const event = $derived(place >= 0 ? course.event(place) : null);
   const ticket = $derived(event?.ticket ? course.byNumber.get(event.ticket) : null);
   const what = $derived(event ? w.happened({ ...event, name: calledOf(event.name) }, ticket, ticket && stoodAt(ticket, place)) : '');
-  const whys = $derived(course ? [...new Set(course.alone.map((a) => w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now)))] : []); // one reason for all of them is said here
+  const whys = $derived(course ? [...new Set(course.alone.map((a) => (['rests', 'halted'].includes(a.why) ? '' : w.why({ ...a, who: calledOf(a.who), for: calledOf(a.for) }, now))))] : []); // one reason for all of them is said here. Why an agent rests stands under the picture (Rests.svelte)
   const none = $derived(course?.repo ? w.noTickets : w.noRepo);
 
   // The film of the project: nine seconds from its first moment to now. Whoever wants less motion gets twelve pictures.

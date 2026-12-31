@@ -69,7 +69,7 @@ const Answers = memo(function Answers({ team, course, at, now, waited }: { team:
     const a = k.alone, there = a && !['waits', 'gone', 'nobody'].includes(a.why) ? a.who : '';
     return {
       id: k.number, name: title(k), value: k.age, says: t.long(k.age), needs: a?.needs, onPress: () => onticket(k.number),
-      more: [a ? t.why({ ...a, who: called(a.who), for: called(a.for) }, now) : t.hasIt(called(k.name), t.size(k)), k.place === 'review' ? t.handedInNow : k.place === 'built' ? t.waitsForProof : '', usual && k.age > usual ? t.tooLong : '', k.back ? t.back(k.back) : ''].filter(Boolean).join(' '),
+      more: [a ? t.why({ ...a, who: called(a.who), for: called(a.for), of: a.halt === 'money' ? called(a.of) : a.of }, now) : t.hasIt(called(k.name), t.size(k)), k.place === 'review' ? t.handedInNow : k.place === 'built' ? t.waitsForProof : '', usual && k.age > usual ? t.tooLong : '', k.back ? t.back(k.back) : ''].filter(Boolean).join(' '),
       tail: there ? <Button onPress={() => router.push({ pathname: '/chat/[name]', params: { name: there } })}>{t.show(called(there))}</Button> : undefined,
     };
   });

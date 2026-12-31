@@ -14,6 +14,7 @@
   import Checks from './Checks.svelte';
   import Hero from '../state/Hero.svelte';
   import Questions from '../state/Questions.svelte';
+  import Rests from '../state/Rests.svelte';
   import Button from '../../parts/Button.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
@@ -22,6 +23,7 @@
   import { known } from '../../lib/kept.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
+  import { restOf } from '../../lib/agentHalt.js';
   import { atWork } from '../../lib/lifecycle.js';
   import { calledBy, several } from '../../lib/people.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
@@ -55,6 +57,7 @@
 
   const plan = $derived(sessions.find((s) => s.name === who?.lead)?.plan);
   const undone = $derived((data?.undone || []).map((u) => p.undone[u]).filter(Boolean).join(' · '));
+  const rests = $derived(sessions.filter((s) => s.team === team).map(restOf).filter(Boolean));
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
 </script>
 
@@ -63,6 +66,7 @@
   <div class="body">
     {#if error && !isPast()}<Trouble title={words.state.whoFailed} why={error} onagain={() => read(team)} />{/if}
     {#if undone && !isPast()}<p class="undone">{undone}</p>{/if}
+    {#if rests.length && !isPast()}<div class="rest"><Rests {rests} /></div>{/if}
     <Questions {team} {onticket} onagent={onpickagent} agents={data?.agents}>{#snippet checks()}<Checks checks={data?.checks} onchange={() => read(team)} />{/snippet}</Questions>
     {#if isPast()}<!-- what the agents do has no past -->
     {:else if who}
@@ -89,4 +93,5 @@
   h3 span { font-weight: var(--w-text); font-size: var(--small); color: var(--soft); }
   .undone { font-weight: var(--w-strong); }
   .hint { color: var(--soft); }
+  .rest { margin-bottom: var(--s5); }
 </style>

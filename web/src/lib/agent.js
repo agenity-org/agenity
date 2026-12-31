@@ -1,5 +1,5 @@
 // What an agent is and how it stands, in the few words of a list.
-import { agentHalt } from './agentHalt.js';
+import { agentHalt, restOf, whyTheyRest } from './agentHalt.js';
 import { calledOf, chatOf, modelOf, needsYou } from './chats.svelte.js';
 import { stepOf } from './continue.svelte.js';
 import { crewOf } from './crew.svelte.js';
@@ -33,7 +33,7 @@ export function statusLabel(s) {
 
 /** What it does now, in words of `w` (words/frame.js), and whether the person has to do something about it. */
 export function doesNow(s, w) {
-  const halt = agentHalt(s);
+  const rest = restOf(s), halt = rest ? whyTheyRest([rest], calledOf) : agentHalt(s);
   if (halt) return { says: halt, needs: needsYou(s) };
   if (s.far?.state === 'sign_in' && !s.exited) return { says: w.signInThere, needs: needsYou(s) };
   if (stepOf(s)) return { says: stepOf(s) };

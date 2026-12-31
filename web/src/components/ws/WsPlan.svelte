@@ -23,7 +23,7 @@
   import { chatOf } from '../../lib/chats.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
-  import { planOf, readPlan } from '../../lib/plan.svelte.js';
+  import { moneyOf, planOf, readPlan } from '../../lib/plan.svelte.js';
 
   const p = w.plan;
   let { sessions = [], onchanged } = $props();
@@ -122,7 +122,7 @@
   <Notice needs trouble={refused[s.name]} data-testid="money-line">
     <b>{calledOf(s.name, true)}</b>{p.spent(most(s))}
     {#snippet actions()}
-      <label>{p.upTo} <input type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
+      <label>{p.upTo} <input id={moneyOf(s.name)} type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
       <Button onclick={() => give(s)}>{p.goOn}</Button>
     {/snippet}
   </Notice>
